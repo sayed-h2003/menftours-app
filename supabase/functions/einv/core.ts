@@ -418,6 +418,8 @@ export const rowsOf = (j: any): any[] => {
 };
 const keysOf = (j: any) => (j && typeof j === 'object' && !Array.isArray(j) ? Object.keys(j).slice(0, 25).join(',') : Array.isArray(j) ? '[]' : typeof j);   // تشخيص من غير بيانات
 export function normDoc(d: any, kind: 'inv' | 'rcpt', dir: 'i' | 'r') {
+  // (V4.883) بحث البوابة بيرجّع نتايج Elasticsearch: {id, source:{…}, freezeStatus, publicUrl} ⇒ الحقول من source والـuuid من id
+  if (d && typeof d.source === 'object' && d.source) { const h = d; d = { ...h.source }; if (d.uuid == null && d.UUID == null && typeof h.id === 'string') d.uuid = h.id; if (d.freezeStatus == null && h.freezeStatus != null) d.freezeStatus = h.freezeStatus; }
   const x: any = {}; for (const [k, a] of [['cancelReq', 'cancelRequestDate'], ['rejectReq', 'rejectRequestDate'], ['cancelDelay', 'cancelRequestDelayedDate'], ['rejectDelay', 'rejectRequestDelayedDate'], ['freeze', 'freezeStatus.status'], ['late', 'lateSubmissionRequestNumber']]) { const v = pk1(d, a); if (v != null) x[k] = str(v, 60); }
   return { uuid: str(pk1(d, 'uuid', 'UUID', 'Uuid', 'documentUuid', 'documentUUID', 'document.uuid'), 64), kind, dir,
     internal_id: str(pk1(d, 'internalId', 'internalID', 'receiptNumber'), 120), type: str(pk1(d, 'typeName', 'documentType', 'documentTypeNamePrimaryLang', 'typeNamePrimaryLang'), 60),
@@ -481,6 +483,7 @@ export async function syncAll(ctx: Ctx, E: any, cred: any, S: Session, only?: st
         if (r.st !== 200) { errs.push(key + ' ' + r.st); ok = false; break; }
         const rs = rowsOf(r.j); for (const d of rs) { const n = normDoc(d, kind, dir); if (byIssue && kind === 'inv') n.dir = ownSet.size && !ownSet.has(String(n.issuer_id || '')) ? 'r' : 'i'; if (n.uuid) rows.push(n); }
         if (!pages && !rs.length) (N[key] = N[key] || { new: 0, upd: 0, same: 0, read: 0 }).keys = keysOf(r.j);
+        if (!pages && rs[0]?.source && typeof rs[0].source === 'object') (N[key] = N[key] || { new: 0, upd: 0, same: 0, read: 0 }).keysS = keysOf(rs[0].source);   // أسماء الحقول بس
         if (!pages && rs.length && !rows.length) { const c = N[key] = N[key] || { new: 0, upd: 0, same: 0, read: 0 }; c.got = rs.length; c.keys0 = keysOf(rs[0]); c.keys = keysOf(r.j); }   // صفوف من غير uuid ⇒ أسماء الحقول بس للتشخيص
         const md = r.j?.metadata || {};
         tokn = String(md.continuationToken ?? md.ContinuationToken ?? r.j?.continuationToken ?? '');
