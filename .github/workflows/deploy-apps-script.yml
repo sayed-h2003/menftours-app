@@ -42,10 +42,10 @@ jobs:
           echo "clasprc keys: $(jq -c '[paths(scalars) | map(tostring) | join(".")] | map(sub("[0-9]+";"#"))' ~/.clasprc.json)"
           if jq -e 'has("tokens")' ~/.clasprc.json > /dev/null; then CLASP_V=latest; else CLASP_V=2.4.2; fi
           echo "clasp version: ${CLASP_V}"
-          npm i -g @google/clasp@${CLASP_V} >/dev/null 2>&1
+          npm i -g @google/clasp@${CLASP_V} > /tmp/npm.log 2>&1 || { echo "npm install clasp failed:"; tail -20 /tmp/npm.log; exit 1; }; echo "clasp $(clasp --version 2>&1)"
           mkdir build && cd build
           printf '{"scriptId":"%s","rootDir":".","fileExtension":"gs"}' "${SCRIPT_ID}" > .clasp.json
-          clasp pull
+          clasp pull 2>&1 | tail -20; [ "${PIPESTATUS[0]}" = 0 ] || { echo "clasp pull failed"; exit 1; }
           echo "ملفات المشروع قبل النشر:"; ls | sort | tr '\n' ' '; echo
           OLD=$(grep -o 'APP_VERSION = "[0-9.]*"' Code.gs | grep -o '[0-9.]*' | head -1 || true)
           # تُحدَّث فقط الملفات الموجودة أصلاً بالمشروع (ملفات المستودع الأخرى — كسكربت موصل الشيتات — لا تُضاف)
