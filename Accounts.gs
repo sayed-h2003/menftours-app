@@ -5723,7 +5723,7 @@ function _glCdMirrorMode_(code) {
 }
 // (V4.452) عام: لكل ورقة cols (عدد الأعمدة، افتراضي 26) · txt=false (لا يحوّل الخلية لنص) · sc (عمود مفتاح الصف لتحديده بدل بصمة الصف كاملة)
 function _glCsConnScript_(list, cfg, label, pull) {
-  var C = { url: _supaP_('SUPA_URL').replace(/\/+$/, ''), anon: _supaP_('SUPA_ANON_KEY'), sheets: list, ver: 'cs-11', label: label || 'موصل العهدة' };
+  var C = { url: _supaP_('SUPA_URL').replace(/\/+$/, ''), anon: _supaP_('SUPA_ANON_KEY'), sheets: list, ver: 'cs-12', label: label || 'موصل العهدة' };
   if (pull) C.pull = 1;   // (V4.748) csPull (صفوف صفحة العهدة) بس لموصل شيت عهدة فيه مكتب وضعه مش off — موصل الحجوزات ما بيبعتهاش
   // (V4.571) cs-5: نداء شبكة واحد لكل أوراق الملف (cs_push_many) بدل نداء لكل ورقة · لا نداء إطلاقاً عند تعديل لم يغيّر محتوى الورقة ·
   //   onChange لتغييرات البنية فقط (التعديل العادي يلتقطه onEdit) · أقل فحص دوري 5 دقائق — كان ملف بسبع أوراق يستهلك ≈10,000 نداء يومياً من حصة الحساب
@@ -5786,8 +5786,10 @@ function _glCsConnScript_(list, cfg, label, pull) {
     '}',
     '// mode: force (كل الأوراق كاملة) · edit (الورقة المعدَّلة فقط ولو تغيّر محتواها) · tick (كل الأوراق: المتغيّر كاملاً والباقي فحص أوامر البرنامج فقط)',
     'function csSync_(mode, wait, only) {',
-    '  var lk = LockService.getDocumentLock(); if (!lk.tryLock(wait || 3000)) return \'مشغول\';',
-    '  try { return csSyncL_(mode, only); } finally { lk.releaseLock(); }',
+    '  var lk = LockService.getDocumentLock(), P = PropertiesService.getDocumentProperties();',
+    '  // (V4.879) cs-12: تعديل جه والموصل مشغول ⇒ علامة، والمزامنة الشغالة تبعته أول ما تخلص (بدل ما يستنى الفحص الدوري 5 دقائق)',
+    '  if (!lk.tryLock(wait || 3000)) { if (mode === \'edit\') try { P.setProperty(\'cs_dirty\', \'1\'); } catch (eD) {} return \'مشغول\'; }',
+    '  try { var o = csSyncL_(mode, only); for (var i = 0; i < 2 && P.getProperty(\'cs_dirty\'); i++) { P.deleteProperty(\'cs_dirty\'); o += \' | \' + csSyncL_(\'edit\'); } return o; } finally { lk.releaseLock(); }',
     '}',
     '// (V4.748) cs-8: جسم المزامنة (القفل عند المنادي — csSync_ أو csPull)',
     'function csSyncL_(mode, only) {',

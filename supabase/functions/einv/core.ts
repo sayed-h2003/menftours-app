@@ -18,12 +18,14 @@
 //      أول رد «باسورد غلط» ⇒ وقف + قفل (lock = bad_pw) علشان الحساب ما يتقفلش من البوابة — المدير يأكد من الإعدادات.
 
 // ── البيئات (الـhosts ثابتة في الكود — مفيش override) ──
-export const ENVS: Record<string, { id: string; api: string; portal: string }> = {
-  prod: { id: 'https://id.eta.gov.eg', api: 'https://api.invoicing.eta.gov.eg', portal: 'https://invoicing.eta.gov.eg' },
-  preprod: { id: 'https://id.preprod.eta.gov.eg', api: 'https://api.preprod.invoicing.eta.gov.eg', portal: 'https://preprod.invoicing.eta.gov.eg' },
+// (V4.879) البوابة بقت بتدخل بـ«implicit» (response_type=id_token token · redirect=clientRoot+login · scope publicportals.bff.api)
+//   والقراءة من api-portal (apiVersion 1) — اتأكدنا 15/12 من config.js وملفات البوابة العلنية بقراءة بس. الإيقاف: app_config einv_flow {"mode":"code"}.
+export const ENVS: Record<string, { id: string; api: string; portal: string; bff?: string }> = {
+  prod: { id: 'https://id.eta.gov.eg', api: 'https://api.invoicing.eta.gov.eg', portal: 'https://invoicing.eta.gov.eg', bff: 'https://api-portal.invoicing.eta.gov.eg' },
+  preprod: { id: 'https://id.preprod.eta.gov.eg', api: 'https://api.preprod.invoicing.eta.gov.eg', portal: 'https://preprod.invoicing.eta.gov.eg', bff: 'https://api-portal.preprod.invoicing.eta.gov.eg' },
 };
 export const FLOW_DEFAULT = {
-  mode: 'code',                 // 'code' (زي متصفح البوابة) — 'ropc' (grant_type=password) بس لو اتأكدنا إن البوابة بتسمح بيه
+  mode: 'implicit',  // (V4.879) زي متصفح البوابة دلوقتي — 'code' (PKCE) ·                // 'code' (زي متصفح البوابة) — 'ropc' (grant_type=password) بس لو اتأكدنا إن البوابة بتسمح بيه
   client_id: '',                // فاضي ⇒ اكتشاف من ملفات البوابة
   scope: '',                    // فاضي ⇒ اكتشاف، وإلا 'openid profile InvoicingAPI offline_access'
   scope_fallback: 'openid profile InvoicingAPI offline_access',
@@ -50,6 +52,7 @@ export const READ_OK: RegExp[] = [
   /^\/api\/v1\.0\/documents\/[0-9A-Za-z]{10,64}\/pdf$/,
   /^\/api\/v1\/receipts\/search$/,
   /^\/api\/v1\.0\/codetypes\/requests\/my$/,
+  /^\/api\/v1\/documents\/search$/, /^\/api\/v1\/documents\/[0-9A-Za-z]{10,64}\/(details|pdf)$/, /^\/api\/v1\/codetypes\/requests\/my$/,   // (V4.879) api-portal
 ];
 const ID_GET_OK = [/^\/\.well-known\/openid-configuration$/, /^\/connect\/userinfo$/];                      // قراءة
 const ID_GET_LOGIN = /^\/[A-Za-z0-9_.\-\/]{1,100}$/;                                                            // خطوات الدخول (authorize/Account/Login/callback…) — GET بس
@@ -164,7 +167,7 @@ export async function discover(ctx: Ctx, E: any) {
 export function flowOf(cred: any) {
   const f: any = { ...FLOW_DEFAULT }, ok = (k: string, v: any, re: RegExp) => { if (typeof v === 'string' && re.test(v)) f[k] = v; };
   for (const src of [cred?.flow || {}, cred?.flow_ovr || {}]) {   // المكتشف قبل كده ⇒ وفوقه override المالك
-    ok('mode', src.mode, /^(code|ropc)$/); ok('client_id', src.client_id, /^[A-Za-z0-9_.\-]{3,80}$/); ok('scope', src.scope, /^[A-Za-z0-9_ .:\-]{3,200}$/);
+    ok('mode', src.mode, /^(code|ropc|implicit)$/); ok('client_id', src.client_id, /^[A-Za-z0-9_.\-]{3,80}$/); ok('scope', src.scope, /^[A-Za-z0-9_ .:\-]{3,200}$/);
     ok('redirect_path', src.redirect_path, /^\/[A-Za-z0-9_\-\/]{0,60}$/); ok('user_field', src.user_field, /^[A-Za-z0-9_.\-]{1,60}$/); ok('pw_field', src.pw_field, /^[A-Za-z0-9_.\-]{1,60}$/);
   }
   return f;
@@ -186,7 +189,7 @@ export async function login(ctx: Ctx, E: any, cred: any): Promise<LoginOut> {
     if (!flow.scope && found.scope) flow.scope = found.scope;
     if (!flow.redirect_path && found.redirect_path) flow.redirect_path = found.redirect_path;
   }
-  flow.scope ||= flow.scope_fallback; flow.redirect_path ||= '/';
+  flow.scope ||= flow.scope_fallback; flow.redirect_path ||= flow.mode === 'implicit' ? '/login' : '/';   // (V4.879) oidc-client: clientRoot + "login"
   const keep = { client_id: flow.client_id, scope: flow.scope, redirect_path: flow.redirect_path, mode: flow.mode };
   if (!flow.client_id) return { err: 'flow', why: 'client_id مش لاقيه في ملفات البوابة (اكتبه في app_config einv_flow)', flow: keep };
   const redirect = E.portal + flow.redirect_path;
@@ -201,12 +204,16 @@ export async function login(ctx: Ctx, E: any, cred: any): Promise<LoginOut> {
     if (r.j?.error === 'invalid_grant') return { stop: 'bad_pw', why: String(r.j?.error_description || '').slice(0, 120), flow: keep };
     return { err: r.st ? 'flow' : 'net', why: 'token ' + r.st + ' ' + (r.j?.error || ''), flow: keep };
   }
-  const pk = await pkce(), state = rnd(16), nonce = rnd(16);
-  let url = oc.j.authorization_endpoint + '?' + new URLSearchParams({ client_id: flow.client_id, redirect_uri: redirect, response_type: 'code', scope: flow.scope, state, nonce,
-    code_challenge: pk.c, code_challenge_method: 'S256', ui_locales: flow.ui_locales }).toString();
+  const pk = await pkce(), state = rnd(16), nonce = rnd(16), imp = flow.mode === 'implicit';
+  let url = oc.j.authorization_endpoint + '?' + new URLSearchParams(imp
+    ? { client_id: flow.client_id, redirect_uri: redirect, response_type: 'id_token token', scope: flow.scope, state, nonce, ui_locales: flow.ui_locales }
+    : { client_id: flow.client_id, redirect_uri: redirect, response_type: 'code', scope: flow.scope, state, nonce, code_challenge: pk.c, code_challenge_method: 'S256', ui_locales: flow.ui_locales }).toString();
+  let impTok: any = null;
   let page: Res | null = null, hops = 0, code = '';
-  const atRedirect = (u: string) => u.startsWith(redirect) || (u.startsWith(E.portal) && /[?#&](code|error)=/.test(u));
-  const takeCode = (u: string) => { const q = new URL(u); const p = new URLSearchParams(q.search || q.hash.replace(/^#/, '')); if (p.get('state') !== state) return 'state'; if (p.get('error')) return 'error:' + p.get('error'); return p.get('code') || ''; };
+  const atRedirect = (u: string) => u.startsWith(redirect) || (u.startsWith(E.portal) && /[?#&](code|error|access_token)=/.test(u));
+  const takeCode = (u: string) => { const q = new URL(u); const p = new URLSearchParams(q.hash.length > 1 ? q.hash.replace(/^#/, '') : q.search); if (p.get('state') !== state) return 'state'; if (p.get('error')) return 'error:' + p.get('error');
+    if (imp) { const at = p.get('access_token') || ''; if (!at) return ''; impTok = { access_token: at, expires_in: p.get('expires_in') }; return 'implicit'; }
+    return p.get('code') || ''; };
   // (1) authorize ⇒ صفحة الدخول
   while (hops++ < 8) {
     const r = await http(ctx, E, 'GET', url, { jar, accept: 'text/html', purpose: 'login' }); await ctx.sleep(300);
@@ -249,6 +256,7 @@ export async function login(ctx: Ctx, E: any, cred: any): Promise<LoginOut> {
     }
   }
   if (!code || code === 'state' || code.startsWith('error:')) return { stop: 'login_unknown', why: 'code ' + (code || 'none'), flow: keep };
+  if (imp) return impTok ? { sess: sessOf(impTok), flow: keep } : { stop: 'login_unknown', why: 'token none', flow: keep };   // (V4.879) التوكن جه في الـ#fragment
   // (4) تبديل الـcode بالتوكن
   const t = await tok({ grant_type: 'authorization_code', code, redirect_uri: redirect, client_id: flow.client_id, code_verifier: pk.v });
   if (t.st === 200 && t.j?.access_token) return { sess: sessOf(t.j), flow: keep };
@@ -277,7 +285,8 @@ export function taxpayerOf(...objs: any[]) {
 // ── التشبيك العام: جلسة + نداءات قراءة بهدوء + 401 ⇒ تجديد مرة واحدة ──
 export class Session {
   ctx: Ctx; E: any; cred: any; s: any = null; calls = 0; t0: number; changed = false; failed: LoginOut | null = null; flow: any = null;
-  constructor(ctx: Ctx, E: any, cred: any) { this.ctx = ctx; this.E = E; this.cred = cred; this.t0 = ctx.now(); try { this.s = cred.sess ? JSON.parse(cred.sess) : null; } catch { this.s = null; } }
+  bff = false;
+  constructor(ctx: Ctx, E: any, cred: any) { this.ctx = ctx; this.cred = cred; this.bff = flowOf(cred).mode === 'implicit' && !!E.bff; this.E = this.bff ? { ...E, api: E.bff } : E; this.t0 = ctx.now(); try { this.s = cred.sess ? JSON.parse(cred.sess) : null; } catch { this.s = null; } }
   left() { return BUDGET_MS - (this.ctx.now() - this.t0); }
   async token(fresh = false): Promise<string | null> {
     if (this.failed) return null;
@@ -290,6 +299,7 @@ export class Session {
   }
   async get(path: string, q: Record<string, string | number> = {}, opt: { stream?: boolean; accept?: string } = {}): Promise<Res> {
     if (++this.calls > MAX_CALLS) return { st: -1, loc: '', ct: '', text: '', j: null, err: 'max-calls' };
+    if (this.bff) path = path.replace('/api/v1.0/', '/api/v1/');   // (V4.879) api-portal: apiVersion 1
     const url = this.E.api + path + (Object.keys(q).length ? '?' + new URLSearchParams(Object.entries(q).map(([k, v]) => [k, String(v)])).toString() : '');
     guard('GET', url, this.E);   // قبل أي دخول
     for (let i = 0; i < 2; i++) {
@@ -354,7 +364,9 @@ export async function syncAll(ctx: Ctx, E: any, cred: any, S: Session, only?: st
       const rows: any[] = []; let tokn = '', pages = 0, ok = true, na = false;
       do {
         if (S.left() < 15000) { ok = false; break; }
-        const q: Record<string, string | number> = kind === 'inv'
+        const q: Record<string, string | number> = kind === 'inv' && S.bff
+          ? { SubmissionDateFrom: iso(from), SubmissionDateTo: iso(to), Direction: dir === 'i' ? SEARCH.dirIss : SEARCH.dirRec, Page: pages + 1, PageSize: SEARCH.page }   // (V4.879) api-portal: صفحات بالرقم
+          : kind === 'inv'
           ? { [SEARCH.docFrom]: iso(from), [SEARCH.docTo]: iso(to), [SEARCH.docDir]: dir === 'i' ? SEARCH.dirIss : SEARCH.dirRec, pageSize: SEARCH.page, ...(tokn ? { continuationToken: tokn } : {}) }
           : { [SEARCH.rcptFrom]: iso(from), [SEARCH.rcptTo]: iso(to), [SEARCH.rcptDir]: dir === 'i' ? SEARCH.rcptIss : SEARCH.rcptRec, [SEARCH.rcptPage]: SEARCH.page, ...(tokn ? { [SEARCH.rcptTok]: tokn } : {}) };
         const r = await S.get(kind === 'inv' ? '/api/v1.0/documents/search' : '/api/v1/receipts/search', q);
@@ -364,7 +376,8 @@ export async function syncAll(ctx: Ctx, E: any, cred: any, S: Session, only?: st
         const rs = rowsOf(r.j); for (const d of rs) { const n = normDoc(d, kind, dir); if (n.uuid) rows.push(n); }
         const md = r.j?.metadata || {};
         tokn = String(md.continuationToken ?? md.ContinuationToken ?? r.j?.continuationToken ?? '');
-        if (/^endofresultset$/i.test(tokn) || md.moreReceiptsAvailable === false || rs.length < SEARCH.page) tokn = '';
+        if (kind === 'inv' && S.bff) tokn = rs.length >= SEARCH.page && pages + 1 < Number(md.totalPages ?? r.j?.totalPages ?? 999) ? 'p' : '';
+        else if (/^endofresultset$/i.test(tokn) || md.moreReceiptsAvailable === false || rs.length < SEARCH.page) tokn = '';
         pages++;
       } while (tokn && pages < 50);
       (N[key] = N[key] || { new: 0, upd: 0, same: 0, read: 0 }).read += rows.length;
