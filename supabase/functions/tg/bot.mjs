@@ -1003,6 +1003,15 @@ export function glAlertText(kind, p, cfg) {
   // 🏦 (614) بنك مصر — تغيّر رصيد حساب (قراءة دورية). من غير أرقام حسابات كاملة (آخر 4 بس).
   if (t === 'bm_bal') {
     const acc = Array.isArray(p.acc) ? p.acc : [];
+    // (637 · طلب المالك 15/12) اسم الشركة من الإعدادات (label) زي تنبيه الجرس 628: «🏦 الشركة ***1816 EGP: الرصيد كان … ⇐ وأصبح … (−…)»
+    // بيشتغل بس لو القاعدة بعتت label لكل حساب (مفتاح p2 bm_tg_label) — غير كده الشكل القديم زي ما هو.
+    if (acc.length && acc.every((a) => a && a.label)) {
+      const M = (v) => (v == null ? '—' : glFmt(+v));
+      const L2 = acc.slice(0, 20).map((a) => { const d = +a.delta || 0;
+        return '🏦 <b>' + esc(a.label) + '</b> ***' + esc(a.tail || '----') + ' ' + esc(a.cur || '') + ': الرصيد كان ' + M(a.old) + ' ⇐ وأصبح <b>' + M(a.total) + '</b> (' +
+          (d >= 0 ? '+' : '−') + glFmt(Math.abs(d)) + ')' + (a.avail == null || +a.avail === +a.total ? '' : ' · متاح ' + glFmt(+a.avail)); });
+      return L2.join('\n') + (acc.length > 20 ? '\n… و' + (acc.length - 20) + ' حساب كمان' : '') + '\n<i>المطابقة: الإعدادات ← بنك مصر — الأرصدة والمطابقة</i>';
+    }
     const L = acc.slice(0, 20).map((a) => { const d = +a.delta || 0;
       return '💳 ••••' + esc(a.tail || '----') + ' (' + esc(a.cur || '') + '): ' + (d >= 0 ? '⬆️ +' : '⬇️ −') + glFmt(Math.abs(d)) +
         ' · الرصيد <b>' + (a.total == null ? '—' : glFmt(+a.total)) + '</b>' + (a.avail == null ? '' : ' · متاح ' + glFmt(+a.avail)); });
