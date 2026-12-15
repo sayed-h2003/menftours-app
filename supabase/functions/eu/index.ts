@@ -592,7 +592,8 @@ async function dLookup(id: number, q: any, season: string) {
   // (wtg-855w) مشرفين الشركة على البوابة (قراءة بس — GET /packages/supervisors/myCompany) ⇒ رقم + اسم + آخر 4 من الرقم القومي + أيام الاستقبال المتبقية (لو موجودة)
   if (q?.sups) {
     out.sups = rowsOf(await rd('/api/packages/supervisors/myCompany')).slice(0, 300).map((s: any) => { const n = String(s.identityNumber ?? s.national_id ?? s.supervisor?.national_id ?? '').replace(/\D/g, '');
-      const rd0 = s.reception_remaining_days ?? s.supervisor?.reception_remaining_days; return { id: s.empId ?? s.supervisor_id ?? s.id, name: clean(s.employeeName || nm(s) || nm(s.supervisor)), n4: n ? n.slice(-4) : '', co: s.companyID ?? s.company_id ?? null, rdays: rd0 == null || rd0 === '' ? null : Number(rd0) }; }).filter((x: any) => x.id != null);
+      const rd0 = s.reception_remaining_days ?? s.supervisor?.reception_remaining_days; return { id: s.empId ?? s.supervisor_id ?? s.id, name: clean(s.employeeName || nm(s) || nm(s.supervisor)), n4: n ? n.slice(-4) : '', nid: n,   // (V4.880) قرار المالك: الرقم القومي كامل
+ co: s.companyID ?? s.company_id ?? null, rdays: rd0 == null || rd0 === '' ? null : Number(rd0) }; }).filter((x: any) => x.id != null);
   }
   out.errs = out.errs.slice(0, 10);
   return out;

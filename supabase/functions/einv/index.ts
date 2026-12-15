@@ -4,6 +4,7 @@
 //   sync     — einv.sync أو المدير: «مزامنة الآن» (الفواتير المصدرة/المستلمة + الإيصالات + الأكواد) بالفرق.
 //   details  — einv.view: تفاصيل مستند وقت الطلب (مش بتتخزن).   pdf — einv.view: الـPDF من البوابة stream (مش بيتخزن).
 //   قرار المالك 13/12: الرقم يظهر كامل لمستخدمي einv.view — التفاصيل والـPDF فيهم رقم المستلم (ممكن رقم قومي) كامل، ومتاحين لـ einv.view بس (einv_ok('view')) زي الشاشة والتصدير.
+//   (646) كذا شركة تحت نفس المستخدم (einv_settings.cos + p2.einv_multi): sync/test بيلفّوا على الشركات المفعّلة · hint.co = شركة واحدة · details/pdf بياخدوا co (رقم التسجيل).
 //   auto     — pg_cron (einv_auto_fire) بسر داخلي — القاعدة بتقرر المستحق (p2.einv_cron مقفول افتراضياً).
 // التحقق: رمز المستخدم ⇒ einv_ok(act) (الصلاحية + p2.einv_read). كلمة المرور بتتفك جوه السيرفر بس (einv_cred بمفتاح الخدمة) وما بترجعش للمتصفح.
 // النشر: supabase functions deploy einv --no-verify-jwt (التحقق جوه الدالة).
@@ -44,7 +45,7 @@ Deno.serve(async (req) => {
       return json(await runTest(ctx, cred, who));
     }
     if (b.action === 'sync') return json(await runSync(ctx, 'manual', who, b.hint || {}));
-    const r = await runDoc(ctx, b.action, String(b.uuid || ''), who);
+    const r = await runDoc(ctx, b.action, String(b.uuid || ''), who, /^\d{9}$/.test(String(b.co || '')) ? String(b.co) : '');   // (646) co = الشركة
     if (r.res) return new Response(r.res.body, { headers: { ...cors, 'Content-Type': 'application/pdf', 'Content-Disposition': `inline; filename="${String(b.uuid).replace(/[^0-9A-Za-z]/g, '')}.pdf"`, 'Cache-Control': 'no-store' } });
     return json(r.json, r.status);
   } catch (e) {

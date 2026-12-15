@@ -159,9 +159,16 @@ export function parseSelectForm(html: string, base: string) {
     .filter((o) => o.v !== '');
   return sel ? { action, fields, sel, opts } : null;
 }
-export function pickTaxpayer(opts: { v: string; t: string; on: boolean }[], want: string) {
-  const w = String(want || '').trim();
-  if (w) { const x = opts.find((o) => o.v === w) || opts.find((o) => o.t.includes(w)); return x || null; }   // المحدد في الإعدادات (رقم/جزء من الاسم) — لو مش لاقيه ⇒ وقف
+// (646) rin = رقم التسجيل (وضع الشركات): بيتطابق مع قيمة الاختيار أو رقم ظاهر في النص · بعده الاسم بالظبط · بعده جزء من الاسم (في وضع الشركات لازم يبقى واحد بس)
+export function pickTaxpayer(opts: { v: string; t: string; on: boolean }[], want: string, rin = '') {
+  const w = String(want || '').replace(/\s+/g, ' ').trim(), r = /^\d{9}$/.test(String(rin || '')) ? String(rin) : '';
+  if (r) { const re = new RegExp('(^|\\D)' + r + '(\\D|$)'); const x = opts.find((o) => o.v === r) || opts.find((o) => re.test(o.v) || re.test(o.t)); if (x) return x; }
+  if (w) {
+    const x = opts.find((o) => o.v === w) || opts.find((o) => o.t === w); if (x) return x;
+    const inc = opts.filter((o) => o.t.includes(w));
+    return r ? (inc.length === 1 ? inc[0] : null) : inc[0] || null;   // المحدد في الإعدادات (رقم/جزء من الاسم) — لو مش لاقيه ⇒ وقف
+  }
+  if (r) return null;
   return opts.find((o) => o.on) || opts[0] || null;   // الافتراضي: المختار في الصفحة وإلا الأول
 }
 
@@ -191,13 +198,13 @@ export function flowOf(cred: any) {
   const f: any = { ...FLOW_DEFAULT }, ok = (k: string, v: any, re: RegExp) => { if (typeof v === 'string' && re.test(v)) f[k] = v; };
   for (const src of [cred?.flow || {}, cred?.flow_ovr || {}]) {   // المكتشف قبل كده ⇒ وفوقه override المالك
     ok('mode', src.mode, /^(code|ropc|implicit)$/); ok('client_id', src.client_id, /^[A-Za-z0-9_.\-]{3,80}$/); ok('scope', src.scope, /^[A-Za-z0-9_ .:\-]{3,200}$/);
-    ok('redirect_path', src.redirect_path, /^\/[A-Za-z0-9_\-\/]{0,60}$/); ok('taxpayer', src.taxpayer, /^[^<>"]{1,120}$/); ok('user_field', src.user_field, /^[A-Za-z0-9_.\-]{1,60}$/); ok('pw_field', src.pw_field, /^[A-Za-z0-9_.\-]{1,60}$/);
+    ok('redirect_path', src.redirect_path, /^\/[A-Za-z0-9_\-\/]{0,60}$/); ok('taxpayer', src.taxpayer, /^[^<>"]{1,120}$/); ok('taxpayer_rin', src.taxpayer_rin, /^\d{9}$/); ok('user_field', src.user_field, /^[A-Za-z0-9_.\-]{1,60}$/); ok('pw_field', src.pw_field, /^[A-Za-z0-9_.\-]{1,60}$/);
   }
   return f;
 }
 
 // ── الدخول (زي المتصفح) ⇒ {sess} أو {stop: bad_pw|captcha|otp|lockout|login_unknown} أو {err: flow|net} ──
-export type LoginOut = { sess?: any; stop?: string; err?: string; why?: string; flow?: any };
+export type LoginOut = { sess?: any; stop?: string; err?: string; why?: string; flow?: any; co?: boolean };   // (646) co = مشكلة في الشركة دي بس (مش في الحساب) ⇒ من غير قفل عام
 export async function login(ctx: Ctx, E: any, cred: any): Promise<LoginOut> {
   const flow = flowOf(cred), jar = new Jar();
   const oc = await http(ctx, E, 'GET', E.id + '/.well-known/openid-configuration', { jar }); await ctx.sleep(300);
@@ -266,8 +273,8 @@ export async function login(ctx: Ctx, E: any, cred: any): Promise<LoginOut> {
         if (g.st === 200 && !picked && /selecttaxpayer/i.test(new URL(nx).pathname)) {   // (V4.880) اختيار الممول — مرة واحدة
           const SF = parseSelectForm(g.text, nx);
           if (!SF || !SF.opts.length) return { stop: 'login_unknown', why: 'صفحة اختيار الممول من غير قائمة', flow: keep };
-          const o = pickTaxpayer(SF.opts, flow.taxpayer);
-          if (!o) return { stop: 'login_unknown', why: 'الممول المحدد مش في القائمة: ' + SF.opts.map((x) => x.t).join(' / ').slice(0, 300), flow: keep };
+          const o = pickTaxpayer(SF.opts, flow.taxpayer, flow.taxpayer_rin);
+          if (!o) return { stop: 'login_unknown', why: 'الممول المحدد مش في القائمة: ' + SF.opts.map((x) => x.t).join(' / ').slice(0, 300), flow: keep, co: !!flow.taxpayer_rin };
           picked = o.t;
           const p = await http(ctx, E, 'POST', SF.action, { jar, form: true, purpose: 'login', accept: 'text/html', body: new URLSearchParams({ ...SF.fields, [SF.sel]: o.v }).toString(), hdr: { Origin: new URL(E.id).origin, Referer: nx } }); await ctx.sleep(300);
           if (p.st >= 300 && p.st < 400 && p.loc) { nx = new URL(p.loc, SF.action).toString(); continue; }
@@ -315,19 +322,57 @@ export function taxpayerOf(...objs: any[]) {
   return o;
 }
 
-// ── التشبيك العام: جلسة + نداءات قراءة بهدوء + 401 ⇒ تجديد مرة واحدة ──
+// (646) أرقام التسجيل (9 أرقام) في claims التوكن — من المفاتيح اللي شكلها رقم ممول بس
+export function rinsOf(at: string): string[] {
+  const tp = taxpayerOf(jwtClaims(at)), out = new Set<string>();
+  for (const [k, v] of Object.entries(tp)) if (/rin|tin|regist|tax.?id|taxpayer.?id/i.test(k) && /^\d{9}$/.test(String(v))) out.add(String(v));
+  return [...out];
+}
+
+// ══ (646) كذا شركة (ممول) تحت نفس مستخدم البوابة ══
+//  cred.cos = [{rin, nm}] (المفعّلة بس، من einv_cred لو p2.einv_multi شغال) — فاضية ⇒ كل حاجة زي الأول بالظبط.
+//  الجلسات: سر واحد في Vault فيه {"m": {rin: جلسة}} · المؤشر لكل شركة بمفاتيح «<rin>:iss» … · الحالة لكل شركة في co_st.
+//  مشكلة في شركة (مش في القائمة / رقم تسجيل مختلف) ⇒ بتتسجل للشركة دي بس ونكمّل الباقي (من غير قفل عام).
+//  وقف على مستوى الحساب (باسورد غلط/كابتشا/OTP/قفل) ⇒ قفل عام زي الأول ووقف كل الشركات.
+export type Co = { rin: string; nm: string };
+export const cosOf = (cred: any): Co[] => (Array.isArray(cred?.cos) ? cred.cos : [])
+  .filter((c: any) => c && /^\d{9}$/.test(String(c.rin)) && typeof c.nm === 'string' && c.nm.trim().length >= 2 && !/[<>"]/.test(c.nm))
+  .map((c: any) => ({ rin: String(c.rin), nm: c.nm.replace(/\s+/g, ' ').trim() })).slice(0, 20);
+export function sessMapOf(cred: any): Record<string, any> {
+  try { const o = JSON.parse(cred?.sess || ''); return o && typeof o.m === 'object' && o.m && !Array.isArray(o.m) ? { ...o.m } : {}; } catch { return {}; }
+}
+// الجلسات الصالحة بس (منتهية من غير refresh ⇒ تتشال) للشركات المفعّلة — والحد 58000 حرف (بنشيل الأقرب للانتهاء) — الترتيب بالرقم ⇒ نفس النص لو مفيش تغيير
+export function sessMapText(map: Record<string, any>, cos: Co[], now: number): string {
+  const on = new Set(cos.map((c) => c.rin)), m: Record<string, any> = {};
+  for (const [k, v] of Object.entries(map || {})) if (on.has(k) && v && typeof v === 'object' && (v.rt || Number(v.exp) > now)) m[k] = v;
+  const drop = Object.keys(m).sort((a, b) => Number(m[a].exp || 0) - Number(m[b].exp || 0));
+  const txt = () => { const ks = Object.keys(m).sort(); return ks.length ? JSON.stringify({ m: Object.fromEntries(ks.map((k) => [k, m[k]])) }) : ''; };
+  let t = txt(); while (t.length > 58000 && drop.length) { delete m[drop.shift()!]; t = txt(); }
+  return t;
+}
+
 export class Session {
   ctx: Ctx; E: any; cred: any; s: any = null; calls = 0; t0: number; changed = false; failed: LoginOut | null = null; flow: any = null;
   bff = false;
+  co: { rin: string; n: number } | null = null;   // (646) وضع الشركات: الشركة المطلوبة + عدد الشركات ⇒ تأكيد إن التوكن للشركة دي
   constructor(ctx: Ctx, E: any, cred: any) { this.ctx = ctx; this.cred = cred; this.bff = flowOf(cred).mode === 'implicit' && !!E.bff; this.E = this.bff ? { ...E, api: E.bff } : E; this.t0 = ctx.now(); try { this.s = cred.sess ? JSON.parse(cred.sess) : null; } catch { this.s = null; } }
   left() { return BUDGET_MS - (this.ctx.now() - this.t0); }
+  // (646) رقم التسجيل في claims التوكن لازم = الشركة المطلوبة · دخول جديد من غير «اختر الممول» ومن غير رقم في التوكن مع كذا شركة ⇒ مش متأكدين ⇒ مشكلة في الشركة دي بس
+  coOk(at: string, fresh: boolean): string | null {
+    if (!this.co) return at;
+    const r = rinsOf(at), c = this.co; let why = '';
+    if (r.length && !r.includes(c.rin)) why = 'البوابة دخّلتنا على شركة تانية (رقم التسجيل في الجلسة ' + r.join('/') + ' مش ' + c.rin + ') — راجع الاسم زي ما هو ظاهر في «اختر الممول» بالظبط';
+    else if (fresh && !r.length && !this.flow?.taxpayer_name && c.n > 1) why = 'البوابة ما عرضتش «اختر الممول» والجلسة مفيهاش رقم التسجيل — مش قادرين نتأكد إن الدخول على الشركة دي';
+    if (!why) return at;
+    this.failed = { stop: 'login_unknown', co: true, why }; this.s = null; this.changed = true; return null;
+  }
   async token(fresh = false): Promise<string | null> {
     if (this.failed) return null;
     const now = this.ctx.now();
-    if (!fresh && this.s?.at && this.s.exp - 90000 > now) return this.s.at;
-    if (!fresh && this.s?.rt) { const n = await refresh(this.ctx, this.E, this.s); if (n) { this.s = n; this.changed = true; return n.at; } }
+    if (!fresh && this.s?.at && this.s.exp - 90000 > now) return this.coOk(this.s.at, false);
+    if (!fresh && this.s?.rt) { const n = await refresh(this.ctx, this.E, this.s); if (n) { this.s = n; this.changed = true; return this.coOk(n.at, false); } }
     const L = await login(this.ctx, this.E, this.cred); this.flow = L.flow || null;
-    if (L.sess) { this.s = L.sess; this.changed = true; return L.sess.at; }
+    if (L.sess) { this.s = L.sess; this.changed = true; return this.coOk(L.sess.at, true); }
     this.failed = L; this.s = null; this.changed = true; return null;
   }
   async get(path: string, q: Record<string, string | number> = {}, opt: { stream?: boolean; accept?: string } = {}): Promise<Res> {
@@ -346,6 +391,15 @@ export class Session {
     return { st: 401, loc: '', ct: '', text: '', j: null };
   }
 }
+
+// (646) جلسة لشركة: الاسم + الرقم بيروحوا لصفحة «اختر الممول» · الجلسة من الخريطة · الوقت/النداءات من بداية التشغيلة كلها
+function coSession(ctx: Ctx, E: any, base: any, co: Co, map: Record<string, any>, n: number, t0: number, calls: number) {
+  const S = new Session(ctx, E, { ...base, sess: map[co.rin] ? JSON.stringify(map[co.rin]) : '', flow_ovr: { ...(base.flow_ovr || {}), taxpayer: co.nm, taxpayer_rin: co.rin } });
+  S.co = { rin: co.rin, n }; S.t0 = t0; S.calls = calls; return S;
+}
+const flowKeep = (f: any) => { if (!f || !f.client_id) return null; const { taxpayer_name: _n, ...o } = f; return o; };
+const putMap = async (ctx: Ctx, cred: any, map: Record<string, any>) => { const t = sessMapText(map, cosOf(cred), ctx.now()); if (t !== (cred.sess || '')) await ctx.rpc('einv_sess_put', { p_sess: t }); };
+const coName = (c: Co) => c.nm.slice(0, 40);
 
 // ── تحويل الصفوف (أسماء الحقول بأكتر من شكل) ──
 const pk1 = (o: any, ...ks: string[]) => { for (const k of ks) { const v = k.split('.').reduce((a: any, p) => (a == null ? a : a[p]), o); if (v !== undefined && v !== null && v !== '') return v; } return null; };
@@ -375,7 +429,8 @@ export function normCode(c: any) {
 const iso = (ms: number) => new Date(ms).toISOString().slice(0, 19);   // UTC من غير Z (زي أمثلة البوابة)
 
 // ── المزامنة: نوافذ تاريخ من آخر مؤشر (مع 7 أيام تداخل) ⇒ صفحات continuationToken ⇒ einv_ingest (بيكتب المتغير بس) ──
-export async function syncAll(ctx: Ctx, E: any, cred: any, S: Session, only?: string[]) {
+// (646) pre = بادئة مفاتيح المؤشر لكل شركة («<rin>:») — الوضع القديم ''
+export async function syncAll(ctx: Ctx, E: any, cred: any, S: Session, only?: string[], pre = '') {
   const N: any = {}, errs: string[] = []; let more = false;
   const ing = async (kind: 'doc' | 'code', key: string, rows: any[]) => {
     for (let i = 0; i < rows.length; i += 200) {
@@ -388,7 +443,7 @@ export async function syncAll(ctx: Ctx, E: any, cred: any, S: Session, only?: st
   const streams: [string, 'inv' | 'rcpt', 'i' | 'r'][] = [['iss', 'inv', 'i'], ['rec', 'inv', 'r'], ['rcpt_i', 'rcpt', 'i'], ['rcpt_r', 'rcpt', 'r']];
   for (const [key, kind, dir] of streams) {
     if (only && !only.includes(key)) continue;
-    const cur = cred.cursor?.[key] ? Date.parse(cred.cursor[key] + (/Z$/.test(cred.cursor[key]) ? '' : 'Z')) : NaN;
+    const ck = cred.cursor?.[pre + key], cur = ck ? Date.parse(ck + (/Z$/.test(ck) ? '' : 'Z')) : NaN;
     let from = isFinite(cur) ? cur - SEARCH.overlapDays * DAY : Date.parse(String(cred.since) + 'T00:00:00Z') - 2 * 3600000;
     let done = true;
     while (from < nowMs) {
@@ -414,10 +469,13 @@ export async function syncAll(ctx: Ctx, E: any, cred: any, S: Session, only?: st
         pages++;
       } while (tokn && pages < 50);
       (N[key] = N[key] || { new: 0, upd: 0, same: 0, read: 0 }).read += rows.length;
-      if (rows.length) await ing('doc', key, rows);
+      // (646) فاتورة بين شركتين من بتوعنا: بتتسجل من جهة المُصدر بس (وإلا الصف يتقلب i/r مع كل مزامنة)
+      let put = rows;
+      if (dir === 'r' && pre) { const own = new Set((cred.cos || []).map((c: any) => String(c.rin))); put = rows.filter((x: any) => !own.has(String(x.issuer_id || ''))); }
+      if (put.length) await ing('doc', key, put);
       if (na) { N[key].na = true; break; }
       if (!ok) { done = false; more = more || S.left() < 20000; break; }
-      await ctx.rpc('einv_mark', { p: { cursor: { [key]: iso(to) + 'Z' } } });   // النافذة اتقرت كاملة ⇒ المؤشر يتقدم
+      await ctx.rpc('einv_mark', { p: { cursor: { [pre + key]: iso(to) + 'Z' } } });   // النافذة اتقرت كاملة ⇒ المؤشر يتقدم
       from = to;
     }
     if (more) break;   // الوقت/النداءات خلصت ⇒ الباقي في التشغيلة الجاية (خطأ في نوع ⇒ نكمّل الأنواع التانية)
@@ -434,7 +492,7 @@ export async function syncAll(ctx: Ctx, E: any, cred: any, S: Session, only?: st
     } while (pg <= total && pg <= 30 && S.left() > 15000);
     (N.code = N.code || { new: 0, upd: 0, same: 0, read: 0 }).read = rows.length;
     if (rows.length) await ing('code', 'code', rows);
-    if (ok) await ctx.rpc('einv_mark', { p: { cursor: { code: iso(ctx.now()) + 'Z' } } });
+    if (ok) await ctx.rpc('einv_mark', { p: { cursor: { [pre + 'code']: iso(ctx.now()) + 'Z' } } });
   }
   return { N, errs, more, login: true };
 }
@@ -452,15 +510,21 @@ export const STOP_MSG: Record<string, string> = {
 export async function finishLogin(ctx: Ctx, S: Session, who: string) {
   if (S.changed) await ctx.rpc('einv_sess_put', { p_sess: S.s ? JSON.stringify(S.s) : '' });
   const F = S.failed;
+  if (F) await markFail(ctx, F, who);
+  else if (S.flow && S.flow.client_id) await ctx.rpc('einv_mark', { p: { flow: S.flow } });   // بنحفظ مسار الدخول المكتشف بس بعد دخول ناجح
+}
+// وقف على مستوى الحساب ⇒ قفل + تنبيه للمدير · خطأ شبكة/مسار ⇒ حالة بس
+async function markFail(ctx: Ctx, F: LoginOut, who: string, extra: any = {}) {
   if (F?.stop) {
-    await ctx.rpc('einv_mark', { p: { st: 'وقف الدخول: ' + F.stop, lock: F.stop, alert: { code: F.stop, msg: STOP_MSG[F.stop] || F.stop } } });
+    await ctx.rpc('einv_mark', { p: { ...extra, st: 'وقف الدخول: ' + F.stop, lock: F.stop, alert: { code: F.stop, msg: STOP_MSG[F.stop] || F.stop } } });
     await ctx.rpc('einv_audit_add', { p_who: who, p_act: 'login_stop', p_info: { stop: F.stop, why: F.why || '' } });
   } else if (F?.err) {
-    await ctx.rpc('einv_mark', { p: { st: 'تعذّر الدخول (' + F.err + '): ' + String(F.why || '').slice(0, 120) } });
-  } else if (S.flow && S.flow.client_id) await ctx.rpc('einv_mark', { p: { flow: S.flow } });   // بنحفظ مسار الدخول المكتشف بس بعد دخول ناجح
+    await ctx.rpc('einv_mark', { p: { ...extra, st: 'تعذّر الدخول (' + F.err + '): ' + String(F.why || '').slice(0, 120) } });
+  } else if (Object.keys(extra).length) await ctx.rpc('einv_mark', { p: extra });
 }
 
 export async function runTest(ctx: Ctx, cred: any, who: string) {
+  if (cosOf(cred).length) return runTestMulti(ctx, cred, who);
   const E = ctx.E || ENVS[cred.env] || ENVS.prod, S = new Session(ctx, E, { ...cred, sess: '' });   // تجربة = دخول جديد فعلاً
   const at = await S.token(true);
   let tp: any = {};
@@ -481,6 +545,7 @@ export async function runSync(ctx: Ctx, mode: string, who: string, hint: any = {
   if (id == null || id?.code) return { ok: false, err: 'busy', msg: 'فيه مزامنة شغالة أو بدأت من أقل من 30 ثانية' };
   const cred = await ctx.rpc('einv_cred', { p_force: false });
   if (!cred?.ok) { await ctx.rpc('einv_run_end', { p_id: id, p_ok: false, p_n: {}, p_err: cred?.err || 'cred', p_ms: ctx.now() - t0 }); return { ok: false, err: cred?.err || 'cred', lock: cred?.lock || '' }; }
+  if (cosOf(cred).length) return runSyncMulti(ctx, who, hint, cred, id, t0);   // (646)
   const E = ctx.E || ENVS[cred.env] || ENVS.prod, S = new Session(ctx, E, cred);
   let R: any;
   try { R = await syncAll(ctx, E, cred, S, Array.isArray(hint?.only) ? hint.only : undefined); }
@@ -496,14 +561,23 @@ export async function runSync(ctx: Ctx, mode: string, who: string, hint: any = {
 }
 
 // تفاصيل/PDF وقت الطلب (مش بتتخزن) — بنفس الجلسة المحفوظة (لو مقفولة ⇒ رفض من einv_cred)
-export async function runDoc(ctx: Ctx, what: 'details' | 'pdf', uuid: string, who: string): Promise<{ status: number; json?: any; res?: Response }> {
+// (646) co = رقم تسجيل الشركة (المُصدر/المستلم من الشاشة) ⇒ جلستها — مش معروف/مش في القائمة ⇒ أول شركة مفعّلة
+export async function runDoc(ctx: Ctx, what: 'details' | 'pdf', uuid: string, who: string, co = ''): Promise<{ status: number; json?: any; res?: Response }> {
   if (!/^[0-9A-Za-z]{10,64}$/.test(uuid)) return { status: 400, json: { error: 'uuid' } };
   const cred = await ctx.rpc('einv_cred', { p_force: false });
   if (!cred?.ok) return { status: 409, json: { ok: false, err: cred?.err || 'cred', lock: cred?.lock || '' } };
-  const E = ctx.E || ENVS[cred.env] || ENVS.prod, S = new Session(ctx, E, cred);
+  const E = ctx.E || ENVS[cred.env] || ENVS.prod, cos = cosOf(cred);
+  const c = cos.find((x) => x.rin === String(co || '')) || cos[0] || null, map = sessMapOf(cred);
+  const S = c ? coSession(ctx, E, cred, c, map, cos.length, ctx.now(), 0) : new Session(ctx, E, cred);
   const r = await S.get('/api/v1.0/documents/' + uuid + '/' + what, {}, what === 'pdf' ? { stream: true, accept: 'application/pdf' } : {});
-  await finishLogin(ctx, S, who);
-  await ctx.rpc('einv_audit_add', { p_who: who, p_act: what, p_info: { uuid, st: r.st } });
+  if (!c) await finishLogin(ctx, S, who);
+  else {
+    if (S.changed) { if (S.s) map[c.rin] = S.s; else delete map[c.rin]; await putMap(ctx, cred, map); }
+    if (S.failed?.co) await ctx.rpc('einv_mark', { p: { co_st: { [c.rin]: { st: 'مشكلة في الشركة', ok: false, err: S.failed.why || '' } } } });
+    else if (S.failed) await markFail(ctx, S.failed, who);
+  }
+  await ctx.rpc('einv_audit_add', { p_who: who, p_act: what, p_info: { uuid, st: r.st, ...(c ? { co: c.rin } : {}) } });
+  if (r.st === -2 && S.failed?.co) return { status: 409, json: { ok: false, err: 'co', msg: S.failed.why } };
   if (r.st === -2) return { status: 409, json: { ok: false, err: S.failed?.stop || S.failed?.err || 'login', msg: S.failed?.stop ? STOP_MSG[S.failed.stop] : undefined } };
   if (r.st !== 200) return { status: 502, json: { ok: false, err: 'st ' + r.st } };
   if (what === 'pdf') {
@@ -512,4 +586,79 @@ export async function runDoc(ctx: Ctx, what: 'details' | 'pdf', uuid: string, wh
     return { status: 200, res: r.raw };
   }
   return { status: 200, json: { ok: true, d: r.j } };
+}
+
+// ══ (646) التشغيلات في وضع الشركات ══
+const addN = (agg: any, N: any) => { for (const [k, v] of Object.entries(N || {}) as [string, any][]) { const a = agg[k] = agg[k] || { new: 0, upd: 0, same: 0, read: 0 }; for (const f of ['new', 'upd', 'same', 'read']) a[f] += Number(v?.[f]) || 0; } };
+
+async function runSyncMulti(ctx: Ctx, who: string, hint: any, cred: any, id: any, t0: number) {
+  const E = ctx.E || ENVS[cred.env] || ENVS.prod, all = cosOf(cred), st0 = cred.co_st || {};
+  // الأقدم مزامنة الأول (لو الوقت خلص الباقي ياخد دوره المرة الجاية) · hint.co = شركة واحدة بس
+  const cos = all.filter((c) => !hint?.co || c.rin === String(hint.co)).sort((a, b) => String(st0[a.rin]?.at || '').localeCompare(String(st0[b.rin]?.at || '')));
+  const only = Array.isArray(hint?.only) ? hint.only : undefined, map = sessMapOf(cred), base = { ...cred };
+  const N: any = {}, agg: any = {}, out: any[] = [], coSt: any = {}, errs: string[] = [];
+  let calls = 0, more = false, acct: LoginOut | null = null, flow: any = null;
+  for (const co of cos) {
+    if (BUDGET_MS - (ctx.now() - t0) < 30000 || calls >= MAX_CALLS - 5) { more = true; break; }
+    const S = coSession(ctx, E, base, co, map, all.length, t0, calls);
+    let R: any;
+    try { R = await syncAll(ctx, E, base, S, only, co.rin + ':'); }
+    catch (e) { R = { N: {}, errs: [String((e as Error)?.message || e).slice(0, 120)], more: false, login: true }; }
+    calls = S.calls;
+    if (S.changed) { if (S.s) map[co.rin] = S.s; else delete map[co.rin]; }
+    const F = S.failed;
+    if (!F) { const f = flowKeep(S.flow); if (f) { flow = f; base.flow = { ...(base.flow || {}), ...f }; } }   // المسار المكتشف ⇒ الشركات الجاية من غير اكتشاف تاني
+    if (F?.co) {   // مشكلة في الشركة دي بس ⇒ نكمّل الباقي
+      coSt[co.rin] = { st: 'مشكلة في الشركة', ok: false, err: String(F.why || '').slice(0, 300) };
+      out.push({ rin: co.rin, nm: co.nm, ok: false, err: 'co', msg: F.why || '' }); errs.push(coName(co) + ': ' + String(F.why || '').slice(0, 80)); continue;
+    }
+    if (F) {   // على مستوى الحساب (وقف ⇒ قفل عام) أو شبكة/مسار ⇒ نوقف كل الشركات
+      acct = F; coSt[co.rin] = { st: F.stop ? 'وقف الدخول: ' + F.stop : 'تعذّر الدخول (' + F.err + ')', ok: false, err: String(F.stop || F.why || F.err || '').slice(0, 300) };
+      out.push({ rin: co.rin, nm: co.nm, ok: false, err: F.stop || F.err || 'login', msg: F.stop ? STOP_MSG[F.stop] : String(F.why || '').slice(0, 160) }); break;
+    }
+    const okc = R.login && !R.errs.length;
+    N[co.rin] = R.N; addN(agg, R.N);
+    coSt[co.rin] = { st: okc ? 'ok' : 'أخطاء في القراءة', ok: okc, n: R.N, ...(okc ? {} : { err: R.errs.join(' · ').slice(0, 300) }) };
+    out.push({ rin: co.rin, nm: co.nm, ok: okc, n: R.N, ...(okc ? {} : { err: R.errs[0] || '' }) });
+    for (const e of R.errs) errs.push(coName(co) + ': ' + e);
+    if (R.more) { more = true; break; }
+  }
+  await putMap(ctx, cred, map);   // الجلسات مرة واحدة في الآخر (لو اتغيرت بس)
+  const ok = !acct && out.length > 0 && out.every((x) => x.ok);
+  const extra: any = { co_st: coSt, ...(flow ? { flow } : {}) };
+  if (acct) await markFail(ctx, acct, who, extra);
+  else await ctx.rpc('einv_mark', { p: { ...extra, st: ok ? 'ok' : out.length ? 'شركات فيها مشكلة: ' + out.filter((x) => !x.ok).map((x) => x.nm).join('، ').slice(0, 160) : 'مفيش شركة اتقرت', ...(ok ? { alert: null } : {}) } });
+  const err = acct ? (acct.stop || acct.err || 'login') : errs.join(' · ').slice(0, 300);
+  await ctx.rpc('einv_run_end', { p_id: id, p_ok: ok, p_n: { ...agg, co: N, more, calls }, p_err: err, p_ms: ctx.now() - t0 });
+  return { ok, n: agg, cos: out, more, calls, err: acct ? err : (errs[0] || ''), msg: acct?.stop ? STOP_MSG[acct.stop] : undefined };
+}
+
+async function runTestMulti(ctx: Ctx, cred: any, who: string) {
+  const E = ctx.E || ENVS[cred.env] || ENVS.prod, cos = cosOf(cred), map = sessMapOf(cred), base = { ...cred }, t0 = ctx.now();
+  const out: any[] = [], coSt: any = {}; let acct: LoginOut | null = null, flow: any = null;
+  for (const co of cos) {
+    if (BUDGET_MS - (ctx.now() - t0) < 25000) { out.push({ rin: co.rin, nm: co.nm, ok: false, err: 'time', msg: 'الوقت خلص قبل الشركة دي — جرّب تاني' }); continue; }
+    const S = coSession(ctx, E, base, co, map, cos.length, t0, 0);
+    const at = await S.token(true);   // تجربة = دخول جديد فعلاً لكل شركة
+    if (S.changed) { if (S.s) map[co.rin] = S.s; else delete map[co.rin]; }
+    if (at) {
+      const f = flowKeep(S.flow); if (f) { flow = f; base.flow = { ...(base.flow || {}), ...f }; }
+      coSt[co.rin] = { st: 'ok', ok: true };
+      out.push({ rin: co.rin, nm: co.nm, ok: true, picked: S.flow?.taxpayer_name || '', taxpayer: taxpayerOf(jwtClaims(at)) }); continue;
+    }
+    const F = S.failed;
+    if (F?.co) { coSt[co.rin] = { st: 'مشكلة في الشركة', ok: false, err: String(F.why || '').slice(0, 300) }; out.push({ rin: co.rin, nm: co.nm, ok: false, err: 'co', msg: F.why || '' }); continue; }
+    acct = F || { err: 'login' };
+    coSt[co.rin] = { st: F?.stop ? 'وقف الدخول: ' + F.stop : 'تعذّر الدخول', ok: false, err: String(F?.stop || F?.why || F?.err || '').slice(0, 300) };
+    out.push({ rin: co.rin, nm: co.nm, ok: false, err: F?.stop || F?.err || 'login', msg: F?.stop ? STOP_MSG[F.stop] : String(F?.why || '').slice(0, 160) }); break;
+  }
+  await putMap(ctx, cred, map);
+  const ok = !acct && out.length > 0 && out.every((x) => x.ok), any = out.some((x) => x.ok);
+  const extra: any = { co_st: coSt, ...(flow ? { flow } : {}) };
+  if (acct) await markFail(ctx, acct, who, extra);
+  else await ctx.rpc('einv_mark', { p: { ...extra, st: ok ? 'ok' : 'شركات فيها مشكلة: ' + out.filter((x) => !x.ok).map((x) => x.nm).join('، ').slice(0, 160), ...(any ? { lock: '', alert: null } : {}) } });
+  await ctx.rpc('einv_audit_add', { p_who: who, p_act: 'test', p_info: { ok, env: cred.env, cos: out.map((x) => ({ rin: x.rin, ok: x.ok, err: x.err || '' })), stop: acct?.stop || '', err: acct?.err || '' } });
+  const bad = out.find((x) => !x.ok);
+  return { ok, env: cred.env, cos: out, flow: flow ? { client_id: true, mode: flow.mode, redirect: flow.redirect_path } : null,
+    ...(ok ? {} : { err: acct ? (acct.stop || acct.err || 'login') : 'co', msg: acct?.stop ? STOP_MSG[acct.stop] : bad ? coName(bad) + ': ' + String(bad.msg || bad.err || '').slice(0, 200) : '' }) };
 }
