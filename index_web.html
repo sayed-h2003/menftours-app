@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V4.880  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V4.881  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -13234,7 +13234,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "4.880";
+var CLIENT_APP_VERSION = "4.881";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -56823,7 +56823,7 @@ function eipOpen_(acc) {
   if (EIP.acc !== acc) { EIP.d = null; EIP.sel = {}; EIP.pils = {}; EIP.addr = {}; EIP.adOk = {}; EIP.hold = {}; EIP.open = null; EIP.tpl = null; EIP.lay = {}; EIP.layH = ''; EIP.ge = null; EIP.fq = null; }
   EIP.acc = acc; EIP.tab = 'files';
   var ov = document.getElementById('eipOv');
-  if (!ov) { ov = document.createElement('div'); ov.id = 'eipOv'; ov.className = 'eip-ov'; document.body.appendChild(ov); eipCss_(); }
+  if (!ov) { ov = document.createElement('div'); ov.id = 'eipOv'; ov.className = 'eip-ov'; document.body.appendChild(ov); eipCss_(); document.addEventListener('keydown', eipKeyNav_); }
   ov.style.display = 'flex'; ov.innerHTML = '<div class="eip-box"><div class="eip-load">⏳ بيحمّل الملفات…</div></div>';
   eipLoad_();
 }
@@ -56856,6 +56856,7 @@ function eipFind_() {
 function eipDraw_() {
   var ov = document.getElementById('eipOv'); if (!ov || !EIP.d) return;
   var ae = document.activeElement, keepQ = ae && ae.id === 'eipQ' ? [ae.selectionStart, ae.selectionEnd] : null;   // (V4.880) خانة البحث ما تفقدش المؤشر
+  var SCR_ = ['.eip-body', '.eip-tw', '#eipSide'], keepS = SCR_.map(function (q) { var e = ov.querySelector(q); return e ? e.scrollTop : 0; });   // (V4.881) الجدول ما يرجعش للأول
   var D = EIP.d, C = eipCfg_(), P = eipPlan_();
   var tabs = [['files', '🗂️ الملفات'], ['sheet', '📄 معاينة الشيت (' + P.sel.length + ')'], ['set', '⚙️ الإعدادات']].map(function (t) { return '<button class="' + (EIP.tab === t[0] ? 'on' : '') + '" onclick="EIP.tab=\'' + t[0] + '\';eipDraw_()">' + t[1] + '</button>'; }).join('');
   var sync = D.sync ? new Date(D.sync).toLocaleString('ar-EG-u-nu-latn', { dateStyle: 'short', timeStyle: 'short' }) : '—';
@@ -56868,6 +56869,7 @@ function eipDraw_() {
   ov.innerHTML = '<div class="eip-box"><div class="eip-hd"><b>🧾 تجهيز الفواتير الإلكترونية — ' + eipE_(D.co) + '</b><span class="eip-mut">أرقام مقترحة بس — الاعتماد وحجز الأرقام بعد التجربة</span><button class="eip-x" onclick="eipClose_()" title="إغلاق">✕</button></div>' +
     cards + '<div class="eip-tabs">' + tabs + '</div><div class="eip-body">' + body + '</div>' + eipFootHtml_(P) + '</div>';
   if (EIP.tab === 'files' && EIP.open) eipSideLoad_(EIP.open);
+  SCR_.forEach(function (q, i) { var e = ov.querySelector(q); if (e && keepS[i]) e.scrollTop = keepS[i]; });
   if (keepQ) { var qi = document.getElementById('eipQ'); if (qi) { qi.focus(); try { qi.setSelectionRange(keepQ[0], keepQ[1]); } catch (e) {} } }
 }
 function eipVis_(P) {
@@ -56894,7 +56896,7 @@ function eipFilesHtml_(P) {
     '<button class="eip-btn" onclick="eipSelVis_()">☑️ تحديد الجاهز الظاهر</button>' + (P.sel.length ? '<button class="eip-btn" onclick="EIP.sel={};eipDraw_()">إلغاء التحديد</button>' : '') + '</div>';
   var rows = vis.map(function (x) {
     var f = x.f, pr = P.map[f.no], s = EIP_ST_[x.st];
-    return '<tr class="' + (EIP.open === f.no ? 'open' : '') + '" onclick="eipSide_(\'' + eipE_(f.no) + '\')">' +
+    return '<tr data-no="' + eipE_(f.no) + '" class="' + (EIP.open === f.no ? 'open' : '') + '" onclick="eipSide_(\'' + eipE_(f.no) + '\')">' +
       '<td onclick="event.stopPropagation()">' + (x.st === 'ready' ? '<input type="checkbox" ' + (EIP.sel[f.no] ? 'checked' : '') + ' onchange="eipSel_(\'' + eipE_(f.no) + '\',this.checked)">' : '') + '</td>' +
       '<td><b>' + eipE_(f.no) + '</b><div class="eip-mut">' + eipE_(f.nm || '') + '</div></td><td class="ltr">' + eipE_(f.fc || '') + '</td><td>' + eipD_(f.go) + '</td><td>' + eipD_(f.ret) + '</td>' +
       '<td>' + x.n + (f.inf && eipCfg_().inf !== 'include' ? ' <span class="eip-mut">+' + f.inf + ' رضيع</span>' : '') + (f.sup ? ' <span class="eip-mut">+' + f.sup + ' مشرف</span>' : '') + '</td>' +
@@ -56902,14 +56904,31 @@ function eipFilesHtml_(P) {
       '<td class="ltr">' + (f.inv ? eipE_(f.inv) : pr ? '<span class="eip-prop">مقترح: ' + pr.from + (pr.to > pr.from ? ' - ' + pr.to : '') + '</span>' : '') + '</td>' +
       '<td><span class="eip-pill ' + s[1] + '" title="' + eipE_(x.why) + '">' + s[0] + '</span></td></tr>';
   }).join('');
+  // (V4.881) صف إجمالي المعروض بالفلاتر (مش المحدد بس)
+  var T = { f: 0, n: 0, inf: 0, sup: 0, rev: 0, inv: 0, rd: 0 }; vis.forEach(function (x) { T.f++; T.n += x.n; T.inf += +x.f.inf || 0; T.sup += +x.f.sup || 0; T.rev += x.rev || 0; T.inv += x.inv || 0; if (x.st === 'ready') T.rd++; });
+  var tfoot = vis.length && localStorage.getItem('v881_off_eiptot') !== '1' ? '<tfoot><tr class="eip-tot"><td></td><td colspan="4"><b>إجمالي المعروض: ' + T.f + ' ملف</b> <span class="eip-mut">(' + T.rd + ' جاهز)</span></td><td><b>' + T.n + '</b>' +
+    (T.inf && eipCfg_().inf !== 'include' ? ' <span class="eip-mut">+' + T.inf + ' رضيع</span>' : '') + (T.sup ? ' <span class="eip-mut">+' + T.sup + ' مشرف</span>' : '') + '</td><td></td><td><b>' + eipN_(T.rev) + '</b></td><td><b>' + T.inv + '</b></td><td colspan="2"></td></tr></tfoot>' : '';
   var tbl = '<div class="eip-wrap"><div class="eip-tw"><table class="eip-t"><thead><tr><th></th><th>رقم الملف</th><th>الملف الأم</th><th>الذهاب</th><th>العودة</th><th>العدد</th><th>سعر البرنامج</th><th>إجمالي الإيرادات</th><th>الفواتير</th><th>الفواتير الإلكترونية</th><th>الحالة</th></tr></thead><tbody>' +
-    (rows || '<tr><td colspan="11" class="eip-mut" style="text-align:center;padding:24px">مفيش ملفات بالفلاتر دي</td></tr>') + '</tbody></table></div>' +
+    (rows || '<tr><td colspan="11" class="eip-mut" style="text-align:center;padding:24px">مفيش ملفات بالفلاتر دي</td></tr>') + '</tbody>' + tfoot + '</table></div>' +
     (EIP.open ? '<div class="eip-side" id="eipSide"><div class="eip-mut">⏳ بيحمّل المعتمرين…</div></div>' : '') + '</div>';
   return (P.warn ? '<div class="eip-warn">' + eipE_(P.warn) + '</div>' : '') + flt + tbl;
 }
 function eipSel_(no, on) { if (on) EIP.sel[no] = 1; else delete EIP.sel[no]; eipDraw_(); }
 function eipSelVis_() { var P = eipPlan_(); eipVis_(P).forEach(function (x) { if (x.st === 'ready') EIP.sel[x.f.no] = 1; }); eipDraw_(); }
-function eipSide_(no) { EIP.open = EIP.open === no ? null : no; EIP.adEd = false; eipDraw_(); }
+function eipSide_(no) { EIP.open = EIP.open === no ? null : no; EIP.adEd = false; eipDraw_(); eipRowVis_(); }
+/* (V4.881) التنقل بالأسهم بين الملفات (الصف المحدد بيتلوّن وتفاصيله بتفتح) · Esc يقفل التفاصيل */
+function eipRowVis_() { var tr = EIP.open && document.querySelector('#eipOv .eip-t tr[data-no="' + String(EIP.open).replace(/"/g, '') + '"]'); if (tr && tr.scrollIntoView) tr.scrollIntoView({ block: 'nearest' }); }
+function eipKeyNav_(e) {
+  var ov = document.getElementById('eipOv'); if (!ov || ov.style.display === 'none' || EIP.tab !== 'files' || localStorage.getItem('v881_off_eipkeys') === '1') return;
+  var t = e.target, tg = t && t.tagName; if (tg === 'INPUT' || tg === 'TEXTAREA' || tg === 'SELECT' || (t && t.isContentEditable)) return;
+  var vis = EIP._vis || []; if (!vis.length) return;
+  if (e.key === 'Escape' && EIP.open) { e.preventDefault(); EIP.open = null; EIP.ge = null; eipDraw_(); return; }
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+  e.preventDefault();
+  var i = vis.indexOf(EIP.open), j = i < 0 ? 0 : Math.max(0, Math.min(vis.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)));
+  if (vis[j] === EIP.open) return;
+  EIP.open = vis[j]; EIP.adEd = false; EIP.ge = null; eipDraw_(); eipRowVis_();
+}
 function eipPils_(nos, full) {   // المعتمرين (كاش في الذاكرة) — full للتصدير (بيتسجل في التدقيق) ومش بيتخزن
   var need = full ? nos : nos.filter(function (n) { return !EIP.pils[n]; });
   if (!need.length) return Promise.resolve({ ok: true });
@@ -57229,7 +57248,7 @@ function eipCss_() {
     '.eip-body{flex:1;overflow:auto;padding:10px 16px}.eip-flt{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}.eip-flt input,.eip-flt select{border:1px solid #C9D0D6;border-radius:6px;padding:4px 8px;min-height:32px}' +
     '.eip-btn{border:1px solid #C9D0D6;background:#fff;border-radius:8px;padding:6px 12px;cursor:pointer;min-height:34px}.eip-btn.pri{background:#0F766E;border-color:#0F766E;color:#fff}.eip-btn:disabled{opacity:.5;cursor:not-allowed}' +
     '.eip-wrap{display:flex;gap:10px;align-items:flex-start}.eip-tw{flex:1;overflow:auto;border:1px solid #E3E7EA;border-radius:8px;max-height:60vh}' +
-    '.eip-t{width:100%;border-collapse:collapse}.eip-t th{position:sticky;top:0;background:#F6F8F9;padding:6px 8px;text-align:right;white-space:nowrap;font-size:12px}.eip-t td{padding:6px 8px;border-top:1px solid #EEF1F3;white-space:nowrap}.eip-t tr{cursor:pointer}.eip-t tr.open td{background:#E6F4F1}.eip-t tr.bad td{background:#FEE2E2}.eip-t.sm td,.eip-t.sm th{font-size:12px;padding:4px 6px}' +
+    '.eip-t{width:100%;border-collapse:collapse}.eip-t th{position:sticky;top:0;background:#F6F8F9;padding:6px 8px;text-align:right;white-space:nowrap;font-size:12px}.eip-t td{padding:6px 8px;border-top:1px solid #EEF1F3;white-space:nowrap}.eip-t tr{cursor:pointer}.eip-t tr.open td{background:#E6F4F1}.eip-t tfoot td{position:sticky;bottom:0;background:#EEF2F4;border-top:2px solid #C9D0D6;padding:7px 8px;font-size:12.5px}.eip-t tr.bad td{background:#FEE2E2}.eip-t.sm td,.eip-t.sm th{font-size:12px;padding:4px 6px}' +
     '.eip-pill{display:inline-block;padding:2px 8px;border-radius:99px;font-size:12px;font-weight:600}.eip-pill.ok{background:#DCFCE7;color:#166534}.eip-pill.in{background:#E0F2FE;color:#075985}.eip-pill.wr{background:#FEF3C7;color:#92400E}.eip-pill.mu{background:#F1F4F6;color:#5B6470}.eip-pill.dg{background:#FEE2E2;color:#991B1B}' +
     '.eip-prop{color:#0B5C55;font-weight:700}.eip-warn{background:#FFFBEB;border:1px solid #FCD34D;border-radius:8px;padding:8px 12px;margin-bottom:8px}' +
     '.eip-side{width:460px;max-height:60vh;overflow:auto;border:1px solid #E3E7EA;border-radius:8px;padding:10px}.eip-side-h{display:flex;gap:8px;align-items:center;margin-bottom:6px}.eip-calc{margin:6px 0;font-size:12.5px}' +
