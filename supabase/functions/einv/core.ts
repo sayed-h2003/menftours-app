@@ -56,7 +56,7 @@ export const READ_OK: RegExp[] = [
 ];
 const ID_GET_OK = [/^\/\.well-known\/openid-configuration$/, /^\/connect\/userinfo$/];                      // قراءة
 const ID_GET_LOGIN = /^\/[A-Za-z0-9_.\-\/]{1,100}$/;                                                            // خطوات الدخول (authorize/Account/Login/callback…) — GET بس
-const ID_POST_OK = [/^\/connect\/token$/, /^\/(identity\/)?account\/login$/i];   // الدخول نفسه بس
+const ID_POST_OK = [/^\/connect\/token$/, /^\/(identity\/)?account\/login$/i, /^\/(identity\/)?account\/selecttaxpayer$/i];   // الدخول نفسه + اختيار الممول (V4.880)
 const PORTAL_GET_OK = /^\/([A-Za-z0-9_\-\/.]{0,120}\.(js|json)|)$/;            // الصفحة الرئيسية + ملفات js/json العلنية (للاكتشاف) — من غير توكن
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
 
@@ -120,7 +120,9 @@ export function jwtClaims(t: string): any { try { const p = t.split('.')[1].repl
 const attr = (tag: string, a: string) => { const m = tag.match(new RegExp('\\b' + a + '\\s*=\\s*("([^"]*)"|\'([^\']*)\'|([^\\s>]+))', 'i')); return m ? (m[2] ?? m[3] ?? m[4] ?? '') : null; };
 const unent = (s: string) => s.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;|&#x27;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#x2F;/gi, '/');
 const CAPTCHA = /g-recaptcha|grecaptcha|hcaptcha|data-sitekey|captcha/i;
-const OTP = /two-?factor|2fa|\botp\b|verification\s*code|LoginWith2fa|mfa|رمز\s*التحقق|كود\s*التحقق|كلمة\s*المرور\s*لمرة/i;
+const OTP = /two-?factor|\b2fa\b|\botp\b|verification\s*code|LoginWith2fa|\bmfa\b|رمز\s*التحقق|كود\s*التحقق|كلمة\s*المرور\s*لمرة/i;
+// (V4.880) الرابط: نفحص المسار بس (مفكوك) — «%2Fauthorize» جوه ReturnUrl كان بيطابق «2fa» فالدخول كان بيقف «otp» غلط
+const OTP_URL = (u: string) => { try { return /LoginWith2fa|two-?factor|\/otp\b|\/mfa\b|verify-?code/i.test(new URL(u).pathname); } catch { return false; } };
 const LOCKOUT = /locked\s*out|lockout|account\s*(is\s*)?locked|تم\s*(قفل|إيقاف)\s*الحساب|الحساب\s*مقفل/i;
 const BADPW = /invalid\s*(username|user\s*name|email|login|password|credentials)|incorrect|wrong\s*password|غير\s*صحيح|خطأ\s*في\s*(اسم|كلمة)|validation-summary-errors|field-validation-error/i;
 
@@ -140,6 +142,27 @@ export function parseLoginForm(html: string, base: string, flow: any) {
   }
   for (const m of f.matchAll(/<button\b[^>]*>/gi)) { const n = attr(m[0], 'name'), v = attr(m[0], 'value'); if (n && v && /login|sign|دخول/i.test(v)) fields[n] = v; }
   return { action, fields, user, pw, captcha: CAPTCHA.test(f) };
+}
+
+// (V4.880) صفحة «من فضلك اختر الممول» (/Account/SelectTaxpayer) — يوزر واحد عليه كذا شركة: فورم فيه <select> + hidden
+export function parseSelectForm(html: string, base: string) {
+  const forms = [...html.matchAll(/<form\b[^>]*>[\s\S]*?<\/form>/gi)].map((m) => m[0]);
+  const f = forms.find((x) => /<select\b/i.test(x) && !/type\s*=\s*["']?password/i.test(x));
+  if (!f) return null;
+  const open = f.match(/<form\b[^>]*>/i)![0];
+  const action = new URL(unent(attr(open, 'action') || ''), base).toString();
+  const fields: Record<string, string> = {};
+  for (const m of f.matchAll(/<input\b[^>]*>/gi)) { const t = m[0], n = attr(t, 'name'); if (n && (attr(t, 'type') || 'text').toLowerCase() === 'hidden') fields[n] = unent(attr(t, 'value') || ''); }
+  for (const m of f.matchAll(/<button\b[^>]*>/gi)) { const n = attr(m[0], 'name'), v = attr(m[0], 'value'); if (n && v) fields[n] = unent(v); }
+  const sm = f.match(/<select\b[^>]*>([\s\S]*?)<\/select>/i)!; const sel = attr(sm[0].match(/<select\b[^>]*>/i)![0], 'name') || '';
+  const opts = [...sm[1].matchAll(/<option\b([^>]*)>([\s\S]*?)<\/option>/gi)].map((m) => ({ v: unent(attr('<o ' + m[1] + '>', 'value') ?? ''), t: unent(m[2].replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim(), on: /\bselected\b/i.test(m[1]) }))
+    .filter((o) => o.v !== '');
+  return sel ? { action, fields, sel, opts } : null;
+}
+export function pickTaxpayer(opts: { v: string; t: string; on: boolean }[], want: string) {
+  const w = String(want || '').trim();
+  if (w) { const x = opts.find((o) => o.v === w) || opts.find((o) => o.t.includes(w)); return x || null; }   // المحدد في الإعدادات (رقم/جزء من الاسم) — لو مش لاقيه ⇒ وقف
+  return opts.find((o) => o.on) || opts[0] || null;   // الافتراضي: المختار في الصفحة وإلا الأول
 }
 
 // ── اكتشاف client_id/scope/redirect من ملفات البوابة العلنية (من غير دخول ولا توكن) ──
@@ -168,7 +191,7 @@ export function flowOf(cred: any) {
   const f: any = { ...FLOW_DEFAULT }, ok = (k: string, v: any, re: RegExp) => { if (typeof v === 'string' && re.test(v)) f[k] = v; };
   for (const src of [cred?.flow || {}, cred?.flow_ovr || {}]) {   // المكتشف قبل كده ⇒ وفوقه override المالك
     ok('mode', src.mode, /^(code|ropc|implicit)$/); ok('client_id', src.client_id, /^[A-Za-z0-9_.\-]{3,80}$/); ok('scope', src.scope, /^[A-Za-z0-9_ .:\-]{3,200}$/);
-    ok('redirect_path', src.redirect_path, /^\/[A-Za-z0-9_\-\/]{0,60}$/); ok('user_field', src.user_field, /^[A-Za-z0-9_.\-]{1,60}$/); ok('pw_field', src.pw_field, /^[A-Za-z0-9_.\-]{1,60}$/);
+    ok('redirect_path', src.redirect_path, /^\/[A-Za-z0-9_\-\/]{0,60}$/); ok('taxpayer', src.taxpayer, /^[^<>"]{1,120}$/); ok('user_field', src.user_field, /^[A-Za-z0-9_.\-]{1,60}$/); ok('pw_field', src.pw_field, /^[A-Za-z0-9_.\-]{1,60}$/);
   }
   return f;
 }
@@ -190,7 +213,7 @@ export async function login(ctx: Ctx, E: any, cred: any): Promise<LoginOut> {
     if (!flow.redirect_path && found.redirect_path) flow.redirect_path = found.redirect_path;
   }
   flow.scope ||= flow.scope_fallback; flow.redirect_path ||= flow.mode === 'implicit' ? '/login' : '/';   // (V4.879) oidc-client: clientRoot + "login"
-  const keep = { client_id: flow.client_id, scope: flow.scope, redirect_path: flow.redirect_path, mode: flow.mode };
+  const keep: any = { client_id: flow.client_id, scope: flow.scope, redirect_path: flow.redirect_path, mode: flow.mode };
   if (!flow.client_id) return { err: 'flow', why: 'client_id مش لاقيه في ملفات البوابة (اكتبه في app_config einv_flow)', flow: keep };
   const redirect = E.portal + flow.redirect_path;
   const tok = async (body: Record<string, string>) => {
@@ -233,19 +256,29 @@ export async function login(ctx: Ctx, E: any, cred: any): Promise<LoginOut> {
     if (r.st === 0) return { err: 'net', why: r.err || '', flow: keep };
     if (r.st >= 300 && r.st < 400 && r.loc) {
       let nx = new URL(r.loc, F.action).toString();
-      if (OTP.test(nx)) return { stop: 'otp', flow: keep };
+      if (OTP_URL(nx)) return { stop: 'otp', flow: keep };
       if (LOCKOUT.test(nx)) return { stop: 'lockout', flow: keep };
       // (3) نكمّل الـredirects لحد رجوع البوابة بالـcode
-      let k = 0;
+      let k = 0, picked = '';
       while (k++ < 8 && !atRedirect(nx)) {
         const g = await http(ctx, E, 'GET', nx, { jar, accept: 'text/html', purpose: 'login' }); await ctx.sleep(300);
-        if (g.st >= 300 && g.st < 400 && g.loc) { nx = new URL(g.loc, nx).toString(); if (OTP.test(nx)) return { stop: 'otp', flow: keep }; continue; }
+        if (g.st >= 300 && g.st < 400 && g.loc) { nx = new URL(g.loc, nx).toString(); if (OTP_URL(nx)) return { stop: 'otp', flow: keep }; continue; }
+        if (g.st === 200 && !picked && /selecttaxpayer/i.test(new URL(nx).pathname)) {   // (V4.880) اختيار الممول — مرة واحدة
+          const SF = parseSelectForm(g.text, nx);
+          if (!SF || !SF.opts.length) return { stop: 'login_unknown', why: 'صفحة اختيار الممول من غير قائمة', flow: keep };
+          const o = pickTaxpayer(SF.opts, flow.taxpayer);
+          if (!o) return { stop: 'login_unknown', why: 'الممول المحدد مش في القائمة: ' + SF.opts.map((x) => x.t).join(' / ').slice(0, 300), flow: keep };
+          picked = o.t;
+          const p = await http(ctx, E, 'POST', SF.action, { jar, form: true, purpose: 'login', accept: 'text/html', body: new URLSearchParams({ ...SF.fields, [SF.sel]: o.v }).toString(), hdr: { Origin: new URL(E.id).origin, Referer: nx } }); await ctx.sleep(300);
+          if (p.st >= 300 && p.st < 400 && p.loc) { nx = new URL(p.loc, SF.action).toString(); continue; }
+          return { stop: 'login_unknown', why: 'بعد اختيار الممول ' + p.st, flow: keep };
+        }
         if (g.st === 200 && OTP.test(g.text)) return { stop: 'otp', flow: keep };
         if (g.st === 200 && CAPTCHA.test(g.text)) return { stop: 'captcha', flow: keep };
         return { stop: 'login_unknown', why: 'بعد الدخول ' + g.st, flow: keep };   // صفحة موافقة/غير متوقعة ⇒ وقف (مش هنعيد إرسال كلمة المرور)
       }
       if (!atRedirect(nx)) return { stop: 'login_unknown', why: 'redirects', flow: keep };
-      code = takeCode(nx);
+      code = takeCode(nx); if (picked) keep.taxpayer_name = picked;
     } else {
       const t = r.text || '';
       if (LOCKOUT.test(t)) return { stop: 'lockout', flow: keep };
