@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V4.876  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V4.877  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -11985,7 +11985,8 @@ function _canOpenScreen_(page) {
     case 'hbn': return hasPermission('all') || hasPermission('admin') || hasPermission('hotels.view');
     case 'eu': return typeof euCan_ === 'function' && euCan_();
     case 'einv': return typeof einvCan_ === 'function' && einvCan_();   // 🧾 (612)
-    case 'bmx': return typeof bmxCan_ === 'function' && bmxCan_();   // 🏦 (V4.863)
+    case 'bmx': return typeof bmxCan_ === 'function' && bmxCan_();   // 🏦 (V4.863 · V4.877 bm.view)
+    case 'recycleBin': return hasPermission('recycle.view');   // 🗑️ (V4.877) نفس حارس switchPage — كان بيرجع true لأي حد عند الاستعادة بعد الريفريش
     case 'settings': return hasPermission('all') || hasPermission('SETTINGS_BASIC');
     case 'auditLog': return P('AUDIT_LOG');
     case 'stats': return P('STATS');
@@ -13174,7 +13175,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "4.876";
+var CLIENT_APP_VERSION = "4.877";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -13345,11 +13346,13 @@ var PERM_SCREENS = [
   { key: 'hotels',    label: 'برنامج حجوزات الفنادق (الدخول الموحّد)' },
   { key: 'pricing',   label: 'تسعير الرحلات' },
   { key: 'costing',   label: '💰 تكلفة البرامج (تعديل + «تعديل تسعير الرحلات» = فتح الرحلة وتسجيل تسعيرها)' },
-  { key: 'audit',     label: 'سجل التدقيق' },
-  { key: 'live',      label: '📡 المتابعة اللحظية (عرض فقط)' },   // (V4.633) للمدير دائماً، وتُمنح لغيره بصلاحية «عرض»
-  { key: 'stats',     label: 'لوحة الإحصائيات' },
-  { key: 'users',     label: 'إدارة المستخدمين' }
+  // (V4.877) caps: الشاشات اللي ما فيهاش غير «عرض» — خانات الإضافة/التعديل/الحذف كانت ما لهاش أي أثر
+  { key: 'audit',     label: 'سجل التدقيق', caps: ['view'] },
+  { key: 'live',      label: '📡 المتابعة اللحظية (عرض فقط)', caps: ['view'] },   // (V4.633) للمدير دائماً، وتُمنح لغيره بصلاحية «عرض»
+  { key: 'stats',     label: 'لوحة الإحصائيات', caps: ['view'] },
+  { key: 'users',     label: 'إدارة المستخدمين', caps: ['view'] }
 ];
+function _permCapOk_(s, c) { return !s.caps || s.caps.indexOf(c) >= 0; }
 var PERM_CAPS = [
   { key: 'view',   label: 'عرض',   cls: '' },
   { key: 'add',    label: 'إضافة', cls: '' },
@@ -13373,7 +13376,7 @@ function _expandPerms(list) {
     set[t] = true;
     if (PERM_LEGACY_MAP[t]) t = PERM_LEGACY_MAP[t], set[t] = true;
     var dot = t.indexOf('.');
-    if (dot > 0) {
+    if (dot > 0 && t !== 'bm.notif') {   // (V4.877 · 638) bm.notif = تنبيه الجرس بس — ما بيفتحش شاشة البنوك (نفس _expand_perms في القاعدة)
       var scr = t.slice(0, dot), cap = t.slice(dot + 1);
       // (V4.208) صلاحيات متدرجة: كل مستوى يشمل ما دونه — عرض < إضافة < تعديل < حذف
       set[scr + '.view'] = true;
@@ -13436,6 +13439,7 @@ function _buildPermMatrixHtml(prefix) {
     '</tr></thead><tbody>';
   var rows = PERM_SCREENS.map(function(s, i){
     var tds = PERM_CAPS.map(function(c){
+      if (!_permCapOk_(s, c.key)) return '<td class="text-center text-muted" title="الشاشة دي عرض بس">—</td>';
       return '<td class="text-center"><input type="checkbox" class="perm-chk" ' +
         'id="' + prefix + '-' + s.key + '-' + c.key + '" ' +
         'data-prefix="' + prefix + '" data-screen="' + s.key + '" data-cap="' + c.key + '"></td>';
@@ -13443,27 +13447,17 @@ function _buildPermMatrixHtml(prefix) {
     var head = (s.sub && !(PERM_SCREENS[i - 1] || {}).sub) ? '<tr class="table-info"><td colspan="' + (PERM_CAPS.length + 1) + '" class="small fw-bold">🧾 الحسابات العامة — تخصيص الشاشات والنماذج الفرعية <span class="fw-normal text-muted">(اختياري: لو لم تختر أي سطر منها تنطبق صلاحية «الحسابات العامة» أعلاه على كل الشاشات · لو اخترت سطراً واحداً تصبح كل شاشة بصلاحيتها هنا فقط)</span></td></tr>' : '';
     return head + '<tr' + (s.sub ? ' style="background:#f8fafc;"' : '') + '><td' + (s.sub ? ' style="padding-right:22px;font-size:12px;"' : '') + '>' + s.label + '</td>' + tds + '</tr>';
   }).join('');   // (V4.703) صلاحيات الفنادق من زر 🏨 فقط
+  // (V4.877) الصلاحيات الخاصة من مصدر واحد (PERM_EXTRAS_) — نفس القائمة في نموذج المستخدم ومصفوفة كل المستخدمين
+  var xchk = function (x) {
+    var id = prefix + '-x-' + x[0].replace(/[^a-z0-9]/gi, '_'), mc = x[0] === 'msg.use';
+    return '<div class="form-check m-0"><input class="form-check-input perm-extra' + (mc ? ' mc-perm' : '') + '" type="checkbox"' + (mc ? ' checked' : '') + ' value="' + x[0] + '" id="' + id + '"' + (x[4] ? ' data-grp="' + x[4] + '"' : '') + '>' +
+      '<label class="form-check-label small" for="' + id + '"' + (x[3] ? ' title="' + escapeHtml_(x[3]) + '"' : '') + '>' + (x[2] || x[1]) + '</label></div>';
+  };
   var extras =
-    '<div class="d-flex flex-wrap gap-3 align-items-center mt-1">' +
-      '<div class="form-check m-0"><input class="form-check-input perm-extra" type="checkbox" value="bookings.print" id="' + prefix + '-x-print"><label class="form-check-label small" for="' + prefix + '-x-print">🖨️ طباعة</label></div>' +
-      '<div class="form-check m-0"><input class="form-check-input perm-extra" type="checkbox" value="bookings.approve" id="' + prefix + '-x-approve"><label class="form-check-label small" for="' + prefix + '-x-approve">✅ اعتماد الإشعار</label></div>' +
-      '<div class="form-check m-0"><input class="form-check-input perm-extra" type="checkbox" value="ministry.approve" id="' + prefix + '-x-mfApprove"><label class="form-check-label small" for="' + prefix + '-x-mfApprove" title="اعتماد ملف مراجعة الوزارة يدوياً — الاعتماد التلقائي بسبب رقم القيد لا يحتاج هذه الصلاحية">✅ اعتماد ملف مراجعة الوزارة</label></div>' +
-      '<div class="form-check m-0"><input class="form-check-input perm-extra" type="checkbox" value="visas.finance" id="' + prefix + '-x-vzFinance"><label class="form-check-label small" for="' + prefix + '-x-vzFinance" title="الجانب المالي في شاشة التأشيرات والوكلاء: أسعار الوكلاء + المستحق + كشوف حساب الوكلاء + الإحصائيات المالية. من يسجّل ويتابع فقط لا يرى هذه البيانات.">💰 الجانب المالي للتأشيرات والوكلاء</label></div>' +
-      '<div class="form-check m-0"><input class="form-check-input perm-extra" type="checkbox" value="masar.use" id="' + prefix + '-x-masarUse"><label class="form-check-label small" for="' + prefix + '-x-masarUse" title="شاشة «مزامنة نسك مسار» في التأشيرات: عرض المجموعات واعتماد حالتها وفتح ملفات منها">🛰️ مزامنة مسار</label></div>' +
-      '<div class="form-check m-0"><input class="form-check-input perm-extra" type="checkbox" value="masar.wallet" id="' + prefix + '-x-masarWallet"><label class="form-check-label small" for="' + prefix + '-x-masarWallet" title="(V4.784) يظهر في شاشة متابعة الوكلاء رصيد محفظة نسك مسار المتاح لكل وكيل ووقت آخر تحديث">💳 رصيد محفظة مسار</label></div>' +
-      '<div class="form-check m-0"><input class="form-check-input perm-extra" type="checkbox" value="eu.view" id="' + prefix + '-x-euView"><label class="form-check-label small" for="' + prefix + '-x-euView" title="(V4.838) شاشة «بوابة العمرة»: رحلات وملفات ومعتمري البوابة المصرية للعمرة + السجل المالي وطلبات الإضافة + زرار التحديث">🕋 بوابة العمرة</label></div>' +
-      '<div class="form-check m-0"><input class="form-check-input perm-extra" type="checkbox" value="eu.draft" id="' + prefix + '-x-euDraft"><label class="form-check-label small" for="' + prefix + '-x-euDraft" title="(V4.849 · 598) م2: «🧪 رفع كمسودة تجريبية» على بوابة العمرة من معالج تجهيز الملف (مسودة «لم يتم التوجيه» + حذفها) — من غير توجيه ولا خصم">🧪 رفع مسودة على البوابة</label></div>' +
-      '<div class="form-check m-0"><input class="form-check-input perm-extra" type="checkbox" value="einv.view" id="' + prefix + '-x-einvView"><label class="form-check-label small" for="' + prefix + '-x-einvView" title="(612) شاشة «الفاتورة الإلكترونية»: الفواتير المصدرة والمستلمة والإيصالات والأكواد من بوابة الضرائب (قراءة بس) + التفاصيل + PDF + Excel">🧾 الفاتورة الإلكترونية</label></div>' +
-      '<div class="form-check m-0"><input class="form-check-input perm-extra" type="checkbox" value="einv.sync" id="' + prefix + '-x-einvSync"><label class="form-check-label small" for="' + prefix + '-x-einvSync" title="(612) زرار «🔄 مزامنة الآن» في شاشة الفاتورة الإلكترونية (بيشمل العرض). الإعدادات واختبار الدخول للمدير بس">🔄 مزامنة الفاتورة الإلكترونية</label></div>' +
-      '<div class="form-check m-0"><input class="form-check-input perm-extra" type="checkbox" value="gl.approve"id="' + prefix + '-x-glApprove"><label class="form-check-label small" for="' + prefix + '-x-glApprove" title="اعتماد التغييرات التي تحدث على القيود بعد تسجيلها (تعديل مصدرها بالشاشات) — المدير يملكها تلقائياً">✅ اعتماد تغييرات القيود</label></div>' +
-      '<div class="form-check m-0"><input class="form-check-input perm-extra" type="checkbox" value="settings_basic" id="' + prefix + '-x-settingsBasic"><label class="form-check-label small" for="' + prefix + '-x-settingsBasic" title="الشركات والوكلاء واللوجوهات + تنبيه البريد اليومي + تنبيه تيليجرام اليومي + الحقول الإلزامية في الإشعار">⚙️ إعدادات أساسية</label></div>' +
-      '<div class="form-check m-0"><input class="form-check-input perm-extra" type="checkbox" value="trips.client_link" id="' + prefix + '-x-clientLink"><label class="form-check-label small" for="' + prefix + '-x-clientLink" title="إنشاء/إلغاء روابط قراءة-فقط لعملاء الرحلة">🔗 رابط العميل</label></div>' +
-      '<div class="form-check m-0"><input class="form-check-input perm-extra" type="checkbox" value="r70.sim" id="' + prefix + '-x-r70sim"><label class="form-check-label small" for="' + prefix + '-x-r70sim" title="فتح نموذج محاكاة افتراضية لقاعدة عودة الـ70% (بدون أي تأثير على البيانات)">🧪 محاكاة قاعدة الـ70%</label></div>' +
-      '<div class="form-check m-0"><input class="form-check-input perm-extra" type="checkbox" value="payroll.prepare" id="' + prefix + '-x-prPrep"><label class="form-check-label small" for="' + prefix + '-x-prPrep" title="(V4.809) تجهيز شيت الرواتب الشهري وتعديل أرقامه + إدارة الموظفين">💼 تجهيز الرواتب</label></div>' +
-      '<div class="form-check m-0"><input class="form-check-input perm-extra" type="checkbox" value="payroll.approve" id="' + prefix + '-x-prAppr"><label class="form-check-label small" for="' + prefix + '-x-prAppr" title="(V4.809) المدير المالي: اعتماد شيت الرواتب (يسجل قيد الاستحقاق ويقفل الشيت) أو إرجاعه بملاحظة + قواعد الغياب وأنواع البنود">✅ اعتماد الرواتب</label></div>' +
-      '<div class="form-check m-0"><input class="form-check-input perm-extra" type="checkbox" value="payroll.approve_alt" id="' + prefix + '-x-prAlt"><label class="form-check-label small" for="' + prefix + '-x-prAlt" title="(V4.809) اعتماد بديل لشيت الرواتب في غياب المدير المالي — بيتسجل مين ووقته">🔁 اعتماد بديل للرواتب</label></div>' +
-      '<div class="form-check m-0"><input class="form-check-input perm-extra" type="checkbox" value="ai.use" id="' + prefix + '-x-aiUse"><label class="form-check-label small" for="' + prefix + '-x-aiUse" title="شاشة «المحاسب الذكي»: أسئلة عن الحسابات والكشوف والقيود — يقرأ بصلاحيات المستخدم نفسه فقط ولا يسجّل شيئاً">🧠 المحاسب الذكي</label></div>' +
-      '<div class="form-check m-0"><input class="form-check-input perm-extra mc-perm" type="checkbox" checked value="msg.use" id="' + prefix + '-x-msgUse"><label class="form-check-label small" for="' + prefix + '-x-msgUse" title="(V4.810) مركز الرسائل الداخلي — شغال افتراضياً لكل المستخدمين؛ إلغاؤه يحفظ msg.off">✉️ الرسائل</label></div>' +
+    '<div class="d-flex flex-wrap gap-3 align-items-center mt-1">' + PERM_EXTRAS_.filter(function (x) { return !x[4]; }).map(xchk).join('') + '</div>' +
+    '<div class="border rounded p-2 mt-2" style="background:#f0f9ff;"><div class="small fw-bold mb-1">🏦 البنوك <span class="fw-normal text-muted">(أي صلاحية هنا — غير التنبيهات — بتفتح شاشة البنوك للعرض · الإعدادات والاستكشاف للمدير بس)</span></div>' +
+      '<div class="d-flex flex-wrap gap-3 align-items-center">' + PERM_EXTRAS_.filter(function (x) { return x[4] === 'bm'; }).map(xchk).join('') + '</div></div>' +
+    '<div class="d-flex flex-wrap gap-3 align-items-center mt-2">' +
       '<div class="form-check m-0"><input class="form-check-input perm-admin" type="checkbox" value="admin" id="' + prefix + '-x-admin" data-prefix="' + prefix + '"><label class="form-check-label small fw-bold text-danger" for="' + prefix + '-x-admin">👑 ADMIN (كل الصلاحيات)</label></div>' +
     '</div>';
   return head + rows + '</tbody></table></div>' + extras;
@@ -13478,6 +13472,15 @@ function _initPermMatrix(prefix) {
   });
   var adminChk = box.querySelector('.perm-admin');
   if (adminChk) adminChk.addEventListener('change', function(){ _permAdminToggle(prefix, this.checked); });
+  // 🏦 (V4.877) أي صلاحية بنوك (غير التنبيهات) ⇒ «فتح شاشة البنوك» معاها (زي توسيع x.y ⇒ x.view) · شيل العرض ⇒ يشيل الباقي
+  box.querySelectorAll('.perm-extra[data-grp="bm"]').forEach(function (c) {
+    c.addEventListener('change', function () {
+      var all = box.querySelectorAll('.perm-extra[data-grp="bm"]'), v = box.querySelector('.perm-extra[value="bm.view"]');
+      if (this.value === 'bm.notif') return;   // التنبيه لوحده من غير الشاشة
+      if (this.value !== 'bm.view' && this.checked && v) v.checked = true;
+      if (this.value === 'bm.view' && !this.checked) all.forEach(function (o) { if (o.value !== 'bm.notif') o.checked = false; });
+    });
+  });
 }
 function _chk(prefix, screen, cap) { return document.getElementById(prefix + '-' + screen + '-' + cap); }
 function _permCascade(prefix, el) {
@@ -13543,9 +13546,39 @@ function _permsSummaryCompact(permString) {
 // 📊 مصفوفة صلاحيات كل المستخدمين — تُعرض تلقائياً أسفل الجدول (targetId افتراضي permMatrixInline)
 /* 🧩 (V4.817) مصفوفة كل المستخدمين بقت بتعرض كمان الصلاحيات الخاصة (اللي في نموذج المستخدم بس) وصلاحيات برنامج الفنادق 🏨.
    إيقاف: localStorage.v817_off_pmx='1' */
-var PERM_EXTRAS_ = [['bookings.print', '🖨️ طباعة الإشعار'], ['bookings.approve', '✅ اعتماد الإشعار'], ['ministry.approve', '✅ اعتماد ملف الوزارة'], ['visas.finance', '💵 مالية التأشيرات'],
-  ['masar.use', '🛰️ مزامنة مسار'], ['masar.wallet', '💳 محفظة مسار'], ['eu.view', '🕋 بوابة العمرة'], ['eu.draft', '🧪 رفع مسودة على البوابة'], ['einv.view', '🧾 الفاتورة الإلكترونية'], ['einv.sync', '🔄 مزامنة الفاتورة الإلكترونية'], ['gl.approve', '✅ اعتماد تغييرات القيود'], ['settings_basic', '⚙️ إعدادات أساسية'], ['trips.client_link', '🔗 رابط العميل'],
-  ['r70.sim', '🧪 محاكاة 70%'], ['payroll.prepare', '💼 تجهيز الرواتب'], ['payroll.approve', '✅ اعتماد الرواتب'], ['payroll.approve_alt', '🔁 اعتماد بديل'], ['ai.use', '🧠 المحاسب الذكي'], ['msg.use', '✉️ الرسائل']];
+// [المفتاح, اسم قصير للمصفوفة, اسم نموذج المستخدم, شرح, المجموعة] — (V4.877) المصدر الوحيد للصلاحيات الخاصة (النموذج + المصفوفة)
+var PERM_EXTRAS_ = [
+  ['bookings.print', '🖨️ طباعة الإشعار', '🖨️ طباعة', ''],
+  ['bookings.approve', '✅ اعتماد الإشعار', '✅ اعتماد الإشعار', ''],
+  ['ministry.approve', '✅ اعتماد ملف الوزارة', '✅ اعتماد ملف مراجعة الوزارة', 'اعتماد ملف مراجعة الوزارة يدوياً — الاعتماد التلقائي بسبب رقم القيد لا يحتاج هذه الصلاحية'],
+  ['visas.finance', '💵 مالية التأشيرات', '💰 الجانب المالي للتأشيرات والوكلاء', 'الجانب المالي في شاشة التأشيرات والوكلاء: أسعار الوكلاء + المستحق + كشوف حساب الوكلاء + الإحصائيات المالية. من يسجّل ويتابع فقط لا يرى هذه البيانات.'],
+  ['masar.use', '🛰️ مزامنة مسار', '🛰️ مزامنة مسار', 'شاشة «مزامنة نسك مسار» في التأشيرات: عرض المجموعات واعتماد حالتها وفتح ملفات منها + طباعة التأشيرات'],
+  ['masar.wallet', '💳 محفظة مسار', '💳 رصيد محفظة مسار', '(V4.784) يظهر في شاشة متابعة الوكلاء رصيد محفظة نسك مسار المتاح لكل وكيل ووقت آخر تحديث'],
+  ['eu.view', '🕋 بوابة العمرة', '🕋 بوابة العمرة', '(V4.838) شاشة «بوابة العمرة»: رحلات وملفات ومعتمري البوابة المصرية للعمرة + السجل المالي وطلبات الإضافة + زرار التحديث'],
+  ['eu.draft', '🧪 رفع مسودة على البوابة', '🧪 رفع مسودة على البوابة', '(V4.849 · 598) م2: «🧪 رفع كمسودة تجريبية» على بوابة العمرة من معالج تجهيز الملف (مسودة «لم يتم التوجيه» + حذفها) — من غير توجيه ولا خصم'],
+  ['einv.view', '🧾 الفاتورة الإلكترونية', '🧾 الفاتورة الإلكترونية', '(612) شاشة «الفاتورة الإلكترونية»: الفواتير المصدرة والمستلمة والإيصالات والأكواد من بوابة الضرائب (قراءة بس) + التفاصيل + PDF + Excel'],
+  ['einv.sync', '🔄 مزامنة الفاتورة الإلكترونية', '🔄 مزامنة الفاتورة الإلكترونية', '(612) زرار «🔄 مزامنة الآن» في شاشة الفاتورة الإلكترونية (بيشمل العرض). الإعدادات واختبار الدخول للمدير بس'],
+  ['gl.approve', '✅ اعتماد تغييرات القيود', '✅ اعتماد تغييرات القيود', 'اعتماد التغييرات التي تحدث على القيود بعد تسجيلها (تعديل مصدرها بالشاشات) — المدير يملكها تلقائياً'],
+  ['settings_basic', '⚙️ إعدادات أساسية', '⚙️ إعدادات أساسية', 'الشركات والوكلاء واللوجوهات + تنبيه البريد اليومي + تنبيه تيليجرام اليومي + الحقول الإلزامية في الإشعار'],
+  ['trips.client_link', '🔗 رابط العميل', '🔗 رابط العميل', 'إنشاء/إلغاء روابط قراءة-فقط لعملاء الرحلة'],
+  ['r70.sim', '🧪 محاكاة 70%', '🧪 محاكاة قاعدة الـ70%', 'فتح نموذج محاكاة افتراضية لقاعدة عودة الـ70% (بدون أي تأثير على البيانات)'],
+  ['payroll.prepare', '💼 تجهيز الرواتب', '💼 تجهيز الرواتب', '(V4.809) تجهيز شيت الرواتب الشهري وتعديل أرقامه + إدارة الموظفين'],
+  ['payroll.approve', '✅ اعتماد الرواتب', '✅ اعتماد الرواتب', '(V4.809) المدير المالي: اعتماد شيت الرواتب (يسجل قيد الاستحقاق ويقفل الشيت) أو إرجاعه بملاحظة + قواعد الغياب وأنواع البنود'],
+  ['payroll.approve_alt', '🔁 اعتماد بديل', '🔁 اعتماد بديل للرواتب', '(V4.809) اعتماد بديل لشيت الرواتب في غياب المدير المالي — بيتسجل مين ووقته'],
+  ['ai.use', '🧠 المحاسب الذكي', '🧠 المحاسب الذكي', 'شاشة «المحاسب الذكي»: أسئلة عن الحسابات والكشوف والقيود — يقرأ بصلاحيات المستخدم نفسه فقط ولا يسجّل شيئاً'],
+  ['msg.use', '✉️ الرسائل', '✉️ الرسائل', '(V4.810) مركز الرسائل الداخلي — شغال افتراضياً لكل المستخدمين؛ إلغاؤه يحفظ msg.off'],
+  // 🏦 (V4.877 · 638) البنوك — مش صف شاشة عشان رمز delete القديم ما يمنحهاش · القاعدة: _bm_can
+  ['bm.view', '👁 فتح البنوك', '👁 فتح شاشة البنوك', 'شاشة البنوك: الأرصدة + سجل تغيّر الرصيد + حالة المزامنة + الشركات الموقوفة + عرض المواعيد — أرقام الحسابات آخر 4 أرقام بس', 'bm'],
+  ['bm.acct_full', '🔢 أرقام كاملة', '🔢 أرقام الحسابات كاملة', 'رقم الحساب كامل في الأرصدة والتحويلات (من/إلى) وتفاصيل التحويل', 'bm'],
+  ['bm.recon', '⚖️ المطابقة', '⚖️ رصيد البرنامج والفرق', 'عمود «رصيد البرنامج» و«الفرق» مع الدفاتر وكارت المطابقة', 'bm'],
+  ['bm.tx', '🔁 التحويلات', '🔁 تبويب التحويلات', 'تبويب التحويلات + تفاصيل كل تحويل', 'bm'],
+  ['bm.rcpt', '🧾 الإيصالات', '🧾 الإيصال الرسمي', 'تنزيل الإيصال الرسمي PDF من البنك وإرفاقه بالقيد', 'bm'],
+  ['bm.sync', '🔄 مزامنة', '🔄 مزامنة الآن', 'زرار «مزامنة الآن» (قراءة بس من البنك)', 'bm'],
+  ['bm.link', '🔗 ربط بالدفتر', '🔗 ربط الحساب بالدفتر', 'ربط حساب البنك بكود حساب في الدليل + التتبّع والتنبيه', 'bm'],
+  ['bm.sched', '⏰ المواعيد', '⏰ تعديل مواعيد المزامنة', 'تعديل مواعيد المزامنة التلقائية (العرض مع فتح الشاشة)', 'bm'],
+  ['bm.logins', '🏢 الشركات والدخول', '🏢 الشركات وبيانات الدخول', 'إضافة/تعديل شركات البنك (الحذف للمدير بس) وبيانات دخولها + استئناف الشركة الموقوفة بعد تغيير كلمة المرور', 'bm'],
+  ['bm.notif', '🔔 تنبيهات البنوك', '🔔 تنبيهات البنوك في الجرس', 'استلام تنبيهات تغيّر الرصيد والتحويلات في جرس البرنامج (من غير ما يفتح الشاشة)', 'bm']
+];
 function _pmxExtraHas_(set, k, isAdmin) { if (isAdmin) return true; if (k === 'msg.use') return !set['msg.off']; return !!set[k]; }
 function _pmxHb_(u, isAdmin) {   // [{lbl, v}] لكل شاشة فنادق + المدينة + المالية + الإصدار
   var low = (typeof hbuParse_ === 'function' ? hbuParse_(u.permissions) : String(u.permissions || '').split(',')).map(function (x) { return String(x).trim().toLowerCase(); });
@@ -13556,20 +13589,46 @@ function _pmxHb_(u, isAdmin) {   // [{lbl, v}] لكل شاشة فنادق + ال
   ['hb_city.mk', 'hb_city.md', 'hb_fin.cost', 'hb_fin.sale', 'hb_fin.margin', 'hb_act.confirm', 'hb_act.stmt'].forEach(function (c) { out.push({ yes: def(c) }); });
   return out;
 }
+/* 🧰 (V4.877) عمود العهد (للعرض بس): العهد اللي المستخدم مسؤول عنها (cust_desk.users) أو له فيها حذف المُقيَّد (cfg.del) — من cd_admin_list (للمدير)،
+   بتتحمّل مرة واحدة مع المصفوفة. التعديل من إعدادات العهد بس. */
+var _PMX_CD_ = { st: 0, d: null, last: null };
+function _pmxDesks_(un) {
+  if (_PMX_CD_.st !== 2) return '<span class="text-muted">' + (_PMX_CD_.st === 3 ? '—' : '…') + '</span>';
+  var u = String(un || '').toLowerCase(), out = [];
+  (_PMX_CD_.d || []).forEach(function (x) {
+    var own = (x.users || []).some(function (z) { return String(z).toLowerCase() === u; }), del = (x.del || []).some(function (z) { return String(z).toLowerCase() === u; });
+    if (own || del) out.push((own ? '👤 ' : '🗑 ') + escapeHtml_(x.name || x.acc));
+  });
+  return out.length ? out.join('<br>') : '<span class="text-muted">·</span>';
+}
+function _pmxDesksLoad_() {
+  if (_PMX_CD_.st) return;
+  if (typeof glSbRpc_ !== 'function' || !hasPermission('admin')) { _PMX_CD_.st = 3; return; }
+  _PMX_CD_.st = 1;
+  var again = function () { if (_PMX_CD_.last) setTimeout(function () { try { _renderPermMatrix(_PMX_CD_.last[0], _PMX_CD_.last[1]); } catch (e) {} }, 0); };
+  try {
+    glSbRpc_('cd_admin_list', {}).then(function (d) { _PMX_CD_.d = (d && d.desks) || []; _PMX_CD_.st = 2; again(); }, function () { _PMX_CD_.st = 3; again(); });
+  } catch (e) { _PMX_CD_.st = 3; }
+}
 function _renderPermMatrix(users, targetId) {
   var body = document.getElementById(targetId || 'permMatrixInline');
   if (!body) return;
+  _PMX_CD_.last = [users, targetId];
   if (!users.length) { body.innerHTML = '<div class="text-muted">لا يوجد مستخدمون</div>'; return; }
   // رأس بعمودين: الشاشة (colspan=caps) ثم صف الصلاحيات
   var topCols = PERM_SCREENS.map(function(s){ return '<th colspan="' + PERM_CAPS.length + '" class="text-center" style="background:#e2e8f0;">' + s.label + '</th>'; }).join('');
-  var subCols = PERM_SCREENS.map(function(){ return PERM_CAPS.map(function(c){ return '<th class="text-center ' + c.cls + '" style="font-size:10.5px; padding:2px 4px;">' + c.label + '</th>'; }).join(''); }).join('');
+  var subCols = PERM_SCREENS.map(function(s){ return PERM_CAPS.map(function(c){ return '<th class="text-center ' + c.cls + '" style="font-size:10.5px; padding:2px 4px;">' + (_permCapOk_(s, c.key) ? c.label : '—') + '</th>'; }).join(''); }).join('');
   var pmx = true; try { pmx = localStorage.getItem('v817_off_pmx') !== '1'; } catch (eP) {}
   var hbScr = (window.HBP_SCR_ || []), hbFl = ['مكة', 'المدينة', 'التكلفة', 'البيع', 'الهامش', 'تأكيد حجز', 'كشف حساب'];
   var LVI = { none: '<span class="text-muted">·</span>', view: '👁', add: '➕', edit: '✏️', 'delete': '🗑' };
+  var xOth = PERM_EXTRAS_.filter(function (x) { return !x[4]; }), xBm = PERM_EXTRAS_.filter(function (x) { return x[4] === 'bm'; }), xAll = xOth.concat(xBm);
   if (pmx) {
-    topCols += '<th colspan="' + PERM_EXTRAS_.length + '" class="text-center" style="background:#fde68a;">⭐ صلاحيات خاصة</th>' +
+    _pmxDesksLoad_();
+    topCols += '<th colspan="' + xOth.length + '" class="text-center" style="background:#fde68a;">⭐ صلاحيات خاصة</th>' +
+      '<th colspan="' + xBm.length + '" class="text-center" style="background:#bfdbfe;">🏦 البنوك</th>' +
+      '<th rowspan="2" class="text-center" style="background:#e9d5ff;font-size:10.5px;min-width:110px;" title="العهد اللي المستخدم مسؤول عنها (👤) أو له فيها «حذف المُقيَّد» (🗑) — من إعدادات العهد، للعرض بس">🧰 العهد</th>' +
       '<th colspan="' + (hbScr.length + hbFl.length) + '" class="text-center" style="background:#bae6fd;">🏨 برنامج الحجوزات والفنادق</th>';
-    subCols += PERM_EXTRAS_.map(function (x) { return '<th class="text-center" style="font-size:10.5px;padding:2px 4px;min-width:62px;">' + x[1] + '</th>'; }).join('') +
+    subCols += xAll.map(function (x) { return '<th class="text-center" style="font-size:10.5px;padding:2px 4px;min-width:62px;"' + (x[3] ? ' title="' + escapeHtml_(x[3]) + '"' : '') + '>' + x[1] + '</th>'; }).join('') +
       hbScr.map(function (k) { return '<th class="text-center" style="font-size:10.5px;padding:2px 4px;" title="المستوى: 👁 عرض · ➕ إضافة · ✏️ تعديل · 🗑 حذف">' + k[1] + '</th>'; }).join('') +
       hbFl.map(function (x) { return '<th class="text-center" style="font-size:10.5px;padding:2px 4px;">' + x + '</th>'; }).join('');
   }
@@ -13578,13 +13637,15 @@ function _renderPermMatrix(users, targetId) {
     var isAdmin = set['admin'] || set['all'];
     var tds = PERM_SCREENS.map(function(s){
       return PERM_CAPS.map(function(c){
+        if (!_permCapOk_(s, c.key)) return '<td class="text-center text-muted" style="padding:2px 4px;background:#f8fafc;">—</td>';
         var yes = isAdmin || set[s.key + '.' + c.key];
         return '<td class="text-center" style="padding:2px 4px; ' + (yes ? 'background:#dcfce7;' : '') + '">' + (yes ? '✔️' : '<span class="text-muted">·</span>') + '</td>';
       }).join('');
     }).join('');
     if (pmx) {
       var cell = function (yes, txt) { return '<td class="text-center" style="padding:2px 4px; ' + (yes ? 'background:#dcfce7;' : '') + '">' + (txt || (yes ? '✔️' : '<span class="text-muted">·</span>')) + '</td>'; };
-      tds += PERM_EXTRAS_.map(function (x) { return cell(_pmxExtraHas_(set, x[0], isAdmin)); }).join('');
+      tds += xAll.map(function (x) { return cell(_pmxExtraHas_(set, x[0], isAdmin)); }).join('');
+      tds += '<td style="padding:2px 4px;font-size:10.5px;white-space:nowrap;">' + _pmxDesks_(u.username) + '</td>';
       tds += _pmxHb_(u, isAdmin).map(function (o) { return o.lvl !== undefined ? cell(o.lvl !== 'none', LVI[o.lvl]) : cell(o.yes); }).join('');
     }
     return '<tr><td class="fw-bold" style="position:sticky; right:0; background:#fff; white-space:nowrap;">' + escapeHtml_(u.username) +
@@ -33074,7 +33135,7 @@ function _notifDetail_(id) {
   var go = function (fn) { return 'glDlgClose();' + fn; };
   var btns = (n.client ? '<button class="btn btn-primary fw-bold" onclick="' + go('_accOpenByName_(\'' + _accJs_(n.client) + '\')') + '">📂 فتح حساب العميل</button>' : '') +
     (k[1] && typeof switchPage === 'function' && (k[1] !== 'bmx' || (typeof bmxCan_ === 'function' && bmxCan_())) ? '<button class="btn btn-outline-primary fw-bold" onclick="' + go(k[1] === 'bmx' ? 'bmxOpen_()' : /^hb_/.test(String(n.type || '')) ? 'notifGoHb_(\'' + String(n.type) + '\',\'' + ((String(n.message || '').match(/(?:^|[^A-Za-z0-9])([A-Z]{1,2}[0-9]{2,6})(?![A-Za-z0-9])/) || [])[1] || '') + '\')' : 'notifGoSec_(\'' + k[1] + '\',\'' + String(n.id || '').replace(/[^A-Za-z0-9_-]/g, '') + '\')') + '">↗ فتح ' + k[2] + '</button>' : '') +
-    (bmMk.length && typeof bmxGlOn_ === 'function' && bmxGlOn_() ? bmMk.map(function (p, i) { var dl = (+p[3] || 0) - (+p[2] || 0); return dl ? '<button class="btn btn-success fw-bold" onclick="glDlgClose();bmxNotifGl_(' + i + ')">➕ ' + (dl > 0 ? 'تسجيله إيداع بنكي' : 'تسجيله سحب من البنك') + (bmMk.length > 1 ? ' (' + esc(p[6].slice(-4)) + ')' : '') + '</button>' : ''; }).join('') : '') +
+    (bmMk.length && typeof bmxGlCan_ === 'function' && bmxGlCan_() ? bmMk.map(function (p, i) { var dl = (+p[3] || 0) - (+p[2] || 0); return dl ? '<button class="btn btn-success fw-bold" onclick="glDlgClose();bmxNotifGl_(' + i + ')">➕ ' + (dl > 0 ? 'تسجيله إيداع بنكي' : 'تسجيله سحب من البنك') + (bmMk.length > 1 ? ' (' + esc(p[6].slice(-4)) + ')' : '') + '</button>' : ''; }).join('') : '') +
     '<button class="btn btn-outline-danger" onclick="glDlgClose();_notifDismiss_(\'' + n.id + '\')">🗑 حذف التنبيه</button><button class="btn btn-outline-secondary" onclick="glDlgClose()">إغلاق</button>';
   glDlg(k[0], '<div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:12px 14px;font-size:14.5px;line-height:1.9;white-space:pre-wrap;word-break:break-word">' + esc(n.message) + '</div>' +
     '<div class="mt-2">' + row('الوقت', n.date) + row('العميل', n.client) + row('الرحلة', n.trip) + '</div><div class="d-flex gap-2 flex-wrap mt-3">' + btns + '</div>', 520);
@@ -54507,7 +54568,8 @@ function vzMasarLogLoad_() {
 /* 🖨️ (V4.785) طباعة تأشيرات المجموعة من منصة التأشيرات (visa.mofa.gov.sa): سكربت Tampermonkey يملأ الجواز/التأشيرة/الجنسية لكل معتمر، الموظف يكتب رمز الصورة فقط
    (لا قراءة آلية للرمز — قاعدة ثابتة)، ثم يحفظ PDF باسم «الاسم - الجواز» في المجلد المختار أو التنزيلات/تأشيرات/<المجموعة>. المهمة تُمرَّر في رابط الصفحة (#smp=…) بلا أي كتابة في القاعدة.
    بيانات المعتمرين (الاسم/الجواز/رقم التأشيرة/الحالة) من «تقرير المعتمرين» (533). الإيقاف: localStorage.v785_off_vzprint='1' */
-function vzPrintOn_() { try { return localStorage.getItem('v785_off_vzprint') !== '1' && typeof hasPermission === 'function' && (hasPermission('masar.use') || hasPermission('visas.view')); } catch (e) { return false; } }
+// (V4.877 · قرار المالك 2(أ)) الطباعة بصلاحية «مزامنة مسار» بس (زي _mz_can في القاعدة) — إيقاف: localStorage v877_off_vzprt=1 ⇒ ترجع لـ visas.view كمان
+function vzPrintOn_() { try { return localStorage.getItem('v785_off_vzprint') !== '1' && typeof hasPermission === 'function' && (hasPermission('masar.use') || (localStorage.getItem('v877_off_vzprt') === '1' && hasPermission('visas.view'))); } catch (e) { return false; } }
 function vzPrintOpen(no, people) {
   try { vzxInit_(); } catch (eX) {}
   if (!vzPrintOn_()) return;
@@ -55678,7 +55740,7 @@ function bmBalSyncNow_() {
       else if (j && j.skip === 'cooldown') say('<span class="text-warning">⏱️ لازم 5 دقايق بين كل مزامنة والتانية لنفس الشركة (عشان البنك ما يقفلش الدخول) — جرّب بعد ' + (+j.wait > 60 ? Math.ceil(+j.wait / 60) + ' دقيقة' : (+j.wait || 60) + ' ثانية') + '.</span>');
       else if (j && j.skip === 'busy') say('<span class="text-warning">فيه مزامنة شغّالة دلوقتي — استناها تخلص وحدّث العرض.</span>');
       else if (j && (j.skip === 'off' || j.skip === 'probe-off')) say('<span class="text-warning">المزامنة موقوفة من مفتاح الإيقاف (bm_bal).</span>');
-      else if (j && j.err === 'admin') say('<span class="text-danger">للمدير فقط.</span>');
+      else if (j && j.err === 'admin') say('<span class="text-danger">لا تملك صلاحية مزامنة البنك.</span>');   // (V4.877) دالة bm بترجع err:'admin' لأي رفض 42501
       else if (j && j.err === 'no-token') say('<span class="text-danger">توكن GitHub (BM_GH_TOKEN) مش متسجّل في Supabase — المزامنة اليدوية محتاجاه.</span>');
       else if (j && j.err === 'no-621') say('<span class="text-danger">ملف القاعدة 621 لسه ما اتطبّقش.</span>');
       else say('<span class="text-danger">تعذّر بدء المزامنة' + (j && (j.err || j.skip) ? ' (' + vzEsc(String(j.err || j.skip)) + ')' : '') + '.</span>');
@@ -55761,7 +55823,7 @@ function bmLoginsRender_() {
       + '<td class="small">' + (l.user_set ? 'مستخدم ••••' + E(l.user_tail || '') + ' · ' + (l.pw_set ? 'كلمة مرور ✓' : '<span class="text-danger">بلا كلمة مرور</span>') : '<span class="text-danger">بلا بيانات دخول</span>') + '</td>'
       + '<td class="small">' + E(String(l.n_acct || 0)) + ' حساب</td>'
       + '<td><label class="small"><input type="checkbox"' + (l.active ? ' checked' : '') + ' onchange="bmLoginToggle_(' + l.id + ',this.checked)"> مزامنة</label></td>'
-      + '<td class="text-nowrap"><button class="btn btn-sm btn-outline-secondary py-0" onclick="bmLoginEdit_(' + l.id + ')" title="تعديل الاسم/بيانات الدخول">✏️</button> <button class="btn btn-sm btn-outline-danger py-0" onclick="bmLoginDel_(' + l.id + ')">🗑️</button></td></tr>';
+      + '<td class="text-nowrap"><button class="btn btn-sm btn-outline-secondary py-0" onclick="bmLoginEdit_(' + l.id + ')" title="تعديل الاسم/بيانات الدخول">✏️</button> ' + (bmCan_('admin') ? '<button class="btn btn-sm btn-outline-danger py-0" onclick="bmLoginDel_(' + l.id + ')">🗑️</button>' : '') + '</td></tr>';
   }).join('');
   x.innerHTML = '<div class="border rounded p-2 bg-light">'
     + '<div class="small text-muted mb-1">الدخول الأساسي («' + E(prim.label || 'الأساسي') + '») بيتدار من قسم «بنك مصر — الاستكشاف» فوق. هنا بتضيف شركات إضافية، كل واحدة بمستخدم بنك مصر الخاص بيها، وأرصدتها بتظهر في الأعلى ضمن المزامنة التلقائية.</div>'
@@ -55848,7 +55910,24 @@ function bmBalLogHtml_() {
    بتستخدم نفس دوال الشاشة القديمة (bm_bal_get · bmBalSyncNow_ · bmAcctLink_ · bmLoginsLoad_). الإيقاف: localStorage.v862_off_bmx='1' ⇒ يرجع كارت الإعدادات القديم. */
 var BMX = { tab: 'bal', sort: 'co', sch: null, schErr: '' };
 function bmxOn_() { try { return localStorage.getItem('v862_off_bmx') !== '1'; } catch (e) { return true; } }
-function bmxCan_() { return bmxOn_() && bmBalOn_() && typeof hasPermission === 'function' && hasPermission('admin'); }
+/* 🔐 (V4.877 · 638) صلاحيات البنوك التفصيلية (قرار المالك 15/12): bm.view · bm.acct_full · bm.recon · bm.tx · bm.rcpt · bm.sync · bm.link · bm.sched · bm.logins · bm.notif
+   — الاستكشاف/اختبار الدخول/التقارير/الحذف وكروت الإعدادات للمدير بس. القاعدة هي الحكم (_bm_can — p2.bm_perm). إيقاف الواجهة: localStorage v877_off_bmperm=1 ⇒ للمدير بس زي الأول. */
+function bmPermOn_() { try { return localStorage.getItem('v877_off_bmperm') !== '1'; } catch (e) { return true; } }
+function bmCan_(lvl) {
+  if (typeof hasPermission !== 'function') return false;
+  if (hasPermission('admin')) return true;
+  if (!bmPermOn_() || lvl === 'admin') return false;
+  return hasPermission('bm.' + (lvl || 'view'));
+}
+// «➕ قيد» من تغيّر رصيد/تحويل/تنبيه: bm.view + صلاحية إضافة سند بنكي في الحسابات (القاعدة بتتحقق تاني وقت الحفظ)
+function bmxGlCan_() {
+  if (!bmxGlOn_() || !bmCan_('view')) return false;
+  if (hasPermission('admin')) return true;
+  try { if ((!GL.can || !Object.keys(GL.can).length)) { var o = glBootLoad_(); if (o && o.can) { GL.can = o.can; GL.isAdmin = !!o.isAdmin; } } } catch (e) {}
+  if (GL.can && Object.keys(GL.can).length) return glSubCan_('bank', 'add');
+  return hasPermission('gl_bank.add') || hasPermission('gl.add');
+}
+function bmxCan_() { return bmxOn_() && bmBalOn_() && bmCan_('view'); }
 function bmxCss_() {
   if (document.getElementById('bmxCss')) return;
   var st = document.createElement('style'); st.id = 'bmxCss';
@@ -55929,7 +56008,7 @@ function bmxCss_() {
   document.head.appendChild(st);
 }
 function bmxOpen_(tab) {   // (V4.863) تبويب عادي في البرنامج بدل نافذة فوق الشاشات
-  if (!bmxCan_()) { _showPopup('شاشة البنوك للمدير فقط', 'error'); return; }
+  if (!bmxCan_()) { _showPopup(bmPermOn_() ? 'لا تملك صلاحية شاشة البنوك' : 'شاشة البنوك للمدير فقط', 'error'); return; }
   if (tab) BMX.tab = tab;
   if (document.getElementById('section-bmx')) { switchPage('bmx'); return; }
   bmxInit_();
@@ -55942,7 +56021,7 @@ function bmxInit_() {
   if (!document.getElementById('bmxOv')) {
     root.innerHTML = '<div id="bmxOv"><div class="bx-box"><div class="bx-hd"><div class="bx-th"><h2 class="bx-ttl">🏦 البنوك — بنك مصر</h2>'
       + '<div class="d-flex align-items-center gap-2 flex-wrap"><span class="small" style="color:#cbd5e1">آخر مزامنة: <b id="bmxLast">—</b></span>'
-      + '<button class="btn btn-sm btn-warning fw-bold" id="bmBalSyncBtn" onclick="bmBalSyncNow_()">🔄 مزامنة الآن</button>'
+      + (bmCan_('sync') ? '<button class="btn btn-sm btn-warning fw-bold" id="bmBalSyncBtn" onclick="bmBalSyncNow_()">🔄 مزامنة الآن</button>' : '')
       + '<button class="btn btn-sm btn-outline-light" onclick="bmxLoad_()" title="تحديث العرض">↻</button></div></div>'
       + '<div class="bx-tabs" id="bmxTabs"></div></div>'
       + '<div class="bx-bd"><div id="bmxHold"></div><div id="bmxSyncSt" class="mb-1" style="display:none"></div><div id="bmBalSyncMsg" class="small mb-1"></div><div id="bmxBody"><div class="text-muted p-3">⏳ جارٍ التحميل…</div></div></div></div><div id="bmxMd"></div></div>';
@@ -55987,7 +56066,9 @@ function bmxHoldLoad_() {
     var L = (res && res.ok === true && res.held) || []; BMX.held = L;
     box.innerHTML = L.map(function (h) {
       var E = vzEsc, at = ''; try { at = new Date(h.at).toLocaleString('en-GB', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); } catch (e) {}
-      return '<div class="alert alert-danger py-2 px-3 mb-1"><div><b>⛔ ' + E(h.label || '') + ': ' + E(BMX_HOLD_WHY_[h.why] || h.why || '') + '</b> <span class="small">(' + E(at) + ')</span> — <b>موقوفة من المزامنة مؤقتاً</b> عشان الحساب ما يتحظرش.</div>'
+      var hd = '<div class="alert alert-danger py-2 px-3 mb-1"><div><b>⛔ ' + E(h.label || '') + ': ' + E(BMX_HOLD_WHY_[h.why] || h.why || '') + '</b> <span class="small">(' + E(at) + ')</span> — <b>موقوفة من المزامنة مؤقتاً</b> عشان الحساب ما يتحظرش.</div>';
+      if (!bmCan_('logins')) return hd + '<div class="small mt-1">المسؤول عن دخولات البنك محتاج يغيّر كلمة المرور ويرجّع المزامنة.</div></div>';   // (V4.877) الاستئناف بصلاحية bm.logins
+      return hd
         + '<div class="small mt-1">1) غيّر كلمة المرور من موقع البنك نفسه · 2) حدّثها هنا في «⏰ المواعيد والشركات» ← الشركة ← تعديل · 3) دوس الزرار:</div>'
         + '<button class="btn btn-sm ' + (h.pw_new ? 'btn-success' : 'btn-outline-secondary') + ' mt-1" onclick="bmxHoldClear_(' + Number(h.id) + ')">✅ تم تغيير كلمة المرور — رجّع المزامنة</button>'
         + (h.pw_new ? ' <span class="small text-success">✓ كلمة المرور اتحدّثت في البرنامج</span>' : ' <span class="small text-muted">(لسه كلمة المرور ما اتحدّثتش في البرنامج)</span>')
@@ -56004,13 +56085,13 @@ function bmxHoldClear_(id, retry) {
 }
 function bmxClose_() { bmxMdClose_(); }
 function bmxMdClose_() { var m = document.getElementById('bmxMd'); if (m) m.innerHTML = ''; }
-function bmxTab_(t) { BMX.tab = t; bmxRender_(); if (t === 'set') { bmxSchLoad_(); bmLoginsLoad_(); } }
+function bmxTab_(t) { BMX.tab = t; bmxRender_(); if (t === 'set') { bmxSchLoad_(); if (bmCan_('logins')) bmLoginsLoad_(); } }
 function bmxLoad_() {
   var b = document.getElementById('bmxBody'); if (!b) return;
   var ok = vzMasarRpc_('bm_bal_get', {}, function (res, why) {
     if (!res || res.ok !== true) { b.innerHTML = '<div class="bx-card text-danger">تعذّر التحميل: ' + vzEsc(/bm_bal_get|PGRST202|Could not find/.test(why || '') ? 'ملف القاعدة 614 لسه ما اتطبقش' : (why || '')) + '</div>'; return; }
     BMB.d = res; bmxRender_();
-    if (BMX.tab === 'set') { bmxSchLoad_(); bmLoginsLoad_(); }
+    if (BMX.tab === 'set') { bmxSchLoad_(); if (bmCan_('logins')) bmLoginsLoad_(); }
     bmxHoldLoad_();
   });
   if (!ok) b.innerHTML = '<div class="bx-card text-danger">الاتصال بقاعدة البيانات غير متاح الآن</div>';
@@ -56022,7 +56103,8 @@ function bmxSeen_(a) {   // (V4.863) آخر قراءة فعلية للحساب: 
 function bmxRender_() {
   var E = vzEsc, d = BMB.d || {}, logins = d.logins || [];
   var tb = document.getElementById('bmxTabs');
-  if (tb) tb.innerHTML = [['bal', '💰 الأرصدة'], ['tx', '🔁 التحويلات'], ['set', '⏰ المواعيد والشركات']].map(function (t) { return '<button class="bx-tab' + (BMX.tab === t[0] ? ' on' : '') + '" onclick="bmxTab_(\'' + t[0] + '\')">' + t[1] + '</button>'; }).join('');
+  if (BMX.tab === 'tx' && !bmCan_('tx')) BMX.tab = 'bal';   // (V4.877) التحويلات بصلاحية bm.tx
+  if (tb) tb.innerHTML = [['bal', '💰 الأرصدة'], ['tx', '🔁 التحويلات'], ['set', bmCan_('logins') ? '⏰ المواعيد والشركات' : '⏰ المواعيد']].filter(function (t) { return t[0] !== 'tx' || bmCan_('tx'); }).map(function (t) { return '<button class="bx-tab' + (BMX.tab === t[0] ? ' on' : '') + '" onclick="bmxTab_(\'' + t[0] + '\')">' + t[1] + '</button>'; }).join('');
   var la = document.getElementById('bmxLast'); if (la) la.textContent = d.checked_at ? bmAt_(d.checked_at) : 'لسه مفيش';
   if (BMB.co == null) BMB.co = '*';
   if (BMB.co !== '*' && !logins.some(function (l) { return String(l.id) === String(BMB.co); })) BMB.co = '*';
@@ -56038,7 +56120,8 @@ function bmxCoBar_() {
   return '<div class="d-flex align-items-center gap-2 flex-wrap mb-1"><label class="small fw-bold text-muted mb-0">الشركة:</label><select class="form-select form-select-sm" style="width:auto" onchange="BMB.co=this.value;bmxRender_()"><option value="*"' + (BMB.co === '*' ? ' selected' : '') + '>كل الشركات</option>'
     + logins.map(function (l) { return '<option value="' + E(String(l.id)) + '"' + (String(BMB.co) === String(l.id) ? ' selected' : '') + '>' + E(l.label || ('#' + l.id)) + (l.active ? '' : ' (موقوفة)') + '</option>'; }).join('') + '</select></div>';
 }
-function bmxDiff_(a) { var p = a.prog == null ? null : +a.prog, t = a.bank_total == null ? null : +a.bank_total; return (p == null || t == null || !a.gl) ? null : Math.round((t - p) * 100) / 100; }
+function bmxRc_() { var c = BMB.d && BMB.d.can; return bmCan_('recon') && !(c && c.recon === false); }   // (V4.877) رصيد البرنامج والفرق: bm.recon
+function bmxDiff_(a) { if (!bmxRc_()) return null; var p = a.prog == null ? null : +a.prog, t = a.bank_total == null ? null : +a.bank_total; return (p == null || t == null || !a.gl) ? null : Math.round((t - p) * 100) / 100; }
 function bmxBalHtml_() {
   var E = vzEsc, d = BMB.d || {}, accs = d.accounts || [];
   var f = BMB.co === '*' ? accs.slice() : accs.filter(function (a) { return String(a.login_id) === String(BMB.co); });
@@ -56078,7 +56161,7 @@ function bmxBalHtml_() {
     + '<div class="d-flex align-items-center gap-1"><label class="small text-muted mb-0">ترتيب حسب</label><select class="form-select form-select-sm" style="width:auto" onchange="BMX.sort=this.value;bmxRender_()">'
     + [['co', 'الشركة'], ['bal', 'الرصيد (الأكبر)'], ['diff', 'الفرق (الأكبر)'], ['upd', 'آخر تحديث'], ['name', 'اسم الحساب']].map(function (o) { return '<option value="' + o[0] + '"' + (BMX.sort === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div></div>'
     + (cards || '<div class="bx-card text-muted">' + (accs.length ? 'مفيش حسابات للشركة دي.' : 'لسه مفيش حسابات — هتظهر بعد أول مزامنة ناجحة.') + '</div>')
-    + '<div class="small text-muted mt-2">🔔 بعد كل مزامنة فيها تغيير رصيد أو فرق جديد مع الدفاتر في حساب متتبّع، بيوصل تنبيه في جرس البرنامج لأصحاب صلاحية الحسابات (اسم الحساب ورقمه) وتليجرام.</div>';
+    + '<div class="small text-muted mt-2">🔔 بعد كل مزامنة فيها تغيير رصيد أو فرق جديد مع الدفاتر في حساب متتبّع، بيوصل تنبيه في جرس البرنامج لأصحاب صلاحية «تنبيهات البنوك» (اسم الحساب + آخر 4 أرقام) وتليجرام.</div>';
 }
 // (V4.875 · طلب المالك 14/12) تصميم أوضح لتبويب الأرصدة: شريط أدوات واحد + كروت ملخّص بالعملة (المتاح/تحت التحصيل) + كارت المطابقة
 //   + كارت لكل شركة (حالة المطابقة + إجمالي كل عملة) وجدول مضغوط: الحساب (النوع + العملة + الرقم) · الأرصدة · رصيد البرنامج · الفرق كشارة. إيقاف: localStorage v875_off_bm_bal2=1
@@ -56100,13 +56183,13 @@ function bmxBal2Html_(f, keys, sums, cnt) {
   var E = vzEsc, d = BMB.d || {}, order = ['EGP', 'SAR', 'USD'], curN = { EGP: 'جنيه مصري', SAR: 'ريال سعودي', USD: 'دولار أمريكي' };
   var av = {}, un = {};
   f.forEach(function (a) { var c = a.cur || '—'; if (a.bank_avail != null && !isNaN(+a.bank_avail)) av[c] = (av[c] || 0) + (+a.bank_avail); if (a.bank_unc != null && !isNaN(+a.bank_unc)) un[c] = (un[c] || 0) + (+a.bank_unc); });
-  var st = bmxStat_(f);
+  var st = bmxStat_(f), rc = bmxRc_();
   var bar = '<div class="b2-bar"><div class="g">'
     + ((d.logins || []).length > 1 ? '<label>الشركة</label><select class="form-select form-select-sm" style="width:auto" onchange="BMB.co=this.value;bmxRender_()"><option value="*"' + (BMB.co === '*' ? ' selected' : '') + '>كل الشركات</option>'
       + (d.logins || []).map(function (l) { return '<option value="' + E(String(l.id)) + '"' + (String(BMB.co) === String(l.id) ? ' selected' : '') + '>' + E(l.label || ('#' + l.id)) + (l.active ? '' : ' (موقوفة)') + '</option>'; }).join('') + '</select>' : '')
     + '<label>ترتيب</label><select class="form-select form-select-sm" style="width:auto" onchange="BMX.sort=this.value;bmxRender_()">'
     + [['co', 'الشركة'], ['bal', 'الرصيد (الأكبر)'], ['diff', 'الفرق (الأكبر)'], ['upd', 'آخر تحديث']].map(function (o) { return '<option value="' + o[0] + '"' + (BMX.sort === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div>'
-    + '<div class="g"><span class="b2-pill">' + f.length + ' حساب</span>' + (st.bad ? '<span class="b2-pill dang">⚠️ ' + st.bad + ' غير مطابق</span>' : (f.length && !st.na ? '<span class="b2-pill ok">✓ الكل مطابق</span>' : ''))
+    + '<div class="g"><span class="b2-pill">' + f.length + ' حساب</span>' + (!rc ? '' : st.bad ? '<span class="b2-pill dang">⚠️ ' + st.bad + ' غير مطابق</span>' : (f.length && !st.na ? '<span class="b2-pill ok">✓ الكل مطابق</span>' : ''))
     + '<span class="b2-pill" title="آخر مزامنة">🕒 ' + (d.checked_at ? bmAt_(d.checked_at) : 'لسه مفيش') + '</span></div></div>';
   var sum = keys.length ? '<div class="b2-sum">' + keys.map(function (c) {
       return '<div class="b2-card ' + bmxCuCls_(c) + '"><div class="l"><span>إجمالي ' + E(curN[c] || c) + '</span><span>' + cnt[c] + ' حساب</span></div>'
@@ -56114,8 +56197,8 @@ function bmxBal2Html_(f, keys, sums, cnt) {
         + '<div class="b2-kv"><span>المتاح</span><b>' + E(bmNum_(av[c] || 0)) + '</b></div>'
         + '<div class="b2-kv"><span>تحت التحصيل</span><b class="' + ((un[c] || 0) ? 'w' : '') + '">' + ((un[c] || 0) ? E(bmNum_(un[c])) : '—') + '</b></div></div>';
     }).join('')
-    + '<div class="b2-card st"><div class="l"><span>المطابقة مع الدفاتر</span><span>' + (BMB.co === '*' ? 'كل الشركات' : 'الشركة المختارة') + '</span></div><div class="b2-st">'
-    + '<div><span class="ok">✓ مطابق</span><span>' + st.ok + '</span></div><div><span class="dang">⚠️ غير مطابق</span><span>' + st.bad + '</span></div><div><span style="color:var(--bx-m)">غير مربوط بكود</span><span>' + st.na + '</span></div></div></div></div>' : '';
+    + (!rc ? '</div>' : '<div class="b2-card st"><div class="l"><span>المطابقة مع الدفاتر</span><span>' + (BMB.co === '*' ? 'كل الشركات' : 'الشركة المختارة') + '</span></div><div class="b2-st">'
+    + '<div><span class="ok">✓ مطابق</span><span>' + st.ok + '</span></div><div><span class="dang">⚠️ غير مطابق</span><span>' + st.bad + '</span></div><div><span style="color:var(--bx-m)">غير مربوط بكود</span><span>' + st.na + '</span></div></div></div></div>') : '';
   // تجميع بالشركة
   var g = {}, ks = [];
   f.forEach(function (a) { var k = String(a.login_id == null ? '' : a.login_id); if (!g[k]) { g[k] = { name: a.company || 'شركة', rows: [] }; ks.push(k); } g[k].rows.push(a); });
@@ -56124,12 +56207,12 @@ function bmxBal2Html_(f, keys, sums, cnt) {
     var G = g[k], s = {}, last = '', cs = bmxStat_(G.rows);
     G.rows.forEach(function (a) { if (a.bank_total != null && !isNaN(+a.bank_total)) { var c = a.cur || '—'; s[c] = (s[c] || 0) + (+a.bank_total); } var t = bmxSeen_(a); if (t && String(t) > last) last = String(t); });
     var sk = Object.keys(s).sort(function (x, y) { var i = order.indexOf(x), j = order.indexOf(y); return (i < 0 ? 9 : i) - (j < 0 ? 9 : j); });
-    var pill = cs.bad ? '<span class="b2-pill dang">⚠️ ' + cs.bad + ' غير مطابق</span>' : (cs.ok && !cs.na ? '<span class="b2-pill ok">✓ مطابق</span>' : (cs.na === G.rows.length ? '<span class="b2-pill">غير مربوط</span>' : '<span class="b2-pill warn">' + cs.na + ' غير مربوط</span>'));
+    var pill = !rc ? '' : cs.bad ? '<span class="b2-pill dang">⚠️ ' + cs.bad + ' غير مطابق</span>' : (cs.ok && !cs.na ? '<span class="b2-pill ok">✓ مطابق</span>' : (cs.na === G.rows.length ? '<span class="b2-pill">غير مربوط</span>' : '<span class="b2-pill warn">' + cs.na + ' غير مربوط</span>'));
     return '<div class="b2-co"><div class="b2-ch"><div class="bx-ic" style="width:38px;height:38px;font-size:18px">🏢</div><div>'
       + '<div class="nm">' + E(G.name) + ' <span class="b2-pill">' + G.rows.length + ' حساب</span> ' + pill + '</div>'
       + '<div class="mt"><span>🟢 آخر تحديث: ' + bmAt_(last) + '</span></div></div>'
       + '<div class="b2-tot">' + sk.map(function (c) { return '<span><i>' + E(c) + '</i>' + E(bmNum_(s[c])) + '</span>'; }).join('') + '</div></div>'
-      + '<div class="table-responsive"><table class="b2-tbl"><thead><tr><th>الحساب</th><th class="n">إجمالي الرصيد</th><th class="n hm">المتاح</th><th class="n">تحت التحصيل</th><th class="n hm">رصيد البرنامج</th><th style="text-align:center">الفرق</th><th></th></tr></thead><tbody>'
+      + '<div class="table-responsive"><table class="b2-tbl"><thead><tr><th>الحساب</th><th class="n">إجمالي الرصيد</th><th class="n hm">المتاح</th><th class="n">تحت التحصيل</th>' + (rc ? '<th class="n hm">رصيد البرنامج</th><th style="text-align:center">الفرق</th>' : '') + '<th></th></tr></thead><tbody>'
       + G.rows.map(function (a) {
         var u = a.bank_unc == null || isNaN(+a.bank_unc) ? null : +a.bank_unc;
         return '<tr' + (a.track ? '' : ' class="off" title="مش متتبّع في التنبيه"') + '><td><div class="b2-acc"><div class="t">' + E(a.type || 'حساب') + ' <span class="b2-cu ' + bmxCuCls_(a.cur) + '">' + E(a.cur || '') + '</span>'
@@ -56137,15 +56220,15 @@ function bmxBal2Html_(f, keys, sums, cnt) {
           + '<td class="n big">' + E(bmNum_(a.bank_total)) + '</td>'
           + '<td class="n hm">' + E(bmNum_(a.bank_avail)) + '</td>'
           + '<td class="n ' + (u ? 'w' : 'z') + '">' + (u ? E(bmNum_(u)) : '—') + '</td>'
-          + '<td class="n hm">' + (a.gl ? E(bmNum_(a.prog)) + '<span class="b2-gl">' + E(a.gl) + '</span>' : '<span class="z">—</span>') + '</td>'
-          + '<td style="text-align:center">' + bmxDifHtml_(a) + '</td>'
-          + '<td style="text-align:left"><button class="b2-btn" onclick="bmxAcct_(' + a.id + ')">تفاصيل · ربط</button></td></tr>';
+          + (rc ? '<td class="n hm">' + (a.gl ? E(bmNum_(a.prog)) + '<span class="b2-gl">' + E(a.gl) + '</span>' : '<span class="z">—</span>') + '</td>'
+          + '<td style="text-align:center">' + bmxDifHtml_(a) + '</td>' : '')
+          + '<td style="text-align:left"><button class="b2-btn" onclick="bmxAcct_(' + a.id + ')">' + (bmCan_('link') ? 'تفاصيل · ربط' : 'تفاصيل') + '</button></td></tr>';
       }).join('') + '</tbody></table></div></div>';
   }).join('');
   return (d.on ? '' : '<div class="bx-note mb-2">القراءة الدورية موقوفة من مفتاح الإيقاف (bm_bal) — المعروض من آخر قراءة.</div>')
     + bar + sum
     + (cos || '<div class="bx-card text-muted">' + ((d.accounts || []).length ? 'مفيش حسابات للشركة دي.' : 'لسه مفيش حسابات — هتظهر بعد أول مزامنة ناجحة.') + '</div>')
-    + '<div class="small text-muted mt-2">🔔 بعد كل مزامنة فيها تغيير رصيد أو فرق جديد مع الدفاتر في حساب متتبّع، بيوصل تنبيه في جرس البرنامج لأصحاب صلاحية الحسابات (اسم الشركة + آخر 4 أرقام من الحساب) وتليجرام.</div>';
+    + '<div class="small text-muted mt-2">🔔 بعد كل مزامنة فيها تغيير رصيد أو فرق جديد مع الدفاتر في حساب متتبّع، بيوصل تنبيه في جرس البرنامج لأصحاب صلاحية «تنبيهات البنوك» (اسم الشركة + آخر 4 أرقام من الحساب) وتليجرام.</div>';
 }
 function bmxGrpHtml_(f) {
   var E = vzEsc, order = ['EGP', 'SAR', 'USD'], g = {}, keys = [];
@@ -56178,9 +56261,9 @@ function bmxAcct_(id) {
   m.innerHTML = '<div class="bx-md"><div class="bx-mdb"><div class="bx-mh"><div><b>' + E(a.name || 'حساب') + '</b><div class="small text-muted"><span class="bx-no">' + E(a.no || '') + '</span> · ' + E(a.cur || '') + ' · ' + E(a.company || '') + '</div></div><button class="bx-mx" onclick="bmxMdClose_()">✕</button></div>'
     + '<div class="p-3"><div class="bx-cur-row" style="margin-top:0"><div class="bx-cur"><div class="l">إجمالي الرصيد</div><div class="v">' + E(bmNum_(a.bank_total)) + '</div></div><div class="bx-cur"><div class="l">المتاح</div><div class="v">' + E(bmNum_(a.bank_avail)) + '</div></div><div class="bx-cur"><div class="l">تحت التحصيل</div><div class="v">' + E(bmNum_(a.bank_unc)) + '</div></div></div>'
     + '<div class="small text-muted mb-2">' + (a.type ? 'النوع: ' + E(a.type) + ' · ' : '') + 'أول/آخر ظهور: ' + bmAt_(a.last_seen) + '</div>'
-    + '<div class="bx-card"><b>🔗 الربط بالدفتر والتنبيه</b><div class="d-flex flex-wrap gap-2 align-items-center mt-2"><input class="form-control form-control-sm" style="width:160px" id="bmGl_' + E(String(a.id)) + '" dir="ltr" placeholder="كود الدفتر" value="' + E(a.gl || '') + '">'
+    + (!bmCan_('link') ? '' : '<div class="bx-card"><b>🔗 الربط بالدفتر والتنبيه</b><div class="d-flex flex-wrap gap-2 align-items-center mt-2"><input class="form-control form-control-sm" style="width:160px" id="bmGl_' + E(String(a.id)) + '" dir="ltr" placeholder="كود الدفتر" value="' + E(a.gl || '') + '">'
     + '<label class="small"><input type="checkbox" id="bmTrk_' + E(String(a.id)) + '"' + (a.track ? ' checked' : '') + '> تتبّع وتنبيه (الجرس + تليجرام)</label><button class="btn btn-sm btn-primary" onclick="bmAcctLink_(' + a.id + ')">💾 حفظ</button></div>'
-    + '<div class="small text-muted mt-1">بعد الربط: «الفرق» = رصيد البنك − رصيد الحساب في الدفتر لحد النهارده.</div></div>'
+    + '<div class="small text-muted mt-1">بعد الربط: «الفرق» = رصيد البنك − رصيد الحساب في الدفتر لحد النهارده.</div></div>')
     + '<div class="d-flex justify-content-between align-items-center"><b>📜 سجل تغيّرات الرصيد</b><span class="small text-muted">من المزامنات (آخر 50)</span></div><div id="bmxLog" class="mt-1 small text-muted">⏳ جارٍ التحميل…</div>'
     + '<div class="bx-note mt-2">ℹ️ كشف الحركات التفصيلي (مدين/دائن/البيان) من البنك هيتضاف بعد جلسة الاستكشاف — دلوقتي السجل بيوضّح كل تغيّر في الرصيد بين مزامنة والتانية.</div></div></div></div>';
   vzMasarRpc_('bm_bal_log_get', { p_acct: id, p_n: 50 }, function (res, why) {
@@ -56191,7 +56274,7 @@ function bmxAcct_(id) {
       + L.map(function (r, i) { var dd = (r.new_total == null ? 0 : +r.new_total) - (r.old_total == null ? 0 : +r.old_total);
         return '<tr><td class="text-nowrap">' + bmAt_(r.at) + '</td><td class="text-end" dir="ltr">' + E(bmNum_(r.old_total)) + '</td><td class="text-end fw-bold" dir="ltr">' + E(bmNum_(r.new_total)) + '</td>'
           + '<td class="text-end" dir="ltr">' + (r.old_total == null ? '<span class="text-muted">أساس</span>' : '<span class="' + (dd >= 0 ? 'ok' : 'dang') + '">' + (dd >= 0 ? '+' : '') + E(bmNum_(dd)) + '</span>') + '</td><td class="text-end" dir="ltr">' + E(bmNum_(r.new_avail)) + '</td>'
-          + '<td class="text-nowrap">' + (r.old_total != null && Math.abs(dd) >= 0.005 && bmxGlOn_() ? '<button class="btn btn-sm btn-outline-primary py-0 px-1" title="لو التغيّر ده حركة واحدة: سجّله ' + (dd > 0 ? 'إيداع' : 'سحب') + ' بنكي (تختار الطرف التاني وتضيف المرفق)" onclick="bmxLogGl_(' + i + ')">➕ قيد</button>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>';
+          + '<td class="text-nowrap">' + (r.old_total != null && Math.abs(dd) >= 0.005 && bmxGlCan_() ? '<button class="btn btn-sm btn-outline-primary py-0 px-1" title="لو التغيّر ده حركة واحدة: سجّله ' + (dd > 0 ? 'إيداع' : 'سحب') + ' بنكي (تختار الطرف التاني وتضيف المرفق)" onclick="bmxLogGl_(' + i + ')">➕ قيد</button>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>';
   });
 }
 // ➕ (V4.863) تحويل تغيّر رصيد لسند بنكي: زيادة ⇒ إيداع بنكي، نقص ⇒ سحب بنكي — التاريخ والمبلغ والعملة وحساب البنك المربوط جاهزين، والمستخدم يختار الطرف التاني والمرفق ويحفظ بنفسه
@@ -56246,6 +56329,7 @@ function bmxTxSub_(r) { var tk = String(r.ttype || '').toUpperCase(), t = Object
 function bmxTxSt_(s) { var k = String(s || '').toUpperCase(); return BMX_TXST_[k] || [s || '—', 'nrm']; }
 function bmxTxOn_() { try { return localStorage.getItem('v866_off_bm_tx') !== '1'; } catch (e) { return true; } }
 function bmxTxHtml_() {
+  if (!bmCan_('tx')) return '<div class="bx-card">لا تملك صلاحية تبويب التحويلات.</div>';
   if (!bmxTxOn_()) return '<div class="bx-card">تبويب التحويلات موقوف من مفتاح الإيقاف.</div>';
   if (!BMX.txd && !BMX.txBusy) setTimeout(bmxTxLoad_, 0); else if (BMX.txd) setTimeout(bmxTxDraw_, 0);
   return bmxCoBar_() + '<div class="bx-card"><div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2"><h5 class="fw-bold mb-0">🔁 التحويلات</h5>'
@@ -56294,8 +56378,8 @@ function bmxTxDraw_() {
         + '<td class="text-end" dir="ltr">' + (r.fees == null ? '—' : E(bmNum_(r.fees)) + ' ' + E(r.fcur || '')) + (r.fus === false ? '<div class="text-muted" dir="rtl">على المستفيد</div>' : '') + '</td>'
         + '<td><span class="eu-pill ' + st[1] + '">' + E(st[0]) + '</span>' + (pst ? '<div class="text-muted" style="font-size:10px">كانت: ' + E(pst) + ' · ' + bmAt_(r.st_at) + '</div>' : '') + '</td>'
         + '<td class="text-nowrap">' + (r.an != null ? E(String(r.aok == null ? 0 : r.aok)) + '/' + E(String(r.an)) : '—') + (r.user ? '<div class="text-muted">' + E(r.user) + '</div>' : '') + '</td>'
-        + '<td class="text-nowrap">' + (bmxRcOn_() ? '<button class="btn btn-sm btn-outline-secondary py-0 px-1" title="تفاصيل التحويل' + (r.rc ? ' + الإيصال الرسمي' : '') + '" onclick="bmxTxDet_(' + i + ')">ℹ️</button> ' + (r.rc ? '<button class="btn btn-sm btn-outline-success py-0 px-1" title="تنزيل الإيصال الرسمي PDF" onclick="bmxRcDl_(' + i + ')">🧾</button> ' : '') : '')
-        + (okSt && bmxGlOn_() ? '<button class="btn btn-sm btn-outline-primary py-0 px-1" title="سجّله سحب بنكي (المبلغ + الرسوم لو بنفس العملة وعلينا)' + (r.rc && bmxRcOn_() ? ' — والإيصال الرسمي بيترفق صورة 4K' : '') + '" onclick="bmxTxGl_(' + i + ')">➕ قيد</button>' : '') + '</td></tr>';
+        + '<td class="text-nowrap">' + (bmxRcOn_() ? '<button class="btn btn-sm btn-outline-secondary py-0 px-1" title="تفاصيل التحويل' + (r.rc && bmCan_('rcpt') ? ' + الإيصال الرسمي' : '') + '" onclick="bmxTxDet_(' + i + ')">ℹ️</button> ' + (r.rc && bmCan_('rcpt') ? '<button class="btn btn-sm btn-outline-success py-0 px-1" title="تنزيل الإيصال الرسمي PDF" onclick="bmxRcDl_(' + i + ')">🧾</button> ' : '') : '')
+        + (okSt && bmxGlCan_() ? '<button class="btn btn-sm btn-outline-primary py-0 px-1" title="سجّله سحب بنكي (المبلغ + الرسوم لو بنفس العملة وعلينا)' + (r.rc && bmxRcOn_() && bmCan_('rcpt') ? ' — والإيصال الرسمي بيترفق صورة 4K' : '') + '" onclick="bmxTxGl_(' + i + ')">➕ قيد</button>' : '') + '</td></tr>';
     }).join('') + '</tbody></table></div>' + (rows.length > shown.length ? '<div class="text-muted mt-1">بيعرض أول ' + shown.length + ' من ' + rows.length + ' — استخدم البحث أو فلتر الحالة.</div>' : '');
 }
 function bmxTxGl_(i) {   // تحويل مكتمل ⇒ سند سحب بنكي من حساب التحويل (المبلغ + الرسوم لو بنفس العملة ومدفوعة مننا)
@@ -56304,7 +56388,7 @@ function bmxTxGl_(i) {   // تحويل مكتمل ⇒ سند سحب بنكي م�
   var tot = (+r.amt || 0) + ((r.fees != null && r.fus !== false && (!r.fcur || r.fcur === r.cur)) ? (+r.fees || 0) : 0);
   bmxGlFrom_(a, r.at, tot, 0);
   // (V4.872 · 632) الإيصال الرسمي ⇒ صورة 4K (أطول ضلع 3840) مرفق معلّق في السند — بيترفع مع الحفظ زي أي مرفق
-  if (r.rc && bmxRcOn_()) {
+  if (r.rc && bmxRcOn_() && bmCan_('rcpt')) {
     showToast('⏳ بجهّز صورة الإيصال 4K للقيد…');
     bmxRcBlob_(r).then(bmxRcPng_).then(function (png) {
       if (!document.getElementById('glAttList') || !Array.isArray(GL._attPend)) return;
@@ -56406,8 +56490,8 @@ function bmxDetBody_(r, i, res) {
         return '<div class="d-flex gap-2 mb-2"><span style="color:' + col + ';font-size:12px;line-height:1.6">◉</span><div class="small"><div>' + f[0] + '</div><div class="text-muted">' + E(f[1] || '') + (f[2] ? ' (' + E(f[2]) + ')' : '') + '</div>' + (f[3] ? '<div class="text-muted" style="font-size:10.5px">' + E(bmxTs_(f[3])) + '</div>' : '') + '</div></div>';
       }).join('') : '<div class="small text-muted">' + (r.user ? 'المستخدم: ' + E(r.user) + '<br>' : '') + 'أسماء المنفّذ والمصرّحين بتتجاب مع التفاصيل في المزامنة' + (r.an != null ? ' · الموافقات ' + E(String(r.aok == null ? 0 : r.aok)) + '/' + E(String(r.an)) : '') + '</div>')
     + (d.sub_at || d.tx_at ? '<div class="small text-muted mt-1">' + (d.sub_at ? 'التقديم: ' + E(bmxTs_(d.sub_at)) : '') + (d.tx_at ? '<br>التنفيذ: ' + E(bmxTs_(d.tx_at)) : '') + '</div>' : '') + '</div>'
-    + (r.rc ? '<button class="btn w-100 mb-2" style="border:1.5px solid #c0392b;color:#c0392b;font-weight:700" onclick="bmxRcDl_(' + i + ')">تحميل الإيصال ⤓</button>' : '')
-    + (st[1] === 'ok' && bmxGlOn_() ? '<button class="btn btn-sm btn-outline-primary w-100" onclick="bmxTxGl_(' + i + ')">➕ قيد' + (r.rc ? ' (والإيصال 4K مرفق)' : '') + '</button>' : '')
+    + (r.rc && bmCan_('rcpt') ? '<button class="btn w-100 mb-2" style="border:1.5px solid #c0392b;color:#c0392b;font-weight:700" onclick="bmxRcDl_(' + i + ')">تحميل الإيصال ⤓</button>' : '')
+    + (st[1] === 'ok' && bmxGlCan_() ? '<button class="btn btn-sm btn-outline-primary w-100" onclick="bmxTxGl_(' + i + ')">➕ قيد' + (r.rc && bmCan_('rcpt') ? ' (والإيصال 4K مرفق)' : '') + '</button>' : '')
     + (res ? '<div class="small text-muted mt-2">' + (res.rcpt ? '🧾 الإيصال الرسمي متحفوظ من ' + bmAt_(res.rcpt_at) : res.want ? '🧾 الإيصال لسه ما اتحفظش' + (res.rcpt_try ? ' (محاولات: ' + E(String(res.rcpt_try)) + ')' : ' — بيتحفظ تلقائي لآخر 5 تحويلات مكتملة لكل شركة وأي تحويل جديد') : '') + '</div>' : '') + '</div>';
   return '<div style="display:grid;grid-template-columns:minmax(0,2fr) minmax(220px,1fr);gap:16px" class="bmx-detg">' + main + side + '</div>';
 }
@@ -56416,9 +56500,9 @@ function bmxSetHtml_() {
   return '<div class="bx-card"><div class="d-flex justify-content-between align-items-center flex-wrap gap-2"><h5 class="fw-bold mb-0">⏰ مواعيد المزامنة التلقائية</h5><span class="small text-muted">«مزامنة الآن» اليدوية متاحة دايماً</span></div>'
     + '<div class="small text-muted mt-1 mb-2">الافتراضي بيتطبّق على كل الشركات اللي ما لهاش موعد خاص. الساعات بتوقيت القاهرة (من 10 الصبح لـ 12 بالليل، والذروة مسموحة). التشغيل التلقائي بيكشف كل 30 دقيقة.</div>'
     + '<div id="bmxSch"><div class="small text-muted">⏳ جارٍ التحميل…</div></div></div>'
-    + '<div class="bx-card"><div class="d-flex justify-content-between align-items-center flex-wrap gap-2"><h5 class="fw-bold mb-0">🏢 الشركات ودخولات البنك</h5></div><div id="bmLoginsBox" class="mt-2"></div></div>'
-    + '<div class="bx-card"><h5 class="fw-bold">🧭 جلسة الاستكشاف</h5><p class="small mb-2">دخول واحد بمستخدم الاستعلام يقرا شكل صفحات البنك (الحسابات، كشف الحساب، التحويلات وحالاتها، الإيصال) ويطلع تقرير بالحقول من غير قيم — قراءة بس، ومن غير أي تحويل أو تفويض. نتيجتها بتكمّل تبويب التحويلات وكشف الحركات.</p>'
-    + '<button class="btn btn-sm btn-dark" onclick="bmxExplore_()">🧭 افتح جلسة الاستكشاف</button></div>';
+    + (!bmCan_('logins') ? '' : '<div class="bx-card"><div class="d-flex justify-content-between align-items-center flex-wrap gap-2"><h5 class="fw-bold mb-0">🏢 الشركات ودخولات البنك</h5></div><div id="bmLoginsBox" class="mt-2"></div></div>')
+    + (!hasPermission('admin') ? '' : '<div class="bx-card"><h5 class="fw-bold">🧭 جلسة الاستكشاف</h5><p class="small mb-2">دخول واحد بمستخدم الاستعلام يقرا شكل صفحات البنك (الحسابات، كشف الحساب، التحويلات وحالاتها، الإيصال) ويطلع تقرير بالحقول من غير قيم — قراءة بس، ومن غير أي تحويل أو تفويض. نتيجتها بتكمّل تبويب التحويلات وكشف الحركات.</p>'
+    + '<button class="btn btn-sm btn-dark" onclick="bmxExplore_()">🧭 افتح جلسة الاستكشاف</button></div>');
 }
 function bmxExplore_() {
   bmxClose_();
@@ -56446,18 +56530,20 @@ function bmxSchRender_() {
   var hrTxt = function (h) { h = +h; return h === 12 ? '12 ظ' : (h > 12 ? (h - 12) + ' م' : h + ' ص'); };
   var evSel = function (id, v, withDef) { return '<select class="form-select form-select-sm" style="width:auto" id="' + id + '">' + (withDef ? '<option value="">الافتراضي (' + E(evTxt(df.every)) + ')</option>' : '') + BMX_EVERY_.map(function (z) { return '<option value="' + z[0] + '"' + (v != null && v !== '' && +v === z[0] ? ' selected' : '') + '>' + z[1] + '</option>'; }).join('') + '</select>'; };
   var hrSel = function (id, v, withDef) { return '<select class="form-select form-select-sm" style="width:auto" id="' + id + '">' + bmxHrOpts_(v == null ? '' : v, withDef ? 'افتراضي' : '') + '</select>'; };
+  var canS = bmCan_('sched');   // (V4.877) التعديل بصلاحية bm.sched — العرض لأي حد معاه bm.view
   var line = function (lid, label, r, isDef) {
     var k = isDef ? 'd' : String(lid);
     return '<tr><td class="fw-bold">' + E(label) + '</td><td>' + evSel('bmxEv_' + k, isDef ? df.every : r.every, !isDef) + '</td>'
       + '<td><div class="d-flex gap-1 align-items-center">من ' + hrSel('bmxH1_' + k, isDef ? df.h1 : r.h1, !isDef) + ' لـ ' + hrSel('bmxH2_' + k, isDef ? df.h2 : r.h2, !isDef) + '</div></td>'
       + '<td class="small text-muted text-nowrap">' + (isDef ? '' : (last[String(lid)] ? bmAt_(last[String(lid)]) : '—')) + '</td>'
-      + '<td><button class="btn btn-sm btn-primary py-0" onclick="bmxSchSave_(' + (isDef ? -1 : lid) + ')">💾</button>' + (!isDef && rows[String(lid)] ? ' <button class="btn btn-sm btn-outline-secondary py-0" title="رجّعها للافتراضي" onclick="bmxSchSave_(' + lid + ',true)">↺</button>' : '') + '</td></tr>';
+      + '<td>' + (!canS ? '' : '<button class="btn btn-sm btn-primary py-0" onclick="bmxSchSave_(' + (isDef ? -1 : lid) + ')">💾</button>' + (!isDef && rows[String(lid)] ? ' <button class="btn btn-sm btn-outline-secondary py-0" title="رجّعها للافتراضي" onclick="bmxSchSave_(' + lid + ',true)">↺</button>' : '')) + '</td></tr>';
   };
   x.innerHTML = (s.notif === false ? '<div class="bx-note mb-2">تنبيه الجرس موقوف من مفتاح الإيقاف (bm_notif).</div>' : '')
+    + (canS ? '' : '<style>#bmxSch select{pointer-events:none;background-color:var(--bx-s3)}</style>')
     + '<div class="table-responsive"><table class="table table-sm mb-0"><thead><tr><th>الشركة</th><th>التكرار</th><th>الساعات (القاهرة)</th><th>آخر مزامنة</th><th></th></tr></thead><tbody>'
     + line(-1, '⭐ الافتراضي للكل', null, true)
     + logins.map(function (l) { return line(l.id, (l.label || ('#' + l.id)) + (l.active ? '' : ' (موقوفة)'), rows[String(l.id)] || {}, false); }).join('')
-    + '</tbody></table></div><div class="small text-muted mt-1">الحالي للافتراضي: ' + E(evTxt(df.every)) + ' من ' + hrTxt(df.h1) + ' لـ ' + hrTxt(df.h2) + '.</div>';
+    + '</tbody></table></div>' + (canS ? '' : '<div class="small text-muted mt-1">👁 عرض بس — تعديل المواعيد بصلاحية «🏦 تعديل مواعيد المزامنة».</div>') + '<div class="small text-muted mt-1">الحالي للافتراضي: ' + E(evTxt(df.every)) + ' من ' + hrTxt(df.h1) + ' لـ ' + hrTxt(df.h2) + '.</div>';
 }
 function bmxSchSave_(lid, reset) {
   var k = lid === -1 ? 'd' : String(lid), v = function (p) { var e = document.getElementById(p + k); return e ? e.value : ''; };
@@ -65900,6 +65986,7 @@ var KSW_DB_ = [
   ['lane_tv', 'perf', '571', 'محركات القيود: بصمة محتوى الجداول بدل رقم النسخة', 'موقوف ⇒ أي حفظ يشغّل المحرك (زي الأول)'],
   ['bm_probe', 'acc', '611', 'بنك مصر: استكشاف الحساب (قراءة فقط) من GitHub Actions', 'موقوف ⇒ مفيش تشغيل ولا فك لبيانات الدخول (الحفظ شغال)'],
   ['bm_bal', 'acc', '614', 'بنك مصر: قراءة الأرصدة الدورية + التنبيه', 'موقوف ⇒ مفيش قراءة ولا تخزين ولا تنبيه'],
+  ['bm_perm', 'acc', '638', 'البنوك: صلاحيات تفصيلية لغير المدير (bm.*) + تنبيه الجرس بصلاحية bm.notif', 'موقوف ⇒ شاشة البنوك للمدير بس، وأرقام الحسابات كاملة في علامة التنبيه، والتنبيه لأصحاب صلاحية الحسابات'],
   ['einv_read', 'other', '612', 'الفاتورة الإلكترونية: الدخول على بوابة الضرائب والقراءة والعرض', 'موقوف ⇒ مفيش دخول ولا مزامنة والشاشة بتقول «موقوفة»'],
   ['einv_cron', 'other', '612', 'الفاتورة الإلكترونية: المزامنة التلقائية', 'شغال ⇒ مزامنة في ساعات العمل حسب الفترة في الإعدادات (بموافقة المالك)', 'def0'],
   ['perm_reads', 'perm', '438', 'صلاحيات القراءة من القاعدة', '', 'lockoff'],
@@ -65908,6 +65995,7 @@ var KSW_DB_ = [
 var KSW_DEV_ = [
   ['v856_off_bm', 'acc', '', 'الإعدادات: قسم بنك مصر (استكشاف قراءة فقط)'],
   ['v858_off_bmbal', 'acc', '', 'الإعدادات: قسم بنك مصر — الأرصدة والمطابقة'],
+  ['v877_off_bmperm', 'acc', '', 'البنوك: صلاحيات تفصيلية لغير المدير (الواجهة)'], ['v877_off_vzprt', 'masar', '', 'طباعة التأشيرات بصلاحية مسار بس (موقوف ⇒ التأشيرات كمان)'],
   ['v816_off_bknp', 'hotels', '', 'الحجز: أسعار التكلفة والبيع عند التسجيل'], ['v816_off_bkpx', 'hotels', '', 'الحجز: تفصيل السعر بالغرف والليالي'], ['v818_off_bkform', 'hotels', '', 'الحجز: النموذج الموحّد'],
   ['v818_off_bksrch', 'hotels', '', 'الحجوزات: البحث في القديم'],
   ['v832_off_dupg', 'hotels', '', 'الإشعارات: شريط رقم مجموعة مكرر'], ['v832_off_grpchk', 'hotels', '', 'الإشعارات: فحص أرقام المجموعات وقت التسجيل'], ['v833_off_acc4k', 'acc', '', 'كشف العميل: صورة 4K (تنزيل + نسخ) ⇒ موقوف = صورة HD القديمة'], ['v837_off_hbnewdb', 'hotels', '', 'تنبيه الحسابات الجديدة غير المربوطة من القاعدة (موقوف = من Apps Script زي الأول)'], ['v836_off_euacc', 'other', '', 'الإعدادات: حسابات البوابة المصرية للعمرة (موقوف = البطاقة تختفي)'], ['v835_off_calkeep', 'other', '', 'التقويم: يفضل على نفس الشهر واليوم والكلام المكتوب (موقوف = يرجع لليوم كل ما يتفتح)'], ['v834_off_partynow', 'hotels', '', 'حجز فندق: العميل/المورد لازم مسجّل + متابعة الحجز المستني الاسم الجديد'],
