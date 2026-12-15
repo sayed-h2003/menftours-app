@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V4.881  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V4.882  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -13234,7 +13234,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "4.881";
+var CLIENT_APP_VERSION = "4.882";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -56783,9 +56783,23 @@ function eipFile_(f) {
   else if (!n) { st = 'miss'; why = 'مفيش معتمرين'; }
   else if (f.bad) { st = 'miss'; why = f.bad + ' معتمر من غير رقم قومي صحيح (14 رقم) أو اسم'; }
   else st = 'ready';
-  var L = eipLay_(f.no), inv = n ? Math.ceil(n / C.group) : 0;
-  if (L && n) { var a = 0, ng = 0; L.g.forEach(function (g) { if (g.ids.length) { ng++; a += g.ids.length; } }); inv = ng + Math.ceil(Math.max(0, n - a) / C.group); }   // (V4.880) تقسيم يدوي
-  return { f: f, st: st, why: why, n: n, price: price > 0 ? price : 0, inv: inv, rev: (price > 0 ? price : 0) * n, man: !!L };
+  // (V4.882) المعتمرين المنقولين: اللي اتنقلوا من الملف ده بيتشالوا منه، واللي جايين له بيتحسبوا فيه بسعر ملفهم
+  var L = eipLay_(f.no), xon = eipXOn_(), fm = eipFm_(), xo = eipXf_().out[f.no] || {}, nOut = Object.keys(xo).length, own = Math.max(0, n - nOut), p0 = price > 0 ? price : 0, xin = [];
+  if (L && xon) L.g.forEach(function (g) { (g.x || []).forEach(function (e) { if (fm[e.pkg] && e.pkg !== f.no) xin.push(e); }); });
+  var nn = own + xin.length, rev = p0 * own; xin.forEach(function (e) { rev += eipFp_(e.pkg); });
+  var inv = own ? Math.ceil(own / C.group) : 0;
+  if (L && nn) {   // (V4.880) تقسيم يدوي — (V4.882) الفاتورة اللي فيها أسعار مختلفة من غير موافقة بتتقسم فاتورة لكل سعر
+    var a = 0, ng = 0;
+    L.g.forEach(function (g) {
+      var ids = g.ids.filter(function (id) { return !xo[id]; }), xs = xon ? (g.x || []).filter(function (e) { return fm[e.pkg] && e.pkg !== f.no; }) : [];
+      if (!ids.length && !xs.length) return; a += ids.length;
+      var ps = {}; if (ids.length) ps[p0] = 1; xs.forEach(function (e) { ps[eipFp_(e.pkg)] = 1; });
+      ng += g.mix ? 1 : Object.keys(ps).length;
+    });
+    inv = ng + Math.ceil(Math.max(0, own - a) / C.group);
+  }
+  if (st === 'ready' && !nn) { st = 'miss'; why = 'كل معتمرين الملف اتنقلوا لفواتير ملفات تانية'; }
+  return { f: f, st: st, why: why, n: nn, price: p0, inv: nn ? inv : 0, rev: rev, man: !!L, xin: xin.length, xout: nOut, mixp: xin.some(function (e) { return eipFp_(e.pkg) !== p0; }) };
 }
 function eipKey_(x, rule) {
   var f = x.f, no = ('000000000' + f.no).slice(-10);
@@ -56899,8 +56913,8 @@ function eipFilesHtml_(P) {
     return '<tr data-no="' + eipE_(f.no) + '" class="' + (EIP.open === f.no ? 'open' : '') + '" onclick="eipSide_(\'' + eipE_(f.no) + '\')">' +
       '<td onclick="event.stopPropagation()">' + (x.st === 'ready' ? '<input type="checkbox" ' + (EIP.sel[f.no] ? 'checked' : '') + ' onchange="eipSel_(\'' + eipE_(f.no) + '\',this.checked)">' : '') + '</td>' +
       '<td><b>' + eipE_(f.no) + '</b><div class="eip-mut">' + eipE_(f.nm || '') + '</div></td><td class="ltr">' + eipE_(f.fc || '') + '</td><td>' + eipD_(f.go) + '</td><td>' + eipD_(f.ret) + '</td>' +
-      '<td>' + x.n + (f.inf && eipCfg_().inf !== 'include' ? ' <span class="eip-mut">+' + f.inf + ' رضيع</span>' : '') + (f.sup ? ' <span class="eip-mut">+' + f.sup + ' مشرف</span>' : '') + '</td>' +
-      '<td>' + (x.price ? eipN_(x.price) : '—') + '</td><td>' + (x.rev ? eipN_(x.rev) : '—') + '</td><td>' + (x.inv || '—') + '</td>' +
+      '<td>' + x.n + (x.xin ? ' <span class="eip-mut" title="منقولين من ملفات تانية">+' + x.xin + ' 📦</span>' : '') + (x.xout ? ' <span class="eip-mut" title="اتنقلوا لفواتير ملفات تانية">−' + x.xout + ' 📦</span>' : '') + (f.inf && eipCfg_().inf !== 'include' ? ' <span class="eip-mut">+' + f.inf + ' رضيع</span>' : '') + (f.sup ? ' <span class="eip-mut">+' + f.sup + ' مشرف</span>' : '') + '</td>' +
+      '<td>' + (x.price ? eipN_(x.price) : '—') + (x.mixp ? ' <span class="eip-mut" title="فيه معتمرين منقولين بسعر ملفهم">+ أسعار تانية</span>' : '') + '</td><td>' + (x.rev ? eipN_(x.rev) : '—') + '</td><td>' + (x.inv || '—') + '</td>' +
       '<td class="ltr">' + (f.inv ? eipE_(f.inv) : pr ? '<span class="eip-prop">مقترح: ' + pr.from + (pr.to > pr.from ? ' - ' + pr.to : '') + '</span>' : '') + '</td>' +
       '<td><span class="eip-pill ' + s[1] + '" title="' + eipE_(x.why) + '">' + s[0] + '</span></td></tr>';
   }).join('');
@@ -56991,27 +57005,39 @@ function eipAdBulk_() {   // عنوان مجمّع لكل معتمري المل�
   var only = (document.getElementById('eipAdOnly') || {}).checked;
   if (!EIP_AF_.some(function (x) { return f[x[0]]; })) { showToast('اكتب العنوان الأول', true); return; }
   var items = [];
-  P.sel.forEach(function (x) { (EIP.pils[x.f.no] || []).forEach(function (m) {
-    if (!m.nv || (only && EIP.addr[m.id])) return; var o = EIP.addr[m.id] || {}, it = { id: m.id };
+  var seen = {}, xm = function (no) { var a = []; eipGroups_(no, EIP.pils[no]).forEach(function (g) { g.mem.forEach(function (m) { if (m.xp) a.push(m); }); }); return a; };   // (V4.882) + المنقولين للملف
+  P.sel.forEach(function (x) { (EIP.pils[x.f.no] || []).concat(xm(x.f.no)).forEach(function (m) {
+    if (!m.nv || seen[m.id] || (only && EIP.addr[m.id])) return; seen[m.id] = 1; var o = EIP.addr[m.id] || {}, it = { id: m.id };
     EIP_AF_.forEach(function (k) { it[k[0]] = f[k[0]] || o[k[0]] || ''; }); items.push(it);
   }); });
   if (!items.length) { showToast(only ? 'كل المعتمرين ليهم عنوان مسجّل' : 'مفيش معتمرين', true); return; }
   if (!confirm('تسجيل العنوان لـ ' + items.length + ' معتمر في ' + P.sel.length + ' ملف؟')) return;
   eipAdSave_(items, function () { eipDraw_(); });
 }
-function eipGroups_(no, list) {   // تقسيم بالترتيب كل N + صاحب الفاتورة (أول رقم قومي صحيح أو المختار) — (V4.880) أو التقسيم اليدوي المحفوظ للملف
-  var C = eipCfg_(), mem = (list || []).filter(function (p) { return C.inf === 'include' || !p.inf; }), out = [], L = eipLay_(no), rest = mem;
+function eipGroups_(no, list, pils) {   // تقسيم بالترتيب كل N + صاحب الفاتورة (أول رقم قومي صحيح أو المختار) — (V4.880) أو التقسيم اليدوي المحفوظ للملف
+  // (V4.882) pils = معتمرين كل الملفات (للمنقولين من ملفات تانية: m.xp = ملفه و m.k = 'ملف:رقم') · o.lines = سطر لكل سعر بنفس الرقم الداخلي
+  var C = eipCfg_(), okm = function (p) { return C.inf === 'include' || !p.inf; }, xo = eipXf_().out[no] || {}, p0 = eipFp_(no), xon = eipXOn_();
+  var mem = (list || []).filter(function (p) { return okm(p) && !xo[p.id]; }), out = [], L = eipLay_(no), rest = mem, PL = pils || EIP.pils;
+  var prOf = function (p) { return p.xp ? eipFp_(p.xp) : p0; };
   if (L) {
     var by = {}, used = {}; mem.forEach(function (p) { by[p.id] = p; });
-    L.g.forEach(function (gr) { var m = gr.ids.map(function (id) { return by[id]; }).filter(function (p) { return p && !used[p.id] && (used[p.id] = 1); }); if (m.length) out.push({ mem: m, man: 1, b2b: gr.b2b || null, hid: gr.hold || '' }); });
+    L.g.forEach(function (gr) {
+      var m = gr.ids.map(function (id) { return by[id]; }).filter(function (p) { return p && !used[p.id] && (used[p.id] = 1); });
+      if (xon) (gr.x || []).forEach(function (e) { var k = e.pkg + ':' + e.id, p = e.pkg !== no && (PL[e.pkg] || []).filter(function (q) { return String(q.id) === String(e.id); })[0];
+        if (p && okm(p) && !used[k] && (used[k] = 1)) m.push(Object.assign({}, p, { xp: e.pkg, k: k })); });
+      if (!m.length) return;
+      var bk = {}, ord = []; m.forEach(function (p) { var pr = prOf(p); if (!bk[pr]) { bk[pr] = []; ord.push(pr); } bk[pr].push(p); });
+      (gr.mix || ord.length < 2 ? [m] : ord.map(function (pr) { return bk[pr]; })).forEach(function (pm) { out.push({ mem: pm, man: 1, b2b: gr.b2b || null, hid: gr.hold || '', mix: !!gr.mix && ord.length > 1 }); });
+    });
     rest = mem.filter(function (p) { return !used[p.id]; });   // معتمرين اتضافوا بعد الحفظ ⇒ تقسيم تلقائي في الآخر
   }
   for (var k = 0; k * C.group < rest.length; k++) out.push({ mem: rest.slice(k * C.group, k * C.group + C.group), man: 0, b2b: null, hid: '' });
   out.forEach(function (o, g) {
     o.g = g;
+    var lk = {}; o.lines = []; o.amt = 0; o.mem.forEach(function (p) { var pr = prOf(p); if (!lk[pr]) { lk[pr] = { pr: pr, mem: [] }; o.lines.push(lk[pr]); } lk[pr].mem.push(p); o.amt += pr; });
     if (o.b2b) { o.hi = -1; o.holder = { id: '', nm: o.b2b.nm, nid: o.b2b.rin, nv: true, b2b: o.b2b }; return; }
     var m = o.mem, hi = EIP.hold[no + ':' + g];
-    if (!(hi >= 0 && hi < m.length && m[hi].nv) && o.hid) { hi = -1; m.forEach(function (p, i) { if (p.id === o.hid && p.nv) hi = i; }); }
+    if (!(hi >= 0 && hi < m.length && m[hi].nv) && o.hid) { hi = -1; m.forEach(function (p, i) { if (String(p.k || p.id) === String(o.hid) && p.nv) hi = i; }); }
     if (!(hi >= 0 && hi < m.length && m[hi].nv)) { hi = 0; while (hi < m.length && !m[hi].nv) hi++; if (hi >= m.length) hi = -1; }
     o.hi = hi; o.holder = hi >= 0 ? m[hi] : null;
   });
@@ -57030,73 +57056,209 @@ function eipLayLoad_() {
     })) ok();
   });
 }
+function eipGeOf_(gs) { return gs.map(function (o) { return { ids: o.mem.filter(function (m) { return !m.xp; }).map(function (m) { return m.id; }), x: o.mem.filter(function (m) { return m.xp; }).map(function (m) { return { pkg: m.xp, id: m.id }; }),
+  hold: o.holder && !o.b2b ? String(o.holder.k || o.holder.id) : '', b2b: o.b2b ? { rin: o.b2b.rin, nm: o.b2b.nm } : null, mix: !!o.mix }; }); }
 function eipGeStart_(no) {   // نسخة شغل من التقسيم الحالي
-  var gs = eipGroups_(no, EIP.pils[no]);
-  EIP.ge = { no: no, g: gs.map(function (o) { return { ids: o.mem.map(function (m) { return m.id; }), hold: o.holder && !o.b2b ? o.holder.id : '', b2b: o.b2b ? { rin: o.b2b.rin, nm: o.b2b.nm } : null }; }), sel: {} };
+  EIP.ge = { no: no, g: eipGeOf_(eipGroups_(no, EIP.pils[no])), sel: {}, xf: null };
   eipSideLoad_(no);
 }
 function eipGeSel_(id, on) { if (EIP.ge) { if (on) EIP.ge.sel[id] = 1; else delete EIP.ge.sel[id]; } }
-function eipGeMove_(to) {   // to = رقم فاتورة أو 'new' أو 'each'
-  var G = EIP.ge; if (!G) return; var ids = Object.keys(G.sel); if (!ids.length) { showToast('علّم على المعتمرين الأول', true); return; }
-  G.g.forEach(function (g) { g.ids = g.ids.filter(function (id) { return !G.sel[id]; }); if (g.hold && G.sel[g.hold]) g.hold = ''; });
-  var order = []; (EIP.pils[G.no] || []).forEach(function (p) { if (G.sel[p.id]) order.push(p.id); });
-  if (to === 'each') order.forEach(function (id) { G.g.push({ ids: [id], hold: id, b2b: null }); });
-  else if (to === 'new') G.g.push({ ids: order, hold: '', b2b: null });
-  else if (G.g[to]) G.g[to].ids = G.g[to].ids.concat(order);
-  G.g = G.g.filter(function (g) { return g.ids.length; }); G.sel = {};
+function eipGeTake_(G) {   // بيشيل المحددين من فواتيرهم ⇒ [{k, id, pkg?}] بالترتيب
+  var own = {}, xs = [];
+  G.g.forEach(function (g) {
+    g.ids = g.ids.filter(function (id) { if (G.sel[id]) { own[id] = 1; return false; } return true; });
+    g.x = (g.x || []).filter(function (e) { var k = e.pkg + ':' + e.id; if (G.sel[k]) { xs.push({ k: k, id: e.id, pkg: e.pkg }); return false; } return true; });
+    if (g.hold && G.sel[g.hold]) g.hold = '';
+  });
+  var out = []; (EIP.pils[G.no] || []).forEach(function (p) { if (own[p.id]) out.push({ k: p.id, id: p.id }); });
+  return out.concat(xs);
+}
+function eipGeAdd_(g, e) { if (e.pkg) (g.x = g.x || []).push({ pkg: e.pkg, id: e.id }); else g.ids.push(e.id); }
+/* (V4.882) إضافة معتمرين لفاتورة (i) أو فاتورة جديدة (-1): نفس السعر ⇒ نفس السطر · سعر مختلف ⇒ فاتورة منفصلة إلا لو المستخدم وافق صراحةً (سطر زيادة بنفس الرقم الداخلي) */
+function eipGePut_(G, i, mem) {
+  if (!mem.length) return;
+  var tg = i >= 0 ? G.g[i] : null, has = {}, bk = {}, ord = [], fl = {};
+  if (tg) { if (tg.ids.length) has[eipFp_(G.no)] = 1; (tg.x || []).forEach(function (e) { has[eipFp_(e.pkg)] = 1; }); }
+  mem.forEach(function (e) { var p = eipFp_(e.pkg || G.no); if (!bk[p]) { bk[p] = []; ord.push(p); } bk[p].push(e); });
+  var base = Object.keys(has).map(Number); if (!base.length) base = [ord[0]];
+  var diff = ord.filter(function (p) { return base.indexOf(p) < 0; });
+  if (!tg) { tg = { ids: [], x: [], hold: '', b2b: null, mix: false }; G.g.push(tg); }
+  var join = false;
+  if (diff.length) {
+    diff.forEach(function (p) { bk[p].forEach(function (e) { fl[e.pkg || G.no] = 1; }); });
+    join = confirm('سعر الملف ' + Object.keys(fl).join('، ') + ' (' + diff.map(eipN_).join('، ') + ') مختلف عن سعر الفاتورة (' + base.map(eipN_).join('، ') + ') — تضيفهم كسطر جديد في نفس الفاتورة (نفس الرقم الداخلي)؟\n(إلغاء = فاتورة منفصلة بسعرهم)');
+    if (join) tg.mix = true;
+  }
+  ord.forEach(function (p) {
+    if (base.indexOf(p) >= 0 || join) { bk[p].forEach(function (e) { eipGeAdd_(tg, e); }); return; }
+    var ng = { ids: [], x: [], hold: '', b2b: null, mix: false }; bk[p].forEach(function (e) { eipGeAdd_(ng, e); }); G.g.push(ng);
+  });
+}
+function eipGeClean_(G) { G.g = G.g.filter(function (g) { return g.ids.length || (g.x || []).length; }); }
+function eipGeMove_(to) {   // to = رقم فاتورة أو 'new' أو 'each' أو 'xfer' (ملف تاني)
+  var G = EIP.ge; if (!G) return; if (!Object.keys(G.sel).length) { showToast('علّم على المعتمرين الأول', true); return; }
+  if (to === 'xfer') return eipGeXfOpen_();
+  var mem = eipGeTake_(G);
+  if (to === 'each') mem.forEach(function (e) { var g = { ids: [], x: [], hold: e.k, b2b: null, mix: false }; eipGeAdd_(g, e); G.g.push(g); });
+  else eipGePut_(G, to === 'new' || !G.g[to] ? -1 : to, mem);
+  eipGeClean_(G); G.sel = {};
   eipSideLoad_(G.no);
 }
 function eipGeB2b_(i, on) { var g = EIP.ge && EIP.ge.g[i]; if (!g) return; g.b2b = on ? (g.b2b || { rin: '', nm: '' }) : null; eipSideLoad_(EIP.ge.no); }
 function eipGeB2bSet_(i, k, v) { var g = EIP.ge && EIP.ge.g[i]; if (g && g.b2b) g.b2b[k] = String(v || '').trim(); }
 function eipGeHold_(i, id) { var g = EIP.ge && EIP.ge.g[i]; if (g) { g.hold = id; eipSideLoad_(EIP.ge.no); } }
+function eipGeXBack_(i, k) {   // (V4.882) رجوع معتمر منقول لملفه (بيتحفظ مع «حفظ التقسيم»)
+  var G = EIP.ge, g = G && G.g[i]; if (!g) return;
+  g.x = (g.x || []).filter(function (e) { return e.pkg + ':' + e.id !== k; }); if (g.hold === k) g.hold = ''; delete G.sel[k];
+  eipGeClean_(G); eipSideLoad_(G.no);
+}
+function eipGeLay_(gs) {
+  return { g: gs.filter(function (g) { return g.ids.length || (g.x || []).length; }).map(function (g) {
+    var o = { ids: g.ids, hold: g.b2b ? '' : g.hold || '', b2b: g.b2b };
+    if (g.x && g.x.length) { o.x = g.x; o.mix = !!g.mix; }
+    return o; }) };
+}
+function eipHoldClr_(no) { Object.keys(EIP.hold).forEach(function (k) { if (k.indexOf(no + ':') === 0) delete EIP.hold[k]; }); }
+function eipGrpSave_(pkg, lay) {   // ⇒ j أو null (مع رسالة)
+  return new Promise(function (ok) {
+    if (!vzMasarRpc_('einv_prep_grp_u', { p: { a: 'save', acc: EIP.acc, pkg: pkg, lay: lay } }, function (j, err) {
+      if (!j || !j.ok) { showToast(/einv_prep_grp_u|PGRST202|Could not find/.test(String((j && (j.err || j.message)) || err || '')) ? 'ملف القاعدة 647 لسه ما اتطبقش' : eipErr_(j || { err: err }), true); ok(null); return; }
+      ok(j);
+    })) { showToast('الاتصال بالقاعدة غير جاهز', true); ok(null); }
+  });
+}
 function eipGeSave_(reset) {
   var G = EIP.ge; if (!G) return;
   var lay = null;
   if (!reset) {
     for (var i = 0; i < G.g.length; i++) { var b = G.g[i].b2b; if (b && (!/^[0-9]{9}$/.test(b.rin) || !b.nm)) { showToast('فاتورة ' + (i + 1) + ': رقم التسجيل الضريبي لازم 9 أرقام واسم الشركة مطلوب', true); return; } }
-    lay = { g: G.g.map(function (g) { return { ids: g.ids, hold: g.b2b ? '' : g.hold || '', b2b: g.b2b }; }) };
-  } else if (!confirm('ترجع الملف ' + G.no + ' للتقسيم التلقائي؟')) return;
-  if (!vzMasarRpc_('einv_prep_grp_u', { p: { a: 'save', acc: EIP.acc, pkg: G.no, lay: lay } }, function (j, err) {
-    if (!j || !j.ok) { showToast(/einv_prep_grp_u|PGRST202|Could not find/.test(String((j && (j.err || j.message)) || err || '')) ? 'ملف القاعدة 647 لسه ما اتطبقش' : eipErr_(j || { err: err }), true); return; }
+    lay = eipGeLay_(G.g);
+  } else if (!confirm('ترجع الملف ' + G.no + ' للتقسيم التلقائي؟' + (eipXsrc_(G.no).length ? ' (المعتمرين المنقولين من ملفات تانية هيرجعوا لملفاتهم)' : ''))) return;
+  eipGrpSave_(G.no, lay).then(function (j) {
+    if (!j) return;
     if (lay) EIP.lay[G.no] = j.lay || lay; else delete EIP.lay[G.no];
-    Object.keys(EIP.hold).forEach(function (k) { if (k.indexOf(G.no + ':') === 0) delete EIP.hold[k]; });
+    eipHoldClr_(G.no); eipXsrc_(G.no).forEach(eipHoldClr_);
     EIP.layH = ''; EIP.ge = null; showToast(reset ? '✔ رجع للتقسيم التلقائي' : '✔ اتحفظ التقسيم'); eipDraw_();
-  })) showToast('الاتصال بالقاعدة غير جاهز', true);
+  });
+}
+/* ───── (V4.882) نقل معتمرين لفاتورة ملف تاني في نفس الحساب (648) ───── */
+function eipXOn_() { return eipGrpOn_() && localStorage.getItem('v882_off_eipxfer') !== '1'; }
+function eipXf_() {   // من كل تقسيمات الحساب: out[ملف المعتمر][رقمه] = الملف اللي اتنقل له · src[الملف المستقبِل] = ملفات المنقولين
+  var o = { out: {}, src: {} }; if (!eipXOn_()) return o;
+  Object.keys(EIP.lay || {}).forEach(function (t) { var L = EIP.lay[t]; ((L && L.g) || []).forEach(function (g) { (g.x || []).forEach(function (e) {
+    if (!e || e.pkg === t) return; (o.out[e.pkg] = o.out[e.pkg] || {})[e.id] = t; (o.src[t] = o.src[t] || {})[e.pkg] = 1; }); }); });
+  return o;
+}
+function eipXsrc_(no) { return Object.keys(eipXf_().src[no] || {}); }
+function eipFm_() { var D = EIP.d || {}; if (!D._m) { var m = {}; (D.files || []).forEach(function (f) { m[f.no] = f; }); try { Object.defineProperty(D, '_m', { value: m, configurable: true, writable: true, enumerable: false }); } catch (e) { return m; } } return D._m; }
+function eipFp_(no) { var f = eipFm_()[no], p = f ? Number(f.price) : 0; return p > 0 ? p : 0; }
+function eipNosX_(nos) { var o = {}; nos.forEach(function (n) { o[n] = 1; eipXsrc_(n).forEach(function (s) { o[s] = 1; }); }); return Object.keys(o); }   // الملفات + ملفات المعتمرين المنقولين لها
+function eipGeXfOpen_() {
+  var G = EIP.ge; if (!G || !eipXOn_()) return;
+  var ks = Object.keys(G.sel), by = {}; (EIP.pils[G.no] || []).forEach(function (p) { by[p.id] = p; });
+  if (ks.some(function (k) { return !by[k]; })) { showToast('المعتمرين المنقولين من ملفات تانية رجّعهم لملفهم الأول (↩)', true); return; }
+  if (ks.some(function (k) { return by[k].inf; })) { showToast('الرضّع ما بيتنقلوش لملف تاني', true); return; }
+  var x = eipPlan_().all.filter(function (y) { return y.f.no === G.no; })[0]; if (!x || x.st !== 'ready') { showToast('النقل من ملف جاهز (مش مُصدَر) بس', true); return; }
+  G.xf = { q: '', to: '' }; eipSideLoad_(G.no);
+}
+function eipGeXfList_(ret) {
+  var G = EIP.ge; if (!G || !G.xf) return '';
+  var q = srchNorm_(G.xf.q || ''), p0 = eipFp_(G.no);
+  var L = eipPlan_().all.filter(function (x) { return x.st === 'ready' && x.f.no !== G.no && (!q || srchNorm_(x.f.no + ' ' + (x.f.fc || '') + ' ' + (x.f.nm || '') + ' ' + eipD_(x.f.ret)).indexOf(q) >= 0); }).slice(0, 80);
+  var h = L.length ? L.map(function (x) { var same = x.price === p0;
+    return '<button class="eip-xfi" data-no="' + eipE_(x.f.no) + '" onclick="EIP.ge.xf.to=this.getAttribute(\'data-no\');eipSideLoad_(EIP.ge.no)"><b>' + eipE_(x.f.no) + '</b> ' + eipE_(x.f.nm || '') + ' · عودة ' + eipD_(x.f.ret) + ' · ' + x.n + ' معتمر · ' +
+      '<span class="' + (same ? 'eip-ok' : 'eip-wr') + '">' + eipN_(x.price) + (same ? ' (نفس السعر)' : ' (سعر مختلف)') + '</span></button>'; }).join('') : '<div class="eip-mut">مفيش ملفات جاهزة مطابقة</div>';
+  if (ret) return h; var el = document.getElementById('eipXfL'); if (el) el.innerHTML = h;
+}
+function eipGeXfHtml_() {
+  var G = EIP.ge, T = G.xf.to, n = Object.keys(G.sel).length;
+  var h = '<div class="eip-xf"><div class="eip-grp-h"><b>📦 نقل ' + n + ' معتمر لفاتورة ملف تاني (نفس الحساب)</b><button class="eip-x sm" onclick="EIP.ge.xf=null;eipSideLoad_(EIP.ge.no)">✕</button></div>';
+  if (!T) return h + '<input id="eipXfQ" placeholder="بحث برقم الملف / الاسم / تاريخ العودة…" value="' + eipE_(G.xf.q) + '" oninput="EIP.ge.xf.q=this.value;eipGeXfList_()"><div id="eipXfL" class="eip-xfl">' + eipGeXfList_(1) + '</div></div>';
+  var srcs = [T].concat(eipXsrc_(T));
+  if (srcs.some(function (s) { return !EIP.pils[s]; })) {
+    eipPils_(srcs).then(function (r) { if (r.err) showToast(r.err, true); else if (EIP.ge && EIP.ge.xf && EIP.ge.xf.to === T) eipSideLoad_(EIP.ge.no); });
+    return h + '<div class="eip-mut">⏳ بيحمّل فواتير الملف ' + eipE_(T) + '…</div></div>';
+  }
+  var ts = eipGroups_(T, EIP.pils[T]), p0 = eipFp_(G.no), pT = eipFp_(T);
+  return h + '<div>إلى الملف <b>' + eipE_(T) + '</b> — سعره ' + eipN_(pT) + (pT === p0 ? ' <span class="eip-ok">(نفس السعر)</span>' : ' <b class="eip-wr">(مختلف عن ' + eipN_(p0) + ')</b>') + ' <button class="eip-btn sm" onclick="EIP.ge.xf.to=\'\';eipSideLoad_(EIP.ge.no)">تغيير الملف</button></div>' +
+    '<div class="eip-ge-bar"><select id="eipXfG"><option value="new">➕ فاتورة جديدة في الملف ' + eipE_(T) + '</option>' + ts.map(function (g, i) {
+      return '<option value="' + i + '">فاتورة ' + (i + 1) + ' — ' + g.mem.length + ' معتمر · ' + g.lines.map(function (l) { return eipN_(l.pr); }).join(' + ') + (g.b2b ? ' · 🏢' : '') + '</option>'; }).join('') + '</select>' +
+    '<button class="eip-btn pri sm" onclick="var v=document.getElementById(\'eipXfG\').value;eipGeXfer_(EIP.ge.xf.to,v===\'new\'?-1:+v)">نقل</button></div>' +
+    '<div class="eip-mut">كل معتمر بسعر ملفه · سعر مختلف ⇒ فاتورة منفصلة إلا لو وافقت تضيفه سطر في نفس الفاتورة</div></div>';
+}
+function eipGeXfer_(to, gi) {   // نقل المحددين (من ملف الشغل) لفاتورة gi (أو -1 جديدة) في الملف to ⇒ حفظ تقسيم الملف المستقبِل ثم تقسيم الملف الأصلي (لو محفوظ)
+  var G = EIP.ge; if (!G || !eipXOn_()) return Promise.resolve(false);
+  var S = G.no, ids = [], by = {}; (EIP.pils[S] || []).forEach(function (p) { by[p.id] = p; if (G.sel[p.id]) ids.push(p.id); });
+  if (!ids.length || Object.keys(G.sel).length !== ids.length) { showToast('علّم على معتمرين من الملف نفسه (المنقولين من ملفات تانية رجّعهم لملفهم الأول)', true); return Promise.resolve(false); }
+  if (ids.some(function (id) { return by[id].inf; })) { showToast('الرضّع ما بيتنقلوش لملف تاني', true); return Promise.resolve(false); }
+  var P = eipPlan_(), xs = P.all.filter(function (y) { return y.f.no === S; })[0], xt = P.all.filter(function (y) { return y.f.no === to; })[0];
+  if (to === S || !xs || xs.st !== 'ready' || !xt || xt.st !== 'ready') { showToast('النقل بين ملفات جاهزة (مش مُصدَرة) بس', true); return Promise.resolve(false); }
+  return eipPils_([to].concat(eipXsrc_(to))).then(function (r) {
+    if (r.err) { showToast(r.err, true); return false; }
+    var TG = { no: to, g: eipGeOf_(eipGroups_(to, EIP.pils[to])) };
+    eipGePut_(TG, gi >= 0 && gi < TG.g.length ? gi : -1, ids.map(function (id) { return { k: S + ':' + id, id: id, pkg: S }; }));
+    var lay = eipGeLay_(TG.g);
+    return eipGrpSave_(to, lay).then(function (j) {
+      if (!j) return false;
+      EIP.lay[to] = j.lay || lay; eipHoldClr_(to); eipHoldClr_(S);
+      G.g.forEach(function (g) { g.ids = g.ids.filter(function (id) { return ids.indexOf(id) < 0; }); if (ids.indexOf(g.hold) >= 0) g.hold = ''; }); eipGeClean_(G); G.sel = {}; G.xf = null;
+      var LS = EIP.lay[S], p2 = Promise.resolve();
+      if (LS && LS.g.some(function (g) { return g.ids.some(function (id) { return ids.indexOf(id) >= 0; }); })) {   // تقسيم الملف الأصلي المحفوظ: يتشالوا منه
+        var nl = eipGeLay_(LS.g.map(function (g) { return Object.assign({}, g, { ids: g.ids.filter(function (id) { return ids.indexOf(id) < 0; }), hold: ids.indexOf(g.hold) >= 0 ? '' : g.hold }); }));
+        if (!nl.g.length) nl = null;
+        p2 = eipGrpSave_(S, nl).then(function (j2) { if (j2) { if (nl) EIP.lay[S] = j2.lay || nl; else delete EIP.lay[S]; } });
+      }
+      return p2.then(function () { EIP.layH = ''; showToast('✔ اتنقل ' + ids.length + ' معتمر لفاتورة في الملف ' + to); eipDraw_(); return true; });
+    });
+  });
 }
 function eipGeHtml_(no) {
   var G = EIP.ge, by = {}; (EIP.pils[no] || []).forEach(function (p) { by[p.id] = p; });
+  var xby = function (e) { return (EIP.pils[e.pkg] || []).filter(function (q) { return String(q.id) === String(e.id); })[0] || { nm: '?', nid: '' }; };
+  var p0 = eipFp_(no), canX = eipXOn_() && (eipPlan_().all.filter(function (y) { return y.f.no === no; })[0] || {}).st === 'ready';
   var opts = G.g.map(function (g, i) { return '<option value="' + i + '">فاتورة ' + (i + 1) + '</option>'; }).join('');
+  var mrow = function (i, g, k, m, x) {
+    return '<div class="eip-gm' + (x ? ' x' : '') + '"><input type="checkbox" ' + (G.sel[k] ? 'checked' : '') + ' onchange="eipGeSel_(\'' + eipE_(k) + '\',this.checked)"> ' +
+      (!g.b2b && m.nv ? '<button class="eip-x sm" title="صاحب الفاتورة" onclick="eipGeHold_(' + i + ',\'' + eipE_(k) + '\')">' + (g.hold === k ? '👤' : '○') + '</button> ' : '') +
+      (x ? '📦 ' : '') + eipE_(m.nm) + ' <span class="ltr eip-mut">' + eipE_(m.nid) + '</span>' +
+      (x ? ' <span class="eip-mut">من ملف ' + eipE_(x.pkg) + ' · ' + eipN_(eipFp_(x.pkg)) + '</span> <button class="eip-x sm" title="رجوع لملفه" onclick="eipGeXBack_(' + i + ',\'' + eipE_(k) + '\')">↩</button>' : '') + '</div>';
+  };
   return '<div class="eip-ge"><div class="eip-ge-bar"><b>✏️ تعديل تقسيم الفواتير</b> <span class="eip-mut">علّم على معتمرين وانقلهم</span>' +
-    '<select id="eipGeTo"><option value="new">➕ فاتورة جديدة</option><option value="each">👤 فاتورة لكل واحد</option>' + opts + '</select>' +
+    '<select id="eipGeTo"><option value="new">➕ فاتورة جديدة</option><option value="each">👤 فاتورة لكل واحد</option>' + opts + (canX ? '<option value="xfer">📦 نقل لملف تاني…</option>' : '') + '</select>' +
     '<button class="eip-btn sm" onclick="var v=document.getElementById(\'eipGeTo\').value;eipGeMove_(/^[0-9]+$/.test(v)?+v:v)">نقل المحدد</button></div>' +
+    (G.xf ? eipGeXfHtml_() : '') +
     G.g.map(function (g, i) {
-      return '<div class="eip-grp"><div class="eip-grp-h"><b>فاتورة ' + (i + 1) + '</b><span>' + g.ids.length + ' معتمر</span>' +
+      var ps = {}; if (g.ids.length) ps[p0] = g.ids.length; (g.x || []).forEach(function (e) { var p = eipFp_(e.pkg); ps[p] = (ps[p] || 0) + 1; });
+      var pk = Object.keys(ps), n = g.ids.length + (g.x || []).length;
+      return '<div class="eip-grp"><div class="eip-grp-h"><b>فاتورة ' + (i + 1) + '</b><span>' + n + ' معتمر' + (pk.length > 1 ? ' · ' + (g.mix ? 'سطور: ' + pk.map(function (p) { return ps[p] + ' × ' + eipN_(p); }).join(' + ') : '<b class="eip-wr">أسعار مختلفة ⇒ هتتقسم فواتير</b>') : '') + '</span>' +
         '<label class="eip-mut"><input type="checkbox" ' + (g.b2b ? 'checked' : '') + ' onchange="eipGeB2b_(' + i + ',this.checked)"> 🏢 باسم شركة</label></div>' +
         (g.b2b ? '<div class="eip-b2b"><input class="ltr" maxlength="9" placeholder="رقم التسجيل الضريبي (9 أرقام)" value="' + eipE_(g.b2b.rin) + '" oninput="eipGeB2bSet_(' + i + ',\'rin\',this.value)">' +
           '<input placeholder="اسم الشركة" value="' + eipE_(g.b2b.nm) + '" oninput="eipGeB2bSet_(' + i + ',\'nm\',this.value)"></div>' : '') +
-        g.ids.map(function (id) { var m = by[id] || { nm: '?', nid: '' };
-          return '<div class="eip-gm"><input type="checkbox" ' + (G.sel[id] ? 'checked' : '') + ' onchange="eipGeSel_(\'' + eipE_(id) + '\',this.checked)"> ' +
-            (!g.b2b && m.nv ? '<button class="eip-x sm" title="صاحب الفاتورة" onclick="eipGeHold_(' + i + ',\'' + eipE_(id) + '\')">' + (g.hold === id ? '👤' : '○') + '</button> ' : '') +
-            eipE_(m.nm) + ' <span class="ltr eip-mut">' + eipE_(m.nid) + '</span></div>'; }).join('') + '</div>';
+        g.ids.map(function (id) { return mrow(i, g, id, by[id] || { nm: '?', nid: '' }, null); }).join('') +
+        (g.x || []).map(function (e) { return mrow(i, g, e.pkg + ':' + e.id, xby(e), e); }).join('') + '</div>';
     }).join('') +
     '<div class="eip-ge-bar"><button class="eip-btn pri sm" onclick="eipGeSave_()">💾 حفظ التقسيم</button><button class="eip-btn sm" onclick="EIP.ge=null;eipSideLoad_(\'' + eipE_(no) + '\')">إلغاء</button>' +
     (EIP.lay[no] ? '<button class="eip-btn sm" onclick="eipGeSave_(true)">↺ رجوع للتلقائي</button>' : '') + '</div></div>';
 }
 function eipSideLoad_(no) {
-  eipPils_([no]).then(function (r) {
+  eipPils_([no].concat(eipXsrc_(no))).then(function (r) {
     var el = document.getElementById('eipSide'); if (!el || EIP.open !== no) return;
     if (r.err) { el.innerHTML = '<div class="alert alert-danger">' + eipE_(r.err) + '</div>'; return; }
     var P = eipPlan_(), x = P.all.filter(function (y) { return y.f.no === no; })[0]; if (!x) return;
     var gs = eipGroups_(no, EIP.pils[no]), pr = P.map[no], C = eipCfg_(), canG = eipGrpOn_() && eipCan_('export');
     if (EIP.ge && EIP.ge.no !== no) EIP.ge = null;
+    var xo = eipXf_().out[no] || {}, xt = {}; Object.keys(xo).forEach(function (id) { xt[xo[id]] = (xt[xo[id]] || 0) + 1; });
+    var calc = x.n + ' معتمر' + (x.mixp ? ' (كل واحد بسعر ملفه)' : ' × ' + eipN_(x.price)) + ' = <b>' + eipN_(x.rev) + '</b> جنيه';
     el.innerHTML = '<div class="eip-side-h"><b>ملف ' + eipE_(no) + '</b> <span class="eip-pill ' + EIP_ST_[x.st][1] + '">' + EIP_ST_[x.st][0] + '</span><button class="eip-x sm" onclick="eipSide_(\'' + eipE_(no) + '\')">✕</button></div>' +
       (x.why ? '<div class="eip-mut">' + eipE_(x.why) + '</div>' : '') +
-      (canG && EIP.ge ? '<div class="eip-calc">' + x.n + ' معتمر × ' + eipN_(x.price) + '</div>' + eipGeHtml_(no) : (canG ? '<div><button class="eip-btn sm" onclick="eipGeStart_(\'' + eipE_(no) + '\')">✏️ تعديل التقسيم (نقل معتمرين / فاتورة لواحد / باسم شركة)</button>' + (x.man ? ' <span class="eip-pill">تقسيم يدوي</span>' : '') + '</div>' : '') +
-      '<div class="eip-calc">' + x.n + ' معتمر × ' + eipN_(x.price) + ' = <b>' + eipN_(x.rev) + '</b> جنيه · ' + gs.length + ' فاتورة (' + (x.man ? 'تقسيم يدوي' : 'كل ' + C.group) + ')' + (x.f.sup ? ' · المشرفين (' + x.f.sup + ') مش داخلين' : '') + '</div>' +
+      (x.xout ? '<div class="eip-mut">📦 ' + x.xout + ' معتمر من الملف ده اتنقلوا لفواتير ' + Object.keys(xt).map(function (t) { return '<a href="#" onclick="event.preventDefault();eipSide_(\'' + eipE_(t) + '\')">ملف ' + eipE_(t) + '</a> (' + xt[t] + ')'; }).join('، ') + ' — للرجوع: من تقسيم الملف المستقبِل</div>' : '') +
+      (x.xin ? '<div class="eip-mut">📦 ' + x.xin + ' معتمر جايين من ملفات تانية (' + eipXsrc_(no).map(eipE_).join('، ') + ')</div>' : '') +
+      (canG && EIP.ge ? '<div class="eip-calc">' + calc + '</div>' + eipGeHtml_(no) : (canG ? '<div><button class="eip-btn sm" onclick="eipGeStart_(\'' + eipE_(no) + '\')">✏️ تعديل التقسيم (نقل معتمرين / فاتورة لواحد / باسم شركة)</button>' + (x.man ? ' <span class="eip-pill">تقسيم يدوي</span>' : '') + '</div>' : '') +
+      '<div class="eip-calc">' + calc + ' · ' + gs.length + ' فاتورة (' + (x.man ? 'تقسيم يدوي' : 'كل ' + C.group) + ')' + (x.f.sup ? ' · المشرفين (' + x.f.sup + ') مش داخلين' : '') + '</div>' +
       gs.map(function (g) {
         var ser = pr ? pr.from + g.g : '';
-        return '<div class="eip-grp"><div class="eip-grp-h"><b>فاتورة ' + (ser || '(بعد التحديد)') + (g.b2b ? ' · 🏢 ' + eipE_(g.b2b.nm) + ' <span class="ltr">' + eipE_(g.b2b.rin) + '</span>' : '') + '</b><span>' + g.mem.length + ' × ' + eipN_(x.price) + ' = ' + eipN_(g.mem.length * x.price) + '</span></div>' +
-          g.mem.map(function (m, i) { return '<button class="eip-mem' + (i === g.hi ? ' on' : '') + '"' + (m.nv ? ' onclick="eipHold_(\'' + eipE_(no) + '\',' + g.g + ',' + i + ')"' : ' disabled') + ' title="' + (m.nv ? 'اختيار كصاحب الفاتورة' : 'رقم قومي ناقص') + '">' + (i === g.hi ? '👤 ' : '') + eipE_(m.nm) + ' <span class="ltr">' + eipE_(m.nid) + '</span>' + (m.inf ? ' (رضيع)' : '') + '</button>'; }).join('') +
+        return '<div class="eip-grp"><div class="eip-grp-h"><b>فاتورة ' + (ser || '(بعد التحديد)') + (g.b2b ? ' · 🏢 ' + eipE_(g.b2b.nm) + ' <span class="ltr">' + eipE_(g.b2b.rin) + '</span>' : '') + '</b><span>' + g.lines.map(function (l) { return l.mem.length + ' × ' + eipN_(l.pr); }).join(' + ') + ' = ' + eipN_(g.amt) + (g.lines.length > 1 ? ' <span class="eip-pill">' + g.lines.length + ' سطر</span>' : '') + '</span></div>' +
+          g.mem.map(function (m, i) { return '<button class="eip-mem' + (i === g.hi ? ' on' : '') + '"' + (m.nv ? ' onclick="eipHold_(\'' + eipE_(no) + '\',' + g.g + ',' + i + ')"' : ' disabled') + ' title="' + (m.nv ? 'اختيار كصاحب الفاتورة' : 'رقم قومي ناقص') + (m.xp ? ' — منقول من ملف ' + eipE_(m.xp) + ' بسعر ' + eipN_(eipFp_(m.xp)) : '') + '">' + (i === g.hi ? '👤 ' : '') + (m.xp ? '📦 ' : '') + eipE_(m.nm) + ' <span class="ltr">' + eipE_(m.nid) + '</span>' + (m.inf ? ' (رضيع)' : '') + '</button>'; }).join('') +
           (function () { var ad = eipAd_(g.holder); return '<div class="eip-mut">العنوان: ' + eipE_(ad.gov) + ' / ' + eipE_(ad.city) + (ad.street && ad.street !== '0' ? ' / ' + eipE_(ad.street) : '') + ' — <b class="' + (ad.own ? 'eip-ok' : '') + '">' + (ad.own ? 'مسجّل للمعتمر' : 'افتراضي الشركة') + '</b></div>'; })() + '</div>';
       }).join('') +
       (eipAdOn_() && eipCan_('export') ? (EIP.adEd ? eipAdEdHtml_(no) : '<button class="eip-btn" style="margin-top:8px" onclick="EIP.adEd=true;eipSideLoad_(\'' + eipE_(no) + '\')">📮 عناوين المعتمرين (يدوي / مجمّع)</button>') : ''));
@@ -57116,28 +57278,28 @@ function eipHk_(h) { return String(h == null ? '' : h).replace(/\(\*\)/g, '').re
 function eipRows_(P, by) {   // صفوف الشيت (by = المعتمرين لكل ملف)
   var C = eipCfg_(), out = [];
   P.sel.forEach(function (x) {
-    var pr = P.map[x.f.no]; eipGroups_(x.f.no, by[x.f.no]).forEach(function (g) {
+    var pr = P.map[x.f.no]; eipGroups_(x.f.no, by[x.f.no], by).forEach(function (g) { g.lines.forEach(function (l, li) {   // (V4.882) سطر لكل سعر بنفس الرقم الداخلي
       var h = g.holder || {}, v = {};
       v['الرقم الداخلي'] = String(pr.from + g.g); v['تاريخ الإصدار'] = eipIssue_(x.f); v['تاريخ التسليم'] = '';
       v['رقم تسجيل المستلم'] = String(h.nid || ''); v['اسم المستلم'] = h.nm || ''; v['نوع المستلم'] = g.b2b ? 'شركة' : C.recv_type; v['دولة المستلم'] = C.recv_country;
       var ad = eipAd_(g.holder); v['محافظة المستلم'] = ad.gov; v['مدينة المستلم'] = ad.city; v['شارع المستلم'] = ad.street; v['مبنى المستلم'] = ad.bldg;
-      v['وصف الصنف'] = C.item_desc + (C.names ? ' — ' + g.mem.map(function (m) { return m.nm; }).join('، ') : ''); v['نوع كود الصنف'] = C.item_type; v['كود الصنف'] = C.item_code; v['الكود الداخلي'] = '';
-      v['وحدة القياس'] = C.unit; v['الكمية'] = g.mem.length; v['سعر الوحدة'] = x.price; v['عملة البيع'] = C.cur; v['سعر الصرف'] = Number(C.fx) || 1;
+      v['وصف الصنف'] = C.item_desc + (C.names ? ' — ' + l.mem.map(function (m) { return m.nm; }).join('، ') : ''); v['نوع كود الصنف'] = C.item_type; v['كود الصنف'] = C.item_code; v['الكود الداخلي'] = '';
+      v['وحدة القياس'] = C.unit; v['الكمية'] = l.mem.length; v['سعر الوحدة'] = l.pr; v['عملة البيع'] = C.cur; v['سعر الصرف'] = Number(C.fx) || 1;
       v['نوع الضريبة 1'] = C.tax_type; v['النوع الفرعي 1'] = C.tax_sub; v['نسبة الضريبة 1'] = Number(C.tax_rate) || 0;
-      out.push({ v: v, file: x.f.no, bad: !g.holder, own: ad.own });
-    });
+      out.push({ v: v, file: x.f.no, bad: !g.holder, own: ad.own, ln: li });
+    }); });
   });
   return out;
 }
 function eipSheetHtml_(P) {
   if (!P.sel.length) return '<div class="eip-mut" style="padding:24px;text-align:center">اختار ملفات من تبويب «الملفات» علشان تشوف الشيت.</div>';
-  var nos = P.sel.map(function (x) { return x.f.no; }), miss = nos.filter(function (n) { return !EIP.pils[n]; });
+  var nos = eipNosX_(P.sel.map(function (x) { return x.f.no; })), miss = nos.filter(function (n) { return !EIP.pils[n]; });
   if (miss.length) { eipPils_(miss).then(function (r) { if (r.err) showToast(r.err, true); else if (EIP.tab === 'sheet') eipDraw_(); }); return '<div class="eip-mut" style="padding:24px">⏳ بيحمّل المعتمرين…</div>'; }
-  var rows = eipRows_(P, EIP.pils), C = eipCfg_();
+  var rows = eipRows_(P, EIP.pils), C = eipCfg_(), ninv = rows.filter(function (r) { return !r.ln; }).length;
   return (P.warn ? '<div class="eip-warn">' + eipE_(P.warn) + '</div>' : '') + (C.item_code ? '' : '<div class="eip-warn">⚠️ كود الصنف مش متحدد — من «⚙️ الإعدادات»</div>') +
-    '<div class="eip-mut" style="margin:6px 0">' + rows.length + ' صف (فاتورة). الأعمدة بعد سعر الصرف: ' + eipE_(C.tax_type) + ' · ' + eipE_(C.tax_sub) + ' · ' + eipE_(C.tax_rate) + '%' + (EIP.d.tpl ? ' · القالب: ' + eipE_(EIP.d.tpl.name) : ' · <b class="eip-wr">مفيش قالب InvoPort مرفوع — هيطلع شيت بالأعمدة الأساسية بس</b>') + '</div>' +
+    '<div class="eip-mut" style="margin:6px 0">' + rows.length + ' صف' + (ninv !== rows.length ? ' (' + ninv + ' فاتورة — الفاتورة اللي فيها أكتر من سعر ليها سطر لكل سعر بنفس الرقم الداخلي).' : ' (فاتورة).') + ' الأعمدة بعد سعر الصرف: ' + eipE_(C.tax_type) + ' · ' + eipE_(C.tax_sub) + ' · ' + eipE_(C.tax_rate) + '%' + (EIP.d.tpl ? ' · القالب: ' + eipE_(EIP.d.tpl.name) : ' · <b class="eip-wr">مفيش قالب InvoPort مرفوع — هيطلع شيت بالأعمدة الأساسية بس</b>') + '</div>' +
     (eipAdOn_() && eipCan_('export') ? '<div class="eip-bulk" id="eipAdBulk"><b>📮 عنوان مجمّع لمعتمري الملفات المحددة:</b>' + EIP_AF_.map(function (f) { return '<input data-a="' + f[0] + '" placeholder="' + f[1] + '">'; }).join('') +
-      '<label><input type="checkbox" id="eipAdOnly" checked> اللي مالهمش عنوان بس</label><button class="eip-btn sm" onclick="eipAdBulk_()">تطبيق</button><span class="eip-mut">' + rows.filter(function (r) { return r.own; }).length + ' من ' + rows.length + ' فاتورة صاحبها ليه عنوان مسجّل</span></div>' : '') +
+      '<label><input type="checkbox" id="eipAdOnly" checked> اللي مالهمش عنوان بس</label><button class="eip-btn sm" onclick="eipAdBulk_()">تطبيق</button><span class="eip-mut">' + rows.filter(function (r) { return r.own && !r.ln; }).length + ' من ' + ninv + ' فاتورة صاحبها ليه عنوان مسجّل</span></div>' : '') +
     '<div class="eip-tw"><table class="eip-t sm"><thead><tr>' + EIP_HDR_.slice(0, 20).map(function (h) { return '<th>' + eipE_(h) + '</th>'; }).join('') + '</tr></thead><tbody>' +
     rows.map(function (r) { return '<tr' + (r.bad ? ' class="bad"' : '') + '>' + EIP_HDR_.slice(0, 20).map(function (h) { var k = eipHk_(h), v = r.v[k]; return '<td' + (/رقم تسجيل|كود الصنف|الرقم الداخلي/.test(k) ? ' class="ltr"' : '') + '>' + eipE_(k === 'سعر الوحدة' ? eipN_(v) : v) + '</td>'; }).join('') + '</tr>'; }).join('') +
     '</tbody></table></div>';
@@ -57151,11 +57313,11 @@ function eipExport_() {
   var C = eipCfg_(); if (!C.item_code && !confirm('كود الصنف مش متحدد في الإعدادات — تصدّر برضه؟')) return;
   if (typeof ExcelJS === 'undefined') { showToast('مكتبة Excel مش محمّلة', true); return; }
   EIP.busy = true; showToast('⏳ بيجهّز الشيت…');
-  var nos = P.sel.map(function (x) { return x.f.no; });
+  var nos = eipNosX_(P.sel.map(function (x) { return x.f.no; }));
   Promise.all([eipPils_(nos, true), EIP.d.tpl ? (EIP.tpl && EIP.tpl.at === EIP.d.tpl.at ? Promise.resolve(EIP.tpl) : eipRpc_({ a: 'tpl_get' }).then(function (j) { if (j && j.ok && j.b64) EIP.tpl = j; return EIP.tpl; })) : Promise.resolve(null)])
     .then(function (rs) {
       var r = rs[0], tpl = rs[1]; if (r.err) throw new Error(r.err);
-      var rows = eipRows_(P, r.by), bad = rows.filter(function (x) { return x.bad; }).length;
+      var rows = eipRows_(P, r.by), bad = rows.filter(function (x) { return x.bad && !x.ln; }).length;
       if (bad) throw new Error(bad + ' فاتورة من غير صاحب برقم قومي صحيح — راجع الملفات');
       var wb = new ExcelJS.Workbook();
       var fill = function (ws, map, start) { rows.forEach(function (row, i) { Object.keys(map).forEach(function (k) { var v = row.v[k]; if (v === '' || v == null) return; var cell = ws.getRow(start + i).getCell(map[k]); cell.value = v; if (/رقم تسجيل المستلم/.test(k)) cell.numFmt = '@'; }); ws.getRow(start + i).commit && ws.getRow(start + i).commit(); }); };
@@ -57253,7 +57415,7 @@ function eipCss_() {
     '.eip-prop{color:#0B5C55;font-weight:700}.eip-warn{background:#FFFBEB;border:1px solid #FCD34D;border-radius:8px;padding:8px 12px;margin-bottom:8px}' +
     '.eip-side{width:460px;max-height:60vh;overflow:auto;border:1px solid #E3E7EA;border-radius:8px;padding:10px}.eip-side-h{display:flex;gap:8px;align-items:center;margin-bottom:6px}.eip-calc{margin:6px 0;font-size:12.5px}' +
     '.eip-grp{border:1px solid #E3E7EA;border-radius:8px;padding:8px;margin-top:8px}.eip-grp-h{display:flex;justify-content:space-between;margin-bottom:6px}' +
-    '.eip-ge{border:1px dashed #94A3B8;border-radius:8px;padding:6px;margin:6px 0}.eip-ge-bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0}.eip-gm{display:flex;align-items:center;gap:4px;padding:2px 0;font-size:12.5px}.eip-b2b{display:flex;gap:4px;margin:4px 0}.eip-b2b input{flex:1;min-width:0}.eip-mem{display:block;width:100%;text-align:right;min-height:32px;padding:0 10px;margin:3px 0;border-radius:6px;border:1px solid #C9D0D6;background:#fff;cursor:pointer;font-size:12.5px}.eip-mem.on{border-color:#0F766E;background:#E6F4F1;color:#0B5C55;font-weight:700}.eip-mem:disabled{cursor:not-allowed;color:#B91C1C}' +
+    '.eip-ge{border:1px dashed #94A3B8;border-radius:8px;padding:6px;margin:6px 0}.eip-ge-bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0}.eip-gm{display:flex;align-items:center;gap:4px;padding:2px 0;font-size:12.5px}.eip-b2b{display:flex;gap:4px;margin:4px 0}.eip-gm.x{background:#F0F9FF;border-radius:4px}.eip-xf{border:1px solid #0369A1;border-radius:8px;padding:6px;margin:6px 0;background:#F8FAFC}.eip-xf input{width:100%;margin:4px 0}.eip-xfl{max-height:220px;overflow:auto}.eip-xfi{display:block;width:100%;text-align:right;padding:4px 8px;margin:2px 0;border:1px solid #CBD5E1;border-radius:6px;background:#fff;cursor:pointer;font-size:12px}.eip-xfi:hover{border-color:#0369A1}.eip-b2b input{flex:1;min-width:0}.eip-mem{display:block;width:100%;text-align:right;min-height:32px;padding:0 10px;margin:3px 0;border-radius:6px;border:1px solid #C9D0D6;background:#fff;cursor:pointer;font-size:12.5px}.eip-mem.on{border-color:#0F766E;background:#E6F4F1;color:#0B5C55;font-weight:700}.eip-mem:disabled{cursor:not-allowed;color:#B91C1C}' +
     '.eip-ok{color:#0B5C55}.eip-btn.sm{min-height:28px;padding:2px 8px;font-size:12px}.eip-aded{border:1px solid #0F766E;border-radius:8px;padding:8px;margin-top:8px}' +
     '.eip-arow{display:grid;grid-template-columns:1.3fr 1fr 1fr 1fr .6fr;gap:4px;align-items:center;margin:3px 0}.eip-arow.all{grid-template-columns:1fr 1fr 1fr .6fr auto auto;background:#F6F8F9;padding:4px;border-radius:6px}.eip-arow input,.eip-bulk input{border:1px solid #C9D0D6;border-radius:5px;padding:2px 6px;min-height:28px;min-width:0;font-size:12px}.eip-arow .nm{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
     '.eip-bulk{display:flex;flex-wrap:wrap;gap:6px;align-items:center;background:#F6F8F9;border-radius:8px;padding:6px 8px;margin-bottom:8px}.eip-bulk input{width:110px}' +
