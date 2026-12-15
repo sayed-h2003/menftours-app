@@ -1,0 +1,57 @@
+# 🔌 (V4.879) ترقية كود الموصل الحي في شيت حجوزات الفنادق (cs_conn_patch.mjs) — من غير إعادة تثبيت:
+#   بيسحب مشروع سكربت الشيت ⇒ يرقّي ملف الموصل بس (باقي الملفات وappsscript.json زي ما هم) ⇒ يرفع. المفاتيح والمشغّلات ما بتتغيرش.
+#   التشغيل: آخر سطر في ops/sheets/conn.txt = «dry» (تجربة بلا رفع) أو «push». السجل ما بيطبعش كود ولا معرّفات.
+#   الأسرار: CLASPRC_JSON (موجود) · HOTELS_SCRIPT_ID (Script ID بتاع شيت الفنادق). قبل الرفع: تأكيد إن السكربت تبع ملف الشيت المتوقع (بصمة md5).
+name: Sheet connector upgrade
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['ops/sheets/conn.txt']
+concurrency: { group: sheet-conn, cancel-in-progress: false }
+jobs:
+  upgrade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Upgrade
+        env:
+          CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
+          SID: ${{ secrets.HOTELS_SCRIPT_ID }}
+          WANT: 78d97ff98a4c
+        run: |
+          set -euo pipefail
+          [ -n "${CLASPRC_JSON}" ] || { echo "السر CLASPRC_JSON مش موجود"; exit 1; }
+          [ -n "${SID}" ] || { echo "السر HOTELS_SCRIPT_ID مش موجود — ضيفه من Settings ← Secrets and variables ← Actions"; exit 1; }
+          MODE=$(grep -v '^\s*#' ops/sheets/conn.txt | grep -v '^\s*$' | tail -1 | awk '{print $1}')
+          printf '%s' "${CLASPRC_JSON}" > ~/.clasprc.json; chmod 600 ~/.clasprc.json
+          if ! jq -e . ~/.clasprc.json > /dev/null 2>&1; then tr -d '\n\r' < ~/.clasprc.json | sed -e 's/^[^{]*//' -e 's/[^}]*$//' > ~/.clasprc.fixed && mv ~/.clasprc.fixed ~/.clasprc.json; fi
+          if jq -e 'has("tokens")' ~/.clasprc.json > /dev/null; then CLASP_V=latest; else CLASP_V=2.4.2; fi
+          npm i -g @google/clasp@${CLASP_V} >/dev/null 2>&1
+          CID=$(jq -r '.tokens.default.client_id // .oauth2ClientSettings.clientId' ~/.clasprc.json)
+          CSE=$(jq -r '.tokens.default.client_secret // .oauth2ClientSettings.clientSecret' ~/.clasprc.json)
+          RTK=$(jq -r '.tokens.default.refresh_token // .token.refresh_token' ~/.clasprc.json)
+          ATK=$(curl -s https://oauth2.googleapis.com/token -d client_id="$CID" -d client_secret="$CSE" -d refresh_token="$RTK" -d grant_type=refresh_token | jq -r '.access_token // empty')
+          echo "::add-mask::$ATK"
+          GOT=$(curl -s -H "Authorization: Bearer $ATK" "https://script.googleapis.com/v1/projects/$SID" | jq -r '.parentId // empty' | tr -d '\n' | md5sum | cut -c1-12)
+          if [ "$GOT" != "$WANT" ]; then echo "❌ السكربت مش تبع ملف شيت الفنادق المتوقع — إلغاء"; rm -f ~/.clasprc.json; exit 1; fi
+          echo "✔ ملف الشيت مطابق"
+          ROOT=$(pwd); mkdir live && cd live
+          printf '{"scriptId":"%s","rootDir":"."}' "$SID" > .clasp.json
+          clasp pull > /dev/null
+          CF=$(grep -l '^var CS = {' *.js *.gs 2>/dev/null | head -1 || true)
+          [ -n "$CF" ] || { echo "ملف الموصل مش موجود في سكربت الشيت"; rm -f ~/.clasprc.json; exit 1; }
+          grep -q 'function csSync_' "$CF" || { echo "كود الموصل ناقص — إلغاء"; rm -f ~/.clasprc.json; exit 1; }
+          echo "الملفات: $(ls | grep -v .clasp.json | tr '\n' ' ')"
+          cp "$CF" /tmp/before.js
+          node "$ROOT/tools/cs_conn_patch.mjs" "$CF"
+          for f in *.js; do [ -f "$f" ] && node -e "new Function(require('fs').readFileSync('$f','utf8'))" || { echo "خطأ صياغة في $f — إلغاء"; rm -f ~/.clasprc.json; exit 1; }; done
+          if cmp -s /tmp/before.js "$CF"; then echo "مفيش تغيير — الموصل محدّث"; rm -f ~/.clasprc.json; exit 0; fi
+          echo "اتغيّر: $(diff /tmp/before.js "$CF" | grep -c '^[<>]') سطر"
+          if [ "$MODE" != "push" ]; then echo "=====DRY RUN (من غير رفع)====="; rm -f ~/.clasprc.json; exit 0; fi
+          clasp push -f > /dev/null
+          echo "=====PUSHED: الموصل اترقّى====="
+          rm -f ~/.clasprc.json /tmp/before.js
