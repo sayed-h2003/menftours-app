@@ -416,10 +416,10 @@ export const rowsOf = (j: any): any[] => {
   for (const k of ['result', 'receipts', 'data', 'items', 'documents', 'value']) { const v = j?.[k]; if (Array.isArray(v)) return v; if (v && typeof v === 'object') for (const k2 of ['result', 'items', 'documents', 'data']) if (Array.isArray(v[k2])) return v[k2]; }
   return [];
 };
-const keysOf = (j: any) => (j && typeof j === 'object' && !Array.isArray(j) ? Object.keys(j).slice(0, 8).join(',') : Array.isArray(j) ? '[]' : typeof j);   // تشخيص من غير بيانات
+const keysOf = (j: any) => (j && typeof j === 'object' && !Array.isArray(j) ? Object.keys(j).slice(0, 25).join(',') : Array.isArray(j) ? '[]' : typeof j);   // تشخيص من غير بيانات
 export function normDoc(d: any, kind: 'inv' | 'rcpt', dir: 'i' | 'r') {
   const x: any = {}; for (const [k, a] of [['cancelReq', 'cancelRequestDate'], ['rejectReq', 'rejectRequestDate'], ['cancelDelay', 'cancelRequestDelayedDate'], ['rejectDelay', 'rejectRequestDelayedDate'], ['freeze', 'freezeStatus.status'], ['late', 'lateSubmissionRequestNumber']]) { const v = pk1(d, a); if (v != null) x[k] = str(v, 60); }
-  return { uuid: str(pk1(d, 'uuid', 'UUID'), 64), kind, dir,
+  return { uuid: str(pk1(d, 'uuid', 'UUID', 'Uuid', 'documentUuid', 'documentUUID', 'document.uuid'), 64), kind, dir,
     internal_id: str(pk1(d, 'internalId', 'internalID', 'receiptNumber'), 120), type: str(pk1(d, 'typeName', 'documentType', 'documentTypeNamePrimaryLang', 'typeNamePrimaryLang'), 60),
     type_ver: str(pk1(d, 'typeVersionName', 'documentTypeVersion', 'typeVersion'), 20),
     issuer_id: str(pk1(d, 'issuerId', 'issuer.id', 'seller.rin'), 40), issuer_name: str(pk1(d, 'issuerName', 'issuer.name', 'seller.companyTradeName'), 200),
@@ -481,6 +481,7 @@ export async function syncAll(ctx: Ctx, E: any, cred: any, S: Session, only?: st
         if (r.st !== 200) { errs.push(key + ' ' + r.st); ok = false; break; }
         const rs = rowsOf(r.j); for (const d of rs) { const n = normDoc(d, kind, dir); if (byIssue && kind === 'inv') n.dir = ownSet.size && !ownSet.has(String(n.issuer_id || '')) ? 'r' : 'i'; if (n.uuid) rows.push(n); }
         if (!pages && !rs.length) (N[key] = N[key] || { new: 0, upd: 0, same: 0, read: 0 }).keys = keysOf(r.j);
+        if (!pages && rs.length && !rows.length) { const c = N[key] = N[key] || { new: 0, upd: 0, same: 0, read: 0 }; c.got = rs.length; c.keys0 = keysOf(rs[0]); c.keys = keysOf(r.j); }   // صفوف من غير uuid ⇒ أسماء الحقول بس للتشخيص
         const md = r.j?.metadata || {};
         tokn = String(md.continuationToken ?? md.ContinuationToken ?? r.j?.continuationToken ?? '');
         if (kind === 'inv' && S.bff) tokn = rs.length >= SEARCH.page && pages + 1 < Number(md.totalPages ?? r.j?.totalPages ?? 999) ? 'p' : '';
@@ -504,13 +505,14 @@ export async function syncAll(ctx: Ctx, E: any, cred: any, S: Session, only?: st
     if (more) break;   // الوقت/النداءات خلصت ⇒ الباقي في التشغيلة الجاية (خطأ في نوع ⇒ نكمّل الأنواع التانية)
   }
   // أكواد الأصناف المسجلة للشركة (EGS) — قراءة بس
+  // (649) وضع الشركات: كل كود بيتكتب برقم تسجيل الشركة (rin) · الشركة الواحدة ⇒ من غير rin زي الأول (والقاعدة بتتجاهله لو p2.einv_codes_co موقوف)
   if ((!only || only.includes('code')) && !more && S.left() > 20000) {
-    const rows: any[] = []; let pg = 1, total = 1, ok = true;
+    const rows: any[] = []; let pg = 1, total = 1, ok = true; const crin = /^\d{9}:$/.test(pre) ? pre.slice(0, 9) : '';
     do {
       const r = await S.get('/api/v1.0/codetypes/requests/my', { PageSize: SEARCH.codePage, PageNumber: pg });
       if (r.st === -2) return { N, errs, more, login: false };
       if (r.st !== 200) { errs.push('code ' + r.st); ok = false; break; }
-      for (const c of rowsOf(r.j)) { const n = normCode(c); if (n.item_code) rows.push(n); }
+      for (const c of rowsOf(r.j)) { const n = normCode(c); if (n.item_code) rows.push(crin ? { ...n, rin: crin } : n); }
       total = Number(r.j?.metadata?.totalPages ?? r.j?.totalPages ?? 1) || 1; pg++;
     } while (pg <= total && pg <= 30 && S.left() > 15000);
     (N.code = N.code || { new: 0, upd: 0, same: 0, read: 0 }).read = rows.length;

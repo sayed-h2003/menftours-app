@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V4.882  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V4.883  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -13234,7 +13234,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "4.882";
+var CLIENT_APP_VERSION = "4.883";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -59622,6 +59622,10 @@ function einvOn_() { try { return localStorage.getItem('v856_off_einv') !== '1';
 function einvCan_() { return einvOn_() && typeof hasPermission === 'function' && (hasPermission('admin') || hasPermission('all') || hasPermission('einv.view') || hasPermission('einv.sync')); }
 // (646) كذا شركة تحت نفس المستخدم — الإيقاف المحلي: localStorage.v880_off_einvco='1' (المحرر + الفلتر) · من القاعدة: p2.einv_multi
 function einvCoOn_() { try { return localStorage.getItem('v880_off_einvco') !== '1'; } catch (e) { return true; } }
+// (649) الأكواد لكل شركة (r.co = رقم التسجيل أو null = «غير محدد»: صفوف قديمة لسه ما اتصنفتش — بتظهر تحت كل شركة لحد المزامنة الجاية)
+//   الإيقاف المحلي: localStorage.v883_off_codesco='1' (من غير عمود الشركة ولا فلتر الأكواد) · من القاعدة: p2.einv_codes_co
+function einvCodesCoOn_() { try { return localStorage.getItem('v883_off_codesco') !== '1'; } catch (e) { return true; } }
+function einvCoNm_(rin) { if (!rin) return 'غير محدد'; var c = einvCos_().filter(function (x) { return x.rin === rin; })[0]; return c ? c.nm : rin; }
 function einvCanSync_() { return einvOn_() && typeof hasPermission === 'function' && (hasPermission('admin') || hasPermission('all') || hasPermission('einv.sync')); }
 function einvE_(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 function einvN_(n) { var v = Number(n); return n !== '' && n != null && isFinite(v) ? v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : ''; }
@@ -59714,7 +59718,7 @@ function einvLoadTab_() {
   einvRpc_('einv_view', { p: p }).then(function (j) {
     if (j.err) { if (EIV.tab === k) b.innerHTML = '<div class="alert alert-danger">' + einvE_(j.err) + '</div>'; return; }
     if (j.same) { einvDraw_(); return; }
-    var key = k === 'code' ? function (r) { return r.ct + ':' + r.ic; } : function (r) { return r.u; };
+    var key = k === 'code' ? function (r) { return (r.co || '') + ':' + r.ct + ':' + r.ic; } : function (r) { return r.u; };   // (649) نفس الكود ممكن يبقى لشركتين
     // more = فيه صفحات تانية (حد 5000 بترتيب upd_at): نكمّل بـ since = max من غير sig لحد ما more = false — وبعدها بس نقارن العدد
     var pg = (c && c.pg) || 0;
     if (k !== 'runs' && j.delta && c) {   // الفرق: دمج المتغير بس — ولو العدد ما ظبطش ⇒ تحميل كامل
@@ -59734,7 +59738,7 @@ function einvLoadTab_() {
 // ترتيب العرض الافتراضي (السيرفر بيرجّع الصفحات بترتيب upd_at): الفواتير الأحدث إصداراً الأول · الأكواد بالنوع ثم الكود
 function einvOrd_(k, rows) {
   if (k === 'runs') return rows;
-  if (k === 'code') return rows.sort(function (a, b) { var x = (a.ct || '') + ':' + (a.ic || ''), y = (b.ct || '') + ':' + (b.ic || ''); return x < y ? -1 : x > y ? 1 : 0; });
+  if (k === 'code') return rows.sort(function (a, b) { var x = (a.ct || '') + ':' + (a.ic || '') + ':' + (a.co || ''), y = (b.ct || '') + ':' + (b.ic || '') + ':' + (b.co || ''); return x < y ? -1 : x > y ? 1 : 0; });
   return rows.sort(function (a, b) { var x = a.it || '', y = b.it || ''; return x < y ? 1 : x > y ? -1 : (a.u < b.u ? -1 : a.u > b.u ? 1 : 0); });
 }
 // عمود: k · l العنوان · v(row) · t: '' نص · 'n' رقم · 'd' تاريخ · 'x' أزرار (من غير فلتر)
@@ -59747,9 +59751,9 @@ function einvCols_(k) {
     C('st', 'تاريخ الإرسال', function (r) { return r.st; }, 'd'), C('a', '', null, 'x')];
   if (k === 'rcpt') return [C('n', 'رقم الإيصال', function (r) { return r.n; }), C('d', 'الاتجاه', function (r) { return r.d === 'r' ? 'مستلم' : 'مصدر'; }), C('it', 'التاريخ', function (r) { return r.it; }, 'd'),
     C('pn', 'الطرف', function (r) { return r.d === 'r' ? r.in : r.rn; }), C('tt', 'الإجمالي', function (r) { return r.tt; }, 'n'), C('cur', 'العملة', function (r) { return r.cur; }), C('s', 'الحالة', function (r) { return einvStL_(r.s); }), C('a', '', null, 'x')];
-  if (k === 'code') return [C('ct', 'النوع', function (r) { return r.ct; }), C('ic', 'كود الصنف', function (r) { return r.ic; }), C('na', 'الاسم بالعربي', function (r) { return r.na; }), C('ne', 'الاسم بالإنجليزي', function (r) { return r.ne; }),
+  if (k === 'code') return (einvCodesCoOn_() && einvCos_().length ? [C('co', 'الشركة', function (r) { return einvCoNm_(r.co); })] : []).concat([C('ct', 'النوع', function (r) { return r.ct; }), C('ic', 'كود الصنف', function (r) { return r.ic; }), C('na', 'الاسم بالعربي', function (r) { return r.na; }), C('ne', 'الاسم بالإنجليزي', function (r) { return r.ne; }),
     C('pc', 'كود GPC الأب', function (r) { return r.pc; }), C('ac', 'نشط', function (r) { return r.ac === true ? 'نشط' : r.ac === false ? 'غير نشط' : ''; }), C('af', 'نشط من', function (r) { return r.af; }, 'd'), C('at', 'نشط لحد', function (r) { return r.at; }, 'd'),
-    C('st', 'الحالة', function (r) { return einvStL_(r.st); })];
+    C('st', 'الحالة', function (r) { return einvStL_(r.st); })]);
   return [C('at', 'الوقت', function (r) { return r.at; }, 'd'), C('mode', 'النوع', function (r) { return r.mode === 'auto' ? 'تلقائي' : 'يدوي'; }), C('by', 'بواسطة', function (r) { return r.by; }),
     C('ok', 'النتيجة', function (r) { return r.ok === true ? 'نجحت' : r.ok === false ? 'فشلت' : 'شغالة'; }), C('n', 'الجديد/المتغير', function (r) { return einvRunN_(r.n); }), C('ms', 'المدة (ث)', function (r) { return r.ms ? Math.round(r.ms / 1000) : ''; }, 'n'),
     C('err', 'ملاحظات', function (r) { return r.err ? einvErrTxt_({ err: r.err }) : (r.n && r.n.more ? 'فاضل جزء' : ''); })];
@@ -59771,6 +59775,7 @@ function einvRows_() {
   var rows = c.rows || [], q = String(EIV.q || '').trim().toLowerCase();
   if (q) rows = rows.filter(function (r) { return [r.n, r.rn, r.ri, r.in, r.ii, r.u, r.ic, r.na, r.ne, r.by, r.err].some(function (x) { return x != null && String(x).toLowerCase().indexOf(q) >= 0; }); });
   if (EIV.co && (k === 'iss' || k === 'rec' || k === 'rcpt')) rows = rows.filter(function (r) { return r.ii === EIV.co || r.ri === EIV.co; });   // (646)
+  if (EIV.co && k === 'code' && einvCodesCoOn_()) rows = rows.filter(function (r) { return !r.co || r.co === EIV.co; });   // (649) «غير محدد» بيظهر تحت كل شركة
   return einvHf_('einv_' + k, rows, einvCols_(k));
 }
 function einvDraw_() {
@@ -66838,6 +66843,7 @@ var KSW_DB_ = [
   ['einv_read', 'other', '612', 'الفاتورة الإلكترونية: الدخول على بوابة الضرائب والقراءة والعرض', 'موقوف ⇒ مفيش دخول ولا مزامنة والشاشة بتقول «موقوفة»'],
   ['einv_cron', 'other', '612', 'الفاتورة الإلكترونية: المزامنة التلقائية', 'شغال ⇒ مزامنة في ساعات العمل حسب الفترة في الإعدادات (بموافقة المالك)', 'def0'],
   ['einv_multi', 'other', '646', 'الفاتورة الإلكترونية: كذا شركة تحت نفس مستخدم البوابة (اختيار الممول لكل شركة)', 'موقوف ⇒ المزامنة زي الأول (الشركة المختارة في صفحة البوابة) وقائمة الشركات متسجلة بس مش بتستخدم'],
+  ['einv_codes_co', 'other', '649', 'الفاتورة الإلكترونية: أكواد الأصناف لكل شركة (رقم التسجيل مع كل كود)', 'موقوف ⇒ الأكواد بتتكتب من غير شركة زي الأول (نفس الكود لكذا شركة يبقى صف واحد)'],
   ['perm_reads', 'perm', '438', 'صلاحيات القراءة من القاعدة', '', 'lockoff'],
   ['perm_runtime', 'perm', '439', 'الصلاحيات وقت التشغيل', '', 'lockoff'],
 ];
@@ -66899,7 +66905,7 @@ var KSW_DEV_ = [
   ['v777_off_rdretry', 'perf', '', 'انتظار القراءات بدري 20 ث'], ['v778_off_rxd', 'perf', '', 'القراءات بالفرق'], ['v851_off_rxdo', 'perf', '', 'الفرق جوه الـ objects الكبيرة'], ['v815_off_rdretry', 'perf', '', 'إعادة محاولة القراءة'],
   ['v738_off_a7', 'perm', '', 'تجديد الجلسة من Postgres أولاً'], ['v738_off_perm42501', 'perm', '', 'رفض الصلاحية من غير ارتداد'], ['v738_off_permrt', 'perm', '', 'ذاكرة رفض الصلاحية'],
   ['v749_off_noperm', 'perm', '', 'منع الدخول لحساب بلا صلاحيات'], ['v761_off_exp', 'perm', '', 'تجديد الجلسة بمفتاح الجهاز'],
-  ['v757_off_xcauto', 'other', '', 'تطبيق ملفات الوزارة تلقائياً'], ['v760_off_attui', 'other', '', 'عارض المرفقات الموحّد'], ['v856_off_einv', 'other', '', 'شاشة الفاتورة الإلكترونية + إعداداتها'], ['v880_off_einvco', 'other', '', 'الفاتورة الإلكترونية: محرر الشركات + فلتر الشركة (646)']
+  ['v757_off_xcauto', 'other', '', 'تطبيق ملفات الوزارة تلقائياً'], ['v760_off_attui', 'other', '', 'عارض المرفقات الموحّد'], ['v856_off_einv', 'other', '', 'شاشة الفاتورة الإلكترونية + إعداداتها'], ['v880_off_einvco', 'other', '', 'الفاتورة الإلكترونية: محرر الشركات + فلتر الشركة (646)'], ['v883_off_codesco', 'other', '', 'الفاتورة الإلكترونية: الأكواد لكل شركة (عمود + فلتر، 649)']
 ];
 var KSW_ = { d: null, err: '', busy: false, q: '', offOnly: false, reload: false };
 function kswShowCard_() { var c = document.getElementById('svcCard-ksw'); if (c) c.classList.toggle('d-none', !(typeof hasPermission === 'function' && hasPermission('admin'))); }
