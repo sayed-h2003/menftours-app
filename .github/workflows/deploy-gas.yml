@@ -17,7 +17,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - uses: supabase/setup-cli@v1
-        with: { version: latest }
+        with: { version: 3.6.0 }   # مثبّت (آخر نشر ناجح V4.841 كان على 3.6.0) — الترقية يدوي بعد تجربة
       - name: Fill deploy-time IDs (not stored in this public repo)
         env: { HB_SRC_SS_ID: '${{ secrets.HB_SRC_SS_ID }}' }
         run: |
