@@ -416,20 +416,31 @@ export const rowsOf = (j: any): any[] => {
   for (const k of ['result', 'receipts', 'data', 'items', 'documents', 'value']) { const v = j?.[k]; if (Array.isArray(v)) return v; if (v && typeof v === 'object') for (const k2 of ['result', 'items', 'documents', 'data']) if (Array.isArray(v[k2])) return v[k2]; }
   return [];
 };
+// شكل القيمة من غير القيمة نفسها: d9 = 9 أرقام · =own = رقم شركتنا · dt = تاريخ · n = رقم · s<طول> = نص
+const shapeOf = (o: any, own: Set<string>) => Object.entries(o || {}).slice(0, 80).map(([k, v]) => k + ':' + (v == null ? '-' : own.has(String(v)) ? '=own' : typeof v === 'number' ? 'n' : typeof v === 'boolean' ? 'b' : typeof v === 'object' ? 'o' : /^\d{9}$/.test(String(v)) ? 'd9' : /^\d{4}-\d\d-\d\d/.test(String(v)) ? 'dt' : /^-?\d+(\.\d+)?$/.test(String(v)) ? 'ns' : 's' + Math.min(String(v).length, 99))).join(',').slice(0, 1500);
+// (V4.883) الاتجاه: البحث بجلسة الشركة ⇒ الفاتورة يا صادرة منها يا واردة ليها. المستلم = شركتنا ⇒ r، وإلا i
+const dirOf = (h: any, own: Set<string>): 'i' | 'r' => {
+  const d = h?.source && typeof h.source === 'object' ? h.source : h || {};
+  const has = (...ks: string[]) => ks.some((k) => d[k] != null && own.has(String(d[k])));
+  if (!own.size) return 'i';
+  if (has('issuerTaxPayerId', 'issuerId', 'submitterId', 'issuerRin')) return 'i';
+  if (has('recipientTaxPayerId', 'recipientId', 'receiverId', 'receiverRin')) return 'r';
+  return 'i';
+};
 const keysOf = (j: any) => (j && typeof j === 'object' && !Array.isArray(j) ? Object.keys(j).slice(0, 25).join(',') : Array.isArray(j) ? '[]' : typeof j);   // تشخيص من غير بيانات
 export function normDoc(d: any, kind: 'inv' | 'rcpt', dir: 'i' | 'r') {
   // (V4.883) بحث البوابة بيرجّع نتايج Elasticsearch: {id, source:{…}, freezeStatus, publicUrl} ⇒ الحقول من source والـuuid من id
   if (d && typeof d.source === 'object' && d.source) { const h = d; d = { ...h.source }; if (d.uuid == null && d.UUID == null && typeof h.id === 'string') d.uuid = h.id; if (d.freezeStatus == null && h.freezeStatus != null) d.freezeStatus = h.freezeStatus; }
   const x: any = {}; for (const [k, a] of [['cancelReq', 'cancelRequestDate'], ['rejectReq', 'rejectRequestDate'], ['cancelDelay', 'cancelRequestDelayedDate'], ['rejectDelay', 'rejectRequestDelayedDate'], ['freeze', 'freezeStatus.status'], ['late', 'lateSubmissionRequestNumber']]) { const v = pk1(d, a); if (v != null) x[k] = str(v, 60); }
   return { uuid: str(pk1(d, 'uuid', 'UUID', 'Uuid', 'documentUuid', 'documentUUID', 'document.uuid'), 64), kind, dir,
-    internal_id: str(pk1(d, 'internalId', 'internalID', 'receiptNumber'), 120), type: str(pk1(d, 'typeName', 'documentType', 'documentTypeNamePrimaryLang', 'typeNamePrimaryLang'), 60),
+    internal_id: str(pk1(d, 'internalId', 'internalID', 'receiptNumber'), 120), type: str(pk1(d, 'typeName', 'documentType', 'documentTypeNamePrimaryLang', 'typeNamePrimaryLang', 'documentTypeNameAr', 'documentTypeNameEn'), 60),
     type_ver: str(pk1(d, 'typeVersionName', 'documentTypeVersion', 'typeVersion'), 20),
-    issuer_id: str(pk1(d, 'issuerId', 'issuer.id', 'seller.rin'), 40), issuer_name: str(pk1(d, 'issuerName', 'issuer.name', 'seller.companyTradeName'), 200),
-    receiver_id: str(pk1(d, 'receiverId', 'receiver.id', 'buyer.id'), 40), receiver_name: str(pk1(d, 'receiverName', 'receiver.name', 'buyer.name', 'buyerName'), 200),
-    issued_at: ts(pk1(d, 'dateTimeIssued', 'dateTimeIssuedUtc')), submitted_at: ts(pk1(d, 'dateTimeReceived', 'dateTimeReceivedUtc', 'submissionDate')),
+    issuer_id: str(pk1(d, 'issuerId', 'issuer.id', 'seller.rin', 'issuerTaxPayerId', 'submitterId'), 40), issuer_name: str(pk1(d, 'issuerName', 'issuer.name', 'seller.companyTradeName', 'issuerTaxPayerName', 'submitterName'), 200),
+    receiver_id: str(pk1(d, 'receiverId', 'receiver.id', 'buyer.id', 'recipientTaxPayerId', 'recipientId'), 40), receiver_name: str(pk1(d, 'receiverName', 'receiver.name', 'buyer.name', 'buyerName', 'recipientName'), 200),
+    issued_at: ts(pk1(d, 'dateTimeIssued', 'dateTimeIssuedUtc', 'issueDate')), submitted_at: ts(pk1(d, 'dateTimeReceived', 'dateTimeReceivedUtc', 'submissionDate')),
     total_sales: num(pk1(d, 'totalSales')), total_discount: num(pk1(d, 'totalDiscount', 'totalItemsDiscount')), net_amount: num(pk1(d, 'netAmount')),
-    total: num(pk1(d, 'total', 'totalAmount')), currency: str(pk1(d, 'currency', 'currencySold'), 8),
-    status: str(pk1(d, 'status', 'documentStatus'), 30), status_reason: str(pk1(d, 'documentStatusReason', 'statusReason'), 200),
+    total: num(pk1(d, 'total', 'totalAmount', 'totalValue', 'documentTotal', 'totalAmountEGP')), currency: str(pk1(d, 'currency', 'currencySold'), 8),
+    status: str(pk1(d, 'status', 'documentStatus', 'statusName', 'documentStatusName', 'statusNameEn'), 30), status_reason: str(pk1(d, 'documentStatusReason', 'statusReason'), 200),
     long_id: str(pk1(d, 'longId', 'longID'), 120), submission_uuid: str(pk1(d, 'submissionUUID', 'submissionUuid', 'submissionId'), 64), x: Object.keys(x).length ? x : null };
 }
 export function normCode(c: any) {
@@ -481,9 +492,9 @@ export async function syncAll(ctx: Ctx, E: any, cred: any, S: Session, only?: st
         if (r.st === -2) return { N, errs, more, login: false };
         if (kind === 'rcpt' && (r.st === 404 || r.st === 403)) { na = true; break; }   // الشركة مش على منظومة الإيصال ⇒ مش خطأ
         if (r.st !== 200) { errs.push(key + ' ' + r.st); ok = false; break; }
-        const rs = rowsOf(r.j); for (const d of rs) { const n = normDoc(d, kind, dir); if (byIssue && kind === 'inv') n.dir = ownSet.size && !ownSet.has(String(n.issuer_id || '')) ? 'r' : 'i'; if (n.uuid) rows.push(n); }
+        const rs = rowsOf(r.j); for (const d of rs) { const n = normDoc(d, kind, dir); if (byIssue && kind === 'inv') n.dir = dirOf(d, ownSet); if (n.uuid) rows.push(n); }
         if (!pages && !rs.length) (N[key] = N[key] || { new: 0, upd: 0, same: 0, read: 0 }).keys = keysOf(r.j);
-        if (!pages && rs[0]?.source && typeof rs[0].source === 'object') (N[key] = N[key] || { new: 0, upd: 0, same: 0, read: 0 }).keysS = keysOf(rs[0].source);   // أسماء الحقول بس
+        if (!pages && rs[0]?.source && typeof rs[0].source === 'object') { const c = N[key] = N[key] || { new: 0, upd: 0, same: 0, read: 0 }; c.keysS = Object.keys(rs[0].source).slice(0, 80).join(','); c.shape = shapeOf(rs[0].source, ownSet); }   // أسماء الحقول وشكل القيم بس (من غير بيانات)
         if (!pages && rs.length && !rows.length) { const c = N[key] = N[key] || { new: 0, upd: 0, same: 0, read: 0 }; c.got = rs.length; c.keys0 = keysOf(rs[0]); c.keys = keysOf(r.j); }   // صفوف من غير uuid ⇒ أسماء الحقول بس للتشخيص
         const md = r.j?.metadata || {};
         tokn = String(md.continuationToken ?? md.ContinuationToken ?? r.j?.continuationToken ?? '');
