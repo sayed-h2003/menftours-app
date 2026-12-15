@@ -118,7 +118,9 @@ const rnd = (n: number) => b64url(crypto.getRandomValues(new Uint8Array(n)));
 async function pkce() { const v = rnd(48); const d = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(v))); return { v, c: b64url(d) }; }
 export function jwtClaims(t: string): any { try { const p = t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'); const bin = atob(p + '='.repeat((4 - p.length % 4) % 4)); return JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)))); } catch { return {}; } }
 const attr = (tag: string, a: string) => { const m = tag.match(new RegExp('\\b' + a + '\\s*=\\s*("([^"]*)"|\'([^\']*)\'|([^\\s>]+))', 'i')); return m ? (m[2] ?? m[3] ?? m[4] ?? '') : null; };
-const unent = (s: string) => s.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;|&#x27;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#x2F;/gi, '/');
+// (V4.880) البوابة بتكتب العربي في صفحة «اختر الممول» كـ &#x637; ⇒ فك الكيانات الرقمية (hex/عشري) كلها
+const unent = (s: string) => s.replace(/&#x([0-9a-f]{1,6});/gi, (_m, h) => { const c = parseInt(h, 16); return c > 0 && c < 0x110000 ? String.fromCodePoint(c) : ''; })
+  .replace(/&#([0-9]{1,7});/g, (_m, d) => { const c = parseInt(d, 10); return c > 0 && c < 0x110000 ? String.fromCodePoint(c) : ''; }).replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;|&#x27;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#x2F;/gi, '/');
 const CAPTCHA = /g-recaptcha|grecaptcha|hcaptcha|data-sitekey|captcha/i;
 const OTP = /two-?factor|\b2fa\b|\botp\b|verification\s*code|LoginWith2fa|\bmfa\b|رمز\s*التحقق|كود\s*التحقق|كلمة\s*المرور\s*لمرة/i;
 // (V4.880) الرابط: نفحص المسار بس (مفكوك) — «%2Fauthorize» جوه ReturnUrl كان بيطابق «2fa» فالدخول كان بيقف «otp» غلط
@@ -160,12 +162,14 @@ export function parseSelectForm(html: string, base: string) {
   return sel ? { action, fields, sel, opts } : null;
 }
 // (646) rin = رقم التسجيل (وضع الشركات): بيتطابق مع قيمة الاختيار أو رقم ظاهر في النص · بعده الاسم بالظبط · بعده جزء من الاسم (في وضع الشركات لازم يبقى واحد بس)
+export const arNorm = (s: string) => String(s || '').toLowerCase().replace(/[\u064B-\u065F\u0670\u0640]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/[ىئ]/g, 'ي').replace(/ؤ/g, 'و').replace(/ة/g, 'ه').replace(/ء/g, '').replace(/\s+/g, '');
 export function pickTaxpayer(opts: { v: string; t: string; on: boolean }[], want: string, rin = '') {
   const w = String(want || '').replace(/\s+/g, ' ').trim(), r = /^\d{9}$/.test(String(rin || '')) ? String(rin) : '';
   if (r) { const re = new RegExp('(^|\\D)' + r + '(\\D|$)'); const x = opts.find((o) => o.v === r) || opts.find((o) => re.test(o.v) || re.test(o.t)); if (x) return x; }
   if (w) {
     const x = opts.find((o) => o.v === w) || opts.find((o) => o.t === w); if (x) return x;
-    const inc = opts.filter((o) => o.t.includes(w));
+    const nw = arNorm(w), xn = opts.filter((o) => arNorm(o.t) === nw); if (xn.length === 1) return xn[0];   // (V4.880) خليفه/خليفة، على/علي، همزات، مسافات
+    const inc = opts.filter((o) => arNorm(o.t).includes(nw));
     return r ? (inc.length === 1 ? inc[0] : null) : inc[0] || null;   // المحدد في الإعدادات (رقم/جزء من الاسم) — لو مش لاقيه ⇒ وقف
   }
   if (r) return null;
