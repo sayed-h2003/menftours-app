@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V4.877  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V4.878  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -13175,7 +13175,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "4.877";
+var CLIENT_APP_VERSION = "4.878";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -13453,14 +13453,17 @@ function _buildPermMatrixHtml(prefix) {
     return '<div class="form-check m-0"><input class="form-check-input perm-extra' + (mc ? ' mc-perm' : '') + '" type="checkbox"' + (mc ? ' checked' : '') + ' value="' + x[0] + '" id="' + id + '"' + (x[4] ? ' data-grp="' + x[4] + '"' : '') + '>' +
       '<label class="form-check-label small" for="' + id + '"' + (x[3] ? ' title="' + escapeHtml_(x[3]) + '"' : '') + '>' + (x[2] || x[1]) + '</label></div>';
   };
+  // (V4.878) عنوان واضح للصلاحيات الخاصة + رابط في أول الصندوق بينزل لها (كانت تحت الجدول الطويل والمالك ما لقاهاش) — من غير تغيير سلوك
   var extras =
+    '<div id="' + prefix + '-extras" class="fw-bold mt-3 mb-1 pt-2 border-top" style="font-size:13.5px;">🔑 صلاحيات خاصة (البنوك، الطباعة، الاعتمادات…)</div>' +
     '<div class="d-flex flex-wrap gap-3 align-items-center mt-1">' + PERM_EXTRAS_.filter(function (x) { return !x[4]; }).map(xchk).join('') + '</div>' +
     '<div class="border rounded p-2 mt-2" style="background:#f0f9ff;"><div class="small fw-bold mb-1">🏦 البنوك <span class="fw-normal text-muted">(أي صلاحية هنا — غير التنبيهات — بتفتح شاشة البنوك للعرض · الإعدادات والاستكشاف للمدير بس)</span></div>' +
       '<div class="d-flex flex-wrap gap-3 align-items-center">' + PERM_EXTRAS_.filter(function (x) { return x[4] === 'bm'; }).map(xchk).join('') + '</div></div>' +
     '<div class="d-flex flex-wrap gap-3 align-items-center mt-2">' +
       '<div class="form-check m-0"><input class="form-check-input perm-admin" type="checkbox" value="admin" id="' + prefix + '-x-admin" data-prefix="' + prefix + '"><label class="form-check-label small fw-bold text-danger" for="' + prefix + '-x-admin">👑 ADMIN (كل الصلاحيات)</label></div>' +
     '</div>';
-  return head + rows + '</tbody></table></div>' + extras;
+  var jump = '<div class="text-end mb-1"><a href="#" class="small fw-bold" id="' + prefix + '-extras-jump" onclick="var e=document.getElementById(\'' + prefix + '-extras\');if(e)e.scrollIntoView({behavior:\'smooth\',block:\'start\'});return false;">⬇ الصلاحيات الخاصة والبنوك</a></div>';
+  return jump + head + rows + '</tbody></table></div>' + extras;
 }
 function _initPermMatrix(prefix) {
   var box = document.getElementById(prefix === 'np' ? 'newUserPermsBox' : 'editUserPermsBox');
@@ -55724,6 +55727,24 @@ function bmSyncLbl_(logins) {
   var l = logins.filter(function (x) { return String(x.id) === String(BMB.co); })[0];
   return 'مزامنة ' + (l ? (l.label || ('#' + l.id)) : 'الشركة') + ' الآن';
 }
+/* ⚡ (V4.878 · 639) المزامنة أسرع: اليدوية من غير شاشات التحويلات (≈75 ث أقل لكل شركة) + لحد 4 شركات مع بعض + «⏹ إيقاف المزامنة».
+   القاعدة هي الحكم (p2: bm_fast_manual · bm_par · bm_stop). إيقاف الواجهة: localStorage v878_off_par='1' (عرض/تقدير شركة واحدة) · v878_off_stop='1' (من غير زرار الإيقاف). */
+function bm878On_(k) { try { return localStorage.getItem('v878_off_' + k) !== '1'; } catch (e) { return true; } }
+// التقدير: حوالي دقيقة لتجهيز المتصفح + دقيقة ونص لكل شركة (يدوي) — بالتوازي لحد 4 ⇒ دفعات
+function bmSyncMins_(nn, par) { nn = Math.max(1, +nn || 1); return 1 + Math.ceil((par ? Math.ceil(nn / 4) : nn) * 1.5); }
+function bmxSyncStop_() {
+  if (BMX.stopBusy) return;
+  if (!confirm('إيقاف المزامنة الشغّالة دلوقتي؟\nالشركة اللي بتتقري حالاً هتخرج من البنك بأمان، والباقي مش هيتقري.')) return;
+  BMX.stopBusy = 1; var b = document.getElementById('bmxStopBtn'); if (b) b.disabled = true;
+  vzMasarRpc_('bm_sync_stop', {}, function (res, why) {
+    BMX.stopBusy = 0;
+    var msg = document.getElementById('bmBalSyncMsg'), say = function (h) { if (msg) msg.innerHTML = h; };
+    if (res && res.ok) { BMX.stopAt = Date.now(); BMX.syncAt = 0; say(res.idle ? '<span class="text-muted">مفيش مزامنة شغّالة دلوقتي.</span>' : '<span class="text-warning">⏹ جاري الإيقاف… (بيخرج من البنك بأمان)</span>'); }
+    else if (res && res.skip === 'off') say('<span class="text-warning">زرار الإيقاف مقفول من مفتاح الإيقاف (bm_stop).</span>');
+    else say('<span class="text-danger">تعذّر الإيقاف' + (why ? ' (' + vzEsc(String(why)) + ')' : '') + '.</span>');
+    clearTimeout(BMX._sp); BMX._sp = setTimeout(bmxSyncPoll_, 1500);
+  });
+}
 function bmBalSyncNow_() {
   var c = (window.__hbSupaCfg && window.__hbSupaCfg()) || null;
   if (!c || !c.url || !c.token) { _showPopup('الاتصال بقاعدة البيانات غير متاح الآن', 'error'); return; }
@@ -55734,7 +55755,7 @@ function bmBalSyncNow_() {
   fetch(c.url + '/functions/v1/bm', { method: 'POST', headers: { apikey: c.anon, Authorization: 'Bearer ' + c.token, 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'run', kind: 'balance', login: String(BMB.co) === '*' ? null : Number(BMB.co) }) })
     .then(function (r) { return r.json().catch(function () { return { ok: false, err: 'HTTP ' + r.status }; }); })
     .then(function (j) {
-      if (j && j.ok) { var nn = +j.n || 1; try { BMX.syncAt = Date.now(); BMX.stDone = ''; setTimeout(bmxSyncPoll_, 4000); } catch (eSp) {} say('<span class="text-success">✓ المزامنة بدأت — ' + (j.all ? ('كل الشركات (' + nn + ') واحدة ورا التانية') : 'الشركة المختارة بس') + '. حوالي ' + (2 * nn) + ' دقيقة؛ العرض بيتحدّث لوحده، أو اضغط «تحديث العرض».</span>'); [90, 210, 330, 450, 570, 690].slice(0, Math.min(6, nn + 1)).forEach(function (s) { setTimeout(function () { try { bmBalLoad_(); } catch (e) { } }, s * 1000); }); }
+      if (j && j.ok) { var nn = +j.n || 1; try { BMX.syncAt = Date.now(); BMX.stDone = ''; setTimeout(bmxSyncPoll_, 4000); } catch (eSp) {} var par = bm878On_('par'); say('<span class="text-success">✓ المزامنة بدأت — ' + (j.all ? ('كل الشركات (' + nn + ') ' + (par && nn > 1 ? 'مع بعض (لحد 4 في نفس الوقت)' : 'واحدة ورا التانية')) : 'الشركة المختارة بس') + '. حوالي ' + bmSyncMins_(nn, par) + ' دقيقة؛ العرض بيتحدّث لوحده، أو اضغط «تحديث العرض».</span>'); [90, 210, 330, 450, 570, 690].slice(0, Math.min(6, nn + 1)).forEach(function (s) { setTimeout(function () { try { bmBalLoad_(); } catch (e) { } }, s * 1000); }); }
       else if (j && j.skip === 'off-hours') say('<span class="text-warning">المزامنة متاحة من 10 الصبح لـ 12 بالليل.</span>');
       else if (j && j.skip === 'bad-login') say('<span class="text-warning">الشركة دي مش جاهزة للمزامنة (متعطّلة أو بياناتها ناقصة) — راجعها في «إدارة الشركات».</span>');
       else if (j && j.skip === 'cooldown') say('<span class="text-warning">⏱️ لازم 5 دقايق بين كل مزامنة والتانية لنفس الشركة (عشان البنك ما يقفلش الدخول) — جرّب بعد ' + (+j.wait > 60 ? Math.ceil(+j.wait / 60) + ' دقيقة' : (+j.wait || 60) + ' ثانية') + '.</span>');
@@ -56041,9 +56062,19 @@ function bmxSyncPoll_() {
     if (!res || res.ok !== true) { box.style.display = 'none'; if (!/PGRST202|Could not find|bm_sync_status/.test(why || '')) BMX._sp = setTimeout(bmxSyncPoll_, 90000); return; }
     var E = vzEsc, hm = function (t) { try { return new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; } };
     var q = res.queue || [], r = res.run, h = '', active = !!(r || q.length), since = BMX.syncAt || 0;
-    if (r) h = '<div class="alert alert-info py-2 px-3 mb-0 d-flex align-items-center gap-2 flex-wrap"><span class="spinner-border spinner-border-sm"></span><b>المزامنة شغّالة الآن</b> — ' + E(r.label || '') + ' <span class="small text-muted">(بدأت ' + hm(r.start) + (r.by === 'cron' ? ' · مجدولة' : '') + ')</span>'
-      + (q.length ? '<span class="small">· ⏳ مستنية دورها: ' + q.map(function (x) { return E(x.label || ''); }).join('، ') + '</span>' : '') + '</div>';
-    else if (q.length) h = '<div class="alert alert-warning py-2 px-3 mb-0 d-flex align-items-center gap-2 flex-wrap"><span class="spinner-grow spinner-grow-sm"></span><b>المزامنة بتجهّز وهتبدأ حالاً</b> — ' + q.map(function (x) { return E(x.label || ''); }).join('، ') + '</div>';
+    // (V4.878 · 639) كل الشركات الشغّالة (runs) + زرار «⏹ إيقاف المزامنة» + «جاري الإيقاف…»
+    var runs = (bm878On_('par') && Array.isArray(res.runs) && res.runs.length) ? res.runs : (r ? [r] : []);
+    var stopping = runs.some(function (x) { return x.stopping; }) || (BMX.stopAt && Date.now() - BMX.stopAt < 3 * 60000 && !!runs.length);
+    if (!runs.length && !q.length) BMX.stopAt = 0;
+    var stopBtn = (bm878On_('stop') && bmCan_('sync') && res.can_stop !== false && (runs.length || q.length) && !stopping)
+      ? '<button class="btn btn-sm btn-outline-danger py-0 ms-auto" id="bmxStopBtn" onclick="bmxSyncStop_()" title="يوقف المزامنة: الشركة اللي بتتقري بتخرج من البنك بأمان والباقي بيتلغي">⏹ إيقاف المزامنة</button>' : '';
+    var lbls = function (a) { return a.map(function (x) { return E(x.label || ''); }).join('، '); };
+    if (runs.length) h = '<div class="alert ' + (stopping ? 'alert-secondary' : 'alert-info') + ' py-2 px-3 mb-0 d-flex align-items-center gap-2 flex-wrap"><span class="spinner-border spinner-border-sm"></span>'
+      + (stopping ? '<b>⏹ جاري الإيقاف… (بيخرج من البنك بأمان)</b> — ' + lbls(runs)
+         : '<b>المزامنة شغّالة الآن' + (runs.length > 1 ? ' (' + runs.length + ' شركات مع بعض)' : '') + '</b> — ' + runs.map(function (x) { return E(x.label || '') + ' <span class="small text-muted">(بدأت ' + hm(x.start) + (x.by === 'cron' ? ' · مجدولة' : '') + ')</span>'; }).join(' · ')
+           + (q.length ? '<span class="small">· ⏳ مستنية دورها: ' + lbls(q) + '</span>' : ''))
+      + stopBtn + '</div>';
+    else if (q.length) h = '<div class="alert alert-warning py-2 px-3 mb-0 d-flex align-items-center gap-2 flex-wrap"><span class="spinner-grow spinner-grow-sm"></span><b>المزامنة بتجهّز وهتبدأ حالاً</b> — ' + lbls(q) + stopBtn + '</div>';
     else if (since) {
       var done = (res.last || []).filter(function (j) { return j.end && new Date(j.end).getTime() >= since - 60000; });
       if (done.length) {

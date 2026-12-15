@@ -21,7 +21,8 @@ const SECRET_STRINGS = [...new Set([USER, PW, TOKEN, CIF, 'TRF88001234', '998877
 let fails = 0;
 const ok = (c, m) => { if (!c) { fails++; console.log('  ✖ ' + m); } else console.log('  ✔ ' + m); };
 
-const st = { tokenLive: false, logout: 0, store: null, finish: null, jobStart: 0, violations: [], detailCalls: 0, summaryCalls: 0 };
+const fresh = () => ({ tokenLive: false, logout: 0, store: null, finish: null, jobStart: 0, violations: [], detailCalls: 0, summaryCalls: 0, alive: 0, stopAt: 0 });
+let st = fresh();   // (V4.878) سيناريوهات: عادي · يدوي (nav:false) · إيقاف من المستخدم
 
 const SPA = (origin) => `<!doctype html><html dir="rtl"><head><meta charset="utf-8"><title>BM mock</title></head><body><div id="app"></div>
 <script>
@@ -70,7 +71,9 @@ const server = http.createServer((req, res) => {
     const origin = 'http://127.0.0.1:' + server.address().port;
 
     // ===== Supabase RPC =====
-    if (p === '/rest/v1/rpc/bm_balance_job_start' && req.method === 'POST') { st.jobStart++; return json(200, { ok: true, id: 1, base: origin + '/corporate/login', label: 'mock', pages: {}, user: USER, pw: PW }); }
+    if (p === '/rest/v1/rpc/bm_balance_job_start' && req.method === 'POST') { st.jobStart++; let man = false; try { man = String(JSON.parse(body).p_run || '').startsWith('manual:'); } catch { /* */ } return json(200, { ok: true, id: 1, nav: !man, base: origin + '/corporate/login', label: 'mock', pages: {}, user: USER, pw: PW }); }
+    // (V4.878) مراقب الإيقاف: في سيناريو الإيقاف بيرجع stop بعد ما الدخول يتم وملخّص الحسابات يتقري
+    if (p === '/rest/v1/rpc/bm_job_alive' && req.method === 'POST') { st.alive++; const stp = !!(st.stopMode && st.tokenLive && st.summaryCalls >= 1); if (stp && !st.stopAt) st.stopAt = Date.now(); return json(200, { ok: true, stop: stp, st: 'running' }); }
     if (p === '/rest/v1/rpc/bm_rcpt_want' && req.method === 'POST') { st.want = (st.want || 0) + 1; return json(200, { ok: true, login: 3, rows: [{ kind: 'outside', id: 'OUT1', tab: 3 }] }); }
     if (p === '/rest/v1/rpc/bm_rcpt_put' && req.method === 'POST') { try { (st.puts = st.puts || []).push(JSON.parse(body)); } catch { /* */ } return json(200, { ok: true, ch: 1 }); }
     if (p.startsWith('/storage/v1/object/bm-rcpt/') && req.method === 'POST') { (st.up = st.up || []).push({ p: p.slice(27), n: body.length, head: body.slice(0, 5), ct: req.headers['content-type'] }); return json(200, { Key: p }); }
@@ -97,10 +100,10 @@ const server = http.createServer((req, res) => {
   });
 });
 
-function run(port) {
+function run(port, extra) {
   return new Promise((done) => {
     const pr = spawn(process.execPath, [path.join(HERE, 'bank_balance.mjs')], {
-      env: { ...process.env, SB_URL: `http://127.0.0.1:${port}`, SB_KEY: 'mock-service-key', BM_DRY: '1', BM_TXSCAN_IN: '1', GITHUB_ACTIONS: '', PW_MODULE: process.env.PW_MODULE || '/opt/node-tools/node_modules/playwright/index.js' },
+      env: { ...process.env, ...(extra || {}), SB_URL: `http://127.0.0.1:${port}`, SB_KEY: 'mock-service-key', BM_DRY: '1', BM_TXSCAN_IN: '1', GITHUB_ACTIONS: '', PW_MODULE: process.env.PW_MODULE || '/opt/node-tools/node_modules/playwright/index.js' },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     let out = ''; pr.stdout.on('data', (d) => (out += d)); pr.stderr.on('data', (d) => (out += d));
@@ -145,6 +148,26 @@ const main = async () => {
     ok(!!h && h.code === 200 && h.n === 1 && (h.keys || []).includes('amount') && (h.keys || []).includes('maker.userName'), 'فحص التحويلات (V4.863): الحالة + العدد + أسماء الحقول بس في التقرير');
     ok(st.txCalls === 1 && (tx.r || []).length === 10, 'فحص التحويلات: 10 نداءات GET بس (' + (tx && tx.r ? tx.r.length : 0) + ')'); }
   ok(st.finish && st.finish.p_report && st.finish.p_report.read && st.finish.p_report.read.st === 'ok', 'التقرير فيه read.st=ok (من غير قيم)');
+
+  ok(st.alive >= 1, '(V4.878) مراقب الإيقاف بيسأل bm_job_alive (' + st.alive + ') ومن غير إيقاف كمّل عادي');
+
+  // ── (V4.878) يدوي ⇒ من غير شاشات التحويلات (nav:false) · الباقي زي ما هو
+  st = fresh(); await new Promise((r) => server.listen(port, '127.0.0.1', r));
+  console.log('▶ يدوي (BM_RUN_PREFIX=manual:)');
+  { const { code: c2, out: o2 } = await run(port, { BM_RUN_PREFIX: 'manual:', BM_ALIVE_MS: '1000' });
+    ok(c2 === 0 && /txnav skipped \(manual\)/.test(o2) && !st.navCalls && /finish ok/.test(o2), 'يدوي: txNav اتخطّى (navCalls=' + (st.navCalls || 0) + ') والمهمة خلصت ok');
+    ok(st.store && (st.store.p_rows || []).length === ACCTS.length && st.logout >= 1 && /verified=yes/.test(o2), 'يدوي: الأرصدة اتخزّنت + الخروج اتأكد'); }
+  // ── (V4.878) إيقاف من المستخدم ⇒ الخطوة بتقف بسرعة + الخروج بيحصل ويتأكد + finish stopped/user + كود 10
+  st = fresh(); st.stopMode = true;
+  console.log('▶ إيقاف من المستخدم (bm_job_alive ⇒ stop)');
+  { const t0 = Date.now(); const { code: c3, out: o3 } = await run(port, { BM_ALIVE_MS: '1000' }); const f = st.finish || {};
+    ok(c3 === 10 && /stop requested by user/.test(o3), 'الإيقاف: السكربت شاف الطلب وخرج بكود 10 (' + c3 + ')');
+    ok(f.p_st === 'stopped' && f.p_stop === 'user' && /^أوقفها المستخدم/.test(f.p_sum || ''), 'الإيقاف: bm_job_finish(stopped, user, «أوقفها المستخدم…») ' + JSON.stringify({ st: f.p_st, stop: f.p_stop, sum: f.p_sum }));
+    ok(st.logout >= 1 && /logout http=200/.test(o3), 'الإيقاف: الخروج من البنك اتنادى (' + st.logout + ') ' + ((o3.match(/logout http=\S+ verified=\S+/) || [''])[0]));
+    ok(!st.puts && !st.up, 'الإيقاف: الإيصالات ما اشتغلتش بعد الإيقاف');
+    ok(st.stopAt && Date.now() - st.stopAt < 60000, 'الإيقاف: من الطلب للنهاية ' + Math.round((Date.now() - (st.stopAt || t0)) / 1000) + ' ث');
+    const hit3 = SECRET_STRINGS.filter((v) => o3.includes(v) || JSON.stringify(f).includes(v)); ok(hit3.length === 0, 'الإيقاف: مفيش قيم في stdout/التقرير'); }
+  await new Promise((r) => server.close(r));
 
   console.log(fails ? `\n✖ فشل ${fails}` : '\n✔ كل الفحوص نجحت');
   process.exit(fails ? 1 : 0);

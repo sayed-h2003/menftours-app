@@ -38,6 +38,7 @@ async function rpc(fn, body) {
 // ===== الحالة =====
 let ORIGIN = '', API_PREFIX = '', CIF = '', curPage = 'start';
 let ctx = null, page = null, browser = null, timedOut = false, LOGGED_IN = false, AUTH_SENT = false;
+let USER_STOP = false, LAST_URL = '';   // (V4.878 · 639) «⏹ إيقاف المزامنة» من الشاشة ⇒ نوقف الخطوة الحالية بسرعة، والخروج من البنك بيحصل دايماً
 const AUTH_HDR = {};          // authorization + رؤوس الجلسة (ذاكرة بس)
 const PROTO = {};             // قالب رؤوس من نداء محمي حقيقي (x-form-id/x-locale/…) — محتفظ بيه للتشخيص (مش بنبني نداء أرصدة بإيدينا)
 const OBS = { summary: null, summaryEp: '', keys: [], details: new Map(), dseq: 0, dlast: null, dnet: null };   // ردود الأرصدة اللي تطبيق البنك نفسه بيعملها — بنلاقطها (قراءة فقط) بدل ما نبني الطلب
@@ -625,7 +626,7 @@ async function doLogout() {
     if (st > 0 && st < 400) { R.logout.path = L.maskPath(new URL(u).pathname); break; }
   }
   // تأكيد: إعادة تحميل ⇒ صفحة دخول أو 401/403 ⇒ الجلسة اترفضت
-  if (page && !timedOut) {
+  if (page && !page.isClosed() && (!timedOut || USER_STOP)) {
     let rej = false; const h = (rs) => { if (sameOrigin(rs.url()) && (rs.status() === 401 || rs.status() === 403)) rej = true; };
     try { page.on('response', h); await page.reload({ waitUntil: 'domcontentloaded', timeout: 30000 }); await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {}); await sleep(1200);
       R.logout.verified = rej || (await isLoginPage()) ? 'yes' : 'unknown'; }
@@ -854,6 +855,19 @@ async function main() {
   const hard = setTimeout(() => { log('hard timeout'); process.exit(3); }, LIMIT + 120e3);
   const onSig = () => { timedOut = true; try { page && page.close(); } catch { /* */ } };
   process.on('SIGTERM', onSig); process.on('SIGINT', onSig);
+  // (V4.878 · 639) مراقب الإيقاف: كل ~10 ث سؤال رخيص bm_job_alive (مفتاح الخدمة بس) ⇒ stop ⇒ زي الـtimeout (الصفحة بتتقفل والحلقات بتقف)
+  //  لكن الخروج من البنك (doLogout) وbm_job_finish بيحصلوا دايماً بعدها. إيقاف المراقب: BM_ALIVE=0 · p2.bm_stop (القاعدة بترجّع stop:false)
+  let aliveBusy = false;
+  const alive = env.BM_ALIVE === '0' ? null : setInterval(async () => {
+    if (aliveBusy || USER_STOP) return; aliveBusy = true;
+    try {
+      const a = await rpc('bm_job_alive', { p_id: JOB });
+      if (a.ok && a.data && a.data.stop === true && !USER_STOP) {
+        USER_STOP = true; timedOut = true; log('stop requested by user');
+        try { LAST_URL = page && !page.isClosed() ? page.url() : ''; if (page) page.close().catch(() => {}); } catch { /* */ }
+      }
+    } catch { /* */ } finally { aliveBusy = false; }
+  }, Math.max(1000, Number(env.BM_ALIVE_MS) || 10000));
   let st = 'ok', stop = '', rows = null;
   try {
     const { chromium } = require(env.PW_MODULE || 'playwright');
@@ -866,12 +880,15 @@ async function main() {
     await doLogin(base, user, pw, 'inquiry');
     rows = await readBalances();
     try { await txScan(); } catch (eTx) { if (eTx instanceof Stop) throw eTx; R.tx = { err: safeErr(eTx) }; }   // (V4.863) قراءة بس
-    try { await txNav(); } catch (eNv) { if (eNv instanceof Stop) throw eNv; R.txnav = { err: safeErr(eNv) }; }   // (V4.867) شاشات التحويلات زي تسجيل المالك — قراءة بس
+    // (V4.878 · 639) المزامنة اليدوية من غير شاشات التحويلات (≈75 ث لكل شركة) — القاعدة بترجّع nav:false (p2.bm_fast_manual)؛ المجدولة زي ما هي
+    if (cfg.nav !== false) { try { await txNav(); } catch (eNv) { if (eNv instanceof Stop) throw eNv; R.txnav = { err: safeErr(eNv) }; } }   // (V4.867) شاشات التحويلات زي تسجيل المالك — قراءة بس
+    else { R.txnav = { skip: 'manual' }; log('txnav skipped (manual)'); }
   } catch (e) {
     if (e instanceof Stop) { st = 'stopped'; stop = e.reason; R.stop = { reason: e.reason, detail: String(e.detail || '').slice(0, 60), page: curPage }; if (R.login.st === 'not-run') R.login.st = e.reason; }
     else { st = 'failed'; stop = timedOut ? 'timeout' : 'error'; R.stop = { reason: stop, detail: safeErr(e), page: curPage }; if (R.login.st === 'not-run') R.login.st = 'error'; }
     log('stop: ' + stop);
   }
+  if (USER_STOP) { st = 'stopped'; stop = 'user'; R.stop = { reason: 'user', detail: '', page: curPage }; }
   // تخزين الأرصدة (لو اتقروا) — القيم بتروح للجدول المحمي بس
   if (rows && rows.length) {
     const sres = await rpc('bm_balance_store', { p_job: JOB, p_rows: rows });
@@ -889,15 +906,22 @@ async function main() {
   }
   TXROWS = null;
   // (632) الإيصالات الرسمية + التفاصيل (بعد التخزين عشان الجديد يدخل في نفس المزامنة) — قبل الخروج
-  if (st === 'ok') { try { await rcptRun(JOB); } catch (eRc) { if (eRc instanceof Stop) { R.rcpt = { stop: eRc.reason }; } else R.rcpt = { ...(R.rcpt || {}), fatal: safeErr(eRc) }; } }
-  await doLogout().catch(() => {});
+  if (st === 'ok' && !USER_STOP) { try { await rcptRun(JOB); } catch (eRc) { if (eRc instanceof Stop) { R.rcpt = { stop: eRc.reason }; } else R.rcpt = { ...(R.rcpt || {}), fatal: safeErr(eRc) }; } }
+  if (alive) clearInterval(alive);
+  if (USER_STOP) {
+    st = 'stopped'; stop = 'user'; if (!R.stop) R.stop = { reason: 'user', detail: '', page: curPage };
+    // الصفحة اتقفلت ⇒ صفحة جديدة على نفس الجلسة عشان الخروج يتأكد (الحارس على الـcontext كله ⇒ قراءة بس)
+    if (ctx && LOGGED_IN) { try { page = await ctx.newPage(); if (/^https?:/.test(LAST_URL) && sameOrigin(LAST_URL)) await page.goto(LAST_URL, { waitUntil: 'domcontentloaded', timeout: 20000 }); } catch { /* */ } }
+  }
+  await doLogout().catch(() => {});   // دايماً — حتى بعد الإيقاف
   try { if (browser) await browser.close(); } catch { /* */ }
   clearTimeout(wd);
   if (st === 'ok' && R.logout.verified === 'no') { st = 'failed'; stop = 'logout_unverified'; }
   const rep = buildReport();
-  const f = await rpc('bm_job_finish', { p_id: JOB, p_st: st, p_stop: stop, p_sum: summary(st, stop), p_report: rep });
+  const f = await rpc('bm_job_finish', { p_id: JOB, p_st: st, p_stop: stop, p_sum: (USER_STOP ? 'أوقفها المستخدم · ' : '') + summary(st, stop), p_report: rep });
   clearTimeout(hard);
   log('finish ' + st + (stop ? ' (' + stop + ')' : '') + ' saved=' + !!(f.data && f.data.ok) + ' leak_fixed=' + rep.leak_fixed);
+  if (USER_STOP) return 10;   // الإيقاف ⇒ حلقة الـworkflow تقف (والمطالبة الجاية بنفس التشغيلة بترجع stopped ⇒ 10 برضه)
   return st === 'ok' ? 0 : 1;
 }
 

@@ -1,6 +1,6 @@
 # بنك مصر — قراءة الأرصدة الدورية (دفعة 1، جداول 614). «قراءة فقط» بمستخدم «استعلام».
 # • مجدول: الـcron فلتر تقريبي بس (UTC)؛ الحَكم الحقيقي دالة bm_balance_job_start في القاعدة (بتحسب ساعة القاهرة،
-#   الذروة مسموحة (622، قرار المالك)، بتطبّق موعد كل شركة (622: bm_sync_sched، الافتراضي 50 دقيقة)، ومهمة نشطة واحدة). أي تشغيل برّه الشروط ⇒ السكربت يخرج فوراً.
+#   الذروة مسموحة (622، قرار المالك)، بتطبّق موعد كل شركة (622: bm_sync_sched، الافتراضي 50 دقيقة)، ومهمة نشطة واحدة لكل دخول — لحد 4 مع بعض من V4.878/639). أي تشغيل برّه الشروط ⇒ السكربت يخرج فوراً.
 # • الأوقات مختارة علشان تقع جوه نافذة القاهرة في التوقيتين (شتوي +2 / صيفي +3): صباحاً 10–12، مساءً 6–11.
 # • بيانات الدخول: من خزنة القاعدة وقت التشغيل بس (داخل bm_balance_job_start بمفتاح الخدمة) + ::add-mask:: — مش في أسرار GitHub.
 # • مفتاح الخدمة: سر SUPABASE_SERVICE_ROLE_KEY لو موجود، وإلا من Management API بنفس مفتاحَي workflows القاعدة (masked).
@@ -19,6 +19,12 @@ permissions:
   contents: read
 jobs:
   balance:
+    # (V4.878 · 639) لحد 4 عمّال مع بعض في نفس التشغيلة — كل عامل بياخد الشركة الجاية من القاعدة (bm_balance_job_start: مفيش شركتين لنفس الدخول،
+    # ولا أكتر من 4 مهام أرصدة نشطة، ولا جنب اختبار/استكشاف). p2.bm_par = false ⇒ القاعدة بترجع للمهمة الواحدة (العمّال التانيين بيطلعوا «busy» ⇒ 10).
+    strategy:
+      fail-fast: false
+      matrix:
+        w: [1, 2, 3, 4]
     runs-on: ubuntu-latest
     timeout-minutes: 80
     steps:
@@ -47,6 +53,7 @@ jobs:
         id: due
         run: |
           set -uo pipefail
+          sleep $(( (${{ matrix.w }} - 1) * 8 ))   # (V4.878) العمّال بيبدأوا متتابعين (8 ث) عشان المطالبات ما تتزاحمش
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then echo "go=1" >> "$GITHUB_OUTPUT"; exit 0; fi
           R=$(curl -s -m 20 -X POST "$SB_URL/rest/v1/rpc/bm_balance_due" -H "apikey: $SB_KEY" -H "Authorization: Bearer $SB_KEY" -H "Content-Type: application/json" -d '{}' || true)
           D=$(echo "$R" | jq -r '.due // empty' 2>/dev/null || true)
@@ -65,8 +72,8 @@ jobs:
         env:
           PW_MODULE: ${{ runner.temp }}/pw/node_modules/playwright/index.js
           BM_RUN_PREFIX: ${{ github.event_name == 'workflow_dispatch' && 'manual:' || '' }}
-        # (621) دخول واحد لكل تشغيلة للسكربت (عملية نضيفة: دخول ⇒ قراءة ⇒ خروج) ولحد 6 دخولات ورا بعض.
-        # 10/11 = مفيش دخول تاني مستحق/مطلوب (أو تعذّر السؤال) ⇒ وقوف. فشل دخول واحد ما يوقفش الباقي؛ الـjob بيفشل في الآخر لو حصل.
+        # (621) دخول واحد لكل تشغيلة للسكربت (عملية نضيفة: دخول ⇒ قراءة ⇒ خروج) ولحد 6 دخولات ورا بعض لكل عامل.
+        # 10/11 = مفيش دخول تاني مستحق/مطلوب (أو تعذّر السؤال، أو «⏹ إيقاف المزامنة» ⇒ stopped) ⇒ وقوف. فشل دخول واحد ما يوقفش الباقي؛ الـjob بيفشل في الآخر لو حصل.
         run: |
           set +e
           fail=0
@@ -74,6 +81,6 @@ jobs:
             node tools/bm/bank_balance.mjs; rc=$?
             if [ "$rc" = 10 ] || [ "$rc" = 11 ]; then echo "no more logins (rc=$rc)"; [ "$rc" = 11 ] && fail=1; break; fi
             [ "$rc" = 0 ] || fail=1
-            sleep 15
+            sleep 3
           done
           exit $fail
