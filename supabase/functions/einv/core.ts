@@ -33,11 +33,12 @@ export const FLOW_DEFAULT = {
   user_field: '',               // فاضي ⇒ من فورم صفحة الدخول (أول input نص/إيميل)
   pw_field: '',                 // فاضي ⇒ input type=password
   ui_locales: 'ar',
+  search: 'issue',              // (V4.883) زي البوابة: IssueDateFrom/To من غير اتجاه ⇒ الاتجاه من رقم المصدر · 'sub' = الطريقة القديمة (SubmissionDate + Direction)
 };
 export const SEARCH = {
   page: 100,                    // pageSize
   windowDays: 30,               // أقصى مدى لكل بحث (البوابة بتحدد المدى)
-  overlapDays: 7,               // بنعيد قراءة آخر 7 أيام (الإلغاء/الرفض بيحصل خلال أيام من الإرسال)
+  overlapDays: 7, issueOverlapDays: 45,               // بنعيد قراءة آخر 7 أيام (الإلغاء/الرفض بيحصل خلال أيام من الإرسال)
   docFrom: 'submissionDateFrom', docTo: 'submissionDateTo', docDir: 'direction', dirIss: 'Sent', dirRec: 'Received',
   rcptFrom: 'DateTimeIssuedFrom', rcptTo: 'DateTimeIssuedTo', rcptDir: 'Direction', rcptIss: 'Submitted', rcptRec: 'Received', rcptPage: 'PageSize', rcptTok: 'ContinuationToken',
   codePage: 100,
@@ -202,7 +203,7 @@ export function flowOf(cred: any) {
   const f: any = { ...FLOW_DEFAULT }, ok = (k: string, v: any, re: RegExp) => { if (typeof v === 'string' && re.test(v)) f[k] = v; };
   for (const src of [cred?.flow || {}, cred?.flow_ovr || {}]) {   // المكتشف قبل كده ⇒ وفوقه override المالك
     ok('mode', src.mode, /^(code|ropc|implicit)$/); ok('client_id', src.client_id, /^[A-Za-z0-9_.\-]{3,80}$/); ok('scope', src.scope, /^[A-Za-z0-9_ .:\-]{3,200}$/);
-    ok('redirect_path', src.redirect_path, /^\/[A-Za-z0-9_\-\/]{0,60}$/); ok('taxpayer', src.taxpayer, /^[^<>"]{1,120}$/); ok('taxpayer_rin', src.taxpayer_rin, /^\d{9}$/); ok('user_field', src.user_field, /^[A-Za-z0-9_.\-]{1,60}$/); ok('pw_field', src.pw_field, /^[A-Za-z0-9_.\-]{1,60}$/);
+    ok('redirect_path', src.redirect_path, /^\/[A-Za-z0-9_\-\/]{0,60}$/); ok('taxpayer', src.taxpayer, /^[^<>"]{1,120}$/); ok('taxpayer_rin', src.taxpayer_rin, /^\d{9}$/); ok('user_field', src.user_field, /^[A-Za-z0-9_.\-]{1,60}$/); ok('pw_field', src.pw_field, /^[A-Za-z0-9_.\-]{1,60}$/); ok('search', src.search, /^(issue|sub)$/);
   }
   return f;
 }
@@ -410,7 +411,12 @@ const pk1 = (o: any, ...ks: string[]) => { for (const k of ks) { const v = k.spl
 const num = (v: any) => { const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN; return isFinite(n) ? n : null; };
 const str = (v: any, n = 200) => (v == null ? null : String(v).slice(0, n));
 const ts = (v: any) => { const s = str(v, 40); return s && /^\d{4}-\d{2}-\d{2}/.test(s) ? s : null; };
-export const rowsOf = (j: any): any[] => Array.isArray(j) ? j : Array.isArray(j?.result) ? j.result : Array.isArray(j?.receipts) ? j.receipts : Array.isArray(j?.data) ? j.data : Array.isArray(j?.items) ? j.items : [];
+export const rowsOf = (j: any): any[] => {
+  if (Array.isArray(j)) return j;
+  for (const k of ['result', 'receipts', 'data', 'items', 'documents', 'value']) { const v = j?.[k]; if (Array.isArray(v)) return v; if (v && typeof v === 'object') for (const k2 of ['result', 'items', 'documents', 'data']) if (Array.isArray(v[k2])) return v[k2]; }
+  return [];
+};
+const keysOf = (j: any) => (j && typeof j === 'object' && !Array.isArray(j) ? Object.keys(j).slice(0, 8).join(',') : Array.isArray(j) ? '[]' : typeof j);   // تشخيص من غير بيانات
 export function normDoc(d: any, kind: 'inv' | 'rcpt', dir: 'i' | 'r') {
   const x: any = {}; for (const [k, a] of [['cancelReq', 'cancelRequestDate'], ['rejectReq', 'rejectRequestDate'], ['cancelDelay', 'cancelRequestDelayedDate'], ['rejectDelay', 'rejectRequestDelayedDate'], ['freeze', 'freezeStatus.status'], ['late', 'lateSubmissionRequestNumber']]) { const v = pk1(d, a); if (v != null) x[k] = str(v, 60); }
   return { uuid: str(pk1(d, 'uuid', 'UUID'), 64), kind, dir,
@@ -444,11 +450,17 @@ export async function syncAll(ctx: Ctx, E: any, cred: any, S: Session, only?: st
     }
   };
   const DAY = 86400000, nowMs = ctx.now();
+  // (V4.883) بحث البوابة الحالي: IssueDateFrom/To (تاريخ الإصدار، بـZ) من غير اتجاه ⇒ نداء واحد للمرسلة والمستلمة، والاتجاه من رقم المصدر
+  const byIssue = S.bff && flowOf(cred).search !== 'sub';
+  const ownSet = new Set<string>(pre ? [pre.slice(0, -1)] : [String(flowOf(cred).taxpayer_rin || '')].filter(Boolean));
+  const isoZ = (ms: number) => new Date(ms).toISOString();
   const streams: [string, 'inv' | 'rcpt', 'i' | 'r'][] = [['iss', 'inv', 'i'], ['rec', 'inv', 'r'], ['rcpt_i', 'rcpt', 'i'], ['rcpt_r', 'rcpt', 'r']];
   for (const [key, kind, dir] of streams) {
-    if (only && !only.includes(key)) continue;
+    if (only && !only.includes(key) && !(byIssue && key === 'iss' && only.includes('rec'))) continue;
+    if (byIssue && key === 'rec') continue;   // اتقرت مع 'iss'
     const ck = cred.cursor?.[pre + key], cur = ck ? Date.parse(ck + (/Z$/.test(ck) ? '' : 'Z')) : NaN;
-    let from = isFinite(cur) ? cur - SEARCH.overlapDays * DAY : Date.parse(String(cred.since) + 'T00:00:00Z') - 2 * 3600000;
+    const ovl = byIssue && kind === 'inv' ? SEARCH.issueOverlapDays : SEARCH.overlapDays;   // تاريخ الإصدار ممكن يسبق الإرسال بأيام
+    let from = isFinite(cur) ? cur - ovl * DAY : Date.parse(String(cred.since) + 'T00:00:00Z') - 2 * 3600000 - (byIssue && kind === 'inv' ? ovl * DAY : 0);
     let done = true;
     while (from < nowMs) {
       if (S.left() < 20000 || S.calls >= MAX_CALLS - 3) { more = true; done = false; break; }
@@ -456,7 +468,9 @@ export async function syncAll(ctx: Ctx, E: any, cred: any, S: Session, only?: st
       const rows: any[] = []; let tokn = '', pages = 0, ok = true, na = false;
       do {
         if (S.left() < 15000) { ok = false; break; }
-        const q: Record<string, string | number> = kind === 'inv' && S.bff
+        const q: Record<string, string | number> = kind === 'inv' && byIssue
+          ? { IssueDateFrom: isoZ(from), IssueDateTo: isoZ(to), Page: pages + 1, PageSize: SEARCH.page }
+          : kind === 'inv' && S.bff
           ? { SubmissionDateFrom: iso(from), SubmissionDateTo: iso(to), Direction: dir === 'i' ? SEARCH.dirIss : SEARCH.dirRec, Page: pages + 1, PageSize: SEARCH.page }   // (V4.879) api-portal: صفحات بالرقم
           : kind === 'inv'
           ? { [SEARCH.docFrom]: iso(from), [SEARCH.docTo]: iso(to), [SEARCH.docDir]: dir === 'i' ? SEARCH.dirIss : SEARCH.dirRec, pageSize: SEARCH.page, ...(tokn ? { continuationToken: tokn } : {}) }
@@ -465,7 +479,8 @@ export async function syncAll(ctx: Ctx, E: any, cred: any, S: Session, only?: st
         if (r.st === -2) return { N, errs, more, login: false };
         if (kind === 'rcpt' && (r.st === 404 || r.st === 403)) { na = true; break; }   // الشركة مش على منظومة الإيصال ⇒ مش خطأ
         if (r.st !== 200) { errs.push(key + ' ' + r.st); ok = false; break; }
-        const rs = rowsOf(r.j); for (const d of rs) { const n = normDoc(d, kind, dir); if (n.uuid) rows.push(n); }
+        const rs = rowsOf(r.j); for (const d of rs) { const n = normDoc(d, kind, dir); if (byIssue && kind === 'inv') n.dir = ownSet.size && !ownSet.has(String(n.issuer_id || '')) ? 'r' : 'i'; if (n.uuid) rows.push(n); }
+        if (!pages && !rs.length) (N[key] = N[key] || { new: 0, upd: 0, same: 0, read: 0 }).keys = keysOf(r.j);
         const md = r.j?.metadata || {};
         tokn = String(md.continuationToken ?? md.ContinuationToken ?? r.j?.continuationToken ?? '');
         if (kind === 'inv' && S.bff) tokn = rs.length >= SEARCH.page && pages + 1 < Number(md.totalPages ?? r.j?.totalPages ?? 999) ? 'p' : '';
@@ -475,8 +490,12 @@ export async function syncAll(ctx: Ctx, E: any, cred: any, S: Session, only?: st
       (N[key] = N[key] || { new: 0, upd: 0, same: 0, read: 0 }).read += rows.length;
       // (646) فاتورة بين شركتين من بتوعنا: بتتسجل من جهة المُصدر بس (وإلا الصف يتقلب i/r مع كل مزامنة)
       let put = rows;
-      if (dir === 'r' && pre) { const own = new Set((cred.cos || []).map((c: any) => String(c.rin))); put = rows.filter((x: any) => !own.has(String(x.issuer_id || ''))); }
-      if (put.length) await ing('doc', key, put);
+      if (pre) { const own = new Set((cred.cos || []).map((c: any) => String(c.rin))); put = rows.filter((x: any) => x.dir !== 'r' || !own.has(String(x.issuer_id || ''))); }
+      if (byIssue && kind === 'inv') {
+        const rr = put.filter((x: any) => x.dir === 'r'), ii = put.filter((x: any) => x.dir !== 'r');
+        (N.rec = N.rec || { new: 0, upd: 0, same: 0, read: 0 }).read += rr.length; N[key].read -= rr.length;
+        if (ii.length) await ing('doc', key, ii); if (rr.length) await ing('doc', 'rec', rr);
+      } else if (put.length) await ing('doc', key, put);
       if (na) { N[key].na = true; break; }
       if (!ok) { done = false; more = more || S.left() < 20000; break; }
       await ctx.rpc('einv_mark', { p: { cursor: { [pre + key]: iso(to) + 'Z' } } });   // النافذة اتقرت كاملة ⇒ المؤشر يتقدم
