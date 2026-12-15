@@ -423,8 +423,8 @@ const dirOf = (h: any, own: Set<string>): 'i' | 'r' => {
   const d = h?.source && typeof h.source === 'object' ? h.source : h || {};
   const has = (...ks: string[]) => ks.some((k) => d[k] != null && own.has(String(d[k])));
   if (!own.size) return 'i';
-  if (has('issuerTaxPayerId', 'issuerId', 'submitterId', 'issuerRin')) return 'i';
-  if (has('recipientTaxPayerId', 'recipientId', 'receiverId', 'receiverRin')) return 'r';
+  if (has('recipientId', 'recipientTaxPayerId', 'receiverId', 'receiverRin')) return 'r';
+  if (has('submitterId', 'issuerId', 'issuerTaxPayerId', 'issuerRin')) return 'i';
   return 'i';
 };
 const keysOf = (j: any) => (j && typeof j === 'object' && !Array.isArray(j) ? Object.keys(j).slice(0, 25).join(',') : Array.isArray(j) ? '[]' : typeof j);   // تشخيص من غير بيانات
@@ -435,12 +435,12 @@ export function normDoc(d: any, kind: 'inv' | 'rcpt', dir: 'i' | 'r') {
   return { uuid: str(pk1(d, 'uuid', 'UUID', 'Uuid', 'documentUuid', 'documentUUID', 'document.uuid'), 64), kind, dir,
     internal_id: str(pk1(d, 'internalId', 'internalID', 'receiptNumber'), 120), type: str(pk1(d, 'typeName', 'documentType', 'documentTypeNamePrimaryLang', 'typeNamePrimaryLang', 'documentTypeNameAr', 'documentTypeNameEn'), 60),
     type_ver: str(pk1(d, 'typeVersionName', 'documentTypeVersion', 'typeVersion'), 20),
-    issuer_id: str(pk1(d, 'issuerId', 'issuer.id', 'seller.rin', 'issuerTaxPayerId', 'submitterId'), 40), issuer_name: str(pk1(d, 'issuerName', 'issuer.name', 'seller.companyTradeName', 'issuerTaxPayerName', 'submitterName'), 200),
-    receiver_id: str(pk1(d, 'receiverId', 'receiver.id', 'buyer.id', 'recipientTaxPayerId', 'recipientId'), 40), receiver_name: str(pk1(d, 'receiverName', 'receiver.name', 'buyer.name', 'buyerName', 'recipientName'), 200),
+    issuer_id: str(pk1(d, 'issuerId', 'issuer.id', 'seller.rin', 'submitterId', 'issuerTaxPayerId'), 40)   /* (V4.884) issuerTaxPayerId في البحث رقم داخلي للبوابة، الرقم الضريبي في submitterId */, issuer_name: str(pk1(d, 'issuerName', 'issuer.name', 'seller.companyTradeName', 'issuerTaxPayerName', 'submitterName'), 200),
+    receiver_id: str(pk1(d, 'receiverId', 'receiver.id', 'buyer.id', 'recipientId', 'recipientTaxPayerId'), 40), receiver_name: str(pk1(d, 'receiverName', 'receiver.name', 'buyer.name', 'buyerName', 'recipientName'), 200),
     issued_at: ts(pk1(d, 'dateTimeIssued', 'dateTimeIssuedUtc', 'issueDate')), submitted_at: ts(pk1(d, 'dateTimeReceived', 'dateTimeReceivedUtc', 'submissionDate')),
-    total_sales: num(pk1(d, 'totalSales')), total_discount: num(pk1(d, 'totalDiscount', 'totalItemsDiscount')), net_amount: num(pk1(d, 'netAmount')),
-    total: num(pk1(d, 'total', 'totalAmount', 'totalValue', 'documentTotal', 'totalAmountEGP')), currency: str(pk1(d, 'currency', 'currencySold'), 8),
-    status: str(pk1(d, 'status', 'documentStatus', 'statusName', 'documentStatusName', 'statusNameEn'), 30), status_reason: str(pk1(d, 'documentStatusReason', 'statusReason'), 200),
+    total_sales: num(pk1(d, 'totalSales')), total_discount: num(pk1(d, 'totalDiscount', 'totalItemsDiscount', 'totalItemsDiscountAmount')), net_amount: num(pk1(d, 'netAmount')),
+    total: num(pk1(d, 'total', 'totalAmount', 'totalValue', 'documentTotal', 'totalAmountEGP', 'totalInvoiceAmount')), currency: str(pk1(d, 'currency', 'currencySold'), 8),
+    status: str(pk1(d, 'status', 'documentStatus', 'statusName', 'documentStatusName', 'statusNameEn', 'documentStatusEN'), 30), status_reason: str(pk1(d, 'documentStatusReason', 'statusReason'), 200),
     long_id: str(pk1(d, 'longId', 'longID'), 120), submission_uuid: str(pk1(d, 'submissionUUID', 'submissionUuid', 'submissionId'), 64), x: Object.keys(x).length ? x : null };
 }
 export function normCode(c: any) {

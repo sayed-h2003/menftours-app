@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V4.883  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V4.884  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -13234,7 +13234,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "4.883";
+var CLIENT_APP_VERSION = "4.884";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -59624,6 +59624,7 @@ function einvCan_() { return einvOn_() && typeof hasPermission === 'function' &&
 function einvCoOn_() { try { return localStorage.getItem('v880_off_einvco') !== '1'; } catch (e) { return true; } }
 // (649) الأكواد لكل شركة (r.co = رقم التسجيل أو null = «غير محدد»: صفوف قديمة لسه ما اتصنفتش — بتظهر تحت كل شركة لحد المزامنة الجاية)
 //   الإيقاف المحلي: localStorage.v883_off_codesco='1' (من غير عمود الشركة ولا فلتر الأكواد) · من القاعدة: p2.einv_codes_co
+function einvDocCoOn_() { try { return localStorage.getItem('v884_off_doccol') !== '1'; } catch (e) { return true; } }   // (V4.884) عمود «الشركة» في المصدرة/المستلمة
 function einvCodesCoOn_() { try { return localStorage.getItem('v883_off_codesco') !== '1'; } catch (e) { return true; } }
 function einvCoNm_(rin) { if (!rin) return 'غير محدد'; var c = einvCos_().filter(function (x) { return x.rin === rin; })[0]; return c ? c.nm : rin; }
 function einvCanSync_() { return einvOn_() && typeof hasPermission === 'function' && (hasPermission('admin') || hasPermission('all') || hasPermission('einv.sync')); }
@@ -59744,14 +59745,14 @@ function einvOrd_(k, rows) {
 // عمود: k · l العنوان · v(row) · t: '' نص · 'n' رقم · 'd' تاريخ · 'x' أزرار (من غير فلتر)
 function einvCols_(k) {
   var C = function (kk, l, v, t) { return { k: kk, label: l, v: v, t: t || '' }; };
-  if (k === 'iss' || k === 'rec') return [
+  if (k === 'iss' || k === 'rec') return (einvCos_().length && einvDocCoOn_() && !EIV.co ? [C('co', 'الشركة', function (r) { return einvCoNm_(k === 'iss' ? r.ii : r.ri); })] : []).concat([
     C('n', 'الرقم الداخلي', function (r) { return r.n; }), C('t', 'النوع', function (r) { return einvTy_(r.t); }), C('it', 'تاريخ الإصدار', function (r) { return r.it; }, 'd'),
     C('pn', k === 'iss' ? 'العميل (المستلم)' : 'المورد (المُصدر)', function (r) { return k === 'iss' ? r.rn : r.in; }), C('pi', 'رقم التسجيل', function (r) { return k === 'iss' ? r.ri : r.ii; }),
     C('ts', 'المبيعات', function (r) { return r.ts; }, 'n'), C('tt', 'الإجمالي', function (r) { return r.tt; }, 'n'), C('s', 'الحالة', function (r) { return einvStL_(r.s); }),
-    C('st', 'تاريخ الإرسال', function (r) { return r.st; }, 'd'), C('a', '', null, 'x')];
+    C('st', 'تاريخ الإرسال', function (r) { return r.st; }, 'd'), C('a', '', null, 'x')]);
   if (k === 'rcpt') return [C('n', 'رقم الإيصال', function (r) { return r.n; }), C('d', 'الاتجاه', function (r) { return r.d === 'r' ? 'مستلم' : 'مصدر'; }), C('it', 'التاريخ', function (r) { return r.it; }, 'd'),
     C('pn', 'الطرف', function (r) { return r.d === 'r' ? r.in : r.rn; }), C('tt', 'الإجمالي', function (r) { return r.tt; }, 'n'), C('cur', 'العملة', function (r) { return r.cur; }), C('s', 'الحالة', function (r) { return einvStL_(r.s); }), C('a', '', null, 'x')];
-  if (k === 'code') return (einvCodesCoOn_() && einvCos_().length ? [C('co', 'الشركة', function (r) { return einvCoNm_(r.co); })] : []).concat([C('ct', 'النوع', function (r) { return r.ct; }), C('ic', 'كود الصنف', function (r) { return r.ic; }), C('na', 'الاسم بالعربي', function (r) { return r.na; }), C('ne', 'الاسم بالإنجليزي', function (r) { return r.ne; }),
+  if (k === 'code') return (einvCodesCoOn_() && einvCos_().length && !(EIV.co && einvDocCoOn_()) ? [C('co', 'الشركة', function (r) { return einvCoNm_(r.co); })] : []).concat([C('ct', 'النوع', function (r) { return r.ct; }), C('ic', 'كود الصنف', function (r) { return r.ic; }), C('na', 'الاسم بالعربي', function (r) { return r.na; }), C('ne', 'الاسم بالإنجليزي', function (r) { return r.ne; }),
     C('pc', 'كود GPC الأب', function (r) { return r.pc; }), C('ac', 'نشط', function (r) { return r.ac === true ? 'نشط' : r.ac === false ? 'غير نشط' : ''; }), C('af', 'نشط من', function (r) { return r.af; }, 'd'), C('at', 'نشط لحد', function (r) { return r.at; }, 'd'),
     C('st', 'الحالة', function (r) { return einvStL_(r.st); })]);
   return [C('at', 'الوقت', function (r) { return r.at; }, 'd'), C('mode', 'النوع', function (r) { return r.mode === 'auto' ? 'تلقائي' : 'يدوي'; }), C('by', 'بواسطة', function (r) { return r.by; }),
@@ -59828,7 +59829,7 @@ function einvDet_(u) {
   var row = function (l, v) { return v === '' || v == null ? '' : '<tr><th>' + l + '</th><td>' + v + '</td></tr>'; };
   ov.innerHTML = '<div class="einv-dlg"><div class="einv-hd"><b>🧾 ' + einvE_(einvTy_(r.t) || 'مستند') + ' ' + einvE_(r.n || '') + '</b><span style="flex:1"></span>' + (r.d !== undefined && EIV.tab !== 'rcpt' ? '<button class="einv-btn sm" onclick="einvPdf_(\'' + einvE_(u) + '\', this)">📄 PDF</button> ' : '') +
     '<button class="einv-btn sm" onclick="document.getElementById(\'einvDetOv\').remove()">✕</button></div><div class="einv-bd"><table class="table table-sm einv-kv mb-2"><tbody>' +
-    row('UUID', '<span dir="ltr">' + einvE_(u) + '</span>') + row('الحالة', einvSt_(r.s) + (r.sr ? ' <span class="einv-mut">' + einvE_(r.sr) + '</span>' : '')) + row('تاريخ الإصدار', einvDt_(r.it, 1)) + row('تاريخ الإرسال', einvDt_(r.st, 1)) +
+    row('UUID', '<span dir="ltr">' + einvE_(u) + '</span>') + (einvCos_().length ? row('الشركة', einvE_(einvCoNm_(einvCoOf_(u)))) : '') + row('الحالة', einvSt_(r.s) + (r.sr ? ' <span class="einv-mut">' + einvE_(r.sr) + '</span>' : '')) + row('تاريخ الإصدار', einvDt_(r.it, 1)) + row('تاريخ الإرسال', einvDt_(r.st, 1)) +
     row('المُصدر', einvE_(r.in || '') + (r.ii ? ' <span dir="ltr" class="einv-mut">' + einvE_(r.ii) + '</span>' : '')) + row('المستلم', einvE_(r.rn || '') + (r.ri ? ' <span dir="ltr" class="einv-mut">' + einvE_(r.ri) + '</span>' : '')) +
     row('المبيعات', r.ts != null ? einvN_(r.ts) : '') + row('الخصم', r.td ? einvN_(r.td) : '') + row('الصافي', r.na != null ? einvN_(r.na) : '') + row('الإجمالي', r.tt != null ? '<b>' + einvN_(r.tt) + '</b>' + (r.cur ? ' ' + einvE_(r.cur) : '') : '') +
     row('آخر مزامنة', einvDt_(r.sy, 1)) + '</tbody></table>' + (EIV.tab !== 'rcpt' ? '<div id="einvDetLive"><button class="einv-btn" onclick="einvDetLive_(\'' + einvE_(u) + '\', this)">🔎 هات البنود والضرائب من البوابة</button> <span class="einv-mut">(وقت الطلب — مش بيتخزن)</span></div>' : '') + '</div></div>';
