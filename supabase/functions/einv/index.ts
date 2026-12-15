@@ -1,0 +1,54 @@
+// Edge Function «einv» — (612_einv_read.sql) الفاتورة الإلكترونية: قراءة بس من بوابة الممولين بحساب الشركة. المنطق كله في core.ts.
+// الأوامر (POST JSON):
+//   test     — المدير: دخول جديد + بيانات الممول بس («اختبار الدخول»). hint.force = بعد قفل (المدير أكد إنه جرّب البيانات من عنده).
+//   sync     — einv.sync أو المدير: «مزامنة الآن» (الفواتير المصدرة/المستلمة + الإيصالات + الأكواد) بالفرق.
+//   details  — einv.view: تفاصيل مستند وقت الطلب (مش بتتخزن).   pdf — einv.view: الـPDF من البوابة stream (مش بيتخزن).
+//   قرار المالك 13/12: الرقم يظهر كامل لمستخدمي einv.view — التفاصيل والـPDF فيهم رقم المستلم (ممكن رقم قومي) كامل، ومتاحين لـ einv.view بس (einv_ok('view')) زي الشاشة والتصدير.
+//   auto     — pg_cron (einv_auto_fire) بسر داخلي — القاعدة بتقرر المستحق (p2.einv_cron مقفول افتراضياً).
+// التحقق: رمز المستخدم ⇒ einv_ok(act) (الصلاحية + p2.einv_read). كلمة المرور بتتفك جوه السيرفر بس (einv_cred بمفتاح الخدمة) وما بترجعش للمتصفح.
+// النشر: supabase functions deploy einv --no-verify-jwt (التحقق جوه الدالة).
+import { runDoc, runSync, runTest } from './core.ts';
+
+const URL_ = Deno.env.get('SUPABASE_URL')!, KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, ANON = Deno.env.get('SUPABASE_ANON_KEY') || '';
+const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'content-type, apikey, authorization, x-client-info', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
+const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...cors, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
+
+async function rpcAs(fn: string, body: unknown, auth?: string) {
+  const r = await fetch(`${URL_}/rest/v1/rpc/${fn}`, { method: 'POST', headers: { apikey: auth ? ANON : KEY, Authorization: auth || `Bearer ${KEY}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const t = await r.text(); let d: any = null; try { d = JSON.parse(t); } catch { /* */ }
+  return r.ok ? d : { code: r.status, err: (d && (d.message || d.code)) || 'rpc ' + r.status };
+}
+const ctx = { fetch: (u: any, i?: any) => fetch(u, i), rpc: (fn: string, b: unknown) => rpcAs(fn, b), sleep: (ms: number) => new Promise<void>((r) => setTimeout(r, ms)), now: () => Date.now() };
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response(null, { headers: cors });
+  if (req.method !== 'POST') return json({ error: 'method' }, 405);
+  let b: any = {}; try { b = await req.json(); } catch { /* */ }
+  try {
+    if (b.action === 'auto') {
+      const due = await rpcAs('einv_auto_due', { p_sec: String(b.sec || '') });
+      if (!due?.ok) return json({ error: 'auth' }, 401);
+      if (!due.due) return json({ ok: true, idle: true });
+      return json(await runSync(ctx, 'auto', 'cron'));
+    }
+    const act = b.action === 'test' ? 'test' : b.action === 'sync' ? 'sync' : b.action === 'details' || b.action === 'pdf' ? 'view' : '';
+    if (!act) return json({ error: 'action' }, 400);
+    const auth = req.headers.get('authorization') || '';
+    if (!/^Bearer .{20,}/.test(auth)) return json({ error: 'auth' }, 401);
+    const ok = await rpcAs('einv_ok', { p_act: act }, auth);
+    if (!ok?.ok) return json({ error: act === 'test' ? 'للمدير فقط' : 'لا تملك صلاحية «الفاتورة الإلكترونية» (أو موقوفة)' }, 403);
+    const who = String(ok.who || '').slice(0, 60);
+    if (b.action === 'test') {
+      const cred = await rpcAs('einv_cred', { p_force: !!b.hint?.force });
+      if (!cred?.ok) return json({ ok: false, err: cred?.err || 'cred', lock: cred?.lock || '' });
+      return json(await runTest(ctx, cred, who));
+    }
+    if (b.action === 'sync') return json(await runSync(ctx, 'manual', who, b.hint || {}));
+    const r = await runDoc(ctx, b.action, String(b.uuid || ''), who);
+    if (r.res) return new Response(r.res.body, { headers: { ...cors, 'Content-Type': 'application/pdf', 'Content-Disposition': `inline; filename="${String(b.uuid).replace(/[^0-9A-Za-z]/g, '')}.pdf"`, 'Cache-Control': 'no-store' } });
+    return json(r.json, r.status);
+  } catch (e) {
+    const m = String((e as Error)?.message || e);
+    return json({ ok: false, err: /^blocked:/.test(m) ? m.slice(0, 80) : 'error', msg: m.slice(0, 120) }, /^blocked:/.test(m) ? 403 : 500);
+  }
+});

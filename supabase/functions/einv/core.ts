@@ -1,0 +1,469 @@
+// «einv» core — الفاتورة الإلكترونية (مصلحة الضرائب المصرية) — **قراءة بس** بحساب الشركة على بوابة الممولين (invoicing.eta.gov.eg).
+// (612_einv_read.sql) مفيش إرسال ولا توقيع ولا مسودات ولا أي كتابة على البوابة. الملف ده منطق خالص (من غير Deno.*) علشان يتجرب على بوابة وهمية محلياً:
+//   node --experimental-strip-types tools/einv_mock/test.mjs
+// كل الاعتماديات بتيجي في ctx: { fetch, rpc(fn, body), sleep(ms), now() }.
+//
+// ══════════ مكان التعديل الوحيد بعد أول تجربة حية: ENVS + FLOW_DEFAULT + SEARCH + READ_OK (تحت) ══════════
+//  أو من غير نشر: app_config key «einv_flow» (JSON) بيتدمج فوق FLOW_DEFAULT (client_id/scope/redirect_path/mode/الحقول) — الـhosts عمرها ما بتتغير من برّه.
+//
+// افتراضات الدخول (من المصادر العامة + طريقة شغل المتصفح — **مش متأكد منها 100% لحد أول «اختبار الدخول»**):
+//  A1. بوابة الممولين SPA بتعمل OpenID Connect «authorization code + PKCE» مع خادم الهوية id.eta.gov.eg (IdentityServer):
+//      /connect/authorize ⇒ صفحة دخول ASP.NET (‎/Account/Login‎) فيها __RequestVerificationToken ⇒ POST ⇒ /connect/authorize/callback ⇒ رجوع للبوابة بـ ?code=
+//      ⇒ /connect/token (code + code_verifier) ⇒ access_token (~15 دقيقة) + refresh_token لو الـscope فيه offline_access.
+//  A2. client_id / scope / redirect_uri مش منشورين ⇒ بنكتشفهم من ملفات JS العلنية للبوابة (زي ما بنعمل في eu)، أو من override (einv_flow).
+//  A3. واجهات القراءة على api.invoicing.eta.gov.eg بنفس التوكن (Bearer): documents/search (continuationToken) · documents/{uuid}/details|pdf
+//      · api/v1/receipts/search · codetypes/requests/my (PageNumber/PageSize). أسماء البراميترات في SEARCH.
+//  A4. بيانات الممول: من claims التوكن + /connect/userinfo (مفيش endpoint رسمي معروف لملف الممول).
+//  A5. لو صفحة الدخول فيها captcha أو طلبت OTP/تحقق بخطوتين ⇒ وقف + تنبيه للمدير (مفيش أي محاولة تانية لوحدها).
+//      أول رد «باسورد غلط» ⇒ وقف + قفل (lock = bad_pw) علشان الحساب ما يتقفلش من البوابة — المدير يأكد من الإعدادات.
+
+// ── البيئات (الـhosts ثابتة في الكود — مفيش override) ──
+export const ENVS: Record<string, { id: string; api: string; portal: string }> = {
+  prod: { id: 'https://id.eta.gov.eg', api: 'https://api.invoicing.eta.gov.eg', portal: 'https://invoicing.eta.gov.eg' },
+  preprod: { id: 'https://id.preprod.eta.gov.eg', api: 'https://api.preprod.invoicing.eta.gov.eg', portal: 'https://preprod.invoicing.eta.gov.eg' },
+};
+export const FLOW_DEFAULT = {
+  mode: 'code',                 // 'code' (زي متصفح البوابة) — 'ropc' (grant_type=password) بس لو اتأكدنا إن البوابة بتسمح بيه
+  client_id: '',                // فاضي ⇒ اكتشاف من ملفات البوابة
+  scope: '',                    // فاضي ⇒ اكتشاف، وإلا 'openid profile InvoicingAPI offline_access'
+  scope_fallback: 'openid profile InvoicingAPI offline_access',
+  redirect_path: '',            // فاضي ⇒ اكتشاف، وإلا '/'
+  user_field: '',               // فاضي ⇒ من فورم صفحة الدخول (أول input نص/إيميل)
+  pw_field: '',                 // فاضي ⇒ input type=password
+  ui_locales: 'ar',
+};
+export const SEARCH = {
+  page: 100,                    // pageSize
+  windowDays: 30,               // أقصى مدى لكل بحث (البوابة بتحدد المدى)
+  overlapDays: 7,               // بنعيد قراءة آخر 7 أيام (الإلغاء/الرفض بيحصل خلال أيام من الإرسال)
+  docFrom: 'submissionDateFrom', docTo: 'submissionDateTo', docDir: 'direction', dirIss: 'Sent', dirRec: 'Received',
+  rcptFrom: 'DateTimeIssuedFrom', rcptTo: 'DateTimeIssuedTo', rcptDir: 'Direction', rcptIss: 'Submitted', rcptRec: 'Received', rcptPage: 'PageSize', rcptTok: 'ContinuationToken',
+  codePage: 100,
+};
+export const PACE_MS = 800;     // هدوء: نداء واحد كل ~0.8 ث (شروط البوابة بتمنع الأتمتة الضارة)
+export const MAX_CALLS = 120;   // أقصى نداءات API في التشغيلة الواحدة
+export const BUDGET_MS = 110000;
+// ── قائمة القراءة المسموحة (GET بس) — أي حاجة تانية بترمي «blocked» قبل ما تطلع من السيرفر ──
+export const READ_OK: RegExp[] = [
+  /^\/api\/v1\.0\/documents\/search$/,
+  /^\/api\/v1\.0\/documents\/[0-9A-Za-z]{10,64}\/details$/,
+  /^\/api\/v1\.0\/documents\/[0-9A-Za-z]{10,64}\/pdf$/,
+  /^\/api\/v1\/receipts\/search$/,
+  /^\/api\/v1\.0\/codetypes\/requests\/my$/,
+];
+const ID_GET_OK = [/^\/\.well-known\/openid-configuration$/, /^\/connect\/userinfo$/];                      // قراءة
+const ID_GET_LOGIN = /^\/[A-Za-z0-9_.\-\/]{1,100}$/;                                                            // خطوات الدخول (authorize/Account/Login/callback…) — GET بس
+const ID_POST_OK = [/^\/connect\/token$/, /^\/(identity\/)?account\/login$/i];   // الدخول نفسه بس
+const PORTAL_GET_OK = /^\/([A-Za-z0-9_\-\/.]{0,120}\.(js|json)|)$/;            // الصفحة الرئيسية + ملفات js/json العلنية (للاكتشاف) — من غير توكن
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
+
+export class Blocked extends Error { constructor(m: string) { super('blocked: ' + m); this.name = 'Blocked'; } }
+export type Ctx = { fetch: typeof fetch; rpc: (fn: string, body: unknown) => Promise<any>; sleep: (ms: number) => Promise<void>; now: () => number; E?: { id: string; api: string; portal: string } };
+
+// ── الحارس: كل طلب بيعدّي من هنا ──
+export function guard(method: string, url: string, E: { id: string; api: string; portal: string }, purpose: 'read' | 'login' = 'read'): 'api' | 'id' | 'portal' {
+  let u: URL; try { u = new URL(url); } catch { throw new Blocked('url'); }
+  const o = u.origin, m = method.toUpperCase();
+  if (o === new URL(E.api).origin) {
+    if (m !== 'GET') throw new Blocked(m + ' ' + u.pathname);
+    if (!READ_OK.some((r) => r.test(u.pathname))) throw new Blocked('GET ' + u.pathname);
+    return 'api';
+  }
+  if (o === new URL(E.id).origin) {
+    if (m === 'GET' && (ID_GET_OK.some((r) => r.test(u.pathname)) || (purpose === 'login' && ID_GET_LOGIN.test(u.pathname)))) return 'id';
+    if (m === 'POST' && purpose === 'login' && ID_POST_OK.some((r) => r.test(u.pathname))) return 'id';
+    throw new Blocked(m + ' id' + u.pathname);
+  }
+  if (o === new URL(E.portal).origin) {
+    if (m === 'GET' && PORTAL_GET_OK.test(u.pathname)) return 'portal';
+    if (m === 'GET' && purpose === 'login') return 'portal';   // رجوع الـredirect_uri (ما بنفتحوش — بس بنقرا الـcode من الـLocation)
+    throw new Blocked(m + ' portal' + u.pathname);
+  }
+  throw new Blocked('host ' + u.host);
+}
+
+// ── جرة كوكيز ──
+export class Jar {
+  m = new Map<string, string>();
+  take(h: Headers) {
+    const all: string[] = (h as any).getSetCookie ? (h as any).getSetCookie() : (h.get('set-cookie') ? h.get('set-cookie')!.split(/,(?=\s*[^;,=\s]+=)/) : []);
+    for (const c of all) { const kv = c.split(';')[0]; const i = kv.indexOf('='); if (i > 0) this.m.set(kv.slice(0, i).trim(), kv.slice(i + 1).trim()); }
+  }
+  hdr() { return [...this.m].map(([k, v]) => `${k}=${v}`).join('; '); }
+}
+
+type Res = { st: number; loc: string; ct: string; text: string; j: any; raw?: Response; err?: string };
+async function http(ctx: Ctx, E: any, method: string, url: string, o: { jar?: Jar; hdr?: Record<string, string>; body?: string; form?: boolean; purpose?: 'read' | 'login'; stream?: boolean; accept?: string } = {}): Promise<Res> {
+  guard(method, url, E, o.purpose || 'read');
+  const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 25000);
+  try {
+    const r = await ctx.fetch(url, { method, redirect: 'manual', signal: ac.signal, body: o.body,
+      headers: { 'User-Agent': UA, Accept: o.accept || 'application/json, text/plain, */*', 'Accept-Language': 'ar,en;q=0.8', ...(o.form ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}),
+        ...(o.jar && o.jar.m.size ? { Cookie: o.jar.hdr() } : {}), ...(o.hdr || {}) } });
+    if (o.jar) o.jar.take(r.headers);
+    const loc = r.headers.get('location') || '', ct = (r.headers.get('content-type') || '').split(';')[0];
+    if (o.stream && r.status === 200) return { st: 200, loc, ct, text: '', j: null, raw: r };
+    const t = await r.text(); let j: any = null; if (/json/.test(ct) || /^\s*[{[]/.test(t)) { try { j = JSON.parse(t); } catch { /* */ } }
+    return { st: r.status, loc, ct, text: t, j };
+  } catch (e) { if (e instanceof Blocked) throw e; return { st: 0, loc: '', ct: '', text: '', j: null, err: String((e as Error)?.name || e).slice(0, 60) }; }
+  finally { clearTimeout(tm); }
+}
+
+// ── أدوات ──
+const b64url = (u: Uint8Array) => { let s = ''; for (const c of u) s += String.fromCharCode(c); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+const rnd = (n: number) => b64url(crypto.getRandomValues(new Uint8Array(n)));
+async function pkce() { const v = rnd(48); const d = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(v))); return { v, c: b64url(d) }; }
+export function jwtClaims(t: string): any { try { const p = t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'); const bin = atob(p + '='.repeat((4 - p.length % 4) % 4)); return JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)))); } catch { return {}; } }
+const attr = (tag: string, a: string) => { const m = tag.match(new RegExp('\\b' + a + '\\s*=\\s*("([^"]*)"|\'([^\']*)\'|([^\\s>]+))', 'i')); return m ? (m[2] ?? m[3] ?? m[4] ?? '') : null; };
+const unent = (s: string) => s.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;|&#x27;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#x2F;/gi, '/');
+const CAPTCHA = /g-recaptcha|grecaptcha|hcaptcha|data-sitekey|captcha/i;
+const OTP = /two-?factor|2fa|\botp\b|verification\s*code|LoginWith2fa|mfa|رمز\s*التحقق|كود\s*التحقق|كلمة\s*المرور\s*لمرة/i;
+const LOCKOUT = /locked\s*out|lockout|account\s*(is\s*)?locked|تم\s*(قفل|إيقاف)\s*الحساب|الحساب\s*مقفل/i;
+const BADPW = /invalid\s*(username|user\s*name|email|login|password|credentials)|incorrect|wrong\s*password|غير\s*صحيح|خطأ\s*في\s*(اسم|كلمة)|validation-summary-errors|field-validation-error/i;
+
+export function parseLoginForm(html: string, base: string, flow: any) {
+  const forms = [...html.matchAll(/<form\b[^>]*>[\s\S]*?<\/form>/gi)].map((m) => m[0]);
+  const f = forms.find((x) => /type\s*=\s*["']?password/i.test(x));
+  if (!f) return null;
+  const open = f.match(/<form\b[^>]*>/i)![0];
+  const action = new URL(unent(attr(open, 'action') || ''), base).toString();
+  const fields: Record<string, string> = {}; let pw = flow.pw_field || '', user = flow.user_field || '';
+  for (const m of f.matchAll(/<input\b[^>]*>/gi)) {
+    const t = m[0], n = attr(t, 'name'); if (!n) continue; const ty = (attr(t, 'type') || 'text').toLowerCase();
+    if (ty === 'password') { if (!pw) pw = n; continue; }
+    if (ty === 'hidden') { fields[n] = unent(attr(t, 'value') || ''); continue; }
+    if (ty === 'checkbox' || ty === 'radio') { if (/remember/i.test(n)) fields[n] = 'false'; continue; }
+    if ((ty === 'text' || ty === 'email') && !user) user = n;
+  }
+  for (const m of f.matchAll(/<button\b[^>]*>/gi)) { const n = attr(m[0], 'name'), v = attr(m[0], 'value'); if (n && v && /login|sign|دخول/i.test(v)) fields[n] = v; }
+  return { action, fields, user, pw, captcha: CAPTCHA.test(f) };
+}
+
+// ── اكتشاف client_id/scope/redirect من ملفات البوابة العلنية (من غير دخول ولا توكن) ──
+export async function discover(ctx: Ctx, E: any) {
+  const out: any = { srcs: 0 };
+  const pg = await http(ctx, E, 'GET', E.portal + '/', { accept: 'text/html' }); await ctx.sleep(300);
+  const srcs = [...(pg.text || '').matchAll(/<script[^>]+src=["']([^"']+\.js)["']/gi)].map((m) => m[1]).filter((s) => !/^https?:\/\//.test(s) || s.startsWith(E.portal));
+  const files = [...srcs.sort((a, b) => (/main/.test(b) ? 1 : 0) - (/main/.test(a) ? 1 : 0)).slice(0, 6).map((s) => new URL(s, E.portal + '/').toString()),
+    E.portal + '/assets/config.json', E.portal + '/config.json', E.portal + '/assets/env.json'];
+  for (const f of files) {
+    if (out.client_id && out.redirect_path) break;
+    let r: Res; try { r = await http(ctx, E, 'GET', f, { accept: '*/*' }); } catch { continue; }
+    await ctx.sleep(300); out.srcs++;
+    const t = r.st === 200 ? r.text : ''; if (!t) continue;
+    const near = (re: RegExp) => { const m = t.match(re); return m ? m[1] : ''; };
+    out.client_id ||= near(/["']?client_?id["']?\s*[:=]\s*["'`]([A-Za-z0-9_.\-]{3,80})["'`]/i);
+    const sc = near(/["']?scope["']?\s*[:=]\s*["'`]([A-Za-z0-9_ .:\-]{3,200})["'`]/i); if (sc && /openid/.test(sc)) out.scope ||= sc;
+    const rd = near(/["']?redirect_?uri["']?\s*[:=]\s*[^,;}]{0,80}?["'`](\/[A-Za-z0-9_\-\/]{1,60}|https?:\/\/[^"'`]{4,120})["'`]/i);
+    if (rd) out.redirect_path ||= rd.startsWith('http') ? (new URL(rd).origin === new URL(E.portal).origin ? new URL(rd).pathname : '') : rd;
+    const rt = near(/["']?response_?type["']?\s*[:=]\s*["'`]([a-z_ ]{2,30})["'`]/i); if (rt) out.response_type ||= rt;
+  }
+  return out;
+}
+
+export function flowOf(cred: any) {
+  const f: any = { ...FLOW_DEFAULT }, ok = (k: string, v: any, re: RegExp) => { if (typeof v === 'string' && re.test(v)) f[k] = v; };
+  for (const src of [cred?.flow || {}, cred?.flow_ovr || {}]) {   // المكتشف قبل كده ⇒ وفوقه override المالك
+    ok('mode', src.mode, /^(code|ropc)$/); ok('client_id', src.client_id, /^[A-Za-z0-9_.\-]{3,80}$/); ok('scope', src.scope, /^[A-Za-z0-9_ .:\-]{3,200}$/);
+    ok('redirect_path', src.redirect_path, /^\/[A-Za-z0-9_\-\/]{0,60}$/); ok('user_field', src.user_field, /^[A-Za-z0-9_.\-]{1,60}$/); ok('pw_field', src.pw_field, /^[A-Za-z0-9_.\-]{1,60}$/);
+  }
+  return f;
+}
+
+// ── الدخول (زي المتصفح) ⇒ {sess} أو {stop: bad_pw|captcha|otp|lockout|login_unknown} أو {err: flow|net} ──
+export type LoginOut = { sess?: any; stop?: string; err?: string; why?: string; flow?: any };
+export async function login(ctx: Ctx, E: any, cred: any): Promise<LoginOut> {
+  const flow = flowOf(cred), jar = new Jar();
+  const oc = await http(ctx, E, 'GET', E.id + '/.well-known/openid-configuration', { jar }); await ctx.sleep(300);
+  if (oc.st !== 200 || !oc.j) return { err: oc.st ? 'flow' : 'net', why: 'openid-configuration ' + oc.st };
+  const same = (u: any) => { try { return typeof u === 'string' && new URL(u).origin === new URL(E.id).origin; } catch { return false; } };
+  if (!same(oc.j.authorization_endpoint) || !same(oc.j.token_endpoint)) return { err: 'flow', why: 'endpoints host' };
+  const tokenUrl = oc.j.token_endpoint;
+  let found: any = {};
+  if (!flow.client_id || !flow.redirect_path || !flow.scope) {
+    found = await discover(ctx, E);
+    if (!flow.client_id && found.client_id) flow.client_id = found.client_id;
+    if (!flow.scope && found.scope) flow.scope = found.scope;
+    if (!flow.redirect_path && found.redirect_path) flow.redirect_path = found.redirect_path;
+  }
+  flow.scope ||= flow.scope_fallback; flow.redirect_path ||= '/';
+  const keep = { client_id: flow.client_id, scope: flow.scope, redirect_path: flow.redirect_path, mode: flow.mode };
+  if (!flow.client_id) return { err: 'flow', why: 'client_id مش لاقيه في ملفات البوابة (اكتبه في app_config einv_flow)', flow: keep };
+  const redirect = E.portal + flow.redirect_path;
+  const tok = async (body: Record<string, string>) => {
+    const r = await http(ctx, E, 'POST', tokenUrl, { jar, form: true, purpose: 'login', body: new URLSearchParams(body).toString() }); await ctx.sleep(300);
+    return r;
+  };
+  const sessOf = (j: any) => ({ at: j.access_token, rt: j.refresh_token || '', exp: ctx.now() + Math.max(60, Number(j.expires_in) || 900) * 1000, ct: flow.client_id, tu: tokenUrl });
+  if (flow.mode === 'ropc') {
+    const r = await tok({ grant_type: 'password', username: cred.user, password: cred.pw, client_id: flow.client_id, scope: flow.scope });
+    if (r.st === 200 && r.j?.access_token) return { sess: sessOf(r.j), flow: keep };
+    if (r.j?.error === 'invalid_grant') return { stop: 'bad_pw', why: String(r.j?.error_description || '').slice(0, 120), flow: keep };
+    return { err: r.st ? 'flow' : 'net', why: 'token ' + r.st + ' ' + (r.j?.error || ''), flow: keep };
+  }
+  const pk = await pkce(), state = rnd(16), nonce = rnd(16);
+  let url = oc.j.authorization_endpoint + '?' + new URLSearchParams({ client_id: flow.client_id, redirect_uri: redirect, response_type: 'code', scope: flow.scope, state, nonce,
+    code_challenge: pk.c, code_challenge_method: 'S256', ui_locales: flow.ui_locales }).toString();
+  let page: Res | null = null, hops = 0, code = '';
+  const atRedirect = (u: string) => u.startsWith(redirect) || (u.startsWith(E.portal) && /[?#&](code|error)=/.test(u));
+  const takeCode = (u: string) => { const q = new URL(u); const p = new URLSearchParams(q.search || q.hash.replace(/^#/, '')); if (p.get('state') !== state) return 'state'; if (p.get('error')) return 'error:' + p.get('error'); return p.get('code') || ''; };
+  // (1) authorize ⇒ صفحة الدخول
+  while (hops++ < 8) {
+    const r = await http(ctx, E, 'GET', url, { jar, accept: 'text/html', purpose: 'login' }); await ctx.sleep(300);
+    if (r.st >= 300 && r.st < 400 && r.loc) { const nx = new URL(r.loc, url).toString(); if (atRedirect(nx)) { code = takeCode(nx); break; } url = nx; continue; }
+    page = r; break;
+  }
+  if (!code) {
+    if (!page || page.st !== 200) return { err: page?.st ? 'flow' : 'net', why: 'login page ' + (page?.st ?? 0), flow: keep };
+    if (OTP.test(page.text) && !/type\s*=\s*["']?password/i.test(page.text)) return { stop: 'otp', flow: keep };
+    const F = parseLoginForm(page.text, url, flow);
+    if (!F) return { err: 'flow', why: 'فورم الدخول مش لاقيه', flow: keep };
+    if (F.captcha || CAPTCHA.test(page.text)) return { stop: 'captcha', flow: keep };   // قبل ما نبعت كلمة المرور
+    if (!F.user || !F.pw) return { err: 'flow', why: 'حقول الدخول', flow: keep };
+    const body = new URLSearchParams({ ...F.fields, [F.user]: cred.user, [F.pw]: cred.pw }).toString();
+    // (2) إرسال بيانات الدخول — مرة واحدة بس
+    const r = await http(ctx, E, 'POST', F.action, { jar, form: true, purpose: 'login', body, accept: 'text/html', hdr: { Origin: new URL(E.id).origin, Referer: url } }); await ctx.sleep(300);
+    if (r.st === 0) return { err: 'net', why: r.err || '', flow: keep };
+    if (r.st >= 300 && r.st < 400 && r.loc) {
+      let nx = new URL(r.loc, F.action).toString();
+      if (OTP.test(nx)) return { stop: 'otp', flow: keep };
+      if (LOCKOUT.test(nx)) return { stop: 'lockout', flow: keep };
+      // (3) نكمّل الـredirects لحد رجوع البوابة بالـcode
+      let k = 0;
+      while (k++ < 8 && !atRedirect(nx)) {
+        const g = await http(ctx, E, 'GET', nx, { jar, accept: 'text/html', purpose: 'login' }); await ctx.sleep(300);
+        if (g.st >= 300 && g.st < 400 && g.loc) { nx = new URL(g.loc, nx).toString(); if (OTP.test(nx)) return { stop: 'otp', flow: keep }; continue; }
+        if (g.st === 200 && OTP.test(g.text)) return { stop: 'otp', flow: keep };
+        if (g.st === 200 && CAPTCHA.test(g.text)) return { stop: 'captcha', flow: keep };
+        return { stop: 'login_unknown', why: 'بعد الدخول ' + g.st, flow: keep };   // صفحة موافقة/غير متوقعة ⇒ وقف (مش هنعيد إرسال كلمة المرور)
+      }
+      if (!atRedirect(nx)) return { stop: 'login_unknown', why: 'redirects', flow: keep };
+      code = takeCode(nx);
+    } else {
+      const t = r.text || '';
+      if (LOCKOUT.test(t)) return { stop: 'lockout', flow: keep };
+      if (OTP.test(t) && !/type\s*=\s*["']?password/i.test(t)) return { stop: 'otp', flow: keep };
+      if (CAPTCHA.test(t)) return { stop: 'captcha', flow: keep };
+      if (/type\s*=\s*["']?password/i.test(t) || BADPW.test(t)) return { stop: 'bad_pw', flow: keep };
+      return { stop: 'login_unknown', why: 'رد الدخول ' + r.st, flow: keep };
+    }
+  }
+  if (!code || code === 'state' || code.startsWith('error:')) return { stop: 'login_unknown', why: 'code ' + (code || 'none'), flow: keep };
+  // (4) تبديل الـcode بالتوكن
+  const t = await tok({ grant_type: 'authorization_code', code, redirect_uri: redirect, client_id: flow.client_id, code_verifier: pk.v });
+  if (t.st === 200 && t.j?.access_token) return { sess: sessOf(t.j), flow: keep };
+  return { err: t.st ? 'flow' : 'net', why: 'token ' + t.st + ' ' + String(t.j?.error || '').slice(0, 40), flow: keep };
+}
+
+export async function refresh(ctx: Ctx, E: any, s: any) {
+  if (!s?.rt || !s?.tu || !s?.ct) return null;
+  try { if (new URL(s.tu).origin !== new URL(E.id).origin) return null; } catch { return null; }
+  const r = await http(ctx, E, 'POST', s.tu, { form: true, purpose: 'login', body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: s.rt, client_id: s.ct }).toString() }); await ctx.sleep(300);
+  if (r.st === 200 && r.j?.access_token) return { at: r.j.access_token, rt: r.j.refresh_token || s.rt, exp: ctx.now() + Math.max(60, Number(r.j.expires_in) || 900) * 1000, ct: s.ct, tu: s.tu };
+  return null;
+}
+
+// ── بيانات الممول: claims آمنة بس (من غير إيميل/موبايل/رقم قومي/معرّفات جلسة) ──
+const TP_OK = /taxpayer|rin|tin|registration|name|company|org|branch|activity|type/i, TP_NO = /email|phone|mobile|national|nid|passport|sid|jti|amr|idp|nonce|hash|_at$|^at_|^sub$|^iss$|^aud$|^exp$|^iat$|^nbf$|auth_time|client|scope/i;
+export function taxpayerOf(...objs: any[]) {
+  const o: any = {};
+  for (const src of objs) for (const k of Object.keys(src || {}).slice(0, 60)) {
+    const v = src[k]; if (!TP_OK.test(k) || TP_NO.test(k)) continue;
+    if (typeof v === 'string' && v.length <= 160 && !/@/.test(v)) o[k] = v; else if (typeof v === 'number') o[k] = v;
+  }
+  return o;
+}
+
+// ── التشبيك العام: جلسة + نداءات قراءة بهدوء + 401 ⇒ تجديد مرة واحدة ──
+export class Session {
+  ctx: Ctx; E: any; cred: any; s: any = null; calls = 0; t0: number; changed = false; failed: LoginOut | null = null; flow: any = null;
+  constructor(ctx: Ctx, E: any, cred: any) { this.ctx = ctx; this.E = E; this.cred = cred; this.t0 = ctx.now(); try { this.s = cred.sess ? JSON.parse(cred.sess) : null; } catch { this.s = null; } }
+  left() { return BUDGET_MS - (this.ctx.now() - this.t0); }
+  async token(fresh = false): Promise<string | null> {
+    if (this.failed) return null;
+    const now = this.ctx.now();
+    if (!fresh && this.s?.at && this.s.exp - 90000 > now) return this.s.at;
+    if (!fresh && this.s?.rt) { const n = await refresh(this.ctx, this.E, this.s); if (n) { this.s = n; this.changed = true; return n.at; } }
+    const L = await login(this.ctx, this.E, this.cred); this.flow = L.flow || null;
+    if (L.sess) { this.s = L.sess; this.changed = true; return L.sess.at; }
+    this.failed = L; this.s = null; this.changed = true; return null;
+  }
+  async get(path: string, q: Record<string, string | number> = {}, opt: { stream?: boolean; accept?: string } = {}): Promise<Res> {
+    if (++this.calls > MAX_CALLS) return { st: -1, loc: '', ct: '', text: '', j: null, err: 'max-calls' };
+    const url = this.E.api + path + (Object.keys(q).length ? '?' + new URLSearchParams(Object.entries(q).map(([k, v]) => [k, String(v)])).toString() : '');
+    guard('GET', url, this.E);   // قبل أي دخول
+    for (let i = 0; i < 2; i++) {
+      const at = await this.token(); if (!at) return { st: -2, loc: '', ct: '', text: '', j: null, err: 'login' };
+      const r = await http(this.ctx, this.E, 'GET', url, { hdr: { Authorization: 'Bearer ' + at }, stream: opt.stream, accept: opt.accept });
+      await this.ctx.sleep(PACE_MS);
+      if (r.st === 401 && i === 0) { if (this.s) this.s.exp = 0; continue; }
+      if (r.st === 429) await this.ctx.sleep(5000);
+      return r;
+    }
+    return { st: 401, loc: '', ct: '', text: '', j: null };
+  }
+}
+
+// ── تحويل الصفوف (أسماء الحقول بأكتر من شكل) ──
+const pk1 = (o: any, ...ks: string[]) => { for (const k of ks) { const v = k.split('.').reduce((a: any, p) => (a == null ? a : a[p]), o); if (v !== undefined && v !== null && v !== '') return v; } return null; };
+const num = (v: any) => { const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN; return isFinite(n) ? n : null; };
+const str = (v: any, n = 200) => (v == null ? null : String(v).slice(0, n));
+const ts = (v: any) => { const s = str(v, 40); return s && /^\d{4}-\d{2}-\d{2}/.test(s) ? s : null; };
+export const rowsOf = (j: any): any[] => Array.isArray(j) ? j : Array.isArray(j?.result) ? j.result : Array.isArray(j?.receipts) ? j.receipts : Array.isArray(j?.data) ? j.data : Array.isArray(j?.items) ? j.items : [];
+export function normDoc(d: any, kind: 'inv' | 'rcpt', dir: 'i' | 'r') {
+  const x: any = {}; for (const [k, a] of [['cancelReq', 'cancelRequestDate'], ['rejectReq', 'rejectRequestDate'], ['cancelDelay', 'cancelRequestDelayedDate'], ['rejectDelay', 'rejectRequestDelayedDate'], ['freeze', 'freezeStatus.status'], ['late', 'lateSubmissionRequestNumber']]) { const v = pk1(d, a); if (v != null) x[k] = str(v, 60); }
+  return { uuid: str(pk1(d, 'uuid', 'UUID'), 64), kind, dir,
+    internal_id: str(pk1(d, 'internalId', 'internalID', 'receiptNumber'), 120), type: str(pk1(d, 'typeName', 'documentType', 'documentTypeNamePrimaryLang', 'typeNamePrimaryLang'), 60),
+    type_ver: str(pk1(d, 'typeVersionName', 'documentTypeVersion', 'typeVersion'), 20),
+    issuer_id: str(pk1(d, 'issuerId', 'issuer.id', 'seller.rin'), 40), issuer_name: str(pk1(d, 'issuerName', 'issuer.name', 'seller.companyTradeName'), 200),
+    receiver_id: str(pk1(d, 'receiverId', 'receiver.id', 'buyer.id'), 40), receiver_name: str(pk1(d, 'receiverName', 'receiver.name', 'buyer.name', 'buyerName'), 200),
+    issued_at: ts(pk1(d, 'dateTimeIssued', 'dateTimeIssuedUtc')), submitted_at: ts(pk1(d, 'dateTimeReceived', 'dateTimeReceivedUtc', 'submissionDate')),
+    total_sales: num(pk1(d, 'totalSales')), total_discount: num(pk1(d, 'totalDiscount', 'totalItemsDiscount')), net_amount: num(pk1(d, 'netAmount')),
+    total: num(pk1(d, 'total', 'totalAmount')), currency: str(pk1(d, 'currency', 'currencySold'), 8),
+    status: str(pk1(d, 'status', 'documentStatus'), 30), status_reason: str(pk1(d, 'documentStatusReason', 'statusReason'), 200),
+    long_id: str(pk1(d, 'longId', 'longID'), 120), submission_uuid: str(pk1(d, 'submissionUUID', 'submissionUuid', 'submissionId'), 64), x: Object.keys(x).length ? x : null };
+}
+export function normCode(c: any) {
+  return { code_type: str(pk1(c, 'codeTypeName', 'codeType', 'codeTypeNamePrimaryLang'), 20) || 'EGS', item_code: str(pk1(c, 'itemCode', 'codeLookupValue', 'code'), 100),
+    code_id: str(pk1(c, 'codeID', 'codeId', 'codeUsageRequestID', 'id'), 40), name_ar: str(pk1(c, 'codeNameSecondaryLang', 'codeNameAr'), 300), name_en: str(pk1(c, 'codeNamePrimaryLang', 'codeName'), 300),
+    desc_ar: str(pk1(c, 'descriptionSecondaryLang'), 500), desc_en: str(pk1(c, 'descriptionPrimaryLang', 'description'), 500), parent_code: str(pk1(c, 'parentCode', 'parentItemCode'), 60),
+    active: typeof c?.active === 'boolean' ? c.active : null, active_from: ts(pk1(c, 'activeFrom')), active_to: ts(pk1(c, 'activeTo')), status: str(pk1(c, 'status', 'requestStatus'), 30) };
+}
+const iso = (ms: number) => new Date(ms).toISOString().slice(0, 19);   // UTC من غير Z (زي أمثلة البوابة)
+
+// ── المزامنة: نوافذ تاريخ من آخر مؤشر (مع 7 أيام تداخل) ⇒ صفحات continuationToken ⇒ einv_ingest (بيكتب المتغير بس) ──
+export async function syncAll(ctx: Ctx, E: any, cred: any, S: Session, only?: string[]) {
+  const N: any = {}, errs: string[] = []; let more = false;
+  const ing = async (kind: 'doc' | 'code', key: string, rows: any[]) => {
+    for (let i = 0; i < rows.length; i += 200) {
+      const r = await ctx.rpc('einv_ingest', { p_kind: kind, p_rows: rows.slice(i, i + 200) });
+      const c = N[key] = N[key] || { new: 0, upd: 0, same: 0, read: 0 };
+      if (r?.ok) { c.new += r.new; c.upd += r.upd; c.same += r.same; } else errs.push('ingest ' + key + ' ' + (r?.err || ''));
+    }
+  };
+  const DAY = 86400000, nowMs = ctx.now();
+  const streams: [string, 'inv' | 'rcpt', 'i' | 'r'][] = [['iss', 'inv', 'i'], ['rec', 'inv', 'r'], ['rcpt_i', 'rcpt', 'i'], ['rcpt_r', 'rcpt', 'r']];
+  for (const [key, kind, dir] of streams) {
+    if (only && !only.includes(key)) continue;
+    const cur = cred.cursor?.[key] ? Date.parse(cred.cursor[key] + (/Z$/.test(cred.cursor[key]) ? '' : 'Z')) : NaN;
+    let from = isFinite(cur) ? cur - SEARCH.overlapDays * DAY : Date.parse(String(cred.since) + 'T00:00:00Z') - 2 * 3600000;
+    let done = true;
+    while (from < nowMs) {
+      if (S.left() < 20000 || S.calls >= MAX_CALLS - 3) { more = true; done = false; break; }
+      const to = Math.min(nowMs, from + SEARCH.windowDays * DAY);
+      const rows: any[] = []; let tokn = '', pages = 0, ok = true, na = false;
+      do {
+        if (S.left() < 15000) { ok = false; break; }
+        const q: Record<string, string | number> = kind === 'inv'
+          ? { [SEARCH.docFrom]: iso(from), [SEARCH.docTo]: iso(to), [SEARCH.docDir]: dir === 'i' ? SEARCH.dirIss : SEARCH.dirRec, pageSize: SEARCH.page, ...(tokn ? { continuationToken: tokn } : {}) }
+          : { [SEARCH.rcptFrom]: iso(from), [SEARCH.rcptTo]: iso(to), [SEARCH.rcptDir]: dir === 'i' ? SEARCH.rcptIss : SEARCH.rcptRec, [SEARCH.rcptPage]: SEARCH.page, ...(tokn ? { [SEARCH.rcptTok]: tokn } : {}) };
+        const r = await S.get(kind === 'inv' ? '/api/v1.0/documents/search' : '/api/v1/receipts/search', q);
+        if (r.st === -2) return { N, errs, more, login: false };
+        if (kind === 'rcpt' && (r.st === 404 || r.st === 403)) { na = true; break; }   // الشركة مش على منظومة الإيصال ⇒ مش خطأ
+        if (r.st !== 200) { errs.push(key + ' ' + r.st); ok = false; break; }
+        const rs = rowsOf(r.j); for (const d of rs) { const n = normDoc(d, kind, dir); if (n.uuid) rows.push(n); }
+        const md = r.j?.metadata || {};
+        tokn = String(md.continuationToken ?? md.ContinuationToken ?? r.j?.continuationToken ?? '');
+        if (/^endofresultset$/i.test(tokn) || md.moreReceiptsAvailable === false || rs.length < SEARCH.page) tokn = '';
+        pages++;
+      } while (tokn && pages < 50);
+      (N[key] = N[key] || { new: 0, upd: 0, same: 0, read: 0 }).read += rows.length;
+      if (rows.length) await ing('doc', key, rows);
+      if (na) { N[key].na = true; break; }
+      if (!ok) { done = false; more = more || S.left() < 20000; break; }
+      await ctx.rpc('einv_mark', { p: { cursor: { [key]: iso(to) + 'Z' } } });   // النافذة اتقرت كاملة ⇒ المؤشر يتقدم
+      from = to;
+    }
+    if (more) break;   // الوقت/النداءات خلصت ⇒ الباقي في التشغيلة الجاية (خطأ في نوع ⇒ نكمّل الأنواع التانية)
+  }
+  // أكواد الأصناف المسجلة للشركة (EGS) — قراءة بس
+  if ((!only || only.includes('code')) && !more && S.left() > 20000) {
+    const rows: any[] = []; let pg = 1, total = 1, ok = true;
+    do {
+      const r = await S.get('/api/v1.0/codetypes/requests/my', { PageSize: SEARCH.codePage, PageNumber: pg });
+      if (r.st === -2) return { N, errs, more, login: false };
+      if (r.st !== 200) { errs.push('code ' + r.st); ok = false; break; }
+      for (const c of rowsOf(r.j)) { const n = normCode(c); if (n.item_code) rows.push(n); }
+      total = Number(r.j?.metadata?.totalPages ?? r.j?.totalPages ?? 1) || 1; pg++;
+    } while (pg <= total && pg <= 30 && S.left() > 15000);
+    (N.code = N.code || { new: 0, upd: 0, same: 0, read: 0 }).read = rows.length;
+    if (rows.length) await ing('code', 'code', rows);
+    if (ok) await ctx.rpc('einv_mark', { p: { cursor: { code: iso(ctx.now()) + 'Z' } } });
+  }
+  return { N, errs, more, login: true };
+}
+
+export const STOP_MSG: Record<string, string> = {
+  bad_pw: 'البوابة رفضت اسم المستخدم/كلمة المرور — اتوقفنا من أول مرة علشان الحساب ما يتقفلش. ادخل البوابة من عندك واتأكد، وبعدين احفظ كلمة المرور من جديد أو «جرّب تاني» من الإعدادات.',
+  captcha: 'صفحة الدخول طلبت كابتشا — الدخول التلقائي اتوقف. محتاج قرار: الدخول من السيرفر مش هيعدّي الكابتشا (البديل: System API الرسمي لاحقاً).',
+  otp: 'البوابة طلبت كود تحقق (OTP/تحقق بخطوتين) — الدخول التلقائي اتوقف لحد قرار المدير.',
+  lockout: 'البوابة قالت إن الحساب مقفول مؤقتاً — اتوقفنا. استنى/افتحه من البوابة، وبعدين «جرّب تاني» من الإعدادات.',
+  login_unknown: 'رد غير متوقع من صفحة الدخول بعد إرسال البيانات — اتوقفنا علشان ما نعيدش المحاولة. محتاج مراجعة مسار الدخول (einv_flow).',
+};
+
+// ── التشغيلات (بتستخدمها index.ts) ──
+// بعد الدخول/التجديد: الجلسة تتحفظ مشفّرة (Vault) + نتيجة الدخول تتسجل (قفل + تنبيه لو وقفنا)
+export async function finishLogin(ctx: Ctx, S: Session, who: string) {
+  if (S.changed) await ctx.rpc('einv_sess_put', { p_sess: S.s ? JSON.stringify(S.s) : '' });
+  const F = S.failed;
+  if (F?.stop) {
+    await ctx.rpc('einv_mark', { p: { st: 'وقف الدخول: ' + F.stop, lock: F.stop, alert: { code: F.stop, msg: STOP_MSG[F.stop] || F.stop } } });
+    await ctx.rpc('einv_audit_add', { p_who: who, p_act: 'login_stop', p_info: { stop: F.stop, why: F.why || '' } });
+  } else if (F?.err) {
+    await ctx.rpc('einv_mark', { p: { st: 'تعذّر الدخول (' + F.err + '): ' + String(F.why || '').slice(0, 120) } });
+  } else if (S.flow && S.flow.client_id) await ctx.rpc('einv_mark', { p: { flow: S.flow } });   // بنحفظ مسار الدخول المكتشف بس بعد دخول ناجح
+}
+
+export async function runTest(ctx: Ctx, cred: any, who: string) {
+  const E = ctx.E || ENVS[cred.env] || ENVS.prod, S = new Session(ctx, E, { ...cred, sess: '' });   // تجربة = دخول جديد فعلاً
+  const at = await S.token(true);
+  let tp: any = {};
+  if (at) {
+    tp = taxpayerOf(jwtClaims(at));
+    try { const ui = await http(ctx, E, 'GET', E.id + '/connect/userinfo', { hdr: { Authorization: 'Bearer ' + at } }); if (ui.st === 200 && ui.j) tp = { ...tp, ...taxpayerOf(ui.j) }; } catch { /* */ }
+  }
+  await finishLogin(ctx, S, who);
+  if (at) await ctx.rpc('einv_mark', { p: { st: 'ok', lock: '', alert: null, taxpayer: tp } });
+  await ctx.rpc('einv_audit_add', { p_who: who, p_act: 'test', p_info: { ok: !!at, env: cred.env, stop: S.failed?.stop || '', err: S.failed?.err || '' } });
+  return at ? { ok: true, env: cred.env, taxpayer: tp, flow: S.flow ? { client_id: !!S.flow.client_id, mode: S.flow.mode, redirect: S.flow.redirect_path } : null }
+    : { ok: false, err: S.failed?.stop || S.failed?.err || 'login', msg: S.failed?.stop ? STOP_MSG[S.failed.stop] : String(S.failed?.why || '').slice(0, 160) };
+}
+
+export async function runSync(ctx: Ctx, mode: string, who: string, hint: any = {}) {
+  const t0 = ctx.now();
+  const id = await ctx.rpc('einv_run_begin', { p_mode: mode, p_by: who });
+  if (id == null || id?.code) return { ok: false, err: 'busy', msg: 'فيه مزامنة شغالة أو بدأت من أقل من 30 ثانية' };
+  const cred = await ctx.rpc('einv_cred', { p_force: false });
+  if (!cred?.ok) { await ctx.rpc('einv_run_end', { p_id: id, p_ok: false, p_n: {}, p_err: cred?.err || 'cred', p_ms: ctx.now() - t0 }); return { ok: false, err: cred?.err || 'cred', lock: cred?.lock || '' }; }
+  const E = ctx.E || ENVS[cred.env] || ENVS.prod, S = new Session(ctx, E, cred);
+  let R: any;
+  try { R = await syncAll(ctx, E, cred, S, Array.isArray(hint?.only) ? hint.only : undefined); }
+  catch (e) { R = { N: {}, errs: [String((e as Error)?.message || e).slice(0, 120)], more: false, login: true }; }
+  await finishLogin(ctx, S, who);
+  const ok = R.login && !R.errs.length;
+  if (ok) {
+    const tp = S.s?.at ? taxpayerOf(jwtClaims(S.s.at)) : {};
+    await ctx.rpc('einv_mark', { p: { st: 'ok', alert: null, ...(Object.keys(tp).length ? { taxpayer: tp } : {}) } });
+  }
+  await ctx.rpc('einv_run_end', { p_id: id, p_ok: ok, p_n: { ...R.N, more: R.more, calls: S.calls }, p_err: S.failed ? (S.failed.stop || S.failed.err) : R.errs.join(' · ').slice(0, 300), p_ms: ctx.now() - t0 });
+  return { ok, n: R.N, more: R.more, calls: S.calls, err: S.failed ? (S.failed.stop || S.failed.err) : (R.errs[0] || ''), msg: S.failed?.stop ? STOP_MSG[S.failed.stop] : undefined };
+}
+
+// تفاصيل/PDF وقت الطلب (مش بتتخزن) — بنفس الجلسة المحفوظة (لو مقفولة ⇒ رفض من einv_cred)
+export async function runDoc(ctx: Ctx, what: 'details' | 'pdf', uuid: string, who: string): Promise<{ status: number; json?: any; res?: Response }> {
+  if (!/^[0-9A-Za-z]{10,64}$/.test(uuid)) return { status: 400, json: { error: 'uuid' } };
+  const cred = await ctx.rpc('einv_cred', { p_force: false });
+  if (!cred?.ok) return { status: 409, json: { ok: false, err: cred?.err || 'cred', lock: cred?.lock || '' } };
+  const E = ctx.E || ENVS[cred.env] || ENVS.prod, S = new Session(ctx, E, cred);
+  const r = await S.get('/api/v1.0/documents/' + uuid + '/' + what, {}, what === 'pdf' ? { stream: true, accept: 'application/pdf' } : {});
+  await finishLogin(ctx, S, who);
+  await ctx.rpc('einv_audit_add', { p_who: who, p_act: what, p_info: { uuid, st: r.st } });
+  if (r.st === -2) return { status: 409, json: { ok: false, err: S.failed?.stop || S.failed?.err || 'login', msg: S.failed?.stop ? STOP_MSG[S.failed.stop] : undefined } };
+  if (r.st !== 200) return { status: 502, json: { ok: false, err: 'st ' + r.st } };
+  if (what === 'pdf') {
+    const len = Number(r.raw!.headers.get('content-length') || 0);
+    if (len > 20 * 1024 * 1024) return { status: 413, json: { error: 'size' } };
+    return { status: 200, res: r.raw };
+  }
+  return { status: 200, json: { ok: true, d: r.j } };
+}

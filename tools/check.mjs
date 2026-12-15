@@ -1,0 +1,29 @@
+#!/usr/bin/env node
+// فحص قبل الحفظ/النشر (V4.738): ① أخطاء الكتابة في كل <script> داخل index_web.html وكل ملف .gs
+// ② أسماء عامة مكررة (var/let/const/function على أول السطر) تمسح بعض — في index_web.html، وعبر ملفات .gs كلها (Apps Script يشاركها نطاقاً واحداً).
+// التكرارات القديمة المعروفة محفوظة في tools/check_allow.json؛ أي تكرار جديد = فشل.
+// الاستخدام: node tools/check.mjs            (فحص)
+//            node tools/check.mjs --update   (تحديث قائمة التكرارات المسموحة — فقط بعد مراجعة يدوية)
+import fs from 'node:fs'; import vm from 'node:vm'; import path from 'node:path';
+const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const allowF = path.join(root, 'tools/check_allow.json');
+const errs = [];
+const syntax = (code, label) => { try { new vm.Script(code, { filename: label }); } catch (e) { errs.push('خطأ كتابة: ' + label + ' — ' + String(e.message).split('\n')[0]); } };
+const names = (txt) => { const c = {}; for (const m of txt.matchAll(/^(?:var|let|const)\s+([A-Za-z_$][\w$]*)\s*=|^function\s+([A-Za-z_$][\w$]*)\s*\(/gm)) { const n = m[1] || m[2]; c[n] = (c[n] || 0) + 1; } return c; };
+// ① index_web.html
+const html = fs.readFileSync(path.join(root, 'index_web.html'), 'utf8');
+const blocks = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+blocks.forEach((b, i) => syntax(b, 'index_web.html#script' + i));
+const webC = names(blocks.join('\n'));
+// ② .gs
+const gs = fs.readdirSync(root).filter((f) => f.endsWith('.gs')).sort();
+const gsC = {};
+for (const f of gs) { const t = fs.readFileSync(path.join(root, f), 'utf8'); syntax(t, f); for (const [n, k] of Object.entries(names(t))) gsC[n] = (gsC[n] || 0) + k; }
+const dups = (c) => Object.fromEntries(Object.entries(c).filter(([, k]) => k > 1));
+const cur = { web: dups(webC), gs: dups(gsC) };
+if (process.argv.includes('--update')) { fs.writeFileSync(allowF, JSON.stringify(cur, null, 1) + '\n'); console.log('check_allow.json updated:', Object.keys(cur.web).length, 'web,', Object.keys(cur.gs).length, 'gs'); process.exit(0); }
+const allow = fs.existsSync(allowF) ? JSON.parse(fs.readFileSync(allowF, 'utf8')) : { web: {}, gs: {} };
+for (const k of ['web', 'gs']) for (const [n, c] of Object.entries(cur[k])) if (c > ((allow[k] || {})[n] || 1)) errs.push('اسم مكرر جديد (' + (k === 'web' ? 'index_web.html' : 'ملفات .gs') + '): ' + n + ' ×' + c);
+console.log('script blocks:', blocks.length, '· gs files:', gs.length, '· errors:', errs.length);
+if (errs.length) { errs.forEach((e) => console.error('✖ ' + e)); process.exit(1); }
+console.log('✔ check passed');

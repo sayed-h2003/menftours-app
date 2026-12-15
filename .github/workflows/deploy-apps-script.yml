@@ -1,0 +1,67 @@
+# نشر ملفات البرنامج إلى مشروع Google Apps Script ثم تحديث النشر القائم برقم إصدار جديد — بلا لصق يدوي.
+# يعمل عند تغيّر ops/deploy/apps-script.txt (أو يدوياً من تبويب Actions). لا يعمل إطلاقاً ما لم تُضف الأسرار الثلاثة:
+#   CLASPRC_JSON             : محتوى ملف ‎~/.clasprc.json‎ بعد «clasp login» (مفتاح دخول حساب جوجل لأداة clasp — صلاحية قوية)
+#   APPS_SCRIPT_ID           : معرّف المشروع (Apps Script ← إعدادات المشروع ← Script ID)
+#   APPS_SCRIPT_DEPLOYMENT_ID: معرّف النشر الحالي لتطبيق الويب (نشر ← إدارة عمليات النشر) — يُحدَّث هو نفسه فلا يتغير الرابط
+# الأمان: ملف البيان appsscript.json وأي ملف بالمشروع غير موجود بالمستودع يُحتفظ بهما كما هما (يُسحب المشروع أولاً ثم تُكتب ملفات المستودع فوقه).
+name: Deploy to Apps Script
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]   # (V4.614) الفرع الرئيسي هو مكان العمل الوحيد
+    paths: ['ops/deploy/apps-script.txt']
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Fill deploy-time IDs (not stored in this public repo)
+        env: { HB_SRC_SS_ID: '${{ secrets.HB_SRC_SS_ID }}' }
+        run: |
+          [ -n "$HB_SRC_SS_ID" ] || { echo "missing secret HB_SRC_SS_ID"; exit 1; }
+          sed -i "s/__HB_SRC_SS_ID__/${HB_SRC_SS_ID}/" HB_Code.gs
+      - name: Push and deploy
+        env:
+          CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
+          SCRIPT_ID: ${{ secrets.APPS_SCRIPT_ID }}
+          DEPLOYMENT_ID: ${{ secrets.APPS_SCRIPT_DEPLOYMENT_ID }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CLASPRC_JSON}" ] || [ -z "${SCRIPT_ID}" ] || [ -z "${DEPLOYMENT_ID}" ]; then echo "الأسرار غير مضافة بعد — لا نشر."; exit 0; fi
+          printf '%s' "${CLASPRC_JSON}" > ~/.clasprc.json
+          # شكل ملف الدخول يحدد إصدار الأداة (تُطبع أسماء الحقول فقط — لا قيم)
+          # نسخ من طرفية المتصفح يكسر الأسطر داخل الرموز الطويلة ⇒ إصلاح: حذف فواصل الأسطر وما قبل أول { وما بعد آخر }
+          if ! jq -e . ~/.clasprc.json > /dev/null 2>&1; then
+            tr -d '\n\r' < ~/.clasprc.json | sed -e 's/^[^{]*//' -e 's/[^}]*$//' > ~/.clasprc.fixed && mv ~/.clasprc.fixed ~/.clasprc.json
+            if jq -e . ~/.clasprc.json > /dev/null 2>&1; then echo "clasprc: أُصلح (فواصل أسطر زائدة)"; else echo "clasprc: ما زال غير صالح بعد الإصلاح — أول حرف: $(head -c 1 ~/.clasprc.json | od -An -c | tr -d ' ') · آخر حرف: $(tail -c 1 ~/.clasprc.json | od -An -c | tr -d ' ') · عدد { : $(tr -cd '{' < ~/.clasprc.json | wc -c) · عدد } : $(tr -cd '}' < ~/.clasprc.json | wc -c) · علامات اقتباس: $(tr -cd '"' < ~/.clasprc.json | wc -c)"; fi
+          fi
+          if ! jq -e . ~/.clasprc.json > /dev/null 2>&1; then echo "CLASPRC_JSON ليس JSON صالحاً (الطول: $(wc -c < ~/.clasprc.json) حرفاً) — انسخ ناتج cat ~/.clasprc.json كاملاً من أول { إلى آخر }"; exit 1; fi
+          echo "clasprc keys: $(jq -c '[paths(scalars) | map(tostring) | join(".")] | map(sub("[0-9]+";"#"))' ~/.clasprc.json)"
+          if jq -e 'has("tokens")' ~/.clasprc.json > /dev/null; then CLASP_V=latest; else CLASP_V=2.4.2; fi
+          echo "clasp version: ${CLASP_V}"
+          npm i -g @google/clasp@${CLASP_V} >/dev/null 2>&1
+          mkdir build && cd build
+          printf '{"scriptId":"%s","rootDir":".","fileExtension":"gs"}' "${SCRIPT_ID}" > .clasp.json
+          clasp pull
+          echo "ملفات المشروع قبل النشر:"; ls | sort | tr '\n' ' '; echo
+          OLD=$(grep -o 'APP_VERSION = "[0-9.]*"' Code.gs | grep -o '[0-9.]*' | head -1 || true)
+          # تُحدَّث فقط الملفات الموجودة أصلاً بالمشروع (ملفات المستودع الأخرى — كسكربت موصل الشيتات — لا تُضاف)
+          # السطر الأخير بملف التشغيل: «deploy <إصدار> [ملف ملف …]» — بلا أسماء ملفات تُحدَّث كل الملفات المختلفة؛ بأسماء تُحدَّث المذكورة فقط
+          ONLY=$(grep -v '^#' ../ops/deploy/apps-script.txt | grep -v '^\s*$' | tail -1 | cut -d' ' -f3-)
+          for f in ../*.gs ../*.html; do b=$(basename "$f"); if [ -f "$b" ]; then if cmp -s "$f" "$b"; then :; else
+            if [ -z "${ONLY}" ] || echo " ${ONLY} " | grep -q " ${b} "; then echo "CHANGED $b"; cp "$f" "$b"; else echo "DIFFERENT but left as is: $b (project $(wc -c < "$b") bytes · repo $(wc -c < "$f") bytes · lines only-in-project $(diff "$b" "$f" | grep -c '^<' || true) · only-in-repo $(diff "$b" "$f" | grep -c '^>' || true))"; diff "$b" "$f" | cut -c1-170 | head -60 || true; fi; fi; else echo "SKIP (not in project) $b"; fi; done
+          # (V4.761) ملفات برنامج الحجوزات القديم (HB_App) المحذوفة من المستودع تُحذف من مشروع Apps Script أيضاً (نسخها محفوظة بالوسم retired/hb-app-pre-delete)
+          for b in HB_App.html HB_PrintTemplate.html HB_ConfirmationTemplate.html HB_BalancesReportTemplate.html; do if [ -f "$b" ] && [ ! -f "../$b" ]; then rm -f "$b"; echo "REMOVED (retired) $b"; fi; done
+          # (V4.673) ملف الواجهة (≈5 ميجا) لم يعد يُحمَّل من Apps Script ⇒ صفحة صغيرة برابط البرنامج، فلا يتجاوز المشروع الحد المسموح
+          if [ -f index_web.html ] && [ -f ../ops/deploy/index_web_stub.html ]; then cp ../ops/deploy/index_web_stub.html index_web.html; echo "index_web.html => stub ($(wc -c < index_web.html) bytes)"; fi
+          VER=$(grep -o 'APP_VERSION = "[0-9.]*"' Code.gs | grep -o '[0-9.]*' | head -1)
+          echo "project version before: V${OLD} · repo version: V${VER}"
+          MODE=$(grep -v '^#' ../ops/deploy/apps-script.txt | grep -v '^\s*$' | tail -1 | awk '{print $1}')
+          if [ "${MODE}" != "deploy" ]; then echo "=====DRY RUN (no push)====="; rm -f ~/.clasprc.json; exit 0; fi
+          clasp push -f
+          clasp deploy -i "${DEPLOYMENT_ID}" -d "V${VER} (GitHub)"
+          echo "=====DEPLOYED V${VER}====="
+          rm -f ~/.clasprc.json

@@ -1,0 +1,9 @@
+node_modules/
+.bm_env.ps1
+.bm_pw/
+.bm_runs.log
+*.log
+.env*
+supabase/functions/gas/bundle.mjs
+supabase/functions/gas/web_rt.mjs
+supabase/functions/app/app_html.mjs

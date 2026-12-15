@@ -1,0 +1,61 @@
+# نشر Edge Function «gas» (يشغّل كود Apps Script داخل Supabase) — بلا أي أدوات على جهازك.
+# الإعداد مرة واحدة من موقع GitHub: Settings ← Secrets and variables ← Actions ← New repository secret
+#   SUPABASE_ACCESS_TOKEN : من Supabase ← Account ← Access Tokens ← Generate new token
+#   SUPABASE_PROJECT_REF  : المعرّف في رابط المشروع (الجزء قبل .supabase.co)
+# التشغيل: تبويب Actions ← «Deploy gas edge function» ← Run workflow (أو تلقائياً عند تغيّر ملفات .gs/الدالة).
+name: Deploy gas edge function
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]   # (V4.614) الفرع الرئيسي هو مكان العمل الوحيد
+    paths: ['*.gs', 'index_web.html', 'supabase/functions/app/index.ts', 'supabase/functions/gas/**', 'supabase/functions/tg/**', 'supabase/functions/mscript/**', 'supabase/functions/msgf/**', 'supabase/functions/eu/**', 'supabase/functions/bm/**', 'supabase/functions/einv/**', 'tools/build_gas_bundle.mjs', '.github/workflows/deploy-gas.yml']
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: supabase/setup-cli@v1
+        with: { version: latest }
+      - name: Fill deploy-time IDs (not stored in this public repo)
+        env: { HB_SRC_SS_ID: '${{ secrets.HB_SRC_SS_ID }}' }
+        run: |
+          [ -n "$HB_SRC_SS_ID" ] || { echo "missing secret HB_SRC_SS_ID"; exit 1; }
+          sed -i "s/__HB_SRC_SS_ID__/${HB_SRC_SS_ID}/" HB_Code.gs
+      - name: Pre-deploy check (syntax + duplicate globals) — V4.738
+        run: node tools/check.mjs
+      - name: Build bundle from .gs files
+        run: node tools/build_gas_bundle.mjs
+      - name: Deploy
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: supabase functions deploy gas --no-verify-jwt --yes --project-ref "${{ secrets.SUPABASE_PROJECT_REF }}"
+      - name: Deploy tg (Telegram relay — light, V4.484)
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: supabase functions deploy tg --no-verify-jwt --yes --project-ref "${{ secrets.SUPABASE_PROJECT_REF }}"
+      - name: Deploy mscript (تحديث سكربت الموظفين — V4.803)
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: supabase functions deploy mscript --no-verify-jwt --yes --project-ref "${{ secrets.SUPABASE_PROJECT_REF }}"
+      - name: Deploy msgf (مرفقات مركز الرسائل — V4.810)
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: supabase functions deploy msgf --no-verify-jwt --yes --project-ref "${{ secrets.SUPABASE_PROJECT_REF }}"
+      - name: Deploy eu (بوابة العمرة — تجربة دخول وقراءة فقط — V4.836)
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: supabase functions deploy eu --no-verify-jwt --yes --project-ref "${{ secrets.SUPABASE_PROJECT_REF }}"
+      - name: Deploy bm (بنك مصر — تشغيل workflow الاستكشاف بس، 611)
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: supabase functions deploy bm --no-verify-jwt --yes --project-ref "${{ secrets.SUPABASE_PROJECT_REF }}"
+      - name: Deploy einv (الفاتورة الإلكترونية — قراءة بس من بوابة الضرائب — 612)
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: supabase functions deploy einv --no-verify-jwt --yes --project-ref "${{ secrets.SUPABASE_PROJECT_REF }}"
+      - name: Deploy app (البرنامج لصفحة GitHub Pages — V4.602)
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: supabase functions deploy app --no-verify-jwt --yes --project-ref "${{ secrets.SUPABASE_PROJECT_REF }}"

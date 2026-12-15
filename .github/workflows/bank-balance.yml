@@ -1,0 +1,79 @@
+# بنك مصر — قراءة الأرصدة الدورية (دفعة 1، جداول 614). «قراءة فقط» بمستخدم «استعلام».
+# • مجدول: الـcron فلتر تقريبي بس (UTC)؛ الحَكم الحقيقي دالة bm_balance_job_start في القاعدة (بتحسب ساعة القاهرة،
+#   الذروة مسموحة (622، قرار المالك)، بتطبّق موعد كل شركة (622: bm_sync_sched، الافتراضي 50 دقيقة)، ومهمة نشطة واحدة). أي تشغيل برّه الشروط ⇒ السكربت يخرج فوراً.
+# • الأوقات مختارة علشان تقع جوه نافذة القاهرة في التوقيتين (شتوي +2 / صيفي +3): صباحاً 10–12، مساءً 6–11.
+# • بيانات الدخول: من خزنة القاعدة وقت التشغيل بس (داخل bm_balance_job_start بمفتاح الخدمة) + ::add-mask:: — مش في أسرار GitHub.
+# • مفتاح الخدمة: سر SUPABASE_SERVICE_ROLE_KEY لو موجود، وإلا من Management API بنفس مفتاحَي workflows القاعدة (masked).
+# • مفيش artifacts خالص (الريبو عام): الأرصدة بتتخزّن في bm_balances (جدول محمي)، والتقرير (من غير قيم) في bm_jobs.report. جلسة واحدة + خروج صريح مؤكَّد.
+name: Bank balance (BM phase 1)
+on:
+  workflow_dispatch: {}
+  schedule:
+    # (622) كل 30 دقيقة في نافذتي القاهرة (شتوي/صيفي). أول خطوة سؤال رخيص bm_balance_due() — مفيش حاجة مستحقة ⇒ خروج فوراً من غير متصفح.
+    # مواعيد كل شركة (كل كام دقيقة/ساعات) من شاشة البنوك ⇒ bm_sync_sched.
+    - cron: '11,41 7-21 * * *'
+concurrency:
+  group: bank-balance
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  balance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: tools/bm
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Supabase service key (masked)
+        env:
+          SRK: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+        run: |
+          set -euo pipefail
+          KEY="${SRK:-}"
+          if [ -z "$KEY" ]; then
+            KEY=$(curl -sf -m 20 -H "Authorization: Bearer ${SUPABASE_ACCESS_TOKEN}" "https://api.supabase.com/v1/projects/${REF}/api-keys?reveal=true" \
+              | jq -r '[.[] | select(.name == "service_role")][0].api_key // empty')
+          fi
+          [ -n "$KEY" ] || { echo "no service key"; exit 1; }
+          echo "::add-mask::$KEY"
+          { echo "SB_KEY=$KEY"; echo "SB_URL=https://${REF}.supabase.co"; } >> "$GITHUB_ENV"
+      - name: Anything due? (cheap)
+        id: due
+        run: |
+          set -uo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then echo "go=1" >> "$GITHUB_OUTPUT"; exit 0; fi
+          R=$(curl -s -m 20 -X POST "$SB_URL/rest/v1/rpc/bm_balance_due" -H "apikey: $SB_KEY" -H "Authorization: Bearer $SB_KEY" -H "Content-Type: application/json" -d '{}' || true)
+          D=$(echo "$R" | jq -r '.due // empty' 2>/dev/null || true)
+          # قبل 622 (الدالة مش موجودة) أو تعذّر السؤال ⇒ نكمّل زي الأول والقاعدة هي الحَكم
+          if [ "$D" = "false" ]; then echo "nothing due ($(echo "$R" | jq -r '.why // ""'))"; echo "go=0" >> "$GITHUB_OUTPUT"; else echo "go=1" >> "$GITHUB_OUTPUT"; fi
+      - name: Install Playwright Chromium (headless, plain)
+        if: steps.due.outputs.go == '1'
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw"
+          npm init -y > /dev/null
+          npm i --no-audit --no-fund --silent playwright@1.49.1 > /dev/null
+          npx --yes playwright install --with-deps chromium > /dev/null
+      - name: Read balances (read-only)
+        if: steps.due.outputs.go == '1'
+        env:
+          PW_MODULE: ${{ runner.temp }}/pw/node_modules/playwright/index.js
+          BM_RUN_PREFIX: ${{ github.event_name == 'workflow_dispatch' && 'manual:' || '' }}
+        # (621) دخول واحد لكل تشغيلة للسكربت (عملية نضيفة: دخول ⇒ قراءة ⇒ خروج) ولحد 6 دخولات ورا بعض.
+        # 10/11 = مفيش دخول تاني مستحق/مطلوب (أو تعذّر السؤال) ⇒ وقوف. فشل دخول واحد ما يوقفش الباقي؛ الـjob بيفشل في الآخر لو حصل.
+        run: |
+          set +e
+          fail=0
+          for i in 1 2 3 4 5 6; do
+            node tools/bm/bank_balance.mjs; rc=$?
+            if [ "$rc" = 10 ] || [ "$rc" = 11 ]; then echo "no more logins (rc=$rc)"; [ "$rc" = 11 ] && fail=1; break; fi
+            [ "$rc" = 0 ] || fail=1
+            sleep 15
+          done
+          exit $fail

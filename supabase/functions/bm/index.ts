@@ -1,0 +1,70 @@
+// Edge Function «bm» — بنك مصر، المرحلة 1 (611_bm_probe.sql): زرار «اختبار الدخول» / «استكشاف» في الإعدادات ⇒ هنا ⇒ GitHub Actions.
+// • الدالة دي ما بتدخلش البنك خالص ولا بتشوف بيانات الدخول: بتسجّل المهمة (bm_job_req برمز المستخدم نفسه ⇒ المدير بس + القفل)
+//   وبعدين بتطلب تشغيل workflow «bank-probe.yml» بـ GitHub workflow_dispatch API، وبتكتب النتيجة (bm_job_dispatched بمفتاح الخدمة).
+// • التوكن: سر دالة في Supabase اسمه BM_GH_TOKEN — fine-grained token لريبو المشروع ده بس بصلاحية «Actions: Read and write».
+//   المالك بيضيفه بنفسه (Supabase ← Edge Functions ← Secrets)؛ مش بيتطبع ولا بيرجع لأي حد. لو مش موجود ⇒ المهمة بتتقفل «no-token».
+//   اختياري: BM_GH_REPO (الافتراضي sayed-h2003/umrah-menftours) · BM_GH_REF (الافتراضي main).
+// • الإيقاف: p2.bm_probe = false ⇒ bm_job_req بترفض («off») — مفيش تشغيل.
+// النشر: supabase functions deploy bm --no-verify-jwt (التحقق جوه الدالة) — ضمن deploy-gas.yml.
+const URL_ = Deno.env.get('SUPABASE_URL')!, KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, ANON = Deno.env.get('SUPABASE_ANON_KEY') || '';
+const GH_TOKEN = Deno.env.get('BM_GH_TOKEN') || '';
+const GH_REPO = Deno.env.get('BM_GH_REPO') || 'sayed-h2003/umrah-menftours';
+const GH_REF = Deno.env.get('BM_GH_REF') || 'main';
+const WF = 'bank-probe.yml';
+const WF_BAL = 'bank-balance.yml';
+const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'content-type, apikey, authorization, x-client-info', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
+const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...cors, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
+
+async function rpc(fn: string, body: unknown, auth?: string) {
+  const r = await fetch(`${URL_}/rest/v1/rpc/${fn}`, { method: 'POST', headers: { apikey: auth ? ANON : KEY, Authorization: auth || `Bearer ${KEY}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const t = await r.text(); let d: any = null; try { d = JSON.parse(t); } catch { /* */ }
+  return { ok: r.ok, status: r.status, data: d };
+}
+
+async function dispatchWf(wf: string, inputs: Record<string, string>): Promise<{ ok: boolean; err?: string }> {
+  if (!GH_TOKEN) return { ok: false, err: 'no-token' };
+  if (!/^[\w.-]+\/[\w.-]+$/.test(GH_REPO) || !/^[\w./-]+$/.test(GH_REF)) return { ok: false, err: 'bad-repo' };
+  const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 15000);
+  try {
+    const r = await fetch(`https://api.github.com/repos/${GH_REPO}/actions/workflows/${wf}/dispatches`, {
+      method: 'POST', signal: ac.signal,
+      headers: { Authorization: `Bearer ${GH_TOKEN}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'smart-manager-bm', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ref: GH_REF, inputs }),
+    });
+    await r.body?.cancel();
+    if (r.status === 204 || r.status === 200) return { ok: true };
+    return { ok: false, err: 'gh-' + r.status };   // 401/403 = التوكن غلط أو صلاحيته ناقصة · 404 = الريبو/الملف · 422 = الفرع/المدخلات
+  } catch (e) { return { ok: false, err: 'gh-' + String((e as Error)?.name || 'err').slice(0, 30) }; }
+  finally { clearTimeout(tm); }
+}
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response(null, { headers: cors });
+  if (req.method !== 'POST') return json({ error: 'method' }, 405);
+  let b: any = {}; try { b = await req.json(); } catch { /* */ }
+  const auth = req.headers.get('authorization') || '';
+  if (!/^Bearer .{20,}/.test(auth)) return json({ error: 'auth' }, 401);
+  if (b.action !== 'run') return json({ error: 'action' }, 400);
+  // مزامنة الأرصدة الآن (للمدير): بتتأكد من المدير + التفعيل + مفيش مهمة شغّالة (bm_balance_req) ⇒ تشغيل bank-balance.yml.
+  // البوابة الحقيقية (ساعات/50د/اختيار الأقدم) جوه bm_balance_job_start وقت تشغيل الـworkflow. مفيش job_id — الـworkflow بيعمل المهمة بنفسه.
+  if (b.kind === 'balance') {
+    // login: null/'*' = كل الشركات · رقم صحيح ≥ 0 = شركة واحدة (0 = الحساب الأساسي)
+    const raw = b.login, pl = raw === null || raw === undefined || raw === '*' || raw === '' ? null : Number(raw);
+    if (pl !== null && !(Number.isInteger(pl) && pl >= 0 && pl < 1e12)) return json({ ok: false, err: 'bad-login' }, 400);
+    const qb = await rpc('bm_balance_req', { p_login: pl }, auth);
+    if (!qb.ok) return json({ ok: false, err: qb.status === 403 || qb.data?.code === '42501' ? 'admin' : (qb.data?.code === 'PGRST202' ? 'no-621' : 'db') }, qb.status === 403 ? 403 : 200);
+    if (!qb.data?.ok) return json(qb.data || { ok: false, err: 'db' });
+    const db = await dispatchWf(WF_BAL, {});
+    return json({ ok: db.ok, kind: 'balance', n: qb.data.n, all: qb.data.all, err: db.err || undefined });
+  }
+  const kind = b.kind === 'explore' ? 'explore' : b.kind === 'login' ? 'login' : '';
+  if (!kind) return json({ error: 'kind' }, 400);
+  // التسجيل برمز المستخدم نفسه: app_has('admin') + القفل + سجل التتبع جوه القاعدة
+  const q = await rpc('bm_job_req', { p_kind: kind, p_force: b.force === true }, auth);
+  if (!q.ok) return json({ ok: false, err: q.status === 403 || q.data?.code === '42501' ? 'admin' : (q.data?.code === 'PGRST202' ? 'no-611' : 'db') }, q.status === 403 ? 403 : 200);
+  if (!q.data?.ok) return json(q.data || { ok: false, err: 'db' });
+  const id = Number(q.data.id);
+  const d = await dispatchWf(WF, { job_id: String(id) });
+  await rpc('bm_job_dispatched', { p_id: id, p_ok: d.ok, p_err: d.err || '', p_ref: d.ok ? 'gh:' + GH_REF : '' });
+  return json({ ok: d.ok, id, err: d.err || undefined });
+});
