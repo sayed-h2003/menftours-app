@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V4.892  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V4.893  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -6351,6 +6351,7 @@ input[type="date"]:not(:focus):not(:valid) {
   .einv-ltbl{ max-height:50vh; } .einv-ltbl td{ font-size:12px; } .einv-ld{ min-width:180px; } .einv-ct{ background:#eef2ff; color:#3730a3; border-radius:5px; padding:0 5px; font-size:10.5px; font-weight:800; }
   .einv-ltx span{ display:block; white-space:nowrap; font-size:11.5px; } .einv-tx{ background:#f3e8ff; color:#6b21a8; border-radius:6px; padding:0 6px; font-weight:800; font-size:11.5px; }
   .einv-two{ display:grid; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); gap:10px; } .einv-two .einv-sec{ margin-bottom:10px; }
+  .einv-dlh{ display:block; font-size:11px; font-weight:400; color:#64748b; word-break:normal; margin-top:2px; } .einv-dlb{ white-space:nowrap; font-variant-numeric:tabular-nums; } .einv-dl .einv-kvi b{ word-break:normal; } .einv-dl .einv-pill{ margin-inline-start:4px; }   /* (V4.893) ⏳ المهلة */
   .einv-txt td, .einv-txt th, .einv-tot td, .einv-tot th{ font-size:12.5px; } .einv-tot th{ color:#475569; font-weight:700; } .einv-tot td{ text-align:end; font-variant-numeric:tabular-nums; } .einv-tot tr.g th, .einv-tot tr.g td{ font-size:15px; font-weight:900; color:#0f3b46; border-top:2px solid #c9a24a; }
   .einv-kv2 th{ width:240px; color:#64748b; font-size:11.5px; font-weight:600; } .einv-kv2 td{ font-size:12px; word-break:break-all; }
   .einv-note{ background:#eff6ff; border:1px solid #bfdbfe; color:#1e3a8a; border-radius:10px; padding:7px 10px; font-size:12.5px; margin-bottom:8px; }
@@ -8295,6 +8296,7 @@ function _tblApply_(id, rows, cols, rawFn) {
     out = out.slice().sort(function (a, b) {
       // (V4.854) def.sk(row) اختياري = مفتاح ترتيب رقمي (تاريخ+وقت بالمللي، رقم…) — الفاضي/NaN آخر الجدول في الاتجاهين
       if (def && def.sk) { var ak = def.sk(a), bk = def.sk(b), an = ak == null || isNaN(ak), bn = bk == null || isNaN(bk); return an && bn ? 0 : an ? 1 : bn ? -1 : (ak - bk) * dir; }
+      if (def && def.cmp) return def.cmp(a, b, dir);   // (V4.893) مقارنة خاصة اختيارية (الفاتورة الإلكترونية: ترتيب طبيعي للأرقام جوه النص)
       var av = rawFn(st.sort.key, a), bv = rawFn(st.sort.key, b);
       if (def && def.num) return ((Number(av) || 0) - (Number(bv) || 0)) * dir;
       if (def && def.date && typeof mfMs === 'function' && typeof mfDate === 'function') {
@@ -13279,7 +13281,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "4.892";
+var CLIENT_APP_VERSION = "4.893";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -60330,6 +60332,7 @@ function einvLoadTab_() {
   if (!c) b.innerHTML = '<div class="text-muted p-3">' + einvT_('⏳ جارٍ التحميل…', '⏳ Loading…') + '</div>';
   var p = { kind: k }; if (c && k !== 'runs') { if (c.sig) p.sig = c.sig; if (c.max) p.since = c.max; }
   einvRpc_('einv_view', { p: p }).then(function (j) {
+    einvDlClk_(j);   // (V4.893)
     if (j.err) { if (EIV.tab === k) b.innerHTML = '<div class="alert alert-danger">' + einvE_(j.err) + '</div>'; return; }
     if (j.same) { einvDraw_(); return; }
     var key = k === 'code' ? function (r) { return (r.co || '') + ':' + r.ct + ':' + r.ic; } : function (r) { return r.u; };   // (649) نفس الكود ممكن يبقى لشركتين
@@ -60363,7 +60366,8 @@ function einvCols0_(k, allCo) {   // allCo: كل الأعمدة الممكنة (
     C('n', T('الرقم الداخلي', 'Internal ID'), function (r) { return r.n; }), C('t', T('النوع', 'Type'), function (r) { return einvTy_(r.t); }), C('it', T('تاريخ الإصدار', 'Issuance Date'), function (r) { return r.it; }, 'd'),
     C('pn', k === 'iss' ? T('العميل (المستلم)', 'Receiver') : T('المورد (المُصدر)', 'Issuer'), function (r) { return k === 'iss' ? r.rn : r.in; }), C('pi', T('رقم التسجيل', 'Registration Number'), function (r) { return k === 'iss' ? r.ri : r.ii; }),
     C('ts', T('المبيعات', 'Total Sales'), function (r) { return r.ts; }, 'n'), C('tt', T('الإجمالي', 'Total'), function (r) { return r.tt; }, 'n'), C('s', T('الحالة', 'Status'), function (r) { return einvStL_(r.s); }),
-    C('st', T('تاريخ الإرسال', 'Submission Date'), function (r) { return r.st; }, 'd'), C('a', '', null, 'x')]);
+    einvDlOn_() ? Object.assign(C('dl', T('المهلة', 'Deadline'), function (r) { return einvDlTxt_(k, r); }, 'dl'), { sk: function (r) { return einvDlSk_(k, r); } }) : null,   // (V4.893) ⏳ المهلة
+    C('st', T('تاريخ الإرسال', 'Submission Date'), function (r) { return r.st; }, 'd'), C('a', '', null, 'x')].filter(Boolean));
   if (k === 'rcpt') return [C('n', T('رقم الإيصال', 'Receipt Number'), function (r) { return r.n; }), C('d', T('الاتجاه', 'Direction'), function (r) { return r.d === 'r' ? T('مستلم', 'Received') : T('مصدر', 'Issued'); }), C('it', T('التاريخ', 'Date'), function (r) { return r.it; }, 'd'),
     C('pn', T('الطرف', 'Party'), function (r) { return r.d === 'r' ? r.in : r.rn; }), C('tt', T('الإجمالي', 'Total'), function (r) { return r.tt; }, 'n'), C('cur', T('العملة', 'Currency'), function (r) { return r.cur; }), C('s', T('الحالة', 'Status'), function (r) { return einvStL_(r.s); }), C('a', '', null, 'x')];
   if (k === 'code') return (einvCodesCoOn_() && einvCos_().length && (allCo || !(EIV.co && einvDocCoOn_())) ? [C('co', T('الشركة', 'Company'), function (r) { return einvCoNm_(r.co); })] : []).concat([C('ct', T('النوع', 'Code Type'), function (r) { return r.ct; }), C('ic', T('كود الصنف', 'Item Code'), function (r) { return r.ic; }), C('na', T('الاسم بالعربي', 'Arabic Name'), function (r) { return r.na; }), C('ne', T('الاسم بالإنجليزي', 'English Name'), function (r) { return r.ne; }),
@@ -60379,10 +60383,18 @@ function einvRunOk_(ok) { return ok === true ? einvT_('نجحت', 'Succeeded') :
 function einvHf_(id, rows, D) {
   var by = {}; D.forEach(function (d) { by[d.k] = d; });
   var raw = function (k, r) { var d = by[k]; if (!d || !d.v) return ''; var x; try { x = d.v(r); } catch (e) { x = ''; } if (d.t === 'd') return einvDt_(x, 0, 1); if (d.t === 'n') return x === '' || x == null || isNaN(+x) ? '' : +x; return x == null ? '' : String(x); };
-  var cols = D.map(function (d) { var c = { k: d.k, label: d.label, nof: d.t === 'x' }; if (d.t === 'd') c.sk = function (r) { return einvMs_(d.v(r)); }; else if (d.t === 'n') c.sk = function (r) { var x = d.v(r); return x === '' || x == null || isNaN(+x) ? NaN : +x; }; return c; });
+  var cols = D.map(function (d) { var c = { k: d.k, label: d.label, nof: d.t === 'x' }; if (d.sk) c.sk = d.sk; else if (d.t === '') c.cmp = function (a, b, dir) { return einvNatCmp_(raw(d.k, a), raw(d.k, b), dir); }; else if (d.t === 'd') c.sk = function (r) { return einvMs_(d.v(r)); }; else if (d.t === 'n') c.sk = function (r) { var x = d.v(r); return x === '' || x == null || isNaN(+x) ? NaN : +x; }; return c; });
   EIV._hd[id] = cols; _tblRefresh_(id, function () { clearTimeout(EIV._hft); EIV._hft = setTimeout(einvDraw_, 60); });
   if (!window._einvHdClk) { window._einvHdClk = 1; document.addEventListener('click', function (e) { var s = e.target && e.target.closest ? e.target.closest('.einv-tbl thead .mf-thin > span') : null; if (!s) return; var b = s.parentNode.querySelectorAll('button.mf-thic'); if (b.length) b[b.length - 1].click(); }); }
   return _tblApply_(id, rows, cols, raw);
+}
+// (V4.893) ترتيب طبيعي للنص: 2 < 10 < 999 < 1203 < 1240 · INV-9 < INV-12 · الأرقام الهندية زي اللاتيني · الفاضي آخر الجدول في الاتجاهين
+var EINV_NATC_ = null;
+function einvNatCmp_(a, b, dir) {
+  var n = function (x) { return String(x == null ? '' : x).replace(/[\u0660-\u0669]/g, function (c) { return c.charCodeAt(0) - 0x660; }).replace(/[\u06F0-\u06F9]/g, function (c) { return c.charCodeAt(0) - 0x6F0; }).trim(); };
+  var x = n(a), y = n(b); if (!x || !y) return !x && !y ? 0 : !x ? 1 : -1;
+  if (!EINV_NATC_) { try { EINV_NATC_ = new Intl.Collator('ar', { numeric: true, sensitivity: 'base' }); } catch (e) { EINV_NATC_ = { compare: function (p, q) { return p < q ? -1 : p > q ? 1 : 0; } }; } }
+  return (EINV_NATC_.compare(x, y) || (x < y ? -1 : x > y ? 1 : 0)) * (dir || 1);
 }
 function einvHfAny_(id) { var st = _TBL_STATE_[id]; return !!(st && (st.sort.key || Object.keys(st.colFilters).some(function (k) { return _cfOn_(st.colFilters[k]); }))); }
 function einvHfClr_() { var id = 'einv_' + EIV.tab; if (_TBL_STATE_[id]) _TBL_STATE_[id] = { colFilters: {}, sort: { key: null, dir: 1 } }; var p = document.getElementById('mfColFilterPop'); if (p) p.classList.remove('show'); einvDraw_(); }
@@ -60411,6 +60423,7 @@ function einvDraw_() {
       var x; try { x = d.v(r); } catch (e) { x = ''; }
       if (d.k === 's' || (k === 'code' && d.k === 'st')) return '<td>' + einvSt_(k === 'code' ? r.st : r.s) + '</td>';
       if (d.k === 't' && (k === 'iss' || k === 'rec') && einvUi_()) return '<td>' + einvTyB_(r.t) + '</td>';   // (V4.885)
+      if (d.t === 'dl') return '<td class="text-nowrap">' + einvDlBadge_(k, r) + '</td>';   // (V4.893)
       if (d.k === 'ok' && k === 'runs') return '<td>' + '<span class="einv-pill ' + (r.ok === true ? 'ok' : r.ok === false ? 'dg' : 'wr') + '">' + einvRunOk_(r.ok) + '</span>' + '</td>';
       if (d.t === 'd') return '<td class="text-nowrap">' + einvDt_(x, k === 'runs') + '</td>';
       if (d.t === 'n') return '<td class="text-end" dir="ltr">' + (k === 'runs' ? einvE_(x) : einvN_(x)) + '</td>';
@@ -60452,6 +60465,52 @@ function einvCfTr_(pop, ph) {
 // (V4.886) لو المزامنة رجعت more ⇒ تكمّل لوحدها (لحد 30 جولة) مع «بيكمّل… (n)» وزرار إيقاف — بين كل جولة والتانية ≥ 31 ث (einv_run_begin بيرفض أقل من 30 ث)
 //   الإيقاف المحلي: localStorage.v886_off_einvfull='1' ⇒ زي الأول (رسالة «اضغط تاني»)
 function einvFullUi_() { try { return localStorage.getItem('v886_off_einvfull') !== '1'; } catch (e) { return true; } }
+/* ───── (V4.893) ⏳ مهلة الإلغاء/الرفض (كتالوج InvoPort بند 16 · ملف 660): من doc_json.full.canbeCancelledUntil / canbeRejectedUntil
+   القائمة بترجع cu/ru (ثواني) للمستندات اللي عندها تفاصيل كاملة بس ⇒ غير كده «—» (ما بنخمّنش) · المتبقي بساعة السيرفر (now من 660) وإلا بساعة الجهاز
+   الألوان: أخضر > يومين · أصفر ≤ يومين · أحمر ≤ 12 ساعة · رمادي انتهت · الإيقاف: localStorage.v893_off_einvdl='1' · من القاعدة: p2 'einv_dl' ───── */
+function einvDlOn_() { try { return localStorage.getItem('v893_off_einvdl') !== '1'; } catch (e) { return true; } }
+function einvDlClk_(j) { if (j && typeof j.now === 'number' && isFinite(j.now) && j.now > 0) EIV.skew = j.now * 1000 - Date.now(); }   // ساعة السيرفر من رد einv_view (660)
+function einvDlNow_() { return Date.now() + (typeof EIV.skew === 'number' && isFinite(EIV.skew) ? EIV.skew : 0); }
+function einvDlValid_(s) { return String(s || '').toLowerCase() === 'valid'; }
+function einvDlFmt_(ms) {   // dd/mm/yyyy HH:MM بتوقيت القاهرة (أرقام إنجليزي دايماً)
+  if (!isFinite(ms)) return '';
+  try { var o = {}; new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(ms)).forEach(function (x) { o[x.type] = x.value; });
+    if (o.year && o.hour) return o.day + '/' + o.month + '/' + o.year + ' ' + (o.hour === '24' ? '00' : o.hour) + ':' + o.minute; } catch (e) { }
+  return einvDt_(new Date(ms).toISOString(), 1, 1);
+}
+function einvDlRem_(ms) {   // {t, c, h} — المتبقي من دلوقتي (ساعة السيرفر لو متاحة)
+  var T = einvT_, d = ms - einvDlNow_(), h = d / 3600000;
+  if (!isFinite(d)) return null;
+  if (d <= 0) return { t: T('انتهت المدة', 'Expired'), c: 'mu', h: h };
+  var c = h > 48 ? 'ok' : h > 12 ? 'wr' : 'dg';
+  if (h >= 24) { var n = Math.floor(h / 24); return { t: T('متبقي ' + n + ' يوم', n + (n === 1 ? ' day left' : ' days left')), c: c, h: h }; }
+  if (h >= 1) { var m = Math.floor(h); return { t: T('متبقي ' + m + ' ساعة', m + ' h left'), c: c, h: h }; }
+  return { t: T('ينتهي النهارده', 'Ends today'), c: c, h: h };
+}
+function einvDlMs_(v) { if (v == null || v === '') return NaN; if (typeof v === 'number') return v * 1000; return einvMs_(/[Zz]|[+-]\d\d:?\d\d$/.test(String(v)) ? v : String(v) + 'Z'); }
+function einvDlRowMs_(k, r) { return einvDlMs_(k === 'rec' ? r.ru : r.cu); }   // المصدرة: مهلة الإلغاء بتاعتنا · المستلمة: مهلة الرفض بتاعتنا
+// المرسل من أكتر من 45 يوم: السيرفر (660) ما بيقراش full بتاعه ⇒ مفيش cu/ru، والمهلة (7 أيام) انتهت أكيد ⇒ «انتهت المدة»
+function einvDlOld_(r) { var t = einvMs_(r.st || r.it); return isFinite(t) && einvDlNow_() - t > 45 * 86400000; }
+function einvDlSk_(k, r) { if (!einvDlValid_(r.s)) return NaN; var ms = einvDlRowMs_(k, r); return isFinite(ms) ? ms - einvDlNow_() : einvDlOld_(r) ? -1e13 : NaN; }
+function einvDlTxt_(k, r) { if (!einvDlValid_(r.s)) return ''; var x = einvDlRem_(einvDlRowMs_(k, r)); return x ? x.t : einvDlOld_(r) ? einvT_('انتهت المدة', 'Expired') : '—'; }
+function einvDlBadge_(k, r) {
+  if (!einvDlValid_(r.s)) return '';
+  var T = einvT_, ms = einvDlRowMs_(k, r), x = einvDlRem_(ms);
+  if (!x && einvDlOld_(r)) return '<span class="einv-pill einv-dlb mu" dir="' + (einvEn_() ? 'ltr' : 'rtl') + '" title="' + einvE_(T('اتبعت من أكتر من 45 يوم — المهلة (7 أيام) انتهت', 'Submitted more than 45 days ago — the 7-day window has ended')) + '">' + einvE_(T('انتهت المدة', 'Expired')) + '</span>';
+  if (!x) return '<span class="einv-mut" title="' + einvE_(T('غير معروف — التفاصيل الكاملة لسه ما اتزامنتش', 'Unknown — full details are not synced yet')) + '">—</span>';
+  return '<span class="einv-pill einv-dlb ' + x.c + '" dir="' + (einvEn_() ? 'ltr' : 'rtl') + '" title="' + einvE_((k === 'rec' ? T('آخر موعد لرفض المستند: ', 'Reject deadline: ') : T('آخر موعد لإلغاء المستند: ', 'Cancel deadline: ')) + einvDlFmt_(ms) + T(' (القاهرة)', ' (Cairo)')) + '">' + einvE_(x.t) + '</span>';
+}
+function einvDlBlk_(r, d, st) {   // بلوك «⏳ المهلة» في نافذة التفاصيل
+  var T = einvT_, E = einvE_;
+  if (!einvDlValid_(st)) return '<div class="einv-sec einv-dl"><div class="einv-sech">⏳ ' + T('المهلة', 'Deadlines') + '</div><div class="einv-mut">' + T('المستند حالته ', 'Document status: ') + einvSt_(st || '—') + T(' — المهلة مالهاش لازمة.', ' — deadlines do not apply.') + '</div></div>';
+  var cu = einvDlMs_(d.canbeCancelledUntil != null ? d.canbeCancelledUntil : r.cu), ru = einvDlMs_(d.canbeRejectedUntil != null ? d.canbeRejectedUntil : r.ru);
+  var one = function (ms, lbl, hint, me) { var x = einvDlRem_(ms); if (!x && einvDlOld_(r)) x = { t: T('انتهت المدة', 'Expired'), c: 'mu' };
+    return '<div class="einv-kvi"><span>' + lbl + '</span><b>' + (x ? '<span dir="ltr" class="einv-dlb">' + E(einvDlFmt_(ms)) + '</span><span class="einv-pill ' + x.c + '">' + E(x.t) + '</span>' : '<span class="einv-mut">—</span>') +
+      '<span class="einv-dlh">' + hint + (me ? ' <b>' + me + '</b>' : '') + (x ? '' : ' · ' + T('غير معروف لحد ما التفاصيل الكاملة تتزامن', 'unknown until the full details are synced')) + '</span></b></div>'; };
+  return '<div class="einv-sec einv-dl"><div class="einv-sech">⏳ ' + T('المهلة', 'Deadlines') + ' <span class="einv-mut" style="font-weight:400">(' + T('بتوقيت القاهرة · المتبقي بساعة ', 'Cairo time · remaining by the ') + (typeof EIV.skew === 'number' ? T('السيرفر', 'server clock') : T('الجهاز', 'device clock')) + ')</span></div><div class="einv-ids">' +
+    one(cu, T('آخر موعد للإلغاء', 'Cancel deadline'), T('آخر وقت المُصدر يقدر يلغي فيه المستند', 'Last time the issuer can cancel the document'), r.d === 'i' ? T('(إحنا المُصدر)', '(we are the issuer)') : '') +
+    one(ru, T('آخر موعد للرفض (للمستلم)', 'Reject deadline (receiver)'), T('آخر وقت المستلم يقدر يرفض فيه المستند', 'Last time the receiver can reject the document'), r.d === 'r' ? T('(إحنا المستلم)', '(we are the receiver)') : '') + '</div></div>';
+}
 var EINV_LOOP_MAX_ = 30;
 function einvSyncStop_() { var L = EIV.sl; if (!L) return; L.stop = true; clearTimeout(L.tm); if (!EIV.busy) { L.on = false; einvHead_(); showToast(einvT_('⏹ اتوقف الاستكمال — اضغط «مزامنة» تكمّل بعدين', '⏹ Auto-continue stopped — press «Sync» to continue later')); } else { var b = document.getElementById('einvSyncStop'); if (b) { b.disabled = true; b.textContent = einvT_('⏹ هيقف بعد الجولة دي', '⏹ Will stop after this round'); } } }
 function einvSync_(cont) {
@@ -60799,6 +60858,7 @@ function einvDocHtml_(r, d, src) {
   h += '<div class="einv-ids">' + kv('UUID', ltr(u)) + kv('Long ID', ltr(li)) + kv(T('رقم الإرسالية', 'Submission ID'), ltr(P('submissionUuid', 'submissionUUID') || r.su)) +
     kv(T('تاريخ الإصدار', 'Issuance Date'), dt(P('issueDate', 'dateTimeIssued') || r.it)) + kv(T('تاريخ الإرسال', 'Submission Date'), dt(P('submissionDate', 'dateTimeReceived') || r.st)) + kv(T('آخر تعديل على البوابة', 'Last Modified'), dt(P('lastModifiedDateTimeUtc'))) +
     kv(T('تاريخ تقديم الخدمة', 'Service Delivery Date'), dt(P('svcDlvDate'))) + kv(T('قناة الإرسال', 'Submission Channel'), E(P('submissionChannel') || '')) + kv(T('كود النشاط', 'Taxpayer Activity Code'), ltr(P('activityCode'))) + kv(T('الوحدة المحاسبية', 'Accounting Unit'), E([P('accountingUnitCode'), P('accountingUnitName')].filter(Boolean).join(' — '))) + '</div>';
+  if (einvDlOn_() && r.k !== 'rcpt' && !(EIV.tab === 'rcpt' && !r.k)) h += einvDlBlk_(r, d, stEn);   // (V4.893) ⏳ المهلة
   // الأطراف
   var party = function (ic, ttl, nm, id, extra) { return '<div class="einv-pc"><div class="einv-pch">' + ic + ' ' + ttl + '</div><div class="einv-pcn">' + E(nm || '—') + '</div>' + (id ? '<div class="einv-pci">' + T('رقم التسجيل / الهوية', 'Registration Number / ID') + ': <b dir="ltr">' + E(id) + '</b></div>' : '') + (extra || '') + '</div>'; };
   var iss = d.issuer && typeof d.issuer === 'object' ? d.issuer : {}, rec = d.receiver && typeof d.receiver === 'object' ? d.receiver : {};
@@ -60880,6 +60940,7 @@ function einvDet2_(u) {
   var c = EIV.dc[u];
   einvDetPaint_(u, r, c ? c.d : null, c ? 'doc' : 'row', c ? '' : 'load');
   einvRpc_('einv_view', { p: { kind: 'doc', uuid: u, v: c ? c.v : undefined } }).then(function (j) {
+    einvDlClk_(j);   // (V4.893)
     if (!document.getElementById('einvDetOv')) return;
     if (j && j.same && c) return einvDetPaint_(u, c.row || r, c.d, c.d ? 'doc' : 'row', c.d ? '' : 'nojson');
     if (!j || j.err || j.ok !== true || j.doc_off || j.off) return einvDetPaint_(u, r, null, 'row', j && (j.doc_off || j.off) ? 'off' : j && (j.not_found || j.err === 'not_found') ? 'nf' : 'err');
@@ -61327,7 +61388,7 @@ function einvRpCompSec_(j) {   // [{t, heads, rows, nums}] — نفس الأقس
   S.push({ t: T('📆 حسب ', '📆 By ') + ({ d: T('اليوم', 'day'), m: T('الشهر', 'month'), q: T('الربع', 'quarter'), y: T('السنة', 'year') })[j.gran || 'm'], heads: [T('الفترة', 'Period'), T('المبيعات', 'Sales'), T('المشتريات', 'Purchases'), T('مخرجات', 'Output'), T('مدخلات', 'Input')], nums: { 1: 1, 2: 1, 3: 1, 4: 1 }, rows: (j.ser || []).map(function (x) { return [j.gran === 'm' ? einvRpMonNm_(x.k) : x.k, x.s, x.p, x.vo, x.vi]; }) });
   var a = j.att || {}, al = function (L, why) { return (L || []).map(function (x) { return [why, x.dr === 'r' ? T('مستلمة', 'Received') : T('مصدرة', 'Sent'), x.n, x.cpn || x.cp, einvNmDay_(x.it), x.tt, x.until ? einvNmDay_(x.until) : '', x.u]; }); };
   S.push({ t: T('⚠️ محتاج متابعة', '⚠️ Needs attention'), heads: [T('السبب', 'Reason'), T('الاتجاه', 'Direction'), T('الرقم', 'Number'), T('الطرف', 'Counterparty'), T('التاريخ', 'Date'), T('الإجمالي', 'Total'), T('آخر موعد', 'Deadline'), 'UUID'], nums: { 5: 1 },
-    rows: al(a.rej, T('مرفوض', 'Rejected')).concat(al(a.req, T('طلب إلغاء/رفض', 'Cancel/reject request')), al(a.near, T('المهلة قربت تخلص', 'Window closing soon')), al(a.rw, T('لسه في مهلة الرفض', 'Still within reject window'))) });
+    rows: al(a.rej, T('مرفوض', 'Rejected')).concat(al(a.req, T('طلب إلغاء/رفض', 'Cancel/reject request')), al(a.near, T('المهلة قربت تخلص', 'Window closing soon')), al(a.rw, T('لسه في مهلة الرفض', 'Still within reject window')), einvDlOn_() ? (a.dl || []).map(function (x) { var ms = einvDlMs_(x.cu != null ? x.cu : x.until), rm = einvDlRem_(ms); return [T('⏳ قربت تخلص (مهلة الإلغاء ≤ 24 ساعة)', '⏳ Cancel window ends within 24 h'), T('مصدرة', 'Sent'), x.n, x.cpn || x.cp, einvNmDay_(x.it), x.tt, einvDlFmt_(ms) + (rm ? ' · ' + rm.t : ''), x.u]; }) : []) });   // (V4.893) ملف 660
   return S;
 }
 function einvRpCompDraw_() {
@@ -72226,15 +72287,18 @@ function hbnBkConfirm_(city, key) {
       f('Meal', '<select id="hbCfMeal" class="form-select form-select-sm">' + ['R.O', 'B.B', 'H.B', 'F.B', 'H.V'].map(function (m) { return '<option>' + m + '</option>'; }).join('') + '</select>') +
       f('Attn.', inp('hbCfAttn', '')) + f('Guest Name', inp('hbCfGuest', '')) + f('Option Date (تاريخ السداد)', inp('hbCfOpt', od, 'يوم/شهر/سنة')) + f('Reservation Manager', inp('hbCfMgr', mgr)) + f('Remarks', inp('hbCfRem', ''), 12) + '</div>' +
       '<div class="d-flex gap-2 justify-content-end flex-wrap mt-3"><button class="btn btn-primary btn-sm fw-bold" onclick="hbnBkConfirmGo_(\'print\',this)">🖨 طباعة</button><button class="btn btn-outline-primary btn-sm" onclick="hbnBkConfirmGo_(\'pdf\',this)">📄 حفظ PDF</button><button class="btn btn-outline-success btn-sm" onclick="hbnBkConfirmGo_(\'share\',this)">📤 مشاركة</button></div>';
+    if (hbcfOn_()) hbcfDlg_();   // 🏢 (V4.893) الشركة المُصدِرة من الإعدادات (شعارها بيتحمّل هنا بس، ومن الكاش لو ما اتغيرش)
   }, function (e) { var o = document.getElementById('glDlgBody'); if (o) o.innerHTML = '<div class="text-danger p-3">' + glEsc(e.message || e) + '</div>'; });
 }
 function hbnBkConfirmGo_(kind, btn) {
+  if (hbcfOn_() && HBCF_.pend) { var w8 = function () { HBCF_.pend = null; hbnBkConfirmGo_(kind, btn); }; HBCF_.pend.then(w8, w8); return; }   // 🏢 (V4.893) استنى تحميل الشركة المُصدِرة
   if (kind === 'share' && hbnShareGate_(btn)) return;
   var b = HBN._cfB; if (!b) return; var v = function (id) { var e = document.getElementById(id); return e ? e.value.trim() : ''; }, p2 = function (n) { return ('0' + n).slice(-2); }, now = new Date();
   var type = v('hbCfType') || 'definite', RT = ['DBL', 'TPL', 'Quad', 'C.Quad'], disp = function (iso) { var a = String(iso || '').split('-'); return a.length === 3 ? a[2] + '/' + a[1] + '/' + a[0] : (iso || ''); };
   try { localStorage.setItem('hbn_cf_mgr', v('hbCfMgr') || 'Eman Mohamed'); } catch (e) {}
   var name = (type === 'tentative' ? 'Tentative Confirmation' : 'Definite Confirmation') + ' - ' + b.inner + ' - ' + p2(now.getDate()) + '-' + p2(now.getMonth() + 1) + '-' + now.getFullYear() + ' ' + p2(now.getHours()) + '-' + p2(now.getMinutes());
   var d = new DOMParser().parseFromString(HBN_CF_TPL_, 'text/html'), set = function (id, t) { var e = d.getElementById(id); if (e) e.textContent = t; };
+  if (hbcfOn_()) hbcfApply_(d, hbcfActive_());   // 🏢 (V4.893) الشركة المُصدِرة (مفيش ⭐ ⇒ منف زي ما هو)
   d.title = name; set('cfBadgeT1', type === 'tentative' ? 'TENTATIVE CONFIRMATION' : 'DEFINITE CONFIRMATION');
   set('cfDate', p2(now.getDate()) + '/' + p2(now.getMonth() + 1) + '/' + now.getFullYear() + ' ' + p2(now.getHours()) + ':' + p2(now.getMinutes()));
   set('cfTo', b.client || ''); set('cfAttn', v('hbCfAttn')); set('cfResNo', b.inner || ''); set('cfHotel', b.hotel || '-'); set('cfArrival', disp(b.ci)); set('cfDeparture', disp(b.co)); set('cfGuest', v('hbCfGuest'));
@@ -72248,6 +72312,147 @@ function hbnBkConfirmGo_(kind, btn) {
     f.onload = function () { mfTopTitle_(name); setTimeout(function () { try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) {} setTimeout(function () { mfTopTitle_(''); }, 60000); }, 700); }; f.srcdoc = doc; document.body.appendChild(f); return; }
   try { btn.disabled = true; } catch (e) {} showToast('⏳ جارٍ تجهيز ملف PDF…');
   window.pdfText_(doc, name).then(function (r) { try { btn.disabled = false; } catch (e) {} hbnPdfOut_(r, name, kind === 'share', btn); }, function (e) { try { btn.disabled = false; } catch (e2) {} showToast('تعذّر إنشاء PDF: ' + ((e && e.message) || e), true); });
+}
+/* 🏢 (V4.893) شركات إصدار «تأكيد الحجز» (659: hb_cfco) — اسم إنجليزي + عربي + شعار لكل شركة. الشركة المُصدِرة (⭐ dflt) بتتحدد من الإعدادات بس
+   وكل التأكيدات بتطلع باسمها (قرار المالك 16/12: مفيش اختيار في نافذة التأكيد)؛ مفيش ⭐ / القايمة فاضية / «منف» ⇒ نص منف زي ما هو.
+   الشعارات ما بتتحمّلش مع الشاشة: بتتطلب لما نافذة التأكيد (شعار المُصدِرة بس: act) أو بطاقة الإعدادات تتفتح، وبتتخزن على الجهاز (hbcf_cache) ببصمة
+   القايمة ⇒ القاعدة بترد {same} لو مفيش تغيير، والشعارات اللي عند الجهاز (بصمتها lh) ما بتترجعش تاني. التعديل: hbcfCan_ (= بطاقات إعدادات الحجوزات).
+   مفتاح الإيقاف: localStorage.v893_off_hbcfco='1' ⇒ منف زي ما كان. */
+var HBCF_ = { d: null, at: 0, ed: null, pend: null };
+function hbcfOn_() { try { return localStorage.getItem('v893_off_hbcfco') !== '1'; } catch (e) { return true; } }
+// نفس شرط ظهور بطاقات «إعدادات الفنادق والحجوزات» (hb-set-card ⇒ hasPermission('admin'))؛ مفيش رمز صلاحية تاني للشاشة دي
+function hbcfCan_() { return typeof hasPermission === 'function' && hasPermission('admin'); }
+function hbcfCache_() {
+  if (HBCF_.d) return HBCF_.d; var c = null; try { c = JSON.parse(localStorage.getItem('hbcf_cache') || 'null'); } catch (e) {}
+  return (HBCF_.d = c && c.v && Array.isArray(c.rows) ? c : { v: '', rows: [], logos: {} });
+}
+function hbcfHas_(c) { return Object.keys(c.logos || {}).filter(function (k) { return c.logos[k]; }); }
+function hbcfPut_(r, add) {
+  var c = hbcfCache_(); HBCF_.at = Date.now();
+  if (!r || r.off) return (HBCF_.d = { v: '', rows: [], logos: {}, off: true });
+  if (r.same || !Array.isArray(r.rows)) return c;
+  var old = Object.assign({}, c.logos || {}, add || {}), lg = {};
+  r.rows.forEach(function (x) { if (x.lh) lg[x.lh] = (r.logos || {})[x.lh] || old[x.lh] || ''; });
+  HBCF_.d = { v: r.v, rows: r.rows, logos: lg };
+  try { localStorage.setItem('hbcf_cache', JSON.stringify(HBCF_.d)); } catch (e) { try { localStorage.removeItem('hbcf_cache'); } catch (e2) {} }   // المساحة مليانة ⇒ في الذاكرة بس
+  return HBCF_.d;
+}
+// act = نافذة التأكيد (شعار المُصدِرة بس) · غير كده = بطاقة الإعدادات (كل الشعارات). البصمة بتتبعت بس لو الكاش كامل للغرض ده
+function hbcfLoad_(force, act) {
+  var c = hbcfCache_(), need = (c.rows || []).filter(function (x) { return x.lh && (!act || x.dflt); }), full = need.every(function (x) { return (c.logos || {})[x.lh]; });
+  if (!force && !c.off && full && HBCF_.at && Date.now() - HBCF_.at < 60000) return Promise.resolve(c);   // نفس الدقيقة ⇒ من غير نداء
+  var p = glSbRpc_('hb_cfco', { p_op: 'get', p: { v: c.off || !full ? '' : c.v, have: hbcfHas_(c), act: !!act } }).then(function (r) { return hbcfPut_(r); });
+  if (act) { HBCF_.pend = p; var fin = function () { if (HBCF_.pend === p) HBCF_.pend = null; }; p.then(fin, fin); }
+  return p;
+}
+function hbcfRow_(id) { return id ? (hbcfCache_().rows || []).filter(function (x) { return x.id === id; })[0] || null : null; }
+function hbcfActive_() {
+  var c = hbcfCache_(); if (c.off) return null; var x = (c.rows || []).filter(function (r) { return r.dflt; })[0]; if (!x) return null;
+  return { en: x.en, ar: x.ar, logo: x.lh ? (c.logos || {})[x.lh] || '' : '' };
+}
+// نافذة التأكيد: تحميل الشركة المُصدِرة + علامة صغيرة باسمها (للعرض بس)
+function hbcfDlg_() {
+  hbcfLoad_(false, true).then(function () {
+    var co = hbcfActive_(), bar = document.querySelector('#glDlgBody .d-flex'); if (!co || !bar || document.getElementById('hbCfCoPill')) return;
+    var s = document.createElement('span'); s.className = 'gl-pill'; s.id = 'hbCfCoPill'; s.title = 'الشركة المُصدِرة — بتتغير من إعدادات الفنادق والحجوزات'; s.textContent = '🏢 ' + co.en; bar.appendChild(s);
+  }, function () {});   // تعذّر (أو 659 لسه ما اتطبقش) ⇒ منف زي ما هو
+}
+function hbcfApply_(d, co) {
+  if (!d || !co) return;
+  var q = function (sel) { return d.querySelector(sel); }, t = function (el, v) { if (el) el.textContent = v; };
+  t(q('.cf-brand .name'), co.en); t(q('.cf-brand .name-ar'), co.ar);
+  Array.prototype.forEach.call(d.querySelectorAll('.cf-info-row'), function (r) { var l = r.querySelector('.lbl'); if (l && l.textContent.trim() === 'From') t(r.querySelector('.val'), co.en); });
+  t(q('.cf-thanks'), 'Thank you for your interest on ' + co.en);
+  if (co.logo && /^data:image\/(png|jpeg);base64,/.test(co.logo)) {
+    var nm = q('.cf-brand .name'); if (!nm) return;
+    var st = d.createElement('style'); st.textContent = '.cf-brand .cf-logo { margin: 0 0 5px; line-height: 0; } .cf-brand .cf-logo img { max-height: 60px; max-width: 180px; width: auto; height: auto; object-fit: contain; display: inline-block; }';
+    d.head.appendChild(st);
+    var lw = d.createElement('div'), im = d.createElement('img'); lw.className = 'cf-logo'; im.src = co.logo; im.alt = ''; lw.appendChild(im); nm.parentNode.insertBefore(lw, nm);
+  }
+}
+// الشعار: تصغير لـ 400px (أطول ضلع) · PNG لو فيه شفافية وإلا JPEG 0.85 · أكبر من 150KB بعد التصغير ⇒ مرفوض
+function hbcfImg_(file) {
+  return new Promise(function (ok, bad) {
+    if (!file || !/^image\//.test(file.type || '')) return bad(new Error('اختار صورة (PNG أو JPG)'));
+    var rd = new FileReader(); rd.onerror = function () { bad(new Error('تعذّر قراءة الصورة')); };
+    rd.onload = function () {
+      var im = new Image(); im.onerror = function () { bad(new Error('الصورة مش مقروءة')); };
+      im.onload = function () {
+        var k = Math.min(1, 400 / Math.max(im.naturalWidth || 1, im.naturalHeight || 1)), w = Math.max(1, Math.round(im.naturalWidth * k)), h = Math.max(1, Math.round(im.naturalHeight * k));
+        var cv = document.createElement('canvas'); cv.width = w; cv.height = h; var x = cv.getContext('2d'); x.drawImage(im, 0, 0, w, h);
+        var tr = false; try { var px = x.getImageData(0, 0, w, h).data; for (var i = 3; i < px.length; i += 4) if (px[i] < 255) { tr = true; break; } } catch (e) {}
+        if (!tr) { x.globalCompositeOperation = 'destination-over'; x.fillStyle = '#fff'; x.fillRect(0, 0, w, h); }
+        var u = tr ? cv.toDataURL('image/png') : cv.toDataURL('image/jpeg', 0.85), kb = Math.round((u.length - u.indexOf(',') - 1) * 3 / 4 / 1024);
+        if (kb > 150) return bad(new Error('الشعار بعد التصغير ' + kb + 'KB — أكبر من 150KB. جرّب صورة أبسط أو بخلفية بيضا.'));
+        ok(u);
+      };
+      im.src = rd.result;
+    };
+    rd.readAsDataURL(file);
+  });
+}
+// بطاقة الإعدادات (إعدادات الفنادق والحجوزات)
+function hbcfSet_(force) {
+  var box = document.getElementById('hbnCfCo'); if (!box) return;
+  hbcfLoad_(force).then(function () { hbcfDraw_(); }, function (e) { box.innerHTML = '<div class="text-danger small">⚠️ ' + hbnE_((e && e.message) || e) + (/hb_cfco|404|schema cache/i.test(String((e && e.message) || e)) ? ' — ملف supabase/659_hb_cf_cos.sql لسه ما اتطبقش' : '') + '</div>'; });
+}
+function hbcfDraw_() {
+  var box = document.getElementById('hbnCfCo'); if (!box) return; var c = hbcfCache_(), R = c.rows || [], can = hbcfCan_(), act = (R.filter(function (x) { return x.dflt; })[0] || {}).id || '';
+  if (c.off) { box.innerHTML = '<div class="small text-muted">⏸ موقوفة مؤقتاً من القاعدة (p2.hb_cfco) — التأكيد بيصدر باسم منف.</div>'; return; }
+  box.innerHTML = '<div class="d-flex gap-2 flex-wrap align-items-center mb-2"><label class="small fw-bold" for="hbnCfAct">⭐ الشركة المُصدِرة لكل تأكيدات الحجز:</label>' +
+      '<select id="hbnCfAct" class="form-select form-select-sm" style="max-width:420px"' + (can ? '' : ' disabled') + '><option value="">منف (الافتراضي القديم) — Menf International Tours</option>' +
+      R.map(function (x) { return '<option value="' + hbnE_(x.id) + '"' + (x.id === act ? ' selected' : '') + '>' + hbnE_(x.en + ' — ' + x.ar) + '</option>'; }).join('') + '</select></div>' +
+    (R.length ? '<div class="table-responsive"><table class="table table-sm table-bordered align-middle small mb-2" id="hbnCfTbl"><thead class="table-light"><tr><th>الشعار</th><th>الاسم بالإنجليزي</th><th>الاسم بالعربي</th><th>المُصدِرة</th>' + (can ? '<th></th>' : '') + '</tr></thead><tbody>' +
+      R.map(function (x) { var lg = x.lh ? (c.logos || {})[x.lh] : '';
+        return '<tr data-id="' + hbnE_(x.id) + '"><td style="width:120px;text-align:center">' + (lg ? '<img src="' + lg + '" alt="" style="max-height:36px;max-width:100px">' : '<span class="text-muted">—</span>') + '</td><td dir="ltr">' + hbnE_(x.en) + '</td><td>' + hbnE_(x.ar) + '</td><td class="text-center">' + (x.dflt ? '⭐' : '') + '</td>' +
+          (can ? '<td class="text-nowrap text-end"><button type="button" class="btn btn-sm btn-outline-secondary" data-cfed="' + hbnE_(x.id) + '">✏️</button> <button type="button" class="btn btn-sm btn-outline-danger" data-cfdel="' + hbnE_(x.id) + '">🗑️</button></td>' : '') + '</tr>'; }).join('') + '</tbody></table></div>'
+    : '<div class="small text-muted mb-2">مفيش شركات مسجّلة — التأكيد بيصدر باسم «Menf International Tours / شركة منف للسياحة الدولية».</div>') +
+    (can ? '<div id="hbnCfForm"></div><button type="button" class="btn btn-outline-primary btn-sm" id="hbnCfAdd">➕ إضافة شركة</button>' : '<div class="small text-muted">التعديل لصاحب صلاحية إعدادات الفنادق والحجوزات (المدير).</div>') + '<div id="hbnCfSt"></div>';
+  if (!can) return;
+  document.getElementById('hbnCfAct').onchange = function () { var s = this, id = s.value, x = hbcfRow_(id);
+    hbcfCall_('active', { id: id }, s, '✅ التأكيدات هتصدر باسم «' + (x ? x.en : 'Menf International Tours') + '»').then(function (r) { if (!r) hbcfDraw_(); }); };
+  document.getElementById('hbnCfAdd').onclick = function () { hbcfEdit_(''); };
+  box.querySelectorAll('[data-cfed]').forEach(function (b) { b.onclick = function () { hbcfEdit_(b.getAttribute('data-cfed')); }; });
+  box.querySelectorAll('[data-cfdel]').forEach(function (b) { b.onclick = function () { hbcfDel_(b.getAttribute('data-cfdel'), b); }; });
+}
+function hbcfEdit_(id) {
+  var f = document.getElementById('hbnCfForm'); if (!f) return; var x = hbcfRow_(id) || {}, c = hbcfCache_();
+  HBCF_.ed = { id: id || '', logo: undefined };   // undefined = الشعار زي ما هو · '' = إزالة · data URL = جديد
+  var cur = x.lh ? (c.logos || {})[x.lh] || '' : '';
+  f.innerHTML = '<div class="border rounded p-2 mb-2 bg-white" id="hbnCfEd"><div class="fw-bold small mb-2">' + (id ? '✏️ تعديل شركة' : '➕ شركة جديدة') + '</div><div class="row g-2">' +
+    hbnIn_('hbnCfEn', 'الاسم بالإنجليزي', 'dir="ltr" maxlength="120" placeholder="Menf International Tours"') + hbnIn_('hbnCfAr', 'الاسم بالعربي', 'maxlength="120" placeholder="شركة منف للسياحة الدولية"') +
+    '<div class="col-md-8"><label class="small fw-bold" for="hbnCfFile">🖼️ الشعار (PNG/JPG — بيتصغّر تلقائياً)</label><input id="hbnCfFile" type="file" accept="image/png,image/jpeg,image/webp" class="form-control form-control-sm"></div>' +
+    '<div class="col-md-4 d-flex align-items-end gap-2"><div id="hbnCfPrev" style="min-height:40px">' + (cur ? '<img src="' + cur + '" alt="" style="max-height:60px;max-width:180px">' : '<span class="small text-muted">بدون شعار</span>') + '</div>' +
+      '<button type="button" class="btn btn-sm btn-outline-danger' + (cur ? '' : ' d-none') + '" id="hbnCfRmLg">إزالة الشعار</button></div></div>' +
+    '<div class="d-flex gap-2 mt-2"><button type="button" class="btn btn-success btn-sm" id="hbnCfSave">💾 حفظ الشركة</button><button type="button" class="btn btn-outline-secondary btn-sm" id="hbnCfCancel">إلغاء</button></div></div>';
+  document.getElementById('hbnCfEn').value = x.en || ''; document.getElementById('hbnCfAr').value = x.ar || '';
+  var prev = function (u) { document.getElementById('hbnCfPrev').innerHTML = u ? '<img src="' + u + '" alt="" style="max-height:60px;max-width:180px">' : '<span class="small text-muted">بدون شعار</span>'; document.getElementById('hbnCfRmLg').classList.toggle('d-none', !u); };
+  document.getElementById('hbnCfFile').onchange = function () {
+    var fl = this.files && this.files[0], inp = this; if (!fl) return; hbnSt_('hbnCfSt', '⏳ تجهيز الشعار…', 'info');
+    hbcfImg_(fl).then(function (u) { HBCF_.ed.logo = u; prev(u); hbnSt_('hbnCfSt', ''); }, function (e) { inp.value = ''; hbnSt_('hbnCfSt', '⛔ ' + ((e && e.message) || e), 'err'); });
+  };
+  document.getElementById('hbnCfRmLg').onclick = function () { HBCF_.ed.logo = ''; document.getElementById('hbnCfFile').value = ''; prev(''); };
+  document.getElementById('hbnCfCancel').onclick = function () { f.innerHTML = ''; HBCF_.ed = null; hbnSt_('hbnCfSt', ''); };
+  document.getElementById('hbnCfSave').onclick = function () { hbcfSave_(this); };
+  try { document.getElementById('hbnCfEn').focus(); } catch (e) {}
+}
+function hbcfCall_(op, p, btn, msg) {
+  var c = hbcfCache_(); p.have = hbcfHas_(c); if (btn) btn.disabled = true;
+  return glSbRpc_('hb_cfco', { p_op: op, p: p }).then(function (r) {
+      if (btn) btn.disabled = false;
+      var add = {}; if (op === 'save' && p.logo && r && r.id) { var x = (r.rows || []).filter(function (y) { return y.id === r.id; })[0]; if (x && x.lh) add[x.lh] = p.logo; }   // الشعار المرفوع ما بيرجعش من القاعدة (عند الجهاز)
+      hbcfPut_(r, add); HBCF_.ed = null; hbcfDraw_(); hbnSt_('hbnCfSt', r && r.changed === false ? 'ℹ️ مفيش تغيير' : msg); return r; },
+    function (e) { if (btn) btn.disabled = false; hbnSt_('hbnCfSt', '⛔ ' + ((e && e.message) || e), 'err'); });
+}
+function hbcfSave_(btn) {
+  var ed = HBCF_.ed || { id: '' }, en = hbnV_('hbnCfEn'), ar = hbnV_('hbnCfAr');
+  if (!en || !ar) return hbnSt_('hbnCfSt', '⛔ اكتب اسم الشركة بالإنجليزي والعربي', 'err');
+  var p = { id: ed.id, en: en, ar: ar }; if (ed.logo !== undefined) p.logo = ed.logo;   // من غير dflt ⇒ «المُصدِرة» زي ما هي (بتتغير من القايمة فوق بس)
+  hbcfCall_('save', p, btn, '✅ اتحفظت الشركة «' + en + '»');
+}
+function hbcfDel_(id, btn) {
+  var x = hbcfRow_(id); if (!x || !confirm('حذف شركة الإصدار «' + x.en + ' — ' + x.ar + '»؟' + (x.dflt ? ' (هي المُصدِرة حالياً ⇒ التأكيدات هترجع باسم منف)' : '') + ' (التأكيدات اللي اتطبعت قبل كده ما بتتأثرش)')) return;
+  hbcfCall_('del', { id: id }, btn, '🗑️ اتحذفت «' + x.en + '»');
 }
 /* ✅ اعتماد تنبيه «أُلغي/عُدّل بعد تاريخ الدخول» (يُطبَّق التغيير بالكشوف والحسابات) */
 /* 📐 (V4.691) مقاس لوحة بيانات الحجز يُحفظ على الجهاز: يُطبَّق عند فتحها ويُسجَّل عند تغييره بالسحب */
@@ -77258,6 +77463,8 @@ function hbnCore_(box) {
       '<button type="button" class="btn btn-outline-secondary btn-sm" id="hbnApR">↻ تحديث</button><span id="hbnApMeta" class="small text-muted align-self-center"></span></div>' +
       '<div class="table-responsive" style="max-height:420px;overflow:auto;"><table class="table table-sm table-bordered align-middle small mb-0"><thead class="table-light" style="position:sticky;top:0;"><tr><th>الحساب</th><th>النوع</th><th>الدور</th><th>مسؤول البيع</th><th>الموبايل</th><th>ملاحظات</th><th></th></tr></thead><tbody id="hbnApBody"><tr><td colspan="7" class="text-muted">⏳…</td></tr></tbody></table></div><datalist id="hbnApSalesDl"></datalist><div id="hbnApX"></div><div id="hbnApSt"></div>',
       'الحسابات من نوع «آخر» (أسماء رحلات/حسابات خارجية) تُستبعد من متابعة الأرصدة وبيان الأرصدة فقط وتبقى ظاهرة بالحجوزات وكشف الحساب. «🔗 الاسم والربط»: إعادة تسمية الحساب بكل مكان وربطه بحساب عام.') +
+    (hbcfOn_() ? hbnBox_('🏢 شركات إصدار تأكيد الحجز', '<div id="hbnCfCo"><div class="small text-muted">⏳…</div></div>',
+      'الشركات اللي ممكن يصدر باسمها مستند «تأكيد الحجز» (اسم إنجليزي + عربي + شعار). ⭐ الشركة المُصدِرة اللي تختارها هنا هي اللي كل التأكيدات بتطلع باسمها؛ «منف» ⇒ زي ما كان. الشعار بيظهر فوق اسم الشركة أعلى يسار المستند.') : '') +   // 🏢 (V4.893) 659
     '<details class="border rounded p-3 mb-2" id="hbnAdv"><summary class="fw-bold" style="cursor:pointer;">⚙️ متقدم — برنامج الحجوزات المستقل (شيتات العهدة القديمة · مدة الجلسة)</summary><div class="mt-2">' +
       hbnBox_('🗂 ربط شيتات العهدة الخارجية (برنامج الحجوزات)',
         '<div class="form-check mb-2"><input class="form-check-input" type="checkbox" id="hbnCuN"><label class="form-check-label small fw-bold" for="hbnCuN">تفعيل تنبيهات تليجرام لحركات العهدة</label></div>' +
@@ -77324,6 +77531,7 @@ function hbnCore_(box) {
   };
   // بيانات الحسابات
   hbnApLoad_();
+  if (hbcfOn_()) hbcfSet_(true);   // 🏢 (V4.893) شركات إصدار تأكيد الحجز (نداء واحد؛ القاعدة بترد {same} لو ما اتغيرش)
   document.getElementById('hbnApR').onclick = hbnApLoad_;
   document.getElementById('hbnApQ').oninput = function () { clearTimeout(HBNS.apT); HBNS.apT = setTimeout(hbnApRender_, 200); };
   document.getElementById('hbnApT').onchange = hbnApRender_;
