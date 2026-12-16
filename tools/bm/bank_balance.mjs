@@ -134,7 +134,13 @@ async function checkGate(where) {
   if (where !== 'login-page') {
     const txt = await page.evaluate(() => (document.body ? document.body.innerText : '').slice(0, 4000)).catch(() => '');
     if (/\bOTP\b|one[- ]time (password|code)|verification code|رمز التحقق|كود التحقق|رمز التفعيل|كلمة المرور لمرة واحدة/i.test(txt)) throw new Stop('otp', where);
-    if (/change (your )?password|password (has )?expired|تغيير كلمة (السر|المرور)|انتهت صلاحية كلمة/i.test(txt)) throw new Stop('unexpected', where + ':password-change');
+    // (V4.893 · 657) «البنك طالب تغيير كلمة المرور» بس لما يظهر فورم التغيير نفسه (3 خانات: القديمة + الجديدة + التأكيد، أو خانتين واحدة منهم new/confirm).
+    // كلمة «تغيير كلمة المرور» لوحدها في الصفحة (لينك في القايمة مثلاً) مش دليل ⇒ بتتسجل للتشخيص بس ومن غير وقوف.
+    const pw = await page.evaluate(() => [...document.querySelectorAll('input[type="password"]')].filter((e) => e.offsetWidth || e.offsetHeight)
+      .map((e) => [e.name, e.id, e.getAttribute('formcontrolname'), e.getAttribute('autocomplete'), e.placeholder].join(' '))).catch(() => []);
+    const pwTxt = /change (your )?password|password (has )?expired|تغيير كلمة (السر|المرور)|انتهت صلاحية كلمة/i.test(txt);
+    if (pw.length >= 3 || (pw.length >= 2 && (pwTxt || pw.some((t) => /new|confirm|جديد|تأكيد/i.test(t))))) throw new Stop('unexpected', where + ':pw-change-form');
+    if (pwTxt) R.login.pw_text = 1;
   }
 }
 const USER_SELS = ['input[autocomplete="username"]', 'input[formcontrolname*="user" i]', 'input[name*="user" i]', 'input[id*="user" i]', 'input[type="email"]', 'input[name*="login" i]', 'input[type="text"]'];
@@ -196,6 +202,8 @@ async function doLogin(base, user, pw, utype) {
   const ar = await authWait;
   if (!ar) { await checkGate('after-submit'); throw new Stop('unexpected', 'no-auth-response'); }
   R.login.auth_http = ar.status();
+  // (V4.893) 5xx/429 من البنك = عطل عارض مش «كلمة مرور غلط» ⇒ وقوف عادي من غير إيقاف الحساب
+  if (ar.status() >= 500 || ar.status() === 429) { R.login.page_msg = await pageMsg(); throw new Stop('unexpected', 'bank-http-' + ar.status()); }
   if (ar.status() >= 400) { await checkGate('after-submit'); R.login.page_msg = await pageMsg(); throw new Stop('login_failed', 'http-' + ar.status()); }
   if (R.login._authBody === 'otp') throw new Stop('otp', 'auth-response');
   LOGGED_IN = true; curPage = 'home';
