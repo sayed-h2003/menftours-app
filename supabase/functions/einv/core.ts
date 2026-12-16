@@ -203,7 +203,7 @@ export function flowOf(cred: any) {
   const f: any = { ...FLOW_DEFAULT }, ok = (k: string, v: any, re: RegExp) => { if (typeof v === 'string' && re.test(v)) f[k] = v; };
   for (const src of [cred?.flow || {}, cred?.flow_ovr || {}]) {   // المكتشف قبل كده ⇒ وفوقه override المالك
     ok('mode', src.mode, /^(code|ropc|implicit)$/); ok('client_id', src.client_id, /^[A-Za-z0-9_.\-]{3,80}$/); ok('scope', src.scope, /^[A-Za-z0-9_ .:\-]{3,200}$/);
-    ok('redirect_path', src.redirect_path, /^\/[A-Za-z0-9_\-\/]{0,60}$/); ok('taxpayer', src.taxpayer, /^[^<>"]{1,120}$/); ok('taxpayer_rin', src.taxpayer_rin, /^\d{9}$/); ok('user_field', src.user_field, /^[A-Za-z0-9_.\-]{1,60}$/); ok('pw_field', src.pw_field, /^[A-Za-z0-9_.\-]{1,60}$/); ok('search', src.search, /^(issue|sub)$/);
+    ok('redirect_path', src.redirect_path, /^\/[A-Za-z0-9_\-\/]{0,60}$/); ok('taxpayer', src.taxpayer, /^[^<>"]{1,120}$/); ok('taxpayer_rin', src.taxpayer_rin, /^\d{9}$/); ok('user_field', src.user_field, /^[A-Za-z0-9_.\-]{1,60}$/); ok('pw_field', src.pw_field, /^[A-Za-z0-9_.\-]{1,60}$/); ok('search', src.search, /^(issue|sub)$/); ok('keep_json', src.keep_json, /^(on|off)$/);
   }
   return f;
 }
@@ -427,6 +427,8 @@ const dirOf = (h: any, own: Set<string>): 'i' | 'r' => {
   if (has('submitterId', 'issuerId', 'issuerTaxPayerId', 'issuerRin')) return 'i';
   return 'i';
 };
+// (V4.885) نسخة المستند كاملة من نتيجة البحث (source) — من غير حقول Elasticsearch — وبحد 64KB
+const docJsonOf = (h: any) => { const d = h?.source && typeof h.source === 'object' ? h.source : null; if (!d) return null; const t = JSON.stringify(d); if (t.length <= 65536) return d; const { lineItems, ...rest } = d; return { ...rest, _cut: Array.isArray(lineItems) ? lineItems.length : 1 }; };
 const keysOf = (j: any) => (j && typeof j === 'object' && !Array.isArray(j) ? Object.keys(j).slice(0, 25).join(',') : Array.isArray(j) ? '[]' : typeof j);   // تشخيص من غير بيانات
 export function normDoc(d: any, kind: 'inv' | 'rcpt', dir: 'i' | 'r') {
   // (V4.883) بحث البوابة بيرجّع نتايج Elasticsearch: {id, source:{…}, freezeStatus, publicUrl} ⇒ الحقول من source والـuuid من id
@@ -456,8 +458,9 @@ const iso = (ms: number) => new Date(ms).toISOString().slice(0, 19);   // UTC م
 export async function syncAll(ctx: Ctx, E: any, cred: any, S: Session, only?: string[], pre = '') {
   const N: any = {}, errs: string[] = []; let more = false;
   const ing = async (kind: 'doc' | 'code', key: string, rows: any[]) => {
-    for (let i = 0; i < rows.length; i += 200) {
-      const r = await ctx.rpc('einv_ingest', { p_kind: kind, p_rows: rows.slice(i, i + 200) });
+    const B = rows.some((x: any) => x.doc_json) ? 40 : 200;   // (V4.885) الدفعة أصغر لما فيها المستند كامل
+    for (let i = 0; i < rows.length; i += B) {
+      const r = await ctx.rpc('einv_ingest', { p_kind: kind, p_rows: rows.slice(i, i + B) });
       const c = N[key] = N[key] || { new: 0, upd: 0, same: 0, read: 0 };
       if (r?.ok) { c.new += r.new; c.upd += r.upd; c.same += r.same; } else errs.push('ingest ' + key + ' ' + (r?.err || ''));
     }
@@ -467,6 +470,7 @@ export async function syncAll(ctx: Ctx, E: any, cred: any, S: Session, only?: st
   const byIssue = S.bff && flowOf(cred).search !== 'sub';
   const ownSet = new Set<string>(pre ? [pre.slice(0, -1)] : [String(flowOf(cred).taxpayer_rin || '')].filter(Boolean));
   const isoZ = (ms: number) => new Date(ms).toISOString();
+  const keepJson = flowOf(cred).keep_json !== 'off';   // (V4.885) نسخة كاملة: البنود والضرائب وكل حقول البوابة في doc_json (من غير نداء تفاصيل)
   const streams: [string, 'inv' | 'rcpt', 'i' | 'r'][] = [['iss', 'inv', 'i'], ['rec', 'inv', 'r'], ['rcpt_i', 'rcpt', 'i'], ['rcpt_r', 'rcpt', 'r']];
   for (const [key, kind, dir] of streams) {
     if (only && !only.includes(key) && !(byIssue && key === 'iss' && only.includes('rec'))) continue;
@@ -474,6 +478,14 @@ export async function syncAll(ctx: Ctx, E: any, cred: any, S: Session, only?: st
     const ck = cred.cursor?.[pre + key], cur = ck ? Date.parse(ck + (/Z$/.test(ck) ? '' : 'Z')) : NaN;
     const ovl = byIssue && kind === 'inv' ? SEARCH.issueOverlapDays : SEARCH.overlapDays;   // تاريخ الإصدار ممكن يسبق الإرسال بأيام
     let from = isFinite(cur) ? cur - ovl * DAY : Date.parse(String(cred.since) + 'T00:00:00Z') - 2 * 3600000 - (byIssue && kind === 'inv' ? ovl * DAY : 0);
+    // (V4.885) استكمال من «تاريخ البداية» في الإعدادات: لو المؤشر موجود بس الفترة من since لسه ما اتقرتش (أو since اتغير) ⇒ نبدأ منها ونمشي لقدّام. التقدم في <rin>:<key>_bf = "since|to" أو "since|done"
+    const bfK = pre + key + '_bf', bfV = String(cred.cursor?.[bfK] || ''), bfS = bfV.split('|');
+    let bf = false;
+    if (byIssue && kind === 'inv' && isFinite(cur) && cred.since && !(bfS[0] === String(cred.since) && bfS[1] === 'done')) {
+      const bfFrom = bfS[0] === String(cred.since) && isFinite(Date.parse(bfS[1])) ? Date.parse(bfS[1]) : Date.parse(String(cred.since) + 'T00:00:00Z') - 2 * 3600000;
+      if (isFinite(bfFrom) && bfFrom < from) { from = bfFrom; bf = true; }
+      else await ctx.rpc('einv_mark', { p: { cursor: { [bfK]: String(cred.since) + '|done' } } });
+    }
     let done = true;
     while (from < nowMs) {
       if (S.left() < 20000 || S.calls >= MAX_CALLS - 3) { more = true; done = false; break; }
@@ -492,13 +504,13 @@ export async function syncAll(ctx: Ctx, E: any, cred: any, S: Session, only?: st
         if (r.st === -2) return { N, errs, more, login: false };
         if (kind === 'rcpt' && (r.st === 404 || r.st === 403)) { na = true; break; }   // الشركة مش على منظومة الإيصال ⇒ مش خطأ
         if (r.st !== 200) { errs.push(key + ' ' + r.st); ok = false; break; }
-        const rs = rowsOf(r.j); for (const d of rs) { const n = normDoc(d, kind, dir); if (byIssue && kind === 'inv') n.dir = dirOf(d, ownSet); if (n.uuid) rows.push(n); }
+        const rs = rowsOf(r.j); for (const d of rs) { const n: any = normDoc(d, kind, dir); if (byIssue && kind === 'inv' && keepJson) { const j = docJsonOf(d); if (j) n.doc_json = j; } if (byIssue && kind === 'inv') n.dir = dirOf(d, ownSet); if (n.uuid) rows.push(n); }
         if (!pages && !rs.length) (N[key] = N[key] || { new: 0, upd: 0, same: 0, read: 0 }).keys = keysOf(r.j);
         if (!pages && rs[0]?.source && typeof rs[0].source === 'object') { const c = N[key] = N[key] || { new: 0, upd: 0, same: 0, read: 0 }; c.keysS = Object.keys(rs[0].source).slice(0, 80).join(','); c.shape = shapeOf(rs[0].source, ownSet); }   // أسماء الحقول وشكل القيم بس (من غير بيانات)
         if (!pages && rs.length && !rows.length) { const c = N[key] = N[key] || { new: 0, upd: 0, same: 0, read: 0 }; c.got = rs.length; c.keys0 = keysOf(rs[0]); c.keys = keysOf(r.j); }   // صفوف من غير uuid ⇒ أسماء الحقول بس للتشخيص
         const md = r.j?.metadata || {};
         tokn = String(md.continuationToken ?? md.ContinuationToken ?? r.j?.continuationToken ?? '');
-        if (kind === 'inv' && S.bff) tokn = rs.length >= SEARCH.page && pages + 1 < Number(md.totalPages ?? r.j?.totalPages ?? 999) ? 'p' : '';
+        if (kind === 'inv' && S.bff) { const tp = Number(md.totalPages ?? md.TotalPages ?? r.j?.totalPages ?? NaN); tokn = rs.length && (isFinite(tp) ? pages + 1 < tp : rs.length >= SEARCH.page) ? 'p' : ''; if (!pages) (N[key] = N[key] || { new: 0, upd: 0, same: 0, read: 0 }).md = keysOf(md); }   // (V4.885) البوابة ممكن تحدد حجم الصفحة ⇒ بنمشي بـ totalPages
         else if (/^endofresultset$/i.test(tokn) || md.moreReceiptsAvailable === false || rs.length < SEARCH.page) tokn = '';
         pages++;
       } while (tokn && pages < 50);
@@ -513,7 +525,7 @@ export async function syncAll(ctx: Ctx, E: any, cred: any, S: Session, only?: st
       } else if (put.length) await ing('doc', key, put);
       if (na) { N[key].na = true; break; }
       if (!ok) { done = false; more = more || S.left() < 20000; break; }
-      await ctx.rpc('einv_mark', { p: { cursor: { [pre + key]: iso(to) + 'Z' } } });   // النافذة اتقرت كاملة ⇒ المؤشر يتقدم
+      await ctx.rpc('einv_mark', { p: { cursor: { [pre + key]: iso(to) + 'Z', ...(bf ? { [bfK]: String(cred.since) + '|' + (to >= nowMs ? 'done' : iso(to) + 'Z') } : {}) } } });   // النافذة اتقرت كاملة ⇒ المؤشر يتقدم
       from = to;
     }
     if (more) break;   // الوقت/النداءات خلصت ⇒ الباقي في التشغيلة الجاية (خطأ في نوع ⇒ نكمّل الأنواع التانية)
