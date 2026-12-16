@@ -203,7 +203,7 @@ export function flowOf(cred: any) {
   const f: any = { ...FLOW_DEFAULT }, ok = (k: string, v: any, re: RegExp) => { if (typeof v === 'string' && re.test(v)) f[k] = v; };
   for (const src of [cred?.flow || {}, cred?.flow_ovr || {}]) {   // المكتشف قبل كده ⇒ وفوقه override المالك
     ok('mode', src.mode, /^(code|ropc|implicit)$/); ok('client_id', src.client_id, /^[A-Za-z0-9_.\-]{3,80}$/); ok('scope', src.scope, /^[A-Za-z0-9_ .:\-]{3,200}$/);
-    ok('redirect_path', src.redirect_path, /^\/[A-Za-z0-9_\-\/]{0,60}$/); ok('taxpayer', src.taxpayer, /^[^<>"]{1,120}$/); ok('taxpayer_rin', src.taxpayer_rin, /^\d{9}$/); ok('user_field', src.user_field, /^[A-Za-z0-9_.\-]{1,60}$/); ok('pw_field', src.pw_field, /^[A-Za-z0-9_.\-]{1,60}$/); ok('search', src.search, /^(issue|sub)$/); ok('keep_json', src.keep_json, /^(on|off)$/);
+    ok('redirect_path', src.redirect_path, /^\/[A-Za-z0-9_\-\/]{0,60}$/); ok('taxpayer', src.taxpayer, /^[^<>"]{1,120}$/); ok('taxpayer_rin', src.taxpayer_rin, /^\d{9}$/); ok('user_field', src.user_field, /^[A-Za-z0-9_.\-]{1,60}$/); ok('pw_field', src.pw_field, /^[A-Za-z0-9_.\-]{1,60}$/); ok('search', src.search, /^(issue|sub)$/); ok('keep_json', src.keep_json, /^(on|off)$/); ok('full', src.full, /^(on|off)$/);
   }
   return f;
 }
@@ -430,12 +430,13 @@ const dirOf = (h: any, own: Set<string>): 'i' | 'r' => {
 // (V4.885) نسخة المستند كاملة من نتيجة البحث (source) — من غير حقول Elasticsearch — وبحد 64KB
 const docJsonOf = (h: any) => { const d = h?.source && typeof h.source === 'object' ? h.source : null; if (!d) return null; const t = JSON.stringify(d); if (t.length <= 65536) return d; const { lineItems, ...rest } = d; return { ...rest, _cut: Array.isArray(lineItems) ? lineItems.length : 1 }; };
 const keysOf = (j: any) => (j && typeof j === 'object' && !Array.isArray(j) ? Object.keys(j).slice(0, 25).join(',') : Array.isArray(j) ? '[]' : typeof j);   // تشخيص من غير بيانات
+const tyUp = (t: string | null) => (t && /^[a-z]{1,2}$/i.test(t) ? t.toUpperCase() : t);   // (651) البوابة بترجّع 'I' و 'i' (و C/c و D/d) لنفس النوع
 export function normDoc(d: any, kind: 'inv' | 'rcpt', dir: 'i' | 'r') {
   // (V4.883) بحث البوابة بيرجّع نتايج Elasticsearch: {id, source:{…}, freezeStatus, publicUrl} ⇒ الحقول من source والـuuid من id
   if (d && typeof d.source === 'object' && d.source) { const h = d; d = { ...h.source }; if (d.uuid == null && d.UUID == null && typeof h.id === 'string') d.uuid = h.id; if (d.freezeStatus == null && h.freezeStatus != null) d.freezeStatus = h.freezeStatus; }
   const x: any = {}; for (const [k, a] of [['cancelReq', 'cancelRequestDate'], ['rejectReq', 'rejectRequestDate'], ['cancelDelay', 'cancelRequestDelayedDate'], ['rejectDelay', 'rejectRequestDelayedDate'], ['freeze', 'freezeStatus.status'], ['late', 'lateSubmissionRequestNumber']]) { const v = pk1(d, a); if (v != null) x[k] = str(v, 60); }
   return { uuid: str(pk1(d, 'uuid', 'UUID', 'Uuid', 'documentUuid', 'documentUUID', 'document.uuid'), 64), kind, dir,
-    internal_id: str(pk1(d, 'internalId', 'internalID', 'receiptNumber'), 120), type: str(pk1(d, 'typeName', 'documentType', 'documentTypeNamePrimaryLang', 'typeNamePrimaryLang', 'documentTypeNameAr', 'documentTypeNameEn'), 60),
+    internal_id: str(pk1(d, 'internalId', 'internalID', 'receiptNumber'), 120), type: tyUp(str(pk1(d, 'typeName', 'documentType', 'documentTypeNamePrimaryLang', 'typeNamePrimaryLang', 'documentTypeNameAr', 'documentTypeNameEn'), 60)),   /* (651) i/c/d ⇒ I/C/D */
     type_ver: str(pk1(d, 'typeVersionName', 'documentTypeVersion', 'typeVersion'), 20),
     issuer_id: str(pk1(d, 'issuerId', 'issuer.id', 'seller.rin', 'submitterId', 'issuerTaxPayerId'), 40)   /* (V4.884) issuerTaxPayerId في البحث رقم داخلي للبوابة، الرقم الضريبي في submitterId */, issuer_name: str(pk1(d, 'issuerName', 'issuer.name', 'seller.companyTradeName', 'issuerTaxPayerName', 'submitterName'), 200),
     receiver_id: str(pk1(d, 'receiverId', 'receiver.id', 'buyer.id', 'recipientId', 'recipientTaxPayerId'), 40), receiver_name: str(pk1(d, 'receiverName', 'receiver.name', 'buyer.name', 'buyerName', 'recipientName'), 200),
@@ -548,6 +549,56 @@ export async function syncAll(ctx: Ctx, E: any, cred: any, S: Session, only?: st
   return { N, errs, more, login: true };
 }
 
+// ══ (651) التمريرة العميقة: تفاصيل المستند الكاملة (details) ⇒ doc_json.full — كل حقول البوابة (العناوين، أمر الشراء/البيع، وصف البند والكود الداخلي، الدفع، التسليم…) ══
+//  بعد البحث بتاع كل الشركات (من الوقت/النداءات اللي فاضلة): einv_full_need ⇒ GET details (نفس الجلسة + PACE_MS) ⇒ einv_full_put (دفعات ≤ 25).
+//  الرد: زي «Get Document Details» العلني: حقول فوق + document (نص JSON أو object) — وبنقبل كمان invoiceLines فوق، أو الكل جوه result/data.
+//  غير 200 ⇒ {err:'st <code>'} (القاعدة بتفوّته 24 ساعة) · 429/شبكة ⇒ وقف من غير تسجيل · الإيقاف: einv_flow {"full":"off"} أو p2.einv_full.
+export const FULL_BATCH = 25;
+const FULL_DROP = /^(signatures?|pdf|pdfFile|pdfBase64|base64|documentPdf|printedDocument|qrCodeImage|image)$/i;
+const fullClean = (o: any) => { const out: any = {}; for (const [k, v] of Object.entries(o || {})) { if (FULL_DROP.test(k)) continue; if (typeof v === 'string' && v.length > 20000) continue; out[k] = v; } return out; };   // من غير base64/PDF/توقيعات كبيرة
+export function fullOf(j: any): any | null {
+  if (!j || typeof j !== 'object' || Array.isArray(j)) return null;
+  let top = j;
+  for (let i = 0; i < 2; i++) for (const k of ['result', 'data', 'value']) { const v = top?.[k]; if (v && typeof v === 'object' && !Array.isArray(v) && (v.document != null || v.invoiceLines || v.uuid || v.issuer)) { top = v; break; } }
+  let doc = top.document;
+  if (typeof doc === 'string') { try { doc = JSON.parse(doc); } catch { doc = null; } }
+  if (doc && typeof doc === 'object' && !Array.isArray(doc) && doc.document && typeof doc.document === 'object' && !doc.invoiceLines) doc = doc.document;   // document متداخل مرتين
+  const { document: _d, ...rest } = top;
+  const out = { ...(doc && typeof doc === 'object' && !Array.isArray(doc) ? fullClean(doc) : {}), ...fullClean(rest) };   // الحالة الحالية (فوق) بتغلب
+  return Object.keys(out).length ? out : null;
+}
+export async function deepPass(ctx: Ctx, S: Session, cred: any, rin: string): Promise<{ F: any; more: boolean }> {
+  const F: any = { need: 0, got: 0, err: 0 };
+  if (flowOf(cred).full === 'off') { F.off = 'flow'; return { F, more: false }; }
+  if (!/^\d{9}$/.test(rin)) { F.skip = 'rin'; return { F, more: false }; }
+  if (S.failed) { F.skip = 'login'; return { F, more: false }; }
+  const room = MAX_CALLS - S.calls;
+  const nd = await ctx.rpc('einv_full_need', { p: { rin, n: Math.max(1, Math.min(200, room)) } });
+  if (!nd?.ok) { F.dberr = String(nd?.err || nd?.code || 'need').slice(0, 60); return { F, more: false }; }
+  if (nd.off) { F.off = 'db'; return { F, more: false }; }
+  F.need = Number(nd.need) || 0;
+  const us: string[] = Array.isArray(nd.u) ? nd.u.map(String) : [];
+  let buf: any[] = [], stop = '';
+  const flush = async () => { if (!buf.length) return; const r = await ctx.rpc('einv_full_put', { p: { rows: buf } }); buf = []; if (!r?.ok) F.dberr = String(r?.err || r?.code || 'put').slice(0, 60); else if (r.off) F.off = 'db'; };
+  for (const u of us) {
+    if (S.left() < 20000) { stop = 'time'; break; }
+    if (S.calls >= MAX_CALLS) { stop = 'calls'; break; }
+    if (!/^[0-9A-Za-z]{10,64}$/.test(u)) { buf.push({ uuid: u, err: 'uuid' }); F.err++; continue; }   // الحارس ما بيسمحش بغيره
+    const r = await S.get('/api/v1.0/documents/' + u + '/details');
+    if (r.st === -1) { stop = 'calls'; break; }
+    if (r.st === -2) { stop = 'login'; break; }
+    if (r.st === 0 || r.st === 429 || r.st === 401) { stop = 'st ' + r.st; break; }   // شبكة/ضغط ⇒ نقف من غير ما نعلّم المستند
+    if (r.st !== 200) { buf.push({ uuid: u, err: 'st ' + r.st }); F.err++; }
+    else { const f = fullOf(r.j); if (f) { buf.push({ uuid: u, full: f }); F.got++; } else { buf.push({ uuid: u, err: 'empty ' + keysOf(r.j) }); F.err++; } }
+    if (buf.length >= FULL_BATCH) await flush();
+    if (F.off) break;
+  }
+  await flush();
+  if (stop) F.stop = stop;
+  return { F, more: !F.off && !F.dberr && stop !== 'login' && F.got + F.err < F.need };
+}
+const fullOn = (only?: string[]) => !only || only.some((k) => k === 'iss' || k === 'rec' || k === 'full');
+
 export const STOP_MSG: Record<string, string> = {
   bad_pw: 'البوابة رفضت اسم المستخدم/كلمة المرور — اتوقفنا من أول مرة علشان الحساب ما يتقفلش. ادخل البوابة من عندك واتأكد، وبعدين احفظ كلمة المرور من جديد أو «جرّب تاني» من الإعدادات.',
   captcha: 'صفحة الدخول طلبت كابتشا — الدخول التلقائي اتوقف. محتاج قرار: الدخول من السيرفر مش هيعدّي الكابتشا (البديل: System API الرسمي لاحقاً).',
@@ -601,6 +652,10 @@ export async function runSync(ctx: Ctx, mode: string, who: string, hint: any = {
   let R: any;
   try { R = await syncAll(ctx, E, cred, S, Array.isArray(hint?.only) ? hint.only : undefined); }
   catch (e) { R = { N: {}, errs: [String((e as Error)?.message || e).slice(0, 120)], more: false, login: true }; }
+  if (R.login && !R.more && !S.failed && fullOn(Array.isArray(hint?.only) ? hint.only : undefined)) {   // (651) التمريرة العميقة بالباقي من الوقت/النداءات
+    const rin = String(flowOf(cred).taxpayer_rin || '') || rinsOf(S.s?.at || '')[0] || '';
+    try { const D = await deepPass(ctx, S, cred, rin); R.N.full = D.F; R.more = D.more; } catch (e) { R.N.full = { err: 0, x: String((e as Error)?.message || e).slice(0, 80) }; }
+  }
   await finishLogin(ctx, S, who);
   const ok = R.login && !R.errs.length;
   if (ok) {
@@ -649,6 +704,7 @@ async function runSyncMulti(ctx: Ctx, who: string, hint: any, cred: any, id: any
   const only = Array.isArray(hint?.only) ? hint.only : undefined, map = sessMapOf(cred), base = { ...cred };
   const N: any = {}, agg: any = {}, out: any[] = [], coSt: any = {}, errs: string[] = [];
   let calls = 0, more = false, acct: LoginOut | null = null, flow: any = null;
+  const deep: { co: Co; S: Session; N: any }[] = [];   // (651) الشركات اللي اتقرت كاملة ⇒ التمريرة العميقة بعد البحث بتاع الكل
   for (const co of cos) {
     if (BUDGET_MS - (ctx.now() - t0) < 30000 || calls >= MAX_CALLS - 5) { more = true; break; }
     const S = coSession(ctx, E, base, co, map, all.length, t0, calls);
@@ -673,6 +729,22 @@ async function runSyncMulti(ctx: Ctx, who: string, hint: any, cred: any, id: any
     out.push({ rin: co.rin, nm: co.nm, ok: okc, n: R.N, ...(okc ? {} : { err: R.errs[0] || '' }) });
     for (const e of R.errs) errs.push(coName(co) + ': ' + e);
     if (R.more) { more = true; break; }
+    if (R.login && fullOn(only)) deep.push({ co, S, N: R.N });
+  }
+  // (651) التمريرة العميقة: بالترتيب نفسه (الأقدم مزامنة الأول) بالباقي من الوقت/النداءات — شركة فيها باقي ⇒ more (والشركات اللي بعدها دورها المرة الجاية)
+  if (!more && !acct) {
+    const fa: any = { need: 0, got: 0, err: 0 };
+    for (const x of deep) {
+      if (BUDGET_MS - (ctx.now() - t0) < 25000 || calls >= MAX_CALLS) { more = true; break; }
+      x.S.calls = calls;
+      let D: { F: any; more: boolean };
+      try { D = await deepPass(ctx, x.S, base, x.co.rin); } catch (e) { D = { F: { err: 0, x: String((e as Error)?.message || e).slice(0, 80) }, more: false }; }
+      calls = x.S.calls; x.N.full = D.F; for (const f of ['need', 'got', 'err']) fa[f] += Number(D.F[f]) || 0;
+      if (x.S.changed) { if (x.S.s) map[x.co.rin] = x.S.s; else delete map[x.co.rin]; }
+      if (x.S.failed && !x.S.failed.co) { acct = x.S.failed; break; }
+      if (D.more) { more = true; break; }
+    }
+    if (deep.length) agg.full = fa;
   }
   await putMap(ctx, cred, map);   // الجلسات مرة واحدة في الآخر (لو اتغيرت بس)
   const ok = !acct && out.length > 0 && out.every((x) => x.ok);
