@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V4.886  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V4.888  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -6334,6 +6334,7 @@ input[type="date"]:not(:focus):not(:valid) {
   #einvRoot.einv-dense .einv-tbl td, #einvRoot.einv-dense .einv-tbl th{ padding:1px 5px; font-size:11.5px; } #einvRoot.einv-comfy .einv-tbl td{ padding:9px 8px; font-size:13.5px; }
   #section-einv .einv-set{ background:#fff; border:1px solid var(--ivB); border-radius:14px; margin:8px 0; box-shadow:0 6px 18px rgba(15,59,70,.08); border-top:4px solid var(--ivG); }
   #section-einv .einv-seth{ display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:8px 12px; border-bottom:1px solid #f1f5f9; } #section-einv .einv-setb{ padding:10px 12px; }
+  .einv-lang{ vertical-align:middle; } .einv-lang button{ padding:3px 10px !important; min-width:34px; } .einv-en{ text-align:left; } .einv-en .einv-pci, .einv-en .einv-kvi{ text-align:left; }   /* (V4.888) ع / EN */
   .einv-sett{ display:inline-flex; gap:3px; background:#f1f5f9; border-radius:10px; padding:3px; flex-wrap:wrap; } .einv-sett button{ border:0; background:transparent; border-radius:8px; padding:4px 10px; font-size:12px; font-weight:700; color:#475569; } .einv-sett button.on{ background:#fff; color:#0f3b46; box-shadow:0 1px 3px rgba(0,0,0,.12); }
   .einv-cl{ border:1px solid #e6e9ef; border-radius:10px; max-height:360px; overflow:auto; } .einv-cli{ display:flex; justify-content:space-between; align-items:center; gap:8px; padding:4px 8px; border-bottom:1px solid #f1f5f9; font-size:12.5px; } .einv-cli.off{ color:#94a3b8; background:#f8fafc; }
   .einv-dlg.xl{ width:min(1240px,98vw); } .einv-dlg .einv-hd a.einv-btn{ text-decoration:none; display:inline-block; }
@@ -13274,7 +13275,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "4.886";
+var CLIENT_APP_VERSION = "4.888";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -59656,7 +59657,7 @@ function euSync_(force) {
    أو التلقائي لو اتفتح (p2.einv_cron — مقفول افتراضياً). العرض بالفرق ({same}/since) والذاكرة بس (مفيش تخزين محلي للبيانات).
    الـPDF والتفاصيل من البوابة وقت الطلب (مش بيتخزنوا). الصلاحيات: einv.view (عرض/تفاصيل/PDF/Excel) · einv.sync (مزامنة) · الإعدادات للمدير.
    الإيقاف: localStorage.v856_off_einv='1' (الشاشة + الإعدادات + الرابط) · p2.einv_read من القاعدة. */
-var EIV = { tab: 'iss', c: {}, ov: null, q: '', busy: false, _hd: {}, _vis: [], co: '' };
+var EIV = { tab: 'iss', c: {}, ov: null, q: '', busy: false, _hd: {}, _vis: [], co: '', cs: [] };   // (V4.888) cs = الشركات المختارة (فاضية = الكل) · co = لو شركة واحدة بس
 var EIVS = { d: null, busy: false, msg: '', cos: null };
 function einvOn_() { try { return localStorage.getItem('v856_off_einv') !== '1'; } catch (e) { return true; } }
 function einvCan_() { return einvOn_() && typeof hasPermission === 'function' && (hasPermission('admin') || hasPermission('all') || hasPermission('einv.view') || hasPermission('einv.sync')); }
@@ -59675,9 +59676,26 @@ function einvDt_(s, time) { var t = einvMs_(s); if (isNaN(t)) return ''; var d =
 function einvAgo_(t) { var m = Math.round((Date.now() - einvMs_(t)) / 60000); return !isFinite(m) ? '' : m < 1 ? 'الآن' : m < 60 ? 'منذ ' + m + ' دقيقة' : m < 1440 ? 'منذ ' + Math.round(m / 60) + ' ساعة' : 'منذ ' + Math.round(m / 1440) + ' يوم'; }
 var EINV_TY_ = { I: 'فاتورة', C: 'إشعار دائن', D: 'إشعار مدين', i: 'فاتورة', c: 'إشعار دائن', d: 'إشعار مدين', II: 'فاتورة تصدير', EI: 'فاتورة تصدير', R: 'إيصال', r: 'إيصال' };
 var EINV_ST_ = { Valid: ['صالحة', 'ok'], Invalid: ['غير صالحة', 'dg'], Cancelled: ['ملغاة', 'mu'], Rejected: ['مرفوضة', 'dg'], Submitted: ['مُرسلة', 'in'], Approved: ['معتمد', 'ok'], Pending: ['قيد المراجعة', 'wr'] };
-function einvStL_(s) { var x = EINV_ST_[s] || EINV_ST_[String(s || '').charAt(0).toUpperCase() + String(s || '').slice(1).toLowerCase()]; return x ? x[0] : String(s || ''); }
-function einvSt_(s) { if (!s) return ''; var x = EINV_ST_[s] || EINV_ST_[String(s).charAt(0).toUpperCase() + String(s).slice(1).toLowerCase()]; return '<span class="einv-pill ' + (x ? x[1] : 'mu') + '">' + einvE_(x ? x[0] : s) + '</span>'; }
-function einvTy_(t) { return EINV_TY_[t] || String(t || ''); }
+/* (V4.888) «ع / EN»: بيانات الفاتورة (العناوين/النوع/الحالة/الضرائب/الوحدات) بالعربي أو بالإنجليزي زي بوابة الضرائب — أزرار البرنامج نفسها بتفضل عربي.
+   التفضيل لكل مستخدم في einv_ui_<user>.lang (الافتراضي 'ar') · الإيقاف المحلي: localStorage.v888_off_einvlang='1' ⇒ الزرار بيختفي والعرض زي الأول. */
+function einvLangOn_() { try { return einvUi_() && localStorage.getItem('v888_off_einvlang') !== '1'; } catch (e) { return false; } }
+function einvLangLd_() { EIV.lng = einvLangOn_() && einvPref_().lang === 'en' ? 'en' : 'ar'; return EIV.lng; }
+function einvEn_() { return EIV.lng === 'en'; }
+function einvT_(ar, en) { return EIV.lng === 'en' ? en : ar; }
+var EINV_TY_EN_ = { I: 'Invoice', C: 'Credit Note', D: 'Debit Note', II: 'Export Invoice', EI: 'Export Invoice', R: 'Receipt' };
+var EINV_ST_EN_ = { Valid: 'Valid', Invalid: 'Invalid', Cancelled: 'Cancelled', Rejected: 'Rejected', Submitted: 'Submitted', Approved: 'Approved', Pending: 'Pending' };
+function einvStL_(s) { var c = String(s || '').charAt(0).toUpperCase() + String(s || '').slice(1).toLowerCase(), x = EINV_ST_[s] || EINV_ST_[c]; return x ? (EIV.lng === 'en' ? EINV_ST_EN_[EINV_ST_[s] ? s : c] : x[0]) : String(s || ''); }
+function einvSt_(s) { if (!s) return ''; var x = EINV_ST_[s] || EINV_ST_[String(s).charAt(0).toUpperCase() + String(s).slice(1).toLowerCase()]; return '<span class="einv-pill ' + (x ? x[1] : 'mu') + '">' + einvE_(einvStL_(s)) + '</span>'; }
+function einvTy_(t) { return EIV.lng === 'en' ? EINV_TY_EN_[String(t || '').toUpperCase()] || String(t || '') : EINV_TY_[t] || String(t || ''); }
+function einvLangSw_() { var en = einvEn_(); return '<span class="einv-sett einv-lang" title="لغة بيانات الفاتورة — زي بوابة الضرائب"><button class="' + (en ? '' : 'on') + '" data-lang="ar" onclick="einvLangSet_(\'ar\')">ع</button><button class="' + (en ? 'on' : '') + '" data-lang="en" onclick="einvLangSet_(\'en\')">EN</button></span>'; }
+function einvLangBar_() { var s = document.getElementById('einvLangT'); if (s) s.innerHTML = einvLangOn_() ? einvLangSw_() : ''; }
+function einvLangSet_(v) {
+  if (!einvLangOn_()) return; var P = einvPref_(); if (v === 'en') P.lang = 'en'; else delete P.lang; einvPrefSet_(P); einvLangLd_();
+  Object.keys(_TBL_STATE_).forEach(function (id) { if (id.indexOf('einv_') === 0 && _TBL_STATE_[id]) _TBL_STATE_[id].colFilters = {}; });   // قيم فلاتر الأعمدة (النوع/الحالة) بتتغير مع اللغة
+  var fp = document.getElementById('mfColFilterPop'); if (fp) fp.classList.remove('show');
+  einvDraw_(); einvLangBar_(); if (EIV._dp && document.getElementById('einvDetOv')) einvDetPaint_.apply(null, EIV._dp);
+  if (document.getElementById('einvCust')) einvCust_();
+}
 function einvEdge_(body, blob) {   // دالة الحافة einv برمز الجلسة
   var c = (window.__hbSupaCfg && window.__hbSupaCfg()) || null;
   if (!c || !c.url || !c.token || typeof fetch !== 'function') return Promise.resolve({ error: 'الاتصال بقاعدة البيانات غير متاح الآن' });
@@ -59700,11 +59718,11 @@ function einvInit_() {
   if (!root.dataset.ready) {
     root.dataset.ready = '1';
     if (einvUi_()) {   // (V4.885) التخصيص المحفوظ: التبويب والشركة الافتراضية + الكثافة
-      var P = einvPref_(); if (P.tab && EINV_TABS_.some(function (x) { return x[0] === P.tab; })) EIV.tab = P.tab; if (P.co) EIV.co = P.co;
+      var P = einvPref_(); if (P.tab && EINV_TABS_.some(function (x) { return x[0] === P.tab; })) EIV.tab = P.tab; einvCsSet_(Array.isArray(P.cos) ? P.cos : (P.co ? [P.co] : []));
     }
     root.innerHTML = '<div id="einvHead"></div><div id="einvSetPanel"></div><div class="einv-bar"><div id="einvTabs" class="einv-tabs"></div></div>' +
       '<div class="einv-tools"><div class="einv-search"><input id="einvQ" placeholder="بحث: رقم / اسم / رقم تسجيل / UUID…" oninput="EIV.q=this.value;clearTimeout(EIV.qt);EIV.qt=setTimeout(einvDraw_,250)"></div>' +
-      '<span id="einvCoF"></span><span id="einvCnt" class="einv-mut"></span><span id="einvHfChip"></span><div class="einv-act"><button class="einv-btn" onclick="einvXlsx_()" title="تصدير الصفوف الظاهرة (بعد الفلاتر) لملف Excel">📥 Excel</button></div></div><div id="einvFlt"></div><div id="einvSum"></div><div id="einvBody"></div>';
+      '<span id="einvCoF"></span><span id="einvCnt" class="einv-mut"></span><span id="einvHfChip"></span><div class="einv-act"><span id="einvLangT"></span><button class="einv-btn" onclick="einvXlsx_()" title="تصدير الصفوف الظاهرة (بعد الفلاتر) لملف Excel">📥 Excel</button></div></div><div id="einvFlt"></div><div id="einvSum"></div><div id="einvBody"></div>';
   }
   root.classList.toggle('einv-dense', einvUi_() && einvPref_().dens === 'c'); root.classList.toggle('einv-comfy', einvUi_() && einvPref_().dens === 'w');
   einvLoadOv_();
@@ -59719,12 +59737,28 @@ function einvLoadOv_() {
 }
 // (646) فلتر الشركة: بيتطبق على الصفوف اللي في الذاكرة (المُصدر أو المستلم = رقم الشركة) ⇒ تغيير الفلتر من غير تحميل تاني
 function einvCos_() { var o = EIV.ov; return einvCoOn_() && o && Array.isArray(o.cos) ? o.cos : []; }
+function einvCsOff_() { try { return localStorage.getItem('v888_off_cosync') === '1'; } catch (e) { return false; } }
+function einvCsSet_(a) { a = (a || []).filter(function (x, i, A) { return x && A.indexOf(x) === i; }).map(String); EIV.cs = a; EIV.co = a.length === 1 ? a[0] : ''; }
+function einvCsL_() { return EIV.co && !(EIV.cs.length === 1 && EIV.cs[0] === EIV.co) ? [EIV.co] : EIV.cs; }   // الاختيار الفعلي (EIV.co لوحده لو اتحط مباشرة)
+function einvCsIn_(rin) { var a = einvCsL_(); return !a.length || a.indexOf(String(rin || '')) >= 0; }
+// (V4.888) اختيار متعدد للشركات: الفلتر + المزامنة بتاخد المختار بس · «كل الشركات» = الكل
+function einvCsPick_(rin, on) {
+  var L = einvCos_().map(function (c) { return c.rin; }), a = EIV.cs.length ? EIV.cs.slice() : [];
+  if (!rin) a = []; else if (on) { if (!a.length) a = []; a.push(rin); } else { if (!a.length) a = L.slice(); a = a.filter(function (x) { return x !== rin; }); }
+  if (a.length >= L.length) a = [];
+  einvCsSet_(a); var P = einvPref_(); delete P.co; if (a.length) P.cos = a; else delete P.cos; einvPrefSet_(P);
+  einvCoF_(); einvHead_(); einvDraw_();
+}
 function einvCoF_() {
   var s = document.getElementById('einvCoF'), L = einvCos_(), E = einvE_; if (!s) return;
-  if (EIV.co && !L.some(function (c) { return c.rin === EIV.co; })) EIV.co = '';
-  if (!L.length) { s.innerHTML = ''; return; }
-  s.innerHTML = '<select class="form-select form-select-sm" style="width:auto;max-width:300px;display:inline-block" title="فلتر الشركة (المُصدر أو المستلم)" onchange="EIV.co=this.value;einvHead_();einvDraw_()"><option value="">🏢 كل الشركات</option>' +
-    L.map(function (c) { return '<option value="' + E(c.rin) + '"' + (EIV.co === c.rin ? ' selected' : '') + '>' + E(c.nm) + ' (' + E(c.rin) + ')' + (c.on ? '' : ' — مش مفعّلة') + '</option>'; }).join('') + '</select>';
+  if (!L.length) { s.innerHTML = ''; return; }   // الشركات لسه ما وصلتش ⇒ الاختيار المحفوظ يفضل
+  einvCsSet_(EIV.cs.filter(function (r) { return L.some(function (c) { return c.rin === r; }); }));
+  var lbl = !EIV.cs.length ? '🏢 كل الشركات' : EIV.cs.length === 1 ? '🏢 ' + E(((L.filter(function (c) { return c.rin === EIV.cs[0]; })[0] || {}).nm || EIV.cs[0]).slice(0, 40)) : '🏢 ' + EIV.cs.length + ' شركات';
+  var op = s.querySelector('details') && s.querySelector('details').open;
+  s.innerHTML = '<details class="einv-cod" style="display:inline-block;position:relative"' + (op ? ' open' : '') + '><summary class="form-select form-select-sm" style="width:auto;max-width:300px;display:inline-block;cursor:pointer" title="الشركات (فلتر العرض والمزامنة) — اختار واحدة أو أكتر">' + lbl + '</summary>' +
+    '<div style="position:absolute;z-index:1060;background:#fff;border:1px solid #ccd;border-radius:6px;padding:6px 10px;min-width:260px;box-shadow:0 4px 14px rgba(0,0,0,.15)">' +
+    '<label style="display:block;white-space:nowrap;font-weight:600"><input type="checkbox" ' + (EIV.cs.length ? '' : 'checked ') + 'onchange="einvCsPick_(\'\', true)"> كل الشركات</label>' +
+    L.map(function (c) { return '<label style="display:block;white-space:nowrap"><input type="checkbox" data-rin="' + E(c.rin) + '"' + (EIV.cs.length && EIV.cs.indexOf(c.rin) >= 0 ? ' checked' : '') + ' onchange="einvCsPick_(this.getAttribute(\'data-rin\'), this.checked)"> ' + E(c.nm) + ' (' + E(c.rin) + ')' + (c.on ? '' : ' — مش مفعّلة') + '</label>'; }).join('') + '</div></details>';
 }
 function einvCoSt_(s) { if (!s || !s.at) return '<span class="text-muted">لسه</span>'; return (s.ok ? '<span class="text-success">✓ تمام</span>' : '<span class="text-danger">⚠️ ' + einvE_(String(s.err || s.st || '').slice(0, 160)) + '</span>') + ' <span class="text-muted">' + einvAgo_(s.at) + '</span>'; }
 function einvCoOf_(u) {   // الشركة بتاعة المستند (للتفاصيل/PDF بجلستها)
@@ -59736,7 +59770,7 @@ function einvHead_() {
   var h = document.getElementById('einvHead'), o = EIV.ov; if (!h || !o) return;
   var tp = o.taxpayer || {}, nm = tp.taxpayer_name || tp.name || tp.company_name || tp.org_name || 'الشركة', rin = tp.taxpayer_rin || tp.rin || tp.tin || tp.registration_number || '';
   var cos = einvCos_(), coSel = EIV.co ? cos.filter(function (c) { return c.rin === EIV.co; })[0] : null;   // (646)
-  if (coSel) { nm = coSel.nm; rin = coSel.rin; } else if (cos.length > 1) { nm = cos.length + ' شركات'; rin = ''; }
+  if (coSel) { nm = coSel.nm; rin = coSel.rin; } else if (EIV.cs.length > 1) { nm = EIV.cs.length + ' شركات (مختارة)'; rin = ''; } else if (cos.length > 1) { nm = cos.length + ' شركات'; rin = ''; }
   var coLine = cos.length ? '<div class="einv-mut2 mt-1">🏢 ' + cos.filter(function (c) { return c.on; }).map(function (c) { return '<span title="' + einvE_(c.rin) + '">' + einvE_(c.nm.slice(0, 40)) + ': ' + einvCoSt_((o.co_st || {})[c.rin]) + '</span>'; }).join(' · ') + '</div>' : '';
   var run = o.run || {}, al = o.alert, lock = o.lock;
   var stTxt = run.at ? '<span class="einv-dot ' + (run.ok ? 'ok' : run.ok === false ? 'wr' : '') + '"></span>آخر مزامنة ' + einvAgo_(run.at) + ' <span class="einv-mut">(' + einvDt_(run.at, 1) + (run.mode === 'auto' ? ' · تلقائي' : '') + ')</span>' +
@@ -59747,7 +59781,7 @@ function einvHead_() {
     '<div class="einv-hero"><div class="einv-co"><div class="einv-logo">🧾</div><div><div class="einv-co-n">' + einvE_(nm) + (o.env === 'preprod' ? ' <span class="einv-env">بيئة تجريبية (preprod)</span>' : '') + '</div>' +
       '<div class="einv-co-s">' + (rin ? 'رقم التسجيل الضريبي <b dir="ltr">' + einvE_(rin) + '</b> · ' : '') + 'الفاتورة الإلكترونية — قراءة بس من بوابة مصلحة الضرائب</div></div></div>' +
       '<div class="einv-kpis">' + [['iss', '📤', 'مصدرة'], ['rec', '📥', 'مستلمة'], ['rcpt', '🧾', 'إيصالات'], ['code', '🏷️', 'أكواد']].map(function (k) { return '<button class="einv-kpi' + (EIV.tab === k[0] ? ' on' : '') + '" onclick="einvTab_(\'' + k[0] + '\')"><span>' + k[1] + ' ' + k[2] + '</span><b>' + Number((o.n || {})[k[0]] || 0).toLocaleString('en-US') + '</b></button>'; }).join('') + '</div>' +
-      '<div class="einv-sync">' + (o.can_sync ? '<button id="einvSyncBtn" class="einv-btn pri" onclick="einvSync_()"' + (EIV.busy || (EIV.sl && EIV.sl.on) || !o.ready || lock ? ' disabled' : '') + '>' + (EIV.busy ? '⏳ بيقرا من البوابة… (لحد دقيقتين)' : '🔄 مزامنة الآن') + '</button>' : '') +
+      '<div class="einv-sync">' + (o.can_sync ? '<button id="einvSyncBtn" class="einv-btn pri" onclick="einvSync_()"' + (EIV.busy || (EIV.sl && EIV.sl.on) || !o.ready || lock ? ' disabled' : '') + '>' + (EIV.busy ? '⏳ بيقرا من البوابة… (لحد دقيقتين)' : '🔄 مزامنة الآن' + (einvCsL_().length && !einvCsOff_() ? ' (' + (einvCsL_().length === 1 ? 'الشركة المختارة' : einvCsL_().length + ' شركات') + ')' : '')) + '</button>' : '') +
         (EIV.sl && EIV.sl.on ? ' <span id="einvSyncLoop" class="einv-mut2"><b>⏳ بيكمّل… (' + EIV.sl.n + ')</b> <button class="einv-btn sm" id="einvSyncStop" onclick="einvSyncStop_()" title="وقف الاستكمال التلقائي بعد الجولة دي">⏹ إيقاف</button></span>' : '') +
         (o.admin && einvAdm_() ? ' <button class="einv-btn' + (einvUi_() ? ' einv-gear' : '') + '" onclick="einvGoSet_()" title="إعدادات البوابة وتخصيص الشاشة (المدير)">⚙️' + (einvUi_() ? ' الإعدادات' : '') + '</button>' : '') + '<div class="einv-mut2">' + stTxt + '</div>' +
         '<div class="einv-mut2">' + (o.cron_on && o.auto_h ? '⏱️ تلقائي كل ' + o.auto_h + ' ساعة (ساعات العمل)' : '⏱️ التلقائي متوقف — يدوي بس') + '</div></div></div>' + coLine;
@@ -59790,17 +59824,17 @@ function einvOrd_(k, rows) {
 // عمود: k · l العنوان · v(row) · t: '' نص · 'n' رقم · 'd' تاريخ · 'x' أزرار (من غير فلتر)
 function einvCols_(k) { return einvColsPref_(k, einvCols0_(k, false)); }   // (V4.885) ترتيب/إخفاء الأعمدة من «تخصيص الشاشة»
 function einvCols0_(k, allCo) {   // allCo: كل الأعمدة الممكنة (لشاشة التخصيص) من غير شرط «كل الشركات»
-  var C = function (kk, l, v, t) { return { k: kk, label: l, v: v, t: t || '' }; };
+  var C = function (kk, l, v, t) { return { k: kk, label: l, v: v, t: t || '' }; }, T = einvT_;
   if (k === 'iss' || k === 'rec') return (einvCos_().length && einvDocCoOn_() && (allCo || !EIV.co) ? [C('co', 'الشركة', function (r) { return einvCoNm_(k === 'iss' ? r.ii : r.ri); })] : []).concat([
-    C('n', 'الرقم الداخلي', function (r) { return r.n; }), C('t', 'النوع', function (r) { return einvTy_(r.t); }), C('it', 'تاريخ الإصدار', function (r) { return r.it; }, 'd'),
-    C('pn', k === 'iss' ? 'العميل (المستلم)' : 'المورد (المُصدر)', function (r) { return k === 'iss' ? r.rn : r.in; }), C('pi', 'رقم التسجيل', function (r) { return k === 'iss' ? r.ri : r.ii; }),
-    C('ts', 'المبيعات', function (r) { return r.ts; }, 'n'), C('tt', 'الإجمالي', function (r) { return r.tt; }, 'n'), C('s', 'الحالة', function (r) { return einvStL_(r.s); }),
-    C('st', 'تاريخ الإرسال', function (r) { return r.st; }, 'd'), C('a', '', null, 'x')]);
-  if (k === 'rcpt') return [C('n', 'رقم الإيصال', function (r) { return r.n; }), C('d', 'الاتجاه', function (r) { return r.d === 'r' ? 'مستلم' : 'مصدر'; }), C('it', 'التاريخ', function (r) { return r.it; }, 'd'),
-    C('pn', 'الطرف', function (r) { return r.d === 'r' ? r.in : r.rn; }), C('tt', 'الإجمالي', function (r) { return r.tt; }, 'n'), C('cur', 'العملة', function (r) { return r.cur; }), C('s', 'الحالة', function (r) { return einvStL_(r.s); }), C('a', '', null, 'x')];
-  if (k === 'code') return (einvCodesCoOn_() && einvCos_().length && (allCo || !(EIV.co && einvDocCoOn_())) ? [C('co', 'الشركة', function (r) { return einvCoNm_(r.co); })] : []).concat([C('ct', 'النوع', function (r) { return r.ct; }), C('ic', 'كود الصنف', function (r) { return r.ic; }), C('na', 'الاسم بالعربي', function (r) { return r.na; }), C('ne', 'الاسم بالإنجليزي', function (r) { return r.ne; }),
-    C('pc', 'كود GPC الأب', function (r) { return r.pc; }), C('ac', 'نشط', function (r) { return r.ac === true ? 'نشط' : r.ac === false ? 'غير نشط' : ''; }), C('af', 'نشط من', function (r) { return r.af; }, 'd'), C('at', 'نشط لحد', function (r) { return r.at; }, 'd'),
-    C('st', 'الحالة', function (r) { return einvStL_(r.st); })]);
+    C('n', T('الرقم الداخلي', 'Internal ID'), function (r) { return r.n; }), C('t', T('النوع', 'Type'), function (r) { return einvTy_(r.t); }), C('it', T('تاريخ الإصدار', 'Issuance Date'), function (r) { return r.it; }, 'd'),
+    C('pn', k === 'iss' ? T('العميل (المستلم)', 'Receiver') : T('المورد (المُصدر)', 'Issuer'), function (r) { return k === 'iss' ? r.rn : r.in; }), C('pi', T('رقم التسجيل', 'Registration Number'), function (r) { return k === 'iss' ? r.ri : r.ii; }),
+    C('ts', T('المبيعات', 'Total Sales'), function (r) { return r.ts; }, 'n'), C('tt', T('الإجمالي', 'Total'), function (r) { return r.tt; }, 'n'), C('s', T('الحالة', 'Status'), function (r) { return einvStL_(r.s); }),
+    C('st', T('تاريخ الإرسال', 'Submission Date'), function (r) { return r.st; }, 'd'), C('a', '', null, 'x')]);
+  if (k === 'rcpt') return [C('n', T('رقم الإيصال', 'Receipt Number'), function (r) { return r.n; }), C('d', T('الاتجاه', 'Direction'), function (r) { return r.d === 'r' ? T('مستلم', 'Received') : T('مصدر', 'Issued'); }), C('it', T('التاريخ', 'Date'), function (r) { return r.it; }, 'd'),
+    C('pn', T('الطرف', 'Party'), function (r) { return r.d === 'r' ? r.in : r.rn; }), C('tt', T('الإجمالي', 'Total'), function (r) { return r.tt; }, 'n'), C('cur', T('العملة', 'Currency'), function (r) { return r.cur; }), C('s', T('الحالة', 'Status'), function (r) { return einvStL_(r.s); }), C('a', '', null, 'x')];
+  if (k === 'code') return (einvCodesCoOn_() && einvCos_().length && (allCo || !(EIV.co && einvDocCoOn_())) ? [C('co', 'الشركة', function (r) { return einvCoNm_(r.co); })] : []).concat([C('ct', T('النوع', 'Code Type'), function (r) { return r.ct; }), C('ic', T('كود الصنف', 'Item Code'), function (r) { return r.ic; }), C('na', T('الاسم بالعربي', 'Arabic Name'), function (r) { return r.na; }), C('ne', T('الاسم بالإنجليزي', 'English Name'), function (r) { return r.ne; }),
+    C('pc', T('كود GPC الأب', 'Parent GPC Code'), function (r) { return r.pc; }), C('ac', T('نشط', 'Active'), function (r) { return r.ac === true ? T('نشط', 'Active') : r.ac === false ? T('غير نشط', 'Inactive') : ''; }), C('af', T('نشط من', 'Active From'), function (r) { return r.af; }, 'd'), C('at', T('نشط لحد', 'Active To'), function (r) { return r.at; }, 'd'),
+    C('st', T('الحالة', 'Status'), function (r) { return einvStL_(r.st); })]);
   return [C('at', 'الوقت', function (r) { return r.at; }, 'd'), C('mode', 'النوع', function (r) { return r.mode === 'auto' ? 'تلقائي' : 'يدوي'; }), C('by', 'بواسطة', function (r) { return r.by; }),
     C('ok', 'النتيجة', function (r) { return r.ok === true ? 'نجحت' : r.ok === false ? 'فشلت' : 'شغالة'; }), C('n', 'الجديد/المتغير', function (r) { return einvRunN_(r.n); }), C('ms', 'المدة (ث)', function (r) { return r.ms ? Math.round(r.ms / 1000) : ''; }, 'n'),
     C('err', 'ملاحظات', function (r) { return r.err ? einvErrTxt_({ err: r.err }) : (r.n && r.n.more ? 'فاضل جزء' : ''); })];
@@ -59821,13 +59855,14 @@ function einvRows_() {
   var k = EIV.tab, c = EIV.c[k]; if (!c) return null;
   var rows = c.rows || [], q = String(EIV.q || '').trim().toLowerCase();
   if (q) rows = rows.filter(function (r) { return [r.n, r.rn, r.ri, r.in, r.ii, r.u, r.ic, r.na, r.ne, r.by, r.err].some(function (x) { return x != null && String(x).toLowerCase().indexOf(q) >= 0; }); });
-  if (EIV.co && (k === 'iss' || k === 'rec' || k === 'rcpt')) rows = rows.filter(function (r) { return r.ii === EIV.co || r.ri === EIV.co; });   // (646)
-  if (EIV.co && k === 'code' && einvCodesCoOn_()) rows = rows.filter(function (r) { return !r.co || r.co === EIV.co; });   // (649) «غير محدد» بيظهر تحت كل شركة
+  if (einvCsL_().length && (k === 'iss' || k === 'rec' || k === 'rcpt')) rows = rows.filter(function (r) { return einvCsIn_(r.ii) || einvCsIn_(r.ri); });   // (646) · (V4.888) أكتر من شركة
+  if (einvCsL_().length && k === 'code' && einvCodesCoOn_()) rows = rows.filter(function (r) { return !r.co || einvCsIn_(r.co); });   // (649) «غير محدد» بيظهر تحت كل شركة
   EIV._base = rows; if (einvUi_() && (k === 'iss' || k === 'rec' || k === 'rcpt')) rows = einvChipF_(rows, '');   // (V4.885) النوع/الحالة/الفترة
   return einvHf_('einv_' + k, rows, einvCols_(k));
 }
 function einvDraw_() {
   var b = document.getElementById('einvBody'), k = EIV.tab, c = EIV.c[k]; if (!b) return;
+  einvLangLd_(); einvLangBar_();   // (V4.888)
   if (!c) return;
   var D = einvCols_(k), rows = einvRows_(), id = 'einv_' + k, cnt = document.getElementById('einvCnt'), chip = document.getElementById('einvHfChip');
   EIV._vis = rows; einvUiBar_(k, rows);
@@ -59867,7 +59902,7 @@ function einvSync_(cont) {
   if (EIV.busy || !EIV.ov) return;
   if (!cont) { if (EIV.sl) clearTimeout(EIV.sl.tm); EIV.sl = { n: 0, on: false, stop: false, busyN: 0, chg: 0 }; }
   var L = EIV.sl; L.t0 = Date.now(); EIV.busy = true; einvHead_();
-  einvEdge_({ action: 'sync' }).then(function (j) {
+  einvEdge_({ action: 'sync', hint: einvCsL_().length && !einvCsOff_() ? { cos: einvCsL_().slice() } : {} }).then(function (j) {   // (V4.888) المزامنة للشركات المختارة بس
     EIV.busy = false;
     var gap = function () { return Math.max(EIV.gap != null ? EIV.gap : 1500, (EIV.gap != null ? EIV.gap : 31000) - (Date.now() - L.t0)); };
     if (L.on && j && j.err === 'busy' && !L.stop && L.busyN < 6) { L.busyN++; einvHead_(); L.tm = setTimeout(function () { einvSync_(true); }, Math.max(gap(), EIV.gap != null ? EIV.gap : 15000)); return; }   // جولة لسه بادئة من أقل من 30 ث
@@ -59931,18 +59966,23 @@ function einvPdfFit_(W, H, z, B) {
   return { s: s, x: W / 2 - cx * s, y: H * (1 - TOP) - top * s };
 }
 // صناديق المحتوى لكل صفحة بالـrender (عرض ~360px) — أي مشكلة ⇒ null (والافتراضي بيتطبق)
-function einvPdfBoxes_(bytes) {
+function einvPdfBoxes_(bytes) {   // (V4.887) من مواضع النص (getTextContent) مش بالرسم: الرسم بيقف لما النافذة الجديدة تاخد التركيز (requestAnimationFrame)
   if (!window.pdfjsLib) return Promise.resolve(null);
   return pdfjsLib.getDocument({ data: bytes.slice(0) }).promise.then(function (doc) {
     var out = [], n = Math.min(doc.numPages, 60), go = function (i) {
       if (i > n) return out;
       return doc.getPage(i).then(function (pg) {
-        var v0 = pg.getViewport({ scale: 1 }), vp = pg.getViewport({ scale: 360 / v0.width }), cv = document.createElement('canvas'); cv.width = Math.ceil(vp.width); cv.height = Math.ceil(vp.height);
-        var cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height);
-        return pg.render({ canvasContext: cx, viewport: vp }).promise.then(function () {
-          var w = cv.width, h = cv.height, px = cx.getImageData(0, 0, w, h).data, x0 = w, x1 = -1, y0 = h, y1 = -1;
-          for (var y = 0; y < h; y++) for (var x = 0; x < w; x++) { var k = (y * w + x) * 4; if (px[k] < 235 || px[k + 1] < 235 || px[k + 2] < 235) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } }
-          var pd = 0.006; out.push(x1 < 0 ? null : { x0: Math.max(0, x0 / w - pd), x1: Math.min(1, (x1 + 1) / w + pd), y0: Math.max(0, y0 / h - pd), y1: Math.min(1, (y1 + 1) / h + pd) });
+        var vp = pg.getViewport({ scale: 1 }), W = vp.width, H = vp.height;
+        return pg.getTextContent().then(function (tc) {
+          var x0 = 1, x1 = 0, y0 = 1, y1 = 0;
+          (tc.items || []).forEach(function (it) {
+            if (!it.str || !String(it.str).trim() || !it.transform) return;
+            var p = vp.convertToViewportPoint(it.transform[4], it.transform[5]), h = Math.abs(it.height || it.transform[3] || 8), w = Math.abs(it.width || 0);
+            var a = p[0] / W, b = (p[0] + w) / W, top = (p[1] - h) / H, bot = p[1] / H;
+            x0 = Math.min(x0, a, b); x1 = Math.max(x1, a, b); y0 = Math.min(y0, top); y1 = Math.max(y1, bot);
+          });
+          // هامش 2.5% (حدود الجداول والباركود بتعدّي النص شوية) — وما يقلّش عن مقاس الفاتورة الحقيقية (الباركود مش نص)
+          out.push(x1 <= x0 ? null : { x0: Math.max(0, Math.min(x0 - 0.025, EINV_PDF_BOX_.x0)), x1: Math.min(1, Math.max(x1 + 0.025, EINV_PDF_BOX_.x1)), y0: Math.max(0, Math.min(y0 - 0.02, EINV_PDF_BOX_.y0)), y1: Math.min(1, Math.max(y1 + 0.025, EINV_PDF_BOX_.y1)) });
           return go(i + 1);
         });
       });
@@ -59950,21 +59990,63 @@ function einvPdfBoxes_(bytes) {
     return go(1);
   }).catch(function () { return null; });
 }
+// (V4.887) MD5 + RC4 على bytes — لتشفير غلاف المحتوى بنفس مفتاح PDF البوابة (Standard V2 R3 RC4-128، من غير كلمة سر فتح)
+function einvMd5_(m) {
+  var K = [], S = [7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21], i;
+  for (i = 0; i < 64; i++) K[i] = Math.floor(Math.abs(Math.sin(i + 1)) * 4294967296) | 0;
+  var n = m.length, L = ((n + 8) >> 6) + 1 << 6, b = new Uint8Array(L); b.set(m); b[n] = 0x80;
+  var bits = n * 8; b[L - 8] = bits & 255; b[L - 7] = (bits >>> 8) & 255; b[L - 6] = (bits >>> 16) & 255; b[L - 5] = (bits >>> 24) & 255; b[L - 4] = Math.floor(n / 536870912) & 255;
+  var a0 = 0x67452301, b0 = 0xefcdab89 | 0, c0 = 0x98badcfe | 0, d0 = 0x10325476;
+  for (var o = 0; o < L; o += 64) {
+    var M = []; for (i = 0; i < 16; i++) M[i] = b[o + i * 4] | b[o + i * 4 + 1] << 8 | b[o + i * 4 + 2] << 16 | b[o + i * 4 + 3] << 24;
+    var A = a0, B = b0, C = c0, D = d0;
+    for (i = 0; i < 64; i++) {
+      var F, g, r = i >> 4;
+      if (r === 0) { F = (B & C) | (~B & D); g = i; } else if (r === 1) { F = (D & B) | (~D & C); g = (5 * i + 1) & 15; } else if (r === 2) { F = B ^ C ^ D; g = (3 * i + 5) & 15; } else { F = C ^ (B | ~D); g = (7 * i) & 15; }
+      var t = D; D = C; C = B; var x = (A + F + K[i] + M[g]) | 0, sh = S[(r << 2) | (i & 3)]; B = (B + ((x << sh) | (x >>> (32 - sh)))) | 0; A = t;
+    }
+    a0 = (a0 + A) | 0; b0 = (b0 + B) | 0; c0 = (c0 + C) | 0; d0 = (d0 + D) | 0;
+  }
+  var out = new Uint8Array(16); [a0, b0, c0, d0].forEach(function (v, k) { for (var q = 0; q < 4; q++) out[k * 4 + q] = (v >>> (8 * q)) & 255; }); return out;
+}
+function einvRc4_(key, data) {
+  var S = new Uint8Array(256), i, j = 0, t, out = new Uint8Array(data.length);
+  for (i = 0; i < 256; i++) S[i] = i;
+  for (i = 0; i < 256; i++) { j = (j + S[i] + key[i % key.length]) & 255; t = S[i]; S[i] = S[j]; S[j] = t; }
+  i = 0; j = 0; for (var k = 0; k < data.length; k++) { i = (i + 1) & 255; j = (j + S[i]) & 255; t = S[i]; S[i] = S[j]; S[j] = t; out[k] = data[k] ^ S[(S[i] + S[j]) & 255]; }
+  return out;
+}
+// مفتاح الملف (Algorithm 2، كلمة سر فارغة) ⇒ Uint8Array أو null (مش مشفّر) أو false (تشفير مش مدعوم ⇒ ما نكبّرش)
+function einvPdfKey_(doc, L) {
+  var ctx = doc.context, enc = ctx.trailerInfo.Encrypt; if (!enc) return null;
+  var E = ctx.lookup(enc), get = function (k) { return E && E.get(L.PDFName.of(k)); };
+  var V = get('V'), R = get('R'), F = get('Filter'); V = V ? V.asNumber() : 0; R = R ? R.asNumber() : 0;
+  if (!F || F.asString() !== '/Standard' || V < 1 || V > 2 || R < 2 || R > 3) return false;
+  var n = V === 1 ? 5 : ((get('Length') ? get('Length').asNumber() : 40) / 8), O = get('O').asBytes(), P = get('P').asNumber(), ids = ctx.trailerInfo.ID, id0 = ids ? ctx.lookup(ids).get(0).asBytes() : new Uint8Array(0);
+  var PAD = [0x28, 0xBF, 0x4E, 0x5E, 0x4E, 0x75, 0x8A, 0x41, 0x64, 0x00, 0x4E, 0x56, 0xFF, 0xFA, 0x01, 0x08, 0x2E, 0x2E, 0x00, 0xB6, 0xD0, 0x68, 0x3E, 0x80, 0x2F, 0x0C, 0xA9, 0xFE, 0x64, 0x53, 0x69, 0x7A];
+  var buf = new Uint8Array(32 + O.length + 4 + id0.length); buf.set(PAD, 0); buf.set(O.subarray(0, 32), 32); var q = 32 + 32;
+  buf[q] = P & 255; buf[q + 1] = (P >>> 8) & 255; buf[q + 2] = (P >>> 16) & 255; buf[q + 3] = (P >>> 24) & 255; buf.set(id0, q + 4); buf = buf.subarray(0, q + 4 + id0.length);
+  var h = einvMd5_(buf); if (R >= 3) for (var i = 0; i < 50; i++) h = einvMd5_(h.subarray(0, n));
+  return h.subarray(0, n);
+}
 // bytes ⇒ PDF مكبّر (Uint8Array) — L = PDFLib · boxes اختياري (صندوق لكل صفحة)
+//   (V4.887) من غير فك المحتوى: بنلف Contents بستريمين صغيرين (q s 0 0 s x y cm … Q) — ولو الملف مشفّر RC4 بنشفّرهم بمفتاح الملف (البوابة بتبعته كده)
 function einvPdfZoom_(bytes, z, L, boxes) {
-  return L.PDFDocument.load(bytes, { ignoreEncryption: true }).then(function (src) {
-    return L.PDFDocument.create().then(function (out) {
-      var ch = Promise.resolve();
-      src.getPageIndices().forEach(function (i) {   // صفحة صفحة: صفحة ما تتحطش (فاضية من غير Contents) ⇒ بتتنسخ زي ما هي
-        ch = ch.then(function () {
-          var pg = src.getPage(i), sz = pg.getSize(), W = sz.width, H = sz.height, b = boxes && boxes[i] !== undefined ? boxes[i] : EINV_PDF_BOX_, f = b ? einvPdfFit_(W, H, z, b) : { s: 1, x: 0, y: 0 };
-          var cp = function () { return out.copyPages(src, [i]).then(function (c) { out.addPage(c[0]); }); };
-          if (!pg.node.Contents() || f.s === 1) return cp();   // pdf-lib بيرفض يحط صفحة من غير Contents (وقت الحفظ) · مفيش تكبير ⇒ الصفحة زي ما هي
-          return out.embedPage(pg).then(function (ep) { out.addPage([W, H]).drawPage(ep, { x: f.x, y: f.y, xScale: f.s, yScale: f.s }); }, cp);
-        });
-      });
-      return ch.then(function () { return out.save(); });
+  return L.PDFDocument.load(bytes, { ignoreEncryption: true }).then(function (doc) {
+    var key = einvPdfKey_(doc, L), ctx = doc.context; if (key === false) throw new Error('enc');
+    var raw = function (txt) {
+      var ref = ctx.nextRef(), d = new Uint8Array(txt.length); for (var i = 0; i < txt.length; i++) d[i] = txt.charCodeAt(i);
+      if (key) { var k = new Uint8Array(key.length + 5); k.set(key); var nn = ref.objectNumber, gg = ref.generationNumber; k[key.length] = nn & 255; k[key.length + 1] = (nn >>> 8) & 255; k[key.length + 2] = (nn >>> 16) & 255; k[key.length + 3] = gg & 255; k[key.length + 4] = (gg >>> 8) & 255; d = einvRc4_(einvMd5_(k).subarray(0, Math.min(key.length + 5, 16)), d); }
+      ctx.assign(ref, L.PDFRawStream.of(ctx.obj({ Length: d.length }), d)); return ref;
+    };
+    doc.getPages().forEach(function (pg, i) {
+      var sz = pg.getSize(), b = boxes && boxes[i] !== undefined ? boxes[i] : EINV_PDF_BOX_, f = b ? einvPdfFit_(sz.width, sz.height, z, b) : { s: 1, x: 0, y: 0 }, c = pg.node.Contents();
+      if (f.s === 1 || !c) return;
+      var fx = function (v) { return (Math.round(v * 10000) / 10000).toString(); };
+      var a = raw('q ' + fx(f.s) + ' 0 0 ' + fx(f.s) + ' ' + fx(f.x) + ' ' + fx(f.y) + ' cm\n'), e = raw('\nQ\n'), old = c instanceof L.PDFArray ? c.asArray() : [pg.node.get(L.PDFName.of('Contents'))];
+      pg.node.set(L.PDFName.of('Contents'), ctx.obj([a].concat(old, [e])));
     });
+    return doc.save({ useObjectStreams: false });   // object streams مع ملف مشفّر بتطلع ملف بايظ
   });
 }
 function einvPdf_(u, btn, orig) {
@@ -59982,7 +60064,7 @@ function einvPdf_(u, btn, orig) {
     if (!big) return show(j.blob, u + '.pdf');
     j.blob.arrayBuffer().then(function (ab) {
       var bytes = new Uint8Array(ab);
-      return euPdfLib_().then(function () { return einvPdfBoxes_(bytes); }).then(function (bx) { return einvPdfZoom_(bytes, z, window.PDFLib, bx); })
+      return euPdfLib_().then(function () { return Promise.race([einvPdfBoxes_(bytes), new Promise(function (r) { setTimeout(function () { r(null); }, 5000); })]); }).then(function (bx) { return einvPdfZoom_(bytes, z, window.PDFLib, bx); })
         .then(function (o) { show(new Blob([o], { type: 'application/pdf' }), u + '-' + z + '.pdf'); });
     }).catch(function () { showToast('⚠️ ما قدرش يكبّر الـPDF — ده الأصلي'); show(j.blob, u + '.pdf'); });
   });
@@ -59993,7 +60075,7 @@ function einvXlsx_() {
   if (typeof XLSX === 'undefined') { _showPopup('مكتبة Excel مش محمّلة', 'error'); return; }
   var aoa = [D.map(function (d) { return d.label; }).concat(k === 'iss' || k === 'rec' || k === 'rcpt' ? ['UUID'] : [])];
   rows.forEach(function (r) { aoa.push(D.map(function (d) { var x; try { x = d.v(r); } catch (e) { x = ''; } return d.t === 'n' ? (x === '' || x == null || isNaN(+x) ? '' : +x) : d.t === 'd' ? einvDt_(x, k === 'runs') : (x == null ? '' : String(x)); }).concat(k === 'iss' || k === 'rec' || k === 'rcpt' ? [r.u] : [])); });
-  var ws = XLSX.utils.aoa_to_sheet(aoa), wb = XLSX.utils.book_new(); wb.Workbook = { Views: [{ RTL: true }] };
+  var ws = XLSX.utils.aoa_to_sheet(aoa), wb = XLSX.utils.book_new(); wb.Workbook = { Views: [{ RTL: !einvEn_() }] };
   ws['!cols'] = aoa[0].map(function (h) { return { wch: Math.max(12, String(h).length + 4) }; });
   var nm = (EINV_TABS_.filter(function (x) { return x[0] === k; })[0] || [0, 0, k])[2];
   XLSX.utils.book_append_sheet(wb, ws, String(nm).slice(0, 30)); XLSX.writeFile(wb, 'الفاتورة الإلكترونية - ' + nm + ' - ' + new Date().toISOString().slice(0, 10) + '.xlsx');
@@ -60024,7 +60106,7 @@ function einvIso_(v) {   // dd/mm/yyyy (أو ISO) ⇒ yyyy-mm-dd · فاضي ⇒
 }
 // النوع: I/C/D (البحث بيرجّع documentType كحرف) أو اسم
 function einvTyC_(t) { var s = String(t || '').trim(); if (/^[ICD]$/i.test(s)) return s.toUpperCase(); if (/credit|دائن/i.test(s)) return 'C'; if (/debit|مدين/i.test(s)) return 'D'; if (/invoice|فاتورة|^ii$|^ei$/i.test(s)) return 'I'; return ''; }
-function einvTyB_(t) { var c = einvTyC_(t); return '<span class="einv-ty ' + (c || 'x').toLowerCase() + '">' + einvE_(c ? EINV_TY_[c] : einvTy_(t)) + '</span>'; }
+function einvTyB_(t) { var c = einvTyC_(t); return '<span class="einv-ty ' + (c || 'x').toLowerCase() + '">' + einvE_(einvTy_(c || t)) + '</span>'; }
 var EINV_BAD_ = { Cancelled: 1, Rejected: 1, Invalid: 1 };
 function einvBad_(s) { var x = String(s || ''); return !!EINV_BAD_[x.charAt(0).toUpperCase() + x.slice(1).toLowerCase()]; }
 function einvYm_(s) { var t = einvMs_(s); if (isNaN(t)) return ''; var d = new Date(t + 2 * 3600000); return d.getUTCFullYear() + '-' + ('0' + (d.getUTCMonth() + 1)).slice(-2); }
@@ -60090,7 +60172,14 @@ function einvSumHtml_(k, rows) {
 var EINV_TAX_ = { T1: 'ضريبة القيمة المضافة', T2: 'ضريبة الجدول (نسبية)', T3: 'ضريبة الجدول (قطعية)', T4: 'الخصم تحت حساب الضريبة', T5: 'ضريبة الدمغة (نسبية)', T6: 'ضريبة الدمغة (قطعية)',
   T7: 'ضريبة الملاهي', T8: 'رسم تنمية الموارد', T9: 'رسم خدمة', T10: 'رسم المحليات', T11: 'رسم التأمين الصحي', T12: 'رسوم أخرى',
   T13: 'ضريبة الدمغة (نسبية) — غير خاضعة', T14: 'ضريبة الدمغة (قطعية) — غير خاضعة', T15: 'ضريبة الملاهي — غير خاضعة', T16: 'رسم تنمية الموارد — غير خاضع', T17: 'رسم خدمة — غير خاضع', T18: 'رسم المحليات — غير خاضع', T19: 'رسم التأمين الصحي — غير خاضع', T20: 'رسوم أخرى — غير خاضعة' };
-function einvTaxNm_(t) { var k = String(t || '').toUpperCase(); return EINV_TAX_[k] || String(t || 'ضريبة'); }
+var EINV_TAX_EN_ = { T1: 'Value added tax', T2: 'Table tax (percentage)', T3: 'Table tax (Fixed Amount)', T4: 'Withholding tax (WHT)', T5: 'Stamping tax (percentage)', T6: 'Stamping Tax (amount)',
+  T7: 'Entertainment tax', T8: 'Resource development fee', T9: 'Service charges', T10: 'Municipality Fees', T11: 'Medical insurance fee', T12: 'Other fees',
+  T13: 'Stamping tax (percentage) — non-taxable', T14: 'Stamping Tax (amount) — non-taxable', T15: 'Entertainment tax — non-taxable', T16: 'Resource development fee — non-taxable', T17: 'Service charges — non-taxable', T18: 'Municipality Fees — non-taxable', T19: 'Medical insurance fee — non-taxable', T20: 'Other fees — non-taxable' };
+function einvTaxNm_(t) { var k = String(t || '').toUpperCase(); return (EIV.lng === 'en' ? EINV_TAX_EN_[k] : EINV_TAX_[k]) || String(t || einvT_('ضريبة', 'Tax')); }
+// (V4.888) وحدات البوابة الشائعة (الكود بيفضل ظاهر جنبها)
+var EINV_UNIT_ = { EA: ['وحدة', 'Each'], C62: ['وحدة', 'One'], H87: ['قطعة', 'Piece'], KGM: ['كيلوجرام', 'Kilogram'], GRM: ['جرام', 'Gram'], TNE: ['طن', 'Tonne'], LTR: ['لتر', 'Litre'], MTR: ['متر', 'Metre'], MTK: ['متر مربع', 'Square metre'], MTQ: ['متر مكعب', 'Cubic metre'],
+  HUR: ['ساعة', 'Hour'], DAY: ['يوم', 'Day'], WEE: ['أسبوع', 'Week'], MON: ['شهر', 'Month'], ANN: ['سنة', 'Year'], BX: ['علبة', 'Box'], BOX: ['علبة', 'Box'], SET: ['طقم', 'Set'], PK: ['عبوة', 'Pack'], PR: ['زوج', 'Pair'] };
+function einvUnit_(c) { var x = einvLangOn_() && EINV_UNIT_[String(c || '').toUpperCase()]; return x ? einvE_(x[EIV.lng === 'en' ? 1 : 0]) + ' <small class="einv-mut" dir="ltr">' + einvE_(c) + '</small>' : einvE_(c || ''); }
 function einvArr_(x) {
   if (x == null) return []; if (Array.isArray(x)) return x;
   if (typeof x === 'string') { try { return einvArr_(JSON.parse(x)); } catch (e) { return []; } }
@@ -60116,24 +60205,32 @@ var EINV_DK_ = { uuid: 1, submissionUuid: 1, submissionUUID: 1, longId: 1, inter
 // (V4.886) العنوان من تفاصيل البوابة (issuer/receiver.address)
 function einvAddr_(a) {
   if (!a || typeof a !== 'object') return typeof a === 'string' ? a : '';
-  var b = function (l, v) { return v == null || v === '' ? '' : l + ' ' + v; };
-  return [b('مبنى', a.buildingNumber), a.street, b('دور', a.floor), b('شقة/غرفة', a.room), a.landmark, a.additionalInformation, a.regionCity, a.governate, a.country, b('ص.ب', a.postalCode)].filter(function (x) { return x != null && String(x).trim() !== ''; }).join('، ');
+  var b = function (l, v) { return v == null || v === '' ? '' : l + ' ' + v; }, T = einvT_;
+  return [b(T('مبنى', 'Building'), a.buildingNumber), a.street, b(T('دور', 'Floor'), a.floor), b(T('شقة/غرفة', 'Room'), a.room), a.landmark, a.additionalInformation, a.regionCity, a.governate, a.country, b(T('ص.ب', 'Postal code'), a.postalCode)].filter(function (x) { return x != null && String(x).trim() !== ''; }).join(T('، ', ', '));
 }
 var EINV_PTY_ = { B: 'شركة', P: 'شخص طبيعي', F: 'أجنبي' };
 var EINV_PAY_ = { bankName: 'البنك', bankAddress: 'عنوان البنك', bankAccountNo: 'رقم الحساب', bankAccountIBAN: 'IBAN', swiftCode: 'SWIFT', terms: 'الشروط' };
+var EINV_PTY_EN_ = { B: 'Business', P: 'Person', F: 'Foreigner' };
+var EINV_PAY_EN_ = { bankName: 'Bank name', bankAddress: 'Bank address', bankAccountNo: 'Bank account no.', bankAccountIBAN: 'IBAN', swiftCode: 'SWIFT code', terms: 'Terms' };
+var EINV_DLV_EN_ = { approach: 'Approach', packaging: 'Packaging', dateValidity: 'Date validity', exportPort: 'Export port', countryOfOrigin: 'Country of origin', grossWeight: 'Gross weight', netWeight: 'Net weight', terms: 'Terms' };
 var EINV_DLV_ = { approach: 'طريقة التسليم', packaging: 'التغليف', dateValidity: 'صلاحية التاريخ', exportPort: 'ميناء التصدير', countryOfOrigin: 'بلد المنشأ', grossWeight: 'الوزن الإجمالي', netWeight: 'الوزن الصافي', terms: 'الشروط' };
 function einvObjKv_(o, M, kv) {   // object صغير (الدفع/التسليم) ⇒ أسماء عربي للمعروف وباقي الحقول زي ما هي
   if (!o || typeof o !== 'object') return ''; var E = einvE_;
   return Object.keys(o).filter(function (k) { return o[k] != null && o[k] !== ''; }).map(function (k) { var v = o[k]; return kv(M[k] || '<span dir="ltr">' + E(k) + '</span>', /^\d{4}-\d{2}-\d{2}T/.test(String(v)) ? '<span dir="ltr">' + E(einvDt_(v, 1)) + '</span>' : E(typeof v === 'object' ? JSON.stringify(v) : v)); }).join('');
 }
+function einvLnPk_(d, keys, ar) {   // (V4.888) أول قيمة باللغة المطلوبة (ar=1 فيها حروف عربي) من حقول اللغتين في البوابة (Primary/Secondary مش مضمون مين فيهم الإنجليزي)
+  var o = d && d.full && typeof d.full === 'object' ? d.full : {};
+  for (var i = 0; i < keys.length; i++) { var v = o[keys[i]] != null && o[keys[i]] !== '' ? o[keys[i]] : d ? d[keys[i]] : null; if (v != null && v !== '' && /[\u0600-\u06FF]/.test(String(v)) === !!ar) return String(v); }
+  return '';
+}
 function einvDocHtml_(r, d, src) {
-  var E = einvE_, N = einvN_, P = function () { return einvPk_.apply(null, [d].concat([].slice.call(arguments))); };
+  var E = einvE_, N = einvN_, P = function () { return einvPk_.apply(null, [d].concat([].slice.call(arguments))); }, T = einvT_, en = einvEn_();
   d = d || {};
   // (V4.886) التفاصيل الكاملة من البوابة (doc_json.full — 651) فوق نسخة البحث: العناوين، أمر الشراء/البيع، وصف البند والكود الداخلي، الدفع، التسليم…
   var S0 = d, FU = einvFullUi_() && d.full && typeof d.full === 'object' && !Array.isArray(d.full) ? d.full : null;
   if (FU) d = Object.assign({}, d, FU);
   var lines = einvArr_(FU && einvArr_(d.invoiceLines).length ? d.invoiceLines : (d.lineItems || d.invoiceLines || d.itemData)), u = r.u || P('uuid');
-  var tyc = einvTyC_(P('documentType') || r.t), tyNm = P('documentTypeNameAr') || (tyc ? EINV_TY_[tyc] : einvTy_(r.t)) || 'مستند', ver = P('documentTypeVersion') || r.tv;
+  var tyc = einvTyC_(P('documentType') || r.t), tyNm = en ? einvLnPk_(d, ['documentTypeNameEn', 'documentTypeNamePrimaryLang', 'documentTypeNameSecondaryLang'], 0) || einvTy_(tyc || r.t) || 'Document' : P('documentTypeNameAr') || (einvLangOn_() && einvLnPk_(d, ['documentTypeNameSecondaryLang', 'documentTypeNamePrimaryLang'], 1)) || (tyc ? EINV_TY_[tyc] : einvTy_(r.t)) || 'مستند', ver = P('documentTypeVersion') || r.tv;
   var stEn = P('documentStatusEN', 'status') || r.s, stAr = P('documentStatusAR'), stx = EINV_ST_[stEn] || EINV_ST_[String(stEn || '').charAt(0).toUpperCase() + String(stEn || '').slice(1).toLowerCase()];
   var li = P('longId') || r.li, dt = function (v) { return v ? '<span dir="ltr">' + E(einvDt_(v, 1) || v) + '</span>' : ''; };
   var kv = function (l, v) { return v === '' || v == null ? '' : '<div class="einv-kvi"><span>' + l + '</span><b>' + v + '</b></div>'; };
@@ -60141,28 +60238,29 @@ function einvDocHtml_(r, d, src) {
   // البطاقة العلوية
   var h = '<div class="einv-dh ' + (tyc || 'x').toLowerCase() + '"><div class="einv-dht"><div class="einv-dhty">' + E(tyNm) + (ver ? ' <small>v' + E(ver) + '</small>' : '') + '</div>' +
     '<div class="einv-dhn" dir="ltr">' + E(P('internalId', 'internalID') || r.n || '—') + '</div></div>' +
-    '<div class="einv-dhs"><span class="einv-pill lg ' + (stx ? stx[1] : 'mu') + '">' + E(stAr || einvStL_(stEn) || '—') + '</span>' + (P('documentStatusReason') || r.sr ? '<div class="einv-mut">' + E(P('documentStatusReason') || r.sr) + '</div>' : '') + '</div>' +
-    '<div class="einv-dhm"><div class="einv-mut">الإجمالي</div><div class="einv-dhv" dir="ltr">' + N(einvNum_(P('totalInvoiceAmount', 'totalAmount', 'total')) != null ? einvNum_(P('totalInvoiceAmount', 'totalAmount', 'total')) : r.tt) + ' <small>' + E(r.cur || 'EGP') + '</small></div></div></div>';
-  h += '<div class="einv-ids">' + kv('UUID', ltr(u)) + kv('Long ID', ltr(li)) + kv('رقم الإرسالية', ltr(P('submissionUuid', 'submissionUUID') || r.su)) +
-    kv('تاريخ الإصدار', dt(P('issueDate', 'dateTimeIssued') || r.it)) + kv('تاريخ الإرسال', dt(P('submissionDate', 'dateTimeReceived') || r.st)) + kv('آخر تعديل على البوابة', dt(P('lastModifiedDateTimeUtc'))) +
-    kv('تاريخ تقديم الخدمة', dt(P('svcDlvDate'))) + kv('قناة الإرسال', E(P('submissionChannel') || '')) + kv('كود النشاط', ltr(P('activityCode'))) + kv('الوحدة المحاسبية', E([P('accountingUnitCode'), P('accountingUnitName')].filter(Boolean).join(' — '))) + '</div>';
+    '<div class="einv-dhs"><span class="einv-pill lg ' + (stx ? stx[1] : 'mu') + '">' + E((en ? P('documentStatusEN') && einvStL_(P('documentStatusEN')) : stAr) || einvStL_(stEn) || '—') + '</span>' + (P('documentStatusReason') || r.sr ? '<div class="einv-mut">' + E(P('documentStatusReason') || r.sr) + '</div>' : '') + '</div>' +
+    '<div class="einv-dhm"><div class="einv-mut">' + T('الإجمالي', 'Total Amount') + '</div><div class="einv-dhv" dir="ltr">' + N(einvNum_(P('totalInvoiceAmount', 'totalAmount', 'total')) != null ? einvNum_(P('totalInvoiceAmount', 'totalAmount', 'total')) : r.tt) + ' <small>' + E(r.cur || 'EGP') + '</small></div></div></div>';
+  h += '<div class="einv-ids">' + kv('UUID', ltr(u)) + kv('Long ID', ltr(li)) + kv(T('رقم الإرسالية', 'Submission ID'), ltr(P('submissionUuid', 'submissionUUID') || r.su)) +
+    kv(T('تاريخ الإصدار', 'Issuance Date'), dt(P('issueDate', 'dateTimeIssued') || r.it)) + kv(T('تاريخ الإرسال', 'Submission Date'), dt(P('submissionDate', 'dateTimeReceived') || r.st)) + kv(T('آخر تعديل على البوابة', 'Last Modified'), dt(P('lastModifiedDateTimeUtc'))) +
+    kv(T('تاريخ تقديم الخدمة', 'Service Delivery Date'), dt(P('svcDlvDate'))) + kv(T('قناة الإرسال', 'Submission Channel'), E(P('submissionChannel') || '')) + kv(T('كود النشاط', 'Taxpayer Activity Code'), ltr(P('activityCode'))) + kv(T('الوحدة المحاسبية', 'Accounting Unit'), E([P('accountingUnitCode'), P('accountingUnitName')].filter(Boolean).join(' — '))) + '</div>';
   // الأطراف
-  var party = function (ic, ttl, nm, id, extra) { return '<div class="einv-pc"><div class="einv-pch">' + ic + ' ' + ttl + '</div><div class="einv-pcn">' + E(nm || '—') + '</div>' + (id ? '<div class="einv-pci">رقم التسجيل / الهوية: <b dir="ltr">' + E(id) + '</b></div>' : '') + (extra || '') + '</div>'; };
+  var party = function (ic, ttl, nm, id, extra) { return '<div class="einv-pc"><div class="einv-pch">' + ic + ' ' + ttl + '</div><div class="einv-pcn">' + E(nm || '—') + '</div>' + (id ? '<div class="einv-pci">' + T('رقم التسجيل / الهوية', 'Registration Number / ID') + ': <b dir="ltr">' + E(id) + '</b></div>' : '') + (extra || '') + '</div>'; };
   var iss = d.issuer && typeof d.issuer === 'object' ? d.issuer : {}, rec = d.receiver && typeof d.receiver === 'object' ? d.receiver : {};
   var ia = iss.address || {}, ra = rec.address || {}, adr = function (a) { var t = einvAddr_(a); return t ? '<div class="einv-pci einv-adr">📍 ' + E(t) + '</div>' : ''; };
-  var br = P('submitterBranchNo') != null ? P('submitterBranchNo') : ia.branchID;
+  var br = P('submitterBranchNo') != null ? P('submitterBranchNo') : ia.branchID, PT = en ? EINV_PTY_EN_ : EINV_PTY_, ity = P('issuerType') || iss.type, rty = P('recipientType') || rec.type;
+  var rtyN = en ? P('recipientTypeNameEN') || PT[rty] || rty : P('recipientTypeNameAR', 'recipientTypeNameEN', 'recipientType') || EINV_PTY_[rec.type] || rec.type;
   h += '<div class="einv-pcs">' +
-    party('🏢', 'المُصدر (البائع)', P('submitterName', 'issuerName') || iss.name || r.in, P('submitterId', 'issuerId') || iss.id || r.ii,
-      (br != null && br !== '' ? '<div class="einv-pci">الفرع: <b dir="ltr">' + E(br) + '</b></div>' : '') + (P('issuerType') || iss.type ? '<div class="einv-pci">النوع: ' + E(EINV_PTY_[P('issuerType') || iss.type] || P('issuerType') || iss.type) + '</div>' : '') + adr(ia)) +
-    party('👤', 'المستلم (المشتري)', P('recipientName', 'receiverName') || rec.name || r.rn, P('recipientId', 'receiverId') || rec.id || r.ri,
-      (P('recipientTypeNameAR', 'recipientTypeNameEN', 'recipientType') || rec.type ? '<div class="einv-pci">النوع: ' + E(P('recipientTypeNameAR', 'recipientTypeNameEN', 'recipientType') || EINV_PTY_[rec.type] || rec.type) + '</div>' : '') + (ra.branchID != null && ra.branchID !== '' ? '<div class="einv-pci">الفرع: <b dir="ltr">' + E(ra.branchID) + '</b></div>' : '') + adr(ra)) +
-    (P('intermediaryName', 'intermediaryRIN') ? party('🤝', 'الوسيط', P('intermediaryName'), P('intermediaryRIN')) : '') + '</div>';
+    party('🏢', T('المُصدر (البائع)', 'Issuer'), P('submitterName', 'issuerName') || iss.name || r.in, P('submitterId', 'issuerId') || iss.id || r.ii,
+      (br != null && br !== '' ? '<div class="einv-pci">' + T('الفرع', 'Branch') + ': <b dir="ltr">' + E(br) + '</b></div>' : '') + (ity ? '<div class="einv-pci">' + T('النوع', 'Type') + ': ' + E(PT[ity] || ity) + '</div>' : '') + adr(ia)) +
+    party('👤', T('المستلم (المشتري)', 'Receiver'), P('recipientName', 'receiverName') || rec.name || r.rn, P('recipientId', 'receiverId') || rec.id || r.ri,
+      (rtyN ? '<div class="einv-pci">' + T('النوع', 'Type') + ': ' + E(rtyN) + '</div>' : '') + (ra.branchID != null && ra.branchID !== '' ? '<div class="einv-pci">' + T('الفرع', 'Branch') + ': <b dir="ltr">' + E(ra.branchID) + '</b></div>' : '') + adr(ra)) +
+    (P('intermediaryName', 'intermediaryRIN') ? party('🤝', T('الوسيط', 'Intermediary'), P('intermediaryName'), P('intermediaryRIN')) : '') + '</div>';
   // (V4.886) المراجع + الدفع + التسليم (من التفاصيل الكاملة)
-  var refs = kv('رقم أمر الشراء', ltr(P('purchaseOrderReference'))) + kv('وصف أمر الشراء', E(P('purchaseOrderDescription') || '')) + kv('رقم أمر البيع', ltr(P('salesOrderReference'))) +
-    kv('وصف أمر البيع', E(P('salesOrderDescription') || '')) + kv('رقم الفاتورة المبدئية', ltr(P('proformaInvoiceNumber'))) + kv('مراجع', E(einvArr_(d.references).join('، ')));
-  if (refs) h += '<div class="einv-sec"><div class="einv-sech">📑 المراجع</div><div class="einv-ids">' + refs + '</div></div>';
-  var pay = d.payment && typeof d.payment === 'object' ? einvObjKv_(d.payment, EINV_PAY_, kv) : '', dlv = d.delivery && typeof d.delivery === 'object' ? einvObjKv_(d.delivery, EINV_DLV_, kv) : '';
-  if (pay || dlv) h += '<div class="einv-two">' + (pay ? '<div class="einv-sec"><div class="einv-sech">💳 الدفع</div><div class="einv-ids">' + pay + '</div></div>' : '') + (dlv ? '<div class="einv-sec"><div class="einv-sech">🚚 التسليم</div><div class="einv-ids">' + dlv + '</div></div>' : '') + '</div>';
+  var refs = kv(T('رقم أمر الشراء', 'Purchase Order Reference'), ltr(P('purchaseOrderReference'))) + kv(T('وصف أمر الشراء', 'Purchase Order Description'), E(P('purchaseOrderDescription') || '')) + kv(T('رقم أمر البيع', 'Sales Order Reference'), ltr(P('salesOrderReference'))) +
+    kv(T('وصف أمر البيع', 'Sales Order Description'), E(P('salesOrderDescription') || '')) + kv(T('رقم الفاتورة المبدئية', 'Proforma Invoice Number'), ltr(P('proformaInvoiceNumber'))) + kv(T('مراجع', 'References'), E(einvArr_(d.references).join(T('، ', ', '))));
+  if (refs) h += '<div class="einv-sec"><div class="einv-sech">📑 ' + T('المراجع', 'References') + '</div><div class="einv-ids">' + refs + '</div></div>';
+  var pay = d.payment && typeof d.payment === 'object' ? einvObjKv_(d.payment, en ? EINV_PAY_EN_ : EINV_PAY_, kv) : '', dlv = d.delivery && typeof d.delivery === 'object' ? einvObjKv_(d.delivery, en ? EINV_DLV_EN_ : EINV_DLV_, kv) : '';
+  if (pay || dlv) h += '<div class="einv-two">' + (pay ? '<div class="einv-sec"><div class="einv-sech">💳 ' + T('الدفع', 'Payment') + '</div><div class="einv-ids">' + pay + '</div></div>' : '') + (dlv ? '<div class="einv-sec"><div class="einv-sech">🚚 ' + T('التسليم', 'Delivery') + '</div><div class="einv-ids">' + dlv + '</div></div>' : '') + '</div>';
   if (!FU && S0.full_err && S0.full_err.at) h += '<div class="einv-mut mb-2">التفاصيل الكاملة من البوابة: آخر محاولة ما نجحتش (' + E(S0.full_err.err || '') + ') — هتتعاد تلقائياً بعد 24 ساعة.</div>';
   else if (!FU && src === 'doc' && einvFullUi_()) h += '<div class="einv-mut mb-2">التفاصيل الكاملة (العناوين، أمر الشراء، وصف البنود) هتيجي مع المزامنة الجاية.</div>';
   // البنود
@@ -60170,44 +60268,45 @@ function einvDocHtml_(r, d, src) {
     var known = function (l) { return l && typeof l === 'object' && ['description', 'itemCode', 'quantity', 'total', 'salesTotal', 'netTotal', 'unitValue', 'internalCode'].some(function (k) { return l[k] != null; }); };
     var kn = lines.filter(known);
     if (kn.length) {
-      h += '<div class="einv-sec"><div class="einv-sech">📦 البنود <i>' + lines.length + '</i></div><div class="einv-tbl einv-ltbl"><table class="table table-sm align-middle mb-0"><thead><tr><th>#</th><th>الوصف</th><th>كود الصنف</th><th>الوحدة</th><th>الكمية</th><th>سعر الوحدة</th><th>المبيعات</th><th>الخصم</th><th>الصافي</th><th>الضرائب</th><th>الإجمالي</th></tr></thead><tbody>' +
+      h += '<div class="einv-sec"><div class="einv-sech">📦 ' + T('البنود', 'Items') + ' <i>' + lines.length + '</i></div><div class="einv-tbl einv-ltbl"><table class="table table-sm align-middle mb-0"><thead><tr><th>#</th>' +
+        (en ? ['Description', 'Item Code', 'Unit Type', 'Quantity', 'Unit Price', 'Sales Total', 'Discount', 'Net Total', 'Taxes', 'Total'] : ['الوصف', 'كود الصنف', 'الوحدة', 'الكمية', 'سعر الوحدة', 'المبيعات', 'الخصم', 'الصافي', 'الضرائب', 'الإجمالي']).map(function (x) { return '<th>' + x + '</th>'; }).join('') + '</tr></thead><tbody>' +
         kn.slice(0, 500).map(function (l, i) {
           var uv = l.unitValue || {}, txs = einvArr_(l.taxableItems), txt = 0; txs.forEach(function (t) { txt += einvNum_(t && t.amount) || 0; });
           var dsc = einvNum_(l.discount && typeof l.discount === 'object' ? l.discount.amount : l.discount), idc = einvNum_(l.itemsDiscount);
           var cs = uv.currencySold && uv.currencySold !== 'EGP' ? ' <small class="einv-mut">' + E(uv.currencySold) + ' ' + N(uv.amountSold) + (uv.currencyExchangeRate ? ' × ' + E(uv.currencyExchangeRate) : '') + '</small>' : '';
-          return '<tr><td>' + (i + 1) + '</td><td class="einv-ld">' + E(l.description || l.internalCode || '') + (l.internalCode && l.description ? '<div class="einv-mut" dir="ltr">كود داخلي: ' + E(l.internalCode) + '</div>' : '') + '</td>' +
-            '<td dir="ltr" class="text-nowrap">' + (l.itemType ? '<span class="einv-ct">' + E(l.itemType) + '</span> ' : '') + E(l.itemCode || '') + '</td><td>' + E(l.unitType || '') + '</td><td dir="ltr">' + E(l.quantity == null ? '' : l.quantity) + '</td>' +
+          return '<tr><td>' + (i + 1) + '</td><td class="einv-ld">' + E(l.description || l.internalCode || '') + (l.internalCode && l.description ? '<div class="einv-mut" dir="ltr">' + T('كود داخلي', 'Internal Code') + ': ' + E(l.internalCode) + '</div>' : '') + '</td>' +
+            '<td dir="ltr" class="text-nowrap">' + (l.itemType ? '<span class="einv-ct">' + E(l.itemType) + '</span> ' : '') + E(l.itemCode || '') + '</td><td>' + einvUnit_(l.unitType) + '</td><td dir="ltr">' + E(l.quantity == null ? '' : l.quantity) + '</td>' +
             '<td dir="ltr">' + N(einvNum_(uv.amountEGP != null ? uv.amountEGP : uv.amountSold != null ? uv.amountSold : l.unitValue)) + cs + '</td><td dir="ltr">' + N(l.salesTotal) + '</td>' +
-            '<td dir="ltr">' + (dsc ? N(dsc) + (l.discount && l.discount.rate ? ' <small class="einv-mut">' + E(l.discount.rate) + '%</small>' : '') : '') + (idc ? '<div class="einv-mut">أصناف: ' + N(idc) + '</div>' : '') + '</td>' +
+            '<td dir="ltr">' + (dsc ? N(dsc) + (l.discount && l.discount.rate ? ' <small class="einv-mut">' + E(l.discount.rate) + '%</small>' : '') : '') + (idc ? '<div class="einv-mut">' + T('أصناف', 'Items discount') + ': ' + N(idc) + '</div>' : '') + '</td>' +
             '<td dir="ltr">' + N(l.netTotal) + '</td><td class="einv-ltx">' + (txs.length ? txs.map(function (t) { return '<span title="' + E(einvTaxNm_(t.taxType) + (t.subType ? ' · ' + t.subType : '')) + '">' + E(t.taxType || '') + (t.rate != null && t.rate !== '' ? ' ' + E(t.rate) + '%' : '') + ': <b dir="ltr">' + N(t.amount) + '</b></span>'; }).join('') : '') + (txs.length > 1 ? '<span class="einv-mut">= ' + N(txt) + '</span>' : '') + '</td>' +
             '<td dir="ltr"><b>' + N(l.total) + '</b></td></tr>';
-        }).join('') + '</tbody></table></div>' + (kn.length > 500 ? '<div class="einv-mut">ظاهر أول 500 بند</div>' : '') + '</div>';
+        }).join('') + '</tbody></table></div>' + (kn.length > 500 ? '<div class="einv-mut">' + T('ظاهر أول 500 بند', 'Showing first 500 items') + '</div>' : '') + '</div>';
     }
     var unk = lines.filter(function (l) { return !known(l); });
-    if (unk.length) h += '<div class="einv-sec"><div class="einv-sech">📦 بنود (بصيغة تانية)</div>' + unk.slice(0, 50).map(function (l) { return einvKvTbl_(l); }).join('') + '</div>';
+    if (unk.length) h += '<div class="einv-sec"><div class="einv-sech">📦 ' + T('بنود (بصيغة تانية)', 'Items (other format)') + '</div>' + unk.slice(0, 50).map(function (l) { return einvKvTbl_(l); }).join('') + '</div>';
   } else if (d._cut) h += '<div class="alert alert-warning py-1 small">البنود (' + E(d._cut) + ') كبيرة على النسخة المخزنة — اضغط «🔄 تحديث من البوابة» تشوفها.</div>';
   else if (src !== 'row') h += '<div class="einv-mut mb-2">مفيش بنود في النسخة دي من البوابة.</div>';
   // الضرائب + الإجماليات
   var tx = einvTaxes_(d, lines), txSum = 0; tx.forEach(function (t) { txSum += t.amt || 0; });
   var tot = function (l, v, cls) { v = einvNum_(v); return v == null ? '' : '<tr class="' + (cls || '') + '"><th>' + l + '</th><td dir="ltr">' + N(v) + '</td></tr>'; };
-  h += '<div class="einv-two"><div class="einv-sec"><div class="einv-sech">🏛️ الضرائب</div>' + (tx.length ? '<table class="table table-sm einv-txt mb-0"><thead><tr><th>النوع</th><th>البيان</th><th>النسبة / النوع الفرعي</th><th>القيمة</th></tr></thead><tbody>' +
+  h += '<div class="einv-two"><div class="einv-sec"><div class="einv-sech">🏛️ ' + T('الضرائب', 'Taxes') + '</div>' + (tx.length ? '<table class="table table-sm einv-txt mb-0"><thead><tr><th>' + T('النوع', 'Tax Type') + '</th><th>' + T('البيان', 'Name') + '</th><th>' + T('النسبة / النوع الفرعي', 'Rate / Subtype') + '</th><th>' + T('القيمة', 'Amount') + '</th></tr></thead><tbody>' +
       tx.map(function (t) { var rt = Object.keys(t.rates), sb = Object.keys(t.subs); return '<tr><td><span class="einv-tx">' + E(t.t) + '</span></td><td>' + E(einvTaxNm_(t.t)) + '</td><td class="einv-mut" dir="ltr">' + E(rt.map(function (x) { return x + '%'; }).concat(sb).join(' · ')) + '</td><td dir="ltr"><b>' + N(t.amt) + '</b></td></tr>'; }).join('') +
-      '</tbody><tfoot><tr><th colspan="3">إجمالي الضرائب</th><th dir="ltr">' + N(txSum) + '</th></tr></tfoot></table>' : '<div class="einv-mut">' + (src === 'row' ? 'التفاصيل لسه مش متزامنة' : 'مفيش ضرائب') + '</div>') + '</div>' +
-    '<div class="einv-sec"><div class="einv-sech">🧮 الإجماليات</div><table class="table table-sm einv-tot mb-0"><tbody>' +
-      tot('إجمالي المبيعات', P('totalSales', 'totalSalesAmount') != null ? P('totalSales', 'totalSalesAmount') : r.ts) + tot('إجمالي الخصم', P('totalDiscount', 'totalDiscountAmount') != null ? P('totalDiscount', 'totalDiscountAmount') : r.td) +
-      tot('خصم الأصناف', P('totalItemsDiscountAmount')) + tot('الصافي', P('netAmount') != null ? P('netAmount') : r.na) + (tx.length ? tot('الضرائب', txSum) : '') + tot('خصم إضافي', P('extraDiscountAmount')) +
-      tot('فرق القيمة', P('totalValueDifference')) + tot('رسوم خاضعة', P('totalTaxableFees')) + tot('رسوم غير خاضعة', P('totalNonTaxableFees')) + tot('الوزن الصافي', P('netWeight')) +
-      tot('الإجمالي', P('totalInvoiceAmount', 'totalAmount', 'total') != null ? P('totalInvoiceAmount', 'totalAmount', 'total') : r.tt, 'g') + '</tbody></table>' +
-      (d.currencies ? '<div class="einv-mut mt-1">العملات: <span dir="ltr">' + E(einvArr_(d.currencies).map(function (c) { return c && typeof c === 'object' ? Object.keys(c).map(function (k) { return c[k]; }).join(' ') : c; }).join(' · ')) + '</span></div>' : '') + '</div></div>';
+      '</tbody><tfoot><tr><th colspan="3">' + T('إجمالي الضرائب', 'Total Taxes') + '</th><th dir="ltr">' + N(txSum) + '</th></tr></tfoot></table>' : '<div class="einv-mut">' + (src === 'row' ? T('التفاصيل لسه مش متزامنة', 'Details not synced yet') : T('مفيش ضرائب', 'No taxes')) + '</div>') + '</div>' +
+    '<div class="einv-sec"><div class="einv-sech">🧮 ' + T('الإجماليات', 'Totals') + '</div><table class="table table-sm einv-tot mb-0"><tbody>' +
+      tot(T('إجمالي المبيعات', 'Total Sales'), P('totalSales', 'totalSalesAmount') != null ? P('totalSales', 'totalSalesAmount') : r.ts) + tot(T('إجمالي الخصم', 'Total Discount'), P('totalDiscount', 'totalDiscountAmount') != null ? P('totalDiscount', 'totalDiscountAmount') : r.td) +
+      tot(T('خصم الأصناف', 'Total Items Discount'), P('totalItemsDiscountAmount')) + tot(T('الصافي', 'Net Amount'), P('netAmount') != null ? P('netAmount') : r.na) + (tx.length ? tot(T('الضرائب', 'Taxes'), txSum) : '') + tot(T('خصم إضافي', 'Extra Discount'), P('extraDiscountAmount')) +
+      tot(T('فرق القيمة', 'Value Difference'), P('totalValueDifference')) + tot(T('رسوم خاضعة', 'Taxable Fees'), P('totalTaxableFees')) + tot(T('رسوم غير خاضعة', 'Non-Taxable Fees'), P('totalNonTaxableFees')) + tot(T('الوزن الصافي', 'Net Weight'), P('netWeight')) +
+      tot(T('الإجمالي', 'Total Amount'), P('totalInvoiceAmount', 'totalAmount', 'total') != null ? P('totalInvoiceAmount', 'totalAmount', 'total') : r.tt, 'g') + '</tbody></table>' +
+      (d.currencies ? '<div class="einv-mut mt-1">' + T('العملات', 'Currencies') + ': <span dir="ltr">' + E(einvArr_(d.currencies).map(function (c) { return c && typeof c === 'object' ? Object.keys(c).map(function (k) { return c[k]; }).join(' ') : c; }).join(' · ')) + '</span></div>' : '') + '</div></div>';
   // طلبات الإلغاء/الرفض والتجميد
-  var x = r.x || {}, rq = [['طلب إلغاء', P('cancelRequestDate') || x.cancelReq], ['طلب رفض', P('rejectRequestDate') || x.rejectReq], ['إلغاء مؤجّل', P('cancelRequestDelayedDate') || x.cancelDelay], ['رفض مؤجّل', P('rejectRequestDelayedDate') || x.rejectDelay],
-    ['رفض طلب الإلغاء', P('declineCancelRequestDate')], ['رفض طلب الرفض', P('declineRejectRequestDate')], ['التجميد', [P('freezeType'), P('freezeScope'), einvDt_(P('freezeDateTimeUTC'), 1)].filter(Boolean).join(' · ') || x.freeze], ['طلب إرسال متأخر', P('lateSubmissionRequestNumber') || x.late]].filter(function (q) { return q[1]; });
-  if (rq.length) h += '<div class="einv-sec warn"><div class="einv-sech">⚠️ طلبات الإلغاء / الرفض</div><div class="einv-ids">' + rq.map(function (q) { return kv(q[0], /^\d{4}-\d{2}-\d{2}T/.test(String(q[1])) ? dt(q[1]) : E(q[1])); }).join('') + '</div></div>';
+  var x = r.x || {}, rq = [[T('طلب إلغاء', 'Cancellation Request'), P('cancelRequestDate') || x.cancelReq], [T('طلب رفض', 'Rejection Request'), P('rejectRequestDate') || x.rejectReq], [T('إلغاء مؤجّل', 'Delayed Cancellation'), P('cancelRequestDelayedDate') || x.cancelDelay], [T('رفض مؤجّل', 'Delayed Rejection'), P('rejectRequestDelayedDate') || x.rejectDelay],
+    [T('رفض طلب الإلغاء', 'Cancellation Request Declined'), P('declineCancelRequestDate')], [T('رفض طلب الرفض', 'Rejection Request Declined'), P('declineRejectRequestDate')], [T('التجميد', 'Freeze'), [P('freezeType'), P('freezeScope'), einvDt_(P('freezeDateTimeUTC'), 1)].filter(Boolean).join(' · ') || x.freeze], [T('طلب إرسال متأخر', 'Late Submission Request'), P('lateSubmissionRequestNumber') || x.late]].filter(function (q) { return q[1]; });
+  if (rq.length) h += '<div class="einv-sec warn"><div class="einv-sech">⚠️ ' + T('طلبات الإلغاء / الرفض', 'Cancellation / Rejection Requests') + '</div><div class="einv-ids">' + rq.map(function (q) { return kv(q[0], /^\d{4}-\d{2}-\d{2}T/.test(String(q[1])) ? dt(q[1]) : E(q[1])); }).join('') + '</div></div>';
   // كل حقول البوابة (نسخة طبق الأصل) — حقول البحث + (V4.886) حقول التفاصيل الكاملة باسم full.<الحقل>
   var all = {}, rest = Object.keys(S0).filter(function (k) { return !EINV_DK_[k] && S0[k] != null && S0[k] !== ''; }).sort();
   rest.forEach(function (k) { all[k] = S0[k]; });
   if (FU) Object.keys(FU).sort().forEach(function (k) { if (k !== 'invoiceLines' && FU[k] != null && FU[k] !== '') { all['full.' + k] = FU[k]; rest.push('full.' + k); } });
-  if (rest.length) h += '<details class="einv-sec"><summary class="einv-sech">🗂️ كل حقول البوابة (' + rest.length + ')</summary>' + einvKvTbl_(all, rest) + '</details>';
+  if (rest.length) h += '<details class="einv-sec"><summary class="einv-sech">🗂️ ' + T('كل حقول البوابة', 'All Portal Fields') + ' (' + rest.length + ')</summary>' + einvKvTbl_(all, rest) + '</details>';
   return h;
 }
 function einvKvTbl_(o, keys) {
@@ -60234,9 +60333,11 @@ function einvDet2_(u) {
 }
 function einvDetPaint_(u, r, d, src, why) {
   var bd = document.getElementById('einvDetBd'), bt = document.getElementById('einvDetBtns'); if (!bd) return; var E = einvE_, rc = (r.k === 'rcpt') || (EIV.tab === 'rcpt' && !r.k);
+  EIV._dp = [u, r, d, src, why]; einvLangLd_();   // (V4.888) لإعادة الرسم لما اللغة تتغير
+  var ttl = document.querySelector('#einvDetOv .einv-hd > b'); if (ttl && einvLangOn_()) ttl.textContent = '🧾 ' + (einvTy_(r.t) || einvT_('مستند', 'Document')) + ' ' + (r.n || '');
   var li = (d && d.longId) || r.li;
   var pz = einvPdfZ_(), pzOn = pz > 100 && einvFullUi_();
-  if (bt) bt.innerHTML = (!rc ? '<button class="einv-btn sm" id="einvPdfBig" onclick="einvPdf_(\'' + E(u) + '\', this)" title="' + (pzOn ? 'PDF البوابة مكبّر ' + pz + '% (نفس المحتوى، هوامش أقل)' : 'PDF من البوابة') + '">📄 PDF' + (pzOn ? ' <small>' + pz + '%</small>' : '') + '</button> ' +
+  if (bt) bt.innerHTML = (einvLangOn_() ? einvLangSw_() + ' ' : '') + (!rc ? '<button class="einv-btn sm" id="einvPdfBig" onclick="einvPdf_(\'' + E(u) + '\', this)" title="' + (pzOn ? 'PDF البوابة مكبّر ' + pz + '% (نفس المحتوى، هوامش أقل)' : 'PDF من البوابة') + '">📄 PDF' + (pzOn ? ' <small>' + pz + '%</small>' : '') + '</button> ' +
       (pzOn ? '<button class="einv-btn sm" id="einvPdfOrig" onclick="einvPdf_(\'' + E(u) + '\', this, 1)" title="PDF البوابة زي ما هو">الأصلي</button> ' : '') : '') +
     (li ? '<a class="einv-btn sm" target="_blank" rel="noopener" href="https://invoicing.eta.gov.eg/documents/' + encodeURIComponent(u) + '/share/' + encodeURIComponent(li) + '" title="افتحه على بوابة الضرائب">🌐 على البوابة</a> ' : '') +
     (!rc ? '<button class="einv-btn sm" onclick="einvDetLive2_(\'' + E(u) + '\', this)" title="هات النسخة الحالية من البوابة (وقت الطلب — مش بتتخزن)">🔄 تحديث من البوابة</button> ' : '');
@@ -60245,7 +60346,7 @@ function einvDetPaint_(u, r, d, src, why) {
     : why === 'nf' ? '<div class="einv-note">المستند ده لسه مش متخزن (هيتخزن في المزامنة الجاية) — اضغط <b>«🔄 تحديث من البوابة»</b>.</div>'
     : why === 'off' ? '<div class="einv-note">عرض التفاصيل المخزنة موقوف (einv_doc) — اضغط <b>«🔄 تحديث من البوابة»</b>.</div>'
     : why === 'err' ? '<div class="einv-note">ما قدرش يجيب التفاصيل المخزنة — اضغط <b>«🔄 تحديث من البوابة»</b>.</div>' : '';
-  bd.innerHTML = note + (einvCos_().length ? '<div class="einv-mut mb-1">🏢 ' + E(einvCoNm_(einvCoOf_(u))) + '</div>' : '') + einvDocHtml_(r, d, src) + '<div id="einvDetLive"></div>' +
+  bd.innerHTML = note + (einvCos_().length ? '<div class="einv-mut mb-1">🏢 ' + E(einvCoNm_(einvCoOf_(u))) + '</div>' : '') + (einvEn_() ? '<div dir="ltr" class="einv-en">' + einvDocHtml_(r, d, src) + '</div>' : einvDocHtml_(r, d, src)) + '<div id="einvDetLive"></div>' +
     '<div class="einv-mut mt-2">آخر مزامنة: ' + E(einvDt_(r.sy, 1) || '—') + (src === 'live' ? ' · النسخة دي من البوابة دلوقتي' : '') + '</div>';
 }
 function einvDetLive2_(u, btn) {
@@ -60304,7 +60405,7 @@ function einvCustMv_(i, dlt) { var a = EIV._cst, j = i + dlt; if (!a[i] || !a[j]
 function einvCustSet_(f, v) {
   var P = einvPref_(); if (v) P[f] = v; else delete P[f]; einvPrefSet_(P);
   if (f === 'dens') { var root = document.getElementById('einvRoot'); if (root) { root.classList.toggle('einv-dense', v === 'c'); root.classList.toggle('einv-comfy', v === 'w'); } }
-  if (f === 'co') { EIV.co = v || ''; einvCoF_(); einvHead_(); einvDraw_(); }
+  if (f === 'co') { einvCsSet_(v ? [v] : []); delete P.cos; einvPrefSet_(P); einvCoF_(); einvHead_(); einvDraw_(); }
   einvCust_();
 }
 function einvCustReset_() { einvPrefSet_(null); var root = document.getElementById('einvRoot'); if (root) root.classList.remove('einv-dense', 'einv-comfy'); einvDraw_(); einvCust_(); showToast('↺ رجع للافتراضي'); }

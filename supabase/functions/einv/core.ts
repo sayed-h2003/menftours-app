@@ -700,7 +700,8 @@ const addN = (agg: any, N: any) => { for (const [k, v] of Object.entries(N || {}
 async function runSyncMulti(ctx: Ctx, who: string, hint: any, cred: any, id: any, t0: number) {
   const E = ctx.E || ENVS[cred.env] || ENVS.prod, all = cosOf(cred), st0 = cred.co_st || {};
   // الأقدم مزامنة الأول (لو الوقت خلص الباقي ياخد دوره المرة الجاية) · hint.co = شركة واحدة بس
-  const cos = all.filter((c) => !hint?.co || c.rin === String(hint.co)).sort((a, b) => String(st0[a.rin]?.at || '').localeCompare(String(st0[b.rin]?.at || '')));
+  const pick = Array.isArray(hint?.cos) && hint.cos.length ? hint.cos.slice(0, 50).map(String) : hint?.co ? [String(hint.co)] : null;   // (V4.888) hint.cos = كذا شركة
+  const cos = all.filter((c) => !pick || pick.includes(String(c.rin))).sort((a, b) => String(st0[a.rin]?.at || '').localeCompare(String(st0[b.rin]?.at || '')));
   const only = Array.isArray(hint?.only) ? hint.only : undefined, map = sessMapOf(cred), base = { ...cred };
   const N: any = {}, agg: any = {}, out: any[] = [], coSt: any = {}, errs: string[] = [];
   let calls = 0, more = false, acct: LoginOut | null = null, flow: any = null;
