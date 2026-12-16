@@ -45,7 +45,7 @@ Deno.serve(async (req) => {
       return json(await runTest(ctx, cred, who));
     }
     if (b.action === 'sync') return json(await runSync(ctx, 'manual', who, b.hint || {}));
-    const r = await runDoc(ctx, b.action, String(b.uuid || ''), who, /^\d{9}$/.test(String(b.co || '')) ? String(b.co) : '');   // (646) co = الشركة
+    const r = await runDoc(ctx, b.action, String(b.uuid || ''), who, /^\d{9}$/.test(String(b.co || '')) ? String(b.co) : '', b.lang === 'en' ? 'en' : b.lang === 'ar' ? 'ar' : '');   // (646) co = الشركة · (V4.889) lang
     if (r.res) return new Response(r.res.body, { headers: { ...cors, 'Content-Type': 'application/pdf', 'Content-Disposition': `inline; filename="${String(b.uuid).replace(/[^0-9A-Za-z]/g, '')}.pdf"`, 'Cache-Control': 'no-store' } });
     return json(r.json, r.status);
   } catch (e) {

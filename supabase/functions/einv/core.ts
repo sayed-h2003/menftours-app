@@ -380,14 +380,14 @@ export class Session {
     if (L.sess) { this.s = L.sess; this.changed = true; return this.coOk(L.sess.at, true); }
     this.failed = L; this.s = null; this.changed = true; return null;
   }
-  async get(path: string, q: Record<string, string | number> = {}, opt: { stream?: boolean; accept?: string } = {}): Promise<Res> {
+  async get(path: string, q: Record<string, string | number> = {}, opt: { stream?: boolean; accept?: string; lang?: string } = {}): Promise<Res> {
     if (++this.calls > MAX_CALLS) return { st: -1, loc: '', ct: '', text: '', j: null, err: 'max-calls' };
     if (this.bff) path = path.replace('/api/v1.0/', '/api/v1/');   // (V4.879) api-portal: apiVersion 1
     const url = this.E.api + path + (Object.keys(q).length ? '?' + new URLSearchParams(Object.entries(q).map(([k, v]) => [k, String(v)])).toString() : '');
     guard('GET', url, this.E);   // قبل أي دخول
     for (let i = 0; i < 2; i++) {
       const at = await this.token(); if (!at) return { st: -2, loc: '', ct: '', text: '', j: null, err: 'login' };
-      const r = await http(this.ctx, this.E, 'GET', url, { hdr: { Authorization: 'Bearer ' + at }, stream: opt.stream, accept: opt.accept });
+      const r = await http(this.ctx, this.E, 'GET', url, { hdr: { Authorization: 'Bearer ' + at, ...(opt.lang ? { 'Accept-Language': opt.lang } : {}) }, stream: opt.stream, accept: opt.accept });
       await this.ctx.sleep(PACE_MS);
       if (r.st === 401 && i === 0) { if (this.s) this.s.exp = 0; continue; }
       if (r.st === 429) await this.ctx.sleep(5000);
@@ -668,14 +668,14 @@ export async function runSync(ctx: Ctx, mode: string, who: string, hint: any = {
 
 // تفاصيل/PDF وقت الطلب (مش بتتخزن) — بنفس الجلسة المحفوظة (لو مقفولة ⇒ رفض من einv_cred)
 // (646) co = رقم تسجيل الشركة (المُصدر/المستلم من الشاشة) ⇒ جلستها — مش معروف/مش في القائمة ⇒ أول شركة مفعّلة
-export async function runDoc(ctx: Ctx, what: 'details' | 'pdf', uuid: string, who: string, co = ''): Promise<{ status: number; json?: any; res?: Response }> {
+export async function runDoc(ctx: Ctx, what: 'details' | 'pdf', uuid: string, who: string, co = '', lang = ''): Promise<{ status: number; json?: any; res?: Response }> {   // (V4.889) lang = ar|en ⇒ Accept-Language (لغة الـPDF من البوابة)
   if (!/^[0-9A-Za-z]{10,64}$/.test(uuid)) return { status: 400, json: { error: 'uuid' } };
   const cred = await ctx.rpc('einv_cred', { p_force: false });
   if (!cred?.ok) return { status: 409, json: { ok: false, err: cred?.err || 'cred', lock: cred?.lock || '' } };
   const E = ctx.E || ENVS[cred.env] || ENVS.prod, cos = cosOf(cred);
   const c = cos.find((x) => x.rin === String(co || '')) || cos[0] || null, map = sessMapOf(cred);
   const S = c ? coSession(ctx, E, cred, c, map, cos.length, ctx.now(), 0) : new Session(ctx, E, cred);
-  const r = await S.get('/api/v1.0/documents/' + uuid + '/' + what, {}, what === 'pdf' ? { stream: true, accept: 'application/pdf' } : {});
+  const r = await S.get('/api/v1.0/documents/' + uuid + '/' + what, {}, what === 'pdf' ? { stream: true, accept: 'application/pdf', lang: lang === 'en' || lang === 'ar' ? lang : '' } : {});
   if (!c) await finishLogin(ctx, S, who);
   else {
     if (S.changed) { if (S.s) map[c.rin] = S.s; else delete map[c.rin]; await putMap(ctx, cred, map); }
