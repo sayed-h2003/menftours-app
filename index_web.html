@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V4.894  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V4.895  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -13360,7 +13360,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "4.894";
+var CLIENT_APP_VERSION = "4.895";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -60661,9 +60661,55 @@ function einvPdfFit_(W, H, z, B) {
   var cx = (B.x0 + B.x1) / 2 * W, top = H * (1 - B.y0);
   return { s: s, x: W / 2 - cx * s, y: H * (1 - TOP) - top * s };
 }
+/* ───── (V4.894) «تكبير يملا الورقة»: PDF البوابة خطّه 4.8pt والتكبير الموحّد بيقف عند عرض الصفحة (~1.23) ⇒ نص صغير وفراغ تحت.
+   دلوقتي: صندوق المحتوى بيتقاس ضيّق (النص + هامش جداول 1.8% + الباركود من الصور) ⇒ العرض يملا 97%، والطول بيتمد لحد ما يملا الورقة
+   (هامش 2.5% فوق وتحت) بنسبة طول/عرض ≤ 1.10 (النص أطول شوية — الباركود بيتقري عادي). الفواتير الطويلة (أكتر من صفحة): نفس التكبير لكل الصفحات
+   (الأقل)، والصفحة اللي محتواها مالي الطول ما بتتمدّش طولياً (ما فيش قص). Z < 125 ⇒ تكبير موحّد بالقيمة دي زي الأول.
+   الإيقاف المحلي: localStorage.v894_off_einvprt='1' ⇒ المقاسات القديمة (einvPdfFit_ بالصندوق الثابت) ───── */
+function einvPrtOn_() { try { return localStorage.getItem('v894_off_einvprt') !== '1'; } catch (e) { return true; } }
+var EINV_PRT_ = { W: 0.97, TOP: 0.025, BOT: 0.025, AR: 1.10, PX: 0.018, PT: 0.012, PB: 0.015 };
+// صور الصفحة (الباركود) من قائمة العمليات (getOperatorList — مش رسم) ⇒ [{x0,x1,y0,y1}] كنسبة من الصفحة (الأصل فوق شمال) · أي مشكلة ⇒ null
+function einvPdfImgs_(pg, vp) {
+  var O = pdfjsLib.OPS; if (!O || !pg.getOperatorList) return Promise.resolve(null);
+  return pg.getOperatorList().then(function (ol) {
+    var m = [1, 0, 0, 1, 0, 0], st = [], out = [], mul = function (a, b) { return [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]]; };
+    ol.fnArray.forEach(function (f, i) {
+      var a = ol.argsArray[i];
+      if (f === O.save) st.push(m); else if (f === O.restore) m = st.pop() || m; else if (f === O.transform && a && a.length === 6) m = mul(m, a);
+      else if (f === O.paintFormXObjectBegin) { st.push(m); if (a && a[0] && a[0].length === 6) m = mul(m, a[0]); } else if (f === O.paintFormXObjectEnd) m = st.pop() || m;
+      else if (f === O.paintImageXObject || f === O.paintInlineImageXObject || f === O.paintImageMaskXObject || f === O.paintJpegXObject) {
+        var xs = [], ys = []; [[0, 0], [1, 0], [0, 1], [1, 1]].forEach(function (q) { var p = vp.convertToViewportPoint(m[0] * q[0] + m[2] * q[1] + m[4], m[1] * q[0] + m[3] * q[1] + m[5]); xs.push(p[0] / vp.width); ys.push(p[1] / vp.height); });
+        var b = { x0: Math.min.apply(null, xs), x1: Math.max.apply(null, xs), y0: Math.min.apply(null, ys), y1: Math.max.apply(null, ys) };
+        if (b.x1 - b.x0 < 0.9 && b.y1 - b.y0 < 0.9) out.push(b);   // خلفية بعرض الصفحة ⇒ مش محتوى
+      }
+    });
+    return out;
+  }).catch(function () { return null; });
+}
+// صندوق ضيّق: النص (t) + هوامش الجداول + الصور · الصور ما اتقاستش (null) ⇒ الحد الأدنى الثابت للعرض (الباركود) زي الأول
+function einvPdfTight_(t, im) {
+  var P = EINV_PRT_, b = { x0: Math.max(0, t.x0 - P.PX), x1: Math.min(1, t.x1 + P.PX), y0: Math.max(0, t.y0 - P.PT), y1: Math.min(1, t.y1 + P.PB) };
+  if (!im) { b.x0 = Math.min(b.x0, EINV_PDF_BOX_.x0); b.x1 = Math.max(b.x1, EINV_PDF_BOX_.x1); b.y0 = Math.min(b.y0, EINV_PDF_BOX_.y0); return b; }
+  im.forEach(function (r) { b.x0 = Math.min(b.x0, Math.max(0, r.x0 - 0.004)); b.x1 = Math.max(b.x1, Math.min(1, r.x1 + 0.004)); b.y0 = Math.min(b.y0, Math.max(0, r.y0 - 0.004)); b.y1 = Math.max(b.y1, Math.min(1, r.y1 + 0.004)); });
+  return b;
+}
+// ⇒ {sx, sy} المطلوبين للصفحة (من غير مكان) — العرض بيملا W، الطول بيملا الورقة بنسبة ≤ AR، Z < 125 ⇒ موحّد بـ Z
+function einvPdfFillS_(W, H, z, B) {
+  var P = EINV_PRT_, cw = (B.x1 - B.x0) * W, ch = (B.y1 - B.y0) * H;
+  if (!(cw > W * 0.05 && ch > H * 0.03)) return null;
+  var wf = P.W * W / cw, hf = (1 - P.TOP - P.BOT) * H / ch, zc = z < 125 ? z / 100 : Infinity;
+  if (hf <= 1.001) return { sx: Math.max(1, Math.min(wf, zc, P.AR)), sy: 1 };   // المحتوى مالي الطول ⇒ عرض بس (ما فيش قص)
+  var sx = Math.min(wf, zc, hf); return { sx: Math.max(1, sx), sy: Math.max(1, z < 125 ? sx : Math.min(hf, sx * P.AR)) };
+}
+// {sx, sy} + صندوق ⇒ {sx, sy, x, y} (متوسّط أفقياً، مثبّت من فوق على TOP — ولو sy = 1 مكانه الرأسي زي ما هو)
+function einvPdfFillAt_(W, H, S, B) {
+  if (!S || (S.sx <= 1.001 && S.sy <= 1.001)) return { s: 1, x: 0, y: 0 };
+  var cx = (B.x0 + B.x1) / 2 * W, top = H * (1 - B.y0);
+  return { s: S.sx, sx: S.sx, sy: S.sy, x: W / 2 - cx * S.sx, y: S.sy <= 1.001 ? 0 : H * (1 - Math.min(EINV_PRT_.TOP, B.y0)) - top * S.sy };
+}
 // صناديق المحتوى لكل صفحة بالـrender (عرض ~360px) — أي مشكلة ⇒ null (والافتراضي بيتطبق)
-function einvPdfBoxes_(bytes) {   // (V4.887) من مواضع النص (getTextContent) مش بالرسم: الرسم بيقف لما النافذة الجديدة تاخد التركيز (requestAnimationFrame)
-  if (!window.pdfjsLib) return Promise.resolve(null);
+function einvPdfBoxes_(bytes, fill) {   // (V4.887) من مواضع النص (getTextContent) مش بالرسم: الرسم بيقف لما النافذة الجديدة تاخد التركيز (requestAnimationFrame)
+  if (!window.pdfjsLib) return Promise.resolve(null);   // (V4.894) fill ⇒ كمان صندوق «ضيق» b.f من النص + الصور (الباركود) بدون الحد الأدنى الثابت — einvPdfImgs_
   return pdfjsLib.getDocument({ data: bytes.slice(0) }).promise.then(function (doc) {
     var out = [], n = Math.min(doc.numPages, 60), go = function (i) {
       if (i > n) return out;
@@ -60678,8 +60724,9 @@ function einvPdfBoxes_(bytes) {   // (V4.887) من مواضع النص (getTextC
             x0 = Math.min(x0, a, b); x1 = Math.max(x1, a, b); y0 = Math.min(y0, top); y1 = Math.max(y1, bot);
           });
           // هامش 2.5% (حدود الجداول والباركود بتعدّي النص شوية) — وما يقلّش عن مقاس الفاتورة الحقيقية (الباركود مش نص)
-          out.push(x1 <= x0 ? null : { x0: Math.max(0, Math.min(x0 - 0.025, EINV_PDF_BOX_.x0)), x1: Math.min(1, Math.max(x1 + 0.025, EINV_PDF_BOX_.x1)), y0: Math.max(0, Math.min(y0 - 0.02, EINV_PDF_BOX_.y0)), y1: Math.min(1, Math.max(y1 + 0.025, EINV_PDF_BOX_.y1)) });
-          return go(i + 1);
+          var bx = x1 <= x0 ? null : { x0: Math.max(0, Math.min(x0 - 0.025, EINV_PDF_BOX_.x0)), x1: Math.min(1, Math.max(x1 + 0.025, EINV_PDF_BOX_.x1)), y0: Math.max(0, Math.min(y0 - 0.02, EINV_PDF_BOX_.y0)), y1: Math.min(1, Math.max(y1 + 0.025, EINV_PDF_BOX_.y1)) };
+          out.push(bx); if (!fill || !bx) return go(i + 1);
+          return einvPdfImgs_(pg, vp).then(function (im) { bx.f = einvPdfTight_({ x0: x0, x1: x1, y0: y0, y1: y1 }, im); return go(i + 1); });
         });
       });
     };
@@ -60727,7 +60774,7 @@ function einvPdfKey_(doc, L) {
 }
 // bytes ⇒ PDF مكبّر (Uint8Array) — L = PDFLib · boxes اختياري (صندوق لكل صفحة)
 //   (V4.887) من غير فك المحتوى: بنلف Contents بستريمين صغيرين (q s 0 0 s x y cm … Q) — ولو الملف مشفّر RC4 بنشفّرهم بمفتاح الملف (البوابة بتبعته كده)
-function einvPdfZoom_(bytes, z, L, boxes) {
+function einvPdfZoom_(bytes, z, L, boxes, fill) {   // (V4.894) fill ⇒ einvPdfFillS_/At_ (صندوق b.f لو موجود) بدل einvPdfFit_
   return L.PDFDocument.load(bytes, { ignoreEncryption: true }).then(function (doc) {
     var key = einvPdfKey_(doc, L), ctx = doc.context; if (key === false) throw new Error('enc');
     var raw = function (txt) {
@@ -60735,11 +60782,16 @@ function einvPdfZoom_(bytes, z, L, boxes) {
       if (key) { var k = new Uint8Array(key.length + 5); k.set(key); var nn = ref.objectNumber, gg = ref.generationNumber; k[key.length] = nn & 255; k[key.length + 1] = (nn >>> 8) & 255; k[key.length + 2] = (nn >>> 16) & 255; k[key.length + 3] = gg & 255; k[key.length + 4] = (gg >>> 8) & 255; d = einvRc4_(einvMd5_(k).subarray(0, Math.min(key.length + 5, 16)), d); }
       ctx.assign(ref, L.PDFRawStream.of(ctx.obj({ Length: d.length }), d)); return ref;
     };
-    doc.getPages().forEach(function (pg, i) {
-      var sz = pg.getSize(), b = boxes && boxes[i] !== undefined ? boxes[i] : EINV_PDF_BOX_, f = b ? einvPdfFit_(sz.width, sz.height, z, b) : { s: 1, x: 0, y: 0 }, c = pg.node.Contents();
-      if (f.s === 1 || !c) return;
+    var pages = doc.getPages(), FB = null, FS = null;
+    if (fill && z > 100) {   // (V4.894) صندوق كل صفحة (الضيّق لو اتقاس) ⇒ تكبير واحد لكل الصفحات (الأقل) — من غير قياس وأكتر من صفحة ⇒ عرض بس
+      FB = pages.map(function (pg, i) { var b = boxes && boxes[i] !== undefined ? boxes[i] : (pages.length === 1 ? EINV_PDF_BOX_ : { x0: EINV_PDF_BOX_.x0, x1: EINV_PDF_BOX_.x1, y0: 0, y1: 1 }); return b ? (b.f || b) : null; });
+      pages.forEach(function (pg, i) { if (!FB[i]) return; var sz = pg.getSize(), q = einvPdfFillS_(sz.width, sz.height, z, FB[i]); if (!q) return; FS = FS ? { sx: Math.min(FS.sx, q.sx), sy: Math.min(FS.sy, q.sy) } : q; });
+    }
+    pages.forEach(function (pg, i) {
+      var sz = pg.getSize(), b = boxes && boxes[i] !== undefined ? boxes[i] : EINV_PDF_BOX_, f = FB ? (FB[i] && FS ? einvPdfFillAt_(sz.width, sz.height, FS, FB[i]) : { s: 1, x: 0, y: 0 }) : b ? einvPdfFit_(sz.width, sz.height, z, b) : { s: 1, x: 0, y: 0 }, c = pg.node.Contents();
+      if (f.s === 1 && !(f.sy > 1) || !c) return;
       var fx = function (v) { return (Math.round(v * 10000) / 10000).toString(); };
-      var a = raw('q ' + fx(f.s) + ' 0 0 ' + fx(f.s) + ' ' + fx(f.x) + ' ' + fx(f.y) + ' cm\n'), e = raw('\nQ\n'), old = c instanceof L.PDFArray ? c.asArray() : [pg.node.get(L.PDFName.of('Contents'))];
+      var a = raw('q ' + fx(f.sx || f.s) + ' 0 0 ' + fx(f.sy || f.s) + ' ' + fx(f.x) + ' ' + fx(f.y) + ' cm\n'), e = raw('\nQ\n'), old = c instanceof L.PDFArray ? c.asArray() : [pg.node.get(L.PDFName.of('Contents'))];
       pg.node.set(L.PDFName.of('Contents'), ctx.obj([a].concat(old, [e])));
     });
     return doc.save({ useObjectStreams: false });   // object streams مع ملف مشفّر بتطلع ملف بايظ
@@ -60748,7 +60800,7 @@ function einvPdfZoom_(bytes, z, L, boxes) {
 function einvPdf_(u, btn, orig) {
   var w = null; try { w = window.open('', '_blank'); if (w) w.document.write(einvT_('<p dir="rtl" style="font-family:sans-serif">⏳ بيجيب الـPDF من بوابة الضرائب…</p>', '<p style="font-family:sans-serif">⏳ Fetching the PDF from the tax portal…</p>')); } catch (e) { w = null; }
   if (btn) btn.disabled = true;
-  var z = einvPdfZ_(), big = !orig && z > 100 && einvFullUi_();
+  var z = einvPdfZ_(), big = !orig && z > 100 && einvFullUi_(), fill = einvPrtOn_();   // (V4.894) fill ⇒ يملا الورقة
   einvEdge_({ action: 'pdf', uuid: u, co: einvCoOf_(u), lang: einvEn_() ? 'en' : 'ar' }, true).then(function (j) {
     if (!j || !j.blob) { if (btn) btn.disabled = false; if (w) w.close(); _showPopup(einvT_('ما قدرش يجيب الـPDF: ', 'Could not fetch the PDF: ') + einvErrTxt_(j), 'error'); return; }
     var show = function (blob, nm) {
@@ -60760,7 +60812,7 @@ function einvPdf_(u, btn, orig) {
     if (!big) return show(j.blob, einvRpPdfNm_(u, '.pdf'));
     j.blob.arrayBuffer().then(function (ab) {
       var bytes = new Uint8Array(ab);
-      return euPdfLib_().then(function () { return Promise.race([einvPdfBoxes_(bytes), new Promise(function (r) { setTimeout(function () { r(null); }, 5000); })]); }).then(function (bx) { return einvPdfZoom_(bytes, z, window.PDFLib, bx); })
+      return euPdfLib_().then(function () { return Promise.race([einvPdfBoxes_(bytes, fill), new Promise(function (r) { setTimeout(function () { r(null); }, fill ? 8000 : 5000); })]); }).then(function (bx) { return einvPdfZoom_(bytes, z, window.PDFLib, bx, fill); })
         .then(function (o) { show(new Blob([o], { type: 'application/pdf' }), einvRpPdfNm_(u, '-' + z + '.pdf')); });
     }).catch(function () { showToast(einvT_('⚠️ ما قدرش يكبّر الـPDF — ده الأصلي', '⚠️ Could not enlarge the PDF — this is the original')); show(j.blob, einvRpPdfNm_(u, '.pdf')); });
   });
