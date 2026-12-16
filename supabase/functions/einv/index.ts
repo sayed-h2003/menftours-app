@@ -5,10 +5,12 @@
 //   details  — einv.view: تفاصيل مستند وقت الطلب (مش بتتخزن).   pdf — einv.view: الـPDF من البوابة stream (مش بيتخزن).
 //   قرار المالك 13/12: الرقم يظهر كامل لمستخدمي einv.view — التفاصيل والـPDF فيهم رقم المستلم (ممكن رقم قومي) كامل، ومتاحين لـ einv.view بس (einv_ok('view')) زي الشاشة والتصدير.
 //   (646) كذا شركة تحت نفس المستخدم (einv_settings.cos + p2.einv_multi): sync/test بيلفّوا على الشركات المفعّلة · hint.co = شركة واحدة · details/pdf بياخدوا co (رقم التسجيل).
+//   (V4.891) drafts — einv.view + einv.draft (المدير دايماً): قائمة مسودات البوابة لكل شركة (co أو cos[]) — قراءة بس وقت الطلب، مش بتتخزن.
+//            draft  — نفس الصلاحية: مسودة واحدة كاملة (id + co). مفيش إنشاء/حذف/إرسال.
 //   auto     — pg_cron (einv_auto_fire) بسر داخلي — القاعدة بتقرر المستحق (p2.einv_cron مقفول افتراضياً).
 // التحقق: رمز المستخدم ⇒ einv_ok(act) (الصلاحية + p2.einv_read). كلمة المرور بتتفك جوه السيرفر بس (einv_cred بمفتاح الخدمة) وما بترجعش للمتصفح.
 // النشر: supabase functions deploy einv --no-verify-jwt (التحقق جوه الدالة).
-import { runDoc, runSync, runTest } from './core.ts';
+import { runDoc, runDraft, runDrafts, runSync, runTest } from './core.ts';
 
 const URL_ = Deno.env.get('SUPABASE_URL')!, KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, ANON = Deno.env.get('SUPABASE_ANON_KEY') || '';
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'content-type, apikey, authorization, x-client-info', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
@@ -32,7 +34,7 @@ Deno.serve(async (req) => {
       if (!due.due) return json({ ok: true, idle: true });
       return json(await runSync(ctx, 'auto', 'cron'));
     }
-    const act = b.action === 'test' ? 'test' : b.action === 'sync' ? 'sync' : b.action === 'details' || b.action === 'pdf' ? 'view' : '';
+    const act = b.action === 'test' ? 'test' : b.action === 'sync' ? 'sync' : b.action === 'details' || b.action === 'pdf' || b.action === 'drafts' || b.action === 'draft' ? 'view' : '';
     if (!act) return json({ error: 'action' }, 400);
     const auth = req.headers.get('authorization') || '';
     if (!/^Bearer .{20,}/.test(auth)) return json({ error: 'auth' }, 401);
@@ -45,6 +47,13 @@ Deno.serve(async (req) => {
       return json(await runTest(ctx, cred, who));
     }
     if (b.action === 'sync') return json(await runSync(ctx, 'manual', who, b.hint || {}));
+    if (b.action === 'drafts' || b.action === 'draft') {   // (V4.891) صلاحية إضافية einv.draft (app_has بيقرا الصلاحيات من رمز المستخدم نفسه — admin/all بتعدّي)
+      if ((await rpcAs('app_has', { p: 'einv.draft' }, auth)) !== true) return json({ error: 'لا تملك صلاحية «مسودات الفاتورة الإلكترونية»' }, 403);
+      const co = /^\d{9}$/.test(String(b.co || '')) ? String(b.co) : '';
+      const r = b.action === 'drafts' ? await runDrafts(ctx, who, Array.isArray(b.cos) ? b.cos.slice(0, 20).map(String) : co ? [co] : [])
+        : await runDraft(ctx, String(b.id || ''), who, co);
+      return json(r.json, r.status);
+    }
     const r = await runDoc(ctx, b.action, String(b.uuid || ''), who, /^\d{9}$/.test(String(b.co || '')) ? String(b.co) : '', b.lang === 'en' ? 'en' : b.lang === 'ar' ? 'ar' : '');   // (646) co = الشركة · (V4.889) lang
     if (r.res) return new Response(r.res.body, { headers: { ...cors, 'Content-Type': 'application/pdf', 'Content-Disposition': `inline; filename="${String(b.uuid).replace(/[^0-9A-Za-z]/g, '')}.pdf"`, 'Cache-Control': 'no-store' } });
     return json(r.json, r.status);

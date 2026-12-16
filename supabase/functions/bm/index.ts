@@ -42,6 +42,14 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: cors });
   if (req.method !== 'POST') return json({ error: 'method' }, 405);
   let b: any = {}; try { b = await req.json(); } catch { /* */ }
+  // (653) المزامنة التلقائية من القاعدة: pg_cron «bm-auto» ⇒ bm_auto_fire ⇒ هنا بسر داخلي (BM_AUTO_SEC) ⇒ نفس بوابة bm_balance_due ⇒ bank-balance.yml.
+  if (b.action === 'auto') {
+    const d = await rpc('bm_auto_due', { p_sec: String(b.sec || '').slice(0, 200) });
+    if (!d.ok || !d.data?.ok) return json({ error: 'auth' }, 401);
+    if (!d.data.due) return json({ ok: true, idle: true, why: d.data.why || '' });
+    const r = await dispatchWf(WF_BAL, { auto: '1' });
+    return json({ ok: r.ok, kind: 'auto', err: r.err || undefined });
+  }
   const auth = req.headers.get('authorization') || '';
   if (!/^Bearer .{20,}/.test(auth)) return json({ error: 'auth' }, 401);
   if (b.action !== 'run') return json({ error: 'action' }, 400);

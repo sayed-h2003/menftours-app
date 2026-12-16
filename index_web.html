@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V4.889  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V4.891  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -13279,7 +13279,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "4.889";
+var CLIENT_APP_VERSION = "4.891";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -13669,7 +13669,11 @@ var PERM_EXTRAS_ = [
   ['einv.view', '🧾 الفاتورة الإلكترونية', '🧾 الفاتورة الإلكترونية', '(612) شاشة «الفاتورة الإلكترونية»: الفواتير المصدرة والمستلمة والإيصالات والأكواد من بوابة الضرائب (قراءة بس) + التفاصيل + PDF + Excel'],
   ['einvp.view', '🧾 تجهيز فواتير العمرة', '🧾 تجهيز فواتير العمرة الإلكترونية', '(V4.879 · 644) زرار «🧾 تجهيز الفواتير الإلكترونية» في بوابة العمرة: الملفات والتجميع والأرقام المقترحة ومعاينة الشيت (الرقم القومي كامل — V4.880)'],
   ['einvp.export', '📥 تصدير الفواتير الإلكترونية', '📥 تصدير شيت الفواتير الإلكترونية', '(V4.879 · 644) تنزيل شيت InvoPort بالرقم القومي كامل (بيتسجل في سجل التدقيق) — بيشمل العرض'],
+  ['einvp.approve', '✅ اعتماد أرقام الفواتير', '✅ اعتماد أرقام الفواتير الإلكترونية', '(654) زرار «✅ اعتماد أرقام الفواتير» في تجهيز فواتير العمرة: بيسجّل أرقام الفواتير بالتقسيم الحالي على ملفات مراجعة الوزارة (مؤقت لحد ما نظام الفاتورة الإلكترونية يبعت ويأكد الإرسال) — بيشمل العرض · الرجوع للمدير'],
   ['einv.sync', '🔄 مزامنة الفاتورة الإلكترونية', '🔄 مزامنة الفاتورة الإلكترونية', '(612) زرار «🔄 مزامنة الآن» في شاشة الفاتورة الإلكترونية (بيشمل العرض). الإعدادات واختبار الدخول للمدير بس'],
+  ['einv.dash', '📊 تحليلات الفاتورة الإلكترونية', '📊 تحليلات الفاتورة الإلكترونية', '(V4.890 · 652) تبويب «📊 التحليلات» في شاشة الفاتورة الإلكترونية: مؤشرات الفترة والمبيعات/المشتريات الشهرية والضرائب ورصيد ق.م (بيشمل العرض)'],
+  ['einv.rep', '📑 تقارير الفاتورة الإلكترونية', '📑 تقارير الفاتورة الإلكترونية', '(V4.890 · 652) تبويب «📑 التقارير»: الشامل وكشف الحساب والمطابقة وشهادة التعاملات والمخصص والتصدير والأرشيف وإشعار الخصم + سجل التقارير (بيشمل العرض)'],
+  ['einv.draft', '📝 مسودات الفاتورة الإلكترونية', '📝 مسودات الفاتورة الإلكترونية', '(V4.891) تبويب «📝 المسودات»: قراءة مسودات بوابة الضرائب لكل شركة وقت الطلب (مش بتتخزن) + تفاصيل المسودة — من غير إنشاء/حذف/إرسال (محتاج كمان صلاحية عرض الفاتورة الإلكترونية)'],
   ['gl.approve', '✅ اعتماد تغييرات القيود', '✅ اعتماد تغييرات القيود', 'اعتماد التغييرات التي تحدث على القيود بعد تسجيلها (تعديل مصدرها بالشاشات) — المدير يملكها تلقائياً'],
   ['settings_basic', '⚙️ إعدادات أساسية', '⚙️ إعدادات أساسية', 'الشركات والوكلاء واللوجوهات + تنبيه البريد اليومي + تنبيه تيليجرام اليومي + الحقول الإلزامية في الإشعار'],
   ['trips.client_link', '🔗 رابط العميل', '🔗 رابط العميل', 'إنشاء/إلغاء روابط قراءة-فقط لعملاء الرحلة'],
@@ -57315,7 +57319,7 @@ function eipFootHtml_(P) {
   return '<div class="eip-foot"><span>' + (P.sel.length ? 'محدد <b>' + P.sel.length + '</b> ملف · <b>' + n + '</b> فاتورة (' + P.next + (n > 1 ? ' - ' + (P.next + n - 1) : '') + ') · إجمالي <b>' + eipN_(rev) + '</b> جنيه' : 'حدّد ملفات جاهزة من تبويب «الملفات»') + '</span>' +
     '<button class="eip-btn" ' + (P.sel.length ? '' : 'disabled') + ' onclick="EIP.tab=\'sheet\';eipDraw_()">📄 معاينة الشيت</button>' +
     '<button class="eip-btn pri" ' + (P.sel.length && eipCan_('export') ? '' : 'disabled') + ' onclick="eipExport_()" title="' + (eipCan_('export') ? 'تنزيل شيت InvoPort بالرقم القومي كامل' : 'محتاج صلاحية «تصدير الفواتير الإلكترونية»') + '">📥 تصدير Excel</button>' +
-    '<button class="eip-btn" disabled title="بعد التجربة: اعتماد الأرقام وكتابتها على ملفات الوزارة">✅ اعتماد (قريباً)</button></div>';
+    eipApprFootHtml_(P) + '</div>';   // (654) «✅ اعتماد أرقام الفواتير» أو «اعتماد (قريباً)» لو موقوف/من غير صلاحية
 }
 var EIP_HDR_ = ['الرقم الداخلي (*)', 'تاريخ الإصدار', 'تاريخ التسليم', 'رقم تسجيل المستلم (*)', 'اسم المستلم (*)', 'نوع المستلم (*)', 'دولة المستلم (*)', 'محافظة المستلم (*)', 'مدينة المستلم (*)', 'شارع المستلم (*)', 'مبنى المستلم (*)',
   'وصف الصنف (*)', 'نوع كود الصنف (*)', 'كود الصنف (*)', 'الكود الداخلي', 'وحدة القياس (*)', 'الكمية (*)', 'سعر الوحدة (*)', 'عملة البيع', 'سعر الصرف', 'نوع الضريبة 1 (*)', 'النوع الفرعي 1 (*)', 'نسبة الضريبة 1 (*)'];
@@ -57390,6 +57394,125 @@ function eipExport_() {
     })
     .catch(function (e) { showToast('تعذّر التصدير: ' + (e && e.message || e), true); })
     .then(function () { EIP.busy = false; });
+}
+
+/* ✅ (654) «اعتماد أرقام الفواتير» — مؤقت لحد ما نظام الفاتورة الإلكترونية يبعت الفواتير ويأكد الإرسال (طلب المالك 16/12).
+   زرار منفصل عن «📥 تصدير Excel» (التصدير مش اعتماد — ممكن يتصدّر من غير ما يترفع): بيسجّل بس أرقام الفواتير الداخلية بالتقسيم الحالي
+   على ملفات مراجعة الوزارة (خانة «فاتورة إلكترونية») + دفعة في سجل الاعتماد. الفاضي بيتملا · نفس الرقم ⇒ مفيش كتابة ·
+   رقم مختلف ⇒ قايمة تعارضات وبيتكتب اللي اتعلّم عليه بس. «🗂️ سجل الاعتماد»: الدفعات + رجوع الدفعة (للمدير).
+   الصلاحية einvp.approve · الإيقاف: localStorage.v891_off_eipappr='1' (بيرجع «اعتماد (قريباً)») · p2.eip_appr من القاعدة. */
+var EIP_APPR_NOTE_ = 'مؤقت لحد ما نظام الفاتورة الإلكترونية يبعت الفواتير ويأكد الإرسال';
+function eipApprOn_() { try { return localStorage.getItem('v891_off_eipappr') !== '1'; } catch (e) { return true; } }
+function eipApprCan_() { return eipApprOn_() && eipCan_('view') && (hasPermission('admin') || hasPermission('all') || hasPermission('einvp.approve')); }
+function eipApprAdm_() { return typeof hasPermission === 'function' && (hasPermission('admin') || hasPermission('all')); }
+function eipApprRpc_(body) { return new Promise(function (ok) { if (!vzMasarRpc_('einv_prep_appr', { p: body }, function (j, err) { ok(j || { err: err || 'خطأ' }); })) ok({ err: 'الاتصال بالقاعدة غير جاهز' }); }); }
+function eipApprErr_(j) { var e = String((j && (j.err || j.error || j.message)) || ''); return /einv_prep_appr|PGRST202|Could not find/.test(e) ? 'ملف القاعدة 654 (الاعتماد) لسه ما اتطبقش' : e === 'off' ? 'الاعتماد موقوف من مفاتيح الإيقاف (eip_appr)' : eipErr_(j); }
+function eipApprFootHtml_(P) {
+  if (!eipApprCan_()) return '<button class="eip-btn" disabled title="بعد التجربة: اعتماد الأرقام وكتابتها على ملفات الوزارة">✅ اعتماد (قريباً)</button>';
+  return '<button class="eip-btn" id="eipApprBtn" ' + (P.sel.length ? '' : 'disabled') + ' onclick="eipAppr_()" title="يسجّل أرقام الفواتير بالتقسيم الحالي على ملفات مراجعة الوزارة (من غير تصدير) — ' + EIP_APPR_NOTE_ + '">✅ اعتماد أرقام الفواتير</button>' +
+    '<button class="eip-btn sm" onclick="eipApprLog_()" title="سجل الاعتماد' + (eipApprAdm_() ? ' والرجوع' : '') + '">🗂️</button>';
+}
+function eipApprItems_(P) {   // لكل ملف محدد: أرقامه الداخلية بالتقسيم الحالي (نفس eipRows_) + تفصيل رقم ⇒ عدد/مبلغ
+  var out = [];
+  P.sel.forEach(function (x) {
+    var pr = P.map[x.f.no], gs = eipGroups_(x.f.no, EIP.pils[x.f.no], EIP.pils);
+    if (!pr || !gs.length) return;
+    out.push({ pkg: String(x.f.no), nos: gs.map(function (g) { return pr.from + g.g; }),
+      d: gs.map(function (g) { return { no: pr.from + g.g, n: g.mem.length, amt: Math.round((Number(g.amt) || 0) * 100) / 100 }; }) });
+  });
+  return out;
+}
+function eipAppr_() {
+  if (!eipApprCan_() || EIP.busy) return;
+  var P = eipPlan_(); if (!P.sel.length) return;
+  EIP.busy = true; showToast('⏳ بيجهّز أرقام الفواتير…');
+  eipPils_(eipNosX_(P.sel.map(function (x) { return x.f.no; }))).then(function (r) {
+    if (r.err) throw new Error(r.err);
+    var items = eipApprItems_(P); if (!items.length) throw new Error('مفيش فواتير في الملفات المحددة');
+    return eipApprRpc_({ a: 'chk', acc: EIP.acc, items: items }).then(function (j) {
+      if (!j || j.ok !== true) throw new Error(eipApprErr_(j));
+      EIP.ap = { items: items, chk: j, fname: 'أرقام ' + P.next + (P.last > P.next ? '-' + P.last : '') + ' — ' + (EIP.d.co || ''), acc: EIP.acc };
+      eipApprDlg_();
+    });
+  }).catch(function (e) { showToast('تعذّر الاعتماد: ' + (e && e.message || e), true); }).then(function () { EIP.busy = false; });
+}
+function eipApprBox_(html) {
+  eipApprCss_();
+  var d = document.getElementById('eipApprDlg');
+  if (!d) { d = document.createElement('div'); d.id = 'eipApprDlg'; d.className = 'eipa-ov'; document.body.appendChild(d); }
+  d.style.display = 'flex'; d.innerHTML = '<div class="eipa-box">' + html + '</div>';
+}
+function eipApprClose_() { var d = document.getElementById('eipApprDlg'); if (d) { d.style.display = 'none'; d.innerHTML = ''; } }
+function eipApprDlg_() {
+  var S = EIP.ap, j = S.chk, nf = 0;
+  nf = j.fill || 0;
+  var WHY = { nomf: 'مش متسجل في ملفات الوزارة', co: 'ملف الوزارة على شركة تانية' };
+  var h = '<div class="eipa-hd"><b>✅ اعتماد أرقام الفواتير — ' + eipE_(EIP.d.co) + '</b><button class="eip-x sm" onclick="eipApprClose_()">✕</button></div>' +
+    '<div class="eipa-note">⏳ ' + EIP_APPR_NOTE_ + ' — الأرقام بتتسجّل في خانة «فاتورة إلكترونية» في ملفات مراجعة الوزارة بالتقسيم الحالي (من غير تصدير).</div>' +
+    '<div class="eipa-sum">هيتسجّل على <b>' + nf + '</b> ملف فاضي' + (j.same ? ' · <b>' + j.same + '</b> عليه نفس الرقم (مش هيتكتب تاني)' : '') + '</div>';
+  if ((j.conf || []).length) h += '<div class="eipa-sec"><b class="eip-wr">⚠️ ' + j.conf.length + ' ملف عليه رقم فاتورة مختلف — علّم على اللي عايز تستبدله بس:</b>' +
+    '<table class="eip-t sm"><thead><tr><th></th><th>الملف</th><th>المسجّل حالياً</th><th>الجديد</th></tr></thead><tbody>' +
+    j.conf.map(function (c) { return '<tr><td><input type="checkbox" class="eipa-ow" data-pkg="' + eipE_(c.pkg) + '" data-cur="' + eipE_(c.cur) + '"></td><td><b>' + eipE_(c.pkg) + '</b></td><td>' + eipE_(c.cur) + '</td><td class="ltr">' + eipE_(c.new) + '</td></tr>'; }).join('') + '</tbody></table></div>';
+  if ((j.miss || []).length) h += '<div class="eipa-sec"><b>مش هيتسجّل (' + j.miss.length + '):</b> ' + j.miss.map(function (m) { return eipE_(m.pkg) + ' — ' + eipE_(WHY[m.why] || m.why); }).join(' · ') + '</div>';
+  if ((j.used || []).length) h += '<div class="eipa-sec eip-warn">⚠️ أرقام مستخدمة قبل كده في ملفات تانية للشركة: ' + j.used.map(function (u) { return '<span class="ltr">' + eipE_(u.no) + '</span> (ملف ' + eipE_(u.other) + ')'; }).join('، ') + ' — راجع رقم البداية قبل الاعتماد.<label style="display:block;margin-top:6px"><input type="checkbox" id="eipApprForce"> فاهم، سجّل برضه رغم الأرقام المستخدمة</label></div>';
+  var any = nf || (j.conf || []).length;
+  h += '<div class="eipa-act">' + (any ? '<button class="eip-btn pri" id="eipApprGo" onclick="eipApprGo_()">✅ اعتماد وتسجيل الأرقام</button>' : '<span class="eip-mut">مفيش حاجة تتسجّل.</span>') + '<button class="eip-btn" onclick="eipApprClose_()">إلغاء</button></div>';
+  eipApprBox_(h);
+}
+function eipApprGo_() {
+  var S = EIP.ap; if (!S || EIP.busy) return;
+  var ow = [].slice.call(document.querySelectorAll('#eipApprDlg .eipa-ow:checked')).map(function (c) { return { pkg: c.getAttribute('data-pkg'), cur: c.getAttribute('data-cur') }; });   // (654) القيمة اللي المستخدم شافها
+  if (!(S.chk.fill || 0) && !ow.length) { showToast('علّم على ملف واحد على الأقل علشان يتسجّل', true); return; }
+  var fc = document.getElementById('eipApprForce'), force = !!(fc && fc.checked);
+  if ((S.chk.used || []).length && !force) { showToast('فيه أرقام مستخدمة في ملفات تانية — راجعها أو علّم «سجّل برضه»', true); return; }
+  EIP.busy = true; var b = document.getElementById('eipApprGo'); if (b) { b.disabled = true; b.textContent = '⏳ بيسجّل…'; }
+  eipApprRpc_({ a: 'apply', acc: S.acc, items: S.items, ow: ow, fname: S.fname, force_used: force }).then(function (j) {
+    EIP.busy = false;
+    // (654) الأرقام اتستخدمت في ملف تاني بعد الفحص ⇒ نعرضها تاني ويأكد
+    if (j && j.ok === false && j.err === 'used') { S.chk.used = j.used || []; eipApprDlg_(); showToast('⚠️ أرقام بقت مستخدمة في ملفات تانية — راجعها وأكّد', true); return; }
+    if (!j || j.ok !== true) { showToast('تعذّر الاعتماد: ' + eipApprErr_(j), true); if (b) { b.disabled = false; b.textContent = '✅ اعتماد وتسجيل الأرقام'; } return; }
+    var stale = (j.conf || []).filter(function (c) { return ow.some(function (o) { return o.pkg === c.pkg; }); });
+    if (stale.length) {   // (654) القيمة اتغيرت عن اللي المستخدم شافه ⇒ الدايلوج تاني بالقيم الجديدة
+      S.chk = { fill: 0, ow: 0, same: 0, conf: j.conf, miss: [], used: [] }; eipApprDlg_();
+      showToast((j.wrote ? '✅ اتسجّل ' + j.wrote + ' ملف · ' : '') + '⚠️ ' + stale.length + ' ملف اتغير رقمه بعد ما فتحت النافذة — راجعه تاني', true);
+      if (j.wrote) eipLoad_(); return;
+    }
+    eipApprClose_(); EIP.ap = null;
+    showToast(j.wrote ? '✅ اتسجّلت أرقام ' + j.wrote + ' ملف على ملفات الوزارة (دفعة #' + j.batch + ')' + ((j.skip || []).length ? ' · اتساب ' + j.skip.length + ' ملف عليه رقم تاني' : '') : 'مفيش تغيير — الأرقام متسجّلة قبل كده');
+    if (j.wrote) { EIP.sel = {}; eipLoad_(); }
+  });
+}
+function eipApprLog_() {
+  if (!eipApprCan_()) return;
+  eipApprBox_('<div class="eip-load">⏳ بيحمّل سجل الاعتماد…</div>');
+  eipApprRpc_({ a: 'log', acc: EIP.acc }).then(function (j) {
+    if (!j || j.ok !== true) { eipApprBox_('<div class="eipa-hd"><b>🗂️ سجل الاعتماد</b><button class="eip-x sm" onclick="eipApprClose_()">✕</button></div><div class="alert alert-danger m-2">' + eipE_(eipApprErr_(j)) + '</div>'); return; }
+    var adm = eipApprAdm_(), rows = j.rows || [];
+    eipApprBox_('<div class="eipa-hd"><b>🗂️ سجل اعتماد أرقام الفواتير — ' + eipE_(EIP.d.co) + '</b><button class="eip-x sm" onclick="eipApprClose_()">✕</button></div>' +
+      '<div class="eipa-note">⏳ ' + EIP_APPR_NOTE_ + '. الرجوع بيرجّع القيمة القديمة للملف اللي لسه عليه نفس الرقم بس' + (adm ? '' : ' (للمدير)') + '.</div>' +
+      (rows.length ? '<table class="eip-t sm"><thead><tr><th>#</th><th>إمتى</th><th>مين</th><th>شهر العودة</th><th>ملفات</th><th>فواتير</th><th>الأرقام</th><th></th></tr></thead><tbody>' +
+        rows.map(function (r) { return '<tr><td>' + r.id + '</td><td>' + eipE_(new Date(r.at).toLocaleString('ar-EG-u-nu-latn', { dateStyle: 'short', timeStyle: 'short' })) + '</td><td>' + eipE_(r.who) + '</td><td>' + (r.months || []).map(eipMon_).join('، ') + '</td><td>' + r.files + '</td><td>' + r.inv + '</td><td class="ltr">' + eipE_(r.from) + (r.to > r.from ? ' - ' + eipE_(r.to) : '') + '</td><td>' +
+          (r.undone ? '<span class="eip-mut">اترجعت (' + eipE_(r.undone_by) + ')</span>' : adm ? '<button class="eip-btn sm" onclick="eipApprUndo_(' + Number(r.id) + ')">↩️ رجوع</button>' : '') + '</td></tr>'; }).join('') + '</tbody></table>' : '<div class="eip-mut" style="padding:16px">مفيش اعتمادات لسه.</div>'));
+  });
+}
+function eipApprUndo_(id) {
+  if (!eipApprAdm_() || !confirm('رجوع دفعة الاعتماد #' + id + '؟ أرقام الفواتير هترجع زي ما كانت في الملفات اللي لسه عليها نفس الرقم.')) return;
+  eipApprRpc_({ a: 'undo', batch: id }).then(function (j) {
+    if (!j || j.ok !== true) { showToast('تعذّر الرجوع: ' + eipApprErr_(j), true); return; }
+    showToast(j.already ? 'الدفعة اترجعت قبل كده' : '↩️ رجع ' + j.restored + ' ملف' + ((j.skipped || []).length ? ' · اتساب ' + j.skipped.length + ' ملف اتعدّل بعد الاعتماد' : ''));
+    eipApprLog_(); eipLoad_();
+  });
+}
+function eipApprCss_() {
+  if (document.getElementById('eipApprCss')) return;
+  var s = document.createElement('style'); s.id = 'eipApprCss';
+  s.textContent = '.eipa-ov{position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:2147482500;display:flex;align-items:center;justify-content:center;direction:rtl}' +
+    '.eipa-box{background:#fff;border-radius:12px;width:min(760px,96vw);max-height:86vh;overflow:auto;padding:0 0 12px;font-size:13.5px;box-shadow:0 10px 40px rgba(0,0,0,.25)}' +
+    '.eipa-hd{display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid #E3E7EA}.eipa-hd b{font-size:15px}' +
+    '.eipa-note{margin:10px 16px 0;background:#F0F9FF;border:1px solid #BAE6FD;border-radius:8px;padding:8px 12px;color:#075985;font-size:12.5px}' +
+    '.eipa-sum{margin:10px 16px}.eipa-sec{margin:10px 16px}.eipa-sec .eip-t{margin-top:6px}.eipa-box>.eip-t{margin:10px 16px;width:calc(100% - 32px)}' +
+    '.eipa-act{display:flex;gap:8px;justify-content:flex-start;margin:14px 16px 0}';
+  document.head.appendChild(s);
 }
 
 /* ───── الإعدادات ───── */
@@ -60105,12 +60228,12 @@ function einvPdf_(u, btn, orig) {
       if (w) w.location.href = url; else { var a = document.createElement('a'); a.href = url; a.download = nm; document.body.appendChild(a); a.click(); a.remove(); }
       setTimeout(function () { URL.revokeObjectURL(url); }, 120000);
     };
-    if (!big) return show(j.blob, u + '.pdf');
+    if (!big) return show(j.blob, einvRpPdfNm_(u, '.pdf'));
     j.blob.arrayBuffer().then(function (ab) {
       var bytes = new Uint8Array(ab);
       return euPdfLib_().then(function () { return Promise.race([einvPdfBoxes_(bytes), new Promise(function (r) { setTimeout(function () { r(null); }, 5000); })]); }).then(function (bx) { return einvPdfZoom_(bytes, z, window.PDFLib, bx); })
-        .then(function (o) { show(new Blob([o], { type: 'application/pdf' }), u + '-' + z + '.pdf'); });
-    }).catch(function () { showToast(einvT_('⚠️ ما قدرش يكبّر الـPDF — ده الأصلي', '⚠️ Could not enlarge the PDF — this is the original')); show(j.blob, u + '.pdf'); });
+        .then(function (o) { show(new Blob([o], { type: 'application/pdf' }), einvRpPdfNm_(u, '-' + z + '.pdf')); });
+    }).catch(function () { showToast(einvT_('⚠️ ما قدرش يكبّر الـPDF — ده الأصلي', '⚠️ Could not enlarge the PDF — this is the original')); show(j.blob, einvRpPdfNm_(u, '.pdf')); });
   });
 }
 function einvXlsx_() {
@@ -60553,6 +60676,659 @@ function einvSetTest_(force) {
     einvSetLoad_(); if (o) o.innerHTML = EIVS.msg;
   });
 }
+/* ───── (V4.890 · 652) «📊 التحليلات» + «📑 التقارير» + «📝 تسمية الملفات» — إضافة بس (طلب المالك 16/12، خطة المرحلتين 1 و2):
+   التبويبات/الأعمدة/الفلاتر/التفاصيل القديمة زي ما هي بالظبط: التبويبين الجداد بيتضافوا بعد القديمة (einvTabs_ ملفوفة)، وكل الشغل جوه #einvBody وهما مفتوحين.
+   الحساب كله في القاعدة (einv_rep — ملف 652) والراجع صغير + {same} بالبصمة. اختيار الشركات = نفس الاختيار العام (einvCsL_)، والفترة/الاتجاه جوه التبويبين.
+   الصلاحيات: einv.dash (التحليلات) · einv.rep (التقارير) — المدير دايماً. التسمية: الإعدادات ⚙️ ← «📝 تسمية الملفات» (المدير) وبتتطبق على اسم PDF البوابة وكل التصديرات الجديدة.
+   الإيقاف: localStorage.v890_off_einvrep='1' (بيخفي كل الإضافات ويرجّع اسم الـPDF القديم) · من القاعدة: p2 'einv_rep'. ───── */
+function einvRpOn_() { try { return einvUi_() && localStorage.getItem('v890_off_einvrep') !== '1'; } catch (e) { return false; } }
+function einvRpCan_(k) { return einvRpOn_() && typeof hasPermission === 'function' && (hasPermission('admin') || hasPermission('all') || hasPermission('einv.' + k)); }
+var EINV_RP_TABS_ = [['dash', '📊', 'التحليلات', 'Analytics'], ['rep', '📑', 'التقارير', 'Reports']];
+function einvRpIs_(k) { return k === 'dash' || k === 'rep'; }
+var EIVR = { f: null, dir: 'b', valid: true, gran: 'm', sub: 'comp', d: {}, cfg: null, used: {}, cp: '', cf: '', cps: {}, rc: null, q: {} };
+var EINV_RP_C1_ = '#257de0', EINV_RP_C2_ = '#f47230';   // المبيعات/المشتريات (لوحة dataviz المرجعية — slot 1/2)
+(function () {
+  var st = document.createElement('style'); st.id = 'einvRpCss';
+  st.textContent = '#einvRoot.einv-rp-on .einv-search, #einvRoot.einv-rp-on .einv-act > button, #einvRoot.einv-rp-on #einvCnt, #einvRoot.einv-rp-on #einvHfChip{ display:none !important; }' +
+    '#section-einv .einv-rp .einv-rpc{ background:#fff; border:1px solid var(--ivB); border-radius:14px; padding:10px 12px; margin-bottom:8px; }' +
+    '#section-einv .einv-rp h6{ font-weight:800; font-size:13.5px; margin:0 0 6px; color:#0f3b46; } #section-einv .einv-rp .einv-rpg{ display:grid; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); gap:8px; }' +
+    '#section-einv .einv-rp table{ font-size:12.5px; width:100%; } #section-einv .einv-rp td, #section-einv .einv-rp th{ padding:3px 6px; } #section-einv .einv-rp td.n, #section-einv .einv-rp th.n{ text-align:end; font-variant-numeric:tabular-nums; direction:ltr; }' +
+    '#section-einv .einv-rp .neg{ color:#b91c1c; } #section-einv .einv-rp .pos{ color:#166534; } #section-einv .einv-rp .einv-rpleg i{ display:inline-block; width:10px; height:10px; border-radius:3px; margin-inline-end:4px; vertical-align:middle; }' +
+    '#section-einv .einv-rp svg text{ font-size:10.5px; fill:#475569; } #section-einv .einv-rp .einv-rpbar{ height:8px; border-radius:4px; background:' + EINV_RP_C1_ + '; display:inline-block; vertical-align:middle; }' +
+    '#section-einv .einv-rp .einv-rpnote{ background:#f8fafc; border:1px dashed #cbd5e1; border-radius:10px; padding:6px 10px; font-size:12px; color:#475569; }' +
+    '#section-einv .einv-rp .einv-rpnx{ display:inline-block; background:#fffbeb; border:1px solid #f59e0b; color:#92400e; border-radius:999px; padding:3px 12px; font-size:12px; margin:0 0 8px; }';
+  document.head.appendChild(st);
+})();
+function einvRpTabs_() {
+  var t = document.getElementById('einvTabs'); if (!t) return;
+  var h = EINV_RP_TABS_.filter(function (x) { return einvRpCan_(x[0]); }).map(function (x) { return '<button class="' + (EIV.tab === x[0] ? 'on' : '') + '" data-rp="' + x[0] + '" onclick="einvTab_(\'' + x[0] + '\')">' + x[1] + ' ' + einvT_(x[2], x[3]) + '</button>'; }).join('');
+  if (h) t.insertAdjacentHTML('beforeend', h);
+}
+function einvRpLeave_() {   // رجوع لتبويب قديم ⇒ الشريط زي ما كان
+  var root = document.getElementById('einvRoot'); if (!root || !root.classList.contains('einv-rp-on')) return;
+  root.classList.remove('einv-rp-on'); if (!root.getAttribute('class')) root.removeAttribute('class');
+}
+// ── التاريخ والفترة ──
+function einvRpNow_() { var n = new Date(Date.now() + 2 * 3600000); return { y: n.getUTCFullYear(), m: n.getUTCMonth() + 1 }; }
+function einvRpIso_(y, m, d) { return y + '-' + ('0' + m).slice(-2) + '-' + ('0' + d).slice(-2); }
+function einvRpEom_(y, m) { return new Date(Date.UTC(y, m, 0)).getUTCDate(); }
+function einvRpRange_(pr, ym, fr, to) {
+  var N = einvRpNow_(), y = N.y, m = N.m, mm = function (yy, mo) { while (mo < 1) { mo += 12; yy--; } while (mo > 12) { mo -= 12; yy++; } return [yy, mo]; };
+  var a, b, q0 = Math.floor((m - 1) / 3) * 3 + 1;
+  if (pr === 'm1') { a = mm(y, m - 1); b = a; } else if (pr === 'q3') { a = mm(y, m - 2); b = [y, m]; } else if (pr === 'q0') { a = [y, q0]; b = [y, q0 + 2]; } else if (pr === 'q1') { a = mm(y, q0 - 3); b = mm(y, q0 - 1); }
+  else if (pr === 'y0') { a = [y, 1]; b = [y, 12]; } else if (pr === 'y1') { a = [y - 1, 1]; b = [y - 1, 12]; }
+  else if (pr === 'mon' && /^\d{4}-\d{2}$/.test(ym || '')) { a = [+ym.slice(0, 4), +ym.slice(5)]; b = a; }
+  else if (pr === 'cus' && /^\d{4}-\d{2}-\d{2}$/.test(fr || '') && /^\d{4}-\d{2}-\d{2}$/.test(to || '') && fr <= to) return { pr: pr, ym: ym || '', from: fr, to: to };
+  else { a = [y, m]; b = a; pr = pr === 'mon' || pr === 'cus' ? pr : 'm0'; }
+  return { pr: pr, ym: ym || einvRpIso_(a[0], a[1], 1).slice(0, 7), from: einvRpIso_(a[0], a[1], 1), to: einvRpIso_(b[0], b[1], einvRpEom_(b[0], b[1])) };
+}
+function einvRpF0_() {   // أول مرة: من فلتر الفترة الحالي في الشاشة (EIV.per) لو موجود
+  var p = EIV.per || '', map = { m0: 'm0', m1: 'm1', q: 'q3', y0: 'y0', y1: 'y1' };
+  if (/^\d{4}-\d{2}$/.test(p)) return einvRpRange_('mon', p); return einvRpRange_(map[p] || 'm0');
+}
+function einvRpPrm_(x) { var f = EIVR.f || (EIVR.f = einvRpF0_()); return Object.assign({ from: f.from, to: f.to, cos: einvCsL_().slice(), dir: EIVR.dir }, x || {}); }
+function einvRpPer_(pr) { var f = EIVR.f || einvRpF0_(); EIVR.f = einvRpRange_(pr, f.ym, f.from, f.to); einvRpShow_(); }
+function einvRpYm_(v) { if (/^\d{4}-\d{2}$/.test(v)) { EIVR.f = einvRpRange_('mon', v); einvRpShow_(); } }
+function einvRpCus_() { var a = (document.getElementById('einvRpFr') || {}).value, b = (document.getElementById('einvRpTo') || {}).value, f = einvRpRange_('cus', EIVR.f && EIVR.f.ym, a, b);
+  if (f.pr !== 'cus') { _showPopup(einvT_('الفترة غير صالحة (من ≤ إلى)', 'Invalid period (from ≤ to)'), 'warning'); return; } EIVR.f = f; einvRpShow_(); }
+function einvRpSet_(k, v) { EIVR[k] = v; einvRpShow_(); }
+function einvRpBar_(rep) {
+  var T = einvT_, E = einvE_, f = EIVR.f || (EIVR.f = einvRpF0_());
+  var pr = [['m0', T('الشهر ده', 'This month')], ['m1', T('الشهر اللي فات', 'Last month')], ['q0', T('الربع ده', 'This quarter')], ['q1', T('الربع اللي فات', 'Last quarter')], ['q3', T('آخر 3 شهور', 'Last 3 months')],
+    ['y0', T('السنة دي', 'This year')], ['y1', T('السنة اللي فاتت', 'Last year')], ['mon', T('شهر معيّن', 'A specific month')], ['cus', T('من … إلى', 'From … to')]];
+  var chip = function (k, v, l) { return '<button class="einv-fc' + (String(EIVR[k]) === String(v) ? ' on' : '') + '" data-rpk="' + k + '" onclick="einvRpSet_(\'' + k + '\',' + (typeof v === 'boolean' ? v : '\'' + v + '\'') + ')">' + l + '</button>'; };
+  var cs = einvCsL_(), coL = !einvCos_().length ? '' : !cs.length ? T('كل الشركات', 'All companies') : cs.length === 1 ? einvCoNm_(cs[0]) : cs.length + T(' شركات', ' companies');
+  return '<div class="einv-flt einv-rpf" id="einvRpF"><div class="einv-fg"><span class="einv-fl">' + T('الفترة', 'Period') + '</span><select class="einv-sel" id="einvRpPr" onchange="einvRpPer_(this.value)">' +
+      pr.map(function (o) { return '<option value="' + o[0] + '"' + (f.pr === o[0] ? ' selected' : '') + '>' + E(o[1]) + '</option>'; }).join('') + '</select>' +
+      (f.pr === 'mon' ? ' <input type="month" class="einv-sel" id="einvRpM" dir="ltr" value="' + E(f.ym) + '" onchange="einvRpYm_(this.value)">' : '') +
+      (f.pr === 'cus' ? ' <input type="date" class="einv-sel" id="einvRpFr" dir="ltr" value="' + E(f.from) + '"> → <input type="date" class="einv-sel" id="einvRpTo" dir="ltr" value="' + E(f.to) + '"> <button class="einv-fc" onclick="einvRpCus_()">' + T('تطبيق', 'Apply') + '</button>' : '') +
+      ' <span class="einv-mut" dir="ltr" id="einvRpRng">' + E(f.from) + ' → ' + E(f.to) + '</span></div>' +
+    '<div class="einv-fg"><span class="einv-fl">' + T('الاتجاه', 'Direction') + '</span>' + chip('dir', 'b', T('الكل', 'Both')) + chip('dir', 'i', T('📤 المصدرة', '📤 Sent')) + chip('dir', 'r', T('📥 المستلمة', '📥 Received')) + '</div>' +
+    (rep ? '<div class="einv-fg"><span class="einv-fl">' + T('الحالة', 'Status') + '</span>' + chip('valid', true, T('الصالح بس', 'Valid only')) + chip('valid', false, T('الكل', 'All')) + '</div>' : '') +
+    (coL ? '<div class="einv-fg"><span class="einv-fl">🏢</span><span class="einv-mut" title="' + T('من اختيار الشركات فوق', 'From the company picker above') + '">' + E(coL) + '</span></div>' : '') + '</div>';
+}
+// ── النداء + التسجيل ──
+function einvRpCall_(p) {
+  return einvRpc_('einv_rep', { p: p }).then(function (j) {
+    if (j && j.err) j.msg = /einv_rep|PGRST202|Could not find/.test(j.err) ? einvT_('ملف القاعدة 652 لسه ما اتطبقش', 'Database file 652 is not applied yet') : einvErrTxt_(j);
+    else if (j && j.off) j.msg = einvT_('التقارير موقوفة مؤقتاً من مفاتيح الإيقاف (einv_rep)', 'Reports are temporarily paused by the kill switches (einv_rep)');
+    return j || { err: 'x', msg: einvT_('خطأ', 'Error') };
+  });
+}
+function einvRpNx_(n) {   // (652) مستندات من غير تفصيل ضرائب ⇒ «غير محدد» (مش صفري)
+  n = +n || 0; if (!n) return '';
+  return '<div class="einv-rpnx" id="einvRpNx" role="status">⚠️ ' + einvT_(n + ' مستند من غير تفصيل ضرائب — محسوبين «غير محدد» (مش صفري) لحد ما التفاصيل الكاملة تيجي مع المزامنة.', n + ' document(s) without a tax breakdown — counted as «Unspecified» (not zero-rated) until full details arrive with sync.') + '</div>';
+}
+function einvRpMsg_(j) { return '<div class="alert alert-' + (j.off ? 'secondary' : 'danger') + ' py-2 small">' + einvE_(j.msg || j.err || '') + '</div>'; }
+function einvRpLog_(kind, f, n) { if (!einvRpCan_('rep')) return; einvRpc_('einv_rep', { p: { a: 'log_add', kind: kind, f: f || {}, n: n || 0 } }); }
+// ── عرض التبويب ──
+function einvRpShow_() {
+  var b = document.getElementById('einvBody'), root = document.getElementById('einvRoot'), k = EIV.tab; if (!b || !einvRpIs_(k)) return;
+  if (root) root.classList.add('einv-rp-on');
+  ['einvFlt', 'einvSum', 'einvHfChip'].forEach(function (id) { var x = document.getElementById(id); if (x) x.innerHTML = ''; }); var cn = document.getElementById('einvCnt'); if (cn) cn.textContent = '';
+  if (!EIVR.cfg) einvRpCfg_();
+  if (k === 'dash') { b.innerHTML = '<div class="einv-rp" id="einvRp">' + einvRpBar_(false) + '<div id="einvRpOut"><div class="text-muted p-3">' + einvT_('⏳ جارٍ الحساب…', '⏳ Calculating…') + '</div></div></div>'; einvRpDash_(); return; }
+  b.innerHTML = '<div class="einv-rp" id="einvRp">' + einvRpBar_(true) + einvRpSubs_() + '<div id="einvRpCtl"></div><div id="einvRpOut"></div></div>';
+  einvRpSub_(EIVR.sub, true);
+}
+// ════════ 📊 التحليلات ════════
+function einvRpDash_() {
+  var p = einvRpPrm_({ a: 'dash' }), key = JSON.stringify(p), c = EIVR.d[key], o = document.getElementById('einvRpOut');
+  if (c) { einvRpDashDraw_(c); p.h = c.h; }
+  einvRpCall_(p).then(function (j) {
+    if (EIV.tab !== 'dash' || JSON.stringify(einvRpPrm_({ a: 'dash' })) !== key) return;
+    if (j.err || j.off) { if (o) o.innerHTML = einvRpMsg_(j); return; }
+    if (j.same) return; EIVR.d[key] = j; einvRpDashDraw_(j);
+  });
+}
+function einvRpMonNm_(ym) { var MN = einvEn_() ? EINV_MON_EN_ : ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر']; var m = +String(ym).slice(5, 7); return m ? MN[m - 1].slice(0, einvEn_() ? 3 : 20) + ' ' + String(ym).slice(0, 4) : String(ym); }
+function einvRpCard_(ic, l, v, sub, cls) { return '<div class="einv-sc' + (cls ? ' ' + cls : '') + '"><div class="einv-sci">' + ic + '</div><div><div class="einv-scl">' + l + '</div><div class="einv-scv" dir="ltr">' + v + '</div>' + (sub ? '<div class="einv-scs">' + sub + '</div>' : '') + '</div></div>'; }
+function einvRpChart_(mon) {   // أعمدة مجمّعة: مبيعات/مشتريات لكل شهر — محور واحد، شبكة خفيفة، تلميح لكل عمود + جدول تحت
+  var T = einvT_, W = 760, H = 220, P = { l: 64, r: 10, t: 10, b: 30 }, n = mon.length || 1, mx = 0;
+  mon.forEach(function (x) { mx = Math.max(mx, Math.abs(+x.s || 0), Math.abs(+x.p || 0)); }); if (!mx) mx = 1;
+  var st = Math.pow(10, Math.floor(Math.log10(mx))), top = Math.ceil(mx / st) * st, iw = W - P.l - P.r, ih = H - P.t - P.b, gw = iw / n, bw = Math.max(4, Math.min(28, gw / 2 - 4));
+  var y = function (v) { return P.t + ih - Math.max(0, v) / top * ih; }, g = '';
+  for (var i = 0; i <= 4; i++) { var v = top * i / 4, yy = y(v); g += '<line x1="' + P.l + '" x2="' + (W - P.r) + '" y1="' + yy + '" y2="' + yy + '" stroke="#eef1f5"/><text x="' + (P.l - 6) + '" y="' + (yy + 3) + '" text-anchor="end">' + einvN_(v).replace(/\.00$/, '') + '</text>'; }
+  var bars = mon.map(function (x, i) {
+    var cx = P.l + gw * i + gw / 2, r = function (v, dx, col, lbl) { v = +v || 0; var yy = y(v), h = Math.max(0, P.t + ih - yy); return '<g><title>' + einvE_(einvRpMonNm_(x.m) + ' · ' + lbl + ': ' + einvN_(v)) + '</title><rect x="' + (cx + dx) + '" y="' + (h ? yy : P.t + ih - 1) + '" width="' + bw + '" height="' + Math.max(1, h) + '" rx="3" fill="' + col + '"/><rect x="' + (cx + dx - 2) + '" y="' + P.t + '" width="' + (bw + 4) + '" height="' + ih + '" fill="transparent"/></g>'; };
+    return r(x.s, -bw - 1, EINV_RP_C1_, T('مبيعات', 'Sales')) + r(x.p, 1, EINV_RP_C2_, T('مشتريات', 'Purchases')) + '<text x="' + cx + '" y="' + (H - 10) + '" text-anchor="middle">' + einvE_(einvRpMonNm_(x.m)) + '</text>';
+  }).join('');
+  return '<div class="einv-rpleg small mb-1"><span class="me-3"><i style="background:' + EINV_RP_C1_ + '"></i>' + T('المبيعات (قبل الضريبة)', 'Sales (before tax)') + '</span><span><i style="background:' + EINV_RP_C2_ + '"></i>' + T('المشتريات (قبل الضريبة)', 'Purchases (before tax)') + '</span></div>' +
+    '<svg viewBox="0 0 ' + W + ' ' + H + '" style="width:100%;max-height:260px" role="img" aria-label="' + T('المبيعات والمشتريات شهرياً', 'Monthly sales and purchases') + '" dir="ltr">' + g + '<line x1="' + P.l + '" x2="' + (W - P.r) + '" y1="' + (P.t + ih) + '" y2="' + (P.t + ih) + '" stroke="#cbd5e1"/>' + bars + '</svg>';
+}
+function einvRpDashDraw_(j) {
+  var o = document.getElementById('einvRpOut'); if (!o) return; var T = einvT_, N = einvN_, E = einvE_, k = j.kpi || {}, i = k.i || {}, r = k.r || {}, vt = j.vat || {}, z = j.zero || {}, nn = function (x) { return Number(x || 0).toLocaleString('en-US'); };
+  if (j.empty || (!i.n && !r.n && !(k.bad || {}).n)) { o.innerHTML = '<div class="einv-rpnote">' + T('مفيش فواتير في الفترة دي بالفلاتر دي — جرّب فترة تانية أو اضغط «🔄 مزامنة الآن».', 'No invoices in this period with these filters — try another period or press «🔄 Sync now».') + '</div>'; return; }
+  var bal = +vt.bal || 0, h = einvRpNx_(j.nx) + '<div class="einv-sum">' +
+    einvRpCard_('📤', T('المبيعات (قبل الضريبة)', 'Sales (before tax)'), N(i.v), nn(i.inv) + T(' فاتورة', ' invoices') + (i.cn ? T(' · دائن ', ' · credit ') + nn(i.cn) + T(' (مخصوم)', ' (deducted)') : '')) +
+    einvRpCard_('📥', T('المشتريات (قبل الضريبة)', 'Purchases (before tax)'), N(r.v), nn(r.inv) + T(' فاتورة', ' invoices') + (r.cn ? T(' · دائن ', ' · credit ') + nn(r.cn) : '')) +
+    einvRpCard_('🏛️', T('ض.ق.م المخرجات', 'Output VAT'), N(vt.out), T('على المبيعات (T1)', 'On sales (T1)'), 'tx') + einvRpCard_('🧾', T('ض.ق.م المدخلات', 'Input VAT'), N(vt.in), T('على المشتريات (T1)', 'On purchases (T1)'), 'tx') +
+    einvRpCard_('⚖️', bal >= 0 ? T('رصيد ض.ق.م (مستحق)', 'VAT balance (payable)') : T('رصيد ض.ق.م (دائن)', 'VAT balance (credit)'), N(bal), T('المخرجات − المدخلات', 'Output − Input'), 'tot') +
+    einvRpCard_('0️⃣', T('مبيعات صفرية/معفاة', 'Zero-rated/exempt sales'), N((z.i || {}).z), T('منفصلة عن الخاضعة: ', 'Separate from taxable: ') + N((z.i || {}).tx)) +
+    ((k.bad || {}).n ? einvRpCard_('⛔', T('ملغي / مرفوض', 'Cancelled / Rejected'), nn(k.bad.n), N(k.bad.tt) + T(' (مش محسوب)', ' (not counted)'), 'bad') : '') + '</div>';
+  var mon = j.mon || [];
+  h += '<div class="einv-rpg"><div class="einv-rpc" style="grid-column:1/-1"><h6>' + T('📈 المبيعات مقابل المشتريات — شهرياً', '📈 Sales vs purchases — monthly') + '</h6>' + einvRpChart_(mon) +
+    '<details class="mt-1"><summary class="small einv-mut">' + T('عرض كجدول', 'Show as table') + '</summary><table class="table table-sm mb-0"><thead><tr><th>' + T('الشهر', 'Month') + '</th><th class="n">' + T('المبيعات', 'Sales') + '</th><th class="n">' + T('المشتريات', 'Purchases') + '</th><th class="n">' + T('ض.ق.م مخرجات', 'Output VAT') + '</th><th class="n">' + T('ض.ق.م مدخلات', 'Input VAT') + '</th></tr></thead><tbody>' +
+    mon.map(function (x) { return '<tr><td>' + E(einvRpMonNm_(x.m)) + '</td><td class="n">' + N(x.s || 0) + '</td><td class="n">' + N(x.p || 0) + '</td><td class="n">' + N(x.vo || 0) + '</td><td class="n">' + N(x.vi || 0) + '</td></tr>'; }).join('') + '</tbody></table></details></div>';
+  var tx = j.tax || {}, ti = tx.i || {}, tr = tx.r || {}, keys = Object.keys(ti).concat(Object.keys(tr)).filter(function (x, n, A) { return A.indexOf(x) === n; }).sort(), tm = 0;
+  keys.forEach(function (x) { tm = Math.max(tm, Math.abs(+ti[x] || 0), Math.abs(+tr[x] || 0)); });
+  h += '<div class="einv-rpc"><h6>' + T('🏛️ توزيع الضرائب حسب النوع', '🏛️ Taxes by type') + '</h6><table class="table table-sm mb-0"><thead><tr><th>' + T('النوع', 'Type') + '</th><th class="n">' + T('على المبيعات', 'On sales') + '</th><th class="n">' + T('على المشتريات', 'On purchases') + '</th></tr></thead><tbody>' +
+    (keys.length ? keys.map(function (x) { var a = +ti[x] || 0; return '<tr><td>' + E(x === 'X' ? T('غير مفصّل (الإجمالي − الصافي)', 'Unclassified (total − net)') : einvTaxNm_(x)) + ' <small class="einv-mut" dir="ltr">' + E(x) + '</small></td><td class="n"><span class="einv-rpbar" style="width:' + Math.round(Math.abs(a) / (tm || 1) * 60) + 'px"></span> ' + N(a) + '</td><td class="n">' + N(+tr[x] || 0) + '</td></tr>'; }).join('') : '<tr><td colspan="3" class="einv-mut">' + T('مفيش', 'None') + '</td></tr>') + '</tbody></table></div>';
+  h += '<div class="einv-rpc"><h6>' + T('0️⃣ الصفري مقابل الخاضع (قبل الضريبة)', '0️⃣ Zero-rated vs taxable (before tax)') + '</h6><table class="table table-sm mb-0"><thead><tr><th></th><th class="n">' + T('خاضع (فيه ض.ق.م)', 'Taxable (with VAT)') + '</th><th class="n">' + T('صفري/معفى', 'Zero-rated/exempt') + '</th>' + (j.nx ? '<th class="n">' + T('غير محدد', 'Unspecified') + '</th>' : '') + '</tr></thead><tbody>' +
+    '<tr><td>' + T('المبيعات', 'Sales') + '</td><td class="n">' + N((z.i || {}).tx || 0) + '</td><td class="n">' + N((z.i || {}).z || 0) + '</td>' + (j.nx ? '<td class="n">' + N((z.i || {}).u || 0) + '</td>' : '') + '</tr><tr><td>' + T('المشتريات', 'Purchases') + '</td><td class="n">' + N((z.r || {}).tx || 0) + '</td><td class="n">' + N((z.r || {}).z || 0) + '</td>' + (j.nx ? '<td class="n">' + N((z.r || {}).u || 0) + '</td>' : '') + '</tr></tbody></table>' +
+    '<div class="einv-mut mt-1">' + T('الصفري = مستند فيه تفصيل ضرائب وض.ق.م (T1) فيه صفر أو مش موجودة. المستند اللي مالوش تفصيل ضرائب بيتحسب «غير محدد».', 'Zero-rated = a document with a tax breakdown whose VAT (T1) is zero or absent. A document without a tax breakdown is counted as «Unspecified».') + '</div></div>';
+  var bc = j.by_co || [];
+  if (bc.length > 1) h += '<div class="einv-rpc" style="grid-column:1/-1"><h6>' + T('🏢 لكل شركة', '🏢 Per company') + '</h6><table class="table table-sm mb-0"><thead><tr><th>' + T('الشركة', 'Company') + '</th><th class="n">' + T('المبيعات', 'Sales') + '</th><th class="n">' + T('المشتريات', 'Purchases') + '</th><th class="n">' + T('مخرجات', 'Output') + '</th><th class="n">' + T('مدخلات', 'Input') + '</th><th class="n">' + T('الرصيد', 'Balance') + '</th></tr></thead><tbody>' +
+    bc.map(function (x) { var b = (+x.vo || 0) - (+x.vi || 0); return '<tr><td>' + E(einvCoNm_(x.co)) + '</td><td class="n">' + N(x.sv) + '</td><td class="n">' + N(x.pv) + '</td><td class="n">' + N(x.vo) + '</td><td class="n">' + N(x.vi) + '</td><td class="n ' + (b < 0 ? 'neg' : '') + '">' + N(b) + '</td></tr>'; }).join('') + '</tbody></table></div>';
+  o.innerHTML = h + '</div>';
+}
+// ════════ 📑 التقارير ════════
+var EINV_RP_SUBS_ = [['comp', '📑', 'التقرير الشامل', 'Comprehensive'], ['stmt', '📒', 'كشف حساب', 'Account statement'], ['recon', '⚖️', 'مطابقة مع طرف', 'Reconciliation'], ['cert', '📜', 'شهادة تعاملات', 'Transactions certificate'],
+  ['custom', '🧩', 'تقرير مخصص', 'Custom report'], ['quick', '⚡', 'تصدير Excel سريع', 'Quick Excel export'], ['archive', '🗄️', 'أرشيف Excel', 'Excel archive'], ['wht', '✂️', 'إشعار الخصم (T4)', 'Withholding notice (T4)'], ['log', '🕘', 'سجل التقارير', 'Report log']];
+function einvRpSubs_() { return '<div class="einv-sett mb-2" id="einvRpSubs">' + EINV_RP_SUBS_.map(function (x) { return '<button class="' + (EIVR.sub === x[0] ? 'on' : '') + '" data-sub="' + x[0] + '" onclick="einvRpSub_(\'' + x[0] + '\')">' + x[1] + ' ' + einvT_(x[2], x[3]) + '</button>'; }).join('') + '</div>'; }
+function einvRpSub_(s, keep) {
+  if (!keep) { EIVR.sub = s; var sb = document.getElementById('einvRpSubs'); if (sb) sb.outerHTML = einvRpSubs_(); }
+  var c = document.getElementById('einvRpCtl'), o = document.getElementById('einvRpOut'); if (!c || !o) return; c.innerHTML = ''; o.innerHTML = '';
+  ({ comp: einvRpComp_, stmt: einvRpStmtUi_, recon: einvRpRecUi_, cert: einvRpCertUi_, custom: einvRpCusUi_, quick: einvRpQuickUi_, archive: einvRpArcUi_, wht: einvRpWhtUi_, log: einvRpLogUi_ })[EIVR.sub]();
+}
+function einvRpExpBtns_(fx, fp) { return '<div class="d-flex gap-2 flex-wrap mb-2"><button class="einv-btn" id="einvRpXl" onclick="' + fx + '">📥 Excel</button><button class="einv-btn" id="einvRpPrt" onclick="' + fp + '">🖨️ ' + einvT_('طباعة / PDF', 'Print / PDF') + '</button></div>'; }
+// ── التسمية (📝 تسمية الملفات) ──
+var EINV_NM_F_ = [['n', 'الرقم الداخلي', 'Internal no.'], ['cp', 'اسم الطرف', 'Counterparty name'], ['d', 'تاريخ الإصدار', 'Issue date'], ['cpi', 'رقم تسجيل الطرف', 'Counterparty tax ID'], ['u', 'UUID', 'UUID'], ['t', 'نوع المستند', 'Document type']];
+var EINV_NM_DEF_ = { f: ['n', 'cp', 'd'] };
+function einvNmCfg_() { var c = EIVR.cfg && EIVR.cfg.naming; if (!c) { try { c = JSON.parse(localStorage.getItem('einv_rp_nm') || 'null'); } catch (e) { c = null; } } return c && Array.isArray(c.f) && c.f.length ? c : EINV_NM_DEF_; }
+function einvNmSafe_(s) {
+  s = String(s == null ? '' : s).replace(/[٠-٩]/g, function (d) { return String(d.charCodeAt(0) - 0x0660); }).replace(/[۰-۹]/g, function (d) { return String(d.charCodeAt(0) - 0x06F0); })
+    .replace(/[\/\\:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').replace(/^[\s.\-]+|[\s.]+$/g, '');
+  return s.slice(0, 120).trim();
+}
+function einvNmDay_(t) { var x = einvMs_(t); if (isNaN(x)) return ''; var d = new Date(x + 2 * 3600000); return einvRpIso_(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()); }
+function einvNmDoc_(r, used, cfg) {   // r = صف قائمة {u, d, n, t, it, ii, in, ri, rn}
+  r = r || {}; var sent = r.d !== 'r', F = (cfg || einvNmCfg_()).f;
+  var v = { n: r.n, cp: sent ? r.rn : r.in, d: einvNmDay_(r.it), cpi: sent ? r.ri : r.ii, u: r.u, t: einvTy_(einvTyC_(r.t) || r.t) };
+  var nm = einvNmSafe_(F.map(function (k) { return einvNmSafe_(v[k]); }).filter(Boolean).join(' - ')) || einvNmSafe_(r.u) || 'einv';
+  if (used) { var k = nm.toLowerCase(); if (used[k] && used[k] !== r.u && r.u) { nm = einvNmSafe_(nm.slice(0, 120 - 11)) + ' - ' + String(r.u).slice(0, 8); k = nm.toLowerCase(); } used[k] = r.u || 1; }
+  return nm;
+}
+function einvRpPdfNm_(u, suf) {   // (V4.890) اسم ملف PDF البوابة بإعدادات التسمية — الإيقاف ⇒ الاسم القديم (uuid)
+  if (!einvRpOn_()) return u + suf;
+  var r = einvDocRow_(u) || (EIV.dc && EIV.dc[u] && EIV.dc[u].row) || { u: u };
+  try { return einvNmDoc_(Object.assign({ u: u }, r), EIVR.used) + suf; } catch (e) { return u + suf; }
+}
+function einvRpNm_(title, ext) {   // اسم ملف تقرير مجمّع: العنوان - الشركة - الفترة
+  var f = EIVR.f || einvRpF0_(), cs = einvCsL_(), co = cs.length === 1 ? einvCoNm_(cs[0]) : '';
+  return einvNmSafe_([title, co, f.from === f.to ? f.from : f.from + ' to ' + f.to].filter(Boolean).join(' - ')) + ext;
+}
+function einvRpCfg_() {
+  EIVR.cfg = EIVR.cfg || {};
+  einvRpc_('einv_rep', { p: { a: 'cfg_get' } }).then(function (j) { if (j && j.ok && !j.off) { EIVR.cfg = j; try { if (j.naming) localStorage.setItem('einv_rp_nm', JSON.stringify(j.naming)); else localStorage.removeItem('einv_rp_nm'); } catch (e) { } } });
+}
+function einvNmSetDraw_() {
+  var b = document.getElementById('einvNmSet'); if (!b) return; var T = einvT_, E = einvE_, F = EIVR.nmF || (EIVR.nmF = einvNmCfg_().f.slice());
+  var all = F.concat(EINV_NM_F_.map(function (x) { return x[0]; }).filter(function (k) { return F.indexOf(k) < 0; }));
+  var lb = {}; EINV_NM_F_.forEach(function (x) { lb[x[0]] = T(x[1], x[2]); });
+  var smp = (EIV.c.iss && EIV.c.iss.rows && EIV.c.iss.rows[0]) || { u: 'a1b2c3d4-e5f6-7788-9900-aabbccddeeff', d: 'i', n: 'INV/٢٠٢٦/0012', t: 'I', it: '2026-12-01T10:00:00Z', rn: 'شركة: النور? للسياحة <الدولية>', ri: '311111111' };
+  var used = {}, p1 = einvNmDoc_(smp, used, { f: F }), p2 = einvNmDoc_(Object.assign({}, smp, { u: 'ffff0000-1111' }), used, { f: F });
+  b.innerHTML = '<div class="row g-3"><div class="col-lg-6"><div class="fw-bold small mb-1">' + T('الحقول وترتيبها في اسم الملف', 'Fields and their order in the file name') + '</div><div class="einv-cl">' +
+    all.map(function (k, i) { var on = F.indexOf(k) >= 0, fi = F.indexOf(k); return '<div class="einv-cli' + (on ? '' : ' off') + '"><label><input type="checkbox" class="form-check-input" data-nm="' + k + '"' + (on ? ' checked' : '') + ' onchange="einvNmTg_(\'' + k + '\',this.checked)"> ' + E(lb[k]) + '</label>' +
+      (on ? '<span><button class="einv-btn sm" onclick="einvNmMv_(' + fi + ',-1)"' + (fi ? '' : ' disabled') + '>▲</button> <button class="einv-btn sm" onclick="einvNmMv_(' + fi + ',1)"' + (fi < F.length - 1 ? '' : ' disabled') + '>▼</button></span>' : '') + '</div>'; }).join('') + '</div></div>' +
+    '<div class="col-lg-6"><div class="fw-bold small mb-1">' + T('معاينة', 'Preview') + '</div><div class="einv-rpnote" dir="auto" id="einvNmPrev"><code>' + E(p1) + '.pdf</code></div>' +
+    '<div class="einv-mut mt-1">' + T('لو اسمين اتكرروا لمستندين مختلفين: ', 'If two different documents get the same name: ') + '<code id="einvNmPrev2">' + E(p2) + '.pdf</code></div>' +
+    '<ul class="small text-muted mt-2 mb-2"><li>' + T('الطرف = المستلم في المصدرة، والمُصدر في المستلمة.', 'Counterparty = receiver for sent, issuer for received.') + '</li><li>' + T('الأرقام لاتيني، والتاريخ yyyy-mm-dd.', 'Latin digits; date as yyyy-mm-dd.') + '</li><li>' + T('الحروف / \\ : * ? " < > | بتتشال، وأقصى طول 120 حرف.', 'The characters / \\ : * ? " < > | are removed; max 120 characters.') + '</li><li>' +
+      T('لو الاسم اتكرر ⇒ أول 8 حروف من الـUUID بتتضاف.', 'On a name collision ⇒ the first 8 characters of the UUID are appended.') + '</li><li>' + T('بيتطبق على PDF البوابة وكل التصديرات الجديدة (لكل الشركة).', 'Applies to the portal PDF and all new exports (company-wide).') + '</li></ul>' +
+    '<button class="btn btn-sm btn-primary" id="einvNmSave" onclick="einvNmSave_()">' + T('💾 حفظ', '💾 Save') + '</button> <button class="btn btn-sm btn-outline-secondary" onclick="EIVR.nmF=EINV_NM_DEF_.f.slice();einvNmSetDraw_()">' + T('↺ الافتراضي', '↺ Default') + '</button></div></div>';
+}
+function einvNmTg_(k, on) { var F = EIVR.nmF; if (on) { if (F.indexOf(k) < 0) F.push(k); } else if (F.length > 1) F.splice(F.indexOf(k), 1); einvNmSetDraw_(); }
+function einvNmMv_(i, d) { var F = EIVR.nmF, j = i + d; if (F[i] && F[j]) { var t = F[i]; F[i] = F[j]; F[j] = t; } einvNmSetDraw_(); }
+function einvNmSave_() {
+  var v = { f: EIVR.nmF.slice() };
+  einvRpCall_({ a: 'cfg_set', k: 'naming', v: v }).then(function (j) {
+    if (j.err || j.off) { _showPopup(einvT_('تعذّر الحفظ: ', 'Could not save: ') + (j.msg || ''), 'error'); return; }
+    EIVR.cfg = EIVR.cfg || {}; EIVR.cfg.naming = v; try { localStorage.setItem('einv_rp_nm', JSON.stringify(v)); } catch (e) { }
+    showToast(einvT_('✓ اتحفظت التسمية', '✓ Naming saved'));
+  });
+}
+// ── أدوات التصدير ──
+function einvRpXlsx_(sheets, fname) {
+  if (typeof XLSX === 'undefined') { _showPopup(einvT_('مكتبة Excel مش محمّلة', 'The Excel library is not loaded'), 'error'); return null; }
+  var wb = XLSX.utils.book_new(), seen = {}; wb.Workbook = { Views: [{ RTL: !einvEn_() }] };
+  sheets.forEach(function (s) { var ws = XLSX.utils.aoa_to_sheet(s.aoa); ws['!cols'] = (s.aoa[0] || []).map(function (h) { return { wch: Math.max(12, String(h).length + 4) }; });
+    var n = String(s.n || 'Sheet').replace(/[\[\]:*?\/\\]/g, ' ').slice(0, 30), b = n, i = 2; while (seen[n]) n = b.slice(0, 27) + ' ' + i++; seen[n] = 1; XLSX.utils.book_append_sheet(wb, ws, n); });
+  XLSX.writeFile(wb, fname); EIVR.lastX = { name: fname, wb: wb }; return wb;
+}
+function einvRpPrint_(title, body) {
+  var en = einvEn_(), b = (window.GL && GL.settings && GL.settings.vchBrand) || {}, logo = window.GL && GL._vchLogo, E = einvE_;
+  var head = (b.vch_name_ar || logo ? '<div class="hd"><div><b>' + E(en ? b.vch_name_en || b.vch_name_ar || '' : b.vch_name_ar || '') + '</b><div>' + E(b.vch_tagline || '') + '</div></div>' + (logo ? '<img src="' + logo + '">' : '') + '</div>' : '');
+  var html = '<!DOCTYPE html><html dir="' + (en ? 'ltr' : 'rtl') + '"><head><meta charset="utf-8"><title>' + E(title) + '</title><style>@page{size:A4;margin:10mm}body{font-family:Tahoma,Arial,sans-serif;font-size:12px;color:#111}' +
+    'h1{font-size:17px;margin:4px 0}h2{font-size:14px;margin:12px 0 4px}table{border-collapse:collapse;width:100%;margin-bottom:8px}th,td{border:1px solid #ccc;padding:3px 5px}th{background:#f1f5f9}td.n{text-align:right;direction:ltr;font-variant-numeric:tabular-nums}' +
+    '.hd{display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #0f3b46;padding-bottom:6px;margin-bottom:8px}.hd img{max-height:60px}.mut{color:#666}.pb{page-break-after:always}</style></head><body>' + head + body + '</body></html>';
+  var w = null; try { w = window.open('', '_blank'); } catch (e) { w = null; }
+  EIVR.lastP = { title: title, html: html };
+  if (!w) { _showPopup(einvT_('افتح النوافذ المنبثقة للطباعة', 'Allow pop-ups to print'), 'warning'); return; }
+  w.document.open(); w.document.write(html); w.document.close(); setTimeout(function () { try { w.focus(); w.print(); } catch (e) { } }, 300);
+}
+function einvRpTbl_(heads, rows, nums) {   // heads: [label] · rows: [[…]] · nums: أعمدة رقمية (index ⇒ true)
+  return '<table class="table table-sm mb-0"><thead><tr>' + heads.map(function (h, i) { return '<th' + (nums[i] ? ' class="n"' : '') + '>' + einvE_(h) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+    (rows.length ? rows.map(function (r) { return '<tr>' + r.map(function (c, i) { return nums[i] ? '<td class="n' + (+c < 0 ? ' neg' : '') + '">' + (c === '' || c == null ? '' : nums[i] === 2 ? Number(c).toLocaleString('en-US') : einvN_(c)) + '</td>' : '<td>' + einvE_(c == null ? '' : c) + '</td>'; }).join('') + '</tr>'; }).join('') : '<tr><td colspan="' + heads.length + '" class="einv-mut">' + einvT_('مفيش', 'None') + '</td></tr>') + '</tbody></table>';
+}
+function einvRpPct_(a, b) { a = +a || 0; b = +b || 0; if (!b) return a ? '—' : '0%'; var p = (a - b) / Math.abs(b) * 100; return (p > 0 ? '+' : '') + p.toFixed(1) + '%'; }
+// ── 📑 التقرير الشامل ──
+function einvRpComp_() {
+  var T = einvT_, c = document.getElementById('einvRpCtl'), o = document.getElementById('einvRpOut');
+  c.innerHTML = '<div class="einv-flt"><div class="einv-fg"><span class="einv-fl">' + T('التجميع', 'Granularity') + '</span>' + [['d', T('يومي', 'Daily')], ['m', T('شهري', 'Monthly')], ['q', T('ربع سنوي', 'Quarterly')], ['y', T('سنوي', 'Yearly')]].map(function (x) { return '<button class="einv-fc' + (EIVR.gran === x[0] ? ' on' : '') + '" onclick="EIVR.gran=\'' + x[0] + '\';einvRpSub_(\'comp\',true)">' + x[1] + '</button>'; }).join('') + '</div>' +
+    '<div class="einv-fg"><label class="einv-fl" for="einvRpCf">' + T('رصيد دائن مرحّل (يدوي)', 'Carried-forward credit (manual)') + '</label><input id="einvRpCf" class="einv-sel" dir="ltr" style="width:120px" inputmode="decimal" value="' + einvE_(EIVR.cf) + '" onchange="EIVR.cf=this.value.replace(/[^0-9.]/g,\'\');einvRpSub_(\'comp\',true)"></div>' +
+    '<button class="einv-btn pri" id="einvRpGo" onclick="einvRpComp_()">' + T('🔄 احسب', '🔄 Calculate') + '</button></div>';
+  o.innerHTML = '<div class="text-muted p-3">' + T('⏳ جارٍ الحساب…', '⏳ Calculating…') + '</div>';
+  var p = einvRpPrm_({ a: 'rep', valid: EIVR.valid, gran: EIVR.gran }); if (+EIVR.cf) p.cf = +EIVR.cf;
+  var key = JSON.stringify(p), C = EIVR.d[key]; if (C) p.h = C.h;
+  einvRpCall_(p).then(function (j) { if (EIV.tab !== 'rep' || EIVR.sub !== 'comp') return; if (j.err || j.off) { o.innerHTML = einvRpMsg_(j); return; } if (!j.same) EIVR.d[key] = j; EIVR.rep = EIVR.d[key]; einvRpCompDraw_(); });
+}
+function einvRpCompSec_(j) {   // [{t, heads, rows, nums}] — نفس الأقسام للشاشة والـExcel والطباعة
+  var T = einvT_, S = [], tg = function (x) { return [x.id, x.nm, x.n, x.nc, x.x, x.z, x.u || 0, x.v, x.t1, x.t4, x.tax, x.tt]; }, H = [T('رقم التسجيل', 'Tax ID'), T('الاسم', 'Name'), T('العدد', 'Count'), T('منها دائن', 'Credit notes'), T('خاضع 14%', 'Taxable 14%'), T('صفري/معفى', 'Zero-rated/exempt'), T('غير محدد', 'Unspecified'), T('الصافي قبل الضريبة', 'Net before tax'), T('ض.ق.م T1', 'VAT T1'), T('خصم T4', 'WHT T4'), T('كل الضرائب', 'All taxes'), T('الإجمالي', 'Total')], NM = { 2: 2, 3: 2, 4: 1, 5: 1, 6: 1, 7: 1, 8: 1, 9: 1, 10: 1, 11: 1 };
+  var ti = (j.tot || {}).i || {}, tr = (j.tot || {}).r || {};
+  if (j.dir !== 'r') S.push({ t: T('🧾 ملخص المبيعات لكل عميل (الدائن بالسالب)', '🧾 Sales summary per customer (credit notes negative)'), heads: H, rows: (j.sales || []).map(tg).concat([['', T('الإجمالي', 'Total'), ti.n, '', ti.x, ti.z, ti.u || 0, ti.v, '', '', '', ti.tt]]), nums: NM });
+  if (j.dir !== 'i') S.push({ t: T('📥 ملخص المشتريات لكل مورد', '📥 Purchases summary per supplier'), heads: H, rows: (j.purch || []).map(tg).concat([['', T('الإجمالي', 'Total'), tr.n, '', tr.x, tr.z, tr.u || 0, tr.v, '', '', '', tr.tt]]), nums: NM });
+  var tx = j.tax || {}, keys = Object.keys(tx.i || {}).concat(Object.keys(tx.r || {})).filter(function (x, i, A) { return A.indexOf(x) === i; }).sort();
+  S.push({ t: T('🏛️ الضرائب حسب النوع', '🏛️ Taxes by type'), heads: [T('النوع', 'Type'), T('الكود', 'Code'), T('على المبيعات', 'On sales'), T('على المشتريات', 'On purchases')], rows: keys.map(function (k) { return [k === 'X' ? T('غير مفصّل', 'Unclassified') : einvTaxNm_(k), k, (tx.i || {})[k] || 0, (tx.r || {})[k] || 0]; }), nums: { 2: 1, 3: 1 } });
+  var f = j.fin || {}, due = +f.due || 0;
+  S.push({ t: T('⚖️ الملخص الضريبي النهائي', '⚖️ Final tax summary'), heads: [T('البند', 'Item'), T('القيمة', 'Amount')], nums: { 1: 1 }, rows: [[T('ض.ق.م المخرجات (المبيعات)', 'Output VAT (sales)'), f.out], [T('ض.ق.م المدخلات (المشتريات)', 'Input VAT (purchases)'), f.in], [T('رصيد دائن مرحّل (يدوي)', 'Carried-forward credit (manual)'), f.cf || 0],
+    [due >= 0 ? T('المستحق عن الفترة', 'Payable for the period') : T('رصيد دائن يترحّل', 'Credit to carry forward'), due], [T('T4 اتخصم مننا (من العملاء)', 'T4 withheld from us (by customers)'), f.t4_i], [T('T4 خصمناه (من الموردين — يتورّد)', 'T4 we withheld (from suppliers — to remit)'), f.t4_r]] });
+  var cm = j.cmp || {}, cu = cm.cur || {}, pv = cm.prev || {}, ly = cm.ly || {};
+  S.push({ t: T('📊 المقارنة', '📊 Comparison'), heads: [T('البند', 'Item'), T('الفترة', 'Period') + ' (' + (cu.from || '') + ')', T('اللي قبلها', 'Previous') + ' (' + (pv.from || '') + ')', '%', T('السنة اللي فاتت', 'Last year') + ' (' + (ly.from || '') + ')', '% '], nums: { 1: 1, 2: 1, 4: 1 },
+    rows: [['s', T('المبيعات', 'Sales')], ['p', T('المشتريات', 'Purchases')], ['vo', T('ض.ق.م مخرجات', 'Output VAT')], ['vi', T('ض.ق.م مدخلات', 'Input VAT')]].map(function (x) { return [x[1], cu[x[0]], pv[x[0]], einvRpPct_(cu[x[0]], pv[x[0]]), ly[x[0]], einvRpPct_(cu[x[0]], ly[x[0]])]; }) });
+  S.push({ t: T('📆 حسب ', '📆 By ') + ({ d: T('اليوم', 'day'), m: T('الشهر', 'month'), q: T('الربع', 'quarter'), y: T('السنة', 'year') })[j.gran || 'm'], heads: [T('الفترة', 'Period'), T('المبيعات', 'Sales'), T('المشتريات', 'Purchases'), T('مخرجات', 'Output'), T('مدخلات', 'Input')], nums: { 1: 1, 2: 1, 3: 1, 4: 1 }, rows: (j.ser || []).map(function (x) { return [j.gran === 'm' ? einvRpMonNm_(x.k) : x.k, x.s, x.p, x.vo, x.vi]; }) });
+  var a = j.att || {}, al = function (L, why) { return (L || []).map(function (x) { return [why, x.dr === 'r' ? T('مستلمة', 'Received') : T('مصدرة', 'Sent'), x.n, x.cpn || x.cp, einvNmDay_(x.it), x.tt, x.until ? einvNmDay_(x.until) : '', x.u]; }); };
+  S.push({ t: T('⚠️ محتاج متابعة', '⚠️ Needs attention'), heads: [T('السبب', 'Reason'), T('الاتجاه', 'Direction'), T('الرقم', 'Number'), T('الطرف', 'Counterparty'), T('التاريخ', 'Date'), T('الإجمالي', 'Total'), T('آخر موعد', 'Deadline'), 'UUID'], nums: { 5: 1 },
+    rows: al(a.rej, T('مرفوض', 'Rejected')).concat(al(a.req, T('طلب إلغاء/رفض', 'Cancel/reject request')), al(a.near, T('المهلة قربت تخلص', 'Window closing soon')), al(a.rw, T('لسه في مهلة الرفض', 'Still within reject window'))) });
+  return S;
+}
+function einvRpCompDraw_() {
+  var j = EIVR.rep, o = document.getElementById('einvRpOut'); if (!j || !o) return; var T = einvT_, S = einvRpCompSec_(j);
+  o.innerHTML = einvRpExpBtns_('einvRpCompX_()', 'einvRpCompP_()') + einvRpNx_(j.nx) + S.map(function (s) { return '<div class="einv-rpc"><h6>' + einvE_(s.t) + '</h6><div style="overflow:auto">' + einvRpTbl_(s.heads, s.rows, s.nums) + '</div></div>'; }).join('') +
+    '<div class="einv-rpc einv-rp-um"><h6>' + T('🕋 مطابقة ملفات العمرة', '🕋 Umrah files matching') + '</h6><div class="einv-rpnote">' + T('اتفوّتت: مفيش ربط نظيف بين ملفات العمرة والفواتير — رقم الفاتورة في ملفات الوزارة نص حر (ممكن يبقى مدى أرقام)، وحساب بوابة العمرة مش مربوط برقم التسجيل الضريبي. هتتضاف لما يبقى فيه ربط صريح (رقم الفاتورة الداخلي على الملف).',
+      'Skipped: there is no clean link between umrah files and invoices — the invoice number in ministry files is free text (it may be a range), and the umrah portal account is not linked to a tax registration number. It will be added once there is an explicit link (the internal invoice number on the file).') + '</div></div>';
+}
+function einvRpCompX_() { var S = einvRpCompSec_(EIVR.rep); einvRpXlsx_(S.map(function (s) { return { n: s.t.replace(/^[^\p{L}\p{N}]+/u, ''), aoa: [s.heads].concat(s.rows.map(function (r) { return r.map(function (c, i) { return s.nums[i] && c !== '' && c != null ? +c : c == null ? '' : c; }); })) }; }), einvRpNm_(einvT_('التقرير الشامل', 'Comprehensive report'), '.xlsx')); }
+function einvRpCompP_() { var S = einvRpCompSec_(EIVR.rep), f = EIVR.f, nm = einvRpNm_(einvT_('التقرير الشامل', 'Comprehensive report'), '');
+  einvRpPrint_(nm, '<h1>' + einvE_(einvT_('التقرير الشامل للفاتورة الإلكترونية', 'E-invoice comprehensive report')) + '</h1><div class="mut">' + einvE_(f.from + ' → ' + f.to) + '</div>' + S.map(function (s) { return '<h2>' + einvE_(s.t) + '</h2>' + einvRpTbl_(s.heads, s.rows, s.nums); }).join('')); }
+// ── الأطراف (للكشف/المطابقة/الشهادة/المخصص) ──
+function einvRpCpsUi_(after) {
+  var T = einvT_, E = einvE_, c = document.getElementById('einvRpCtl'), dr = EIVR.dir === 'r' ? 'r' : 'i', key = JSON.stringify(einvRpPrm_({ a: 'cps', dir: dr, valid: EIVR.valid })), L = EIVR.cps[key];
+  var draw = function () { if (!c) return; L = EIVR.cps[key] || [];
+    if (L.length && !L.some(function (x) { return x.id === EIVR.cp; })) EIVR.cp = L[0].id;
+    c.innerHTML = '<div class="einv-flt"><div class="einv-fg"><span class="einv-fl">' + (dr === 'i' ? T('العميل', 'Customer') : T('المورد', 'Supplier')) + '</span><select class="einv-sel" id="einvRpCp" style="max-width:340px" onchange="EIVR.cp=this.value;einvRpSub_(EIVR.sub,true)">' +
+      (L.length ? L.map(function (x) { return '<option value="' + E(x.id) + '"' + (x.id === EIVR.cp ? ' selected' : '') + '>' + E((x.nm || x.id) + ' (' + x.id + ') · ' + x.n) + '</option>'; }).join('') : '<option value="">' + T('مفيش أطراف في الفترة', 'No counterparties in the period') + '</option>') + '</select></div>' +
+      '<span class="einv-mut">' + (EIVR.dir === 'b' ? T('(الاتجاه «الكل» ⇒ العملاء — اختار «المستلمة» للموردين)', '(Direction «Both» ⇒ customers — choose «Received» for suppliers)') : '') + '</span><span id="einvRpCtl2"></span></div>';
+    if (L.length) after(dr); else { var o = document.getElementById('einvRpOut'); if (o) o.innerHTML = ''; } };
+  if (L) return draw();
+  c.innerHTML = '<div class="text-muted small p-2">' + T('⏳ الأطراف…', '⏳ Counterparties…') + '</div>';
+  einvRpCall_(JSON.parse(key)).then(function (j) { if (j.err || j.off) { c.innerHTML = einvRpMsg_(j); return; } EIVR.cps[key] = (j.rows || []).filter(function (x) { return x.d === dr && x.id; }); draw(); });
+}
+function einvRpCpNm_() { var o = document.getElementById('einvRpCp'); return o && o.selectedOptions[0] ? o.selectedOptions[0].textContent.replace(/ \(.*$/, '') : EIVR.cp; }
+// ── 📒 كشف حساب ──
+function einvRpStmtUi_() { einvRpCpsUi_(function (dr) { einvRpStmt_(dr, 'stmt', 'd'); }); }
+function einvRpStmt_(dr, a, mode, cb) {
+  var o = document.getElementById('einvRpOut'), T = einvT_; o.innerHTML = '<div class="text-muted p-3">' + T('⏳ جارٍ الحساب…', '⏳ Calculating…') + '</div>';
+  einvRpCall_(einvRpPrm_({ a: a, dir: dr, rin: EIVR.cp, valid: EIVR.valid, mode: mode })).then(function (j) {
+    if (j.err || j.off) { o.innerHTML = einvRpMsg_(j); return; } EIVR.st = j; (cb || einvRpStmtDraw_)(j);
+  });
+}
+function einvRpStmtRows_(j) { var T = einvT_; return { heads: [T('التاريخ', 'Date'), T('الرقم', 'Number'), T('النوع', 'Type'), T('مدين', 'Debit'), T('دائن', 'Credit'), T('الرصيد', 'Balance'), 'UUID'], nums: { 3: 1, 4: 1, 5: 1 },
+  rows: [[j.from, T('رصيد أول المدة', 'Opening balance'), '', '', '', j.open, '']].concat((j.rows || []).map(function (r) { return [einvNmDay_(r.it), r.n, einvTy_(r.t), r.dr || '', r.cr || '', r.bal, r.u]; })).concat([['', T('الإجمالي / رصيد آخر المدة', 'Totals / closing balance'), '', (j.tot || {}).dr, (j.tot || {}).cr, j.close, '']]) }; }
+function einvRpStmtDraw_(j) {
+  var o = document.getElementById('einvRpOut'), T = einvT_, R = einvRpStmtRows_(j);
+  o.innerHTML = einvRpExpBtns_('einvRpStmtX_()', 'einvRpStmtP_()') + '<div class="einv-rpc"><h6>' + T('📒 كشف حساب: ', '📒 Account statement: ') + einvE_(j.nm || j.rin) + ' <small class="einv-mut" dir="ltr">' + einvE_(j.rin) + '</small></h6><div class="einv-mut mb-1">' +
+    (j.dir === 'i' ? T('عميل: الفاتورة/الإشعار المدين = مدين، الإشعار الدائن = دائن. (فواتير بس — من غير التحصيلات)', 'Customer: invoice/debit note = debit, credit note = credit. (Invoices only — without collections)') : T('مورد: الفاتورة = دائن، الإشعار الدائن = مدين. (فواتير بس — من غير المدفوعات)', 'Supplier: invoice = credit, credit note = debit. (Invoices only — without payments)')) + '</div><div style="overflow:auto">' + einvRpTbl_(R.heads, R.rows, R.nums) + '</div></div>';
+}
+function einvRpStmtX_() { var j = EIVR.st, R = einvRpStmtRows_(j); einvRpXlsx_([{ n: einvT_('كشف حساب', 'Statement'), aoa: [R.heads].concat(R.rows) }], einvRpNm_(einvT_('كشف حساب', 'Account statement') + ' - ' + (j.nm || j.rin), '.xlsx')); }
+function einvRpStmtP_() { var j = EIVR.st, R = einvRpStmtRows_(j), nm = einvRpNm_(einvT_('كشف حساب', 'Account statement') + ' - ' + (j.nm || j.rin), ''); einvRpPrint_(nm, '<h1>' + einvE_(einvT_('كشف حساب', 'Account statement') + ': ' + (j.nm || '') + ' (' + j.rin + ')') + '</h1><div class="mut">' + einvE_(j.from + ' → ' + j.to) + '</div>' + einvRpTbl_(R.heads, R.rows, R.nums)); }
+// ── ⚖️ مطابقة مع طرف (رفع Excel بتاعه اختياري) ──
+function einvRpRecUi_() { einvRpCpsUi_(function (dr) { einvRpStmt_(dr, 'stmt', 'd', einvRpRecDraw_); }); }
+function einvRpNo_(s) { return String(s == null ? '' : s).replace(/[٠-٩]/g, function (d) { return String(d.charCodeAt(0) - 0x0660); }).replace(/\s+/g, '').toUpperCase(); }
+function einvRpRecDraw_(j) {
+  var o = document.getElementById('einvRpOut'), T = einvT_, E = einvE_, R = EIVR.rc;
+  var h = '<div class="einv-rpc"><h6>' + T('⚖️ مطابقة مع: ', '⚖️ Reconcile with: ') + E(j.nm || j.rin) + '</h6><div class="einv-mut mb-1">' + T('ارفع شيت Excel من الطرف التاني (فيه رقم الفاتورة والمبلغ) وهنقارنه بفواتيرنا في الفترة. من غير رفع ⇒ كشف فواتيرنا بس.', 'Upload an Excel sheet from the other party (with invoice number and amount) to compare it with our invoices in the period. Without an upload ⇒ our invoices only.') + '</div>' +
+    '<input type="file" id="einvRpRecF" accept=".xlsx,.xls,.csv" class="form-control form-control-sm" style="max-width:360px" onchange="einvRpRecFile_(this)">';
+  if (R && R.rin === j.rin) {
+    var hs = R.aoa[0] || [], sel = function (id, v) { return '<select class="einv-sel" id="' + id + '" onchange="einvRpRecCol_()">' + hs.map(function (x, i) { return '<option value="' + i + '"' + (i === v ? ' selected' : '') + '>' + E(x || ('#' + (i + 1))) + '</option>'; }).join('') + '</select>'; };
+    h += '<div class="mt-2 small">' + T('عمود رقم الفاتورة: ', 'Invoice number column: ') + sel('einvRpRcN', R.cn) + ' · ' + T('عمود المبلغ: ', 'Amount column: ') + sel('einvRpRcA', R.ca) + '</div>';
+    var ours = {}, th = {}, res = [], nd = 0;
+    (j.rows || []).forEach(function (r) { var k = einvRpNo_(r.n); if (k) ours[k] = (ours[k] || 0) + Math.abs(+r.tt || (+r.dr || 0) + (+r.cr || 0)); });
+    R.aoa.slice(1).forEach(function (r) { var k = einvRpNo_(r[R.cn]), a = Number(String(r[R.ca] == null ? '' : r[R.ca]).replace(/[,\s]/g, '')); if (k) th[k] = (th[k] || 0) + (isFinite(a) ? Math.abs(a) : 0); });
+    Object.keys(ours).forEach(function (k) { if (!(k in th)) res.push([k, T('عندنا بس', 'Ours only'), ours[k], '', ours[k]]); else if (Math.abs(ours[k] - th[k]) > 0.01) { res.push([k, T('فرق مبلغ', 'Amount difference'), ours[k], th[k], ours[k] - th[k]]); nd++; } });
+    Object.keys(th).forEach(function (k) { if (!(k in ours)) res.push([k, T('عندهم بس', 'Theirs only'), '', th[k], -th[k]]); });
+    EIVR.rcRes = { heads: [T('رقم الفاتورة', 'Invoice no.'), T('الحالة', 'Status'), T('عندنا', 'Ours'), T('عندهم', 'Theirs'), T('الفرق', 'Difference')], rows: res, nums: { 2: 1, 3: 1, 4: 1 } };
+    var ok = Object.keys(ours).filter(function (k) { return k in th && Math.abs(ours[k] - th[k]) <= 0.01; }).length;
+    h += '<div class="einv-sum mt-2">' + einvRpCard_('✅', T('متطابق', 'Matched'), ok, '') + einvRpCard_('⚠️', T('فرق مبلغ', 'Amount difference'), nd, '', 'bad') + einvRpCard_('📤', T('عندنا بس', 'Ours only'), res.filter(function (x) { return x[3] === ''; }).length, '') + einvRpCard_('📥', T('عندهم بس', 'Theirs only'), res.filter(function (x) { return x[2] === ''; }).length, '') + '</div>' +
+      einvRpExpBtns_('einvRpRecX_()', 'einvRpRecP_()') + '<div style="overflow:auto">' + einvRpTbl_(EIVR.rcRes.heads, res, EIVR.rcRes.nums) + '</div>';
+  } else { var S = einvRpStmtRows_(j); h += '<div class="mt-2" style="overflow:auto">' + einvRpTbl_(S.heads, S.rows, S.nums) + '</div>'; }
+  o.innerHTML = h + '</div>';
+}
+function einvRpRecFile_(inp) {
+  var f = inp.files && inp.files[0]; if (!f || typeof XLSX === 'undefined') return;
+  var rd = new FileReader(); rd.onload = function (e) {
+    try { var wb = XLSX.read(new Uint8Array(e.target.result), { type: 'array' }), ws = wb.Sheets[wb.SheetNames[0]], aoa = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+      var hs = (aoa[0] || []).map(function (x) { return String(x); }), g = function (re, d) { for (var i = 0; i < hs.length; i++) if (re.test(hs[i])) return i; return d; };
+      EIVR.rc = { rin: EIVR.cp, aoa: aoa, cn: g(/رقم|internal|invoice|number|no\.?$/i, 0), ca: g(/إجمالي|اجمالي|المبلغ|القيمة|total|amount/i, Math.min(1, hs.length - 1)), name: f.name };
+      einvRpRecDraw_(EIVR.st); einvRpLog_('recon', { from: EIVR.st.from, to: EIVR.st.to, rin: EIVR.st.rin, dir: EIVR.st.dir, file: String(f.name).slice(0, 60) }, aoa.length - 1);
+    } catch (x) { _showPopup(einvT_('ما قدرش يقرا الملف', 'Could not read the file'), 'error'); }
+  }; rd.readAsArrayBuffer(f);
+}
+function einvRpRecCol_() { EIVR.rc.cn = +document.getElementById('einvRpRcN').value; EIVR.rc.ca = +document.getElementById('einvRpRcA').value; einvRpRecDraw_(EIVR.st); }
+function einvRpRecX_() { var R = EIVR.rcRes; einvRpXlsx_([{ n: einvT_('المطابقة', 'Reconciliation'), aoa: [R.heads].concat(R.rows) }], einvRpNm_(einvT_('مطابقة', 'Reconciliation') + ' - ' + (EIVR.st.nm || EIVR.st.rin), '.xlsx')); }
+function einvRpRecP_() { var R = EIVR.rcRes, nm = einvRpNm_(einvT_('مطابقة', 'Reconciliation') + ' - ' + (EIVR.st.nm || EIVR.st.rin), ''); einvRpPrint_(nm, '<h1>' + einvE_(nm) + '</h1>' + einvRpTbl_(R.heads, R.rows, R.nums)); }
+// ── 📜 شهادة تعاملات ──
+function einvRpCertUi_() {
+  einvRpCpsUi_(function (dr) {
+    var c2 = document.getElementById('einvRpCtl2'), T = einvT_, m = EIVR.cm || 'q';
+    if (c2) c2.innerHTML = '<div class="einv-fg">' + [['q', T('ملخص ربع سنوي', 'Quarterly summary')], ['d', T('تفصيلي', 'Detailed')]].map(function (x) { return '<button class="einv-fc' + (m === x[0] ? ' on' : '') + '" onclick="EIVR.cm=\'' + x[0] + '\';einvRpSub_(\'cert\',true)">' + x[1] + '</button>'; }).join('') + '</div>';
+    einvRpStmt_(dr, 'cert', m, einvRpCertDraw_);
+  });
+}
+function einvRpCertBody_(j) {
+  var T = einvT_, E = einvE_, t = j.tot || {}, cs = einvCsL_(), co = cs.length === 1 ? einvCoNm_(cs[0]) : ((EIV.ov || {}).taxpayer || {}).taxpayer_name || '';
+  var tb = j.qs ? einvRpTbl_([T('الربع', 'Quarter'), T('العدد', 'Count'), T('الصافي', 'Net'), T('ض.ق.م', 'VAT'), T('خصم T4', 'WHT T4'), T('الإجمالي', 'Total')], j.qs.map(function (x) { return [x.q, x.n, x.v, x.t1, x.t4, x.tt]; }), { 1: 2, 2: 1, 3: 1, 4: 1, 5: 1 })
+    : einvRpTbl_([T('التاريخ', 'Date'), T('الرقم', 'Number'), T('النوع', 'Type'), T('الصافي', 'Net'), T('ض.ق.م', 'VAT'), T('خصم T4', 'WHT T4'), T('الإجمالي', 'Total')], (j.rows || []).map(function (r) { return [einvNmDay_(r.it), r.n, einvTy_(r.t), r.v, r.t1, r.t4, r.tt]; }), { 3: 1, 4: 1, 5: 1, 6: 1 });
+  return '<h1 style="text-align:center">' + T('شهادة تعاملات', 'Transactions certificate') + '</h1><p>' + E(T('تشهد ', 'We, ') + (co || T('الشركة', 'the company')) + T(' بأن إجمالي تعاملاتها ', ' certify that our total transactions ') + (j.dir === 'i' ? T('مع العميل ', 'with the customer ') : T('مع المورد ', 'with the supplier ')) + (j.nm || '') + ' (' + T('رقم التسجيل ', 'tax ID ') + j.rin + ')' + T(' خلال الفترة من ', ' during the period from ') + j.from + T(' إلى ', ' to ') + j.to + T(' كالتالي (حسب الفواتير الإلكترونية ', ' are as follows (per the ') + (j.valid ? T('الصالحة', 'valid') : T('كلها', 'all')) + T('):', ' e-invoices):')) + '</p>' + tb +
+    '<p><b>' + T('الإجمالي: ', 'Total: ') + einvN_(t.tt) + T(' جنيه', ' EGP') + '</b> — ' + E(einvRpWords_(t.tt)) + '</p><p class="mut">' + T('صادرة من بيانات منظومة الفاتورة الإلكترونية بتاريخ ', 'Issued from the e-invoice system data on ') + einvNmDay_(new Date().toISOString()) + '</p>';
+}
+function einvRpCertDraw_(j) { var o = document.getElementById('einvRpOut'); o.innerHTML = einvRpExpBtns_('einvRpCertX_()', 'einvRpCertP_()') + '<div class="einv-rpc" id="einvRpCert">' + einvRpCertBody_(j) + '</div>'; }
+function einvRpCertP_() { var j = EIVR.st; einvRpPrint_(einvRpNm_(einvT_('شهادة تعاملات', 'Transactions certificate') + ' - ' + (j.nm || j.rin), ''), einvRpCertBody_(j)); }
+function einvRpCertX_() { var j = EIVR.st, T = einvT_, aoa = j.qs ? [[T('الربع', 'Quarter'), T('العدد', 'Count'), T('الصافي', 'Net'), 'T1', 'T4', T('الإجمالي', 'Total')]].concat(j.qs.map(function (x) { return [x.q, x.n, +x.v, +x.t1, +x.t4, +x.tt]; }))
+  : [[T('التاريخ', 'Date'), T('الرقم', 'Number'), T('النوع', 'Type'), T('الصافي', 'Net'), 'T1', 'T4', T('الإجمالي', 'Total'), 'UUID']].concat((j.rows || []).map(function (r) { return [einvNmDay_(r.it), r.n, einvTy_(r.t), +r.v, +r.t1, +r.t4, +r.tt, r.u]; }));
+  einvRpXlsx_([{ n: T('شهادة تعاملات', 'Certificate'), aoa: aoa }], einvRpNm_(T('شهادة تعاملات', 'Transactions certificate') + ' - ' + (j.nm || j.rin), '.xlsx')); }
+// ── 🧩 تقرير مخصص (قالب أعمدة لكل عميل) ──
+var EINV_RP_CC_ = [['it', 'التاريخ', 'Date'], ['n', 'الرقم', 'Number'], ['t', 'النوع', 'Type'], ['s', 'الحالة', 'Status'], ['v', 'الصافي', 'Net'], ['t1', 'ض.ق.م T1', 'VAT T1'], ['t4', 'خصم T4', 'WHT T4'], ['tt', 'الإجمالي', 'Total'], ['dr', 'مدين', 'Debit'], ['cr', 'دائن', 'Credit'], ['bal', 'الرصيد', 'Balance'], ['u', 'UUID', 'UUID']];
+function einvRpCusUi_() { einvRpCpsUi_(function (dr) { einvRpStmt_(dr, 'stmt', 'd', einvRpCusDraw_); }); }
+function einvRpCusCols_() { var t = EIVR.cfg && EIVR.cfg.tpl && EIVR.cfg.tpl[EIVR.cp]; return EIVR.ccols && EIVR.ccols.rin === EIVR.cp ? EIVR.ccols.c : t && Array.isArray(t.c) ? t.c : ['it', 'n', 't', 'v', 't1', 'tt']; }
+function einvRpCusRows_(j) {
+  var C = einvRpCusCols_(), L = {}, T = einvT_; EINV_RP_CC_.forEach(function (x) { L[x[0]] = T(x[1], x[2]); });
+  var nums = {}; C.forEach(function (k, i) { if (/^(v|t1|t4|tt|dr|cr|bal)$/.test(k)) nums[i] = 1; });
+  return { heads: C.map(function (k) { return L[k] || k; }), nums: nums, rows: (j.rows || []).map(function (r) { return C.map(function (k) { return k === 'it' ? einvNmDay_(r.it) : k === 't' ? einvTy_(r.t) : k === 's' ? einvStL_(r.s) : r[k]; }); }) };
+}
+function einvRpCusDraw_(j) {
+  var o = document.getElementById('einvRpOut'), T = einvT_, C = einvRpCusCols_(), R = einvRpCusRows_(j);
+  o.innerHTML = '<div class="einv-rpc"><h6>' + T('🧩 أعمدة التقرير لـ ', '🧩 Report columns for ') + einvE_(j.nm || j.rin) + '</h6><div class="d-flex flex-wrap gap-2 mb-2">' +
+    EINV_RP_CC_.map(function (x) { return '<label class="small"><input type="checkbox" class="form-check-input" data-cc="' + x[0] + '"' + (C.indexOf(x[0]) >= 0 ? ' checked' : '') + ' onchange="einvRpCusTg_(\'' + x[0] + '\',this.checked)"> ' + T(x[1], x[2]) + '</label>'; }).join('') + '</div>' +
+    '<button class="einv-btn" id="einvRpCusSave" onclick="einvRpCusSave_()">' + T('💾 حفظ القالب للعميل ده', '💾 Save template for this customer') + '</button></div>' +
+    einvRpExpBtns_('einvRpCusX_()', 'einvRpCusP_()') + '<div class="einv-rpc" style="overflow:auto">' + einvRpTbl_(R.heads, R.rows, R.nums) + '</div>';
+}
+function einvRpCusTg_(k, on) { var C = einvRpCusCols_().slice(); if (on) { if (C.indexOf(k) < 0) C.push(k); } else C = C.filter(function (x) { return x !== k; }); if (!C.length) C = ['n']; EIVR.ccols = { rin: EIVR.cp, c: EINV_RP_CC_.map(function (x) { return x[0]; }).filter(function (x) { return C.indexOf(x) >= 0; }) }; einvRpCusDraw_(EIVR.st); }
+function einvRpCusSave_() { var v = { c: einvRpCusCols_() }, rin = EIVR.cp; einvRpCall_({ a: 'cfg_set', k: 'tpl:' + rin, v: v }).then(function (j) { if (j.err || j.off) { _showPopup(einvT_('تعذّر الحفظ: ', 'Could not save: ') + (j.msg || ''), 'error'); return; } EIVR.cfg.tpl = EIVR.cfg.tpl || {}; EIVR.cfg.tpl[rin] = v; showToast(einvT_('✓ اتحفظ القالب', '✓ Template saved')); }); }
+function einvRpCusX_() { var j = EIVR.st, R = einvRpCusRows_(j); einvRpXlsx_([{ n: j.nm || j.rin, aoa: [R.heads].concat(R.rows.map(function (r) { return r.map(function (c, i) { return R.nums[i] && c !== '' && c != null ? +c : c == null ? '' : c; }); })) }], einvRpNm_(einvT_('تقرير مخصص', 'Custom report') + ' - ' + (j.nm || j.rin), '.xlsx'));
+  einvRpLog_('custom', { from: j.from, to: j.to, rin: j.rin, dir: j.dir, c: einvRpCusCols_() }, R.rows.length); }
+function einvRpCusP_() { var j = EIVR.st, R = einvRpCusRows_(j), nm = einvRpNm_(einvT_('تقرير مخصص', 'Custom report') + ' - ' + (j.nm || j.rin), ''); einvRpPrint_(nm, '<h1>' + einvE_(nm) + '</h1>' + einvRpTbl_(R.heads, R.rows, R.nums)); einvRpLog_('custom', { from: j.from, to: j.to, rin: j.rin, dir: j.dir, c: einvRpCusCols_(), print: 1 }, R.rows.length); }
+// ── ⚡ تصدير Excel سريع (ملخص + بنود من doc_json.full) ──
+var EINV_RP_QC_ = [['n', 'الرقم', 'Number'], ['it', 'التاريخ', 'Date'], ['cpn', 'الطرف', 'Counterparty'], ['cp', 'رقم تسجيل الطرف', 'Counterparty tax ID'], ['t', 'النوع', 'Type'], ['o', 'م', '#'], ['d', 'الوصف', 'Description'], ['ic', 'كود الصنف', 'Item code'], ['inc', 'الكود الداخلي', 'Internal code'],
+  ['ut', 'الوحدة', 'Unit'], ['q', 'الكمية', 'Quantity'], ['up', 'سعر الوحدة', 'Unit price'], ['st', 'إجمالي المبيعات', 'Sales total'], ['ds', 'الخصم', 'Discount'], ['nt', 'الصافي', 'Net total'], ['t1', 'ض.ق.م T1', 'VAT T1'], ['t4', 'خصم T4', 'WHT T4'], ['tt', 'الإجمالي', 'Total'], ['u', 'UUID', 'UUID']];
+function einvRpQCols_() { var c = EIVR.qcols || (EIVR.cfg && EIVR.cfg.cols && EIVR.cfg.cols.c); return Array.isArray(c) && c.length ? c : ['n', 'it', 'cpn', 'o', 'd', 'ic', 'q', 'up', 'nt', 't1', 'tt']; }
+function einvRpQuickUi_() {
+  var T = einvT_, c = document.getElementById('einvRpCtl'), C = einvRpQCols_();
+  c.innerHTML = '<div class="einv-rpc"><h6>' + T('⚡ أعمدة شيت البنود (بتتحفظ لحسابك)', '⚡ Items sheet columns (saved for your account)') + '</h6><div class="d-flex flex-wrap gap-2 mb-2">' +
+    EINV_RP_QC_.map(function (x) { return '<label class="small"><input type="checkbox" class="form-check-input" data-qc="' + x[0] + '"' + (C.indexOf(x[0]) >= 0 ? ' checked' : '') + ' onchange="einvRpQTg_(\'' + x[0] + '\',this.checked)"> ' + T(x[1], x[2]) + '</label>'; }).join('') + '</div>' +
+    '<button class="einv-btn pri" id="einvRpQGo" onclick="einvRpQuick_()">' + T('📥 تصدير Excel (ملخص + بنود)', '📥 Export Excel (summary + items)') + '</button> <span class="einv-mut">' + T('بالفترة والاتجاه والشركات المختارة — حد 5000 بند', 'With the selected period, direction and companies — max 5000 items') + '</span></div>';
+}
+function einvRpQTg_(k, on) { var C = einvRpQCols_().slice(); if (on) { if (C.indexOf(k) < 0) C.push(k); } else C = C.filter(function (x) { return x !== k; }); if (!C.length) C = ['n'];
+  EIVR.qcols = EINV_RP_QC_.map(function (x) { return x[0]; }).filter(function (x) { return C.indexOf(x) >= 0; }); einvRpc_('einv_rep', { p: { a: 'cfg_set', k: 'cols', v: { c: EIVR.qcols } } }); einvRpQuickUi_(); }
+function einvRpQuickSheets_(j) {
+  var T = einvT_, C = einvRpQCols_(), L = {}; EINV_RP_QC_.forEach(function (x) { L[x[0]] = T(x[1], x[2]); });
+  var by = {}, ord = []; (j.rows || []).forEach(function (r) { if (!by[r.u]) { by[r.u] = { r: r, n: 0, nt: 0, t1: 0, t4: 0, tt: 0 }; ord.push(r.u); } var b = by[r.u]; b.n++; b.nt += +r.nt || 0; b.t1 += +((r.tx || {}).T1) || 0; b.t4 += +((r.tx || {}).T4) || 0; b.tt += +r.tt || 0; });
+  var sum = [[T('الرقم', 'Number'), T('التاريخ', 'Date'), T('الاتجاه', 'Direction'), T('الطرف', 'Counterparty'), T('رقم التسجيل', 'Tax ID'), T('النوع', 'Type'), T('عدد البنود', 'Items'), T('الصافي', 'Net'), 'T1', 'T4', T('الإجمالي', 'Total'), 'UUID']].concat(ord.map(function (u) { var b = by[u], r = b.r; return [r.n, einvNmDay_(r.it), r.dr === 'r' ? T('مستلمة', 'Received') : T('مصدرة', 'Sent'), r.cpn, r.cp, einvTy_(r.t), b.n, b.nt, b.t1, b.t4, b.tt, r.u]; }));
+  var it = [C.map(function (k) { return L[k]; })].concat((j.rows || []).map(function (r) { return C.map(function (k) { var v = k === 'it' ? einvNmDay_(r.it) : k === 't' ? einvTy_(r.t) : k === 't1' ? (r.tx || {}).T1 : k === 't4' ? (r.tx || {}).T4 : r[k]; return v == null ? '' : v; }); }));
+  return [{ n: T('الملخص', 'Summary'), aoa: sum }, { n: T('البنود', 'Items'), aoa: it }];
+}
+function einvRpQuick_() {
+  var T = einvT_, o = document.getElementById('einvRpOut'); o.innerHTML = '<div class="text-muted p-3">' + T('⏳ بيجهّز…', '⏳ Preparing…') + '</div>';
+  einvRpCall_(einvRpPrm_({ a: 'lines', valid: EIVR.valid })).then(function (j) {
+    if (j.err || j.off) { o.innerHTML = einvRpMsg_(j); return; } EIVR.qj = j;
+    var S = einvRpQuickSheets_(j); einvRpXlsx_(S, einvRpNm_(T('بنود الفواتير', 'Invoice items'), '.xlsx'));
+    o.innerHTML = '<div class="einv-rpnote" id="einvRpQRes">' + T('✓ اتصدّر: ', '✓ Exported: ') + (S[0].aoa.length - 1) + T(' مستند · ', ' documents · ') + (j.rows || []).length + T(' بند', ' items') + (j.nol ? T(' · ', ' · ') + j.nol + T(' مستند لسه من غير بنود (التفاصيل الكاملة هتيجي مع المزامنة)', ' documents without items yet (full details will come with sync)') : '') + (j.more ? T(' · ⚠️ اتقص عند 5000 بند — صغّر الفترة', ' · ⚠️ cut at 5000 items — narrow the period') : '') + '</div>';
+  });
+}
+// ── 🗄️ أرشيف Excel بالسنين/الشهور (من صفوف القائمة اللي في الذاكرة — من غير نداء زيادة لو متحمّلة) ──
+function einvRpRows_(k) {
+  var c = EIV.c[k]; if (c && !c.more) return Promise.resolve(c.rows || []);
+  var all = [], go = function (since) { var p = { kind: k }; if (since) p.since = since; return einvRpc_('einv_view', { p: p }).then(function (j) {
+    if (j.err || j.off) return Promise.reject(j); all = all.concat(j.rows || []); if (j.more && all.length < 200000) return go(j.max);
+    var m = {}; all.forEach(function (r) { m[r.u] = r; }); EIV.c[k] = { rows: einvOrd_(k, Object.keys(m).map(function (x) { return m[x]; })), sig: j.sig, max: j.max, more: false, pg: 0 }; return EIV.c[k].rows; }); };
+  return go('');
+}
+function einvRpArcUi_() {
+  var T = einvT_, c = document.getElementById('einvRpCtl'), g = EIVR.ag || 'm';
+  c.innerHTML = '<div class="einv-rpc"><h6>' + T('🗄️ أرشيف الفواتير في Excel', '🗄️ Invoice archive in Excel') + '</h6><div class="einv-fg mb-2"><span class="einv-fl">' + T('شيت لكل', 'One sheet per') + '</span>' + [['m', T('شهر', 'Month')], ['y', T('سنة', 'Year')]].map(function (x) { return '<button class="einv-fc' + (g === x[0] ? ' on' : '') + '" onclick="EIVR.ag=\'' + x[0] + '\';einvRpArcUi_()">' + x[1] + '</button>'; }).join('') + '</div>' +
+    '<button class="einv-btn pri" id="einvRpArcGo" onclick="einvRpArc_()">' + T('📥 تنزيل الأرشيف', '📥 Download archive') + '</button> <span class="einv-mut">' + T('بالفترة والاتجاه والشركات المختارة (كل الحالات + عمود الحالة)', 'With the selected period, direction and companies (all statuses + a status column)') + '</span></div>';
+}
+function einvRpArc_() {
+  var T = einvT_, f = EIVR.f, o = document.getElementById('einvRpOut'), ks = EIVR.dir === 'i' ? ['iss'] : EIVR.dir === 'r' ? ['rec'] : ['iss', 'rec']; o.innerHTML = '<div class="text-muted p-3">' + T('⏳ بيجهّز…', '⏳ Preparing…') + '</div>';
+  Promise.all(ks.map(einvRpRows_)).then(function (L) {
+    var rows = [].concat.apply([], L).filter(function (r) { var d = einvNmDay_(r.it); return d >= f.from && d <= f.to && (!einvCsL_().length || einvCsIn_(r.d === 'r' ? r.ri : r.ii)); }).sort(function (a, b) { return a.it < b.it ? -1 : a.it > b.it ? 1 : 0; });
+    var g = {}, used = {}, H = [T('اسم الملف (التسمية)', 'File name (naming)'), T('الرقم', 'Number'), T('التاريخ', 'Date'), T('الاتجاه', 'Direction'), T('النوع', 'Type'), T('الطرف', 'Counterparty'), T('رقم التسجيل', 'Tax ID'), T('المبيعات', 'Sales'), T('الصافي', 'Net'), T('الإجمالي', 'Total'), T('الحالة', 'Status'), 'UUID'];
+    rows.forEach(function (r) { var d = einvNmDay_(r.it), k = (EIVR.ag || 'm') === 'y' ? d.slice(0, 4) : d.slice(0, 7), s = r.d === 'r'; (g[k] = g[k] || [H]).push([einvNmDoc_(r, used), r.n, d, s ? T('مستلمة', 'Received') : T('مصدرة', 'Sent'), einvTy_(einvTyC_(r.t) || r.t), s ? r.in : r.rn, s ? r.ii : r.ri, r.ts == null ? '' : +r.ts, r.na == null ? '' : +r.na, r.tt == null ? '' : +r.tt, einvStL_(r.s), r.u]); });
+    var keys = Object.keys(g).sort(); if (!keys.length) { o.innerHTML = '<div class="einv-rpnote">' + T('مفيش مستندات في الفترة', 'No documents in the period') + '</div>'; return; }
+    einvRpXlsx_(keys.map(function (k) { return { n: k, aoa: g[k] }; }), einvRpNm_(T('أرشيف الفواتير', 'Invoice archive'), '.xlsx'));
+    einvRpLog_('archive', { from: f.from, to: f.to, cos: einvCsL_(), dir: EIVR.dir, g: EIVR.ag || 'm' }, rows.length);
+    o.innerHTML = '<div class="einv-rpnote" id="einvRpArcRes">' + T('✓ اتنزل: ', '✓ Downloaded: ') + rows.length + T(' مستند في ', ' documents in ') + keys.length + T(' شيت', ' sheets') + '</div>';
+  }, function (j) { o.innerHTML = einvRpMsg_({ err: (j && j.err) || 'x', msg: einvErrTxt_(j || {}) }); });
+}
+// ── ✂️ إشعار الخصم تحت حساب الضريبة (T4) — المبلغ بالحروف ──
+function einvRpWords_(n) {
+  n = Math.round((+n || 0) * 100) / 100; var neg = n < 0; n = Math.abs(n); var g = Math.floor(n), pi = Math.round((n - g) * 100);
+  var O = ['', 'واحد', 'اثنان', 'ثلاثة', 'أربعة', 'خمسة', 'ستة', 'سبعة', 'ثمانية', 'تسعة', 'عشرة', 'أحد عشر', 'اثنا عشر', 'ثلاثة عشر', 'أربعة عشر', 'خمسة عشر', 'ستة عشر', 'سبعة عشر', 'ثمانية عشر', 'تسعة عشر'];
+  var TN = ['', '', 'عشرون', 'ثلاثون', 'أربعون', 'خمسون', 'ستون', 'سبعون', 'ثمانون', 'تسعون'], HN = ['', 'مائة', 'مائتان', 'ثلاثمائة', 'أربعمائة', 'خمسمائة', 'ستمائة', 'سبعمائة', 'ثمانمائة', 'تسعمائة'];
+  var h3 = function (x) { var h = Math.floor(x / 100), r = x % 100, p = []; if (h) p.push(HN[h]); if (r) p.push(r < 20 ? O[r] : (r % 10 ? O[r % 10] + ' و' : '') + TN[Math.floor(r / 10)]); return p.join(' و'); };
+  var SC = [null, ['ألف', 'ألفان', 'آلاف'], ['مليون', 'مليونان', 'ملايين'], ['مليار', 'ملياران', 'مليارات']];
+  var w = function (x) { if (!x) return 'صفر'; var parts = [], i = 0; while (x > 0 && i < 4) { var c = x % 1000; if (c) { if (!i) parts.unshift(h3(c)); else parts.unshift(c === 1 ? SC[i][0] : c === 2 ? SC[i][1] : c <= 10 ? h3(c) + ' ' + SC[i][2] : h3(c) + ' ' + SC[i][0]); } x = Math.floor(x / 1000); i++; } return parts.join(' و'); };
+  return (neg ? 'سالب ' : '') + w(g) + ' جنيه مصري' + (pi ? ' و' + w(pi) + ' قرش' : '') + ' فقط لا غير';
+}
+function einvRpWhtUi_() {
+  var T = einvT_, o = document.getElementById('einvRpOut'); o.innerHTML = '<div class="text-muted p-3">' + T('⏳ جارٍ الحساب…', '⏳ Calculating…') + '</div>';
+  einvRpCall_(einvRpPrm_({ a: 'wht', valid: EIVR.valid })).then(function (j) {
+    if (j.err || j.off) { o.innerHTML = einvRpMsg_(j); return; } EIVR.wj = j;
+    o.innerHTML = '<div class="einv-rpc"><h6>' + T('✂️ الخصم تحت حساب الضريبة لكل فاتورة', '✂️ Withholding tax per invoice') + '</h6><div style="overflow:auto"><table class="table table-sm mb-0"><thead><tr><th>' + T('التاريخ', 'Date') + '</th><th>' + T('الرقم', 'Number') + '</th><th>' + T('الطرف', 'Counterparty') + '</th><th class="n">' + T('الصافي', 'Net') + '</th><th class="n">T4</th><th></th></tr></thead><tbody>' +
+      ((j.rows || []).length ? j.rows.map(function (r, i) { return '<tr><td>' + einvNmDay_(r.it) + '</td><td dir="ltr">' + einvE_(r.n) + '</td><td>' + einvE_(r.cpn || r.cp) + '</td><td class="n">' + einvN_(r.v) + '</td><td class="n">' + einvN_(r.t4) + '</td><td><button class="einv-btn sm" data-wi="' + i + '" onclick="einvRpWhtP_(' + i + ')">🖨️ ' + T('إشعار', 'Notice') + '</button></td></tr>'; }).join('') : '<tr><td colspan="6" class="einv-mut">' + T('مفيش خصم T4 في الفترة', 'No T4 withholding in the period') + '</td></tr>') + '</tbody></table></div></div>' +
+      '<div class="einv-rpc"><h6>' + T('📅 شهري لكل طرف', '📅 Monthly per counterparty') + '</h6><div style="overflow:auto"><table class="table table-sm mb-0"><thead><tr><th>' + T('الشهر', 'Month') + '</th><th>' + T('الطرف', 'Counterparty') + '</th><th class="n">' + T('العدد', 'Count') + '</th><th class="n">' + T('الصافي', 'Net') + '</th><th class="n">T4</th><th></th></tr></thead><tbody>' +
+      (j.mon || []).map(function (m, i) { return '<tr><td>' + einvE_(einvRpMonNm_(m.m)) + '</td><td>' + einvE_(m.cpn || m.cp) + '</td><td class="n">' + m.n + '</td><td class="n">' + einvN_(m.v) + '</td><td class="n">' + einvN_(m.t4) + '</td><td><button class="einv-btn sm" data-wm="' + i + '" onclick="einvRpWhtM_(' + i + ')">🖨️ ' + T('إشعار شهري', 'Monthly notice') + '</button></td></tr>'; }).join('') + '</tbody></table></div></div>';
+  });
+}
+function einvRpWhtDoc_(title, x, rows) {
+  var T = einvT_, E = einvE_, cs = einvCsL_(), co = cs.length === 1 ? einvCoNm_(cs[0]) : ((EIV.ov || {}).taxpayer || {}).taxpayer_name || '';
+  return '<h1 style="text-align:center">' + E(title) + '</h1><table><tbody><tr><th>' + T('الجهة', 'Entity') + '</th><td>' + E(co) + '</td></tr><tr><th>' + T('الطرف', 'Counterparty') + '</th><td>' + E((x.cpn || '') + ' (' + (x.cp || '') + ')') + '</td></tr>' +
+    (x.n ? '<tr><th>' + T('رقم الفاتورة', 'Invoice no.') + '</th><td dir="ltr">' + E(x.n) + '</td></tr><tr><th>' + T('تاريخ الفاتورة', 'Invoice date') + '</th><td>' + einvNmDay_(x.it) + '</td></tr><tr><th>UUID</th><td dir="ltr">' + E(x.u) + '</td></tr>' : '<tr><th>' + T('الشهر', 'Month') + '</th><td>' + E(x.m) + '</td></tr>') +
+    '<tr><th>' + T('الصافي الخاضع', 'Taxable net') + '</th><td class="n">' + einvN_(x.v) + '</td></tr><tr><th>' + T('مبلغ الخصم تحت حساب الضريبة (T4)', 'Withholding tax amount (T4)') + '</th><td class="n"><b>' + einvN_(x.t4) + '</b></td></tr><tr><th>' + T('المبلغ بالحروف', 'Amount in words (Arabic)') + '</th><td>' + E(einvRpWords_(x.t4)) + '</td></tr></tbody></table>' +
+    (rows ? einvRpTbl_([T('التاريخ', 'Date'), T('الرقم', 'Number'), T('الصافي', 'Net'), 'T4'], rows, { 2: 1, 3: 1 }) : '') + '<p class="mut">' + T('من بيانات منظومة الفاتورة الإلكترونية.', 'From the e-invoice system data.') + '</p><p style="margin-top:40px">' + T('التوقيع: ____________', 'Signature: ____________') + '</p>';
+}
+function einvRpWhtP_(i) { var x = EIVR.wj.rows[i]; einvRpPrint_(einvNmDoc_({ u: x.u, d: x.dr, n: x.n, it: x.it, rn: x.cpn, in: x.cpn, ri: x.cp, ii: x.cp, t: 'I' }, EIVR.used) + ' - T4', einvRpWhtDoc_(einvT_('إشعار خصم تحت حساب الضريبة', 'Withholding tax notice'), x)); }
+function einvRpWhtM_(i) { var m = EIVR.wj.mon[i], rows = EIVR.wj.rows.filter(function (r) { return r.cp === m.cp && r.dr === m.dr && einvNmDay_(r.it).slice(0, 7) === m.m; }).map(function (r) { return [einvNmDay_(r.it), r.n, r.v, r.t4]; });
+  einvRpPrint_(einvNmSafe_(einvT_('إشعار خصم شهري', 'Monthly withholding notice') + ' - ' + (m.cpn || m.cp) + ' - ' + m.m), einvRpWhtDoc_(einvT_('إشعار خصم تحت حساب الضريبة — شهري', 'Withholding tax notice — monthly'), m, rows)); }
+// ── 🕘 سجل التقارير (إعادة التنزيل = إعادة التوليد بنفس الفلاتر) ──
+var EINV_RP_KN_ = { rep: ['التقرير الشامل', 'Comprehensive'], stmt: ['كشف حساب', 'Statement'], cert: ['شهادة تعاملات', 'Certificate'], wht: ['إشعار الخصم', 'Withholding'], lines: ['تصدير سريع', 'Quick export'], archive: ['أرشيف', 'Archive'], custom: ['مخصص', 'Custom'], recon: ['مطابقة', 'Reconciliation'] };
+function einvRpLogUi_() {
+  var T = einvT_, o = document.getElementById('einvRpOut'); o.innerHTML = '<div class="text-muted p-3">' + T('⏳ جارٍ التحميل…', '⏳ Loading…') + '</div>';
+  einvRpCall_({ a: 'log' }).then(function (j) {
+    if (j.err || j.off) { o.innerHTML = einvRpMsg_(j); return; } EIVR.lg = j.rows || [];
+    o.innerHTML = '<div class="einv-rpc"><h6>' + T('🕘 سجل التقارير', '🕘 Report log') + '</h6><div style="overflow:auto"><table class="table table-sm mb-0"><thead><tr><th>' + T('الوقت', 'Time') + '</th><th>' + T('المستخدم', 'User') + '</th><th>' + T('التقرير', 'Report') + '</th><th>' + T('الفلاتر', 'Filters') + '</th><th class="n">' + T('العدد', 'Count') + '</th><th></th></tr></thead><tbody>' +
+      (EIVR.lg.length ? EIVR.lg.map(function (r, i) { var f = r.f || {}, kn = EINV_RP_KN_[r.kind]; return '<tr><td class="text-nowrap">' + einvDt_(r.at, 1) + '</td><td>' + einvE_(r.who) + '</td><td>' + einvE_(kn ? T(kn[0], kn[1]) : r.kind) + '</td><td class="small" dir="ltr">' + einvE_([f.from && f.from + ' → ' + f.to, f.dir, f.rin, (f.cos || []).join('+'), f.valid === false ? 'all' : ''].filter(Boolean).join(' · ')) + '</td><td class="n">' + (r.n == null ? '' : r.n) + '</td><td>' +
+        (/^(rep|stmt|cert|wht|lines|archive|custom|recon)$/.test(r.kind) && f.from ? '<button class="einv-btn sm" data-lg="' + i + '" onclick="einvRpRegen_(' + i + ')" title="' + T('إعادة التوليد بنفس الفلاتر', 'Regenerate with the same filters') + '">↻</button>' : '') + '</td></tr>'; }).join('') : '<tr><td colspan="6" class="einv-mut">' + T('فاضي', 'Empty') + '</td></tr>') + '</tbody></table></div></div>';
+  });
+}
+function einvRpRegen_(i) {
+  var r = EIVR.lg[i], f = r.f || {}; if (!f.from) return;
+  EIVR.f = einvRpRange_('cus', f.from.slice(0, 7), f.from, f.to); EIVR.dir = f.dir || 'b'; EIVR.valid = f.valid !== false; if (f.gran) EIVR.gran = f.gran; if (f.cf) EIVR.cf = String(f.cf); if (f.rin) EIVR.cp = f.rin; if (f.mode) EIVR.cm = f.mode; if (f.g) EIVR.ag = f.g;
+  if (Array.isArray(f.cos)) { einvCsSet_(f.cos); einvCoF_(); einvHead_(); }
+  var sub = { rep: 'comp', stmt: 'stmt', cert: 'cert', wht: 'wht', lines: 'quick', archive: 'archive', custom: 'custom', recon: 'recon' }[r.kind]; EIVR.sub = sub; einvRpShow_();
+  if (sub === 'quick') einvRpQuick_(); else if (sub === 'archive') einvRpArc_();
+}
+// ── اللف على الدوال القديمة (من غير تعديل جسمها): التبويبات + التحميل/الرسم + لوحة الإعدادات ──
+(function () {
+  var oTabs = einvTabs_, oLoad = einvLoadTab_, oDraw = einvDraw_, oSet = einvSetOpen_;
+  einvTabs_ = function () { var r = oTabs.apply(this, arguments); if (einvRpOn_()) einvRpTabs_(); return r; };
+  einvLoadTab_ = function () {
+    if (einvRpIs_(EIV.tab)) { if (einvRpCan_(EIV.tab)) return einvRpShow_(); EIV.tab = 'iss'; einvRpLeave_(); einvHead_(); einvTabs_(); }
+    einvRpLeave_(); return oLoad.apply(this, arguments);
+  };
+  einvDraw_ = function () {
+    if (einvRpIs_(EIV.tab)) { var r = oDraw.apply(this, arguments); if (einvRpCan_(EIV.tab)) einvRpShow_(); else { EIV.tab = 'iss'; einvRpLeave_(); einvHead_(); einvTabs_(); einvLoadTab_(); } return r; }
+    einvRpLeave_(); return oDraw.apply(this, arguments);
+  };
+  einvSetOpen_ = function (tab) {
+    if (tab === 'nm' && !einvRpOn_()) tab = 'acc';
+    if (tab === 'nm') EIVR.nmF = null;
+    var r = oSet.apply(this, [tab]), p = document.getElementById('einvSetPanel');
+    if (!p || !p.innerHTML || !einvRpOn_()) return r;
+    var bar = p.querySelector('.einv-seth .einv-sett');
+    if (bar && !bar.querySelector('[data-rp]')) bar.insertAdjacentHTML('beforeend', '<button data-rp="nm" class="' + (EIV.st === 'nm' ? 'on' : '') + '" onclick="einvSetOpen_(\'nm\')">' + einvT_('📝 تسمية الملفات', '📝 File naming') + '</button>');
+    if (EIV.st === 'nm') { var b = p.querySelector('.einv-setb'); if (b) { b.innerHTML = '<div id="einvNmSet"></div>'; if (!EIVR.cfg) einvRpCfg_(); einvNmSetDraw_(); } }
+    return r;
+  };
+})();
+/* ───── (V4.891) «📝 المسودات / Drafts» — المرحلة 1: قراءة مسودات بوابة الضرائب لكل شركة وقت الطلب (مش بتتخزن — ذاكرة الجلسة بس):
+   إضافة بس: التبويب بيتضاف بعد كل التبويبات (القديمة + التحليلات/التقارير) بلفّ einvTabs_/einvLoadTab_/einvDraw_ من غير تعديل جسمها، والشغل كله جوه #einvBody.
+   النداء: دالة الحافة einv ⇒ action 'drafts' (cos = الشركات المختارة) و'draft' (id + co) — GET بس على البوابة. مفيش إنشاء/حذف/إرسال (الإرسال محتاج برنامج التوقيع — المرحلة 6).
+   الصلاحية: einv.draft (+ عرض الفاتورة الإلكترونية) — المدير دايماً، والسيرفر بيتحقق تاني. الإيقاف: localStorage.v891_off_einvdraft='1'. ───── */
+function einvDrOn_() { try { return einvUi_() && localStorage.getItem('v891_off_einvdraft') !== '1'; } catch (e) { return false; } }
+function einvDrCan_() { return einvDrOn_() && einvCan_() && (hasPermission('admin') || hasPermission('all') || hasPermission('einv.draft')); }
+var EIVD = { d: {}, busy: false, q: '', sk: 'lm', sd: -1, open: null, dc: {}, dk: [] };   // d: rin ⇒ {rows, at, err…} · dc: «rin:id» ⇒ المسودة الكاملة (آخر 30)
+(function () {
+  var st = document.createElement('style'); st.id = 'einvDrCss';
+  st.textContent = '#einvRoot.einv-dr-on .einv-search, #einvRoot.einv-dr-on .einv-act > button, #einvRoot.einv-dr-on #einvCnt, #einvRoot.einv-dr-on #einvHfChip{ display:none !important; }' +
+    '#section-einv .einv-dr .einv-drt{ display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:8px; } #section-einv .einv-dr .einv-drt input{ min-width:260px; flex:1; max-width:420px; }' +
+    '#section-einv .einv-dr .einv-drc{ display:inline-block; background:#f1f5f9; border:1px solid #cbd5e1; border-radius:999px; padding:2px 10px; font-size:12px; margin:0 0 6px; margin-inline-end:6px; }' +
+    '#section-einv .einv-dr .einv-drc.bad{ background:#fef2f2; border-color:#fca5a5; color:#991b1b; } #section-einv .einv-dr th[data-dk]{ cursor:pointer; user-select:none; white-space:nowrap; }' +
+    '.einv-drb{ background:#fffbeb; border:1px solid #f59e0b; color:#92400e; border-radius:10px; padding:7px 12px; font-size:13px; margin-bottom:8px; } .einv-drb b{ font-weight:800; }';
+  document.head.appendChild(st);
+})();
+function einvDrTab_() {
+  var t = document.getElementById('einvTabs'); if (!t || !einvDrCan_()) return;
+  var n = 0, any = false; einvDrSel_().forEach(function (r) { var x = EIVD.d[r]; if (x && x.rows) { any = true; n += x.rows.length; } });
+  t.insertAdjacentHTML('beforeend', '<button class="' + (EIV.tab === 'draft' ? 'on' : '') + '" data-dr="draft" onclick="einvTab_(\'draft\')">📝 ' + einvT_('المسودات', 'Drafts') + (any ? ' <i>' + n.toLocaleString('en-US') + '</i>' : '') + '</button>');
+}
+function einvDrLeave_() {
+  var root = document.getElementById('einvRoot'); if (!root || !root.classList.contains('einv-dr-on')) return;
+  root.classList.remove('einv-dr-on'); if (!root.getAttribute('class')) root.removeAttribute('class');
+}
+// الشركات المعروضة: اختيار الشركات العام (فاضي = كل المفعّلة) · من غير قائمة شركات ⇒ '' (الحساب القديم)
+function einvDrSel_() { var L = einvCos_(); if (!L.length) return ['']; var a = einvCsL_(), on = L.filter(function (c) { return c.on !== false; }).map(function (c) { return c.rin; }); return a.length ? a.filter(function (r) { return on.indexOf(r) >= 0; }) : on; }
+function einvDrLoad_(force) {
+  if (EIVD.busy) return; var rins = einvDrSel_(), need = force ? rins : rins.filter(function (r) { return !EIVD.d[r]; }); if (!need.length) return;
+  EIVD.busy = true; if (force) need.forEach(function (r) { Object.keys(EIVD.dc).forEach(function (k) { if (k.indexOf(r + ':') === 0) delete EIVD.dc[k]; }); });
+  einvDrShow_();
+  einvEdge_({ action: 'drafts', cos: need.filter(Boolean) }).then(function (j) {
+    EIVD.busy = false; var at = new Date().toISOString(), got = {};
+    (j && Array.isArray(j.cos) ? j.cos : []).forEach(function (c) { var k = String(c.rin || ''); got[k] = 1; EIVD.d[k] = { rows: Array.isArray(c.rows) ? c.rows : [], at: at, ok: !!c.ok, err: c.err || '', msg: c.msg || '', cap: !!c.cap, part: !!c.part, total: c.total, shape: c.shape || '' }; });
+    need.forEach(function (r) { if (!got[r]) EIVD.d[r] = { rows: [], at: at, ok: false, err: (j && j.err) || 'x', msg: einvErrTxt_(j) }; });
+    if (EIV.tab === 'draft') { einvTabs_(); einvDrShow_(); }
+  });
+}
+function einvDrRows_() {
+  var q = String(EIVD.q || '').trim().toLowerCase(), out = [];
+  einvDrSel_().forEach(function (r) { var x = EIVD.d[r]; (x && x.rows || []).forEach(function (w) { out.push(Object.assign({ co: r }, w)); }); });
+  if (q) out = out.filter(function (w) { return [w.iid, w.rn, w.ri, w.id, w.ty, einvTy_(w.ty), w.ver, w.by, w.co ? einvCoNm_(w.co) : ''].join(' ').toLowerCase().indexOf(q) >= 0; });
+  var k = EIVD.sk, d = EIVD.sd, v = function (w) { var x = k === 'co' ? einvCoNm_(w.co) : w[k]; if (k === 'it' || k === 'lm') x = einvMs_(x); return x == null || x !== x ? '' : x; };
+  return out.sort(function (a, b) { var x = v(a), y = v(b); if (x === y) return 0; if (x === '') return 1; if (y === '') return -1; return (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'ar')) * d; });
+}
+function einvDrCols_(rows, multi) {
+  var T = einvT_, C = [];
+  if (multi) C.push(['co', T('الشركة', 'Company')]);
+  C.push(['iid', T('الرقم الداخلي', 'Internal ID')], ['ty', T('النوع', 'Type')], ['ver', T('الإصدار', 'Version')], ['rn', T('المستلم', 'Receiver')], ['it', T('تاريخ الإصدار', 'Issue date')], ['tt', T('الإجمالي', 'Total')], ['lm', T('آخر تعديل', 'Last modified')]);
+  if (rows.some(function (w) { return w.by; })) C.push(['by', T('عدّلها', 'Modified by')]);
+  if (rows.some(function (w) { return typeof w.rd === 'boolean'; })) C.push(['rd', T('جاهزة للإرسال', 'Ready to submit')]);
+  return C;
+}
+function einvDrSort_(k) { if (EIVD.sk === k) EIVD.sd = -EIVD.sd; else { EIVD.sk = k; EIVD.sd = k === 'lm' || k === 'it' || k === 'tt' ? -1 : 1; } einvDrTbl_(); }
+function einvDrShow_() {
+  var b = document.getElementById('einvBody'), root = document.getElementById('einvRoot'); if (!b || EIV.tab !== 'draft') return;
+  if (root) root.classList.add('einv-dr-on');
+  ['einvFlt', 'einvSum', 'einvHfChip'].forEach(function (id) { var x = document.getElementById(id); if (x) x.innerHTML = ''; }); var cn = document.getElementById('einvCnt'); if (cn) cn.textContent = '';
+  var T = einvT_, E = einvE_, foc = document.activeElement && document.activeElement.id === 'einvDrQ';
+  b.innerHTML = '<div class="einv-dr" id="einvDr"><div class="einv-note">📝 ' + T('مسودات بوابة الضرائب — قراءة بس وقت الطلب (مش بتتخزن). الإنشاء والتعديل والإرسال من البوابة نفسها لحد المرحلة الجاية.', 'Tax portal drafts — read-only, fetched on demand (not stored). Create, edit and submit on the portal itself until the next stage.') + '</div>' +
+    '<div class="einv-drt"><input id="einvDrQ" class="form-control form-control-sm" value="' + E(EIVD.q) + '" placeholder="' + T('بحث: رقم داخلي / مستلم / رقم تسجيل / رقم المسودة…', 'Search: internal ID / receiver / registration no. / draft ID…') + '" oninput="EIVD.q=this.value;clearTimeout(EIVD.qt);EIVD.qt=setTimeout(einvDrTbl_,200)">' +
+    '<button class="einv-btn pri" id="einvDrRef" onclick="einvDrLoad_(true)"' + (EIVD.busy ? ' disabled' : '') + ' title="' + T('هات المسودات من البوابة دلوقتي (الشركات المختارة)', 'Fetch the drafts from the portal now (selected companies)') + '">' + (EIVD.busy ? T('⏳ بيقرا من البوابة…', '⏳ Reading from the portal…') : T('🔄 تحديث', '🔄 Refresh')) + '</button>' +
+    '<span class="einv-mut" id="einvDrCnt"></span></div><div id="einvDrCos"></div><div id="einvDrTbl"></div></div>';
+  if (foc) { var q = document.getElementById('einvDrQ'); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }
+  einvDrTbl_();
+  if (!EIVD.busy && einvDrSel_().some(function (r) { return !EIVD.d[r]; })) einvDrLoad_(false);
+  if (EIVD.open && document.getElementById('einvDrBd')) einvDrDetPaint_();
+}
+function einvDrTbl_() {
+  var o = document.getElementById('einvDrTbl'), cs = document.getElementById('einvDrCos'), cn = document.getElementById('einvDrCnt'); if (!o) return;
+  var T = einvT_, E = einvE_, sel = einvDrSel_(), multi = sel.length > 1, all = 0, loaded = 0;
+  if (cs) cs.innerHTML = sel.map(function (r) {
+    var x = EIVD.d[r], nm = r ? einvCoNm_(r) : T('الحساب', 'Account'); if (!x) return '<span class="einv-drc" data-co="' + E(r) + '">🏢 ' + E(nm.slice(0, 40)) + ': ⏳</span>';
+    loaded++; all += x.rows.length;
+    if (!x.ok) return '<span class="einv-drc bad" data-co="' + E(r) + '" title="' + E(x.msg || x.err) + '">🏢 ' + E(nm.slice(0, 40)) + ': ⚠️ ' + E(String(x.err === 'bff' ? T('المسودات محتاجة دخول البوابة الجديد (implicit)', 'Drafts need the new portal login (implicit)') : x.msg || einvErrTxt_({ err: x.err })).slice(0, 120)) + '</span>';
+    return '<span class="einv-drc" data-co="' + E(r) + '">🏢 ' + E(nm.slice(0, 40)) + ': <b>' + x.rows.length.toLocaleString('en-US') + '</b>' + (x.cap ? T(' (أول 500)', ' (first 500)') : '') + (x.part ? T(' (جزء — حدّث تاني)', ' (partial — refresh again)') : '') +
+      (x.shape ? ' <span title="' + E(x.shape) + '">⚠️ ' + T('شكل رد غير متوقع', 'Unexpected response shape') + '</span>' : '') + ' <span class="einv-mut">' + einvAgo_(x.at) + '</span></span>';
+  }).join('');
+  var rows = einvDrRows_(), C = einvDrCols_(rows, multi);
+  if (cn) cn.textContent = loaded ? rows.length.toLocaleString('en-US') + T(' مسودة', ' drafts') + (rows.length !== all ? T(' من ', ' of ') + all.toLocaleString('en-US') : '') : '';
+  if (!loaded) { o.innerHTML = '<div class="text-muted p-3">' + T('⏳ بيقرا المسودات من البوابة…', '⏳ Reading drafts from the portal…') + '</div>'; return; }
+  var cell = function (w, k) {
+    if (k === 'co') return '<td>' + E(einvCoNm_(w.co).slice(0, 40)) + '</td>';
+    if (k === 'ty') return '<td>' + (w.ty ? einvTyB_(w.ty) : '') + '</td>';
+    if (k === 'rn') return '<td>' + E(w.rn || '') + (w.ri ? ' <span class="einv-mut" dir="ltr">' + E(w.ri) + '</span>' : '') + '</td>';
+    if (k === 'it' || k === 'lm') return '<td class="text-nowrap">' + einvDt_(w[k], k === 'lm') + '</td>';
+    if (k === 'tt') return '<td class="text-end" dir="ltr">' + einvN_(w.tt) + '</td>';
+    if (k === 'rd') return '<td>' + (w.rd === true ? '<span class="einv-pill ok">✓</span>' : w.rd === false ? '<span class="einv-pill wr">✗</span>' : '') + '</td>';
+    return '<td' + (k === 'iid' || k === 'ver' ? ' dir="ltr" class="text-start"' : '') + '>' + E(w[k] == null ? '' : w[k]) + '</td>';
+  };
+  var shown = rows.slice(0, 2000);
+  o.innerHTML = '<div class="einv-tbl"><table class="table table-sm table-hover align-middle mb-0"><thead><tr>' + C.map(function (c) { return '<th data-dk="' + c[0] + '" onclick="einvDrSort_(\'' + c[0] + '\')" title="' + T('اضغط للترتيب', 'Click to sort') + '">' + E(c[1]) + (EIVD.sk === c[0] ? (EIVD.sd > 0 ? ' ▲' : ' ▼') : '') + '</th>'; }).join('') + '</tr></thead><tbody>' +
+    (shown.length ? shown.map(function (w) { return '<tr class="einv-rw" data-id="' + E(w.id) + '" data-co="' + E(w.co) + '" onclick="einvDrDet_(this.getAttribute(\'data-co\'), this.getAttribute(\'data-id\'))">' + C.map(function (c) { return cell(w, c[0]); }).join('') + '</tr>'; }).join('')
+      : '<tr><td colspan="' + C.length + '" class="text-center text-muted py-4">' + (EIVD.q ? T('مفيش نتايج للبحث', 'No search results') : T('مفيش مسودات على البوابة', 'No drafts on the portal')) + '</td></tr>') + '</tbody></table></div>' +
+    (rows.length > shown.length ? '<div class="einv-mut p-2">' + T('ظاهر أول 2000 — استخدم البحث', 'Showing the first 2000 — use search') + '</div>' : '');
+}
+// ── تفاصيل المسودة: نفس عارض التفاصيل (einvDocHtml_) بالمستند الكامل + شريط «مسودة» + «إرسال» مقفول ──
+function einvDrDet_(co, id) {
+  var old = document.getElementById('einvDetOv'); if (old) old.remove(); EIV._dp = null;   // عارض المستندات العادي ما يرسمش هنا لما اللغة تتغير
+  var x = EIVD.d[co] || {}, row = (x.rows || []).filter(function (w) { return w.id === id; })[0] || { id: id }; EIVD.open = { co: co, id: id, row: row };
+  var ov = document.createElement('div'); ov.className = 'einv-ov'; ov.id = 'einvDetOv'; ov.setAttribute('data-draft', '1'); ov.onclick = function (e) { if (e.target === ov) ov.remove(); };
+  ov.innerHTML = '<div class="einv-dlg xl"><div class="einv-hd"><b id="einvDrTtl"></b><span style="flex:1"></span><span id="einvDrBtns"></span><button class="einv-btn sm" id="einvDrX" onclick="document.getElementById(\'einvDetOv\').remove()">✕</button></div><div class="einv-bd" id="einvDrBd"></div></div>';
+  document.body.appendChild(ov);
+  if (!window._einvEsc) { window._einvEsc = 1; document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { var o = document.getElementById('einvDetOv'); if (o) o.remove(); } }); }
+  var key = co + ':' + id; einvDrDetPaint_();
+  if (EIVD.dc[key]) return;
+  einvEdge_({ action: 'draft', id: id, co: co }).then(function (j) {
+    if (!j || !j.ok || !j.d) EIVD.dc[key] = { err: j || {} };
+    else { EIVD.dc[key] = { d: j.d, cut: j.cut || 0 }; EIVD.dk.push(key); while (EIVD.dk.length > 30) delete EIVD.dc[EIVD.dk.shift()]; }
+    var O = EIVD.open; if (O && O.co + ':' + O.id === key && document.getElementById('einvDrBd')) einvDrDetPaint_();
+    if (EIVD.dc[key].err) delete EIVD.dc[key];   // الخطأ ما يتخزنش (فتحة تانية = محاولة تانية)
+  });
+}
+function einvDrDoc_(d) {   // رد البوابة ⇒ شكل عارض التفاصيل (document فوق الحقول العلوية)
+  var doc = d && d.document; if (typeof doc === 'string') { try { doc = JSON.parse(doc); } catch (e) { doc = null; } }
+  var o = Object.assign({}, d || {}, doc && typeof doc === 'object' ? doc : {}); delete o.document; delete o.signatures;
+  if (!o.lastModifiedDateTimeUtc && d && d.lastModificationDateTimeUtc) o.lastModifiedDateTimeUtc = d.lastModificationDateTimeUtc;
+  o.documentStatusAR = 'مسودة'; o.documentStatusEN = 'Draft'; return o;
+}
+function einvDrDetPaint_() {
+  var O = EIVD.open, bd = document.getElementById('einvDrBd'), bt = document.getElementById('einvDrBtns'); if (!O || !bd) return;
+  einvLangLd_(); var T = einvT_, E = einvE_, w = O.row || {}, c = EIVD.dc[O.co + ':' + O.id], en = einvEn_();
+  var dlg = document.querySelector('#einvDetOv .einv-dlg'); if (dlg) { if (en) dlg.setAttribute('dir', 'ltr'); else dlg.removeAttribute('dir'); }
+  var tt = document.getElementById('einvDrTtl'); if (tt) tt.textContent = '📝 ' + T('مسودة', 'Draft') + ' ' + (w.iid || '');
+  var dx = document.getElementById('einvDrX'); if (dx) dx.title = T('إغلاق (Esc)', 'Close (Esc)');
+  var tip = T('محتاج برنامج التوقيع (المرحلة 6)', 'Needs the signing app (stage 6)');
+  if (bt) bt.innerHTML = (einvLangOn_() ? einvLangSw_() + ' ' : '') + '<span title="' + E(tip) + '" style="display:inline-block"><button class="einv-btn sm" id="einvDrSend" disabled title="' + E(tip) + '" style="pointer-events:none">📤 ' + T('إرسال', 'Submit') + '</button></span> ';
+  var ban = '<div class="einv-drb" id="einvDrBan" role="status">📝 <b>' + T('مسودة — لم تُرسل بعد', 'Draft — not submitted yet') + '</b> · ' + T('رقم المسودة على البوابة: ', 'Portal draft ID: ') + '<span dir="ltr">' + E(O.id) + '</span>' +
+    (w.lm ? ' · ' + T('آخر تعديل ', 'Last modified ') + '<span dir="ltr">' + E(einvDt_(w.lm, 1)) + '</span>' : '') + (w.by ? ' · ' + E(w.by) : '') + (typeof w.rd === 'boolean' ? ' · ' + (w.rd ? T('✓ جاهزة للإرسال', '✓ Ready to submit') : T('✗ مش جاهزة للإرسال', '✗ Not ready to submit')) : '') + '</div>';
+  var coL = O.co ? '<div class="einv-mut mb-1">🏢 ' + E(einvCoNm_(O.co)) + '</div>' : '';
+  if (!c) { bd.innerHTML = ban + coL + '<div class="einv-mut p-3">' + T('⏳ بيجيب المسودة من البوابة…', '⏳ Fetching the draft from the portal…') + '</div>'; return; }
+  if (c.err) { bd.innerHTML = ban + coL + '<div class="alert alert-danger py-1 small">' + E(einvErrTxt_(c.err)) + '</div>'; return; }
+  var o = einvDrDoc_(c.d), r = { u: '', n: o.internalID || o.internalId || w.iid, t: o.documentType || w.ty, tv: o.documentTypeVersion || w.ver, rn: w.rn, ri: w.ri, it: w.it, tt: w.tt, cur: 'EGP' }, h = einvDocHtml_(r, o, 'live');
+  bd.innerHTML = ban + coL + (c.cut ? '<div class="alert alert-warning py-1 small">' + T('المسودة كبيرة — ظاهر جزء من البنود (من ', 'The draft is large — showing part of the items (of ') + E(c.cut) + ')</div>' : '') + (en ? '<div dir="ltr" class="einv-en">' + h + '</div>' : h) +
+    '<div class="einv-mut mt-2">' + T('النسخة دي من البوابة دلوقتي (مش متخزنة)', 'This copy is live from the portal (not stored)') + '</div>';
+}
+// ── اللف على الدوال (بعد لفّ التحليلات/التقارير ⇒ التبويب ييجي بعدهم) ──
+(function () {
+  var oTabs = einvTabs_, oLoad = einvLoadTab_, oDraw = einvDraw_;
+  einvTabs_ = function () { var r = oTabs.apply(this, arguments); if (einvDrOn_()) einvDrTab_(); return r; };
+  einvLoadTab_ = function () {
+    if (EIV.tab === 'draft') { if (einvDrCan_()) return einvDrShow_(); EIV.tab = 'iss'; einvDrLeave_(); einvHead_(); einvTabs_(); }
+    einvDrLeave_(); return oLoad.apply(this, arguments);
+  };
+  einvDraw_ = function () {
+    if (EIV.tab === 'draft') { var r = oDraw.apply(this, arguments); if (einvDrCan_()) einvDrShow_(); else { EIV.tab = 'iss'; einvDrLeave_(); einvHead_(); einvTabs_(); einvLoadTab_(); } return r; }
+    einvDrLeave_(); return oDraw.apply(this, arguments);
+  };
+})();
 function mzSetShowCard_() { var c = document.getElementById('svcCard-masar'); if (c) c.classList.toggle('d-none', !(mzCleanOn_() && typeof hasPermission === 'function' && hasPermission('admin'))); }
 function mzSetToggle_() { var b = document.getElementById('mzSetBody'); if (!b) return; var vb = document.getElementById('vzVsBox'); if (!b.classList.toggle('d-none')) { mzSetLoad_(); if (vb && vzVqOn_()) { vb.classList.remove('d-none'); vzVsLoad_(); } } else if (vb) vb.classList.add('d-none'); }
 function mzSetOpen() { if (vzMzMinOn_() && document.getElementById('vzMasarOv')) vzMasarMin_(true); try { switchPage('settings'); } catch (e) {} setTimeout(function () { mzSetShowCard_(); var c = document.getElementById('svcCard-masar'), b = document.getElementById('mzSetBody'); if (b && b.classList.contains('d-none')) mzSetToggle_(); if (c) c.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 300); }

@@ -1,5 +1,5 @@
 // «einv» core — الفاتورة الإلكترونية (مصلحة الضرائب المصرية) — **قراءة بس** بحساب الشركة على بوابة الممولين (invoicing.eta.gov.eg).
-// (612_einv_read.sql) مفيش إرسال ولا توقيع ولا مسودات ولا أي كتابة على البوابة. الملف ده منطق خالص (من غير Deno.*) علشان يتجرب على بوابة وهمية محلياً:
+// (612_einv_read.sql) مفيش إرسال ولا توقيع ولا أي كتابة على البوابة — (V4.891) المسودات: قراءة بس (GET القائمة + مسودة واحدة) من غير تخزين. الملف ده منطق خالص (من غير Deno.*) علشان يتجرب على بوابة وهمية محلياً:
 //   node --experimental-strip-types tools/einv_mock/test.mjs
 // كل الاعتماديات بتيجي في ctx: { fetch, rpc(fn, body), sleep(ms), now() }.
 //
@@ -54,7 +54,11 @@ export const READ_OK: RegExp[] = [
   /^\/api\/v1\/receipts\/search$/,
   /^\/api\/v1\.0\/codetypes\/requests\/my$/,
   /^\/api\/v1\/documents\/search$/, /^\/api\/v1\/documents\/[0-9A-Za-z]{10,64}\/(details|pdf)$/, /^\/api\/v1\/codetypes\/requests\/my$/,   // (V4.879) api-portal
+  /^\/api\/v1\/documents\/drafts$/, /^\/api\/v1\/documents\/drafts\/[0-9A-Za-z][0-9A-Za-z\-]{0,63}$/,   // (V4.891) المسودات — قراءة بس (القائمة + مسودة واحدة) — والباراميترات تحت (DRAFT_Q)
 ];
+// (V4.891) باراميترات المسودات المسموحة بالظبط: القائمة = OrderBy (+ Ps/Pn اختياري) · المسودة الواحدة = من غير باراميترات
+export const DRAFT_LIST = /^\/api\/v1\/documents\/drafts$/, DRAFT_ONE = /^\/api\/v1\/documents\/drafts\/[0-9A-Za-z][0-9A-Za-z\-]{0,63}$/;
+const DRAFT_Q: Record<string, RegExp> = { OrderBy: /^lastModificationDateTimeUtc$/, Ps: /^\d{1,3}$/, Pn: /^\d{1,3}$/ };
 const ID_GET_OK = [/^\/\.well-known\/openid-configuration$/, /^\/connect\/userinfo$/];                      // قراءة
 const ID_GET_LOGIN = /^\/[A-Za-z0-9_.\-\/]{1,100}$/;                                                            // خطوات الدخول (authorize/Account/Login/callback…) — GET بس
 const ID_POST_OK = [/^\/connect\/token$/, /^\/(identity\/)?account\/login$/i, /^\/(identity\/)?account\/selecttaxpayer$/i];   // الدخول نفسه + اختيار الممول (V4.880)
@@ -71,6 +75,8 @@ export function guard(method: string, url: string, E: { id: string; api: string;
   if (o === new URL(E.api).origin) {
     if (m !== 'GET') throw new Blocked(m + ' ' + u.pathname);
     if (!READ_OK.some((r) => r.test(u.pathname))) throw new Blocked('GET ' + u.pathname);
+    if (DRAFT_LIST.test(u.pathname)) { for (const [k, v] of u.searchParams) if (!DRAFT_Q[k] || !DRAFT_Q[k].test(v)) throw new Blocked('GET ' + u.pathname + ' ?' + k); if (!u.searchParams.has('OrderBy')) throw new Blocked('GET ' + u.pathname + ' OrderBy'); }   // (V4.891)
+    if (DRAFT_ONE.test(u.pathname) && u.search) throw new Blocked('GET ' + u.pathname + ' ?');
     return 'api';
   }
   if (o === new URL(E.id).origin) {
@@ -785,4 +791,111 @@ async function runTestMulti(ctx: Ctx, cred: any, who: string) {
   const bad = out.find((x) => !x.ok);
   return { ok, env: cred.env, cos: out, flow: flow ? { client_id: true, mode: flow.mode, redirect: flow.redirect_path } : null,
     ...(ok ? {} : { err: acct ? (acct.stop || acct.err || 'login') : 'co', msg: acct?.stop ? STOP_MSG[acct.stop] : bad ? coName(bad) + ': ' + String(bad.msg || bad.err || '').slice(0, 200) : '' }) };
+}
+
+// ══ (V4.891) المسودات — قراءة بس من api-portal وقت الطلب (مش بتتخزن في القاعدة) ══
+// القائمة: GET /api/v1/documents/drafts?OrderBy=lastModificationDateTimeUtc (زي البوابة) — لو الرد فيه صفحات (metadata) بنكمّل بـ Ps/Pn لحد DRAFT_CAP
+// المسودة: GET /api/v1/documents/drafts/{id} ⇒ المستند كامل (بحد DRAFT_MAX حرف — البنود الزيادة بتتقص)
+// شكل الرد مش مضمون ⇒ rowsOf + أسماء حقول بأكتر من شكل · لو الشكل غريب بنرجّع/نسجّل أسماء المفاتيح بس (من غير أي قيمة)
+export const DRAFT_CAP = 500, DRAFT_PAGES = 10, DRAFT_MAX = 400000;
+const DRAFT_ORD = { OrderBy: 'lastModificationDateTimeUtc' };
+const docOf = (x: any) => { let d = x?.document; if (typeof d === 'string' && d.length < 2000000) { try { d = JSON.parse(d); } catch { d = null; } } return d && typeof d === 'object' && !Array.isArray(d) ? d : null; };
+export function normDraft(x: any) {
+  if (!x || typeof x !== 'object') return null;
+  const d = docOf(x) || {}, B = (...ks: string[]) => pk1(x, ...ks) ?? pk1(d, ...ks);
+  const id = str(pk1(x, 'id', 'draftId', 'documentDraftId', 'uuid'), 64);
+  const o: any = { id, iid: str(B('internalID', 'internalId'), 120), ty: tyUp(str(B('documentType', 'type', 'documentTypeName'), 40)), ver: str(B('documentTypeVersion', 'typeVersion', 'documentTypeVersionName'), 20),
+    ri: str(pk1(d, 'receiver.id') ?? pk1(x, 'receiverId', 'receiver.id', 'recipientId'), 40), rn: str(pk1(d, 'receiver.name') ?? pk1(x, 'receiverName', 'receiver.name', 'recipientName'), 200),
+    it: ts(B('dateTimeIssued', 'issueDate', 'dateTimeIssuedUtc')), tt: num(B('totalAmount', 'total', 'totalInvoiceAmount')),
+    lm: ts(pk1(x, 'lastModificationDateTimeUtc', 'lastModifiedDateTimeUtc', 'lastModificationDate', 'lastModifiedDate', 'modificationDateTimeUtc', 'creationDateTimeUtc', 'createdDateTimeUtc')),
+    by: str(pk1(x, 'lastModifierUserName', 'lastModifiedBy', 'modifiedBy', 'lastModifierUser', 'creatorUserName', 'createdBy'), 80) };
+  const rd = pk1(x, 'isSubmissionReady', 'submissionReady'); if (typeof rd === 'boolean') o.rd = rd;
+  for (const k of Object.keys(o)) if (o[k] == null) delete o[k];
+  return o.id ? o : null;
+}
+// جلسة لكل شركة (أو الجلسة القديمة من غير شركات) + حفظ الجلسات/الأعطال زي runDoc
+async function draftCtx(ctx: Ctx, cred: any, pick: string[]) {
+  const E = ctx.E || ENVS[cred.env] || ENVS.prod, all = cosOf(cred), map = sessMapOf(cred);
+  const cos = all.length ? (pick.length ? all.filter((c) => pick.includes(c.rin)) : all) : [];
+  return { E, all, map, cos };
+}
+export async function runDrafts(ctx: Ctx, who: string, pick: string[] = []): Promise<{ status: number; json: any }> {
+  const cred = await ctx.rpc('einv_cred', { p_force: false });
+  if (!cred?.ok) return { status: 409, json: { ok: false, err: cred?.err || 'cred', lock: cred?.lock || '' } };
+  const { E, all, map, cos } = await draftCtx(ctx, cred, pick.filter((r) => /^\d{9}$/.test(r)).slice(0, 20));
+  if (all.length && !cos.length) return { status: 400, json: { ok: false, err: 'co' } };
+  const t0 = ctx.now(), out: any[] = []; let calls = 0, acct: LoginOut | null = null, legacy: Session | null = null, mapCh = false;
+  for (const c of (cos.length ? cos : [null])) {
+    if (BUDGET_MS - (ctx.now() - t0) < 15000 || calls >= MAX_CALLS - 2) { out.push({ rin: c?.rin || '', nm: c?.nm || '', ok: false, err: 'time', rows: [] }); continue; }
+    const S = c ? coSession(ctx, E, cred, c, map, all.length, t0, calls) : (legacy = new Session(ctx, E, cred));
+    const R: any = { rin: c?.rin || '', nm: c?.nm || '', ok: false, rows: [] as any[] };
+    if (!S.bff) { R.err = 'bff'; out.push(R); continue; }   // المسودات على api-portal بس (وضع الدخول القديم 'code' مالوش مسودات)
+    const seen = new Set<string>(); let pn = 1, ps = 0, bad = '';
+    while (pn <= DRAFT_PAGES) {
+      const r = await S.get('/api/v1/documents/drafts', pn === 1 ? DRAFT_ORD : { ...DRAFT_ORD, Ps: ps, Pn: pn });
+      if (r.st !== 200) { R.err = r.st === -2 ? (S.failed?.co ? 'co' : S.failed?.stop || S.failed?.err || 'login') : r.st === -1 ? 'max-calls' : 'st ' + r.st; if (S.failed?.co) R.msg = String(S.failed.why || '').slice(0, 200); break; }
+      const rs = rowsOf(r.j), j = r.j;
+      if (!rs.length && j && typeof j === 'object' && !Array.isArray(j) && !['result', 'data', 'items', 'documents', 'value', 'drafts'].some((k) => k in j)) bad = 'top:' + keysOf(j);
+      if (!rs.length && Array.isArray(j?.drafts)) rs.push(...j.drafts);
+      let noId = 0;
+      for (const x of rs) { const n = normDraft(x); if (!n) { noId++; if (!bad) bad = 'row:' + keysOf(x) + (docOf(x) ? ' doc:' + keysOf(docOf(x)) : ''); continue; } if (seen.has(n.id)) continue; seen.add(n.id); if (R.rows.length < DRAFT_CAP) R.rows.push(n); else { R.cap = true; break; } }
+      const md = (j && typeof j === 'object' && !Array.isArray(j) && (j.metadata || j.Metadata)) || {};
+      const tp = Number(md.totalPages ?? md.TotalPages ?? j?.totalPages ?? NaN), tc = Number(md.totalCount ?? md.TotalCount ?? md.totalItems ?? j?.totalCount ?? NaN);
+      if (isFinite(tc)) R.total = tc;
+      if (pn === 1) ps = Math.min(Math.max(rs.length, 1), 100);
+      const more = rs.length > 0 && !R.cap && ((isFinite(tp) && pn < tp) || (isFinite(tc) && seen.size + noId < tc));
+      if (!more) break;
+      if (BUDGET_MS - (ctx.now() - t0) < 15000) { R.part = true; break; }
+      pn++;
+    }
+    if (!R.err) R.ok = true;
+    if (bad) { R.shape = bad.slice(0, 400); console.log('einv drafts: unexpected shape', R.rin || '-', R.shape); }   // أسماء المفاتيح بس
+    if (pn > DRAFT_PAGES && !R.cap) R.part = true;
+    calls = S.calls; out.push(R);
+    if (c) { if (S.changed) { if (S.s) map[c.rin] = S.s; else delete map[c.rin]; mapCh = true; } if (S.failed && !S.failed.co) { acct = S.failed; break; } }
+    else if (S.failed) acct = S.failed;
+  }
+  if (legacy) await finishLogin(ctx, legacy, who);
+  else { if (mapCh) await putMap(ctx, cred, map); if (acct) await markFail(ctx, acct, who); }
+  await ctx.rpc('einv_audit_add', { p_who: who, p_act: 'drafts', p_info: { cos: out.map((x) => ({ rin: x.rin, n: x.rows.length, ...(x.err ? { err: x.err } : {}) })) } });
+  if (acct && !out.some((x) => x.ok)) return { status: 409, json: { ok: false, err: acct.stop || acct.err || 'login', msg: acct.stop ? STOP_MSG[acct.stop] : undefined, cos: out } };
+  return { status: 200, json: { ok: out.some((x) => x.ok), cap: DRAFT_CAP, calls, cos: out } };
+}
+// المستند الكامل بحد DRAFT_MAX: البنود الزيادة بتتقص (_cut = عددها الأصلي)
+export function draftCut(j: any) {
+  let t = ''; try { t = JSON.stringify(j); } catch { return { j: null, cut: 0 }; }
+  if (t.length <= DRAFT_MAX) return { j, cut: 0 };
+  const o = JSON.parse(t), d = docOf(o) || o, L = Array.isArray(d.invoiceLines) ? d.invoiceLines : Array.isArray(d.receiptLines) ? d.receiptLines : null;
+  if (o.document && typeof o.document === 'string') o.document = d;
+  if (!L) return { j: null, cut: -1 };
+  const n = L.length; while (L.length > 1 && JSON.stringify(o).length > DRAFT_MAX) L.splice(Math.ceil(L.length / 2));
+  if (JSON.stringify(o).length > DRAFT_MAX) return { j: null, cut: -1 };
+  d._cut = n; return { j: o, cut: n };
+}
+export async function runDraft(ctx: Ctx, id: string, who: string, co = ''): Promise<{ status: number; json: any }> {
+  if (!/^[0-9A-Za-z][0-9A-Za-z\-]{0,63}$/.test(id)) return { status: 400, json: { error: 'id' } };
+  const cred = await ctx.rpc('einv_cred', { p_force: false });
+  if (!cred?.ok) return { status: 409, json: { ok: false, err: cred?.err || 'cred', lock: cred?.lock || '' } };
+  const { E, all, map } = await draftCtx(ctx, cred, []);
+  const c = all.find((x) => x.rin === String(co || '')) || (all.length === 1 ? all[0] : null);
+  if (all.length && !c) return { status: 400, json: { ok: false, err: 'co' } };   // المسودة لازم تتقرا بجلسة الشركة صاحبتها
+  const S = c ? coSession(ctx, E, cred, c, map, all.length, ctx.now(), 0) : new Session(ctx, E, cred);
+  if (!S.bff) return { status: 409, json: { ok: false, err: 'bff' } };
+  const r = await S.get('/api/v1/documents/drafts/' + id);
+  if (!c) await finishLogin(ctx, S, who);
+  else {
+    if (S.changed) { if (S.s) map[c.rin] = S.s; else delete map[c.rin]; await putMap(ctx, cred, map); }
+    if (S.failed?.co) await ctx.rpc('einv_mark', { p: { co_st: { [c.rin]: { st: 'مشكلة في الشركة', ok: false, err: S.failed.why || '' } } } });
+    else if (S.failed) await markFail(ctx, S.failed, who);
+  }
+  await ctx.rpc('einv_audit_add', { p_who: who, p_act: 'draft', p_info: { id, st: r.st, ...(c ? { co: c.rin } : {}) } });
+  if (r.st === -2 && S.failed?.co) return { status: 409, json: { ok: false, err: 'co', msg: S.failed.why } };
+  if (r.st === -2) return { status: 409, json: { ok: false, err: S.failed?.stop || S.failed?.err || 'login', msg: S.failed?.stop ? STOP_MSG[S.failed.stop] : undefined } };
+  if (r.st !== 200) return { status: 502, json: { ok: false, err: 'st ' + r.st } };
+  if (!r.j || typeof r.j !== 'object') { console.log('einv draft: unexpected shape', typeof r.j); return { status: 502, json: { ok: false, err: 'shape', shape: typeof r.j } }; }
+  const z = r.j.result && typeof r.j.result === 'object' && !Array.isArray(r.j.result) && !r.j.document ? r.j.result : r.j;   // {result:{…}} أو المستند مباشرة
+  if (!docOf(z) && !Array.isArray(z.invoiceLines)) console.log('einv draft: unexpected shape', keysOf(z));   // أسماء المفاتيح بس
+  const k = draftCut(z);
+  if (!k.j) return { status: 413, json: { ok: false, err: 'size' } };
+  return { status: 200, json: { ok: true, d: k.j, cut: k.cut || undefined, row: normDraft(z) || undefined } };
 }

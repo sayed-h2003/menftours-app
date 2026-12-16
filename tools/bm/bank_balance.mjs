@@ -161,6 +161,16 @@ async function doLogin(base, user, pw, utype) {
   await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
   await checkGate('login-page');
   let pwEl = await vis(PW_SEL);
+  // (V4.891) الصفحة أحياناً بتفتح ناقصة (مهمة #141: no-password-field والباقي في نفس التشغيلة نجح) ⇒ ننتظر شوية، ولو لسه مفيش لا خانة مستخدم ولا كلمة مرور
+  // نعيد تحميل الصفحة مرة واحدة. آمن: لسه ما كتبناش ولا بعتنا أي بيانات دخول.
+  if (!pwEl && !(await firstVisible(USER_SELS))) pwEl = await waitPw(8000);
+  if (!pwEl && !(await firstVisible(USER_SELS))) {
+    R.login.reload = 1;
+    await page.reload({ waitUntil: 'domcontentloaded', timeout: 45000 }).catch(() => {});
+    await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
+    await checkGate('login-page');
+    pwEl = await waitPw(12000);
+  }
   if (!pwEl) {
     const u1 = await firstVisible(USER_SELS), nx = await nextBtn();
     if (u1 && nx) {
