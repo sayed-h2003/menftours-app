@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V4.893  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V4.894  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -113,10 +113,57 @@ window.SLOW_ = (function () {
   function add(fn, ms, src, note) { try { ms = Math.round(+ms || 0); if (!fn || ms < 3000 || buf.length > 60) return; buf.push({ fn: String(fn).slice(0, 80), ms: ms, src: String(src || ''), note: String(note || '').slice(0, 300) }); } catch (e) {} }
   setInterval(function () {
     if (!buf.length || typeof glSbRpc_ !== 'function') return;
+    if (window.SHED893_ && SHED893_.pause('slowops')) return;   // 🧯 (V4.893) وضع الضغط ⇒ الكتابة تتأجل (الصفوف فاضلة في buf)
     var b = buf; buf = [];
     try { glSbRpc_('slow_ops_put', { p_ver: String(window.CLIENT_APP_VERSION || ''), p_rows: b }).then(function () {}, function () {}); } catch (e) {}
   }, 60000);
   return { add: add };
+})();
+/* 🧯 (V4.893) SHED — تهدئة الطلبات من المتصفح وقت ضغط القاعدة. حادثة 16/12 (4:18–4:28 العصر): القاعدة اتشبّعت والواجهة زوّدتها —
+   قراءات بتخلص مهلتها (≈16 ث) فتتعاد كتير أو ترجع لـ Apps Script (اللي بيسأل نفس القاعدة) + إعادة تحميل متكررة + استطلاع بنفس الإيقاع.
+   الحالة المشتركة هنا («وضع الضغط»): 3 ردود بطيئة (≥ 8 ث) أو 5xx/انقطاع خلال دقيقة (من غلاف PERF2_ = كل نداءات القاعدة) ⇒ وضع الضغط:
+   الاستطلاع الدوري ×4 · النداءات الخلفية غير الضرورية (حالة القيود · قائمة الإشعارات · تذكيرات التقويم · تقارير التشخيص) بتقف ·
+   حد التزامن 2 بدل 3 · إعادات القراءة أبطأ · شارة صغيرة. بيخلص لما الردود ترجع سريعة (≤ 2.5 ث) 30 ث، أو 90 ث من غير رد بطيء.
+   باقي الأجزاء في LF_ (حد التزامن بالأولوية · لا Apps Script للقراءة المتعثّرة · دمج القراءات المتطابقة) — كلها بتسأل SHED893_.on.
+   الإيقاف: localStorage.v893_off_shed='1' ⇒ السلوك القديم (V4.892) بالظبط. */
+window.SHED893_ = (function () {
+  var on = true; try { on = localStorage.getItem('v893_off_shed') !== '1'; } catch (e) {}
+  var C = { slowMs: 8000, fastMs: 2500, win: 60000, n: 3, calm: 30000, quiet: 90000, mult: 4 };
+  var S = { bad: [], over: false, at: 0, lastBad: 0, lastFast: 0 };
+  function now() { return Date.now(); }
+  function bar(show) {
+    try {
+      var b = document.getElementById('shed893Bar');
+      if (!show) { if (b) b.remove(); return; }
+      if (b || !document.body) return;
+      b = document.createElement('div'); b.id = 'shed893Bar';
+      b.style.cssText = 'position:fixed;bottom:48px;left:12px;z-index:2147483000;background:rgba(30,41,59,.88);color:#fff;font:600 12px Tahoma,Arial;padding:5px 12px;border-radius:999px;box-shadow:0 2px 8px rgba(0,0,0,.2);max-width:calc(100vw - 24px);pointer-events:none;';
+      b.textContent = '⏳ الضغط عالي — البرنامج بيهدّي الطلبات تلقائياً';
+      document.body.appendChild(b);
+    } catch (e) {}
+  }
+  function enter() { S.over = true; S.at = now(); bar(true); try { console.warn('🧯 (V4.893) وضع الضغط: الاستطلاع ×' + C.mult + ' والنداءات الخلفية موقوفة'); } catch (e) {} try { if (window.PERF2_) window.PERF2_.add('shed:over', 0, true, 'ui'); } catch (eP) {} }
+  function leave() { S.over = false; S.bad = []; bar(false); try { console.info('🧯 (V4.893) انتهى وضع الضغط بعد ' + Math.round((now() - S.at) / 1000) + ' ث'); } catch (e) {} }
+  // الخروج: الردود رجعت سريعة (آخر رد سريع بعد آخر رد بطيء بـ 30 ث) أو 90 ث من غير أي رد بطيء
+  function check() { if (!S.over) return false; var t = now(); if (t - S.lastBad >= C.quiet || S.lastFast - S.lastBad >= C.calm) leave(); return S.over; }
+  // st: كود HTTP (0 = انقطاع/إلغاء) — نداء من غلاف fetch (PERF2_) لكل نداء قاعدة
+  function obs(ms, st) {
+    if (!on) return;
+    var t = now(); ms = +ms || 0; st = +st || 0;
+    var bad = ms >= C.slowMs || st >= 500;
+    if (!bad && st === 0) return;   // انقطاع سريع (إلغاء/نت) ⇒ لا يُحتسب
+    if (!bad) { if (ms <= C.fastMs) S.lastFast = t; check(); return; }
+    S.lastBad = t; S.bad = S.bad.filter(function (x) { return t - x < C.win; }); S.bad.push(t);
+    if (!S.over && S.bad.length >= C.n) enter();
+  }
+  function over() { return on && check(); }
+  return {
+    on: on, C: C, obs: obs, over: over,
+    mult: function () { return over() ? C.mult : 1; },          // مُضاعِف فترات الاستطلاع
+    pause: function (what) { return over(); },                  // نداء خلفي غير ضروري ⇒ يتأجل لحد ما الضغط يخلص
+    trans: function (why) { var w = String(why || ''); return /^(timeout|net|ex)$/.test(w) || /^http 5\d\d/.test(w) || /^pgbusy: /.test(w); },
+    _s: S, _set: function (v) { if (v) { if (!S.over) { S.lastBad = now(); enter(); } } else if (S.over) leave(); }   // للاختبار
+  };
 })();
 /* 📊 (V4.566) قياس الأداء الموحّد (جدول perf_agg بالقاعدة): كل نداء خادم من الواجهة — Postgres ودوال Edge وApps Script — بزمنه كما يشعر به المستخدم،
    مجمَّعاً بالذاكرة (سطر لكل وظيفة) ويُرسل دفعةً كل 5 دقائق وعند مغادرة الصفحة. يُقرأ من «الإعدادات ← قياس الأداء» بالساعة وبوقت الذروة. لا يغيّر أي نداء. */
@@ -171,7 +218,7 @@ window.PERF2_ = (function () {
     var nm = null; try { if (url.indexOf('/rest/v1/') > 0 || url.indexOf('/functions/v1/') > 0 || url.indexOf('/storage/v1/') > 0) nm = nameOf(url, init); } catch (e) { nm = null; }
     if (!nm) return F0(input, init);
     var t0 = Date.now(), st0 = 0; try { st0 = performance.now(); } catch (eSt) {}
-    return F0(input, init).then(function (r) { var ms = Date.now() - t0; if (r && !r.ok) { try { r.clone().text().then(function (tx) { add(nm[1], ms, false, nm[0], r.status + ' ' + tx); }, function () { add(nm[1], ms, false, nm[0], 'HTTP ' + r.status); }); } catch (eC) { add(nm[1], ms, false, nm[0], 'HTTP ' + r.status); } } else { add(nm[1], ms, !!(r && r.ok), nm[0]); try { if (A1on) sizeOf(nm, r, url, st0); else { var cl = +(r.headers.get('content-length') || 0); if (cl) add('kb:' + nm[1], Math.round(cl / 1024), true, nm[0]); else r.clone().blob().then(function (bb) { add('kb:' + nm[1], Math.round(bb.size / 1024), true, nm[0]); }, function () {}); } } catch (eKb) {} } return r; }   /* 📦 (V4.635) حجم الرد (ك.ب) لكل وظيفة ⇒ مصادر «Egress» بلوحة الأداء */, function (e) { add(nm[1], Date.now() - t0, false, nm[0], 'net: ' + (e && e.message || e)); throw e; });
+    return F0(input, init).then(function (r) { var ms = Date.now() - t0; if (nm[0] === 'pg' && window.SHED893_) { try { SHED893_.obs(ms, r ? r.status : 0); } catch (eSh) {} }   /* 🧯 (V4.893) */ if (r && !r.ok) { try { r.clone().text().then(function (tx) { add(nm[1], ms, false, nm[0], r.status + ' ' + tx); }, function () { add(nm[1], ms, false, nm[0], 'HTTP ' + r.status); }); } catch (eC) { add(nm[1], ms, false, nm[0], 'HTTP ' + r.status); } } else { add(nm[1], ms, !!(r && r.ok), nm[0]); try { if (A1on) sizeOf(nm, r, url, st0); else { var cl = +(r.headers.get('content-length') || 0); if (cl) add('kb:' + nm[1], Math.round(cl / 1024), true, nm[0]); else r.clone().blob().then(function (bb) { add('kb:' + nm[1], Math.round(bb.size / 1024), true, nm[0]); }, function () {}); } } catch (eKb) {} } return r; }   /* 📦 (V4.635) حجم الرد (ك.ب) لكل وظيفة ⇒ مصادر «Egress» بلوحة الأداء */, function (e) { add(nm[1], Date.now() - t0, false, nm[0], 'net: ' + (e && e.message || e)); if (nm[0] === 'pg' && window.SHED893_) { try { SHED893_.obs(Date.now() - t0, 0); } catch (eSh) {} } throw e; });
   };
   function flush(leaving) {
     try {
@@ -8825,6 +8872,8 @@ function _pulseTick_(force) {
   else if (!force && Date.now() - (_PULSE_.visAt || 0) > 300000) { _PULSE_.paused = true; return; }
   if (bgcbOpen_()) return;   // 🧯 (V4.737) القاطع مفتوح ⇒ لا نداء الآن (الشاشة بآخر نسخة)
   var now = Date.now(), gap = _tsAnyVisible_() ? 90000 : 180000;   // ⚡ (V4.364) كانت 60/110 ث — كل نبضة ≈ 6 ث تشغيل (القياس)
+  var shOver = !!(window.SHED893_ && SHED893_.over());   // 🧯 (V4.893) SHED ③ وضع الضغط ⇒ النبضة ×4 (6–12 د) بلا «فورية» · حالة القيود وقائمة الإشعارات تتأجل
+  if (shOver) { force = false; gap *= SHED893_.C.mult; }
   if (force ? (now - _PULSE_.last < 8000 && _PULSE_.notifVer) : (now - _PULSE_.last < gap)) return;
   _PULSE_.last = now; _PULSE_.busy = true;
   var vis = _tsAnyVisible_(), bell = document.getElementById('notifBellWrap');
@@ -8862,7 +8911,7 @@ function _pulseTick_(force) {
         if (!off11 && _PULSE_.pgNotif !== undefined && Array.isArray(nc) && window.LF_ && LF_.glRpc) {
           var hv = [], seen = {}, dup = false;
           nc.forEach(function (n) { var k = String(n && n.id); if (seen[k]) dup = true; seen[k] = n; hv.push([k, n && n.read ? 1 : 0]); });
-          if (!dup && LF_.glRpc('rx_call2', { p_fn: 'getNotificationsSince', p_args: [null, { have: hv }] }, function (res) {
+          if (!dup && LF_.glRpc('rx_call2', { p_fn: 'getNotificationsSince', p_args: [null, { have: hv }] }, function (res, why) {
             var d = res && res.d, out = null;
             try {
               if (d && Array.isArray(d.full)) out = d.full;
@@ -8875,6 +8924,7 @@ function _pulseTick_(force) {
                 if (out && out.length !== Number(d.n)) out = null;
               }
             } catch (eM) { out = null; }
+            if (!out && !res && window.SHED893_ && SHED893_.on && SHED893_.trans(why)) { done(); return; }   // 🧯 (V4.893) الفرق اتعثّر (مهلة/انقطاع/5xx) ⇒ لا تصعيد للقائمة الكاملة (getNotifications كانت 3 ⇒ 38/ساعة وقت الضغط) — النبضة الجاية تعيد
             if (!out) { fullN(); return; }
             window._notifCache = out; _PULSE_.pgNotif = pgv;
             try { _notifRenderBadge_(); var dd = document.getElementById('notifDropdown'); if (dd && dd.classList.contains('show')) _notifRenderList_(); } catch (eR) {}
@@ -8887,9 +8937,9 @@ function _pulseTick_(force) {
     var finish = function (glApps) {
       if (glApps) { _PULSE_.glAt = Date.now(); _PULSE_.glSig = sig; }
       var gl2 = function () { if (glApps) viaApps({ online: false, notif: false, notifVer: '', gl: true, glSince: since }, pgv); else _PULSE_.busy = false; };
-      if (nchg) notifPg(gl2); else gl2();
+      if (nchg && !shOver) notifPg(gl2); else gl2();   // (V4.893) وضع الضغط ⇒ قائمة الإشعارات تتأجل (pgNotif ما اتغيرش ⇒ تتجاب مع أول نبضة بعده)
     };
-    if (!vis) { finish(false); return; }
+    if (!vis || shOver) { finish(false); return; }   // (V4.893) وضع الضغط ⇒ لا app_gl_kick (يرجع مع أول نبضة بعد الضغط)
     if (_PULSE_.glSig === undefined) { _PULSE_.glSig = sig; _PULSE_.glAt = Date.now(); }   // أول نبضة: لا نداء (الحالة تُقرأ من Postgres)
     var gAge = Date.now() - (_PULSE_.glAt || 0), due = (sig !== _PULSE_.glSig && gAge > 900000) || gAge > 1800000;   // ⚡ (V4.588) العدّادات من Postgres حيّة ⇒ Apps Script كل 30 د احتياطاً (كان 5 د أو مع كل تغيير بيانات)
     if (!(window.LF_ && LF_.stRpc && LF_.stRpc('app_gl_kick', { p_since: since }, function (g) {
@@ -9984,10 +10034,26 @@ var LF_ = (function () {
   /* 🚦 (V4.447) حدّ تزامن لنداءات Postgres (6): قاعدة الخطة المجانية تتشبّع عند ~10 نداءات معاً بالإقلاع فتنتهي مهلتها (15 ث) وترتد لـApps Script (أبطأ وتزيد الحمل)؛
      الطابور يبدأ عدّ المهلة لحظة الإرسال الفعلي لا الانتظار، والكتابات تتقدّم على القراءات */
   var LIM_ = { n: 0, q: [], max: 6 };
-  function LIMQ_(run, front) {
+  /* 🧯 (V4.893) SHED ① حد تزامن عام بالأولوية: 3 نداءات معاً (2 وقت الضغط/التهدئة) بدل 6 — الإقلاع كان بيبعت ~10 قراءات تقيلة معاً.
+     الأولوية: 0 كتابة المستخدم (front=true، ولها خانة زيادة عشان ما تستناش قراءات بطيئة) > 1 قراءة المستخدم > 2 الخلفية/الاستطلاع (pr=2).
+     المهلة بتبدأ لحظة الإرسال الفعلي زي ما هي. الإيقاف: localStorage.v893_off_shed='1' ⇒ الطابور القديم (6 · الكتابة أول الصف). */
+  var SH_ = !!(window.SHED893_ && SHED893_.on), LQ_ = [[], [], []];
+  function limMax_() { return (stormOn() || SHED893_.over()) ? 2 : 3; }
+  function limPump_() {
+    for (;;) {
+      var m = limMax_(), p = LQ_[0].length && LIM_.n < m + 1 ? 0 : (LIM_.n < m ? (LQ_[1].length ? 1 : (LQ_[2].length ? 2 : -1)) : -1);
+      if (p < 0) return; LQ_[p].shift()();
+    }
+  }
+  function LIMQ_(run, front, pr) {
+    if (SH_) {
+      var it = function () { LIM_.n++; var d = false; run(function () { if (d) return; d = true; LIM_.n--; limPump_(); }); };
+      LQ_[front === true ? 0 : (pr === 2 ? 2 : 1)].push(it); limPump_(); return;
+    }
     var item = function () { LIM_.n++; var d = false; run(function () { if (d) return; d = true; LIM_.n--; var nx = LIM_.q.shift(); if (nx) nx(); }); };
     if (LIM_.n < LIM_.max) item(); else if (front) LIM_.q.unshift(item); else LIM_.q.push(item);
   }
+  api.limStat = function () { return { n: LIM_.n, q: SH_ ? LQ_[0].length + LQ_[1].length + LQ_[2].length : LIM_.q.length, max: SH_ ? limMax_() : LIM_.max }; };   // (V4.893) للفحص
   api.limq = LIMQ_;   // (V4.738) A8: قراءات glSbRpc_ الصغيرة تمر بنفس حدّ التزامن
   /* 🛑 (V4.494) مكبح العاصفة: ما أسقط النظام يوم 15/11 هو أن كل مهلة بقاعدة البيانات كانت ترتد فوراً لـApps Script الذي يسأل نفس القاعدة المختنقة،
      فتتكدّس تنفيذاته (حد 30) ويتوقف الجميع. الآن: 5 مهلات/انقطاعات خلال دقيقة بهذا المتصفح ⇒ «وضع تهدئة» 90 ث: تزامن 2 بدل 6، إيقاف الاستطلاع الدوري،
@@ -10035,6 +10101,8 @@ var LF_ = (function () {
   var RRon = true; try { RRon = localStorage.getItem('v777_off_rdretry') !== '1'; } catch (eRR) {}
   var RR_WAIT_ = [1500, 4000], RR_RPC_ = /^(rxc|rxc_d|rx_call2?|rx_boot|app_boot2?|rx_audit_page|app_online_users|cs_pend_accounts|glx_(?!bal_save)\w+)$/, RR_BG_ = { lfPoll: 1, appPulse: 1, glKick: 1, getNotificationsSince: 1 };
   function rrRead(rpc, fn) { return RRon && RR_RPC_.test(String(rpc || '')) && !(fn && RR_BG_[fn]); }
+  /* 🧯 (V4.893) SHED: نداءات الخلفية (أولوية 2 في LIMQ_) · glCsPendOne معاينة شيت (rw_call بس مش حفظ المستخدم) ⇒ أولوية القراءة بلا خانة الكتابة · طلبات القراءة الجارية للدمج */
+  var SHED_BG_RPC_ = { app_poll: 1, app_pulse: 1, app_gl_kick: 1 }, SHED_SCAN_ = { glCsPendOne: 1 }, CO_ = {};
   function rrTrans(why) { var w = String(why || ''); return /^(timeout|net|ex|auth401)$/.test(w) || /^http 5\d\d/.test(w); }
   function rrBusy(why) { return RRon && /^pgbusy: /.test(String(why || '')); }
   function rrErr(why) { var er = new Error('⏳ تأخّر وصول البيانات — أعد المحاولة بعد ثوانٍ'); er.pgbusy = true; er.why = String(why || ''); return er; }
@@ -10045,6 +10113,7 @@ var LF_ = (function () {
   var RPon = true; try { RPon = localStorage.getItem('v777_off_rdpolicy') !== '1'; } catch (eRP) {}
   var RP_ = { inf: {}, t: [] };
   function rrGas(fn) {
+    if (SH_) return null;   // 🧯 (V4.893) SHED ②: قراءة خلصت مهلتها/القاعدة مشغولة ⇒ لا Apps Script أبداً (بيسأل نفس القاعدة المزحومة) ⇒ النسخة المحفوظة أو رسالة «أعد المحاولة»
     if (!RPon || !fn || stormOn()) return null;
     var nw = now(); RP_.t = RP_.t.filter(function (t) { return nw - t < 60000; });
     if (RP_.inf[fn] || RP_.t.length >= 4) return null;
@@ -10062,6 +10131,7 @@ var LF_ = (function () {
   var BKon = true; try { BKon = localStorage.getItem('v815_off_rdretry') !== '1'; } catch (eBK) {}
   var BK_WAIT_ = [5000, 10000, 20000], BK_ = { pend: 0, max: 8 };
   function rrBack(k, fn) {
+    if (SH_) return -1;   // 🧯 (V4.893) SHED ②: إعادتين بس (R1 بتباعد أُسّي داخل glRpc) — من غير 3 محاولات P0 زيادة (كانت 6 طلبات × ≈16 ث للقراءة الواحدة وقت الضغط)
     if (!BKon || !RRon || (+k || 0) >= BK_WAIT_.length || SP.off || rrHard() || BK_.pend >= BK_.max) return -1;
     var w = BK_WAIT_[+k || 0], d = w + Math.floor(Math.random() * (w / 2));
     if (stormOn() && SP.stormUntil) d = Math.max(d, Math.min(30000, SP.stormUntil - now() + 1000 + Math.floor(Math.random() * 3000)));
@@ -10104,6 +10174,13 @@ var LF_ = (function () {
     }
     SP.fnOffAt = SP.fnOffAt || {}; SP.fnF = SP.fnF || {};
     if (fn && SP.fnOffAt[fn] && !rd) { if (now() - SP.fnOffAt[fn] < 120000) return false; delete SP.fnOffAt[fn]; SP.fnF[fn] = 0; }   // (V4.778) R1: تبريد الدالة لا يحوّل القراءة لـ Apps Script
+    /* 🧯 (V4.893) SHED ④ دمج القراءات المتطابقة الجارية: نفس الـ RPC (قراءات RR_RPC_ بس — مفيش كتابة) ونفس الجسم والدالة ⇒ طلب واحد،
+       والمنتظرين بياخدوا نسخة مستقلة من نفس الرد/الفشل (بعد إعادات الطلب الأول نفسه). الإعادات (_rt) ما بتندمجش. */
+    if (SH_ && !_rt && RR_RPC_.test(String(rpc || ''))) {
+      var ck = ''; try { ck = rpc + '|' + (fn || '') + '|' + JSON.stringify(body || {}); } catch (eCk) { ck = ''; }
+      if (ck && CO_[ck]) { CO_[ck].push(cb); try { if (window.PERF2_) window.PERF2_.add('coal:' + (fn || rpc), 0, true, 'ui'); } catch (eP) {} return true; }
+      if (ck) { CO_[ck] = []; var cb00 = cb; cb = function (res, why) { var w = CO_[ck] || []; delete CO_[ck]; var cps = w.map(function () { return res ? clone(res) : res; }); try { cb00(res, why); } finally { w.forEach(function (f, i) { try { f(cps[i], why); } catch (eW) { console.error('LF coal ' + (fn || rpc), eW); } }); } }; }
+    }
     var KF = need ? 'stFails' : 'glFails', KO = need ? 'stOff' : 'glOff';
     var isW = (rpc === 'rw_call'), slow = !!(fn && SLOW_RX_[fn]);   /* (V4.379) كتابة: بلا طلب مزدوج (hedge) · مهلة أطول · فشلها لا يعطّل القراءات */
     var c = SP.cfg, t0 = now(), done = false, rel = null, ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
@@ -10120,6 +10197,7 @@ var LF_ = (function () {
           try { (window.__SRC = window.__SRC || []).push([fn || rpc, _rr ? 'pg' : 'as', now() - t0, (stormOn() ? 'تهدئة: ' : '') + 'إعادة بعد قليل (' + why + ')' + (_rr ? ' #' + (_rn + 1) : ''), now()]); } catch (eS0) {}
           if ((_rq534 || _rr) && fn && SP.fnOffAt) delete SP.fnOffAt[fn];   // الإعادة نفسها لا يحجبها تبريد الدالة
           var _rdl = _rr ? RR_WAIT_[_rn] + Math.floor(Math.random() * 700) : 1200 + Math.floor(Math.random() * 1800);
+          if (SH_ && _rr) _rdl = Math.round(2000 * Math.pow(2, _rn) * (SHED893_.over() ? 2 : 1) * (0.75 + Math.random() * 0.5));   // 🧯 (V4.893) SHED ② تباعد أُسّي ≈2 ث ثم ≈4 ث (×2 وقت الضغط: ≈4/≈8) ± 25% عشوائية
           if (stormOn()) _rdl = Math.max(_rdl, 5000 + Math.floor(Math.random() * 4000));
           setTimeout(function () { if (!glRpc(rpc, body, cb, fn, need, _rn + 1)) { try { cb(null, rd && rrTrans(why) ? 'pgbusy: ' + why : why); } catch (e3) {} } }, _rdl);
           return;
@@ -10158,7 +10236,7 @@ var LF_ = (function () {
             fin(null, 'http ' + r.status + em);
           });
       };
-      LIMQ_(function (release) { rel = release; startT(); go().then(handle, function () { if (!hedged) { if (!isW) { SP[KF] = (SP[KF] || 0) + 1; if (SP[KF] >= 4) SP[KO] = true; } fin(null, 'net'); } }); }, isW);
+      LIMQ_(function (release) { rel = release; startT(); go().then(handle, function () { if (!hedged) { if (!isW) { SP[KF] = (SP[KF] || 0) + 1; if (SP[KF] >= 4) SP[KO] = true; } fin(null, 'net'); } }); }, isW && !(SH_ && fn && SHED_SCAN_[fn]), (SHED_BG_RPC_[rpc] || (fn && RR_BG_[fn])) ? 2 : 1);   // (V4.893) الأولوية: كتابة > قراءة > خلفية
     } catch (e) { fin(null, 'ex'); }
     return true;
   }
@@ -11203,6 +11281,7 @@ function _glKick_(d) { try { if (d && d.success !== false) _RAWRUN_().withFailur
     if (stormOn()) return;   // (V4.494) وضع التهدئة: لا استطلاع دوري
     if (typeof bgcbOpen_ === 'function' && bgcbOpen_()) return;   // 🧯 (V4.737) قاطع نداءات الخلفية مفتوح
     var gap = pollGap(); if (!gap && !force) return;
+    if (SH_ && SHED893_.over()) { if (!gap) return; force = false; gap *= SHED893_.C.mult; }   // 🧯 (V4.893) SHED ③ وضع الضغط ⇒ النبضة كل 2–6 د بدل 30–90 ث (ولا نبضة «فورية» مع الحركة/الرجوع للتبويب)
     if (!force && now() - S.lastPoll < gap) return;
     S.lastPoll = now(); S.pollBusy = true;
     var gotDv = function (r) {
@@ -13281,7 +13360,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "4.893";
+var CLIENT_APP_VERSION = "4.894";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -14365,6 +14444,7 @@ function logDownload_() {
 function diagPush_(kind) {
   try {
     if (typeof glSbRpc_ !== 'function' || !window.authToken) return;
+    if (kind !== 'panel' && window.SHED893_ && SHED893_.pause('diag')) return;   // 🧯 (V4.893) وضع الضغط ⇒ التقرير التلقائي يتأجل (diag_report_put وصل 125 ث وقت الضغط)
     var txt = '';
     if (kind === 'panel' && window.__srcRep) txt = String(window.__srcRep);
     else {
@@ -49116,6 +49196,7 @@ function calRemHideOn_() { try { return localStorage.getItem('v879_off_calhide')
 function calRemPoll_(force) {
   if (!calTkOn_()) return;
   if (force !== true && calRemHideOn_() && document.hidden && Date.now() - (CALREM.at || 0) < 600000) return;
+  if (window.SHED893_ && SHED893_.pause('cal')) return;   // 🧯 (V4.893) وضع الضغط ⇒ تتأجل (التذكيرات اللي اتجابت بتتفحص كل 20 ث زي ما هي)
   CALREM.at = Date.now();
   var t = new Date(), f = calIso_(new Date(t.getTime() - 864e5)), to = calIso_(new Date(t.getTime() + 864e5));
   glSbRpc_('cal_list_u', { p: { from: f, to: to, h: CALREM.h } }).then(function (j) { if (!j) return; if (j.off) { CALP.off = true; return; } if (j.same) return; CALREM.h = j.h || ''; calRemFeed_(j.due); calRemCheck_(); }).catch(function () {});
@@ -68774,6 +68855,7 @@ function stOpen_(auto) {
    الكتابات (web_apply، أي حفظ/تعديل) وكل دالة ليست بالقائمة: بلا أي تغيير. إيقاف: localStorage.v738_off_A8='1' */
 var GLSB_RD_ = { row_ver_get: 1, live_feed: 1, hb_room_mm_list: 1, glx_bal_today: 1, gl_tpl_get: 1, cs_quota: 1, cd_pending: 1, cd_count: 1, cd_admin_list: 1, cd_mirror_stat: 1,
   bk_printed_ids: 1, app_pref_get: 1, acc_search_u: 1, acc_pending_list_u: 1, acc_alloc_get: 1, st_tpls: 1 };
+var GLSB_BG_ = { cal_list_u: 1, trip_nn_get_u: 1, masar_nn_due_u: 1, payroll_badge_u: 1 };   // (V4.893) قراءات خلفية (stable) ⇒ أولوية 2 في حد التزامن
 function glSbRpc_(fn, body) {
   var c = glSbCfg_(); if (!c) return Promise.reject(new Error('لا اتصال بقاعدة البيانات'));
   var rd = false; try { rd = GLSB_RD_.hasOwnProperty(fn) && typeof AbortController !== 'undefined' && localStorage.getItem('v738_off_A8') !== '1'; } catch (eRd) { rd = false; }
@@ -68786,6 +68868,16 @@ function glSbRpc_(fn, body) {
         .then(function (j) { end(); ok(j); }, function (e) { end(); bad(e && e.name === 'AbortError' ? new Error('انتهت مهلة الاتصال بقاعدة البيانات (12 ث)') : e); });
     };
     try { if (window.LF_ && typeof LF_.limq === 'function') LF_.limq(run, false); else run(null); } catch (eQ) { run(null); }
+  });
+  /* 🧯 (V4.893) SHED ①: قراءات خلفية معروفة (دوال stable بالقاعدة) بتعدّي على نفس حد التزامن بأولوية الخلفية — من غير أي مهلة/إلغاء جديد
+     (نفس الطلب ونفس النتيجة، بس بيستنى دوره). الخانة بتتحرر مع الرد أو بعد 15 ث (أيهما أسبق) عشان طلب معلّق ما يحجزهاش. */
+  if (GLSB_BG_[fn] && window.SHED893_ && SHED893_.on && window.LF_ && typeof LF_.limq === 'function') return new Promise(function (ok, bad) {
+    LF_.limq(function (release) {
+      var fin = false, end = function () { if (fin) return; fin = true; clearTimeout(t); try { release(); } catch (eR) {} }, t = setTimeout(end, 15000);
+      fetch(c.url + '/rest/v1/rpc/' + fn, { method: 'POST', headers: { apikey: c.anon, Authorization: 'Bearer ' + c.token, 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) })
+        .then(function (r) { return r.text().then(function (t2) { var j = null; try { j = JSON.parse(t2); } catch (e) {} if (!r.ok) throw new Error((j && j.message) || ('HTTP ' + r.status)); return j; }); })
+        .then(function (j) { end(); ok(j); }, function (e) { end(); bad(e); });
+    }, false, 2);
   });
   return fetch(c.url + '/rest/v1/rpc/' + fn, { method: 'POST', headers: { apikey: c.anon, Authorization: 'Bearer ' + c.token, 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) })
     .then(function (r) { return r.text().then(function (t) { var j = null; try { j = JSON.parse(t); } catch (e) {} if (!r.ok) throw new Error((j && j.message) || ('HTTP ' + r.status)); return j; }); });
@@ -75389,6 +75481,9 @@ document.addEventListener('input', function (e) { var t = e.target; if (t && t.c
    قاعدة أمان: صفوف الشيت غير «المحدَّثة» (محفوظة/قيد التحديث/فشل تحديثها) تُعرض معطّلة ولا تُعتمد أبداً — الاعتماد فقط من صفوف
    جاءت من معاينة هذه الجلسة، وglCsApproveAll على الخادم يقرأ الشيتات طازجةً قبل القفل على أي حال. */
 var GL_CS_LS_ = 'gl_cs_pend_v374b', GL_CS_CONC_ = 3;
+/* 🧯 (V4.893) SHED ⑤: معاينة الشيتات (glCsPendOne) 2 معاً بدل 3، وشيت واحد بس وقت الضغط — مفيش RPC دفعة واحدة للشيتات (محتاج دالة خادم جديدة، مش في المهمة دي).
+   الإيقاف: localStorage.v893_off_shed='1' ⇒ 3 زي الأول */
+function glCsConc_() { return (window.SHED893_ && SHED893_.on) ? (SHED893_.over() ? 1 : 2) : GL_CS_CONC_; }
 function glCsLsLoad_() { try { var o = JSON.parse(localStorage.getItem(GL_CS_LS_) || 'null'); return o && o.s ? o : null; } catch (e) { return null; } }
 function glCsLsSave_() {
   try {
@@ -75506,7 +75601,7 @@ function glCsLoad_(force, done, only) {
     var next = function () {
       if (gen !== GL._csGen || finished) return;
       if (!document.getElementById('glCsPBox')) { finished = true; return; }
-      while (active < GL_CS_CONC_ && qi < queue.length) {
+      while (active < glCsConc_() && qi < queue.length) {
         (function (a) {
           active++;
           var got = function (r) {
