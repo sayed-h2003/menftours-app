@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V4.902  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V4.903  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -13396,7 +13396,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "4.902";
+var CLIENT_APP_VERSION = "4.903";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -13783,7 +13783,7 @@ var PERM_EXTRAS_ = [
   ['masar.wallet', '💳 محفظة مسار', '💳 رصيد محفظة مسار', '(V4.784) يظهر في شاشة متابعة الوكلاء رصيد محفظة نسك مسار المتاح لكل وكيل ووقت آخر تحديث'],
   ['eu.view', '🕋 بوابة العمرة', '🕋 بوابة العمرة', '(V4.838) شاشة «بوابة العمرة»: رحلات وملفات ومعتمري البوابة المصرية للعمرة + السجل المالي وطلبات الإضافة + زرار التحديث'],
   ['eu.draft', '🧪 رفع مسودة على البوابة', '🧪 رفع مسودة على البوابة', '(V4.849 · 598) م2: «🧪 رفع كمسودة تجريبية» على بوابة العمرة من معالج تجهيز الملف (مسودة «لم يتم التوجيه» + حذفها) — من غير توجيه ولا خصم'],
-  ['einv.view', '🧾 الفاتورة الإلكترونية', '🧾 الفاتورة الإلكترونية', '(612) شاشة «الفاتورة الإلكترونية»: الفواتير المصدرة والمستلمة والإيصالات والأكواد من بوابة الضرائب (قراءة بس) + التفاصيل + PDF + Excel'],
+  ['einv.view', '🧾 الفاتورة الإلكترونية', '🧾 الفاتورة الإلكترونية', '(612) شاشة «الفاتورة الإلكترونية»: الفواتير المصدرة والمستلمة والإيصالات والأكواد من بوابة الضرائب (قراءة بس) + التفاصيل + PDF + Excel · 🪪 تنبيه انتهاء شهادات التوقيع لكل الشركات (686) · 🚦 الحالات والطلبات'],
   ['einvp.view', '🧾 تجهيز فواتير العمرة', '🧾 تجهيز فواتير العمرة الإلكترونية', '(V4.879 · 644) زرار «🧾 تجهيز الفواتير الإلكترونية» في بوابة العمرة: الملفات والتجميع والأرقام المقترحة ومعاينة الشيت (الرقم القومي كامل — V4.880)'],
   ['einvp.export', '📥 تصدير الفواتير الإلكترونية', '📥 تصدير شيت الفواتير الإلكترونية', '(V4.879 · 644) تنزيل شيت InvoPort بالرقم القومي كامل (بيتسجل في سجل التدقيق) — بيشمل العرض'],
   ['einvp.approve', '✅ اعتماد أرقام الفواتير', '✅ اعتماد أرقام الفواتير الإلكترونية', '(654) زرار «✅ اعتماد أرقام الفواتير» في تجهيز فواتير العمرة: بيسجّل أرقام الفواتير بالتقسيم الحالي على ملفات مراجعة الوزارة (مؤقت لحد ما نظام الفاتورة الإلكترونية يبعت ويأكد الإرسال) — بيشمل العرض · الرجوع للمدير'],
@@ -13792,7 +13792,8 @@ var PERM_EXTRAS_ = [
   ['einv.dash', '📊 تحليلات الفاتورة الإلكترونية', '📊 تحليلات الفاتورة الإلكترونية', '(V4.890 · 652) تبويب «📊 التحليلات» في شاشة الفاتورة الإلكترونية: مؤشرات الفترة والمبيعات/المشتريات الشهرية والضرائب ورصيد ق.م (بيشمل العرض)'],
   ['einv.rep', '📑 تقارير الفاتورة الإلكترونية', '📑 تقارير الفاتورة الإلكترونية', '(V4.890 · 652) تبويب «📑 التقارير»: الشامل وكشف الحساب والمطابقة وشهادة التعاملات والمخصص والتصدير والأرشيف وإشعار الخصم + سجل التقارير (بيشمل العرض)'],
   ['einv.draft', '📝 مسودات الفاتورة الإلكترونية', '📝 مسودات الفاتورة الإلكترونية', '(V4.891) تبويب «📝 المسودات»: قراءة مسودات بوابة الضرائب لكل شركة وقت الطلب (مش بتتخزن) + تفاصيل المسودة — من غير إنشاء/حذف/إرسال (محتاج كمان صلاحية عرض الفاتورة الإلكترونية)'],
-  ['einv.draftw', '📝 إنشاء مسودات على البوابة', '📝 إنشاء مسودات على بوابة الضرائب', '(675 · einvdraftw896) المرحلة 1 بقرار المالك 16/12: زرار «📝 إنشاء مسودات على البوابة» في تجهيز فواتير العمرة — إنشاء/تحديث/حذف مسودات (من غير توقيع ولا إرسال) على بوابة الضرائب بجلسة الشركة للفواتير اللي أرقامها معتمدة؛ بيشمل عرض الفاتورة الإلكترونية · بيانات المُصدر للمدير'],
+  ['einv.draftw', '📝 إنشاء مسودات على البوابة', '📝 إنشاء مسودات على بوابة الضرائب', '(675 · einvdraftw896) المرحلة 1 بقرار المالك 16/12: زرار «📝 إنشاء مسودات على البوابة» في تجهيز فواتير العمرة — إنشاء/تحديث/حذف مسودات (من غير توقيع ولا إرسال) على بوابة الضرائب بجلسة الشركة للفواتير اللي أرقامها معتمدة؛ بيشمل عرض الفاتورة الإلكترونية · بيانات المُصدر للمدير. (V899–V902) كمان في تبويب «📝 المسودات»: 🔄 تجهيز للإرسال/🗑 حذف/➕ من ملفات العمرة/➕ فاتورة جديدة حرة/✏️ تعديل + 🔌 ربط «برنامج التوقيع» و«✍️ اختبار التوقيع» (من غير إرسال) + تسجيل تاريخ انتهاء شهادة التوكن (686)'],
+  ['einv.submit', '📤 توقيع وإرسال للضرائب', '📤 توقيع وإرسال الفواتير لبوابة الضرائب', '(684 · V899) «✍️ توقيع وإرسال المحدد» من تبويب «📝 المسودات» ببرنامج التوقيع (توكن Egypt Trust على جهاز المستخدم) — الإرسال نهائي. بيشتغل بس لما المدير يفتح «📤 الإرسال للضرايب» في إعدادات الفاتورة الإلكترونية (p2.einv_submit) وفي حدود الحد اليومي لو محدد · بيشمل «اختبار التوقيع» وربط البرنامج (محتاج كمان «📝 مسودات الفاتورة الإلكترونية» علشان التبويب يظهر)'],
   ['einv.vat', '🧾 إقرار القيمة المضافة', '🧾 إقرار القيمة المضافة (الفاتورة الإلكترونية)', '(V4.892 · 655) تبويب «🧾 إقرار ق.م»: إقرار القيمة المضافة الشهري (النظام الجديد، 24 عمود) لكل شركة — معاينة + فحوصات + تصدير Excel/CSV (قراءة بس؛ بيشمل عرض الفاتورة الإلكترونية)'],
   ['gl.approve', '✅ اعتماد تغييرات القيود', '✅ اعتماد تغييرات القيود', 'اعتماد التغييرات التي تحدث على القيود بعد تسجيلها (تعديل مصدرها بالشاشات) — المدير يملكها تلقائياً'],
   ['settings_basic', '⚙️ إعدادات أساسية', '⚙️ إعدادات أساسية', 'الشركات والوكلاء واللوجوهات + تنبيه البريد اليومي + تنبيه تيليجرام اليومي + الحقول الإلزامية في الإشعار'],
@@ -60514,7 +60515,7 @@ function einvSgStatus_(force, cb) {
   if (!force && EISG.st && Date.now() - EISG.stAt < 15000) { if (cb) cb(EISG.st); return; }
   if (EISG.stBusy) { if (cb) setTimeout(function () { einvSgStatus_(false, cb); }, 400); return; }
   EISG.stBusy = true;
-  einvSgReq_('/status', null, 4000).then(function (j) { EISG.stBusy = false; EISG.st = j; EISG.stAt = Date.now(); einvSgPaint_(); if (cb) cb(j); });
+  einvSgReq_('/status', null, 4000).then(function (j) { EISG.stBusy = false; EISG.st = j; EISG.stAt = Date.now(); einvSgPaint_(); if (typeof einvCertSt_ === 'function') einvCertSt_(j); if (cb) cb(j); });
 }
 function einvSgGate_(force, cb) {   // einv_sub_list: هل التوقيع/الإرسال مفتوحين + الحد اليومي (من غير صفوف لو مفيش شركات)
   if (!force && EISG.gate && Date.now() - EISG.gAt < 60000) { if (cb) cb(EISG.gate); return; }
@@ -60578,25 +60579,65 @@ function einvSgDlgHtml_() {
   var T = einvT_, E = einvE_, s = EISG.st || {}, h = '';
   var dl = EISG_DL ? '<a class="einv-btn sm" href="' + E(EISG_DL) + '" target="_blank" rel="noopener">⬇️ ' + T('تحميل البرنامج', 'Download the app') + '</a>' : '<span class="einv-mut">' + T('رابط التحميل لسه ما اتحددش — اطلب ملف SmartManagerSigner.exe من المسؤول', 'No download link yet — ask the administrator for SmartManagerSigner.exe') + '</span>';
   if (!EISG.st) return '<div class="einv-mut p-3">⏳</div>';
-  if (s.down) return '<div class="einv-drb">⚪ ' + T('البرنامج مش شغال على الجهاز ده (أو كروم مانع الوصول للشبكة المحلية).', 'The app is not running on this PC (or Chrome is blocking local network access).') + '</div>' +
+  if (s.down) return '<div class="einv-drb">⚪ ' + T('البرنامج مش شغال على الجهاز ده (أو كروم مانع الوصول للشبكة المحلية).', 'The app is not running on this PC (or Chrome is blocking local network access).') + '</div>' + (typeof einvSgLaunchHtml_ === 'function' ? einvSgLaunchHtml_() : '') +
     '<ol class="small"><li>' + T('ثبّت درايفر توكن Egypt Trust وركّب التوكن.', 'Install the Egypt Trust token driver and plug in the token.') + '</li><li>' + T('شغّل SmartManagerSigner.exe (بيفضل جنب الساعة).', 'Run SmartManagerSigner.exe (it stays in the tray).') + '</li><li>' + T('لو كروم سأل عن «الوصول لأجهزة الشبكة المحلية» اختار سماح.', 'If Chrome asks about «local network access», choose Allow.') + '</li></ol>' + dl;
   if (!s.paired) return '<div class="einv-drb">🔗 ' + T('البرنامج شغال بس المتصفح ده مش مربوط. اكتب الكود اللي ظاهر في نافذة البرنامج (لو مش ظاهر اضغط «🔗 ربط متصفح جديد» هناك):', 'The app is running but this browser is not paired. Enter the code shown in the app window (if none, click «🔗 Pair a new browser» there):') + '</div>' +
-    '<div style="display:flex;gap:8px;align-items:center"><input id="einvSgCode" class="form-control form-control-sm" style="max-width:160px;font-size:20px;letter-spacing:4px;text-align:center" dir="ltr" maxlength="6" inputmode="numeric" placeholder="000000" onkeydown="if(event.key===\'Enter\')einvSgPair_()"><button class="einv-btn pri" id="einvSgPairBtn" onclick="einvSgPair_()">🔗 ' + T('ربط', 'Pair') + '</button><span id="einvSgPairMsg" class="einv-mut"></span></div>';
+    '<div style="display:flex;gap:8px;align-items:center"><input id="einvSgCode" class="form-control form-control-sm" style="max-width:160px;font-size:20px;letter-spacing:4px;text-align:center" dir="ltr" maxlength="' + (einvSgPasteOn_() ? 40 : 6) + '" inputmode="numeric" autocomplete="one-time-code" placeholder="000000" onkeydown="if(event.key===\'Enter\')einvSgPair_()"' + (einvSgPasteOn_() ? ' onpaste="einvSgPaste_(event)" oninput="einvSgCodeIn_(this)"' : '') + '><button class="einv-btn pri" id="einvSgPairBtn" onclick="einvSgPair_()">🔗 ' + T('ربط', 'Pair') + '</button><span id="einvSgPairMsg" class="einv-mut"></span></div>';
   h += '<table class="table table-sm mb-2"><tbody>' +
     '<tr><th>' + T('البرنامج', 'App') + '</th><td>✅ ' + E(s.app || '') + ' ' + E(s.ver || '') + ' <span class="einv-mut" dir="ltr">' + E(einvSgUrl_()) + '</span></td></tr>' +
     '<tr><th>' + T('التوكن', 'Token') + '</th><td>' + (s.token ? '✅ ' + E(s.label || '') + ' — ' + E(s.model || '') : '❌ ' + T('مش متوصل', 'not connected') + (s.why ? ' <span class="einv-mut">' + E(s.why) + '</span>' : '')) + ' <span class="einv-mut" dir="ltr">' + E(s.module || '') + '</span></td></tr>' +
-    '<tr><th>' + T('الرقم السري', 'PIN') + '</th><td>' + (s.pin ? '🔓 ' + T('التوكن مفتوح', 'token unlocked') + (s.pinLeft ? ' (' + Math.ceil(s.pinLeft / 60) + T(' دقيقة)', ' min)') : '') + ' <button class="einv-btn sm" onclick="einvSgReq_(\'/lock\',{}).then(function(){einvSgStatus_(true)})">🔒 ' + T('قفل الآن', 'Lock now') + '</button>' : '🔒 ' + T('هيتطلب في نافذة البرنامج مع أول توقيع', 'asked in the app window on first signing')) + '</td></tr>' +
+    '<tr><th>' + T('الرقم السري', 'PIN') + '</th><td>' + (s.pin ? '🔓 ' + T('التوكن مفتوح', 'token unlocked') + (s.pinLeft ? ' (' + Math.ceil(s.pinLeft / 60) + T(' دقيقة)', ' min)') : '') + ' <button class="einv-btn sm" onclick="einvSgReq_(\'/lock\',{}).then(function(){einvSgStatus_(true)})">🔒 ' + T('قفل الآن', 'Lock now') + '</button>' : '🔒 ' + T('هيتطلب في نافذة البرنامج مع أول توقيع', 'asked in the app window on first signing')) +
+      (s.pinSaved ? '<br>🔑 ' + T('محفوظ على الجهاز ده (متشفّر) — التوقيع من غير ما تكتبه', 'saved on this PC (encrypted) — signing without typing it') : '') + (s.direct ? '<br>⚡ ' + T('توقيع مباشر من غير نافذة تأكيد في البرنامج (التأكيد هنا قبل الإرسال)', 'direct signing without the app confirmation window (confirmation here before submitting)') : '') + '</td></tr>' +
     (Array.isArray(s.certs) ? s.certs.map(function (c) { var d = (Date.parse(c.na) - Date.now()) / 864e5; return '<tr><th>' + T('الشهادة', 'Certificate') + (c.sel ? ' ✔' : '') + '</th><td>🪪 <b>' + E(c.cn) + '</b>' + (c.org ? ' — ' + E(c.org) : '') + '<br><span class="einv-mut">' + T('من ', 'issuer ') + E(c.icn) + ' · ' + T('تنتهي ', 'expires ') + E(String(c.na).slice(0, 10)) + (d < 30 ? ' ⚠️ ' + T('قربت تخلص', 'expiring soon') : '') + '</span></td></tr>'; }).join('') : '') +
     '</tbody></table>';
   h += '<button class="einv-btn sm" onclick="if(confirm(einvT_(\'إلغاء ربط المتصفح ده بالبرنامج؟\',\'Unpair this browser?\')))einvSgUnpair_()">✖ ' + T('إلغاء ربط المتصفح ده', 'Unpair this browser') + '</button>';
   return h;
 }
+/* (V902) ▶️ تشغيل برنامج التوقيع من الصفحة: smsigner://start (البرنامج بيسجّل البروتوكول لليوزر في أول تشغيل، ونسخة واحدة بس) ⇒ /status كل ثانية لحد 15 ث.
+   «✍️ اختبار/توقيع وإرسال» والبرنامج مقفول ⇒ بيتشغّل لوحده ويكمّل. الإيقاف: localStorage.v902_off_sglaunch='1' */
+function einvSgLaunchOn_() { try { return localStorage.getItem('v902_off_sglaunch') !== '1'; } catch (e) { return true; } }
+function einvSgOpenProto_(u) { var a = document.createElement('a'); a.href = u; a.style.display = 'none'; document.body.appendChild(a); try { a.click(); } catch (e) { } setTimeout(function () { a.remove(); }, 1000); }
+function einvSgLaunchHtml_() {
+  if (!einvSgLaunchOn_()) return '';
+  var T = einvT_, L = EISG.launch;
+  return '<div id="einvSgLaunch" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0"><button class="einv-btn pri" id="einvSgLaunchBtn"' + (L && L.on ? ' disabled' : '') + ' onclick="einvSgLaunch_()">▶️ ' + T('شغّل برنامج التوقيع', 'Start the signing app') + '</button>' +
+    '<span class="einv-mut small">' + (L && L.on ? '⏳ ' + T('بيشغّل البرنامج… لو المتصفح سأل «فتح S.H Smart Signer؟» اختار «فتح» (وعلّم «اسمح دايماً»)', 'Starting… if the browser asks «Open S.H Smart Signer?» choose Open (and tick «Always allow»)') :
+      L && L.fail ? '⚠️ ' + T('البرنامج ما ردّش خلال 15 ثانية — لو مش متثبت على الجهاز ده شغّل SmartManagerSigner.exe مرة واحدة (بعدها بيشتغل لوحده مع ويندوز)', 'No answer within 15 s — if it is not installed on this PC, run SmartManagerSigner.exe once (then it starts with Windows)') :
+      T('بيشتغل جنب الساعة من غير ما تفتحه — وبيتشغّل لوحده مع ويندوز', 'It runs in the tray — and starts with Windows')) + '</span></div>';
+}
+function einvSgLaunch_(cb) {
+  if (EISG.launch && EISG.launch.on) { if (cb) cb(false); return; }
+  EISG.launch = { on: true, t0: Date.now() }; einvSgOpenProto_('smsigner://start'); einvSgPaint_();
+  var poll = function () {
+    einvSgStatus_(true, function (s) {
+      if (s && !s.down) { EISG.launch = null; einvSgPaint_(); if (cb) cb(true); return; }
+      if (Date.now() - EISG.launch.t0 > 15000) { EISG.launch = { fail: true }; einvSgPaint_(); if (cb) cb(false); return; }
+      setTimeout(poll, 1000);
+    });
+  };
+  setTimeout(poll, 800);
+}
+/* (V902) لصق كود الربط: أي نص ملصوق ⇒ الأرقام بس (مسافات/شرط/أرقام عربي) ⇒ أول 6 ⇒ ربط تلقائي. الإيقاف: localStorage.v902_off_sgpaste='1' */
+function einvSgPasteOn_() { try { return localStorage.getItem('v902_off_sgpaste') !== '1'; } catch (e) { return true; } }
+function einvSgDigits_(t) { return String(t || '').replace(/[\u0660-\u0669]/g, function (c) { return String(c.charCodeAt(0) - 0x660); }).replace(/[\u06F0-\u06F9]/g, function (c) { return String(c.charCodeAt(0) - 0x6F0); }).replace(/\D/g, ''); }
+function einvSgCodeIn_(i) {
+  var d = einvSgDigits_(i.value).slice(0, 6); if (i.value !== d) i.value = d;
+  var m = document.getElementById('einvSgPairMsg'); if (m && d.length < 6) m.textContent = '';
+  if (d.length === 6 && !EISG.pairing && EISG.lastTry !== d) { EISG.lastTry = d; einvSgPair_(); }
+}
+function einvSgPaste_(ev) {
+  var t = ''; try { t = (ev.clipboardData || window.clipboardData).getData('text'); } catch (e) { return; }
+  ev.preventDefault(); var i = ev.target; i.value = einvSgDigits_(t).slice(0, 6); EISG.lastTry = ''; einvSgCodeIn_(i);
+}
 function einvSgPair_() {
-  var i = document.getElementById('einvSgCode'), m = document.getElementById('einvSgPairMsg'), code = String(i && i.value || '').replace(/\D/g, '');
+  var i = document.getElementById('einvSgCode'), m = document.getElementById('einvSgPairMsg'), code = einvSgDigits_(i && i.value).slice(0, 6);
   if (code.length !== 6) { if (m) m.textContent = einvT_('الكود 6 أرقام', 'The code is 6 digits'); return; }
+  if (EISG.pairing) return;
   var who = String((window.currentUser && window.currentUser.username) || '').slice(0, 60);
+  EISG.pairing = true; var pb = document.getElementById('einvSgPairBtn'); if (pb) pb.disabled = true; if (m) m.textContent = '';
   einvSgReq_('/pair', { code: code, name: who }).then(function (j) {
-    if (j && j.ok && j.key) { try { localStorage.setItem('einvsign899_key', j.key); } catch (e) { } showToast(einvT_('✅ اتربط المتصفح ببرنامج التوقيع', '✅ Browser paired with the signing app')); einvSgStatus_(true); return; }
+    EISG.pairing = false; if (pb) pb.disabled = false; if (m) m.textContent = '';
+    if (j && j.ok && j.key) { try { localStorage.setItem('einvsign899_key', j.key); } catch (e) { } if (typeof EICERT === 'object') EICERT.pair = 1; showToast(einvT_('✅ اتربط المتصفح ببرنامج التوقيع', '✅ Browser paired with the signing app')); einvSgStatus_(true); return; }
     if (m) m.textContent = (j && (j.msg || j.err)) || einvT_('البرنامج مش بيرد', 'The app is not responding');
   });
 }
@@ -60615,6 +60656,9 @@ function einvSgGo_(mode, one) {
   var L = one ? [one] : einvSgPicked_(); if (!L.length) return;
   if (mode === 'submit' && einvSgSubWhy_()) { showToast(einvSgSubWhy_(), true); return; }
   einvSgStatus_(true, function (s) {
+    if (s && s.down && !EISG.autoL && typeof einvSgLaunchOn_ === 'function' && einvSgLaunchOn_()) {   // (V902) البرنامج مقفول ⇒ يتشغّل تلقائي (smsigner://) ونكمّل
+      EISG.autoL = true; einvSgLaunch_(function (up) { EISG.autoL = false; if (up) einvSgGo_(mode, one); else einvSgDlg_(); }); return;
+    }
     if (!s || s.down || !s.paired || !s.token) { einvSgDlg_(); return; }
     if (mode !== 'submit') return einvSgRun_(mode, L);
     einvSgConfirm_(L, function () { einvSgRun_(mode, L); });
@@ -60652,6 +60696,7 @@ function einvSgRun_(mode, L) {
         summary: { title: mode === 'submit' ? 'submit' : 'test', co: einvCoNm_(B.co), mode: mode, lines: P.map(function (x) { return { iid: x.iid, total: x.total, rcv: x.rcv }; }) } }, 15 * 60000).then(function (s) {
         if (!s || !s.ok || !Array.isArray(s.res)) { fail(P.map(function (x) { return byKey[x.key] || { id: x.key, iid: x.iid }; }), s); if (s && (s.down || s.err === 'cancelled' || s.err === 'unpaired' || s.err === 'pin_locked' || s.err === 'no_token')) stop = einvSgErr_(s); return null; }
         var sig = {}; s.res.forEach(function (y) { if (y && y.ok) sig[y.id] = y.sig; });
+        if (typeof einvCertSign_ === 'function') einvCertSign_(s.cert, B.co);   // (V902 · 686)
         var items = P.filter(function (x) { return sig[x.key]; }).map(function (x) { return { key: x.key, doc: x.doc, sha256: x.sha256, fp: x.fp, exp: x.exp, mac: x.mac, draftId: x.draftId || '', sig: sig[x.key] }; });
         var cmp = {}; P.forEach(function (x) { cmp[x.key] = x.cmp; });
         var body = mode === 'submit' ? { action: 'submit', co: B.co, confirm: 'submit:' + B.co + ':' + items.length, items: items } : { action: 'sign_check', co: B.co, items: items };
@@ -60684,6 +60729,100 @@ function einvSgRes_(mode, R, nb, done, stop, fin) {
       R.map(function (x) { return '<tr data-st="' + E(x.st || (x.ok ? 'ok' : 'bad')) + '"><td>' + E(einvCoNm_(x.co).slice(0, 40)) + '</td><td dir="ltr" class="text-start">' + E(x.iid || x.id) + '</td><td>' + stTxt(x) + '</td></tr>'; }).join('') + '</tbody></table></div>' : '') +
     '</div></div>';
 }
+/* ───── (V902 · ملف 686) 🪪 متابعة انتهاء شهادات التوقيع لكل الشركات — طلب المالك 17/12
+   كل ما المتصفح يكلّم برنامج التوقيع (الحالة/الربط/التوقيع) ⇒ einv_cert_seen ببيانات الشهادة العامة: الرقم الضريبي من الشهادة (وإلا شركة التوقيع/مطابقة الاسم)
+   + اسم التوكن + CN + آخر 6 من الرقم التسلسلي + البداية/الانتهاء — مرة كل 12 ساعة لنفس البيانات من الجهاز ده، والقاعدة ما بتكتبش لو مفيش تغيير.
+   الشاشة: شريط فوق «الفاتورة الإلكترونية» لو شهادة (الأحدث لكل شركة) هتنتهي خلال N يوم (الإعداد einv_cert.days، الافتراضي 7) ⚠️ أو انتهت ⛔
+   + ⚠️ على زرار «🔌 برنامج التوقيع» + جدول كل الشركات في نافذته (والمدير يغيّر N). الإيقاف: localStorage.v902_off_einvcert='1' + p2 einv_cert. ───── */
+var EICERT = { rows: null, days: 7, h: '', at: 0, busy: false, off: false, db: true, pair: 0, admin: false };
+function einvCertOn_() { try { return typeof einvSgOn_ === 'function' && localStorage.getItem('v902_off_einvcert') !== '1' && typeof einvCan_ === 'function' && einvCan_(); } catch (e) { return false; } }
+function einvCertDays_(na) { var t = Date.parse(na); return isNaN(t) ? null : Math.floor((t - Date.now()) / 864e5); }
+function einvCertCoOf_(c, ctx) {   // الرقم الضريبي: من الشهادة ⇒ شركة التوقيع ⇒ اسم الشركة = O/CN (شركة واحدة بس) ⇒ ''
+  if (c && /^\d{9}$/.test(String(c.rin || ''))) return c.rin;
+  if (/^\d{9}$/.test(String(ctx || ''))) return ctx;
+  var nz = function (t) { return String(t || '').replace(/\s+|[()\-–.,]/g, '').toLowerCase(); }, ks = [nz(c && c.org), nz(c && c.cn)].filter(Boolean);
+  var m = (typeof einvCos_ === 'function' ? einvCos_() : []).filter(function (x) { return ks.indexOf(nz(x.nm)) >= 0; });
+  return m.length === 1 ? m[0].rin : '';
+}
+function einvCertPush_(certs, src, ctx, label) {
+  if (!einvCertOn_() || !EICERT.db || EICERT.noW || !Array.isArray(certs) || !certs.length) return;
+  var L = certs.slice(0, 5).map(function (c) { return { rin: einvCertCoOf_(c, ctx), label: String(label || '').slice(0, 60), cn: c.cn || '', org: c.org || '', icn: c.icn || '', serial: String(c.serial || '').slice(-6), nb: c.nb || '', na: c.na || '' }; }).filter(function (c) { return c.serial && c.na; });
+  if (!L.length) return;
+  var fp = JSON.stringify(L), sent = {}; try { sent = JSON.parse(localStorage.getItem('v902_einvcert_sent') || '{}') || {}; } catch (e) { sent = {}; }
+  var k = String(fp.length) + ':' + fp.split('').reduce(function (a, ch) { return (a * 31 + ch.charCodeAt(0)) | 0; }, 7);
+  if (sent[k] && Date.now() - sent[k] < 12 * 3600000) return;
+  einvRpc_('einv_cert_seen', { p: { src: src, certs: L } }).then(function (j) {
+    if (j && j.ok) { if (!j.off) { sent[k] = Date.now(); Object.keys(sent).forEach(function (x) { if (Date.now() - sent[x] > 7 * 864e5) delete sent[x]; }); try { localStorage.setItem('v902_einvcert_sent', JSON.stringify(sent)); } catch (e) { } } if (j.n) einvCertLoad_(true); }
+    else if (/einv_cert_seen|PGRST202|Could not find/.test(String(j && (j.err || j.message) || ''))) EICERT.db = false;   // 686 لسه ما اتطبقش
+    else if (/42501|صلاحية/.test(String(j && (j.err || j.message || j.code) || ''))) EICERT.noW = true;
+  });
+}
+function einvCertSt_(s) { if (s && s.paired && s.token && Array.isArray(s.certs)) { var src = EICERT.pair ? 'pair' : 'status'; EICERT.pair = 0; einvCertPush_(s.certs, src, '', s.label); } }
+function einvCertSign_(c, co) { if (c && c.serial) einvCertPush_([c], 'sign', co, (EISG.st || {}).label); }
+function einvCertLoad_(force, cb) {
+  if (!einvCertOn_() || !EICERT.db) { if (cb) cb(); return; }
+  if (EICERT.busy || (!force && EICERT.rows && Date.now() - EICERT.at < 10 * 60000)) { if (cb) cb(); return; }
+  EICERT.busy = true;
+  einvRpc_('einv_cert_list', { p_h: EICERT.rows ? EICERT.h : null }).then(function (j) {
+    EICERT.busy = false; EICERT.at = Date.now();
+    if (j && j.ok) { if (j.off) { EICERT.off = true; EICERT.rows = []; } else if (!j.same) { EICERT.off = false; EICERT.rows = j.rows || []; EICERT.days = j.days || 7; EICERT.h = j.h || ''; EICERT.admin = !!j.admin; } }
+    else if (/einv_cert_list|PGRST202|Could not find/.test(String(j && (j.err || j.message) || ''))) { EICERT.db = false; EICERT.rows = []; }
+    else if (!EICERT.rows) EICERT.rows = [];   // خطأ تاني ⇒ ما نعيدش الطلب لحد المرة الجاية (10 دقايق)
+    einvCertPaint_(); if (cb) cb();
+  });
+}
+function einvCertNm_(r) { return r.rin ? (typeof einvCoNm_ === 'function' ? einvCoNm_(r.rin) : r.rin) : (r.label || r.cn || '—'); }
+function einvCertAlerts_() { return (EICERT.rows || []).filter(function (r) { var d = einvCertDays_(r.na); return r.cur && d != null && d <= EICERT.days; }).sort(function (a, b) { return Date.parse(a.na) - Date.parse(b.na); }); }
+function einvCertBanHtml_() {
+  var T = einvT_, E = einvE_, A = einvCertAlerts_(); if (!A.length) return '';
+  return A.map(function (r) {
+    var d = einvCertDays_(r.na), exp = d < 0, nm = einvCertNm_(r), dt = einvDt_(r.na);
+    var msg = exp ? '⛔ ' + T('شهادة توقيع ', 'The signing certificate of ') + '<b>' + E(nm) + '</b>' + T(' انتهت يوم ', ' expired on ') + '<b dir="ltr">' + E(dt) + '</b>' + T(' — التوقيع والإرسال مش هيشتغلوا لحد التجديد مع Egypt Trust', ' — signing and submission will fail until it is renewed with Egypt Trust')
+      : '⚠️ ' + T('شهادة توقيع ', 'The signing certificate of ') + '<b>' + E(nm) + '</b>' + T(' هتنتهي يوم ', ' expires on ') + '<b dir="ltr">' + E(dt) + '</b> (' + (d === 0 ? T('النهارده', 'today') : T('بعد ', 'in ') + d + T(' يوم', ' days')) + ')' + T(' — ابدأ إجراءات التجديد مع Egypt Trust', ' — start the renewal with Egypt Trust');
+    return '<div class="einv-certban ' + (exp ? 'ex' : 'wr') + '" data-rin="' + E(r.rin) + '" style="border-radius:10px;padding:7px 12px;margin-bottom:6px;font-size:13px;' + (exp ? 'background:#fef2f2;border:1px solid #fca5a5;color:#991b1b' : 'background:#fffbeb;border:1px solid #f59e0b;color:#92400e') + '">' + msg +
+      ' <a href="#" onclick="einvCertDlg_();return false" style="color:inherit;text-decoration:underline">' + T('كل الشهادات', 'All certificates') + '</a></div>';
+  }).join('');
+}
+function einvCertTblHtml_() {
+  var T = einvT_, E = einvE_, R = EICERT.rows;
+  if (!EICERT.db) return '<div class="einv-mut small mt-2">🪪 ' + T('متابعة انتهاء الشهادات محتاجة ملف القاعدة 686', 'Certificate expiry tracking needs database file 686') + '</div>';
+  if (EICERT.off) return '<div class="einv-mut small mt-2">🪪 ' + T('متابعة انتهاء الشهادات موقوفة (einv_cert)', 'Certificate expiry tracking is switched off (einv_cert)') + '</div>';
+  if (!R) return '<div class="einv-mut small mt-2">⏳</div>';
+  var h = '<div class="mt-2" id="einvCertTbl"><b>🪪 ' + T('شهادات التوقيع لكل الشركات', 'Signing certificates of all companies') + '</b> <span class="einv-mut small">' + T('(بتتسجل لما أي جهاز يكلّم برنامج التوقيع · التنبيه قبل الانتهاء بـ ', '(recorded whenever any PC talks to the signing app · warning ') + EICERT.days + T(' يوم)', ' days before expiry)') + '</span>';
+  if (!R.length) return h + '<div class="einv-mut small">' + T('لسه مفيش شهادات متسجلة — اربط برنامج التوقيع والتوكن متوصل', 'No certificates recorded yet — pair the signing app with the token plugged in') + '</div></div>';
+  h += '<div class="einv-tbl" style="max-height:34vh;overflow:auto"><table class="table table-sm mb-0"><thead><tr><th>' + T('الشركة', 'Company') + '</th><th>' + T('الشهادة', 'Certificate') + '</th><th>' + T('تنتهي', 'Expires') + '</th><th>' + T('آخر ظهور', 'Last seen') + '</th></tr></thead><tbody>' +
+    R.slice().sort(function (a, b) { return (b.cur ? 1 : 0) - (a.cur ? 1 : 0) || Date.parse(a.na) - Date.parse(b.na); }).map(function (r) {
+      var d = einvCertDays_(r.na), st = d == null ? '' : d < 0 ? '<span class="einv-pill dg">⛔ ' + T('انتهت', 'expired') + '</span>' : d <= EICERT.days ? '<span class="einv-pill wr">⚠️ ' + (d === 0 ? T('النهارده', 'today') : d + T(' يوم', ' d')) + '</span>' : '<span class="einv-pill ok">' + d + T(' يوم', ' d') + '</span>';
+      return '<tr data-rin="' + E(r.rin) + '"' + (r.cur ? '' : ' style="opacity:.55" title="' + E(T('شهادة أقدم — فيه شهادة أحدث لنفس الشركة', 'Older certificate — a newer one exists for this company')) + '"') + '><td>' + E(einvCertNm_(r).slice(0, 40)) + (r.rin ? ' <span class="einv-mut" dir="ltr">' + E(r.rin) + '</span>' : '') + '</td>' +
+        '<td>' + E(String(r.cn || '').slice(0, 40)) + '<br><span class="einv-mut small">' + E(r.label || '') + ' · …' + E(r.serial) + '</span></td><td><b dir="ltr">' + E(einvDt_(r.na)) + '</b> ' + st + '</td><td class="einv-mut small">' + E(einvDt_(r.seen, 1)) + '</td></tr>';
+    }).join('') + '</tbody></table></div>';
+  if (EICERT.admin) h += '<div class="small mt-1">' + T('التنبيه قبل الانتهاء بـ ', 'Warn ') + '<input id="einvCertDays" type="number" min="1" max="90" value="' + EICERT.days + '" style="width:60px" dir="ltr"> ' + T('يوم', 'days before expiry') + ' <button class="einv-btn sm" onclick="einvCertCfg_()">💾</button></div>';
+  return h + '</div>';
+}
+function einvCertCfg_() {
+  var v = parseInt((document.getElementById('einvCertDays') || {}).value, 10); if (!(v >= 1 && v <= 90)) { showToast(einvT_('من 1 لـ 90 يوم', 'Between 1 and 90 days'), true); return; }
+  einvRpc_('einv_cert_cfg', { p_days: v }).then(function (j) { if (j && j.ok) { showToast('✅'); einvCertLoad_(true); } else showToast(String(j && (j.err || j.message) || 'x'), true); });
+}
+function einvCertDlg_() { if (typeof einvSgDlg_ === 'function') { einvSgDlg_(); setTimeout(function () { var t = document.getElementById('einvCertTbl'); if (t && t.scrollIntoView) t.scrollIntoView({ block: 'nearest' }); }, 300); } }
+function einvCertPaint_() {
+  if (!einvCertOn_()) return;
+  var hd = document.getElementById('einvHead');
+  if (hd) { var b = document.getElementById('einvCertBan'); if (!b) { b = document.createElement('div'); b.id = 'einvCertBan'; hd.parentNode.insertBefore(b, hd.nextSibling); } var x = einvCertBanHtml_(); if (b.innerHTML !== x) b.innerHTML = x; }
+  var p = document.getElementById('einvSgPill'); if (p && typeof einvSgPaint_ === 'function') einvSgPaint_();
+  var t = document.getElementById('einvCertTbl'); if (t) t.outerHTML = einvCertTblHtml_();
+}
+(function () {
+  if (typeof einvHead_ !== 'function' || typeof einvSgPill_ !== 'function' || typeof einvSgDlgHtml_ !== 'function') return;
+  var H0 = einvHead_, P0 = einvSgPill_, D0 = einvSgDlgHtml_;
+  einvHead_ = function () { var r = H0.apply(this, arguments); if (einvCertOn_()) { if (EICERT.rows) einvCertPaint_(); einvCertLoad_(false); } return r; };
+  einvSgPill_ = function () {
+    var h = P0.apply(this, arguments); if (!einvCertOn_()) return h;
+    var A = einvCertAlerts_(); if (!A.length) return h;
+    var ex = A.some(function (r) { return einvCertDays_(r.na) < 0; }), tip = A.map(function (r) { return einvCertNm_(r) + ': ' + einvDt_(r.na); }).join(' · ');
+    return h.replace(/<\/button>$/, ' <span class="einv-pill ' + (ex ? 'dg' : 'wr') + '" id="einvCertBadge" title="' + einvE_(tip) + '">' + (ex ? '⛔' : '⚠️') + ' ' + einvT_('شهادة', 'cert') + ' ' + A.length + '</span></button>');
+  };
+  einvSgDlgHtml_ = function () { var h = D0.apply(this, arguments); if (!einvCertOn_() || !EISG.st) return h; if (!EICERT.rows && !EICERT.busy && !EICERT.at) einvCertLoad_(false); return h + einvCertTblHtml_(); };
+})();
 /* (V4.843) 🏁 مقارنة الشركات: أول عودة + أول مغادرة متاحة (البوابة) جنب محرك قاعدة الـ70% عندنا — لاختيار شركة مراجعة الملفات الجديدة
    الإيقاف: localStorage.v843_off_eucocmp='1' */
 function euCoCmpOn_() { try { return localStorage.getItem('v843_off_eucocmp') !== '1'; } catch (e) { return true; } }
@@ -64925,6 +65064,58 @@ function einvRpRegen_(i) {
     var bar = p.querySelector('.einv-seth .einv-sett');
     if (bar && !bar.querySelector('[data-rp]')) bar.insertAdjacentHTML('beforeend', '<button data-rp="nm" class="' + (EIV.st === 'nm' ? 'on' : '') + '" onclick="einvSetOpen_(\'nm\')">' + einvT_('📝 تسمية الملفات', '📝 File naming') + '</button>');
     if (EIV.st === 'nm') { var b = p.querySelector('.einv-setb'); if (b) { b.innerHTML = '<div id="einvNmSet"></div>'; if (!EIVR.cfg) einvRpCfg_(); einvNmSetDraw_(); } }
+    return r;
+  };
+})();
+/* ───── (V902 · 686) ⚙️ «📤 الإرسال للضرايب» في إعدادات الفاتورة الإلكترونية (المدير بس) — قرار المالك 17/12:
+   تشغيل/إيقاف الإرسال (p2.einv_submit) + الحد اليومي (فاضي = بدون حد · رقم = حد · «مقفول») + المستخدم النهارده — einv_submit_cfg (المدير بس، كتابة لو اتغيّر بس).
+   الإرسال نفسه بيتقسم دفعات ≤ 10 (حد الطلب في القاعدة) بالتتابع مع شريط تقدّم (einvSgRun_). الإيقاف: localStorage.v902_off_einvsubset='1'. ───── */
+var EISUB = { d: null, busy: false };
+function einvSubSetOn_() { try { return localStorage.getItem('v902_off_einvsubset') !== '1' && typeof einvAdm_ === 'function' && einvAdm_(); } catch (e) { return false; } }
+function einvSubSetHtml_() {
+  var T = einvT_, E = einvE_, d = EISUB.d;
+  if (!d) return '<div class="einv-mut small">⏳</div>';
+  if (!d.ok) return '<div class="small text-danger">' + (d.err === 'db' || /einv_submit_cfg|PGRST202|Could not find/.test(String(d.err || d.message || '')) ? T('محتاج ملفات القاعدة 684 و686', 'Needs database files 684 and 686') : E(String(d.err || d.message || 'x'))) + '</div>';
+  var capV = d.unlimited ? '' : d.closed ? '' : String(d.cap);
+  return '<div id="einvSubSet" style="max-width:640px">' +
+    '<div class="einv-drb">⚠️ ' + T('الإرسال لبوابة الضرائب نهائي — المستند بيتسجل باسم الشركة. التعديل بعده بإشعار دائن/مدين بس.', 'Submission to the tax portal is final — later changes need a credit/debit note.') + '</div>' +
+    '<label style="display:flex;gap:8px;align-items:center;font-weight:700;margin:6px 0"><input type="checkbox" class="form-check-input" id="einvSubOn"' + (d.on ? ' checked' : '') + '> ' + T('📤 الإرسال للضرايب شغال (من «✍️ توقيع وإرسال المحدد»)', '📤 Submitting to the tax portal is on («✍️ Sign & submit selected»)') + '</label>' +
+    '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0"><b>' + T('حد يومي', 'Daily cap') + '</b><input id="einvSubCap" type="number" min="1" max="100000" dir="ltr" style="width:110px" class="form-control form-control-sm" placeholder="' + E(T('بدون حد', 'No cap')) + '" value="' + E(capV) + '"' + (d.closed ? ' disabled' : '') + '>' +
+      '<label style="display:flex;gap:4px;align-items:center"><input type="checkbox" class="form-check-input" id="einvSubCapOff"' + (d.closed ? ' checked' : '') + ' onchange="document.getElementById(\'einvSubCap\').disabled=this.checked"> ' + T('مقفول (صفر)', 'Closed (zero)') + '</label>' +
+      '<span class="einv-mut small">' + T('فاضي = بدون حد', 'Empty = no cap') + '</span></div>' +
+    '<div class="small mb-2">' + T('اتبعت النهارده (prod): ', 'Submitted today (prod): ') + '<b id="einvSubUsed">' + (d.used || 0) + '</b>' + (d.unlimited ? ' · ' + T('بدون حد', 'no cap') : d.closed ? ' · ' + T('مقفول', 'closed') : ' / ' + d.cap) + (d.nocap === false ? ' <span class="einv-pill wr">' + T('الحساب القديم (einv_nocap موقوف)', 'old rule (einv_nocap off)') + '</span>' : '') + (d.eff === false && d.on ? ' <span class="einv-pill wr">' + T('مقفول فعلياً', 'effectively off') + '</span>' : '') + '</div>' +
+    '<div class="einv-mut small mb-2">' + T('ملحوظة: لو مفتاح الإيقاف einv_nocap اتقفل بيرجع الحساب القديم — الافتراضي 20 في اليوم وأقصى 500 مهما كان الرقم هنا. أي قيمة مش سليمة في الإعداد = مقفول.', 'Note: if the einv_nocap kill switch is turned off, the old rule returns — default 20/day and at most 500 whatever is set here. Any malformed value = closed.') + '</div>' +
+    '<button class="einv-btn pri" id="einvSubSave" onclick="einvSubSave_()"' + (EISUB.busy ? ' disabled' : '') + '>💾 ' + T('حفظ', 'Save') + '</button> <span id="einvSubMsg" class="einv-mut small"></span>' +
+    '<div class="einv-mut small mt-2">' + T('الصلاحية: «📤 توقيع وإرسال للضرايب» (einv.submit) من شاشة الصلاحيات — والمدير دايماً. أي عدد فواتير محددة بيتبعت على دفعات 10 ورا بعض.', 'Permission: «📤 Sign & submit» (einv.submit) — admins always. Any number of selected invoices is sent in sequential batches of 10.') + '</div></div>';
+}
+function einvSubLoad_(p) {
+  EISUB.busy = true;
+  return einvRpc_('einv_submit_cfg', { p: p || {} }).then(function (j) {
+    EISUB.busy = false; EISUB.d = j || { ok: false, err: 'x' }; var b = document.getElementById('einvSubBody'); if (b) b.innerHTML = einvSubSetHtml_();
+    if (j && j.ok && typeof EISG === 'object') { EISG.gate = null; if (typeof einvSgGate_ === 'function' && document.getElementById('einvSgBar')) einvSgGate_(true); }
+    return j;
+  });
+}
+function einvSubSave_() {
+  var T = einvT_, on = !!(document.getElementById('einvSubOn') || {}).checked, off = !!(document.getElementById('einvSubCapOff') || {}).checked, v = String((document.getElementById('einvSubCap') || {}).value || '').trim(), m = document.getElementById('einvSubMsg');
+  var cap = off ? 'off' : v === '' ? null : parseInt(v, 10);
+  if (cap !== null && cap !== 'off' && !(cap >= 1 && cap <= 100000)) { if (m) m.textContent = T('الحد من 1 لـ 100000 (أو فاضي = بدون حد)', 'Cap 1–100000 (or empty = no cap)'); return; }
+  if (on && !(EISUB.d && EISUB.d.on) && !confirm(T('تشغيل الإرسال لبوابة الضرائب؟ المستخدمين اللي معاهم صلاحية «توقيع وإرسال» هيقدروا يبعتوا فواتير نهائية.', 'Turn on submitting to the tax portal? Users with the «sign & submit» permission will be able to submit final invoices.'))) return;
+  einvSubLoad_({ on: on, cap: cap }).then(function (j) { if (j && j.ok) showToast(j.w ? T('✅ اتحفظ', '✅ Saved') : T('مفيش تغيير', 'No change')); else if (m) m.textContent = String((j && (j.err || j.message)) || 'x'); });
+}
+(function () {
+  if (typeof einvSetOpen_ !== 'function') return;
+  var O = einvSetOpen_;
+  einvSetOpen_ = function (tab) {
+    if (!einvSubSetOn_()) return O.apply(this, arguments);
+    var p0 = document.getElementById('einvSetPanel'), sub = tab === 'sub' || (!tab && EIV.st === 'sub' && !(p0 && p0.innerHTML)); var r = O.apply(this, [sub ? 'acc' : tab]); var p = document.getElementById('einvSetPanel');
+    if (!p || !p.innerHTML) return r;
+    var bar = p.querySelector('.einv-seth .einv-sett');
+    if (bar && !bar.querySelector('[data-sub]')) bar.insertAdjacentHTML('beforeend', '<button data-sub="1" onclick="einvSetOpen_(\'sub\')">' + einvT_('📤 الإرسال للضرايب', '📤 Tax submission') + '</button>');
+    if (sub) {
+      EIV.st = 'sub'; if (bar) bar.querySelectorAll('button').forEach(function (x) { x.classList.toggle('on', x.getAttribute('data-sub') === '1'); });
+      var b = p.querySelector('.einv-setb'); if (b) { b.innerHTML = '<div id="einvSubBody">' + einvSubSetHtml_() + '</div>'; einvSubLoad_(); }
+    }
     return r;
   };
 })();
