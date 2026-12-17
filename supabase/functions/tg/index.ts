@@ -2,7 +2,7 @@
 // السبب الجذري لتعطل البوتات: كانت تمر بدالة gas التي تحمّل ملفات البرنامج كلها (ميغابايتات) عند كل إقلاع ⇒ حد المعالج 2 ث
 // ⇒ 546/503 ⇒ تليجرام يعتبر الـWebhook معطّلاً ويؤخر/يوقف التسليم. هنا: قراءة إعدادات + تمرير/إرسال فقط.
 // النشر: supabase functions deploy tg --no-verify-jwt (يتم آلياً من GitHub Actions).
-import { handle, glHandle, glMenu, mainHandle, mainSearch, glAlertText, glCsxMsgs, glDailyText, hbAlertBuild, hbQuiet, tgDesign } from './bot.mjs';
+import { handle, glHandle, glMenu, mainHandle, mainSearch, glAlertText, glCsxMsgs, glDailyText, hbAlertBuild, hbQuiet, tgDesign, visaStMsgs, visaTargets, nrText } from './bot.mjs';
 const URL_ = Deno.env.get('SUPABASE_URL')!, KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const cors = { 'Access-Control-Allow-Origin': Deno.env.get('ALLOWED_ORIGIN') || '*', 'Access-Control-Allow-Headers': 'content-type, authorization, apikey, x-client-info', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Vary': 'Origin' };
 const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
@@ -14,6 +14,20 @@ async function db(fn: string, args: Record<string, unknown>) {
   const t = await r.text();
   if (!r.ok) throw new Error(`${fn} (${r.status}) ${t.slice(0, 200)}`);
   return t ? JSON.parse(t) : null;
+}
+// (677) إرسال رسالة تليجرام واحدة: 429 مع retry_after ≤ 5 ث ⇒ انتظار ومحاولة واحدة كمان بس
+async function tgPost(tk: string, body: Record<string, unknown>): Promise<{ ok: boolean; err: string }> {
+  for (let i = 0; i < 2; i++) {
+    try {
+      const r = await fetch('https://api.telegram.org/bot' + tk + '/sendMessage', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (r.ok) return { ok: true, err: '' };
+      const t = await r.text(); let ra = 0;
+      try { ra = +((JSON.parse(t) || {}).parameters || {}).retry_after || 0; } catch { ra = 0; }
+      if (r.status === 429 && i === 0 && ra > 0 && ra <= 5) { await new Promise((res) => setTimeout(res, ra * 1000 + 200)); continue; }
+      return { ok: false, err: r.status + ' ' + t.slice(0, 200) };
+    } catch (e) { return { ok: false, err: String(e) }; }
+  }
+  return { ok: false, err: '429' };
 }
 // 🤖 (V4.523) هل تُشغَّل معالجات البوتات داخل Supabase (131)؟ — يُخبَّأ 30 ث. غياب الدالة (131 لم يُشغَّل) أو الإيقاف/القاطع ⇒ المسار السابق (Apps Script)
 // (V4.532) إيقاف بوت بعينه (hb/gl/main) دون غيره: tg_edge_state2 (141) — غيابها ⇒ السلوك السابق
@@ -121,22 +135,47 @@ Deno.serve(async (req) => {
     for (let round = 0; round < 3; round++) {
       const c = await db('tg_gl_claim', { p_n: 20 }) as any, rows = (c && c.rows) || [], cfg = (c && c.cfg) || {};
       if (!rows.length) break;
-      const bad: number[] = []; let lastErr = '';
+      const bad: number[] = []; let lastErr = '', partial = false;
       for (const x of rows) {
+        // 🛂 (677) حالة المعتمر في نسك · 🧭 (679) نسخة تليجرام من تنبيه جرس — البوت الرئيسي (أو بوت الحسابات لو التوجيه قال كده) لجهات محسوبة؛ مش مربوطة بإعداد بوت الحسابات
+        if (x.kind === 'bot:visa_st' || x.kind === 'bot:nr') {
+          const pl = x.payload || {}, rt = pl.route || {};
+          const tk = rt.bot === 'gl' ? (P.GLBOT_TOKEN || P.TELEGRAM_TOKEN) : P.TELEGRAM_TOKEN;
+          const to = x.kind === 'bot:visa_st' ? visaTargets(P, pl) : (rt.chat ? [String(rt.chat)] : rt.bot === 'gl' && cfg.chatId ? [String(cfg.chatId).trim()] : P.TELEGRAM_CHAT_ID ? [String(P.TELEGRAM_CHAT_ID)] : []);
+          const ms = x.kind === 'bot:visa_st' ? visaStMsgs(pl) : [nrText(pl)];
+          if (!to.length || !ms.length) { skipped++; continue; }
+          if (!tk) { bad.push(x.id); lastErr = 'لا توكن بوت'; continue; }
+          // (مراجعة 677–679) كل رسالة ليها مفتاح «chat#رقم» — اللي وصل قبل كده (payload.sent) ما يتبعتش تاني · 429 بانتظار ≤ 5 ث ⇒ محاولة واحدة كمان
+          //  كله وصل ⇒ الصف خلص · جزء وصل ⇒ tg_gl_part (يحفظ اللي وصل ويرجّع الصف للطابور بمحاولة زيادة — الحد 5) · ولا حاجة ⇒ tg_gl_fail
+          const done = new Set<string>((Array.isArray(pl.sent) ? pl.sent : []).map(String)), now: string[] = []; let miss = 0;
+          for (const chat of to) for (let mi = 0; mi < ms.length; mi++) {
+            const key = chat + '#' + mi; if (done.has(key)) continue;
+            const r = await tgPost(tk, { chat_id: chat, text: ms[mi], parse_mode: 'HTML', disable_web_page_preview: true });
+            if (r.ok) { sent++; now.push(key); } else { miss++; lastErr = r.err; console.log('visa/nr part fail', x.id, mi, lastErr); }
+          }
+          if (!miss) continue;
+          if (now.length) { partial = true; failed++; try { await db('tg_gl_part', { p_id: x.id, p_done: now, p_err: lastErr }); } catch (e) { console.log('tg_gl_part err', String(e)); bad.push(x.id); } }
+          else bad.push(x.id);   // ولا رسالة جديدة وصلت ⇒ يرجع للطابور (محاولة تانية)
+          continue;
+        }
+        // 🧭 (679) توجيه تنبيهات بوت الحسابات: مقفول/جرس بس ⇒ مفيش تليجرام · جروب تاني ⇒ يتبعت هناك
+        const nr = (cfg.nr && cfg.nr[String(x.kind).replace(/^bot:/, '')]) || null;
+        if (nr && (nr.ch === 'off' || nr.ch === 'bell')) { skipped++; continue; }
         // 👜 (572 · V4.826) صفوف عهدة ناقصة: رسالة لكل صف بأزرار (= _glBotCsxAlert_)؛ فشل أول رسالة بس ⇒ إعادة الحدث (يمنع التكرار)
         const msgs: any[] | null = x.kind === 'bot:custody_err' ? glCsxMsgs(x.payload, cfg) : ((t) => t ? [{ text: t }] : null)(glAlertText(x.kind, x.payload, cfg));
         if (!msgs || !msgs.length) { skipped++; continue; }
         if (!tok) { bad.push(x.id); lastErr = 'لا توكن بوت'; continue; }
         for (let mi = 0; mi < msgs.length; mi++) {
-          const m = msgs[mi], body: any = { chat_id: String(cfg.chatId).trim(), text: String(m.text).slice(0, 4090), parse_mode: 'HTML' };
+          const m = msgs[mi], body: any = { chat_id: nr && nr.chat ? String(nr.chat) : String(cfg.chatId).trim(), text: String(m.text).slice(0, 4090), parse_mode: 'HTML' };   // (679) جروب من التوجيه
           if (m.reply_markup) { body.reply_markup = m.reply_markup; body.disable_web_page_preview = true; }
           try {
-            const r = await fetch('https://api.telegram.org/bot' + tok + '/sendMessage', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+            const r = await fetch('https://api.telegram.org/bot' + (nr && nr.bot === 'main' && P.TELEGRAM_TOKEN ? P.TELEGRAM_TOKEN : tok) + '/sendMessage', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
             if (r.ok) sent++; else { lastErr = r.status + ' ' + (await r.text()).slice(0, 200); if (mi === 0) { bad.push(x.id); break; } console.log('glbot part fail', x.id, mi, lastErr); }
           } catch (e) { lastErr = String(e); if (mi === 0) { bad.push(x.id); break; } console.log('glbot part fail', x.id, mi, lastErr); }
         }
       }
       if (bad.length) { failed += bad.length; await db('tg_gl_fail', { p_ids: bad, p_err: lastErr }); break; }
+      if (partial) break;   // (677) صف رجع للطابور بعد إرسال جزئي ⇒ ما نعيدوش في نفس النداء (نبضة glb-retry كل دقيقتين)
     }
     console.log('glbot alerts', sent, skipped, failed);
     return json({ ok: true, sent, skipped, failed });

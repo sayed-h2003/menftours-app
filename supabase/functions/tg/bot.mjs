@@ -1358,3 +1358,52 @@ export async function hbAlertBuild(eventType, payload, cfg, tz, call, hasHook) {
   }
   return { text: hbAlertText(eventType, p, cfg.style || 'detailed', cfg, tz), kb };
 }
+
+// 🛂 (677 · V4.897) تنبيه حالة المعتمر في نسك: تجاوز مدة البرنامج / متأخر +90 يوم (أحمر) · خرج من المملكة (أخضر).
+//  بلوك لكل معتمر بسطور معنونة (نفس بيانات صف شاشة المتابعة + بياناتنا)، متجمّع برحلتنا (رأس الرحلة بالعدد)، ومتقسّم لكذا رسالة تحت حد تليجرام — من غير قص لأي بيانات.
+const VST_LBL = { ovr: 'تجاوز مدة البرنامج', l90: 'متأخر عن المغادرة — متواجد أكتر من 90 يوم', out: 'خرج من المملكة' };
+export function visaStMsgs(p, lim) {
+  p = p || {}; lim = lim || 3900;
+  const rows = Array.isArray(p.rows) ? p.rows : [], out = p.cls === 'out', D = (v) => (v === undefined || v === null || v === '' ? '—' : esc(v));
+  const head = (p.sum ? '📋 <b>ملخص المتجاوزين الحاليين</b> (بطلب المدير)\n' : '') + (out ? '✅🟢 <b>خرج من المملكة</b>' : '⚠️🔴 <b>' + esc(VST_LBL[p.cls] || p.cls || '') + '</b>') + ' — <b>' + rows.length + '</b> معتمر\n🏢 ' + esc(p.co || '—') + ' · وكيل مسار: ' + esc(p.agent || '—');
+  const byTrip = []; const ix = {};
+  rows.forEach((r) => { const k = r.t || ''; if (!(k in ix)) { ix[k] = byTrip.length; byTrip.push({ t: k, go: r.go || '', rows: [] }); } byTrip[ix[k]].rows.push(r); });
+  const blocks = [];   // [نص, رأس الرحلة]
+  byTrip.forEach((g) => {
+    const th = '\n🚌 <b>' + (g.t ? esc(g.t) : 'مش مربوط برحلة عندنا') + '</b> — عدد ' + g.rows.length + (g.go ? ' · سفر ' + esc(g.go) : '');
+    g.rows.forEach((r, i) => {
+      const L = ['━━━━━━━━━━', '👤 <b>' + D(r.nm) + '</b>' + (r.nm2 && r.nm2 !== r.nm ? ' (عندنا: ' + esc(r.nm2) + ')' : ''),
+        '🛂 الجواز: <code>' + D(r.pp) + '</code> · ينتهي: ' + D(r.pexp),
+        '👥 العميل: <b>' + D(r.c) + '</b>',
+        '🎫 التأشيرة: ' + D(r.vno) + (r.mofa ? ' · موفا ' + esc(r.mofa) : '') + ' · ' + D(r.vst) + ' · ' + D(r.vtype) + (r.vext ? ' · تمديد: ' + esc(r.vext) : ''),
+        '📌 حالة المعتمر: <b>' + D(r.st || r.evst) + '</b>',
+        '🛬 الدخول: ' + D(r.entry) + ' ' + D(r.etime) + ' · ✈️ ' + D(r.flt) + ' · 🏢 ' + D(r.port),
+        '⏳ إقامة <b>' + D(r.stay) + '</b> يوم / برنامج ' + D(r.prog) + ' يوم · 🔢 الحدود: <code>' + D(r.border) + '</code>'];
+      if (out) L.push('🛫 <b>الخروج: ' + D(r.exit) + ' ' + D(r.xtime) + ' · ✈️ ' + D(r.dflt) + ' · 🏢 ' + D(r.xport) + '</b>' + (r.prev ? '\n↩️ كان: ' + esc(VST_LBL[r.prev] || r.prev) : ''));
+      L.push('📁 المجموعة: ' + D(r.gno) + (r.gname ? ' — ' + esc(r.gname) : '') + ' · 🇸🇦 الوكيل: ' + D(r.ag || p.agent));
+      blocks.push([(i === 0 ? th + '\n' : '\n') + L.join('\n'), th]);
+    });
+  });
+  const msgs = []; let cur = head, curTrip = '';
+  blocks.forEach(([b, th]) => {
+    if (cur.length + b.length > lim && cur !== head) { msgs.push(cur); cur = head + ' <i>(تابع)</i>' + (b.indexOf(th) === 0 ? '' : th + ' <i>(تابع)</i>'); }
+    while (b.length > lim) { const cut = b.lastIndexOf('\n', lim - cur.length - 10) > 0 ? b.lastIndexOf('\n', lim - cur.length - 10) : lim - cur.length - 10; msgs.push(cur + b.slice(0, cut)); cur = head + ' <i>(تابع)</i>'; b = b.slice(cut); }
+    cur += b; curTrip = th;
+  });
+  msgs.push(cur + '\n━━━━━━━━━━\n<i>' + (out ? 'المعتمر خرج — مفيش إجراء مطلوب.' : 'تابعهم من البرنامج: متابعة التأشيرات ← 🚨 تجاوزات') + '</i>');
+  return msgs.length > 1 ? msgs.map((m, i) => m + '\n<i>(' + (i + 1) + '/' + msgs.length + ')</i>') : msgs;
+}
+// 🧭 (679) نسخة تليجرام من تنبيه جرس اتوجّه للتليجرام من «توجيه التنبيهات»
+export function nrText(p) {
+  p = p || {};
+  return '🔔 <b>' + esc(p.name || p.t || 'تنبيه') + '</b>\n' + esc(String(p.text || '').replace(/\s*⟦[^⟧]*⟧/g, '')) + (p.client ? '\n👥 العميل: ' + esc(p.client) : '') + (p.trip ? '\n🚌 الرحلة: ' + esc(p.trip) : '');
+}
+// الجهات: route.chat (من التوجيه) ⇒ هي بس · غير كده تنبيه المعتمرين ⇒ جروبات «تنبيهات التليجرام» اللي فيها الشركة (أو كل الشركات) ⇒ وإلا الجروب القديم
+export function visaTargets(P, p) {
+  const J = (k) => { try { return JSON.parse(P[k] || 'null') || {}; } catch (e) { return {}; } };
+  const rt = (p && p.route) || {};
+  if (rt.chat) return [String(rt.chat)];
+  const gs = (J('TG_ALERT_CFG').groups || []).filter((g) => g && g.chatId && (!(g.companies || []).length || (g.companies || []).indexOf(p.co) >= 0)).map((g) => String(g.chatId));
+  if (gs.length) return Array.from(new Set(gs));
+  return P.TELEGRAM_CHAT_ID ? [String(P.TELEGRAM_CHAT_ID)] : [];
+}
