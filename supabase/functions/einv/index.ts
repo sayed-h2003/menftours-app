@@ -9,6 +9,7 @@
 //            draft  — نفس الصلاحية: مسودة واحدة كاملة (id + co). مفيش إنشاء/حذف/إرسال.
 //   (675 · einvdraftw896) draft_create {co, docs:[{key,iid,hash,doc}]} (≤ 10) · draft_update {co,id,key,iid,hash,doc} · draft_delete {co,id,key,iid} — المرحلة 1 بقرار المالك 16/12:
 //            كتابة **مسودات بس** على البوابة (من غير توقيع ولا إرسال). الصلاحية einv.draftw (المدير دايماً) + مفتاح p2.einv_draft_w عن طريق einv_draft_w_ok() (675) — لو الملف مش متطبق ⇒ 403 برسالة.
+//   (einvhub899) draft_ready {co, ids:[≤10]} — «🔄 تجهيز للإرسال» من تبويب المسودات: GET المسودة ⇒ PUT بنفس المستند + clientsidevalidationresult (نفس صلاحية/مفتاح draft_update).
 //   auto     — pg_cron (einv_auto_fire) بسر داخلي — القاعدة بتقرر المستحق (p2.einv_cron مقفول افتراضياً).
 // التحقق: رمز المستخدم ⇒ einv_ok(act) (الصلاحية + p2.einv_read). كلمة المرور بتتفك جوه السيرفر بس (einv_cred بمفتاح الخدمة) وما بترجعش للمتصفح.
 // النشر: supabase functions deploy einv --no-verify-jwt (التحقق جوه الدالة).
@@ -36,7 +37,7 @@ Deno.serve(async (req) => {
       if (!due.due) return json({ ok: true, idle: true });
       return json(await runSync(ctx, 'auto', 'cron'));
     }
-    const DW: Record<string, 'create' | 'update' | 'delete'> = { draft_create: 'create', draft_update: 'update', draft_delete: 'delete' };   // (675)
+    const DW: Record<string, 'create' | 'update' | 'delete' | 'ready'> = { draft_create: 'create', draft_update: 'update', draft_delete: 'delete', draft_ready: 'ready' };   // (675) + (einvhub899) draft_ready {co, ids≤10}
     const act = b.action === 'test' ? 'test' : b.action === 'sync' ? 'sync' : b.action === 'details' || b.action === 'pdf' || b.action === 'drafts' || b.action === 'draft' || DW[b.action] ? 'view' : '';
     if (!act) return json({ error: 'action' }, 400);
     const auth = req.headers.get('authorization') || '';

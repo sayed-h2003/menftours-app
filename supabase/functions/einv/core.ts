@@ -928,12 +928,15 @@ export async function runDraft(ctx: Ctx, id: string, who: string, co = ''): Prom
 //  مفيش توقيع (المرحلة 2: موقّع محلي على ويندوز لتوكن Egypt Trust — CAdES-BES على getsignabledata) ومفيش إرسال (المرحلة 3: documentsubmissions/ui) — الاتنين محتاجين موافقة منفصلة.
 //  draft_create: دفعة ≤ DRAFTW_BATCH مستند (POST /documents/drafts لكل واحد، هدوء PACE_MS بينهم) · draft_update: PUT /documents/drafts/{id} · draft_delete: DELETE /documents/drafts/{id}
 //  الحارس: WRITE_OK بالظبط (purpose 'draftw') — أي كتابة تانية Blocked · البيئة من einv_settings.env (ENVS[env]) — مفيش prod ثابت · القفل (lock) ⇒ einv_cred بترفض ⇒ مفيش كتابة
-//  المستند بيتبني في الواجهة (eipDwBuild_) وبيتفحص هنا تاني (draftDocCheck): النوع I/1.0 · المُصدر = الشركة اللي بنكتب بجلستها · المستلم B/P/F · البنود ≤ 200 · الحجم ≤ 200KB
+//  المستند بيتبني في الواجهة (eipDwBuild_) وبيتفحص هنا تاني (draftDocCheck): النوع I/C/D 1.0 (C/D بمرجع — einvhub899) · المُصدر = الشركة اللي بنكتب بجلستها · المستلم B/P/F · البنود ≤ 200 · الحجم ≤ 200KB
 //  كل عملية: einv_draft_link_set (ربط المسودة بملف البرنامج + البصمة + الحالة) + einv_audit_add (act = draft_create|draft_update|draft_delete)
 export const DRAFTW_BATCH = 10, DRAFTW_MAX = 200000, DRAFTW_LINES = 200;
 const DRAFT_ID_RE = /^[0-9A-Za-z][0-9A-Za-z\-]{0,63}$/;
+// (einvhub899 · einvnew) إشعار دائن C / مدين D (محرر «➕ فاتورة جديدة»): references = UUID الفاتورة الأصلية — C من غير مرجع ⇒ FullCreditWithoutRef (docs 1.3 مؤكد) · D بالمرجع بس (DebitNote — غير متأكد منه في المرجع)
+export const DRAFT_REF_RE = /^[0-9A-Za-z]{10,64}$/;
 export function draftTags(doc: any, nowMs: number): string[] {
-  const t = ['FullInvoice', 'SignatureRequired'];   // 1.0 ⇒ SignatureRequired + توقيع placeholder (docs/einv_portal_api_drafts.md 1.3)
+  const ty = String(doc?.documentType || 'I'), hasRef = Array.isArray(doc?.references) && doc.references.length > 0;
+  const t = ty === 'C' ? [hasRef ? 'CreditNote' : 'FullCreditWithoutRef', 'SignatureRequired'] : ty === 'D' ? ['DebitNote', 'SignatureRequired'] : ['FullInvoice', 'SignatureRequired'];   // 1.0 ⇒ SignatureRequired + توقيع placeholder (docs/einv_portal_api_drafts.md 1.3)
   const d = String(doc?.dateTimeIssued || '').slice(0, 10);
   if (d && d !== new Date(nowMs).toISOString().slice(0, 10)) t.push('AutoDateIssued');
   return t;
@@ -942,7 +945,10 @@ export function draftDocCheck(doc: any, rin: string): string {
   if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return 'doc';
   let t = ''; try { t = JSON.stringify(doc); } catch { return 'doc'; }
   if (t.length > DRAFTW_MAX) return 'size';
-  if (doc.documentType !== 'I' || doc.documentTypeVersion !== '1.0') return 'type';
+  if (!/^[ICD]$/.test(String(doc.documentType || '')) || doc.documentTypeVersion !== '1.0') return 'type';
+  if (doc.references != null && (!Array.isArray(doc.references) || doc.references.length > 10 || !doc.references.every((x: any) => typeof x === 'string' && DRAFT_REF_RE.test(x)))) return 'references';
+  if (doc.documentType === 'D' && !(Array.isArray(doc.references) && doc.references.length)) return 'references';
+  if (doc.documentType === 'I' && Array.isArray(doc.references) && doc.references.length) return 'references';
   if (typeof doc.internalID !== 'string' || !/^[0-9A-Za-z][0-9A-Za-z\-_/.]{0,49}$/.test(doc.internalID)) return 'internalID';
   if (!doc.issuer || typeof doc.issuer !== 'object' || doc.issuer.type !== 'B' || String(doc.issuer.id || '') !== rin) return 'issuer';
   if (!doc.receiver || typeof doc.receiver !== 'object' || !/^[BPF]$/.test(String(doc.receiver.type || ''))) return 'receiver';
@@ -971,11 +977,28 @@ export function portalErr(r: Res): { msg: string; det?: { code?: string; msg: st
   return det.length ? { msg, det } : { msg };
 }
 const draftIdOf = (j: any) => { const v = j && typeof j === 'object' ? (j.draftId ?? j.draftID ?? j.id ?? j.result?.draftId ?? j.result?.id) : null; return v != null && DRAFT_ID_RE.test(String(v)) ? String(v) : ''; };
-export type DraftWOp = 'create' | 'update' | 'delete';
+export type DraftWOp = 'create' | 'update' | 'delete' | 'ready';
+// (V4.899 · einvhub899) «🔄 تجهيز للإرسال» من تبويب «📝 المسودات»: المسودة زي ما هي على البوابة (GET /drafts/{id}) ⇒ PUT بنفس المستند + clientsidevalidationresult + lineItemCodes
+//   (زي «حفظ» البوابة) — من غير أي تعديل في بيانات الفاتورة غير: تاريخ الإصدار بالثواني (من غير كسور) والتوقيع المؤقت لو ناقص. نفس الحارس WRITE_OK (PUT بس) ونفس draftDocCheck.
+export const DRAFT_SIG_PH = 'VGVtcG9yYXJ5IFNpZ25hdHVyZSBIb2xkZXI=';   // «Temporary Signature Holder» — زي eipDwBuild_ (التوقيع الحقيقي في المرحلة 2)
+export function readyDocOf(z: any): any | null {
+  if (!z || typeof z !== 'object') return null;
+  const top = z.result && typeof z.result === 'object' && !Array.isArray(z.result) && !z.document ? z.result : z;
+  let d = docOf(top) || (Array.isArray(top.invoiceLines) ? top : null); if (!d) return null;
+  d = JSON.parse(JSON.stringify(d));
+  for (const k of ['id', 'draftId', 'uuid', 'isSubmissionReady', 'lastModificationDateTimeUtc', 'lastModifierUserName', 'tags', 'lineItemCodes', 'errors', '_cut']) if (k in d && !(k in (docOf(top) || {}))) delete d[k];
+  const m = String(d.dateTimeIssued || '').match(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|\+00:00)?$/); if (m) d.dateTimeIssued = m[1] + 'Z';
+  if (!Array.isArray(d.signatures) || !d.signatures.length) d.signatures = [{ signatureType: 'I', value: DRAFT_SIG_PH }];
+  return d;
+}
+export function readyTags(z: any, doc: any, nowMs: number): string[] {
+  const t = z && Array.isArray(z.tags) ? z.tags : z?.result && Array.isArray(z.result.tags) ? z.result.tags : null;
+  return t && t.length && t.length <= 10 && t.every((x: any) => typeof x === 'string' && /^[A-Za-z]{2,40}$/.test(x)) ? t : draftTags(doc, nowMs);
+}
 export async function runDraftWrite(ctx: Ctx, op: DraftWOp, who: string, body: any): Promise<{ status: number; json: any }> {
   const co = String(body?.co || '');
   if (!/^\d{9}$/.test(co)) return { status: 400, json: { ok: false, err: 'co' } };
-  const items: any[] = op === 'create' ? (Array.isArray(body?.docs) ? body.docs : []) : [body || {}];
+  const items: any[] = op === 'create' ? (Array.isArray(body?.docs) ? body.docs : []) : op === 'ready' ? (Array.isArray(body?.ids) ? body.ids : []).map((id: any) => ({ id: String(id || '') })) : [body || {}];
   if (!items.length) return { status: 400, json: { ok: false, err: 'empty' } };
   if (items.length > DRAFTW_BATCH) return { status: 400, json: { ok: false, err: 'batch', max: DRAFTW_BATCH } };
   const cred = await ctx.rpc('einv_cred', { p_force: false });   // القفل ⇒ {err:'locked'} ⇒ مفيش أي كتابة
@@ -999,6 +1022,16 @@ export async function runDraftWrite(ctx: Ctx, op: DraftWOp, who: string, body: a
     if (op === 'delete') {
       const id = String(it?.id || ''); if (!DRAFT_ID_RE.test(id)) { R.err = 'id'; continue; } R.id = id;
       r = await S.write('DELETE', '/api/v1/documents/drafts/' + id);
+    } else if (op === 'ready') {   // (einvhub899) GET ⇒ نفس المستند ⇒ PUT بنتيجة التحقق
+      const id = String(it?.id || ''); if (!DRAFT_ID_RE.test(id)) { R.err = 'id'; continue; } R.id = id;
+      const g = await S.get('/api/v1/documents/drafts/' + id);
+      if (g.st !== 200) r = g;
+      else {
+        const doc = readyDocOf(g.j); if (!doc) { R.err = 'shape'; R.msg = keysOf(g.j); console.log('einv draft_ready: unexpected shape', keysOf(g.j)); continue; }
+        const bad = draftDocCheck(doc, co); if (bad) { R.err = 'doc'; R.msg = bad; continue; }
+        R.iid = String(doc.internalID);
+        r = await S.write('PUT', '/api/v1/documents/drafts/' + id, { tags: readyTags(g.j, doc, ctx.now()), document: doc, clientsidevalidationresult: true, lineItemCodes: lineItemCodesOf(doc) });
+      }
     } else {
       const bad = draftDocCheck(it?.doc, co); if (bad) { R.err = 'doc'; R.msg = bad; continue; }
       R.iid = String(it.doc.internalID); R.hash = String(it?.hash || '').slice(0, 64);
@@ -1017,12 +1050,13 @@ export async function runDraftWrite(ctx: Ctx, op: DraftWOp, who: string, body: a
           if (u.st >= 200 && u.st < 300 && u.j && typeof u.j === 'object') { if (typeof u.j.isSubmissionReady === 'boolean') R.rd = u.j.isSubmissionReady; const es = Array.isArray(u.j.errors) ? u.j.errors : []; if (es.length) R.warn = es.slice(0, 12).map((e: any) => String((e && typeof e === 'object' ? e.error || e.message : e) || '').slice(0, 300)); }
           else if (!(u.st >= 200 && u.st < 300)) R.rdErr = u.st;
         } }
-      if (op === 'update' && r.j && typeof r.j === 'object') { if (typeof r.j.isSubmissionReady === 'boolean') R.rd = r.j.isSubmissionReady; const es = Array.isArray(r.j.errors) ? r.j.errors : []; if (es.length) R.warn = es.slice(0, 12).map((e: any) => String((e && typeof e === 'object' ? e.error || e.message : e) || '').slice(0, 300)); }
+      if ((op === 'update' || op === 'ready') && r.j && typeof r.j === 'object') { if (typeof r.j.isSubmissionReady === 'boolean') R.rd = r.j.isSubmissionReady; const es = Array.isArray(r.j.errors) ? r.j.errors : []; if (es.length) R.warn = es.slice(0, 12).map((e: any) => String((e && typeof e === 'object' ? e.error || e.message : e) || '').slice(0, 300)); }
       R.ok = true;
-      await link({ id: R.id, iid: R.iid, key: R.key, hash: R.hash, st: op === 'create' ? 'draft' : op === 'update' ? 'updated' : 'deleted', err: '' });
+      if (op === 'ready') await link({ id: R.id, st: 'updated', keep: true, err: '' });   // (einvhub899) نفس المستند ⇒ الربط زي ما هو (بيمسح آخر خطأ بس، وما بيضيفش مسودة البوابة اليدوية)
+      else await link({ id: R.id, iid: R.iid, key: R.key, hash: R.hash, st: op === 'create' ? 'draft' : op === 'update' ? 'updated' : 'deleted', err: '' });
     } else {
       const pe = portalErr(r); R.err = 'portal'; R.st = r.st; R.msg = pe.msg; if (pe.det) R.det = pe.det;
-      if (R.id) await link({ id: R.id, iid: R.iid, key: R.key, hash: R.hash, st: op === 'delete' ? 'deleted' : 'updated', keep: true, err: ('st ' + r.st + ' ' + pe.msg).slice(0, 300) });   // الحالة القديمة بتفضل (keep) والخطأ في last_err
+      if (R.id) await link({ id: R.id, ...(op === 'ready' ? {} : { iid: R.iid, key: R.key, hash: R.hash }), st: op === 'delete' ? 'deleted' : 'updated', keep: true, err: ('st ' + r.st + ' ' + pe.msg).slice(0, 300) });   // الحالة القديمة بتفضل (keep) والخطأ في last_err
     }
   }
   if (c) { if (S.changed) { if (S.s) map[c.rin] = S.s; else delete map[c.rin]; await putMap(ctx, cred, map); } if (S.failed?.co) await ctx.rpc('einv_mark', { p: { co_st: { [c.rin]: { st: 'مشكلة في الشركة', ok: false, err: S.failed.why || '' } } } }); else if (S.failed) await markFail(ctx, S.failed, who); }

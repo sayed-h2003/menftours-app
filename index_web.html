@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V4.899  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V4.900  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -13389,7 +13389,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "4.899";
+var CLIENT_APP_VERSION = "4.900";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -59865,7 +59865,7 @@ function eipDwIso_(d, nowMs) {   // تاريخ الإصدار UTC 'YYYY-MM-DDTHH
 function eipDwBuild_(inp) {
   inp = inp || {}; var errs = [], iss = inp.iss || {}, ia = iss.addr || {}, rv = inp.recv || {}, ra = rv.addr || {}, tax = inp.tax || {}, cur = eipDwCur_(inp.cur), fx = cur === 'EGP' ? 1 : (Number(inp.fx) > 0 ? Number(inp.fx) : 0);
   var iid = eipDwDig_(inp.iid).trim();
-  if (!iid) errs.push('الفاتورة من غير رقم داخلي معتمد — اعتمد الأرقام الأول («✅ اعتماد أرقام الفواتير»)');
+  if (!iid) errs.push(inp.free ? 'الرقم الداخلي فاضي' : 'الفاتورة من غير رقم داخلي معتمد — اعتمد الأرقام الأول («✅ اعتماد أرقام الفواتير»)');
   else if (!/^[0-9A-Za-z][0-9A-Za-z\-_/.]{0,49}$/.test(iid)) errs.push('الرقم الداخلي «' + iid + '» فيه رموز البوابة مش بتقبلها');
   if (!/^\d{9}$/.test(String(iss.rin || ''))) errs.push('رقم تسجيل الشركة المُصدرة مش متحدد');
   if (!iss.nm) errs.push('اسم الشركة المُصدرة فاضي');
@@ -59874,43 +59874,61 @@ function eipDwBuild_(inp) {
   if (miss.length) errs.push('عنوان المُصدر ناقص: ' + miss.map(function (k) { return { gov: 'المحافظة', city: 'المدينة', street: 'الشارع', bldg: 'المبنى' }[k]; }).join('، ') + ' (⚙️ بيانات المُصدر)');
   var rt = /^[BPF]$/.test(String(rv.type || '')) ? rv.type : eipDwRType_(rv.type), rid = eipDwDig_(rv.id).replace(/\s+/g, ''), rc = eipDwCountry_(ra.country);
   if (!String(rv.nm || '').trim()) errs.push('اسم المستلم فاضي');
-  if (rt === 'P' && !/^\d{14}$/.test(rid)) errs.push('المستلم شخص (P) محتاج رقم قومي 14 رقم' + (rid ? ' — المسجّل «' + rid + '»' : ''));
+  if (rt === 'P' && !/^\d{14}$/.test(rid) && !(inp.free && !rid)) errs.push('المستلم شخص (P) محتاج رقم قومي 14 رقم' + (rid ? ' — المسجّل «' + rid + '»' : ''));
   if (rt === 'B' && !/^\d{9}$/.test(rid)) errs.push('المستلم شركة (B) محتاج رقم تسجيل ضريبي 9 أرقام' + (rid ? ' — المسجّل «' + rid + '»' : ''));
   if (rt === 'F' && !rid) errs.push('المستلم الأجنبي (F) محتاج رقم (جواز/تعريف)');
   if (rt === 'F' && rc === 'EG') errs.push('المستلم الأجنبي (F) لازم دولته غير مصر');
-  var rmiss = ['gov', 'city', 'street', 'bldg'].filter(function (k) { return rt !== 'F' && !String(ra[k] == null ? '' : ra[k]).trim(); });
+  var rmiss = ['gov', 'city', 'street', 'bldg'].filter(function (k) { return rt !== 'F' && !(inp.free && rt === 'P') && !String(ra[k] == null ? '' : ra[k]).trim(); });
   if (rmiss.length) errs.push('عنوان المستلم ناقص: ' + rmiss.map(function (k) { return { gov: 'المحافظة', city: 'المدينة', street: 'الشارع', bldg: 'المبنى' }[k]; }).join('، '));
   if (cur !== 'EGP' && !(fx > 0)) errs.push('سعر الصرف لازم أكبر من صفر للعملة ' + cur);
   var tt = eipDwTaxType_(tax.type), rate = Number(tax.rate) || 0, ts = eipDwTaxSub_(tax.sub, rate);
   if (!(rate >= 0 && rate <= 100)) errs.push('نسبة الضريبة غلط');
-  var L = Array.isArray(inp.lines) ? inp.lines : [], lines = [], sumS = 0, sumD = 0, sumN = 0, sumT = 0;
+  var L = Array.isArray(inp.lines) ? inp.lines : [], lines = [], sumS = 0, sumD = 0, sumN = 0, sumT = 0, sumW = 0, TT = {}, TO = [];
+  // (einvhub899 · einvnew) نوع المستند I/C/D + مرجع الأصلية · ضرائب لكل بند (l.taxes: T1 قيمة مضافة + T4 خصم من المنبع بيتطرح) — من غيرهم نفس الناتج بالظبط
+  var dt = /^[CD]$/.test(String(inp.type || '')) ? String(inp.type) : 'I', refs = (Array.isArray(inp.refs) ? inp.refs : []).map(function (x) { return String(x || '').trim(); }).filter(Boolean);
+  if (dt === 'I' && refs.length) errs.push('الفاتورة العادية (I) من غير مرجع');
+  if (dt === 'D' && !refs.length) errs.push('الإشعار المدين (D) محتاج رقم (UUID) الفاتورة الأصلية');
+  refs.forEach(function (x) { if (!/^[0-9A-Za-z]{10,64}$/.test(x)) errs.push('مرجع الفاتورة الأصلية «' + x + '» مش UUID بوابة'); });
+  if (refs.length > 10) errs.push('المراجع أكتر من 10');
   if (!L.length) errs.push('الفاتورة من غير بنود');
   L.forEach(function (l, i) {
     l = l || {}; var n = i + 1, qty = Number(l.qty), pr = Number(l.price), disc = eipDwR5_(l.disc || 0), code = String(l.code || '').trim(), desc = String(l.desc || '').replace(/\s+/g, ' ').trim();
     if (!desc) errs.push('البند ' + n + ': الوصف فاضي');
-    if (!code) errs.push('البند ' + n + ': كود الصنف مش متحدد (⚙️ الإعدادات — كود الصنف EGS)');
+    if (!code) errs.push('البند ' + n + ': كود الصنف مش متحدد' + (inp.free ? '' : ' (⚙️ الإعدادات — كود الصنف EGS)'));
     if (!(qty > 0)) errs.push('البند ' + n + ': الكمية لازم أكبر من صفر');
     if (!(pr >= 0)) errs.push('البند ' + n + ': سعر الوحدة غلط');
-    var amtEGP = eipDwR5_((pr || 0) * (fx || 1)), sales = eipDwR5_((qty || 0) * amtEGP), net = eipDwR5_(sales - disc), tx = eipDwR5_(net * rate / 100), tot = eipDwR5_(net + tx);
+    var TX = Array.isArray(l.taxes) && l.taxes.length ? l.taxes.map(function (t) { t = t || {}; var ty = eipDwTaxType_(t.type), r = Number(t.rate); return { type: ty, rate: r, sub: ty === 'T1' ? eipDwTaxSub_(t.sub, r) : eipDwTok_(t.sub, /\b([A-Z]{1,2}\d{3})\b/, '') }; }) : [{ type: tt, rate: rate, sub: ts }];
+    if (Array.isArray(l.taxes) && l.taxes.length) TX.forEach(function (t, k) {
+      if (t.type !== 'T1' && t.type !== 'T4') errs.push('البند ' + n + ': نوع الضريبة ' + t.type + ' مش مدعوم في المحرر (T1 قيمة مضافة · T4 خصم من المنبع)');
+      if (!(t.rate >= 0 && t.rate <= 100)) errs.push('البند ' + n + ': نسبة ' + t.type + ' غلط');
+      if (!t.sub) errs.push('البند ' + n + ': النوع الفرعي لـ ' + t.type + ' مش متحدد');
+      if (TX.some(function (u, j) { return j < k && u.type === t.type; })) errs.push('البند ' + n + ': ' + t.type + ' متكررة');
+    });
+    var amtEGP = eipDwR5_((pr || 0) * (fx || 1)), sales = eipDwR5_((qty || 0) * amtEGP), net = eipDwR5_(sales - disc);
+    var its = TX.map(function (t) { return { taxType: t.type, amount: eipDwR5_(net * (Number(t.rate) || 0) / 100), subType: t.sub, rate: Number(t.rate) || 0 }; }), tx = 0, wh = 0;
+    its.forEach(function (x) { if (x.taxType === 'T4') wh = eipDwR5_(wh + x.amount); else tx = eipDwR5_(tx + x.amount); if (!(x.taxType in TT)) { TT[x.taxType] = 0; TO.push(x.taxType); } TT[x.taxType] = eipDwR5_(TT[x.taxType] + x.amount); });
+    var tot = eipDwR5_(net + tx - wh);
     if (disc > sales) errs.push('البند ' + n + ': الخصم أكبر من قيمة البند');
-    sumS = eipDwR5_(sumS + sales); sumD = eipDwR5_(sumD + disc); sumN = eipDwR5_(sumN + net); sumT = eipDwR5_(sumT + tx);
+    sumS = eipDwR5_(sumS + sales); sumD = eipDwR5_(sumD + disc); sumN = eipDwR5_(sumN + net); sumT = eipDwR5_(sumT + tx); sumW = eipDwR5_(sumW + wh);
     var uv = { currencySold: cur, amountEGP: amtEGP }; if (cur !== 'EGP') { uv.amountSold = eipDwR5_(pr); uv.currencyExchangeRate = eipDwR5_(fx); }
     lines.push({ description: desc.slice(0, 500), itemType: /^GS1$/i.test(String(l.type || '')) ? 'GS1' : 'EGS', itemCode: code, internalCode: String(l.icode || '').slice(0, 50), unitType: eipDwUnit_(l.unit), quantity: eipDwR5_(qty),
-      unitValue: uv, salesTotal: sales, discount: { rate: 0, amount: disc }, netTotal: net, taxableItems: [{ taxType: tt, amount: tx, subType: ts, rate: rate }], total: tot, valueDifference: 0, totalTaxableFees: 0, itemsDiscount: 0 });
+      unitValue: uv, salesTotal: sales, discount: { rate: 0, amount: disc }, netTotal: net, taxableItems: its, total: tot, valueDifference: 0, totalTaxableFees: 0, itemsDiscount: 0 });
   });
   var A = function (o, defC) { return { branchID: String(o.branch == null || o.branch === '' ? '0' : o.branch), country: eipDwCountry_(o.country || defC), governate: String(o.gov || ''), regionCity: String(o.city || ''), street: String(o.street || ''), buildingNumber: String(o.bldg || ''), postalCode: String(o.postal || ''), floor: String(o.floor || ''), room: String(o.room || ''), landmark: String(o.landmark || ''), additionalInformation: String(o.info || '') }; };
   var rAddr = A(ra, 'EG'); delete rAddr.branchID;
   var doc = { issuer: { type: 'B', id: String(iss.rin || ''), name: String(iss.nm || '').slice(0, 200), address: A(ia, 'EG') },
     receiver: { type: rt, id: rid, name: String(rv.nm || '').replace(/\s+/g, ' ').trim().slice(0, 200), address: rAddr },
-    documentType: 'I', documentTypeVersion: '1.0', dateTimeIssued: eipDwIso_(inp.issued, inp.now), taxpayerActivityCode: String(iss.act || ''), internalID: iid,
-    invoiceLines: lines, totalSalesAmount: sumS, totalDiscountAmount: sumD, netAmount: sumN, taxTotals: [{ taxType: tt, amount: sumT }], totalAmount: eipDwR5_(sumN + sumT), totalItemsDiscountAmount: 0, extraDiscountAmount: 0,
+    documentType: dt, documentTypeVersion: '1.0', dateTimeIssued: eipDwIso_(inp.issued, inp.now), taxpayerActivityCode: String(iss.act || ''), internalID: iid,
+    invoiceLines: lines, totalSalesAmount: sumS, totalDiscountAmount: sumD, netAmount: sumN, taxTotals: TO.length ? TO.map(function (k) { return { taxType: k, amount: TT[k] }; }) : [{ taxType: tt, amount: 0 }], totalAmount: eipDwR5_(sumN + sumT - sumW), totalItemsDiscountAmount: 0, extraDiscountAmount: 0,
     signatures: [{ signatureType: 'I', value: EIP_DW_SIG_ }], purchaseOrderReference: '', purchaseOrderDescription: '', salesOrderReference: '', salesOrderDescription: '', proformaInvoiceNumber: '',
     payment: { bankName: '', bankAccountNo: '', swiftCode: '' }, delivery: { approach: '', packaging: '' } };
   if (inp.sdd && /^\d{4}-\d{2}-\d{2}$/.test(String(inp.sdd))) doc.serviceDeliveryDate = String(inp.sdd);
+  if (dt !== 'I' && refs.length) doc.references = refs.slice(0, 10);
+  if (inp.free && rt === 'P' && !rid && doc.totalAmount >= 50000) errs.push('الإجمالي 50,000 جنيه أو أكتر ⇒ الرقم القومي للمستلم (P) إجباري');
   // اتساق الإجماليات (نفس اللي البوابة بتفحصه)
   var chk = eipDwR5_(lines.reduce(function (a, l) { return a + l.total; }, 0));
   if (Math.abs(chk - doc.totalAmount) > 0.00001) errs.push('الإجماليات مش متسقة (' + chk + ' ≠ ' + doc.totalAmount + ')');
-  return { doc: doc, errs: errs, iid: iid, total: doc.totalAmount, vat: sumT };
+  return { doc: doc, errs: errs, iid: iid, total: doc.totalAmount, vat: sumT, wh: sumW };
 }
 /* ── الأرقام المعتمدة من خانة «فاتورة إلكترونية» على ملف الوزارة (654): «3807» · «3807-3809» · «3807، 3810» ⇒ [أرقام] أو null لو نص مش مفهوم ── */
 function eipDwNums_(inv) {
@@ -65761,6 +65779,725 @@ function einvSmX_() { var p = document.getElementById('einvSetPanel'); if (p) p.
     if (document.getElementById('einvVoDlg')) { einvVoDlgX_(); e.preventDefault(); return; }
     var p = document.getElementById('einvSetPanel'); if (p && p.innerHTML && document.body.classList.contains('einv-setm') && einvSmOn_()) { einvSmX_(); e.preventDefault(); }
   });
+})();
+/* ───── (V4.899 · einvhub899) 🧾 «الفاتورة الإلكترونية» = مكان واحد لكل خدمات البوابة المتاحة — طلب المالك 17/12:
+   «وحذف مسودة، وإنشاء مسودة أو الإرسال مباشرة من داخل شاشة الفاتورة الإلكترونية أيضاً، وعمل كل خدمات الفاتورة الإلكترونية المتاحة والتقارير من داخل الشاشة».
+   ① «📝 المسودات»: خانة لكل صف + «تحديد الكل» · لكل صف وللمحدد: «🔄 تجهيز للإرسال» (دالة الحافة einv ⇒ draft_ready: GET المسودة زي ما هي ⇒ PUT بنفس المستند
+      + clientsidevalidationresult = زرار «حفظ» البوابة) و«🗑 حذف» (draft_delete بتأكيد) · «➕ من ملفات العمرة» = نافذة «📝 إنشاء مسودات على البوابة» نفسها (eipDw* — نفس الباني)
+      لحساب بوابة العمرة المربوط بالشركة (einv_draft_issuer.acc، وإلا اختيار الحساب) · «➕ فاتورة جديدة (مسودة)» + «✏️ تعديل» = المحرر الحر (einvNw* تحت).
+      الصلاحية einv.draftw (المدير دايماً) + p2.einv_draft_w (من einv_draft_links) + localStorage v896_off_eipdraft — والسيرفر بيتحقق تاني (einv_draft_w_ok).
+   ② «✍️ تسجيل وإرسال من البوابة»: بيفتح صفحة المسودات على البوابة (البيئة من الإعدادات) في تاب جديد — التوقيع بالتوكن على الكمبيوتر اللي عليه؛ البرنامج **ما بيوقّعش ولا بيبعت**
+      (المرحلة 2 التوقيع والمرحلة 3 الإرسال كل واحدة محتاجة موافقة صريحة منفصلة من المالك).
+   ③ «🚦 الحالات والطلبات»: من الفواتير المتزامنة (قراءة بس، من غير نداء للبوابة): عدد كل حالة للمصدرة والمستلمة + «تحتاج انتباه» (غير صالحة بالسبب · مرفوضة · ملغاة
+      · طلبات إلغاء/رفض معلّقة · لسه بتتراجع) بالضغط ⇒ التفاصيل · وفي التفاصيل: «🧪 نتيجة التحقق» خطوة بخطوة بالأخطاء + طلبات الإلغاء/الرفض ومواعيدها
+      · قائمة الخدمات المتاحة من الشاشة واللي محتاجة موافقة.
+   إضافة بس (لفّ einvDrShow_/einvDrTbl_/einvDrDetPaint_/einvTabs_/einvLoadTab_/einvDraw_/einvDocHtml_/eipDwClose_ من غير تعديل جسمها).
+   الإيقاف: localStorage.v899_off_einvhub='1' ⇒ الشاشة زي ما كانت بالظبط. ───── */
+function einvHubOn_() { try { return localStorage.getItem('v899_off_einvhub') !== '1'; } catch (e) { return true; } }
+var EIVH = { sel: {}, w: null, on: null, at: 0, busy: false, res: null };
+function einvHubPermW_() { return typeof hasPermission === 'function' && (hasPermission('admin') || hasPermission('all') || hasPermission('einv.draftw')); }
+function einvHubW_() { return einvHubOn_() && typeof eipDwOn_ === 'function' && eipDwOn_() && einvHubPermW_() && EIVH.w !== false && EIVH.on !== false; }
+function einvHubEnv_() { return String((EIV.ov && EIV.ov.env) || (typeof EIPDW === 'object' && EIPDW && EIPDW.env) || 'prod'); }
+function einvHubPortal_(p) { return (einvHubEnv_() === 'preprod' ? 'https://preprod.invoicing.eta.gov.eg' : 'https://invoicing.eta.gov.eg') + (p || ''); }
+function einvHubSign_() { try { window.open(einvHubPortal_('/documents/drafts'), '_blank', 'noopener'); } catch (e) { } }
+function einvHubSignBtn_(sm) {
+  var T = einvT_;
+  return '<button class="einv-btn' + (sm ? ' sm' : '') + '" id="einvHubSign' + (sm ? 'D' : '') + '" onclick="einvHubSign_()" title="' + einvE_(T('يفتح صفحة المسودات على بوابة الضرائب في تاب جديد — التوقيع والإرسال من هناك بالتوكن (Egypt Trust) على الكمبيوتر اللي عليه التوكن. البرنامج ما بيوقّعش ولا بيبعت.',
+    'Opens the drafts page on the tax portal in a new tab — sign and submit there with the token (Egypt Trust) on the PC that has it. The program does not sign or submit.')) + '">✍️ ' + T('تسجيل وإرسال من البوابة', 'Sign & submit on the portal') + ' ↗</button>';
+}
+function einvHubErr_(x) { return typeof eipDwErrAr_ === 'function' ? eipDwErrAr_(x) : einvErrTxt_(x); }
+(function () {
+  var st = document.createElement('style'); st.id = 'einvHubCss';
+  st.textContent = '#einvRoot.einv-st-on .einv-search, #einvRoot.einv-st-on .einv-act > button, #einvRoot.einv-st-on #einvCnt, #einvRoot.einv-st-on #einvHfChip{ display:none !important; }' +
+    '#section-einv .einv-hubb{ display:flex; flex-wrap:wrap; gap:8px; align-items:center; background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:6px 10px; margin-bottom:8px; font-size:13px; } #section-einv .einv-hubb:empty{ display:none; }' +
+    '#section-einv .einv-hubc{ width:30px; text-align:center; } #section-einv .einv-hubc input{ width:16px; height:16px; cursor:pointer; vertical-align:middle; }' +
+    '#section-einv .einv-hubres table{ font-size:12.5px; } #section-einv .einv-hubres .ok{ color:#15803d; } #section-einv .einv-hubres .ko{ color:#b91c1c; }' +
+    '#section-einv .einv-stxk{ display:flex; flex-wrap:wrap; gap:10px; margin-bottom:10px; } #section-einv .einv-stxc{ flex:1 1 320px; background:#fff; border:1px solid #e2e8f0; border-radius:12px; padding:8px 12px; }' +
+    '#section-einv .einv-stxc > b{ display:block; margin-bottom:6px; } #section-einv .einv-stxp{ display:inline-flex; gap:4px; align-items:center; border-radius:999px; padding:2px 10px; margin:0 0 4px; margin-inline-end:6px; font-size:12.5px; border:1px solid #e2e8f0; background:#f8fafc; cursor:pointer; }' +
+    '#section-einv .einv-stxp.on{ outline:2px solid #0ea5e9; } #section-einv .einv-stxp.z{ opacity:.55; } #section-einv .einv-stxp b{ font-variant-numeric:tabular-nums; }' +
+    '#section-einv .einv-stxp.inv, #section-einv .einv-stxp.rej{ background:#fef2f2; border-color:#fecaca; color:#991b1b; } #section-einv .einv-stxp.can{ background:#f1f5f9; color:#334155; } #section-einv .einv-stxp.req{ background:#fffbeb; border-color:#fde68a; color:#92400e; } #section-einv .einv-stxp.ok{ background:#f0fdf4; border-color:#bbf7d0; color:#166534; } #section-einv .einv-stxp.sub{ background:#eff6ff; border-color:#bfdbfe; color:#1e40af; }' +
+    '#section-einv .einv-svc{ margin-top:12px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:6px 12px; font-size:13px; } #section-einv .einv-svc summary{ cursor:pointer; font-weight:700; } #section-einv .einv-svc li{ margin:2px 0; }' +
+    '.einv-val{ margin-top:10px; border:1px solid #e2e8f0; border-radius:10px; padding:6px 10px; font-size:13px; } .einv-val.bad{ border-color:#fca5a5; background:#fffafa; } .einv-val summary{ cursor:pointer; font-weight:700; } .einv-val ul{ margin:2px 0; padding-inline-start:18px; } .einv-val code{ font-size:11.5px; }';
+  document.head.appendChild(st);
+})();
+// صلاحية الكتابة الفعلية من القاعدة (p2.einv_draft_w + einv.draftw) + الشركات وبيانات المُصدر (acc) — نداء واحد كل دقيقة بالكتير
+function einvHubWLoad_(force) {
+  if (!einvHubOn_() || !einvHubPermW_() || typeof eipDwLinks_ !== 'function' || typeof EIPDW !== 'object') return Promise.resolve();
+  if (!force && EIVH.at && Date.now() - EIVH.at < 60000) return Promise.resolve();
+  var cos = einvCos_().map(function (c) { return { rin: String(c.rin), nm: String(c.nm || c.rin), on: c.on !== false }; }).filter(function (c) { return /^\d{9}$/.test(c.rin); });
+  if (!cos.length) return Promise.resolve();
+  EIPDW.cos = cos; EIPDW.env = einvHubEnv_(); EIVH.at = Date.now();
+  return eipDwLinks_(true).then(function () { EIVH.w = typeof EIPDW.w === 'boolean' ? EIPDW.w : EIVH.w; EIVH.on = EIPDW.on !== false; });
+}
+// ── ① تبويب «📝 المسودات»: الأزرار + التحديد + الإجراءات ──
+function einvHubDrBar_() {
+  if (!einvHubOn_() || EIV.tab !== 'draft') return;
+  var dr = document.getElementById('einvDr'); if (!dr) return; var T = einvT_, W = einvHubW_(), NW = W && typeof einvNwOn_ === 'function' && einvNwOn_();
+  var nt = dr.querySelector('.einv-note'); if (nt) nt.innerHTML = '📝 ' + T('مسودات بوابة الضرائب وقت الطلب (مش بتتخزن). من هنا: ➕ فاتورة جديدة بأي كود · ➕ من ملفات العمرة · ✏️ تعديل · 🔄 تجهيز للإرسال · 🗑 حذف. التوقيع والإرسال من البوابة نفسها بالتوكن (✍️) — البرنامج ما بيوقّعش ولا بيبعت.',
+    'Tax portal drafts, fetched on demand (not stored). From here: ➕ new invoice with any code · ➕ from Umrah files · ✏️ edit · 🔄 make ready to submit · 🗑 delete. Signing and submitting happen on the portal itself with the token (✍️) — the program does not sign or submit.');
+  ['einvHubNew', 'einvHubSign', 'einvNwBtn'].forEach(function (id) { var x = document.getElementById(id); if (x) x.remove(); });
+  var ref = document.getElementById('einvDrRef');
+  if (ref) ref.insertAdjacentHTML('afterend', (NW ? '<button class="einv-btn pri" id="einvNwBtn" onclick="einvNw_()" title="' + einvE_(T('مسودة فاتورة/إشعار بأي كود صنف وأي بيانات — زي «مستند جديد» على البوابة', 'An invoice/note draft with any item code and any data — like «New document» on the portal')) + '">➕ ' + T('فاتورة جديدة (مسودة)', 'New invoice (draft)') + '</button>' : '') +
+    (W ? '<button class="einv-btn" id="einvHubNew" onclick="einvHubNew_()" title="' + einvE_(T('نافذة «إنشاء مسودات على البوابة» من ملفات العمرة اللي أرقامها معتمدة (نفس نافذة تجهيز فواتير العمرة)', 'The «Create drafts on the portal» window from Umrah files with approved numbers (same window as the Umrah invoice prep screen)')) + '">➕ ' + T('من ملفات العمرة', 'From Umrah files') + '</button>' : '') + einvHubSignBtn_());
+  var tb = document.getElementById('einvDrTbl');
+  if (tb && !document.getElementById('einvHubBar')) tb.insertAdjacentHTML('beforebegin', '<div id="einvHubBar" class="einv-hubb"></div><div id="einvHubRes" class="einv-hubres"></div>');
+  einvHubBarPaint_(); einvHubResPaint_();
+}
+function einvHubRow_(co, id) { var x = EIVD.d[co]; return (x && (x.rows || []).filter(function (w) { return w.id === id; })[0]) || null; }
+function einvHubDrDeco_() {
+  if (!einvHubOn_() || EIV.tab !== 'draft') return;
+  var t = document.querySelector('#einvDrTbl table'); if (!t || t.getAttribute('data-hub')) return; t.setAttribute('data-hub', '1');
+  var T = einvT_, E = einvE_, W = einvHubW_(), NW = W && typeof einvNwOn_ === 'function' && einvNwOn_(), hr = t.querySelector('thead tr');
+  if (hr) { if (W) hr.insertAdjacentHTML('afterbegin', '<th class="einv-hubc"><input type="checkbox" id="einvHubAll" onclick="event.stopPropagation()" onchange="einvHubAll_(this.checked)" title="' + T('تحديد كل الظاهر', 'Select all shown') + '"></th>'); hr.insertAdjacentHTML('beforeend', '<th>' + T('إجراء', 'Action') + '</th>'); }
+  [].forEach.call(t.querySelectorAll('tbody tr'), function (tr) {
+    var id = tr.getAttribute('data-id'), co = tr.getAttribute('data-co');
+    if (!id) { var td = tr.querySelector('td[colspan]'); if (td) td.colSpan = td.colSpan + (W ? 2 : 1); return; }
+    var w = einvHubRow_(co, id) || {}, k = co + '|' + id, a = '';
+    if (W) tr.insertAdjacentHTML('afterbegin', '<td class="einv-hubc" onclick="event.stopPropagation()"><input type="checkbox" data-hk="' + E(k) + '"' + (EIVH.sel[k] ? ' checked' : '') + ' onchange="einvHubSel_(this)"></td>');
+    if (W && w.rd !== true) a += '<button class="einv-btn sm" data-ha="ready" onclick="event.stopPropagation();einvHubOne_(\'ready\',this)" title="' + T('حفظ المسودة بنتيجة التحقق (زي «حفظ» في البوابة) ⇒ جاهزة للإرسال', 'Save the draft with the validation result (like «Save» on the portal) ⇒ ready to submit') + '">🔄 ' + T('تجهيز للإرسال', 'Make ready') + '</button> ';
+    else if (w.rd === true) a += '<span class="einv-pill ok">✓ ' + T('جاهزة', 'Ready') + '</span> ';
+    if (NW) a += '<button class="einv-btn sm" data-ha="edit" onclick="event.stopPropagation();einvNwEdit_(this.closest(\'tr\').getAttribute(\'data-co\'),this.closest(\'tr\').getAttribute(\'data-id\'))" title="' + T('تعديل المسودة في المحرر', 'Edit the draft in the editor') + '">✏️</button> ';
+    if (W) a += '<button class="einv-btn sm" data-ha="delete" onclick="event.stopPropagation();einvHubOne_(\'delete\',this)" title="' + T('حذف المسودة من البوابة', 'Delete the draft on the portal') + '">🗑</button>';
+    tr.insertAdjacentHTML('beforeend', '<td class="text-nowrap" data-hact="1">' + a + '</td>');
+  });
+  einvHubBarPaint_();
+}
+function einvHubSel_(cb) { var k = cb.getAttribute('data-hk'); if (cb.checked) EIVH.sel[k] = 1; else delete EIVH.sel[k]; einvHubBarPaint_(); }
+function einvHubAll_(on) { [].forEach.call(document.querySelectorAll('#einvDrTbl input[data-hk]'), function (c) { c.checked = on; var k = c.getAttribute('data-hk'); if (on) EIVH.sel[k] = 1; else delete EIVH.sel[k]; }); einvHubBarPaint_(); }
+function einvHubClr_() { EIVH.sel = {}; [].forEach.call(document.querySelectorAll('#einvDrTbl input[data-hk]'), function (c) { c.checked = false; }); einvHubBarPaint_(); }
+function einvHubPick_() {
+  var out = [];
+  Object.keys(EIVH.sel).forEach(function (k) { var i = k.indexOf('|'), co = k.slice(0, i), id = k.slice(i + 1), w = EIVD.d[co] ? einvHubRow_(co, id) : null; if (w) out.push({ co: co, id: id, w: w }); else if (EIVD.d[co]) delete EIVH.sel[k]; });
+  return out;
+}
+function einvHubBarPaint_() {
+  var b = document.getElementById('einvHubBar'); if (!b) return; var T = einvT_;
+  if (!einvHubW_()) { b.innerHTML = einvHubPermW_() && (EIVH.w === false || EIVH.on === false) ? '<span class="einv-mut">⚠️ ' + (EIVH.on === false ? T('إنشاء/تعديل المسودات موقوف من مفاتيح الإيقاف (einv_draft_w) — عرض بس.', 'Draft writing is switched off (einv_draft_w) — view only.') : T('صلاحية «إنشاء مسودات على البوابة» مش متاحة لحسابك من القاعدة — عرض بس.', 'The «Create drafts on the portal» permission is not available for your account — view only.')) + '</span>' : ''; return; }
+  var P = einvHubPick_(), n = P.length, nr = P.filter(function (x) { return x.w.rd !== true; }).length;
+  b.innerHTML = '<span>' + T('المحدد: ', 'Selected: ') + '<b id="einvHubN">' + n + '</b></span>' +
+    '<button class="einv-btn sm pri" id="einvHubRdy" ' + (nr && !EIVH.busy ? '' : 'disabled') + ' onclick="einvHubRun_(\'ready\')">🔄 ' + T('تجهيز للإرسال', 'Make ready') + ' (' + nr + ')</button>' +
+    '<button class="einv-btn sm" id="einvHubDel" ' + (n && !EIVH.busy ? '' : 'disabled') + ' onclick="einvHubRun_(\'delete\')">🗑 ' + T('حذف', 'Delete') + ' (' + n + ')</button>' +
+    (n ? '<button class="einv-btn sm" onclick="einvHubClr_()">' + T('إلغاء التحديد', 'Clear selection') + '</button>' : '') +
+    '<span class="einv-mut">' + T('«تجهيز للإرسال» = حفظ المسودة زي ما هي بنتيجة التحقق (زي زرار «حفظ» في البوابة) ⇒ «جاهزة للإرسال». من غير توقيع ولا إرسال.', '«Make ready» = save the draft as is with the validation result (like «Save» on the portal) ⇒ «Ready to submit». No signing or submitting.') + '</span>';
+  var all = document.getElementById('einvHubAll');
+  if (all) { var cs = document.querySelectorAll('#einvDrTbl input[data-hk]'), c = 0; [].forEach.call(cs, function (x) { if (x.checked) c++; }); all.checked = cs.length > 0 && c === cs.length; all.indeterminate = c > 0 && c < cs.length; }
+}
+function einvHubResPaint_() {
+  var o = document.getElementById('einvHubRes'); if (!o) return; var R = EIVH.res, T = einvT_, E = einvE_; if (!R) { o.innerHTML = ''; return; }
+  o.innerHTML = (R.busy ? '<div class="einv-drb" id="einvHubProg">⏳ ' + (R.op === 'ready' ? T('بيجهّز المسودات على البوابة… ', 'Making drafts ready on the portal… ') : T('بيحذف المسودات من البوابة… ', 'Deleting drafts on the portal… ')) + R.R.length + '/' + R.n + '</div>' : '') +
+    (R.R.length ? '<div class="einv-tbl mb-2"><table class="table table-sm mb-0"><thead><tr><th>' + T('الشركة', 'Company') + '</th><th>' + T('الرقم الداخلي', 'Internal ID') + '</th><th>' + T('رقم المسودة', 'Draft ID') + '</th><th>' + T('النتيجة', 'Result') + '</th></tr></thead><tbody>' +
+      R.R.map(function (x) { return '<tr><td>' + E(einvCoNm_(x.co).slice(0, 40)) + '</td><td dir="ltr" class="text-start">' + E(x.iid) + '</td><td dir="ltr" class="text-start einv-mut">' + E(x.id) + '</td><td class="' + (x.ok ? 'ok' : 'ko') + '">' +
+        (x.ok ? (R.op === 'delete' ? '🗑 ' + T('اتمسحت من البوابة', 'Deleted on the portal') : x.rd === true ? '✅ ' + T('جاهزة للإرسال', 'Ready to submit') : x.rd === false ? '⚠️ ' + T('اتحفظت بس البوابة لسه شايفاها مش جاهزة', 'Saved, but the portal still sees it as not ready') : '✅ ' + T('اتحفظت', 'Saved')) +
+          (x.warn && x.warn.length ? '<div class="einv-mut">' + x.warn.map(E).join('<br>') + '</div>' : '') : '❌ ' + E(x.msg)) + '</td></tr>'; }).join('') + '</tbody></table></div>' : '');
+}
+function einvHubOne_(op, btn) {
+  var tr = btn && btn.closest('tr'); if (!tr) return; var co = tr.getAttribute('data-co'), id = tr.getAttribute('data-id'), w = einvHubRow_(co, id); if (!w) return;
+  einvHubRun_(op, [{ co: co, id: id, w: w }]);
+}
+// بعد أي كتابة: المسودات والروابط تتقري تاني (قايمة المسودات + جاهزيتها في شاشة التجهيز)
+function einvHubDirty_(cos) {
+  Object.keys(cos).forEach(function (c) { delete EIVD.d[c]; Object.keys(EIVD.dc).forEach(function (k) { if (k.indexOf(c + ':') === 0) delete EIVD.dc[k]; }); });
+  if (typeof EIPDW === 'object' && EIPDW) EIPDW.lkAt = 0;
+  if (typeof EIPST === 'object' && EIPST) EIPST.drAt = 0;
+}
+function einvHubRun_(op, items) {
+  if (EIVH.busy || !einvHubW_()) return; var T = einvT_;
+  items = (items || einvHubPick_()).slice(); if (op === 'ready') items = items.filter(function (x) { return x.w.rd !== true; }); if (!items.length) return;
+  var ls = items.slice(0, 10).map(function (x) { return '• ' + (x.w.iid || x.id) + ' — ' + einvCoNm_(x.co); }).join('\n') + (items.length > 10 ? '\n… +' + (items.length - 10) : '');
+  var msg = op === 'ready' ? T('تجهيز ', 'Make ') + items.length + T(' مسودة للإرسال على بوابة الضرائب؟\n(حفظ المسودة زي ما هي بنتيجة التحقق — من غير توقيع ولا إرسال)\n\n', ' draft(s) ready to submit on the tax portal?\n(saves the draft as is with the validation result — no signing or submitting)\n\n') + ls
+    : T('حذف ', 'Delete ') + items.length + T(' مسودة نهائياً من بوابة الضرائب؟\n\n', ' draft(s) permanently from the tax portal?\n\n') + ls;
+  if (!confirm(msg)) return;
+  var jobs = [];
+  if (op === 'ready') { var by = {}, ord = []; items.forEach(function (x) { if (!by[x.co]) { by[x.co] = []; ord.push(x.co); } by[x.co].push(x); }); ord.forEach(function (co) { for (var i = 0; i < by[co].length; i += 10) jobs.push({ co: co, xs: by[co].slice(i, i + 10) }); }); }
+  else items.forEach(function (x) { jobs.push({ co: x.co, xs: [x] }); });
+  var R = [], run = EIVH.res = { op: op, R: R, n: items.length, busy: true }; EIVH.busy = true; einvHubBarPaint_(); einvHubResPaint_();
+  var step = function (i) {
+    if (i >= jobs.length) return Promise.resolve();
+    var J = jobs[i], body = op === 'ready' ? { action: 'draft_ready', co: J.co, ids: J.xs.map(function (x) { return x.id; }) } : { action: 'draft_delete', co: J.co, id: J.xs[0].id, iid: J.xs[0].w.iid || '' };
+    return einvEdge_(body).then(function (j) {
+      var rs = j && Array.isArray(j.res) ? j.res : [];
+      J.xs.forEach(function (x, k) {
+        var y = rs.filter(function (z) { return z && z.id === x.id; })[0] || rs[k] || null;
+        R.push({ co: x.co, id: x.id, iid: x.w.iid || (y && y.iid) || '', ok: !!(y && y.ok), rd: y ? y.rd : undefined, warn: y && y.warn, msg: y ? (y.ok ? '' : einvHubErr_(y)) : einvHubErr_(j && (j.err || j.error) ? { err: j.err || 'portal', msg: j.msg || j.error } : { err: 'net' }) });
+      });
+      einvHubResPaint_(); return step(i + 1);
+    });
+  };
+  step(0).then(function () {
+    EIVH.busy = false; run.busy = false; var ok = R.filter(function (x) { return x.ok; }).length, cos = {};
+    R.forEach(function (x) { if (x.ok) delete EIVH.sel[x.co + '|' + x.id]; cos[x.co] = 1; });
+    showToast(ok ? (op === 'ready' ? '✅ ' + T('اتجهّزت ', 'Made ready: ') + ok : '🗑 ' + T('اتمسحت ', 'Deleted: ') + ok) + (ok < R.length ? ' · ' + (R.length - ok) + T(' فشلت', ' failed') : '') : T('ولا مسودة اتنفذت', 'Nothing was done'), ok < R.length);
+    einvHubDirty_(cos);
+    if (EIV.tab === 'draft' && document.getElementById('einvDr')) { einvTabs_(); einvDrShow_(); } else einvHubResPaint_();
+  });
+}
+// تفاصيل المسودة: «✍️ تسجيل وإرسال من البوابة» + «✏️ تعديل» + «🔄 تجهيز» + «🗑 حذف» جنب «إرسال» المقفول
+function einvHubDet_(op) {
+  var O = EIVD.open; if (!O) return; var w = einvHubRow_(O.co, O.id) || O.row || { id: O.id }, ov = document.getElementById('einvDetOv');
+  if (op === 'edit') { if (ov) ov.remove(); return einvNwEdit_(O.co, O.id); }
+  if (op === 'delete' && ov) ov.remove();
+  einvHubRun_(op, [{ co: O.co, id: O.id, w: w }]);
+}
+// ── ➕ من ملفات العمرة: نفس نافذة التجهيز (eipDwOpen_) لحساب بوابة العمرة بتاع الشركة ──
+function einvHubPickDlg_(title, L, cb) {
+  var old = document.getElementById('einvHubPick'); if (old) old.remove();
+  var ov = document.createElement('div'); ov.className = 'einv-ov'; ov.id = 'einvHubPick'; ov.onclick = function (e) { if (e.target === ov) ov.remove(); };
+  ov.innerHTML = '<div class="einv-dlg" style="max-width:560px"' + (einvEn_() ? ' dir="ltr"' : '') + '><div class="einv-hd"><b>' + einvE_(title) + '</b><span style="flex:1"></span><button class="einv-btn sm" onclick="this.closest(\'.einv-ov\').remove()">✕</button></div><div class="einv-bd">' +
+    L.map(function (x, i) { return '<button class="einv-btn d-block w-100 mb-1" style="text-align:start" data-i="' + i + '">' + einvE_(x[1]) + '</button>'; }).join('') + '</div></div>';
+  document.body.appendChild(ov);
+  [].forEach.call(ov.querySelectorAll('button[data-i]'), function (b) { b.onclick = function () { ov.remove(); cb(L[+b.getAttribute('data-i')][0]); }; });
+}
+function einvHubNew_() {
+  if (!einvHubW_()) return; var T = einvT_;
+  if (typeof eipDwOpen_ !== 'function' || typeof eipCan_ !== 'function' || !eipCan_('view') || !eipDwCan_()) { showToast(T('إنشاء المسودات من ملفات العمرة محتاج صلاحية «تجهيز الفواتير الإلكترونية»', 'Creating drafts from Umrah files needs the «E-invoice prep» permission'), true); return; }
+  var cos = einvCos_().filter(function (c) { return c.on !== false; }), sel = einvDrSel_().filter(Boolean);
+  var rin = EIV.co || (sel.length === 1 ? sel[0] : cos.length === 1 ? cos[0].rin : '');
+  einvHubWLoad_(true).then(function () {
+    if (!einvHubW_()) { einvHubBarPaint_(); return; }
+    if (rin) return einvHubNewCo_(rin);
+    einvHubPickDlg_(T('اختار الشركة اللي هتتعمل لها المسودات', 'Choose the company to create drafts for'), cos.map(function (c) { return [c.rin, einvCoSn_(c) + ' (' + c.rin + ')']; }), einvHubNewCo_);
+  });
+}
+function einvHubNewCo_(rin) {
+  var T = einvT_, I = (EIPDW.iss || {})[rin] || {}, acc = Number(I.acc) || 0;
+  if (acc) return einvHubNewAcc_(rin, acc);
+  euRpc_({}).then(function (j) {
+    var a = ((j && j.accs) || []).filter(function (x) { return x && x.id && x.enabled !== false; });
+    if (!a.length) { showToast(T('مفيش حسابات بوابة عمرة متسجلة', 'No Umrah portal accounts are registered'), true); return; }
+    if (a.length === 1) return einvHubNewAcc_(rin, Number(a[0].id));
+    einvHubPickDlg_(T('الشركة «', 'Company «') + einvCoNm_(rin) + T('» مش مربوطة بحساب بوابة عمرة — اختار الحساب اللي ملفاته بتتفوتر باسمها (المدير يحفظ الربط من «بيانات المُصدر» في النافذة)', '» is not linked to an Umrah portal account — choose the account whose files are invoiced in its name (the admin saves the link from «Issuer data» in the window)'),
+      a.map(function (x) { return [x.id, (x.co || x.name || '#' + x.id) + (x.name && x.co && x.name !== x.co ? ' — ' + x.name : '')]; }), function (id) { einvHubNewAcc_(rin, Number(id)); });
+  });
+}
+function einvHubNewAcc_(rin, acc) {
+  var T = einvT_, hd = eipDwHd_('📝 ' + T('إنشاء مسودات على البوابة', 'Create drafts on the portal') + ' — ' + eipE_(einvCoNm_(rin)));
+  if (EIP.acc !== acc) {   // نفس تصفير eipOpen_ لما الحساب يتغير
+    EIP.d = null; EIP.sel = {}; EIP.pils = {}; EIP.addr = {}; EIP.adOk = {}; EIP.hold = {}; EIP.open = null; EIP.tpl = null; EIP.lay = {}; EIP.layH = ''; EIP.ge = null; EIP.fq = null; EIP.amt = {}; EIP.amtH = ''; EIP.lk = {}; EIP.amD = {}; EIP.amP = null; EIP.pf = null; EIP.ptlMan = '';
+    EIP.acc = acc; var ov = document.getElementById('eipOv'); if (ov) ov.innerHTML = '';
+    try { sessionStorage.setItem('v894_eip_acc', String(acc)); } catch (e) { }
+  }
+  eipDwBox_(hd + '<div class="eip-load">⏳ ' + T('بيحمّل ملفات العمرة…', 'Loading Umrah files…') + '</div>');
+  Promise.all([eipLayLoad_(), eipAmtLoad_(), eipRpc_({ a: 'list', acc: acc, h: (EIP.d && EIP.d.h) || undefined })]).then(function (A) {
+    var j = A[2]; if (EIP.acc !== acc) return;
+    if (!j || j.err || j.error || j.message || j.ok === false) { eipDwBox_(hd + '<div class="alert alert-danger m-3">' + eipE_(eipErr_(j)) + '</div>'); return; }
+    if (!j.same) EIP.d = j;
+    EIPDW.pick = rin; EIPDW.busy = false;
+    if (!eipDwFiles_().length) { eipDwBox_(hd + '<div class="alert alert-info m-3">' + eipE_(T('مفيش ملفات لـ «', 'No files for «') + (EIP.d.co || '') + T('» عليها أرقام فواتير معتمدة (خانة «فاتورة إلكترونية» في ملفات الوزارة) — اعتمد الأرقام من «🧾 تجهيز فواتير العمرة» الأول.', '» with approved invoice numbers — approve the numbers from «🧾 Umrah invoice prep» first.')) + '</div>'); return; }
+    eipDwOpen_();
+  });
+}
+// ── ③ «🚦 الحالات والطلبات» (من الفواتير المتزامنة — من غير نداء للبوابة) ──
+var EIVX = { f: 'att', tried: {} };
+var EINV_STX_ = { ok: ['✅', 'صالحة', 'Valid'], sub: ['⏳', 'مُرسلة — لسه بتتراجع', 'Submitted — under validation'], req: ['✋', 'طلب إلغاء/رفض معلّق', 'Pending cancel/reject request'], inv: ['❌', 'غير صالحة', 'Invalid'], rej: ['⛔', 'مرفوضة', 'Rejected'], can: ['🚫', 'ملغاة', 'Cancelled'], oth: ['•', 'أخرى', 'Other'] };
+function einvStxCan_() { return einvHubOn_() && einvCan_(); }
+function einvStxCls_(r) {
+  var s = String((r && r.s) || '').toLowerCase(), x = (r && r.x) || {};
+  if (s === 'invalid') return 'inv'; if (s === 'rejected') return 'rej'; if (s === 'cancelled') return 'can';
+  if (x.cancelReq || x.rejectReq) return 'req'; if (s === 'submitted') return 'sub'; if (s === 'valid') return 'ok'; return 'oth';
+}
+function einvStxAll_() {
+  var out = [];
+  ['iss', 'rec'].forEach(function (k) { var c = EIV.c[k]; (c && c.rows || []).forEach(function (r) { if (einvCsL_().length && !(einvCsIn_(r.ii) || einvCsIn_(r.ri))) return; out.push({ r: r, k: k, c: einvStxCls_(r) }); }); });
+  return out;
+}
+function einvStxAtt_(c) { return c === 'inv' || c === 'rej' || c === 'can' || c === 'req' || c === 'sub'; }
+function einvStxTab_() {
+  var t = document.getElementById('einvTabs'); if (!t || !einvStxCan_()) return; var n = 0;
+  if (EIV.c.iss || EIV.c.rec) einvStxAll_().forEach(function (o) { if (o.c === 'inv' || o.c === 'rej' || o.c === 'req') n++; });
+  t.insertAdjacentHTML('beforeend', '<button class="' + (EIV.tab === 'stx' ? 'on' : '') + '" data-stx="stx" onclick="einvTab_(\'stx\')">🚦 ' + einvT_('الحالات والطلبات', 'Statuses & requests') + (n ? ' <i>' + n.toLocaleString('en-US') + '</i>' : '') + '</button>');
+}
+function einvStxLeave_() { var root = document.getElementById('einvRoot'); if (!root || !root.classList.contains('einv-st-on')) return; root.classList.remove('einv-st-on'); if (!root.getAttribute('class')) root.removeAttribute('class'); }
+function einvStxSet_(f) { EIVX.f = f; einvStxShow_(); }
+function einvStxRef_() { EIVX.tried = {}; var b = document.getElementById('einvBody'); if (b) b.innerHTML = '<div class="text-muted p-3">' + einvT_('⏳ جارٍ التحميل…', '⏳ Loading…') + '</div>'; Promise.all(['iss', 'rec'].map(function (k) { return einvAllGet_(k); })).then(function () { if (EIV.tab === 'stx') { einvTabs_(); einvStxShow_(); } }); }
+function einvStxSvc_() {
+  var T = einvT_, li = function (a) { return '<li>' + a + '</li>'; };
+  return '<details class="einv-svc" id="einvSvc"><summary>📋 ' + T('خدمات بوابة الفاتورة الإلكترونية المتاحة من الشاشة دي', 'E-invoice portal services available from this screen') + '</summary><ul class="mb-1">' +
+    li('📤📥🗂️ ' + T('الفواتير المصدرة والمستلمة (بحث البوابة documents/search بالمزامنة) — بحث/فلاتر/Excel/تحديد', 'Issued & received documents (portal documents/search via sync) — search/filters/Excel/selection')) +
+    li('🔎 ' + T('تفاصيل أي مستند (documents/{uuid}/details): البنود، الضرائب، العناوين، «🧪 نتيجة التحقق» خطوة بخطوة، مهلة وطلبات الإلغاء/الرفض', 'Document details (documents/{uuid}/details): lines, taxes, addresses, «🧪 validation result» step by step, cancel/reject deadlines and requests')) +
+    li('📄 ' + T('PDF البوابة + 🖨 طباعة بتصميمنا + تنزيل PDF بالجملة', 'Portal PDF + 🖨 our print design + bulk PDF download')) +
+    li('🧾 ' + T('الإيصالات (receipts/search)', 'Receipts (receipts/search)') + ' · 🏷️ ' + T('أكواد الأصناف (codetypes/requests/my)', 'Item codes (codetypes/requests/my)')) +
+    li('📝 ' + T('المسودات: عرض + ➕ فاتورة/إشعار جديد بأي كود + ➕ من ملفات العمرة + ✏️ تعديل + 🔄 تجهيز للإرسال + 🗑 حذف (بموافقة المالك — المرحلة 1)', 'Drafts: view + ➕ new invoice/note with any code + ➕ from Umrah files + ✏️ edit + 🔄 make ready + 🗑 delete (owner-approved — stage 1)')) +
+    li('🚦 ' + T('الحالات والطلبات (التبويب ده) · 📊 التحليلات · 📑 التقارير · 🧾 إقرار ق.م', 'Statuses & requests (this tab) · 📊 Analytics · 📑 Reports · 🧾 VAT return')) +
+    '</ul><div class="einv-mut">⛔ ' + T('محتاجة موافقة صريحة منفصلة من المالك (مش متاحة): التوقيع (المرحلة 2) · الإرسال documentsubmissions (المرحلة 3) · إلغاء/رفض مستند · الرد على طلب إلغاء/رفض · طلب أكواد جديدة · قراءات إضافية مش متفعّلة في الحارس (المستندات الأخيرة documents/recent، المستند الخام raw، بيانات ممول/مستلم بالرقم).',
+      'Need a separate explicit owner approval (not available): signing (stage 2) · submitting via documentsubmissions (stage 3) · cancelling/rejecting a document · answering a cancel/reject request · requesting new codes · extra reads not enabled in the guard (recent documents, raw document, taxpayer/receiver lookup).') + '</div></details>';
+}
+function einvStxShow_() {
+  var b = document.getElementById('einvBody'), root = document.getElementById('einvRoot'); if (!b || EIV.tab !== 'stx') return;
+  if (root) root.classList.add('einv-st-on');
+  ['einvFlt', 'einvSum', 'einvHfChip'].forEach(function (id) { var x = document.getElementById(id); if (x) x.innerHTML = ''; }); var cn = document.getElementById('einvCnt'); if (cn) cn.textContent = '';
+  var T = einvT_, E = einvE_, need = ['iss', 'rec'].filter(function (k) { return !EIV.c[k] && !EIVX.tried[k]; });
+  if (need.length) {
+    need.forEach(function (k) { EIVX.tried[k] = 1; });
+    b.innerHTML = '<div class="text-muted p-3">' + T('⏳ جارٍ التحميل…', '⏳ Loading…') + '</div>';
+    Promise.all(need.map(function (k) { return einvAllGet_(k); })).then(function () { if (EIV.tab === 'stx') { einvTabs_(); einvStxShow_(); } });
+    return;
+  }
+  var A = einvStxAll_(), C = { iss: { n: 0 }, rec: { n: 0 } }; A.forEach(function (o) { C[o.k][o.c] = (C[o.k][o.c] || 0) + 1; C[o.k].n++; });
+  var L = function (c) { var x = EINV_STX_[c]; return x[0] + ' ' + T(x[1], x[2]); };
+  var chip = function (k, c) { var n = C[k][c] || 0; return '<span class="einv-stxp ' + c + (n ? '' : ' z') + (EIVX.f === k + ':' + c ? ' on' : '') + '" data-sf="' + k + ':' + c + '" onclick="einvStxSet_(\'' + k + ':' + c + '\')">' + L(c) + ' <b>' + n.toLocaleString('en-US') + '</b></span>'; };
+  var cards = '<div class="einv-stxk">' + ['iss', 'rec'].map(function (k) { return '<div class="einv-stxc" data-sk="' + k + '"><b>' + (k === 'iss' ? '📤 ' + T('المصدرة', 'Issued') : '📥 ' + T('المستلمة', 'Received')) + ' <span class="einv-mut">' + C[k].n.toLocaleString('en-US') + '</span>' + (EIV.c[k] && EIV.c[k].more ? ' <span class="einv-mut">' + T('(جزء — افتح التبويب للباقي)', '(partial — open the tab for the rest)') + '</span>' : '') + '</b>' + ['ok', 'sub', 'req', 'inv', 'rej', 'can'].map(function (c) { return chip(k, c); }).join('') + '</div>'; }).join('') + '</div>';
+  var f = EIVX.f, sel = A.filter(function (o) { if (f === 'att') return einvStxAtt_(o.c); if (f === 'all') return true; var p = f.split(':'); return o.k === p[0] && o.c === p[1]; });
+  sel.sort(function (a, b) { return String(b.r.it || '').localeCompare(String(a.r.it || '')); });
+  var fb = function (v, l) { return '<button class="einv-fc' + (f === v ? ' on' : '') + '" data-sf="' + v + '" onclick="einvStxSet_(\'' + v + '\')">' + l + '</button>'; };
+  var why = function (o) {
+    var r = o.r, x = r.x || {}, a = [];
+    if (r.sr) a.push(E(r.sr));
+    if (x.cancelReq) a.push('✋ ' + T('طلب إلغاء', 'Cancel request') + ' <span dir="ltr">' + E(einvDt_(x.cancelReq, 1) || x.cancelReq) + '</span>');
+    if (x.rejectReq) a.push('✋ ' + T('طلب رفض', 'Reject request') + ' <span dir="ltr">' + E(einvDt_(x.rejectReq, 1) || x.rejectReq) + '</span>');
+    if (x.cancelDelay) a.push(T('تأجيل الإلغاء', 'Cancel delayed') + ' <span dir="ltr">' + E(einvDt_(x.cancelDelay, 1) || x.cancelDelay) + '</span>');
+    if (x.rejectDelay) a.push(T('تأجيل الرفض', 'Reject delayed') + ' <span dir="ltr">' + E(einvDt_(x.rejectDelay, 1) || x.rejectDelay) + '</span>');
+    if (o.c === 'inv' && !r.sr) a.push(T('افتح التفاصيل ⇒ «🧪 نتيجة التحقق»', 'Open details ⇒ «🧪 Validation result»'));
+    return a.join(' · ');
+  };
+  var shown = sel.slice(0, 500);
+  b.innerHTML = '<div class="einv-stx" id="einvStx"><div class="einv-note">🚦 ' + T('حالات الفواتير وطلبات الإلغاء/الرفض من آخر مزامنة (قراءة بس — من غير نداء للبوابة). اضغط أي صف للتفاصيل ونتيجة التحقق خطوة بخطوة.', 'Document statuses and cancel/reject requests from the last sync (read-only — no portal call). Click any row for details and the step-by-step validation result.') + '</div>' + cards +
+    '<div class="einv-drt" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:8px">' + fb('att', '⚠️ ' + T('تحتاج انتباه', 'Needs attention')) + fb('all', T('الكل', 'All')) + ' <span class="einv-mut" id="einvStxCnt">' + sel.length.toLocaleString('en-US') + T(' مستند', ' documents') + '</span> <button class="einv-btn sm" onclick="einvStxRef_()">🔄 ' + T('تحديث', 'Refresh') + '</button></div>' +
+    '<div class="einv-tbl"><table class="table table-sm table-hover align-middle mb-0" id="einvStxTbl"><thead><tr><th>' + T('الاتجاه', 'Direction') + '</th><th>' + T('الرقم الداخلي', 'Internal ID') + '</th><th>' + T('الطرف', 'Party') + '</th><th>' + T('تاريخ الإصدار', 'Issue date') + '</th><th>' + T('الإجمالي', 'Total') + '</th><th>' + T('الحالة', 'Status') + '</th><th>' + T('السبب / الطلب', 'Reason / request') + '</th></tr></thead><tbody>' +
+    (shown.length ? shown.map(function (o) {
+      var r = o.r, pn = o.k === 'iss' ? (r.rn || r.ri || '') : (r.in || r.ii || '');
+      return '<tr class="einv-rw" data-u="' + E(r.u) + '" data-c="' + o.c + '" onclick="einvDet_(this.getAttribute(\'data-u\'))" style="cursor:pointer"><td><span class="einv-dir ' + (o.k === 'iss' ? 'i' : 'r') + '">' + (o.k === 'iss' ? T('مصدرة', 'Issued') : T('مستلمة', 'Received')) + '</span></td><td dir="ltr" class="text-start">' + E(r.n || '') + '</td><td>' + E(String(pn).slice(0, 60)) + '</td><td class="text-nowrap">' + einvDt_(r.it) + '</td><td class="text-end" dir="ltr">' + einvN_(r.tt) + '</td><td>' + einvSt_(r.s) + (o.c === 'req' ? ' <span class="einv-pill wr">✋</span>' : '') + '</td><td class="small">' + why(o) + '</td></tr>';
+    }).join('') : '<tr><td colspan="7" class="text-center text-muted py-4">' + (f === 'att' ? T('👌 مفيش مستندات محتاجة انتباه', '👌 No documents need attention') : T('مفيش مستندات', 'No documents')) + '</td></tr>') + '</tbody></table></div>' +
+    (sel.length > shown.length ? '<div class="einv-mut p-2">' + T('ظاهر أول 500', 'Showing the first 500') + '</div>' : '') + einvStxSvc_() + '</div>';
+}
+// ── «🧪 نتيجة التحقق» + طلبات الإلغاء/الرفض في عارض التفاصيل ──
+function einvHubVal_(d) {
+  d = d || {}; var F = d.full && typeof d.full === 'object' && !Array.isArray(d.full) ? d.full : {}, T = einvT_, E = einvE_, en = einvEn_();
+  var pk = function (k) { var v = d[k] != null && d[k] !== '' ? d[k] : F[k]; return v === '' ? null : v; };
+  var vr = pk('validationResults'), steps = vr && Array.isArray(vr.validationSteps) ? vr.validationSteps : [];
+  var errs = function (e, dp) {
+    if (!e || dp > 4) return ''; var a = Array.isArray(e) ? e : [e];
+    return a.map(function (x) { if (!x || typeof x !== 'object') return x ? '<li>' + E(x) + '</li>' : ''; var m = en ? (x.error || x.errorAr || x.message) : (x.errorAr || x.error || x.message);
+      return '<li>' + E(m || '') + (x.propertyPath ? ' <code dir="ltr">' + E(x.propertyPath) + '</code>' : '') + (x.errorCode ? ' <span class="einv-mut" dir="ltr">' + E(x.errorCode) + '</span>' : '') + (x.innerError ? '<ul>' + errs(x.innerError, dp + 1) + '</ul>' : '') + '</li>'; }).join('');
+  };
+  var bad = steps.some(function (s) { return s && String(s.status || '').toLowerCase() === 'invalid'; }) || (vr && String(vr.status || '').toLowerCase() === 'invalid');
+  var h = '';
+  if (steps.length) h += '<details class="einv-val' + (bad ? ' bad' : '') + '" id="einvVal"' + (bad ? ' open' : '') + '><summary>🧪 ' + T('نتيجة التحقق على البوابة', 'Portal validation result') + ': ' + (vr.status ? einvSt_(vr.status) : '') + ' <span class="einv-mut">(' + steps.length + T(' خطوة', ' steps') + ')</span></summary>' +
+    '<table class="table table-sm mb-0"><thead><tr><th>' + T('الخطوة', 'Step') + '</th><th>' + T('النتيجة', 'Result') + '</th><th>' + T('الأخطاء', 'Errors') + '</th></tr></thead><tbody>' +
+    steps.map(function (s) { s = s || {}; return '<tr><td dir="ltr" class="text-start">' + E(s.name || s.stepName || s.stepId || '') + '</td><td>' + einvSt_(s.status) + '</td><td>' + (s.error ? '<ul>' + errs(s.error, 0) + '</ul>' : '') + '</td></tr>'; }).join('') + '</tbody></table></details>';
+  var R = [['documentStatusReason', T('سبب الحالة', 'Status reason')], ['cancelRequestDate', T('طلب إلغاء', 'Cancel requested')], ['rejectRequestDate', T('طلب رفض', 'Reject requested')], ['cancelRequestDelayedDate', T('تأجيل طلب الإلغاء', 'Cancel request delayed')], ['rejectRequestDelayedDate', T('تأجيل طلب الرفض', 'Reject request delayed')],
+    ['declineCancelRequestDate', T('رفض طلب الإلغاء', 'Cancel request declined')], ['declineRejectRequestDate', T('رفض طلب الرفض', 'Reject request declined')], ['canbeCancelledUntil', T('الإلغاء مسموح لحد', 'Can be cancelled until')], ['canbeRejectedUntil', T('الرفض مسموح لحد', 'Can be rejected until')]];
+  var rq = R.map(function (x) { var v = pk(x[0]); if (v == null || typeof v === 'object') return ''; var dt = /Date|Until/.test(x[0]) ? einvDt_(v, 1) : ''; return '<div class="einv-kvi"><span>' + x[1] + '</span><b' + (dt ? ' dir="ltr"' : '') + '>' + E(dt || v) + '</b></div>'; }).join('');
+  var fz = pk('freezeStatus'); if (fz && typeof fz === 'object' && (fz.frozen || fz.status)) rq += '<div class="einv-kvi"><span>' + T('التجميد', 'Freeze') + '</span><b>' + E([fz.status, fz.type, fz.scope].filter(Boolean).join(' · ')) + '</b></div>';
+  if (rq) h += '<div class="einv-val" id="einvReq"><b>✋ ' + T('الحالة والطلبات على البوابة', 'Status and requests on the portal') + '</b><div class="einv-kv2">' + rq + '</div></div>';
+  return h;
+}
+// ── اللف (آخر لفّ ⇒ بعد كل الإضافات) ──
+(function () {
+  var oShow = einvDrShow_, oTbl = einvDrTbl_, oDet = einvDrDetPaint_, oTabs = einvTabs_, oLoad = einvLoadTab_, oDraw = einvDraw_, oDoc = einvDocHtml_;
+  einvDrShow_ = function () {
+    var r = oShow.apply(this, arguments);
+    if (einvHubOn_() && EIV.tab === 'draft') { einvHubDrBar_(); if (einvHubPermW_() && Date.now() - EIVH.at >= 60000) einvHubWLoad_(false).then(function () { if (EIV.tab === 'draft' && document.getElementById('einvDr')) { einvHubDrBar_(); einvDrTbl_(); } }); }
+    return r;
+  };
+  einvDrTbl_ = function () { var r = oTbl.apply(this, arguments); try { einvHubDrDeco_(); } catch (e) { try { console.warn('einvHub', e); } catch (e2) { } } return r; };
+  einvDrDetPaint_ = function () {
+    var r = oDet.apply(this, arguments), bt = document.getElementById('einvDrBtns'), O = EIVD.open; if (!einvHubOn_() || !bt || !O) return r;
+    var T = einvT_, w = einvHubRow_(O.co, O.id) || O.row || {}, W = einvHubW_(), NW = W && typeof einvNwOn_ === 'function' && einvNwOn_();
+    bt.insertAdjacentHTML('beforeend', einvHubSignBtn_(1) + ' ' + (NW ? '<button class="einv-btn sm" id="einvHubDetEd" onclick="einvHubDet_(\'edit\')">✏️ ' + T('تعديل', 'Edit') + '</button> ' : '') + (W && w.rd !== true ? '<button class="einv-btn sm" id="einvHubDetRdy" onclick="einvHubDet_(\'ready\')">🔄 ' + T('تجهيز للإرسال', 'Make ready') + '</button> ' : '') + (W ? '<button class="einv-btn sm" id="einvHubDetDel" onclick="einvHubDet_(\'delete\')">🗑 ' + T('حذف', 'Delete') + '</button> ' : ''));
+    return r;
+  };
+  einvTabs_ = function () { var r = oTabs.apply(this, arguments); if (einvHubOn_()) einvStxTab_(); return r; };
+  var leaveAll = function () { ['einvDrLeave_', 'einvVtLeave_', 'einvRpLeave_'].forEach(function (f) { try { if (typeof window[f] === 'function') window[f](); } catch (e) { } }); };
+  einvLoadTab_ = function () {
+    if (EIV.tab === 'stx') { if (einvStxCan_()) { leaveAll(); return einvStxShow_(); } EIV.tab = 'iss'; einvStxLeave_(); einvHead_(); einvTabs_(); }
+    einvStxLeave_(); return oLoad.apply(this, arguments);
+  };
+  einvDraw_ = function () {
+    if (EIV.tab === 'stx') { if (einvStxCan_()) { leaveAll(); return einvStxShow_(); } EIV.tab = 'iss'; einvStxLeave_(); einvHead_(); einvTabs_(); return einvLoadTab_(); }
+    einvStxLeave_(); return oDraw.apply(this, arguments);
+  };
+  einvDocHtml_ = function (r, d) { var h = oDoc.apply(this, arguments); if (!einvHubOn_()) return h; try { return h + einvHubVal_(d); } catch (e) { return h; } };
+  if (typeof eipDwClose_ === 'function') {
+    var oClose = eipDwClose_;
+    eipDwClose_ = function () {
+      var had = !!(EIPDW.run && EIPDW.run.R && EIPDW.run.R.length), r = oClose.apply(this, arguments), d = document.getElementById('eipDwDlg');
+      if (einvHubOn_() && (!d || d.style.display === 'none') && EIV.tab === 'draft' && document.getElementById('einvDr')) { if (had) EIVD.d = {}; einvTabs_(); einvDrShow_(); }
+      return r;
+    };
+  }
+})();
+/* ───── (V4.899 · einvhub899 · einvnew) ➕ «فاتورة جديدة (مسودة)» — محرر حر زي «مستند جديد» على البوابة — طلب المالك 17/12:
+   «المسودات من شاشة الفاتورة الإلكترونية نفسها ليست مربوطة بملفات العمرة فقط … اعمل فاتورة بأي كود آخر غير رحلات العمرة … مع الحرية في اختيار الكود وأي بيانات للفاتورة زي موقع البوابة».
+   الشركة (المُصدر ببيانات einv_draft_issuer) · النوع فاتورة I / إشعار دائن C / مدين D (بمرجع UUID الأصلية) · المستلم B/P/F · التاريخ · الرقم الداخلي · العملة وسعر الصرف
+   · بنود بلا حد (≤ 200): كود الصنف من أكواد الشركة (تبويب 🏷️ الأكواد — بحث) + وصف حر + الوحدة + الكمية + السعر + الخصم + ق.م T1 (V001…V010) + خصم من المنبع T4 (W001…W016)
+   · الإجماليات وقت الكتابة بنفس الباني الخالص eipDwBuild_ (تقريب 5 خانات — من غير نسخة تانية من الحساب) · فحص قبل الحفظ برسايل عربي
+   · 💾 حفظ ⇒ draft_create (اللي بيحفظ بنتيجة التحقق ⇒ «جاهزة للإرسال») — وبعدها نفس المسودة بتتعدل (draft_update) · ✏️ تعديل أي مسودة من «📝 المسودات» · قوالب ومستلمين سابقين على الجهاز ده بس.
+   مفيش توقيع ولا إرسال (✍️ من البوابة). نفس صلاحية/مفاتيح الكتابة (einvHubW_) والسيرفر بيفحص تاني (draftDocCheck: المُصدر = الشركة · I/C/D 1.0 · ≤ 200 بند · ≤ 200KB).
+   الإيقاف: localStorage.v899_off_einvnew='1'. ───── */
+function einvNwOn_() { try { return einvHubOn_() && localStorage.getItem('v899_off_einvnew') !== '1'; } catch (e) { return true; } }
+var EINW = { S: null, busy: false, saved: 0, tried: false };
+var EINW_VAT_ = [['V009', 'سلع وخدمات عامة', 'General item sales', 14], ['V001', 'تصدير للخارج', 'Export', 0], ['V002', 'تصدير لمناطق حرة وأخرى', 'Export to free areas', 0], ['V003', 'سلعة أو خدمة معفاة', 'Exempted good or service', 0], ['V004', 'سلعة أو خدمة غير خاضعة', 'Non-taxable good or service', 0],
+  ['V005', 'إعفاءات الدبلوماسيين والقنصليات والسفارات', 'Diplomats, consulates & embassies', 0], ['V006', 'إعفاءات الدفاع والأمن القومي', 'Defence & national security', 0], ['V007', 'إعفاءات الاتفاقيات', 'Agreements exemptions', 0], ['V008', 'إعفاءات خاصة وأسباب أخرى', 'Special exemption & other reasons', 0], ['V010', 'نسب ضريبة أخرى', 'Other rates', 5]];
+var EINW_WHT_ = [['W001', 'مقاولات', 'Contracting', 1], ['W002', 'توريدات', 'Supplies', 1], ['W003', 'مشتريات', 'Purchases', 1], ['W004', 'خدمات', 'Services', 3], ['W005', 'مبالغ الجمعيات التعاونية للنقل', 'Cooperative societies (transport)', 1], ['W006', 'وكالة بالعمولة والسمسرة', 'Commission agency & brokerage', 5],
+  ['W007', 'خصومات ومنح (السجائر والأسمنت)', 'Discounts & grants (smoke & cement)', 1], ['W008', 'خصومات ومنح وعمولات (بترول/اتصالات/…)', 'Discounts, grants & commissions (petroleum/telecom/…)', 1], ['W009', 'دعم صادرات', 'Export subsidies', 1], ['W010', 'أتعاب مهنية', 'Professional fees', 5], ['W011', 'عمولة وسمسرة (م 57)', 'Commission & brokerage (art. 57)', 5],
+  ['W012', 'تحصيل المستشفيات من الأطباء', 'Hospitals collecting from doctors', 5], ['W013', 'إتاوات', 'Royalties', 20], ['W014', 'تخليص جمركي', 'Customs clearance', 5], ['W015', 'إعفاء', 'Exemption', 0], ['W016', 'دفعات مقدمة', 'Advance payments', 1]];
+var EINW_UNITS_ = ['EA', 'H87', 'C62', 'SET', 'PR', 'KGM', 'GRM', 'TNE', 'LTR', 'MTR', 'MTK', 'MTQ', 'DAY', 'HUR', 'MON', 'ANN'];
+var EINW_CUR_ = ['EGP', 'USD', 'EUR', 'SAR', 'GBP', 'AED', 'KWD', 'QAR', 'JOD', 'CNY'];
+function einvNwLs_(k, v) { try { if (v === undefined) return JSON.parse(localStorage.getItem(k) || 'null'); localStorage.setItem(k, JSON.stringify(v)); } catch (e) { return null; } }
+function einvNwNum_(v) { var s = eipDwDig_(v).replace(/,/g, '').trim(); return s === '' ? NaN : Number(s); }
+function einvNwLine_(o) { return Object.assign({ code: '', type: 'EGS', desc: '', unit: 'EA', qty: '1', price: '', disc: '', vat: 'V009', vr: '14', wh: '', whr: '' }, o || {}); }
+function einvNwToday_() { return new Date().toISOString().slice(0, 10); }
+function einvNwNew_(co) { return { co: co || '', type: 'I', refs: '', iid: '', date: einvNwToday_(), cur: 'EGP', fx: '', rv: { type: 'B', id: '', nm: '', country: 'EG', gov: '', city: '', street: '', bldg: '' }, lines: [einvNwLine_()], edit: null, warn: '' }; }
+function einvNwCos_() { return einvCos_().filter(function (c) { return c.on !== false && /^\d{9}$/.test(String(c.rin)); }); }
+function einvNwIss_(rin) { var I = (typeof EIPDW === 'object' && EIPDW && EIPDW.iss || {})[rin] || {}; return { rin: rin, nm: I.nm || einvCoNm_(rin), act: I.act || '', addr: I.addr || {}, acc: I.acc }; }
+// حالة المحرر ⇒ مدخلات الباني الخالص (نفس eipDwBuild_ بتاع ملفات العمرة)
+function einvNwInp_(S) {
+  var I = einvNwIss_(S.co), rv = S.rv || {};
+  return { free: 1, type: S.type, refs: S.type === 'I' ? [] : String(S.refs || '').split(/[\s,،;]+/).filter(Boolean), iss: { rin: S.co, nm: I.nm, act: I.act, addr: I.addr }, iid: S.iid, issued: S.date,
+    recv: { type: rv.type, id: rv.id, nm: rv.nm, addr: { country: rv.country, gov: rv.gov, city: rv.city, street: rv.street, bldg: rv.bldg } }, cur: S.cur, fx: einvNwNum_(S.fx), now: Date.now(),
+    lines: S.lines.map(function (l) { var tx = [{ type: 'T1', sub: l.vat || 'V009', rate: einvNwNum_(l.vr) }]; if (l.wh) tx.push({ type: 'T4', sub: l.wh, rate: einvNwNum_(l.whr) });
+      return { desc: l.desc, type: l.type, code: l.code, unit: l.unit, qty: einvNwNum_(l.qty), price: einvNwNum_(l.price), disc: einvNwNum_(l.disc) || 0, taxes: tx }; }) };
+}
+function einvNwBuild_() { var S = EINW.S, B = eipDwBuild_(einvNwInp_(S)); if (S.lines.length > 200) B.errs.push('أكتر من 200 بند'); return B; }
+function einvNwCodes_(co) { var c = EIV.c.code; return (c && c.rows || []).filter(function (r) { return r.ic && (!r.co || r.co === co); }); }
+function einvNwCss_() {
+  if (document.getElementById('einvNwCss')) return;
+  var s = document.createElement('style'); s.id = 'einvNwCss';
+  s.textContent = '#einvNwOv .einv-dlg{max-width:1280px;width:98vw}#einvNwOv .nw-sec{border:1px solid #e2e8f0;border-radius:10px;padding:8px 12px;margin-bottom:10px}#einvNwOv .nw-sec > b{display:block;margin-bottom:6px}' +
+    '#einvNwOv .nw-g{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:6px 10px;align-items:end}#einvNwOv label{display:flex;flex-direction:column;font-size:12px;color:#5B6470;margin:0}' +
+    '#einvNwOv input,#einvNwOv select{border:1px solid #C9D0D6;border-radius:6px;padding:3px 6px;min-height:30px;font-size:13px;width:100%;background:#fff}#einvNwOv input.bad{border-color:#f87171;background:#fff5f5}' +
+    '#einvNwOv .nw-lines{overflow:auto}#einvNwOv .nw-lines table{min-width:1100px;font-size:12.5px}#einvNwOv .nw-lines td{padding:3px;vertical-align:top}#einvNwOv .nw-lines th{font-size:12px;white-space:nowrap}#einvNwOv .nw-tx{display:flex;gap:3px}#einvNwOv .nw-tx select{min-width:92px}#einvNwOv .nw-tx input{width:58px}' +
+    '#einvNwOv .nw-tot{display:flex;flex-wrap:wrap;gap:8px 18px;justify-content:flex-end;font-size:13px;margin-top:6px}#einvNwOv .nw-tot b{font-variant-numeric:tabular-nums}#einvNwOv .nw-tot .big b{font-size:16px;color:#0f766e}' +
+    '#einvNwOv .nw-err{background:#fef2f2;border:1px solid #fecaca;color:#991b1b;border-radius:8px;padding:6px 10px;font-size:12.5px;margin-bottom:8px}#einvNwOv .nw-err ul{margin:0;padding-inline-start:18px}#einvNwOv .nw-ok{background:#f0fdf4;border:1px solid #bbf7d0;color:#166534;border-radius:8px;padding:8px 12px;margin-bottom:8px}' +
+    '#einvNwOv .nw-act{display:flex;flex-wrap:wrap;gap:8px;align-items:center}#einvNwOv .nw-iss{font-size:12.5px}#einvNwOv .nw-iss.bad{color:#9a3412}';
+  document.head.appendChild(s);
+}
+function einvNw_(seed) {
+  if (!einvNwOn_() || !einvHubW_() || EINW.busy) return; var T = einvT_;
+  var cos = einvNwCos_(); if (!cos.length) { showToast(T('مفيش شركات فاتورة إلكترونية متسجلة', 'No e-invoice companies are registered'), true); return; }
+  var sel = einvDrSel_().filter(Boolean), co = EIV.co || (sel.length === 1 ? sel[0] : cos.length === 1 ? cos[0].rin : '');
+  EINW.S = seed || einvNwNew_(co); EINW.saved = 0; EINW.tried = false; EINW.res = null;
+  var tpl = !seed && einvNwLs_('v899_einvnw_last'); if (tpl && tpl.co && !seed && !co) EINW.S.co = tpl.co;
+  einvNwPaint_();
+  Promise.all([einvHubWLoad_(true), EIV.c.code ? Promise.resolve() : einvAllGet_('code'), EIV.c.iss ? Promise.resolve() : einvAllGet_('iss')]).then(function () { if (document.getElementById('einvNwOv')) einvNwPaint_(); });
+}
+function einvNwClose_() {
+  if (EINW.busy) return; var o = document.getElementById('einvNwOv'); if (o) o.remove();
+  if (EINW.saved && EIV.tab === 'draft' && document.getElementById('einvDr')) { einvTabs_(); einvDrShow_(); }
+}
+function einvNwOpt_(L, v, en) { return L.map(function (x) { return '<option value="' + x[0] + '"' + (String(v) === x[0] ? ' selected' : '') + '>' + x[0] + ' — ' + einvE_(en ? x[2] : x[1]) + '</option>'; }).join(''); }
+function einvNwLineHtml_(l, i) {
+  var E = einvE_, T = einvT_, en = einvEn_();
+  return '<tr data-i="' + i + '"><td class="text-center">' + (i + 1) + '</td>' +
+    '<td><input data-l="code" list="einvNwCodeL" dir="ltr" value="' + E(l.code) + '" placeholder="EG-…" style="min-width:150px"><div class="einv-mut" data-ct="1" style="font-size:11px">' + E(l.type) + '</div></td>' +
+    '<td><input data-l="desc" value="' + E(l.desc) + '" style="min-width:200px"></td>' +
+    '<td><input data-l="unit" list="einvNwUnitL" dir="ltr" value="' + E(l.unit) + '" style="width:70px"></td>' +
+    '<td><input data-l="qty" dir="ltr" inputmode="decimal" value="' + E(l.qty) + '" style="width:70px"></td>' +
+    '<td><input data-l="price" dir="ltr" inputmode="decimal" value="' + E(l.price) + '" style="width:100px"></td>' +
+    '<td><input data-l="disc" dir="ltr" inputmode="decimal" value="' + E(l.disc) + '" placeholder="0" style="width:80px"></td>' +
+    '<td><div class="nw-tx"><select data-l="vat" title="T1">' + einvNwOpt_(EINW_VAT_, l.vat, en) + '</select><input data-l="vr" dir="ltr" inputmode="decimal" value="' + E(l.vr) + '" title="%"></div></td>' +
+    '<td><div class="nw-tx"><select data-l="wh" title="T4"><option value="">' + T('— مفيش', '— none') + '</option>' + einvNwOpt_(EINW_WHT_, l.wh, en) + '</select><input data-l="whr" dir="ltr" inputmode="decimal" value="' + E(l.whr) + '" title="%"' + (l.wh ? '' : ' disabled') + '></div></td>' +
+    '<td class="text-end" dir="ltr" data-lt="1"></td><td><button class="einv-btn sm" title="' + T('حذف البند', 'Remove line') + '" onclick="einvNwDelLine_(' + i + ')">🗑</button></td></tr>';
+}
+function einvNwIssHtml_() {
+  var S = EINW.S, T = einvT_, E = einvE_, I = einvNwIss_(S.co), a = I.addr || {}, adm = typeof eipDwAdm_ === 'function' && eipDwAdm_();
+  if (!S.co) return '<div class="nw-iss einv-mut">' + T('اختار الشركة', 'Choose the company') + '</div>';
+  var miss = !/^\d{1,8}$/.test(String(I.act || '')) || ['gov', 'city', 'street', 'bldg'].some(function (k) { return !String(a[k] || '').trim(); });
+  var sum = '<div class="nw-iss' + (miss ? ' bad' : '') + '">🏢 <b>' + E(I.nm) + '</b> <span dir="ltr">' + E(S.co) + '</span> · ' + T('النشاط', 'Activity') + ' <b dir="ltr">' + E(I.act || '—') + '</b> · ' + E([a.gov, a.city, a.street, a.bldg].filter(Boolean).join('، ') || '—') + (a.branch ? ' · ' + T('فرع', 'Branch') + ' ' + E(a.branch) : '') +
+    (miss ? ' — ⚠️ ' + T('بيانات المُصدر ناقصة', 'Issuer data incomplete') + (adm ? '' : T(' (المدير يكمّلها)', ' (the admin completes it)')) : '') + (adm ? ' <button class="einv-btn sm" onclick="var x=document.getElementById(\'einvNwIssF\');x.style.display=x.style.display===\'none\'?\'\':\'none\'">✏️</button>' : '') + '</div>';
+  if (!adm) return sum;
+  var F = [['act', T('كود النشاط الضريبي *', 'Activity code *'), I.act || ''], ['nm', T('اسم المُصدر', 'Issuer name'), (((EIPDW.iss || {})[S.co] || {}).nm) || ''], ['branch', T('رقم الفرع', 'Branch'), a.branch || ''], ['gov', T('المحافظة *', 'Governorate *'), a.gov || ''], ['city', T('المدينة *', 'City *'), a.city || ''], ['street', T('الشارع *', 'Street *'), a.street || ''], ['bldg', T('المبنى *', 'Building *'), a.bldg || ''], ['postal', T('الرقم البريدي', 'Postal code'), a.postal || '']];
+  return sum + '<div id="einvNwIssF" class="nw-g mt-1" style="' + (miss ? '' : 'display:none') + '">' + F.map(function (f) { return '<label><span>' + f[1] + '</span><input data-ik="' + f[0] + '" value="' + E(f[2]) + '"' + (/act|branch|postal/.test(f[0]) ? ' dir="ltr"' : '') + '></label>'; }).join('') +
+    '<button class="einv-btn sm" onclick="einvNwIssSave_()">💾 ' + T('حفظ بيانات المُصدر', 'Save issuer data') + '</button></div>';
+}
+function einvNwIssSave_() {
+  var S = EINW.S, T = einvT_; if (!S.co || !eipDwAdm_()) return; var I = einvNwIss_(S.co), o = { rin: S.co, acc: I.acc != null ? String(I.acc) : '', addr: {} };
+  [].forEach.call(document.querySelectorAll('#einvNwIssF [data-ik]'), function (i) { var k = i.getAttribute('data-ik'), v = String(i.value || '').trim(); if (k === 'act') o.act = eipDwDig_(v); else if (k === 'nm') o.nm = v; else o.addr[k] = v; });
+  if (o.act && !/^\d{1,8}$/.test(o.act)) { showToast(T('كود النشاط لازم أرقام', 'The activity code must be digits'), true); return; }
+  einvRpc_('einv_draft_issuer_set', { p: o }).then(function (j) {
+    if (!j || !j.ok) { showToast(j && j.err === 'off' ? EIP_DW_ERR_FN_.off : T('تعذّر الحفظ: ', 'Could not save: ') + ((j && (j.err || j.message)) || ''), true); return; }
+    showToast(j.changed ? T('✅ اتحفظت بيانات المُصدر', '✅ Issuer data saved') : T('مفيش تغيير', 'No change'));
+    eipDwLinks_(true).then(function () { if (document.getElementById('einvNwOv')) einvNwPaint_(); });
+  });
+}
+function einvNwPaint_() {
+  einvNwCss_(); einvLangLd_(); var S = EINW.S, T = einvT_, E = einvE_, en = einvEn_(), cos = einvNwCos_(), old = document.getElementById('einvNwOv'), sc = old ? (old.querySelector('.einv-bd') || {}).scrollTop : 0;
+  if (old) old.remove();
+  var ov = document.createElement('div'); ov.className = 'einv-ov'; ov.id = 'einvNwOv';
+  var rcv = einvNwLs_('v899_einvnw_rcv') || [], tpl = einvNwLs_('v899_einvnw_tpl') || {}, tn = Object.keys(tpl);
+  var codes = einvNwCodes_(S.co), iss = (EIV.c.iss && EIV.c.iss.rows || []).filter(function (r) { return r.ii === S.co && String(r.s || '').toLowerCase() === 'valid'; }).slice(0, 300);
+  var ttl = S.edit ? '✏️ ' + T('تعديل مسودة على البوابة', 'Edit a portal draft') + ' <span class="einv-mut" dir="ltr">' + E(S.edit.id) + '</span>' : '➕ ' + T('فاتورة جديدة (مسودة على البوابة)', 'New invoice (portal draft)');
+  var inp = function (f, lbl, v, x) { return '<label><span>' + lbl + '</span><input data-f="' + f + '" value="' + E(v == null ? '' : v) + '"' + (x || '') + '></label>'; };
+  var rin = function (f, lbl, v, x) { return '<label><span>' + lbl + '</span><input data-r="' + f + '" value="' + E(v == null ? '' : v) + '"' + (x || '') + '></label>'; };
+  ov.innerHTML = '<div class="einv-dlg xl"' + (en ? ' dir="ltr"' : '') + '><div class="einv-hd"><b>' + ttl + '</b><span style="flex:1"></span>' +
+    (tn.length ? '<select id="einvNwTpl" class="form-select form-select-sm" style="width:auto" onchange="einvNwTplLoad_(this.value)"><option value="">📋 ' + T('قالب…', 'Template…') + '</option>' + tn.map(function (k) { return '<option value="' + E(k) + '">' + E(k) + '</option>'; }).join('') + '</select>' : '') +
+    '<button class="einv-btn sm" onclick="einvNwClose_()">✕</button></div><div class="einv-bd">' +
+    '<div class="einv-note mb-2">📝 ' + T('مسودة بس على بوابة الضرائب', 'A draft only on the tax portal') + ' (' + T('البيئة', 'environment') + ' <b dir="ltr">' + E(einvHubEnv_()) + '</b>) — ' + T('من غير توقيع ولا إرسال؛ بعد الحفظ بتظهر في «📝 المسودات» وتتوقّع وتتبعت من البوابة (✍️).', 'no signing or submitting; after saving it shows in «📝 Drafts» and is signed and submitted on the portal (✍️).') + '</div>' +
+    (S.warn ? '<div class="nw-err">⚠️ ' + E(S.warn) + '</div>' : '') +
+    '<div class="nw-sec"><b>🧾 ' + T('المستند', 'Document') + '</b><div class="nw-g">' +
+      '<label><span>' + T('الشركة (المُصدر) *', 'Company (issuer) *') + '</span><select data-f="co"' + (S.edit ? ' disabled' : '') + '><option value="">—</option>' + cos.map(function (c) { return '<option value="' + E(c.rin) + '"' + (c.rin === S.co ? ' selected' : '') + '>' + E(einvCoSn_(c)) + ' (' + E(c.rin) + ')</option>'; }).join('') + '</select></label>' +
+      '<label><span>' + T('نوع المستند *', 'Document type *') + '</span><select data-f="type">' + [['I', T('فاتورة', 'Invoice')], ['C', T('إشعار دائن', 'Credit note')], ['D', T('إشعار مدين', 'Debit note')]].map(function (x) { return '<option value="' + x[0] + '"' + (S.type === x[0] ? ' selected' : '') + '>' + x[0] + ' — ' + x[1] + '</option>'; }).join('') + '</select></label>' +
+      '<label data-refw="1" style="' + (S.type === 'I' ? 'display:none' : '') + '"><span>' + T('UUID الفاتورة الأصلية', 'Original invoice UUID') + (S.type === 'D' ? ' *' : '') + '</span><input data-f="refs" list="einvNwRefL" dir="ltr" value="' + E(S.refs) + '"></label>' +
+      inp('iid', T('الرقم الداخلي *', 'Internal ID *'), S.iid, ' dir="ltr"') + inp('date', T('تاريخ الإصدار *', 'Issue date *'), S.date, ' type="date" max="' + einvNwToday_() + '"') +
+      inp('cur', T('العملة', 'Currency'), S.cur, ' list="einvNwCurL" dir="ltr"') + '<label data-fxw="1" style="' + (eipDwCur_(S.cur) === 'EGP' ? 'display:none' : '') + '"><span>' + T('سعر الصرف (بالجنيه) *', 'Exchange rate (EGP) *') + '</span><input data-f="fx" dir="ltr" inputmode="decimal" value="' + E(S.fx) + '"></label>' +
+    '</div><div class="mt-2" id="einvNwIss">' + einvNwIssHtml_() + '</div></div>' +
+    '<div class="nw-sec"><b>👤 ' + T('المستلم', 'Receiver') + (rcv.length ? ' <select id="einvNwRcv" class="form-select form-select-sm d-inline-block" style="width:auto;font-weight:400" onchange="einvNwRcvUse_(this.value)"><option value="">📇 ' + T('مستلم سابق…', 'Recent receiver…') + '</option>' + rcv.map(function (r, i) { return '<option value="' + i + '">' + E(r.nm) + ' (' + E(r.type) + (r.id ? ' · ' + E(r.id) : '') + ')</option>'; }).join('') + '</select>' : '') + '</b><div class="nw-g">' +
+      '<label><span>' + T('النوع *', 'Type *') + '</span><select data-r="type">' + [['B', T('شركة (رقم تسجيل 9)', 'Business (9-digit RIN)')], ['P', T('شخص (رقم قومي 14)', 'Person (14-digit NID)')], ['F', T('أجنبي', 'Foreign')]].map(function (x) { return '<option value="' + x[0] + '"' + (S.rv.type === x[0] ? ' selected' : '') + '>' + x[0] + ' — ' + x[1] + '</option>'; }).join('') + '</select></label>' +
+      rin('id', S.rv.type === 'B' ? T('رقم التسجيل الضريبي *', 'Tax registration no. *') : S.rv.type === 'P' ? T('الرقم القومي (إجباري من 50,000)', 'National ID (required from 50,000)') : T('رقم الجواز/التعريف *', 'Passport / ID no. *'), S.rv.id, ' dir="ltr"') + rin('nm', T('الاسم *', 'Name *'), S.rv.nm) +
+      rin('country', T('الدولة (كود)', 'Country (code)'), S.rv.country, ' dir="ltr" maxlength="2" style="text-transform:uppercase"') + rin('gov', T('المحافظة', 'Governorate'), S.rv.gov) + rin('city', T('المدينة', 'City'), S.rv.city) + rin('street', T('الشارع', 'Street'), S.rv.street) + rin('bldg', T('المبنى', 'Building'), S.rv.bldg) +
+    '</div></div>' +
+    '<div class="nw-sec"><b>📦 ' + T('البنود', 'Lines') + ' <span class="einv-mut" style="font-weight:400">' + (codes.length ? codes.length + T(' كود للشركة — اكتب للبحث', ' company codes — type to search') : T('أكواد الشركة لسه ما اتزامنتش (🏷️ الأكواد) — اكتب الكود بنفسك', 'Company codes are not synced yet (🏷️ Codes) — type the code yourself')) + (eipDwCur_(S.cur) !== 'EGP' ? ' · ' + T('الأسعار بـ ', 'prices in ') + E(eipDwCur_(S.cur)) + T('، الإجماليات بالجنيه', ', totals in EGP') : '') + '</span></b>' +
+      '<div class="nw-lines"><table class="table table-sm mb-1"><thead><tr><th>#</th><th>' + T('كود الصنف *', 'Item code *') + '</th><th>' + T('الوصف *', 'Description *') + '</th><th>' + T('الوحدة', 'Unit') + '</th><th>' + T('الكمية', 'Qty') + '</th><th>' + T('سعر الوحدة', 'Unit price') + '</th><th>' + T('الخصم (مبلغ)', 'Discount (amount)') + '</th><th>' + T('ق.م T1 / النسبة %', 'VAT T1 / rate %') + '</th><th>' + T('خصم من المنبع T4 / %', 'Withholding T4 / %') + '</th><th>' + T('إجمالي البند', 'Line total') + '</th><th></th></tr></thead><tbody id="einvNwLines">' +
+      S.lines.map(einvNwLineHtml_).join('') + '</tbody></table></div><button class="einv-btn sm" onclick="einvNwAddLine_()">➕ ' + T('بند', 'Line') + '</button><div class="nw-tot" id="einvNwTot"></div></div>' +
+    '<div id="einvNwErr"></div><div id="einvNwRes"></div>' +
+    '<div class="nw-act"><button class="einv-btn pri" id="einvNwSave" onclick="einvNwSave_()">💾 ' + (S.edit ? T('حفظ التعديل على البوابة', 'Save changes on the portal') : T('حفظ كمسودة على البوابة', 'Save as a draft on the portal')) + '</button>' +
+      '<button class="einv-btn" onclick="einvNwTplSave_()">📋 ' + T('حفظ كقالب', 'Save as template') + '</button>' + (S.edit || EINW.saved ? einvHubSignBtn_() : '') +
+      '<button class="einv-btn" onclick="einvNwClose_()">' + T('قفل', 'Close') + '</button><span class="einv-mut" id="einvNwMsg"></span></div>' +
+    '<datalist id="einvNwCodeL">' + codes.slice(0, 2000).map(function (r) { return '<option value="' + E(r.ic) + '">' + E((r.ct || '') + ' · ' + (r.na || r.ne || '') + (r.st && !/approved|active/i.test(r.st) ? ' (' + r.st + ')' : '')) + '</option>'; }).join('') + '</datalist>' +
+    '<datalist id="einvNwUnitL">' + EINW_UNITS_.map(function (u) { return '<option value="' + u + '">'; }).join('') + '</datalist>' +
+    '<datalist id="einvNwCurL">' + EINW_CUR_.map(function (u) { return '<option value="' + u + '">'; }).join('') + '</datalist>' +
+    '<datalist id="einvNwRefL">' + iss.map(function (r) { return '<option value="' + E(r.u) + '">' + E((r.n || '') + ' · ' + (r.rn || '') + ' · ' + einvN_(r.tt)) + '</option>'; }).join('') + '</datalist>' +
+    '</div></div>';
+  document.body.appendChild(ov);
+  var bd = ov.querySelector('.einv-bd'); if (bd && sc) bd.scrollTop = sc;
+  ov.addEventListener('input', einvNwOnInput_); ov.addEventListener('change', einvNwOnInput_);
+  einvNwCalc_(); einvNwResPaint_();
+}
+function einvNwOnInput_(e) {
+  var el = e.target, S = EINW.S; if (!el || !S || !el.getAttribute) return; var v = el.value, f = el.getAttribute('data-f'), r = el.getAttribute('data-r'), l = el.getAttribute('data-l');
+  if (f) {
+    S[f] = v;
+    if (f === 'co' && e.type === 'change') { S.lines.forEach(function (x) { if (x.code && !einvNwCodes_(v).some(function (c) { return c.ic === x.code; })) x.type = x.type || 'EGS'; }); return einvNwPaint_(); }
+    if (f === 'type' && e.type === 'change') return einvNwPaint_();
+    if (f === 'cur') { var w = document.querySelector('#einvNwOv [data-fxw]'); if (w) w.style.display = eipDwCur_(v) === 'EGP' ? 'none' : ''; }
+  } else if (r) { S.rv[r] = r === 'country' ? String(v).toUpperCase() : v; if (r === 'type' && e.type === 'change') return einvNwPaint_(); }
+  else if (l) {
+    var tr = el.closest('tr'), i = tr ? +tr.getAttribute('data-i') : -1, L = S.lines[i]; if (!L) return;
+    L[l] = l === 'unit' ? String(v).toUpperCase() : v;
+    if (l === 'code') { var c = einvNwCodes_(S.co).filter(function (x) { return x.ic === String(v).trim(); })[0]; L.type = c ? (/^GS1$/i.test(c.ct) ? 'GS1' : 'EGS') : /^\d{8,14}$/.test(String(v).trim()) ? 'GS1' : 'EGS';
+      var ct = tr.querySelector('[data-ct]'); if (ct) ct.textContent = L.type + (c ? ' · ' + (c.na || c.ne || '') : '');
+      if (c && !String(L.desc).trim() && e.type === 'change') { L.desc = c.na || c.ne || ''; var d = tr.querySelector('[data-l="desc"]'); if (d) d.value = L.desc; } }
+    if (l === 'vat' && e.type === 'change') { var vx = EINW_VAT_.filter(function (x) { return x[0] === v; })[0]; L.vr = String(vx ? vx[3] : 0); var vi = tr.querySelector('[data-l="vr"]'); if (vi) vi.value = L.vr; }
+    if (l === 'wh' && e.type === 'change') { var wx = EINW_WHT_.filter(function (x) { return x[0] === v; })[0]; L.whr = v ? String(wx ? wx[3] : 1) : ''; var wi = tr.querySelector('[data-l="whr"]'); if (wi) { wi.value = L.whr; wi.disabled = !v; } }
+  }
+  einvNwCalc_();
+}
+function einvNwAddLine_() { var S = EINW.S, p = S.lines[S.lines.length - 1]; S.lines.push(einvNwLine_(p ? { vat: p.vat, vr: p.vr, wh: p.wh, whr: p.whr, unit: p.unit } : null)); einvNwPaint_(); var t = document.querySelectorAll('#einvNwLines [data-l="code"]'); if (t.length) t[t.length - 1].focus(); }
+function einvNwDelLine_(i) { var S = EINW.S; S.lines.splice(i, 1); if (!S.lines.length) S.lines.push(einvNwLine_()); einvNwPaint_(); }
+function einvNwCalc_() {
+  var ov = document.getElementById('einvNwOv'); if (!ov) return null; var T = einvT_, E = einvE_, B = einvNwBuild_(), d = B.doc, S = EINW.S;
+  [].forEach.call(ov.querySelectorAll('#einvNwLines tr[data-i]'), function (tr) { var i = +tr.getAttribute('data-i'), l = d.invoiceLines[i], c = tr.querySelector('[data-lt]'); if (c) c.innerHTML = l ? '<b>' + einvN_(l.total) + '</b>' + (l.taxableItems.length ? '<div class="einv-mut" style="font-size:11px">' + l.taxableItems.map(function (x) { return x.taxType + ' ' + einvN_(x.amount); }).join(' · ') + '</div>' : '') : ''; });
+  var tt = {}; (d.taxTotals || []).forEach(function (x) { tt[x.taxType] = x.amount; });
+  var tot = document.getElementById('einvNwTot');
+  if (tot) tot.innerHTML = '<span>' + T('إجمالي المبيعات', 'Total sales') + ' <b dir="ltr">' + einvN_(d.totalSalesAmount) + '</b></span><span>' + T('الخصم', 'Discount') + ' <b dir="ltr">' + einvN_(d.totalDiscountAmount) + '</b></span><span>' + T('الصافي', 'Net') + ' <b dir="ltr">' + einvN_(d.netAmount) + '</b></span>' +
+    '<span>' + T('ق.م (T1)', 'VAT (T1)') + ' <b dir="ltr">' + einvN_(tt.T1 || 0) + '</b></span>' + (tt.T4 ? '<span>' + T('خصم من المنبع (T4)', 'Withholding (T4)') + ' <b dir="ltr">−' + einvN_(tt.T4) + '</b></span>' : '') +
+    '<span class="big">' + T('الإجمالي (جنيه)', 'Total (EGP)') + ' <b dir="ltr" id="einvNwTotal">' + einvN_(d.totalAmount) + '</b></span>';
+  var er = document.getElementById('einvNwErr');
+  if (er) er.innerHTML = B.errs.length ? '<div class="nw-err"' + (EINW.tried ? '' : ' style="background:#fffbeb;border-color:#fde68a;color:#92400e"') + '><b>' + (EINW.tried ? '❌ ' + T('صحّح قبل الحفظ', 'Fix before saving') : '✍️ ' + T('ناقص', 'Missing')) + ' (' + B.errs.length + ')</b><ul>' + B.errs.slice(0, 12).map(function (x) { return '<li>' + E(x) + '</li>'; }).join('') + (B.errs.length > 12 ? '<li>…</li>' : '') + '</ul></div>' : '';
+  var sv = document.getElementById('einvNwSave'); if (sv) sv.disabled = EINW.busy || !!B.errs.length;
+  return B;
+}
+function einvNwResPaint_() {
+  var o = document.getElementById('einvNwRes'); if (!o) return; var R = EINW.res, T = einvT_, E = einvE_; if (!R) { o.innerHTML = ''; return; }
+  o.innerHTML = R.busy ? '<div class="einv-drb">⏳ ' + T('بيحفظ على البوابة…', 'Saving on the portal…') + '</div>' : R.ok ? '<div class="nw-ok" id="einvNwOk">✅ ' + (R.upd ? T('اتحفظ التعديل على البوابة', 'Changes saved on the portal') : T('اتعملت المسودة على البوابة', 'The draft was created on the portal')) + ' — <span dir="ltr">' + E(R.iid) + '</span> <span class="einv-mut" dir="ltr">' + E(R.id) + '</span> · ' +
+    (R.rd === true ? '<b>' + T('جاهزة للإرسال', 'Ready to submit') + '</b>' : R.rd === false ? '⚠️ ' + T('البوابة لسه شايفاها مش جاهزة', 'The portal still sees it as not ready') : '') + (R.warn && R.warn.length ? '<div class="einv-mut">' + R.warn.map(E).join('<br>') + '</div>' : '') +
+    '<div class="mt-1">' + einvHubSignBtn_(1) + ' <button class="einv-btn sm" onclick="EINW.busy=false;einvNw_()">➕ ' + T('فاتورة تانية', 'Another invoice') + '</button></div></div>' : '<div class="nw-err">❌ ' + E(R.msg) + '</div>';
+}
+function einvNwSave_() {
+  if (EINW.busy || !einvHubW_()) return; var S = EINW.S, T = einvT_; EINW.tried = true; var B = einvNwCalc_(); if (!B || B.errs.length) return;
+  var up = !!(S.edit && S.edit.id), hash = eipDwHash_(B.doc);
+  if (!confirm((up ? T('حفظ التعديل على المسودة ', 'Save changes to draft ') + S.edit.id : T('إنشاء مسودة على بوابة الضرائب', 'Create a draft on the tax portal')) + '\n' + einvCoNm_(S.co) + ' — ' + B.iid + ' — ' + einvN_(B.total) + T(' جنيه', ' EGP') + T('\n(من غير توقيع ولا إرسال)', '\n(no signing or submitting)'))) return;
+  var body = up ? { action: 'draft_update', co: S.co, id: S.edit.id, key: '', iid: B.iid, hash: hash, doc: B.doc } : { action: 'draft_create', co: S.co, docs: [{ key: '', iid: B.iid, hash: hash, doc: B.doc }] };
+  EINW.busy = true; EINW.res = { busy: true }; einvNwResPaint_(); einvNwCalc_();
+  einvEdge_(body).then(function (j) {
+    EINW.busy = false; var y = j && Array.isArray(j.res) ? j.res[0] : null;
+    if (y && y.ok) {
+      EINW.res = { ok: true, upd: up, id: y.id || (S.edit && S.edit.id) || '', iid: B.iid, rd: y.rd, warn: y.warn }; EINW.saved++;
+      if (!up && y.id) S.edit = { id: y.id };   // بعد كده نفس المسودة بتتعدل (مفيش تكرار)
+      var rv = S.rv, L = (einvNwLs_('v899_einvnw_rcv') || []).filter(function (r) { return !(r.type === rv.type && r.id === rv.id && r.nm === rv.nm); }); L.unshift({ type: rv.type, id: rv.id, nm: rv.nm, country: rv.country, gov: rv.gov, city: rv.city, street: rv.street, bldg: rv.bldg }); einvNwLs_('v899_einvnw_rcv', L.slice(0, 30));
+      einvNwLs_('v899_einvnw_last', { co: S.co });
+      var cs = {}; cs[S.co] = 1; einvHubDirty_(cs);
+      showToast(up ? T('✅ اتحفظ التعديل', '✅ Changes saved') : T('✅ اتعملت المسودة', '✅ Draft created'));
+      return einvNwPaint_();
+    }
+    EINW.res = { msg: einvHubErr_(y || (j && (j.err || j.error) ? { err: j.err || 'portal', msg: j.msg || j.error } : { err: 'net' })) }; einvNwResPaint_(); einvNwCalc_();
+  });
+}
+function einvNwRcvUse_(i) { var r = (einvNwLs_('v899_einvnw_rcv') || [])[+i]; if (!r) return; EINW.S.rv = Object.assign({ type: 'B', id: '', nm: '', country: 'EG', gov: '', city: '', street: '', bldg: '' }, r); einvNwPaint_(); }
+function einvNwTplSave_() {
+  var S = EINW.S, T = einvT_, n = prompt(T('اسم القالب (بيتحفظ على الجهاز ده بس):', 'Template name (saved on this device only):'), ''); if (!n || !n.trim()) return;
+  var tp = einvNwLs_('v899_einvnw_tpl') || {}, k = n.trim().slice(0, 60); tp[k] = { co: S.co, type: S.type, cur: S.cur, fx: S.fx, rv: S.rv, lines: S.lines };
+  var ks = Object.keys(tp); while (ks.length > 30) delete tp[ks.shift()]; einvNwLs_('v899_einvnw_tpl', tp); showToast(T('✅ اتحفظ القالب', '✅ Template saved')); einvNwPaint_();
+}
+function einvNwTplLoad_(k) {
+  var t = (einvNwLs_('v899_einvnw_tpl') || {})[k], S = EINW.S; if (!t) return;
+  ['type', 'cur', 'fx'].forEach(function (x) { if (t[x] != null) S[x] = t[x]; }); if (!S.edit && t.co) S.co = t.co;
+  S.rv = Object.assign({}, S.rv, t.rv || {}); S.lines = (t.lines || []).map(function (l) { return einvNwLine_(l); }); if (!S.lines.length) S.lines.push(einvNwLine_());
+  einvNwPaint_();
+}
+// ✏️ تعديل مسودة من البوابة ⇒ المحرر (المستند الكامل — لو البوابة قصّت البنود ⇒ التعديل من البوابة نفسها)
+function einvNwFromDoc_(doc, co, id) {
+  var S = einvNwNew_(co), n = function (v) { return v == null || v === '' ? '' : String(v); }, warn = [];
+  S.edit = { id: id }; S.type = /^[ICD]$/.test(String(doc.documentType || '')) ? doc.documentType : 'I'; S.refs = (Array.isArray(doc.references) ? doc.references : []).join(' ');
+  S.iid = n(doc.internalID); S.date = String(doc.dateTimeIssued || '').slice(0, 10) || S.date;
+  var r = doc.receiver || {}, a = r.address || {}; S.rv = { type: /^[BPF]$/.test(String(r.type || '')) ? r.type : 'P', id: n(r.id), nm: n(r.name), country: n(a.country) || 'EG', gov: n(a.governate), city: n(a.regionCity), street: n(a.street), bldg: n(a.buildingNumber) };
+  var L = Array.isArray(doc.invoiceLines) ? doc.invoiceLines : [];
+  S.lines = L.map(function (l) {
+    var uv = l.unitValue || {}, cur = eipDwCur_(uv.currencySold); if (cur !== 'EGP') { S.cur = cur; S.fx = n(uv.currencyExchangeRate); }
+    var tx = Array.isArray(l.taxableItems) ? l.taxableItems : [], t1 = tx.filter(function (x) { return x.taxType === 'T1'; })[0], t4 = tx.filter(function (x) { return x.taxType === 'T4'; })[0];
+    if (tx.some(function (x) { return x.taxType !== 'T1' && x.taxType !== 'T4'; })) warn.push(tx.filter(function (x) { return x.taxType !== 'T1' && x.taxType !== 'T4'; }).map(function (x) { return x.taxType; }).join('/'));
+    if (Number(l.itemsDiscount) || Number(l.valueDifference) || Number(l.totalTaxableFees)) warn.push('itemsDiscount/valueDifference');
+    return einvNwLine_({ code: n(l.itemCode), type: /^GS1$/i.test(l.itemType) ? 'GS1' : 'EGS', desc: n(l.description), unit: n(l.unitType) || 'EA', qty: n(l.quantity), price: n(cur !== 'EGP' ? uv.amountSold : uv.amountEGP), disc: Number(l.discount && l.discount.amount) ? n(l.discount.amount) : '',
+      vat: t1 ? n(t1.subType) || 'V009' : 'V001', vr: t1 ? n(t1.rate) : '0', wh: t4 ? n(t4.subType) : '', whr: t4 ? n(t4.rate) : '' });
+  });
+  if (!S.lines.length) S.lines.push(einvNwLine_());
+  if (Number(doc.extraDiscountAmount) || Number(doc.totalItemsDiscountAmount)) warn.push('extraDiscountAmount');
+  if (warn.length) S.warn = 'المسودة فيها حاجات المحرر ما بيدعمهاش (' + warn.filter(function (x, i) { return warn.indexOf(x) === i; }).join('، ') + ') — هتتشال لو حفظت التعديل. عدّلها من البوابة لو محتاجها.';
+  return S;
+}
+function einvNwEdit_(co, id) {
+  if (!einvNwOn_() || !einvHubW_()) return; var T = einvT_, key = co + ':' + id, c = EIVD.dc[key];
+  var go = function (d, cut) {
+    if (cut) { showToast(T('المسودة كبيرة والبوابة رجّعت جزء منها — عدّلها من البوابة نفسها', 'The draft is large and only part of it was returned — edit it on the portal itself'), true); return; }
+    var doc = d && d.document; if (typeof doc === 'string') { try { doc = JSON.parse(doc); } catch (e) { doc = null; } } if (!doc && d && Array.isArray(d.invoiceLines)) doc = d;
+    if (!doc || !Array.isArray(doc.invoiceLines)) { showToast(T('شكل المسودة غير متوقع — عدّلها من البوابة', 'Unexpected draft shape — edit it on the portal'), true); return; }
+    einvNw_(einvNwFromDoc_(doc, co, id));
+  };
+  if (c && c.d) return go(c.d, c.cut);
+  showToast(T('⏳ بيقرا المسودة من البوابة…', '⏳ Reading the draft from the portal…'));
+  einvEdge_({ action: 'draft', id: id, co: co }).then(function (j) { if (!j || !j.ok || !j.d) { showToast(einvHubErr_(j && j.err ? j : { err: 'net' }), true); return; } go(j.d, j.cut); });
+}
+/* ───── (V4.899 · einvhub899 · 682) 🧾 «تجهيز فواتير العمرة»: حالة الفاتورة الإلكترونية لكل فاتورة ولكل ملف من بيانات البوابة الفعلية — طلب المالك 17/12
+   («نعرف إيه اللي اعتمد بس ولم يتم إرساله أو تم الاعتماد والإرسال … خاصة في القديم علشان نميّز المصدر ده فعلاً له فواتير إلكترونية مصدرة طبقاً لبيانات البوابة»).
+   نداء واحد لكل حساب (einv_prep_st — 682، قراءة بس) ⇒ خريطة مختصرة بالـ{same} (بصمة h) — مفيش أرقام قومية في الرد.
+   المطابقة: الرقم المعتمد على ملف الوزارة (f.inv) = الرقم الداخلي للفاتورة المصدرة على البوابة (نفس البيئة، الأصفار على الشمال مش فارقة) ⇒ الأفضل: الشركة المربوطة بالحساب
+     ⇒ المستلم معتمر في الملف (أو شركة) ⇒ صالحة.
+     ✅ صالحة والمستلم من الملف · ⚠️ صالحة بس المستلم مش من الملف أو مجموع الملف على البوابة ≠ البرنامج (أكتر من 1 جنيه، بعد ض.ق.م) · ❌ غير صالحة + السبب · 🚫 ملغاة/مرفوضة
+     · ⏳ لسه بتتراجع · 📝 مسودة (جاهزة/مش جاهزة — من قايمة مسودات البوابة لو متاحة) · 🔢 رقم معتمد بس · 📤 فواتير على البوابة لمعتمري الملف بأرقام تانية (القديم: مين أصدر فعلاً).
+   عمود «حالة البوابة» + فلتر في «🗂️ الملفات» + تفاصيل كل فاتورة في اللوحة الجانبية. الإيقاف: localStorage.v899_off_eipst='1' · p2.einv_prep_st من القاعدة. ───── */
+function eipStOn_() { try { return localStorage.getItem('v899_off_eipst') !== '1'; } catch (e) { return true; } }
+var EIPST = { acc: 0, d: null, h: '', at: 0, busy: false, err: '', f: 'all', dr: {}, drOk: {}, drAt: 0 };
+var EIPST_L_ = { appr: ['🔢', 'رقم معتمد بس — لسه ما اترفعش', 'mu'], dr: ['📝', 'مسودة — مش جاهزة', 'wr'], drr: ['📝', 'مسودة جاهزة للإرسال', 'in'], ok: ['✅', 'اتبعتت ومقبولة (Valid)', 'ok'], sub: ['⏳', 'اتبعتت — لسه بتتراجع', 'in'],
+  inv: ['❌', 'مرفوضة من البوابة (Invalid)', 'dg'], can: ['🚫', 'ملغاة / مرفوضة من المستلم', 'dg'], mis: ['⚠️', 'اتبعتت بس مش متطابقة', 'wr'], ext: ['📤', 'على البوابة بأرقام تانية', 'in'], none: ['—', 'مفيش أرقام ولا فواتير على البوابة', 'mu'] };
+var EIPST_F_ = [['all', 'الكل'], ['port', '🧾 عليه فواتير على البوابة'], ['ok', '✅ كله اتبعت ومقبول'], ['appr', '🔢 فيه أرقام لسه ما اترفعتش'], ['dr', '📝 فيه مسودات'], ['sub', '⏳ لسه بتتراجع'], ['inv', '❌ فيه مرفوضة (Invalid)'], ['can', '🚫 فيه ملغاة/مرفوضة'], ['mis', '⚠️ مش متطابقة'], ['ext', '📤 بأرقام تانية (قديم)'], ['none', '— مفيش حاجة على البوابة']];
+function eipStCss_() {
+  if (document.getElementById('eipStCss')) return;
+  var s = document.createElement('style'); s.id = 'eipStCss';
+  s.textContent = '.eipst-c{min-width:170px}.eipst-c .eip-pill{white-space:normal;display:inline-block}.eipst-c .eip-pill{cursor:help}.eipst-iss{display:block;font-size:11px;color:#64748B;max-width:180px;overflow:hidden;text-overflow:ellipsis}.eipst-side{margin-top:10px;border:1px solid #E3E7EA;border-radius:8px;padding:8px}' +
+    '.eipst-side table{width:100%;font-size:12px}.eipst-side td,.eipst-side th{padding:3px 5px;border-bottom:1px solid #F1F5F9;vertical-align:top}.eipst-why{color:#B91C1C;font-size:11.5px}.eipst-note{color:#64748B;font-size:11.5px;margin-top:4px}';
+  document.head.appendChild(s);
+}
+function eipStRedraw_() {
+  if (!document.getElementById('eipOv') || !EIP.d) return;
+  if (EIP.tab === 'set' || EIP.adEd || EIP.ge || (typeof eipAmtTyping_ === 'function' && eipAmtTyping_())) return;
+  eipDraw_();
+}
+function eipStLoad_(force) {
+  if (!eipStOn_() || !EIP.acc || EIPST.busy || typeof vzMasarRpc_ !== 'function') return;
+  if (EIPST.acc !== EIP.acc) { EIPST.acc = EIP.acc; EIPST.d = null; EIPST.h = ''; EIPST.at = 0; EIPST.err = ''; EIPST.drAt = 0; }
+  if (!force && EIPST.at && Date.now() - EIPST.at < 60000) return;
+  var acc = EIP.acc; EIPST.busy = true; EIPST.at = Date.now();
+  var sent = vzMasarRpc_('einv_prep_st', { p: { acc: acc, h: EIPST.h || undefined } }, function (j, err) {
+    EIPST.busy = false; if (EIPST.acc !== acc) return;
+    if (!j || j.ok === false || j.err || j.message || j.error) {
+      var e = String((j && (j.err || j.message || j.error)) || err || ''); EIPST.err = /einv_prep_st|PGRST202|Could not find/.test(e) ? 'db' : e === 'off' ? 'off' : (e || 'x'); eipStRedraw_(); return;
+    }
+    EIPST.err = ''; if (j.same) return;
+    EIPST.d = j; EIPST.h = j.h || ''; eipStDrLoad_(); eipStRedraw_();
+  });
+  if (!sent) EIPST.busy = false;
+}
+// جاهزية المسودات المربوطة: من قايمة مسودات البوابة (EIVD لو اتحمّلت في شاشة الفاتورة الإلكترونية، وإلا نداء «drafts» واحد كل 10 دقايق — قراءة بس)
+function eipStDrLoad_() {
+  var D = EIPST.d; if (!D || !D.m || typeof hasPermission !== 'function' || !(hasPermission('admin') || hasPermission('all') || hasPermission('einv.draft'))) return;
+  var rins = {}; Object.keys(D.m).forEach(function (p) { (D.m[p].k || []).forEach(function (k) { rins[k[2]] = 1; }); }); rins = Object.keys(rins); if (!rins.length) return;
+  var take = function (rin, rows) { EIPST.drOk[rin] = 1; (rows || []).forEach(function (w) { EIPST.dr[rin + ':' + w.id] = w.rd === true ? 1 : w.rd === false ? 0 : 2; }); };
+  var miss = rins.filter(function (r) { var x = typeof EIVD === 'object' && EIVD && EIVD.d ? EIVD.d[r] : null; if (x && x.ok) { take(r, x.rows); return false; } return true; });
+  if (!miss.length || typeof einvEdge_ !== 'function' || (EIPST.drAt && Date.now() - EIPST.drAt < 600000)) return;
+  EIPST.drAt = Date.now();
+  einvEdge_({ action: 'drafts', cos: miss }).then(function (j) { (j && Array.isArray(j.cos) ? j.cos : []).forEach(function (c) { if (c && c.ok) take(String(c.rin), c.rows); }); eipStRedraw_(); });
+}
+function eipStSc_(d, own) { return (own.indexOf(String(d[2])) >= 0 ? 4 : 0) + (d[5] === 1 ? 2 : d[5] === 2 ? 1 : 0) + (String(d[3]).toLowerCase() === 'valid' ? 1 : 0); }
+function eipStCo_(rin) { var D = EIPST.d || {}, c = (D.co || {})[rin]; return c || rin || ''; }
+function eipStFile_(x) {
+  var D = EIPST.d; if (!D || !D.m) return null;
+  var f = x.f, m = D.m[f.no] || {}, own = D.own || [], nums = m.n ? m.n.map(String) : (eipDwNums_(f.inv || '') || []);
+  var docs = m.d || [], ks = m.k || [], xs = m.x || [], inv = [], tax = Number(eipCfg_().tax_rate) || 0;
+  nums.forEach(function (n) {
+    var c = docs.filter(function (d) { return String(d[0]) === n; }).sort(function (a, b) { return eipStSc_(b, own) - eipStSc_(a, own); });
+    var d = c[0] || null, k = ks.filter(function (z) { return String(z[4]).replace(/^0+(?=\d)/, '') === n; })[0] || null, st, why = [];
+    if (d) {
+      var s = String(d[3] || '').toLowerCase();
+      st = s === 'valid' ? 'ok' : s === 'invalid' ? 'inv' : s === 'cancelled' || s === 'rejected' ? 'can' : 'sub';
+      if (st === 'ok' && d[5] === 0) { st = 'mis'; why.push('المستلم على البوابة مش من معتمري الملف'); }
+      if (d[6]) why.push(d[6]);
+      if (d[7]) why.push(String(d[7]).indexOf('c') >= 0 ? '✋ عليها طلب إلغاء' : '✋ عليها طلب رفض');
+      if (own.length && own.indexOf(String(d[2])) < 0) why.push('صادرة من «' + eipStCo_(d[2]) + '» مش الشركة المربوطة بالحساب');
+      if (c.length > 1) why.push('+' + (c.length - 1) + ' فاتورة تانية بنفس الرقم (' + c.slice(1).map(function (y) { return eipStCo_(y[2]) + ' ' + y[3]; }).join('، ') + ')');
+    } else if (k) {
+      var rk = EIPST.dr[k[2] + ':' + k[1]];
+      if (EIPST.drOk[k[2]] && rk == null) { st = 'appr'; why.push('مسودة ' + String(k[1]).slice(0, 8) + '… مربوطة بس مش موجودة على البوابة (اتمسحت أو اتبعتت ولسه ما اتزامنتش)'); }
+      else st = rk === 1 ? 'drr' : 'dr';
+      if (k[5]) why.push('آخر خطأ: ' + k[5]);
+    } else st = 'appr';
+    inv.push({ n: n, d: d, k: k, st: st, why: why });
+  });
+  // مجموع الملف (الصالح) مقابل البرنامج — لما كل الأرقام اتبعتت صالحة
+  var okI = inv.filter(function (i) { return i.st === 'ok' || i.st === 'mis'; });
+  if (inv.length && okI.length === inv.length && x.rev > 0) {
+    var sum = 0; okI.forEach(function (i) { sum += Number(i.d[4]) || 0; }); var exp = eipR2_(x.rev * (1 + tax / 100));
+    if (Math.abs(sum - exp) > 1) inv.forEach(function (i) { if (i.st === 'ok') i.st = 'mis'; i.why.push('مجموع الملف على البوابة ' + eipN_(sum) + ' ≠ البرنامج ' + eipN_(exp)); });
+  }
+  var cnt = {}; inv.forEach(function (i) { cnt[i.st] = (cnt[i.st] || 0) + 1; });
+  var ord = ['inv', 'mis', 'can', 'sub', 'dr', 'drr', 'appr', 'ok'], st = !inv.length ? (xs.length ? 'ext' : 'none') : ord.filter(function (s) { return cnt[s]; })[0];
+  var iss = {}; inv.forEach(function (i) { if (i.d) iss[i.d[2]] = 1; }); xs.forEach(function (y) { iss[y[2]] = 1; });
+  return { st: st, inv: inv, xs: xs, cnt: cnt, iss: Object.keys(iss).map(eipStCo_), bad: !!m.bad };
+}
+function eipStMatch_(S, f) {
+  if (f === 'all') return true; if (!S) return false; var c = S.cnt;
+  if (f === 'ok') return S.st === 'ok'; if (f === 'appr') return !!c.appr; if (f === 'dr') return !!(c.dr || c.drr); if (f === 'sub') return !!c.sub; if (f === 'inv') return !!c.inv; if (f === 'can') return !!c.can; if (f === 'mis') return !!c.mis;
+  if (f === 'ext') return S.xs.length > 0; if (f === 'port') return S.xs.length > 0 || S.inv.some(function (i) { return i.d; }); if (f === 'none') return S.st === 'none';
+  return true;
+}
+function eipStPill_(S) {
+  if (!S) return '';
+  var L = EIPST_L_[S.st] || EIPST_L_.none, n = S.inv.length, tip = S.inv.map(function (i) { var l = EIPST_L_[i.st]; return i.n + ': ' + l[0] + ' ' + l[1] + (i.d ? ' — ' + eipStCo_(i.d[2]) + ' · ' + eipN_(i.d[4]) : '') + (i.why.length ? ' (' + i.why.join(' · ') + ')' : ''); });
+  if (S.xs.length) tip.push('📤 ' + S.xs.length + ' فاتورة على البوابة لمعتمري الملف بأرقام تانية: ' + S.xs.slice(0, 6).map(function (y) { return y[0] + ' (' + eipStCo_(y[2]) + ' · ' + y[3] + ')'; }).join('، '));
+  if (S.bad) tip.push('الرقم المسجّل على ملف الوزارة مش رقم واضح');
+  var lbl = L[0] + ' ' + L[1];
+  if (n > 1) { var parts = ['ok', 'drr', 'dr', 'sub', 'appr', 'mis', 'can', 'inv'].filter(function (s) { return S.cnt[s]; }); lbl = parts.length === 1 ? L[0] + ' ' + L[1] + ' (' + n + ')' : parts.map(function (s) { return EIPST_L_[s][0] + ' ' + S.cnt[s]; }).join(' · ') + ' / ' + n; }
+  if (S.st !== 'ext' && S.xs.length) lbl += ' · 📤 ' + S.xs.length;
+  return '<span class="eip-pill ' + L[2] + '" data-st="' + S.st + '" title="' + eipE_(tip.join('\n')) + '">' + eipE_(lbl) + '</span>' + (S.iss.length ? '<span class="eipst-iss" title="' + eipE_(S.iss.join('، ')) + '">🏢 ' + eipE_(S.iss.join('، ')) + '</span>' : '');
+}
+function eipStDeco_() {
+  if (!eipStOn_() || EIP.tab !== 'files') return; eipStCss_();
+  var ov = document.getElementById('eipOv'); if (!ov) return; var t = ov.querySelector('.eip-tw table.eip-t'); if (!t || t.getAttribute('data-st')) return; t.setAttribute('data-st', '1');
+  var fl = ov.querySelector('.eip-flt');
+  if (fl && !document.getElementById('eipStF')) fl.insertAdjacentHTML('beforeend', '<label title="حالة الفاتورة الإلكترونية من بيانات بوابة الضرائب (المطابقة بالرقم المعتمد = الرقم الداخلي)">حالة البوابة <select id="eipStF" onchange="EIPST.f=this.value;eipDraw_()">' +
+    EIPST_F_.map(function (o) { return '<option value="' + o[0] + '"' + (EIPST.f === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>');
+  var ths = t.querySelectorAll('thead tr th'), msg = EIPST.err === 'db' ? 'ملف القاعدة 682 لسه ما اتطبقش' : EIPST.err === 'off' ? 'موقوفة من مفاتيح الإيقاف (einv_prep_st)' : EIPST.err ? EIPST.err : '';
+  if (ths.length >= 10) ths[9].insertAdjacentHTML('afterend', '<th title="' + eipE_(msg || 'من بيانات بوابة الضرائب المتزامنة — اقف على الحالة للتفاصيل لكل فاتورة') + '">حالة البوابة' + (msg ? ' ⚠️' : EIPST.busy && !EIPST.d ? ' ⏳' : '') + '</th>');
+  var P = null, by = {};
+  [].forEach.call(t.querySelectorAll('tbody tr'), function (tr) {
+    var no = tr.getAttribute('data-no'), tds = tr.children;
+    if (!no) { var td = tr.querySelector('td[colspan]'); if (td) td.colSpan = td.colSpan + 1; return; }
+    if (!P) { P = eipPlan_(); P.all.forEach(function (x) { by[x.f.no] = x; }); }
+    var x = by[no], S = x && EIPST.d ? eipStFile_(x) : null;
+    if (tds.length >= 10) tds[9].insertAdjacentHTML('afterend', '<td class="eipst-c" data-stc="' + eipE_(no) + '">' + (S ? eipStPill_(S) : EIPST.d ? '' : '<span class="eip-mut">' + (msg ? '—' : '⏳') + '</span>') + '</td>');
+  });
+  var ft = t.querySelector('tfoot tr td:last-child'); if (ft && ft.colSpan) ft.colSpan = ft.colSpan + 1;
+}
+function eipStSide_(no) {
+  var el = document.getElementById('eipSide'); if (!el || EIP.open !== no || !eipStOn_() || !EIPST.d || el.querySelector('.eipst-side') || !el.querySelector('.eip-side-h')) return !!(el && el.querySelector('.eipst-side'));
+  var x = eipPlan_().all.filter(function (y) { return y.f.no === no; })[0]; if (!x) return true;
+  var S = eipStFile_(x); if (!S) return true; var E = eipE_, det = !!EIPST.d.det;
+  var h = '<div class="eipst-side" id="eipStSide"><b>🧾 حالة الفواتير على بوابة الضرائب</b> ' + eipStPill_(S).replace(/<span class="eipst-iss"[\s\S]*$/, '') +
+    (S.inv.length ? '<table><thead><tr><th>الرقم</th><th>الحالة</th><th>المُصدر</th><th>الإجمالي</th><th>ملاحظات</th></tr></thead><tbody>' + S.inv.map(function (i) { var l = EIPST_L_[i.st];
+      return '<tr data-n="' + E(i.n) + '"><td class="ltr">' + E(i.n) + '</td><td><span class="eip-pill ' + l[2] + '">' + l[0] + ' ' + E(l[1]) + '</span>' + (i.d && i.d[9] ? '<div class="eip-mut">' + E(eipD_(i.d[9])) + '</div>' : '') + '</td><td>' + (i.d ? E(eipStCo_(i.d[2])) : i.k ? E(eipStCo_(i.k[2])) : '') + '</td><td class="ltr">' + (i.d ? eipN_(i.d[4]) : '') + '</td><td>' + (i.why.length ? '<div class="eipst-why">' + i.why.map(E).join('<br>') + '</div>' : '') + '</td></tr>'; }).join('') + '</tbody></table>' : '<div class="eip-mut">مفيش أرقام معتمدة على ملف الوزارة للملف ده</div>') +
+    (S.xs.length ? '<div style="margin-top:6px"><b>📤 فواتير على البوابة لمعتمري الملف بأرقام تانية (' + S.xs.length + ')</b><table><tbody>' + S.xs.map(function (y) { return '<tr><td class="ltr">' + E(y[0]) + '</td><td>' + E(y[3]) + '</td><td>' + E(eipStCo_(y[2])) + '</td><td class="ltr">' + eipN_(y[4]) + '</td><td>' + E(eipD_(y[9] || '')) + '</td></tr>'; }).join('') + '</tbody></table></div>' : '') +
+    '<div class="eipst-note">المطابقة: الرقم المعتمد = الرقم الداخلي على البوابة (نفس البيئة) ⇒ الشركة المربوطة بالحساب أولاً ⇒ المستلم معتمر في الملف ⇒ صالحة. القديم: فواتير مستلمها معتمر في الملف في مدى الرحلة.' + (det ? '' : ' (تفاصيل السبب لمستخدمي عرض الفاتورة الإلكترونية بس)') + '</div></div>';
+  el.insertAdjacentHTML('beforeend', h); return true;
+}
+(function () {
+  if (typeof eipDraw_ !== 'function') return;
+  var oDraw = eipDraw_, oVis = eipVis_, oSide = eipSideLoad_;
+  eipDraw_ = function () { var r = oDraw.apply(this, arguments); if (!eipStOn_()) return r; try { eipStDeco_(); } catch (e) { try { console.warn('eipSt', e); } catch (e2) { } } eipStLoad_(false); return r; };
+  eipVis_ = function (P) { var v = oVis.apply(this, arguments); if (!eipStOn_() || !EIPST.d || EIPST.f === 'all' || EIPST.acc !== EIP.acc) return v; return v.filter(function (x) { return eipStMatch_(eipStFile_(x), EIPST.f); }); };
+  eipSideLoad_ = function (no) {
+    var r = oSide.apply(this, arguments); if (!eipStOn_()) return r; var n = 0;
+    var tick = function () { if (eipStSide_(no) || ++n > 40 || EIP.open !== no) return; setTimeout(tick, 150); }; setTimeout(tick, 60);
+    return r;
+  };
 })();
 function mzSetShowCard_() { var c = document.getElementById('svcCard-masar'); if (c) c.classList.toggle('d-none', !(mzCleanOn_() && typeof hasPermission === 'function' && hasPermission('admin'))); }
 function mzSetToggle_() { var b = document.getElementById('mzSetBody'); if (!b) return; var vb = document.getElementById('vzVsBox'); if (!b.classList.toggle('d-none')) { mzSetLoad_(); if (vb && vzVqOn_()) { vb.classList.remove('d-none'); vzVsLoad_(); } } else if (vb) vb.classList.add('d-none');  mzDfSync_(); }
