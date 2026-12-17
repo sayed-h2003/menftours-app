@@ -1361,11 +1361,12 @@ export async function hbAlertBuild(eventType, payload, cfg, tz, call, hasHook) {
 
 // 🛂 (677 · V4.897) تنبيه حالة المعتمر في نسك: تجاوز مدة البرنامج / متأخر +90 يوم (أحمر) · خرج من المملكة (أخضر).
 //  بلوك لكل معتمر بسطور معنونة (نفس بيانات صف شاشة المتابعة + بياناتنا)، متجمّع برحلتنا (رأس الرحلة بالعدد)، ومتقسّم لكذا رسالة تحت حد تليجرام — من غير قص لأي بيانات.
-const VST_LBL = { ovr: 'تجاوز مدة البرنامج', l90: 'متأخر عن المغادرة — متواجد أكتر من 90 يوم', out: 'خرج من المملكة' };
+//  (685 · V4.899) res = متجاوز (ovr/l90) اتحوّل لأي حالة تانية ⇒ أزرق «🔄 تغيّرت حالة متجاوز — اتحلّت؟» + «الحالة: السابقة → الجديدة» + وقت التغيير.
+const VST_LBL = { ovr: 'تجاوز مدة البرنامج', l90: 'متأخر عن المغادرة — متواجد أكتر من 90 يوم', out: 'خرج من المملكة', res: 'تغيّرت حالة متجاوز' };
 export function visaStMsgs(p, lim) {
   p = p || {}; lim = lim || 3900;
-  const rows = Array.isArray(p.rows) ? p.rows : [], out = p.cls === 'out', D = (v) => (v === undefined || v === null || v === '' ? '—' : esc(v));
-  const head = (p.sum ? '📋 <b>ملخص المتجاوزين الحاليين</b> (بطلب المدير)\n' : '') + (out ? '✅🟢 <b>خرج من المملكة</b>' : '⚠️🔴 <b>' + esc(VST_LBL[p.cls] || p.cls || '') + '</b>') + ' — <b>' + rows.length + '</b> معتمر\n🏢 ' + esc(p.co || '—') + ' · وكيل مسار: ' + esc(p.agent || '—');
+  const rows = Array.isArray(p.rows) ? p.rows : [], out = p.cls === 'out', res = p.cls === 'res', D = (v) => (v === undefined || v === null || v === '' ? '—' : esc(v));
+  const head = (p.sum ? '📋 <b>ملخص المتجاوزين الحاليين</b> (بطلب المدير)\n' : '') + (out ? '✅🟢 <b>خرج من المملكة</b>' : res ? '🔄🔵 <b>تغيّرت حالة متجاوز — اتحلّت؟</b>' : '⚠️🔴 <b>' + esc(VST_LBL[p.cls] || p.cls || '') + '</b>') + ' — <b>' + rows.length + '</b> معتمر\n🏢 ' + esc(p.co || '—') + ' · وكيل مسار: ' + esc(p.agent || '—');
   const byTrip = []; const ix = {};
   rows.forEach((r) => { const k = r.t || ''; if (!(k in ix)) { ix[k] = byTrip.length; byTrip.push({ t: k, go: r.go || '', rows: [] }); } byTrip[ix[k]].rows.push(r); });
   const blocks = [];   // [نص, رأس الرحلة]
@@ -1376,7 +1377,8 @@ export function visaStMsgs(p, lim) {
         '🛂 الجواز: <code>' + D(r.pp) + '</code> · ينتهي: ' + D(r.pexp),
         '👥 العميل: <b>' + D(r.c) + '</b>',
         '🎫 التأشيرة: ' + D(r.vno) + (r.mofa ? ' · موفا ' + esc(r.mofa) : '') + ' · ' + D(r.vst) + ' · ' + D(r.vtype) + (r.vext ? ' · تمديد: ' + esc(r.vext) : ''),
-        '📌 حالة المعتمر: <b>' + D(r.st || r.evst) + '</b>',
+        res ? '⛔ الحالة السابقة: ' + D(r.pst || VST_LBL[r.prev]) + '\n🔄 الحالة الجديدة: <b>' + D(r.evst || r.st) + '</b>\n🕒 وقت التغيير: ' + D(r.chg)
+          : '📌 حالة المعتمر: <b>' + D(r.st || r.evst) + '</b>',
         '🛬 الدخول: ' + D(r.entry) + ' ' + D(r.etime) + ' · ✈️ ' + D(r.flt) + ' · 🏢 ' + D(r.port),
         '⏳ إقامة <b>' + D(r.stay) + '</b> يوم / برنامج ' + D(r.prog) + ' يوم · 🔢 الحدود: <code>' + D(r.border) + '</code>'];
       if (out) L.push('🛫 <b>الخروج: ' + D(r.exit) + ' ' + D(r.xtime) + ' · ✈️ ' + D(r.dflt) + ' · 🏢 ' + D(r.xport) + '</b>' + (r.prev ? '\n↩️ كان: ' + esc(VST_LBL[r.prev] || r.prev) : ''));
@@ -1390,7 +1392,7 @@ export function visaStMsgs(p, lim) {
     while (b.length > lim) { const cut = b.lastIndexOf('\n', lim - cur.length - 10) > 0 ? b.lastIndexOf('\n', lim - cur.length - 10) : lim - cur.length - 10; msgs.push(cur + b.slice(0, cut)); cur = head + ' <i>(تابع)</i>'; b = b.slice(cut); }
     cur += b; curTrip = th;
   });
-  msgs.push(cur + '\n━━━━━━━━━━\n<i>' + (out ? 'المعتمر خرج — مفيش إجراء مطلوب.' : 'تابعهم من البرنامج: متابعة التأشيرات ← 🚨 تجاوزات') + '</i>');
+  msgs.push(cur + '\n━━━━━━━━━━\n<i>' + (out ? 'المعتمر خرج — مفيش إجراء مطلوب.' : res ? 'اتأكد إن وضعه اتوفّق فعلاً — متابعة التأشيرات ← 🚨 تجاوزات' : 'تابعهم من البرنامج: متابعة التأشيرات ← 🚨 تجاوزات') + '</i>');
   return msgs.length > 1 ? msgs.map((m, i) => m + '\n<i>(' + (i + 1) + '/' + msgs.length + ')</i>') : msgs;
 }
 // 🧭 (679) نسخة تليجرام من تنبيه جرس اتوجّه للتليجرام من «توجيه التنبيهات»

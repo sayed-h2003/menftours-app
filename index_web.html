@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V4.898  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V4.899  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -13389,7 +13389,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "4.898";
+var CLIENT_APP_VERSION = "4.899";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -33333,7 +33333,7 @@ function _notifScope_(arr) {
   try {
     if (localStorage.getItem('v897_off_vzbell') === '1' || typeof hasPermission !== 'function') return arr;
     if (hasPermission('admin') || hasPermission('accounts.view') || hasPermission('ministry.view') || !hasPermission('visas.view')) return arr;
-    return arr.filter(function (n) { var t = String(n && n.type || ''); return /^visa_(ovr|l90|out)$/.test(t) || t === 'vz_saved'; });
+    return arr.filter(function (n) { var t = String(n && n.type || ''); return /^visa_(ovr|l90|out|res)$/.test(t) || t === 'vz_saved';   /* res (V4.899 · 685) */ });
   } catch (e) { return arr; }
 }
 function _notifRenderBadge_() {
@@ -33357,7 +33357,7 @@ function _notifRenderList_() {
   var esc = escapeHtml_;
   body.innerHTML = pin + list.map(function(n) {
     var hasRoute = !!n.client;
-    return '<div class="d-flex gap-2 align-items-start p-2 border-bottom" style="' + (n.read ? 'opacity:.6;' : 'background:#eff6ff;') + (/^visa_(ovr|l90)$/.test(String(n.type || '')) ? 'border-right:4px solid #dc2626;' : n.type === 'visa_out' ? 'border-right:4px solid #16a34a;' : '') +   /* (V4.897 · 677) */
+    return '<div class="d-flex gap-2 align-items-start p-2 border-bottom" style="' + (n.read ? 'opacity:.6;' : 'background:#eff6ff;') + (/^visa_(ovr|l90)$/.test(String(n.type || '')) ? 'border-right:4px solid #dc2626;' : n.type === 'visa_out' ? 'border-right:4px solid #16a34a;' : n.type === 'visa_res' && vstResOn_() ? 'border-right:4px solid #2563eb;' : '') +   /* (V4.897 · 677) · res أزرق (V4.899 · 685) */
       'cursor:pointer;"' +
       ' onclick="_notifDetail_(\'' + n.id + '\')"' +
       ' onmouseenter="this.style.background=\'#dbeafe\'" onmouseleave="this.style.background=\'' + (n.read ? '' : '#eff6ff') + '\'">' +
@@ -55013,8 +55013,10 @@ function vzMasarRpc_(name, body, cb) {
    زر «🚨 تجاوزات (n)» في شاشة التأشيرات: الحاليين متجمّعين برحلتنا + نسبة كل وكيل + آخر التحولات (14 يوم) + أنماط الحالات للمدير.
    تفاصيل تنبيه الجرس: الجدول الكامل (نفس أعمدة صف شاشة التأشيرات + بياناتنا) من masar_st_batch_get. الإيقاف: localStorage.v897_off_visast='1' */
 var VST_ = { d: null, v: null, at: 0, err: '' };
-var VST_LBL_ = { ovr: 'تجاوز مدة البرنامج', l90: 'متأخر عن المغادرة +90 يوم', out: 'خرج من المملكة' };
+var VST_LBL_ = { ovr: 'تجاوز مدة البرنامج', l90: 'متأخر عن المغادرة +90 يوم', out: 'خرج من المملكة', res: 'تغيّرت حالة متجاوز' };
 function vstOn_() { try { return localStorage.getItem('v897_off_visast') !== '1'; } catch (e) { return true; } }
+/* 🔄 (V4.899 · 685) res = متجاوز (تجاوز/+90) اتحوّل لأي حالة تانية ⇒ أزرق «اتحلّت؟» + الحالة السابقة → الجديدة + وقت التغيير. الإيقاف: localStorage.v899_off_vstres='1' (العرض العادي) */
+function vstResOn_() { try { return localStorage.getItem('v899_off_vstres') !== '1'; } catch (e) { return true; } }
 function vkpiOn_() { try { return localStorage.getItem('v897_off_kpi') !== '1'; } catch (e) { return true; } }
 function vstCan_() { return hasPermission('admin') || hasPermission('visas.view') || hasPermission('masar.use'); }
 function vstInit_() {
@@ -55041,18 +55043,20 @@ function vstBadge_() {
 function vstErrTxt_(e) { return /PGRST202|Could not find|no-pg/.test(String(e || '')) ? 'الخاصية دي محتاجة تحديث القاعدة (ملف 677) — لسه ما اتطبقش.' : String(e || 'تعذّر التحميل'); }
 /* جدول المعتمرين متجمّع برحلتنا (العنوان فيه العدد وتاريخ السفر) — نفس أعمدة صف الشاشة + العميل/الشركة/الوكيل/المجموعة · out ⇒ + أعمدة الخروج */
 function vstTable_(rows, cls) {
-  var esc = vzEsc, out = cls === 'out', g = {}, order = [];
+  var esc = vzEsc, out = cls === 'out', res = cls === 'res' && vstResOn_(), g = {}, order = [];
   (rows || []).forEach(function (r) { var t = r.t || ''; if (!g[t]) { g[t] = []; order.push(t); } g[t].push(r); });
   order.sort(function (a, b) { return a ? (b ? a.localeCompare(b, 'ar') : -1) : 1; });
   var cols = [['الاسم (مسار)', function (r) { return '<b class="vz-latin">' + esc(r.nm || '—') + '</b>' + (r.nm2 ? '<div class="text-muted" style="font-size:10.5px">' + esc(r.nm2) + '</div>' : ''); }],
     ['الجواز', function (r) { return '<span class="vz-latin">' + esc(r.pp || '') + '</span>'; }], ['العميل', function (r) { return esc(r.c || '—'); }],
     ['التأشيرة', function (r) { return '<span class="vz-latin">' + esc(r.vno || '—') + '</span>' + (r.mofa ? '<div class="text-muted vz-latin" style="font-size:10.5px">موفا ' + esc(r.mofa) + '</div>' : ''); }],
     ['حالة التأشيرة', function (r) { return esc(r.vst || '—'); }],
+    res ? ['الحالة السابقة → الجديدة', function (r) { return '<span class="text-muted">' + esc(r.pst || VST_LBL_[r.prev] || '—') + '</span> → <b style="color:#1d4ed8">' + esc(r.evst || r.st || '—') + '</b>'; }] :
     ['حالة المعتمر', function (r) { return '<b style="color:' + (r.cls === 'out' || out ? '#15803d' : '#b91c1c') + '">' + esc(r.st || VST_LBL_[r.cls] || '—') + '</b>' + (r.prev ? '<div class="text-muted" style="font-size:10.5px">كان: ' + esc(VST_LBL_[r.prev] || r.prev) + '</div>' : ''); }],
     ['الدخول', function (r) { return esc((r.entry || '—') + (r.etime ? ' ' + r.etime : '')); }], ['رحلة الوصول', function (r) { return '<span class="vz-latin">' + esc(r.flt || '—') + '</span>'; }],
     ['منفذ الدخول', function (r) { return esc(r.port || '—'); }], ['الإقامة / البرنامج', function (r) { return esc((r.stay || '—') + ' / ' + (r.prog || '—')) + ' يوم'; }],
     ['رقم الحدود', function (r) { return '<span class="vz-latin">' + esc(r.border || '—') + '</span>'; }], ['نوع الدخول', function (r) { return esc(r.vtype || '—'); }],
     ['انتهاء الجواز', function (r) { return esc(r.pexp || '—'); }]];
+  if (res) cols.splice(6, 0, ['وقت التغيير', function (r) { return '<b style="color:#1d4ed8;white-space:nowrap">' + esc(r.chg || '—') + '</b>'; }]);
   if (out) cols.push(['الخروج', function (r) { return '<b style="color:#15803d">' + esc((r.exit || '—') + ' ' + (r.xtime || '—')) + '</b>'; }], ['رحلة المغادرة', function (r) { return '<span class="vz-latin">' + esc(r.dflt || '—') + '</span>'; }], ['منفذ الخروج', function (r) { return esc(r.xport || '—'); }]);
   cols.push(['الشركة', function (r) { return esc(r.co || '—'); }], ['الوكيل السعودي', function (r) { return esc(r.ag || r.agent || r.mag || '—'); }], ['المجموعة', function (r) { return '<span class="vz-latin">' + esc(r.gno || '—') + '</span>' + (r.gname ? '<div class="text-muted" style="font-size:10.5px">' + esc(r.gname) + '</div>' : ''); }]);
   var th = '<tr>' + cols.map(function (c) { return '<th style="white-space:nowrap;background:#f1f5f9;padding:5px 7px;font-size:11.5px">' + c[0] + '</th>'; }).join('') + '</tr>';
@@ -55081,7 +55085,7 @@ function vstRender_() {
   // 🏢 النسبة لكل شركة مصرية (من الخادم: d.co = [{co, entered, ovr, l90, rate}] — المعتمر مربوط بشركة رحلته عندنا؛ غير المربوط «مش مربوط»)
   var coChips = (d.co || []).filter(act).map(function (a) { return chipOf(a, a.co || 'مش مربوط برحلة عندنا'); }).join('');
   var ev = (d.ev || []).slice(0, 60), evh = ev.length ? '<table style="width:100%;border-collapse:collapse;font-size:12px"><tr style="background:#f1f5f9"><th style="padding:4px 6px">الوقت</th><th>التحوّل</th><th>الاسم</th><th>الجواز</th><th>العميل / الرحلة</th><th>اتبعت</th></tr>' +
-    ev.map(function (e) { return '<tr style="border-top:1px solid #eef2f7"><td style="padding:4px 6px;white-space:nowrap">' + esc(String(e.at || '').replace('T', ' ').slice(0, 16)) + '</td><td><b style="color:' + (e.cls === 'out' ? '#15803d' : '#b91c1c') + '">' + (e.cls === 'out' ? '✅ ' : '🔴 ') + esc(VST_LBL_[e.cls] || e.cls) + '</b>' + (e.prev ? ' <span class="text-muted">(كان ' + esc(VST_LBL_[e.prev] || e.prev) + ')</span>' : '') + '</td><td class="vz-latin">' + esc(e.nm || '') + '</td><td class="vz-latin">' + esc(e.pp) + '</td><td>' + esc((e.c || '—') + (e.t ? ' · ' + e.t : '')) + '</td><td>' + (e.skip ? '<span title="اتسجّل وقت ما بوابة الإرسال كانت مقفولة">⏸</span>' : e.sent ? '✓' : '⏳') + '</td></tr>'; }).join('') + '</table>' : '<div class="text-muted small">مفيش تحوّلات في آخر 14 يوم.</div>';
+    ev.map(function (e) { return '<tr style="border-top:1px solid #eef2f7"><td style="padding:4px 6px;white-space:nowrap">' + esc(String(e.at || '').replace('T', ' ').slice(0, 16)) + '</td><td><b style="color:' + (e.cls === 'out' ? '#15803d' : e.cls === 'res' ? '#1d4ed8' : '#b91c1c') + '">' + (e.cls === 'out' ? '✅ ' : e.cls === 'res' ? '🔄 ' : '🔴 ') + esc(VST_LBL_[e.cls] || e.cls) + '</b>' + (e.cls === 'res' && e.est && vstResOn_() ? ': <b>' + esc(e.est) + '</b>' : '') + (e.prev ? ' <span class="text-muted">(كان ' + esc(e.cls === 'res' && e.pst ? e.pst : VST_LBL_[e.prev] || e.prev) + ')</span>' : '') + '</td><td class="vz-latin">' + esc(e.nm || '') + '</td><td class="vz-latin">' + esc(e.pp) + '</td><td>' + esc((e.c || '—') + (e.t ? ' · ' + e.t : '')) + '</td><td>' + (e.skip ? '<span title="اتسجّل وقت ما بوابة الإرسال كانت مقفولة">⏸</span>' : e.sent ? '✓' : '⏳') + '</td></tr>'; }).join('') + '</table>' : '<div class="text-muted small">مفيش تحوّلات في آخر 14 يوم.</div>';
   var cfg = d.admin && d.cfg ? '<details class="mt-3"><summary style="cursor:pointer;font-weight:700">⚙️ أنماط حالات نسك (للمدير)</summary><div class="small text-muted my-1">نصوص الحالات في نسك مش مؤكدة 100% — النمط regex بيتطابق مع «حالة المعتمر» (أو حالة التأشيرة لو فاضية).</div>' +
     [['re_ovr', '🔴 تجاوز مدة البرنامج'], ['re_l90', '🔴 متأخر +90 يوم'], ['re_out', '✅ خرج من المملكة']].map(function (x) { return '<div class="d-flex gap-2 align-items-center my-1"><label style="min-width:150px;font-size:12px">' + x[1] + '</label><input class="form-control form-control-sm vz-latin" dir="ltr" id="vstCfg_' + x[0] + '" value="' + esc(d.cfg[x[0]] || '') + '"></div>'; }).join('') +
     '<div class="d-flex gap-2 align-items-center my-1"><label style="min-width:150px;font-size:12px">⏱ تجميع (دقايق)</label><input class="form-control form-control-sm" style="max-width:90px" type="number" min="0" max="60" id="vstCfg_quiet" value="' + esc(d.cfg.quiet) + '"><button class="btn btn-sm btn-primary" onclick="vstCfgSave_(this)">💾 حفظ</button></div></details>' : '';
@@ -55122,9 +55126,9 @@ function vstCfgSave_(btn) {
 function vstNotifDetail_(n) {
   if (!vstOn_() || typeof glDlg !== 'function') return false;
   var m = String(n.message || '').match(/⟦vst:(\d+)⟧/); if (!m) return false;
-  var head = String(n.message || '').split('\n')[0], ok = n.type !== 'visa_out';
-  glDlg((ok ? '🚨 ' : '✅ ') + vzEsc(NOTIF_KIND_[n.type] ? NOTIF_KIND_[n.type][0].replace(/^\S+\s/, '') : 'حالة المعتمرين'),
-    '<div style="background:' + (ok ? '#fef2f2;border:1px solid #fecaca;color:#991b1b' : '#f0fdf4;border:1px solid #bbf7d0;color:#166534') + ';border-radius:10px;padding:8px 12px;font-weight:800">' + vzEsc(head) + '</div>' +
+  var head = String(n.message || '').split('\n')[0], ok = n.type !== 'visa_out' && n.type !== 'visa_res', rs = n.type === 'visa_res';   /* res أزرق (V4.899 · 685) */
+  glDlg((rs ? '🔄 ' : ok ? '🚨 ' : '✅ ') + vzEsc(NOTIF_KIND_[n.type] ? NOTIF_KIND_[n.type][0].replace(/^\S+\s/, '') : 'حالة المعتمرين'),
+    '<div style="background:' + (rs ? '#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a' : ok ? '#fef2f2;border:1px solid #fecaca;color:#991b1b' : '#f0fdf4;border:1px solid #bbf7d0;color:#166534') + ';border-radius:10px;padding:8px 12px;font-weight:800">' + vzEsc(head) + '</div>' +
     '<div class="text-muted small mt-1">' + vzEsc(n.date || '') + '</div><div id="vstBatchBox" class="mt-2"><div class="text-muted p-2">⏳ جارٍ تحميل الجدول…</div></div>' +
     '<div class="d-flex gap-2 flex-wrap mt-3"><button class="btn btn-outline-primary fw-bold" onclick="glDlgClose();switchPage(\'visas\');setTimeout(vstOpen_,400)">🚨 شاشة التجاوزات</button><button class="btn btn-outline-danger" onclick="glDlgClose();_notifDismiss_(\'' + n.id + '\')">🗑 حذف التنبيه</button><button class="btn btn-outline-secondary" onclick="glDlgClose()">إغلاق</button></div>', 1400);
   vzMasarRpc_('masar_st_batch_get', { p_id: +m[1] }, function (j, err) {
@@ -55275,7 +55279,7 @@ function nrSave_(btn) {
     _showPopup(j.same ? 'مفيش تغيير' : '✅ اتحفظ التوجيه', 'success'); NR_.d.routes = j.routes || {}; nrRender_();
   });
 }
-try { NOTIF_KIND_.visa_ovr = ['🚨 معتمر تجاوز مدة البرنامج', 'visas', 'التأشيرات']; NOTIF_KIND_.visa_l90 = ['🚨 معتمر متأخر عن المغادرة +90 يوم', 'visas', 'التأشيرات']; NOTIF_KIND_.visa_out = ['✅ معتمر خرج من المملكة', 'visas', 'التأشيرات']; } catch (eVk) {}   // (V4.897 · 677)
+try { NOTIF_KIND_.visa_ovr = ['🚨 معتمر تجاوز مدة البرنامج', 'visas', 'التأشيرات']; NOTIF_KIND_.visa_l90 = ['🚨 معتمر متأخر عن المغادرة +90 يوم', 'visas', 'التأشيرات']; NOTIF_KIND_.visa_out = ['✅ معتمر خرج من المملكة', 'visas', 'التأشيرات']; NOTIF_KIND_.visa_res = ['🔄 تغيّرت حالة متجاوز (اتحلّت؟)', 'visas', 'التأشيرات']; } catch (eVk) {}   // (V4.897 · 677) · res (V4.899 · 685)
 function vzMasarOpen() {
   if (!hasPermission('masar.use')) { _showPopup('لا تملك صلاحية «مزامنة مسار»', 'error'); return; }
   var old = document.getElementById('vzMasarOv'); if (old) old.remove();
@@ -56143,7 +56147,7 @@ function vzMasarDraft(no) {
   var isRe = /إعادة|اعادة/.test(r.groupType || ''), rn = isRe ? String(r.reqNo || (String(r.name || '').match(/الطلب\s*(\d+)/) || [])[1] || '') : '';   // (V4.775) رقم الطلب: من الربط بالفاتورة وإلا من اسم المجموعة «لرقم الطلب NNNNN»
   var go = function (reqName) {
     var dfo = { company: '', breakdown: [] };   // (V4.897 · 680) افتراضي الوكيل للخانات الفاضية بس، وقت الفتح بس — الربط برحلة بعدين بيستبدله
-    try { var dfa = mzDfOn_() && VZ._dfAg && VZ._dfAg[ag]; if (dfa) { if (dfa.co) dfo.company = dfa.co; if (dfa.cl) dfo.breakdown = [{ name: dfa.cl, count: +r.count || 0 }]; dfo._df = { co: dfa.co || '', cl: dfa.cl || '' }; } } catch (eDf) {}
+    try { var dfa = mzDfOn_() && VZ._dfAg && VZ._dfAg[ag]; if (dfa) { if (dfa.co) dfo.company = dfa.co; if (dfa.cl) dfo.breakdown = [{ name: dfa.cl, count: +r.count || 0 }]; dfo._df = { co: dfa.co || '', cl: dfa.cl || '', n: dfa.cl ? (+r.count || 0) : null }; } } catch (eDf) {}
     vzFormOpen(Object.assign({ id: '', ref: r.groupNo, status: vzMasarIsDone_(r.status) ? 'تم إصدار الموفا' : (r.status || 'جديد'), date: String(r.createdOn || '').replace(/-/g, '/'), company: '', agent: ag,
       tripName: '', breakdown: [], selected: [], visaCount: +r.count || 0, price: 0, notes: (r.name || '') + (reqName ? ' (' + reqName + ')' : ''), groupType: isRe ? 'إعادة دخول' : '', reqNo: rn, payStatus: '', makkahIn: '', makkahOut: '', madinahIn: '', madinahOut: '',
       makkahHousingAgr: '', madinahHousingAgr: '', makkahCateringAgr: '', madinahCateringAgr: '' }, dfo));
@@ -65824,7 +65828,7 @@ function vzDfMarks_() {
 function vzDfBadge_(f, k) {
   if (!f || !mzDfOn_()) return ''; var m = (VZ._df || {})[f.id] || (!f.id && f._df) || null; if (!m || !m[k] || mfStr(f.tripName) || mfStr(f.extraTrips)) return '';
   if (k === 'co' && mfStr(f.company) !== m.co) return '';
-  if (k === 'cl' && !((f.breakdown || []).length === 1 && mfStr(f.breakdown[0].name) === m.cl)) return '';
+  if (k === 'cl' && !((f.breakdown || []).length === 1 && mfStr(f.breakdown[0].name) === m.cl && (m.n == null || mfNum(f.breakdown[0].count) === mfNum(m.n)))) return '';   // (683) العلامة بتغطي العدد كمان
   return ' <span class="badge bg-warning text-dark" style="font-size:9.5px" title="' + (k === 'co' ? 'الشركة' : 'العميل') + ' الافتراضي للوكيل — المجموعة لسه مش مربوطة برحلة؛ الربط بيستبدله">افتراضي</span>';
 }
 function mzSetOpen() { if (vzMzMinOn_() && document.getElementById('vzMasarOv')) vzMasarMin_(true); try { switchPage('settings'); } catch (e) {} setTimeout(function () { mzSetShowCard_(); var c = document.getElementById('svcCard-masar'), b = document.getElementById('mzSetBody'); if (b && b.classList.contains('d-none')) mzSetToggle_(); if (c) c.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 300); }
@@ -72718,13 +72722,14 @@ var KSW_DB_ = [
   ['einv_draft_w', 'other', '675', 'الفاتورة الإلكترونية: إنشاء/تحديث/حذف مسودات على بوابة الضرائب من تجهيز فواتير العمرة (المرحلة 1 — من غير توقيع ولا إرسال)', 'موقوف ⇒ الزرار معاينة بس ومفيش أي كتابة على البوابة ولا ربط'],
   ['visa_st', 'masar', '677', 'مسار: تنبيه تجاوز مدة البرنامج / متأخر +90 يوم / الخروج من المملكة (الجرس + تليجرام) + شاشة التجاوزات', 'موقوف ⇒ مفيش رصد ولا تنبيه ولا شاشة'],
   ['visa_st_send', 'masar', '677', 'مسار: بوابة إرسال تنبيهات حالة المعتمرين (الجرس + تليجرام + زرار الملخص) — مقفولة أول تطبيق لحد نشر تحديث تليجرام', 'مقفول ⇒ الرصد والشاشة شغالين، والتحوّلات بتتعلّم «ما اتبعتش» من غير إرسال'],
+  ['visa_st_res', 'masar', '685', 'مسار: تنبيه «🔄 تغيّرت حالة متجاوز — اتحلّت؟» (متجاوز/+90 اتحوّل لأي حالة تانية غير الخروج)', 'موقوف ⇒ مفيش تنبيه اتحلّت والمعلّق بيتعلّم «ما اتبعتش» · منع التكرار زي 677 بالظبط'],
   ['masar_kpi', 'masar', '678', 'مسار: مؤشرات نسك (لوحة منطقة الاستقبال — قراءة فقط من سكربت المزامنة)', 'موقوف ⇒ السكربت ما بيفتحش اللوحة ومفيش تخزين ولا عرض'],
   ['notif_route', 'other', '679', 'توجيه التنبيهات من الإعدادات (الجرس/تليجرام/الجروب/اليوزرز)', 'موقوف ⇒ كل التنبيهات زي الأول بالظبط'],
   ['perm_reads', 'perm', '438', 'صلاحيات القراءة من القاعدة', '', 'lockoff'],
   ['perm_runtime', 'perm', '439', 'الصلاحيات وقت التشغيل', '', 'lockoff'],
 ];
 var KSW_DEV_ = [
-  ['v897_off_visast', 'masar', '', 'التأشيرات: زرار وشاشة التجاوزات + جدول تنبيه المعتمرين'], ['v897_off_vzbell', 'masar', '', 'الجرس لصاحب التأشيرات بس: تنبيهات التأشيرات بس'], ['v897_off_kpi', 'masar', '', 'التأشيرات: زرار مؤشرات نسك'], ['v897_off_nroute', 'other', '', 'الإعدادات: كارت توجيه التنبيهات'],
+  ['v897_off_visast', 'masar', '', 'التأشيرات: زرار وشاشة التجاوزات + جدول تنبيه المعتمرين'], ['v899_off_vstres', 'masar', '', 'التأشيرات: عرض تنبيه «تغيّرت حالة متجاوز» (أزرق + السابقة → الجديدة + وقت التغيير)'], ['v897_off_vzbell', 'masar', '', 'الجرس لصاحب التأشيرات بس: تنبيهات التأشيرات بس'], ['v897_off_kpi', 'masar', '', 'التأشيرات: زرار مؤشرات نسك'], ['v897_off_nroute', 'other', '', 'الإعدادات: كارت توجيه التنبيهات'],
   ['v856_off_bm', 'acc', '', 'الإعدادات: قسم بنك مصر (استكشاف قراءة فقط)'],
   ['v858_off_bmbal', 'acc', '', 'الإعدادات: قسم بنك مصر — الأرصدة والمطابقة'],
   ['v877_off_bmperm', 'acc', '', 'البنوك: صلاحيات تفصيلية لغير المدير (الواجهة)'], ['v877_off_vzprt', 'masar', '', 'طباعة التأشيرات بصلاحية مسار بس (موقوف ⇒ التأشيرات كمان)'],
