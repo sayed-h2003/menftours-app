@@ -995,14 +995,14 @@ export async function runDraftWrite(ctx: Ctx, op: DraftWOp, who: string, body: a
     out.push(R);
     if (BUDGET_MS - (ctx.now() - t0) < 15000 || S.calls >= MAX_CALLS - 1) { R.err = 'time'; continue; }
     if (S.failed) { R.err = S.failed.co ? 'co' : S.failed.stop || S.failed.err || 'login'; continue; }
-    let r: Res;
+    let r: Res; let pl: any = null;
     if (op === 'delete') {
       const id = String(it?.id || ''); if (!DRAFT_ID_RE.test(id)) { R.err = 'id'; continue; } R.id = id;
       r = await S.write('DELETE', '/api/v1/documents/drafts/' + id);
     } else {
       const bad = draftDocCheck(it?.doc, co); if (bad) { R.err = 'doc'; R.msg = bad; continue; }
       R.iid = String(it.doc.internalID); R.hash = String(it?.hash || '').slice(0, 64);
-      const payload: any = { tags: draftTags(it.doc, ctx.now()), document: it.doc };
+      const payload: any = { tags: draftTags(it.doc, ctx.now()), document: it.doc }; pl = payload;
       if (op === 'update') { const id = String(it?.id || ''); if (!DRAFT_ID_RE.test(id)) { R.err = 'id'; continue; } R.id = id; payload.clientsidevalidationresult = true; payload.lineItemCodes = lineItemCodesOf(it.doc); r = await S.write('PUT', '/api/v1/documents/drafts/' + id, payload); }
       else r = await S.write('POST', '/api/v1/documents/drafts', payload);
     }
@@ -1010,7 +1010,13 @@ export async function runDraftWrite(ctx: Ctx, op: DraftWOp, who: string, body: a
     if (r.st === -1) { R.err = 'max-calls'; continue; }
     if (r.st === 0) { R.err = 'net'; R.msg = r.err || ''; continue; }
     if (r.st >= 200 && r.st < 300) {
-      if (op === 'create') { const id = draftIdOf(r.j); if (!id) { R.err = 'shape'; R.msg = keysOf(r.j); console.log('einv draft_create: unexpected shape', keysOf(r.j)); continue; } R.id = id; }
+      if (op === 'create') { const id = draftIdOf(r.j); if (!id) { R.err = 'shape'; R.msg = keysOf(r.j); console.log('einv draft_create: unexpected shape', keysOf(r.j)); continue; } R.id = id;
+        // (V4.899) البوابة بتنشئ المسودة «غير جاهزة» لحد ما تتحفظ بنتيجة التحقق ⇒ نفس «حفظ» البوابة: PUT بنفس المستند + clientsidevalidationresult ⇒ «جاهزة للإرسال». فشلها ما بيلغيش المسودة (تتجهّز بعدين بـ «🔄 تحديث مسودة»).
+        if (pl && it?.ready !== false && S.calls < MAX_CALLS - 1 && BUDGET_MS - (ctx.now() - t0) >= 15000) {
+          const u = await S.write('PUT', '/api/v1/documents/drafts/' + id, { ...pl, clientsidevalidationresult: true, lineItemCodes: lineItemCodesOf(it.doc) });
+          if (u.st >= 200 && u.st < 300 && u.j && typeof u.j === 'object') { if (typeof u.j.isSubmissionReady === 'boolean') R.rd = u.j.isSubmissionReady; const es = Array.isArray(u.j.errors) ? u.j.errors : []; if (es.length) R.warn = es.slice(0, 12).map((e: any) => String((e && typeof e === 'object' ? e.error || e.message : e) || '').slice(0, 300)); }
+          else if (!(u.st >= 200 && u.st < 300)) R.rdErr = u.st;
+        } }
       if (op === 'update' && r.j && typeof r.j === 'object') { if (typeof r.j.isSubmissionReady === 'boolean') R.rd = r.j.isSubmissionReady; const es = Array.isArray(r.j.errors) ? r.j.errors : []; if (es.length) R.warn = es.slice(0, 12).map((e: any) => String((e && typeof e === 'object' ? e.error || e.message : e) || '').slice(0, 300)); }
       R.ok = true;
       await link({ id: R.id, iid: R.iid, key: R.key, hash: R.hash, st: op === 'create' ? 'draft' : op === 'update' ? 'updated' : 'deleted', err: '' });
