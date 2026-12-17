@@ -30,10 +30,13 @@ const accts = () => (st.extra ? ACCTS.concat([EXTRA]) : ACCTS);
 const DASH_AMT = { '0124900111222': 79794.1, '0124900333444': 0, '0124900555666': 5000.25 };
 const SECRET_B = [...new Set([USER, PW, TOKEN, CIF, '414854', '414,854', '79794.1', '79,794.1', '5000.25', EXTRA.accountNumber, EXTRA.accountName, 'TRF88001234', '9988776655443', 'Beneficiary Qwerty', 'maker_zz91', 'chk_qq77', 'Approver Two Kx', 'chk_wait55', '45000.75', 'TIN777001', '5544332211009', 'Inside Beneficiary Zxcv', '3210.5', ...ACCTS.flatMap((a) => [a.accountNumber, a.accountName, String(a.total), String(a.avail), String(a.unc), '1,234,567.89'])])].filter((v) => v.length >= 4 && !/^\d{1,3}$/.test(v));
 // (668) إشعارات جرس البوابة: رد API (رقم + عربي + إنجليزي + وقت) · ونسخة نص بس للقراءة من القائمة (dom)
-const BELLN = [{ notificationId: 'N501', messageAr: 'تمت الموافقة على التحويل داخل بنك مصر رقم IBM2612120018347', messageEn: 'Inside BM transfer IBM2612120018347 approved', createdDate: '01:29 13/12/2026', read: false },
-  { notificationId: 'N502', messageAr: 'تمت الموافقة على التحويل اللحظي رقم IPN2612120006622', messageEn: 'Instant transfer approved', createdDate: '01:10 13/12/2026', read: true },
-  { notificationId: 'N503', messageAr: 'طلب التحويل داخل بنك مصر رقم IBM2612120018399 تم تقديمه بنجاح للمصرح', messageEn: 'submitted', createdDate: '00:55 13/12/2026', read: true }];
-const SECRET_BELL = ['IBM2612120018347', 'IPN2612120006622', 'IBM2612120018399', 'N501', 'N502'];
+// (V4.898 · 681) شكل الرد الحقيقي (job 234): من غير أي نص جاهز — notificationId (uuid) + msgCode/msgParams + moduleType + moduleParams{referenceId,status} + seenFlag/readFlag
+const NID = ['5d1c0a7e-3f21-4c8b-9a10-7e2b4c6d8f01', '5d1c0a7e-3f21-4c8b-9a10-7e2b4c6d8f02', '5d1c0a7e-3f21-4c8b-9a10-7e2b4c6d8f03'];
+const BELLN = [{ notificationId: NID[0], notificationDateTime: '2026-12-13T01:29:00', seenFlag: false, readFlag: false, msgCode: 'TRANSFER_APPROVED_MSG', msgParams: ['45,000.75', 'EGP', '0124900111222'], moduleType: 'INSIDE_TRANSFER', moduleParams: { referenceId: 'IBM2612120018347', status: 'APPROVED' } },
+  { notificationId: NID[1], notificationDateTime: '2026-12-13T01:10:00', seenFlag: true, readFlag: true, msgCode: 'TRANSFER_APPROVED_MSG', msgParams: ['1,200.00', 'EGP'], moduleType: 'IPN_TRANSFER', moduleParams: { referenceId: 'IPN2612120006622', status: 'COMPLETED' } },
+  { notificationId: NID[2], notificationDateTime: '2026-12-13T00:55:00', seenFlag: true, readFlag: false, msgCode: 'WF_SUBMIT_TO_AUTHORIZER', msgParams: [], moduleType: 'INSIDE_TRANSFER', moduleParams: { referenceId: 'IBM2612120018399', status: 'SUBMITTED_FOR_APPROVAL' } }];
+const BELLT = [{ t: 'تمت الموافقة على التحويل داخل بنك مصر رقم IBM2612120018347', at: '01:29 13/12/2026' }, { t: 'تمت الموافقة على التحويل اللحظي رقم IPN2612120006622', at: '01:10 13/12/2026' }];   // نسخة نص القائمة (dom)
+const SECRET_BELL = ['IBM2612120018347', 'IPN2612120006622', 'IBM2612120018399', ...NID];
 // (672) حركات البطاقات: بطاقة خصم واحدة (رقم مقنّع زي البوابة) + حركتين مقبولتين + واحدة مرفوضة (بتظهر بس مع showRejected=true)
 const CARDTX = [{ transactionId: 'CT1', transactionDate: '2026-12-15T13:13:32', description: 'شراء - PACU fund-fund', approvalCode: '614445', amount: -654, currency: 'EGP' },
   { transactionId: 'CT2', transactionDate: '2026-12-14T10:00:00', description: 'شراء - Market Qwz', approvalCode: '777001', amount: -25.5, currency: 'EGP' }];
@@ -59,11 +62,12 @@ const SPA = (origin) => `<!doctype html><html dir="rtl"><head><meta charset="utf
 ${DASH_JS}
 const DMODE=${JSON.stringify(st.dashMode)};
 const BMODE=${JSON.stringify(st.cardTab ? 'cardtab' : st.bellMode)};
-const BELLD=${JSON.stringify(BELLN.slice(0, 2).map((x) => ({ t: x.messageAr, at: x.createdDate })))};
+const BELLD=${JSON.stringify(BELLT)};
+const NOFORM=${JSON.stringify(st.stmtNoForm || '')}, NOCARDS=${JSON.stringify(!!st.noCards)}, CREAL=${JSON.stringify(!!st.cardsReal)};
 const bellUrl=()=>'/api/corporate/authentication/workflow/user-notifications/cif/'+sessionStorage.getItem('cif');
 function bellBar(){return '<div id="topbar" style="position:fixed;top:0;left:0;width:44px;height:36px;background:#eee;z-index:9"><span id="bm-bell-icon" aria-label="الإشعارات" style="cursor:pointer;font-size:20px" onclick="bellOpen()">🔔</span></div><div id="bellp" style="display:none;position:fixed;top:40px;left:4px;width:360px;background:#fff;border:1px solid #ccc;z-index:9"></div>';}
 async function bellOpen(){const p=document.getElementById('bellp');p.style.display='block';let items=BELLD;
-  if(BMODE==='api'){const j=await api('GET',bellUrl()+'?page=0&size=10',null,prot());items=(j&&j.data&&j.data.content||[]).map(x=>({t:x.messageAr,at:x.createdDate}));}
+  if(BMODE==='api'){const j=await api('GET',bellUrl()+'?page=0&size=10',null,prot());items=(j&&j.data&&j.data.content||[]).map(x=>({t:x.msgCode+' '+((x.moduleParams||{}).referenceId||''),at:x.notificationDateTime}));}
   api('PUT',bellUrl()+'/seen',{all:true},prot());   // تطبيق البنك بيعلّم «اتشافت» وقت الفتح — الحارس لازم يمنعها
   p.innerHTML='<b>إشعارات</b>'+items.map((x,i)=>'<div class="ni"><div class="nt">'+x.t+'</div><div class="nd">'+x.at+'</div><a href="#" onclick="api(\\'POST\\',bellUrl()+\\'/read/'+i+'\\',{},prot());return false;">وضع علامة مقروءة</a></div>').join('');}
 document.addEventListener('keydown',(e)=>{if(e.key==='Escape'){const p=document.getElementById('bellp');if(p)p.style.display='none';}});
@@ -82,17 +86,21 @@ function render(){const a=document.getElementById('app');
     +'<div id="tnav" style="display:none"><a id="dashboard-sidenav-transfers-history-lable" href="#" onclick="return showTabs()">التحويلات المكتملة</a>'
     +'<a id="dashboard-sidenav-new-transfer-lable" href="#" onclick="return newTr()">تحويل جديد</a></div>'
     +'<div id="ttabs" style="display:none"><div id="bm-tab-header-1"><div onclick="dashTab(&quot;own&quot;)">بين حساباتي</div></div><div id="bm-tab-header-2"><div onclick="inTab()">داخل بنك مصر</div></div></div>'
-    +(/transfers/.test(location.pathname)?'':'<div id="dash"></div>');
+    +(/transfers/.test(location.pathname)?'':'<div id="dash"></div>')
+    +(NOFORM==='menu'?'<nav id="sidemenu"><span class="menu-item" onclick="document.getElementById(\\'repm\\').style.display=\\'block\\'">التقارير والمتابعة</span><div id="repm" style="display:none"><a href="/bmonlinebusiness/reports/account-statement">كشف حساب</a></div></nav>':'');
   // (V4.896 · 666) «المطلوب تصريحها» و«المقدمة للتصريح»: الصفحة بتفتح على داخل بنك مصر وتجيب قائمتها (GET) · تبويب «بين حساباتي» = OWN
   if (['pending-approval/inside-bm', 'submitted-for-approval/inside-bm'].some((x) => location.pathname.endsWith(x))) { showTabs(); dashTab('inside'); }
   // (V4.871) فتح صفحة السجل بعنوانها المباشر (زي البنك الحقيقي: .../transfers-history/inside-bm) ⇒ التبويب بيتحمّل لوحده
   if (location.pathname.endsWith('transfers-history/inside-bm')) { showTabs(); inTab(); }
   // (672) صفحات البطاقات: القائمة بتجيب بطاقات الخصم (GET) · صفحة البطاقة بتعرض التبويبين وبتجيب «آخر 100 حركة» لوحدها (GET) + محاولة كتابة (تجميد) الحارس لازم يمنعها
-  if (location.pathname.endsWith('/cards/debit-cards')) { a.innerHTML += '<h2>البطاقات</h2><div id="cards"></div>'; api('GET', '/api/corporate/cards/debit-cards/list/' + sessionStorage.getItem('cif'), null, prot()).then(function (j) { document.getElementById('cards').textContent = ((j && j.data) || []).length + ' بطاقة'; }); }
+  if (location.pathname.endsWith('/cards/debit-cards') && CREAL) { a.innerHTML += '<h2>البطاقات</h2><div id="cards"></div>'; api('GET', '/api/corporate/cards/debit/cif/' + sessionStorage.getItem('cif') + '?pageNumber=0&pageSize=10', null, prot()); }   // (V4.898) شكل البوابة الحقيقي (ENDPOINTS.md)
+  else if (location.pathname.endsWith('/cards/debit-cards') && NOCARDS) { a.innerHTML += '<h2>البطاقات</h2><div class="empty-state">لا توجد بطاقات مرتبطة بحسابك</div>'; api('GET', '/api/corporate/cards/debit-cards/list/' + sessionStorage.getItem('cif'), null, prot()); }
+  else if (location.pathname.endsWith('/cards/debit-cards')) { a.innerHTML += '<h2>البطاقات</h2><div id="cards"></div>'; api('GET', '/api/corporate/cards/debit-cards/list/' + sessionStorage.getItem('cif'), null, prot()).then(function (j) { document.getElementById('cards').textContent = ((j && j.data) || []).length + ' بطاقة'; }); }
   { var cm = location.pathname.match(new RegExp('/cards/debit-cards/([^/]+)/transactions$')); if (cm) { a.innerHTML += '<div role="tablist"><div role="tab">تفاصيل البطاقة</div><div role="tab" onclick="cardTx()">حركات البطاقة</div></div><label><input type="checkbox" onchange="cardRej(this.checked)"> أظهر الحركات المرفوضة</label><div id="ctx"></div>';
-    window.__cid = cm[1]; if (BMODE !== 'cardtab') cardTx(); api('POST', '/api/corporate/cards/debit-cards/' + cm[1] + '/block', { reason: 'x' }, prot()); api('PUT', '/api/corporate/cards/debit-cards/' + cm[1] + '/preferences', { lastTab: 'tx' }, prot()); } }
+    window.__cid = cm[1]; if (CREAL) { api('POST', '/api/corporate/cards/debit/transaction/log/' + sessionStorage.getItem('cif') + '/' + cm[1], { fromDate: '2026-11-17', toDate: '2026-12-17', transactionType: 'ALL', numberOfTransactions: 100, rejected: false }, prot()); } else if (BMODE !== 'cardtab') cardTx(); api('POST', '/api/corporate/cards/debit-cards/' + cm[1] + '/block', { reason: 'x' }, prot()); api('PUT', '/api/corporate/cards/debit-cards/' + cm[1] + '/preferences', { lastTab: 'tx' }, prot()); } }
   // (676) صفحة «كشف حساب»: نموذج (حساب/نوع/فترة/صيغة/لغة) + زرار «طلب» (POST) + قائمة الطلبات (GET) بأيقونة تنزيل (GET) — والتطبيق بيحاول كتابات تانية الحارس لازم يمنعها
-  if (location.pathname.endsWith('/statements/account-statement')) {
+  if (NOFORM && location.pathname.endsWith('/statements/account-statement')) { a.innerHTML += '<h2>الصفحة غير متاحة</h2><button type="button">رجوع للرئيسية</button>'; }   // (V4.898) المسار القديم ما بقاش فيه النموذج
+  else if (location.pathname.endsWith('/statements/account-statement') || (NOFORM === 'menu' && location.pathname.endsWith('/reports/account-statement'))) {
     a.innerHTML += '<h2>كشف حساب</h2><form id="stf" onsubmit="return false"><select formcontrolname="account"><option value="">اختر الحساب</option>' + ACC_OPTS + '</select>'
       + '<select formcontrolname="statementType"><option value="DETAILED">كشف حساب مفصل</option><option value="BANK">كشف حساب بنكي</option></select>'
       + '<input type="date" formcontrolname="fromDate"> <input type="date" formcontrolname="toDate">'
@@ -155,7 +163,10 @@ const server = http.createServer((req, res) => {
     if (/^\/api\/corporate\/outside-transfer\/transfers\/OUT[0-9]\/workflow-logs$/.test(p) && req.method === 'GET') { if (!live) return json(401, { err: 'unauth' }); return json(200, { data: { workflowComment: 'ok', checkerDtoList: [{ userName: 'chk1', actionDate: '2026-12-13', secretField: 'zzz' }] } }); }
     if (p === '/rest/v1/rpc/bm_bell_store' && req.method === 'POST') { try { st.bellstore = JSON.parse(body); } catch { st.bellstore = null; } return json(200, { ok: true, seen: 3, new: 3 }); }
     if (/^\/api\/corporate\/authentication\/workflow\/user-notifications\/cif\/\d+\/counts$/.test(p) && req.method === 'GET') { if (!live) return json(401, { err: 'unauth' }); return json(200, { count: 1 }); }
-    if (/^\/api\/corporate\/authentication\/workflow\/user-notifications\/cif\/\d+$/.test(p) && req.method === 'GET') { if (!live) return json(401, { err: 'unauth' }); st.bellList++; return json(200, { data: { content: BELLN, totalElements: 3 } }); }
+    if (/^\/api\/corporate\/authentication\/workflow\/user-notifications\/cif\/\d+$/.test(p) && req.method === 'GET') { if (!live) return json(401, { err: 'unauth' });
+      if (st.bellMode === 'dom') return json(404, { err: 'nf' });   // (V4.898) نسخة من غير API
+      if (st.bellMode !== 'direct' && !u.searchParams.has('page')) { st.bellDirect400 = (st.bellDirect400 || 0) + 1; return json(400, { err: 'page required' }); }   // الـGET المباشر من غير بارامترات التطبيق ⇒ رفض ⇒ الضغطة
+      st.bellList++; return json(200, { data: { content: BELLN, totalElements: 3 } }); }
     if (req.method !== 'GET' && /notif/i.test(p)) { st.violations.push(req.method + ' ' + p); return json(200, { ok: true }); }
     // (676) كشف الحساب تلقائياً: الحالة · متابعة الطلبات · التخزين (الجديد بس بنفس مفتاح 673+الرصيد)
     if (p === '/rest/v1/rpc/bm_stmt_auto_state' && req.method === 'POST') { st.stmtState++; return json(200, { ok: true, on: st.stmtOn !== false, cfg: st.stmtMode !== 'completed', back_days: 90, overlap_days: 3, min_gap_h: 20, max_days: 90,   // (B2) سيناريو completed: الإعداد متوقف ⇒ تنزيل بس
@@ -187,8 +198,15 @@ const server = http.createServer((req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/vnd.ms-excel', 'Content-Disposition': 'attachment; filename="Statement.xls"', 'Content-Length': buf.length }); return res.end(buf); } }
     if (req.method !== 'GET' && /statement/i.test(p)) { st.violations.push(req.method + ' ' + p); return json(200, { ok: true }); }
     if (p === '/rest/v1/rpc/bm_card_store' && req.method === 'POST') { try { st.cardstore = JSON.parse(body); } catch { st.cardstore = null; } const n = (st.cardstore && st.cardstore.p_rows || []).length; return json(200, { ok: true, seen: n, new: n, chg: 0, cards: 1 }); }
+    if (/^\/api\/corporate\/cards\/debit-cards\/list\/\d+$/.test(p) && req.method === 'GET' && st.noCards) { if (!live) return json(401, { err: 'unauth' }); st.cardList = (st.cardList || 0) + 1; return json(200, { data: [] }); }
     if (/^\/api\/corporate\/cards\/debit-cards\/list\/\d+$/.test(p) && req.method === 'GET') { if (!live) return json(401, { err: 'unauth' }); st.cardList = (st.cardList || 0) + 1; return json(200, { data: [{ cardId: 'CRD1', maskedCardNumber: '498814******1854', cardNetwork: 'VISA', cardHolderName: 'Holder Secret Qz', status: 'ACTIVE' }] }); }
     if (/^\/api\/corporate\/cards\/debit-cards\/CRD1\/transactions$/.test(p) && req.method === 'GET') { if (!live) return json(401, { err: 'unauth' }); const rej = u.searchParams.get('showRejected') === 'true'; (st.cardCalls = st.cardCalls || []).push('rej=' + rej); return json(200, { data: { content: rej ? CARDTX.concat([CARDREJ]) : CARDTX, totalElements: rej ? 3 : 2 } }); }
+    // (V4.898) شكل البوابة الحقيقي: GET cards/debit/cif/:cif (أرقام مقنّعة «************1854») + POST cards/debit/transaction/log/:cif/:cardId (استعلام) — حالات PENDING/SETTLED
+    if (/^\/api\/corporate\/cards\/debit\/cif\/\d+$/.test(p) && req.method === 'GET') { if (!live) return json(401, { err: 'unauth' }); st.cardList = (st.cardList || 0) + 1; return json(200, { data: { content: [{ cardId: 'CRD9', maskedCardNumber: '************1854', linkedBankAccount: '1080001000004483', status: 'ACTIVE', cardHolderName: 'Holder Secret Qz' }] } }); }
+    if (/^\/api\/corporate\/cards\/debit\/transaction\/log\/\d+\/CRD9$/.test(p) && req.method === 'POST') { if (!live) return json(401, { err: 'unauth' }); (st.cardPosts = st.cardPosts || []).push(body); return json(200, { data: { transactions: [
+      { transactionId: 'P1', transactionDate: '2026-12-16T10:00:00', description: 'شراء فندق', amount: 400000, drCr: 'D', currency: 'EGP', status: 'PENDING', authCode: '111222' },
+      { transactionId: 'P2', transactionDate: '2026-12-16T11:00:00', description: 'شراء طيران', amount: 14854, drCr: 'D', currency: 'EGP', status: 'PENDING', authCode: '333444' },
+      { transactionId: 'S1', transactionDate: '2026-12-10T09:00:00', description: 'شراء قديم', amount: 50, drCr: 'D', currency: 'EGP', status: 'SETTLED', authCode: '555666' }] } }); }
     if (req.method !== 'GET' && /\/cards\//i.test(p)) { st.violations.push(req.method + ' ' + p); return json(200, { ok: true }); }
     if (p === '/rest/v1/rpc/bm_tx_store' && req.method === 'POST') { try { st.txstore = JSON.parse(body); const pr = (st.txstore && st.txstore.p_rows) || []; st.txmeta = pr.filter((x) => x && x.kind === 'meta'); if (st.txstore) st.txstore.p_rows = pr.filter((x) => !(x && x.kind === 'meta')); } catch { st.txstore = null; } return json(200, { ok: true, seen: 1, new: 1, chg: 0 }); }
     if (p === '/rest/v1/rpc/bm_balance_store' && req.method === 'POST') { try { st.store = JSON.parse(body); } catch { st.store = null; } return json(200, { ok: true, seen: (st.store && st.store.p_rows || []).length, changed: (st.store && st.store.p_rows || []).length }); }
@@ -237,6 +255,7 @@ const main = async () => {
   if (!XL_OK) console.log('  ⚠ xlsx غير متاح (' + XL_WHY + ') — سيناريو الكشف المكتمل (تنزيل + قراءة) هيتخطّى؛ الطلب/المعلق/الإيقاف/الحارس بيتفحصوا عادي. للفحص الكامل: XLSX_MODULE=<مسار xlsx> أو npm i xlsx في .bm_pw');
   if (process.env.BM_DRY_FORM) { await new Promise((r) => setTimeout(r, 3600e3)); }
   const { code, out } = await run(port, process.env.BM_DRY_FAST ? { BM_RUN_PREFIX: 'manual:', BM_DASH: '0', BM_BELL: '0', BM_CARDS: '0', BM_RCPT: '0' } : {});
+  if (process.env.BM_DRY_RAW) { console.log(out.slice(-3000)); process.exit(0); }
   await new Promise((r) => server.close(r));
   if (process.env.BM_DRY_FAST) { console.log(out.split('\n').filter((l) => /stmt|BLOCK|finish/.test(l)).join('\n')); console.log(JSON.stringify(((st.finish || {}).p_report || {}).stmt)); console.log(JSON.stringify(st.stmtPosts), st.violations, JSON.stringify((((st.finish || {}).p_report || {}).guard || {}).blocked)); process.exit(0); }   // تشخيص سريع لخطوة الكشف بس
 
@@ -293,10 +312,14 @@ const main = async () => {
   ok(st.alive >= 1, '(V4.878) مراقب الإيقاف بيسأل bm_job_alive (' + st.alive + ') ومن غير إيقاف كمّل عادي');
   // (668) جرس البوابة: ضغطة على الأيقونة ⇒ رد الـGET اتلقط · محاولة «اتشافت» (PUT) اتمنعت واتعدّت · مفيش ضغط على «وضع علامة مقروءة»
   { const b = (st.finish && st.finish.p_report && st.finish.p_report.bell) || {}, bs = (st.bellstore && st.bellstore.p_rows) || [], by = (n) => bs.find((x) => x.nid === n) || {};
-    ok(b.st === 'ok' && b.src === 'api' && b.clicked === 1 && b.n === 3 && st.bellList === 1 && (b.keys || []).includes('messageAr') && /user-notifications/.test(b.ep || ''), '(668) الجرس: القائمة اتقرت من رد التطبيق بعد ضغطة الأيقونة ' + JSON.stringify({ st: b.st, src: b.src, n: b.n, clicked: b.clicked, list: st.bellList }));
-    ok(b.nonget >= 1 && st.violations.length === 0 && ((st.finish.p_report.guard || {}).blocked || []).some((g) => g.m === 'PUT' && /notif/.test(g.p)), '(668) الجرس: PUT «اتشافت» اتمنع من الحارس (nonget=' + b.nonget + ') ومفيش طلب غير GET وصل');
-    ok(bs.length === 3 && by('b:N501').kind === 'approved' && by('b:N501').ref === 'IBM2612120018347' && by('b:N501').at === '01:29 13/12/2026' && /^تمت الموافقة/.test(by('b:N501').text)
-      && by('b:N503').kind === 'submitted' && by('b:N502').ref === 'IPN2612120006622', '(668) bm_bell_store وصله 3 إشعارات (nid/text/at/kind/ref) ' + JSON.stringify(bs.map((x) => [x.nid.slice(0, 2), x.kind, !!x.ref])));
+    ok(b.st === 'ok' && b.src === 'api' && b.direct === 400 && st.bellDirect400 === 1 && b.clicked === 1 && b.n === 3 && st.bellList === 1 && (b.keys || []).includes('msgCode') && (b.q || []).includes('page') && b.meta === 3 && /user-notifications/.test(b.ep || ''), '(668/898) الجرس: الـGET المباشر اترفض (400) ⇒ ضغطة الأيقونة ⇒ القائمة من رد التطبيق ' + JSON.stringify({ st: b.st, src: b.src, n: b.n, direct: b.direct, clicked: b.clicked, list: st.bellList, q: b.q }));
+    ok(b.nonget >= 1 && st.violations.length === 0 && ((st.finish.p_report.guard || {}).blocked || []).some((g) => g.m === 'PUT' && /notif/.test(g.p) && g.rule === 'bell-open') && (b.ng || []).some((g) => g.m === 'PUT' && /user-notifications/.test(g.p) && g.act === 'blocked') && !(b.ng || []).some((g) => g.act === 'allowed'),
+      '(668/898) الجرس: PUT «اتشافت» اتمنع (bell-open) ومتسجّل في bell.ng بالمسار المقنّع (nonget=' + b.nonget + ') ومفيش طلب غير GET وصل ' + JSON.stringify(b.ng));
+    const b1 = by('b:' + NID[0]), b2 = by('b:' + NID[1]), b3 = by('b:' + NID[2]), UU = /^[0-9a-f]{8}-[0-9a-f]{4}-/i;
+    ok(bs.length === 3 && b1.kind === 'approved' && b1.ref === 'IBM2612120018347' && b1.at === '2026-12-13T01:29:00' && /^تمت الموافقة على تحويل داخل بنك مصر — مرجع IBM2612120018347 · مبلغ 45,000.75 EGP · الحالة تمت الموافقة/.test(b1.text) && !/0124900111222/.test(b1.text) && /…1222/.test(b1.text)
+      && b3.kind === 'submitted' && /اتقدّم للمصرح/.test(b3.text) && b2.ref === 'IPN2612120006622' && /تحويل لحظي/.test(b2.text) && bs.every((x) => !UU.test(x.text) && x.meta && x.meta.code && x.meta.mod && x.meta.ref === x.ref)
+      && b1.meta.st === 'APPROVED' && (b1.meta.p || []).includes('…1222') && !(b1.meta.p || []).includes('0124900111222'),
+      '(898 · 681) bm_bell_store وصله 3 إشعارات بنص عربي مفهوم من msgCode/msgParams/moduleType/referenceId/status (مش uuid) + kind + ref + meta (رقم الحساب مقنّع) ' + JSON.stringify(bs.map((x) => [x.kind, x.text.slice(0, 40)])));
     ok(/bell ok src=api n=3/.test(out) && JSON.stringify(b).indexOf('IBM') < 0, '(668) اللوج والتقرير فيهم أعداد وأسماء حقول بس'); }
   // (672) حركات البطاقات: القائمة بالرابط (GET) ⇒ صفحة البطاقة ⇒ الحركات من رد التطبيق ⇒ المرفوضة ببارامتر GET (من غير تقليب الزرار) ⇒ bm_card_store · محاولة التجميد (POST) والتفضيلات (PUT) اتمنعوا
   { const c = (st.finish && st.finish.p_report && st.finish.p_report.cards) || {}, cs = (st.cardstore && st.cardstore.p_rows) || [], by = (id) => cs.find((x) => x.id === id) || {};
@@ -342,7 +365,7 @@ const main = async () => {
     ok(rep2.st === 'ok' && rep2.en === 1 && rep2.n === 2 && e2 && e2.available === 79794.1 && e2.settle === 414854 && e2.n_acct === 2, '(V4.896) اللوحة بالإنجليزي (المبلغ قبل العنوان) ' + JSON.stringify({ st: rep2.st, en: rep2.en, warn: rep2.warn, e2 }));
     ok(eg.length === 2 && eg.every((r) => 'settle' in r && r.settle === null) && eg.find((r) => r.account_no === EXTRA.accountNumber).dash_amt === 5000.25 && u2 && u2.settle === 0, '(V4.896) حسابين بنفس العملة ⇒ تحت التسوية على مستوى الدخول+العملة بس (settle=null للحسابات)');
     { const b2 = (st.finish && st.finish.p_report && st.finish.p_report.bell) || {}, bs2 = (st.bellstore && st.bellstore.p_rows) || [];
-      ok(b2.src === 'dom' && b2.clicked === 1 && bs2.length === 2 && bs2.every((x) => /^h:[0-9a-f]{24}$/.test(x.nid) && x.at && !/مقروءة/.test(x.text)) && bs2[1].ref === 'IPN2612120006622' && st.violations.length === 0,
+      ok(b2.src === 'dom' && b2.direct === 404 && b2.clicked === 1 && bs2.length === 2 && bs2.every((x) => /^h:[0-9a-f]{24}$/.test(x.nid) && x.at && !/مقروءة/.test(x.text)) && bs2[1].ref === 'IPN2612120006622' && st.violations.length === 0,
         '(668) جرس من غير API: النص اتقرا من القائمة (بصمة h:…) من غير «وضع علامة مقروءة» ' + JSON.stringify({ src: b2.src, n: b2.n, nonget: b2.nonget })); }
     { const c2 = (st.finish && st.finish.p_report && st.finish.p_report.cards) || {}, cs2 = (st.cardstore && st.cardstore.p_rows) || [];
       ok(c2.st === 'ok' && c2.n_tx === 3 && (c2.nav || []).includes('tab:ok') && cs2.length === 3 && st.violations.length === 0, '(672) الصفحة ما جابتش الحركات لوحدها ⇒ تبويب «حركات البطاقة» (GET بس) ' + JSON.stringify({ st: c2.st, n_tx: c2.n_tx, nav: c2.nav })); }
@@ -358,7 +381,7 @@ const main = async () => {
     const all4 = (st.store && st.store.p_rows) || [], rep4 = (st.finish && st.finish.p_report && st.finish.p_report.dash) || {};
     ok(c4 === 0 && /finish ok/.test(o4) && rep4.st === 'none' && (rep4.warn || []).includes('no-card'), 'اللوحة المتغيّرة: المهمة ok + تحذير no-card ' + JSON.stringify({ c4, st: rep4.st, warn: rep4.warn }));
     ok(all4.length === ACCTS.length && all4.every((r) => !r.kind && !('settle' in r) && !('dash_amt' in r)) && Number((all4[0] || {}).total) === ACCTS[0].total, 'اللوحة المتغيّرة: الصفوف زي القديم بالظبط (من غير settle/صفوف لوحة)');
-    const b5 = (st.finish && st.finish.p_report && st.finish.p_report.bell) || {}; ok(b5.src === 'api' && b5.clicked === 0 && b5.n === 3 && st.bellList >= 1, '(668) القائمة جت مع الصفحة ⇒ من غير ضغط على الجرس ' + JSON.stringify({ src: b5.src, clicked: b5.clicked, n: b5.n, list: st.bellList }));
+    const b5 = (st.finish && st.finish.p_report && st.finish.p_report.bell) || {}; ok(b5.src === 'api' && b5.clicked === 0 && b5.direct === undefined && b5.n === 3 && st.bellList >= 1, '(668) القائمة جت مع الصفحة ⇒ من غير ضغط على الجرس ' + JSON.stringify({ src: b5.src, clicked: b5.clicked, n: b5.n, list: st.bellList }));
     // (676) طلب مكتمل بيغطي الفترة ⇒ تنزيل (أيقونة ⇒ GET) ⇒ قراءة xls ⇒ bm_stmt_store بـ26 حركة بمفاتيح مختلفة (رسومين متطابقين والفرق الرصيد) · مفيش POST خالص
     if (!XL_OK) skipXl('(676) مكتمل ⇒ تنزيل + قراءة + تخزين (محتاج SheetJS للملف الاصطناعي) — الحالة من غير مكتبة: ' + JSON.stringify((((st.finish || {}).p_report || {}).stmt || {}).accts)); else
     { const sm = (st.finish && st.finish.p_report && st.finish.p_report.stmt) || {}, A = (sm.accts || [])[0] || {}, ss = st.stmtStore || {}, rows = ss.p_rows || [], F = fixtureAoa({ acct: ACCTS[0].accountNumber }), ks = new Set(rows.map(stmtKey));
@@ -394,6 +417,35 @@ const main = async () => {
     const r1 = rp.filter((x) => x.req_id === 'SRC7781');
     ok(c9 === 0 && sm.st === 'ok' && sm.posts === 0 && (sm.accts || [])[0].st === 'dl-fail' && rp.length === 2 && r1.length === 1 && r1[0].status === 'completed' && r1[0].dl_fail === true && r1[0].from === addDays(cairoToday(), -90) && !rp.find((x) => x.req_id === 'SRC7700').dl_fail && !st.stmtStore,
       '(676/I-A) صفوف bm_stmt_req_put مدموجة: SRC7781 صف واحد completed + dl_fail (الفترة من القائمة محفوظة) · SRC7700 من غير dl_fail · ولا POST (الإعداد متوقف) ' + JSON.stringify({ c9, st: (sm.accts || [])[0].st, rp: rp.map((x) => [x.status, !!x.dl_fail]) })); }
+
+  // ── (V4.898) الجرس بـGET مباشر (من غير ضغط) · مفيش بطاقات (قائمة فاضية + «لا توجد بطاقات») · صفحة الكشف القديمة من غير نموذج ⇒ تشخيص + ولا POST
+  st = fresh(); st.bellMode = 'direct'; st.noCards = true; st.stmtNoForm = 'none';
+  console.log('▶ (898) جرس مباشر · مفيش بطاقات · الكشف من غير نموذج');
+  { const { code: cA, out: oA } = await run(port, { BM_ALIVE_MS: '1000' }); const R = (st.finish && st.finish.p_report) || {}, b = R.bell || {}, C = R.cards || {}, S = R.stmt || {}, D = S.diag || {};
+    ok(cA === 0 && b.src === 'api' && b.direct === 200 && b.clicked === 0 && b.n === 3 && !b.nonget && !(b.ng || []).length && st.violations.length === 0, '(898) الجرس: GET مباشر لمسار القائمة ⇒ من غير أي ضغطة ولا محاولة كتابة ' + JSON.stringify({ src: b.src, direct: b.direct, clicked: b.clicked, n: b.n, nonget: b.nonget }));
+    ok(C.st === 'none' && C.verdict === 'empty' && ['api-0', 'page-text'].includes(C.why) && (C.net || []).some((k) => /^GET \/api\/corporate\/cards\/debit-cards\/list\/:n:200$/.test(k)) && (C.diag || []).some((d) => (d.empty || []).some((t) => /لا توجد بطاقات/.test(t)) && /cards\/debit-cards/.test(d.route)),
+      '(898) البطاقات: قائمة فاضية + «لا توجد بطاقات» ⇒ verdict=empty + المسارات المقنّعة + نص الصفحة في التشخيص ' + JSON.stringify({ st: C.st, verdict: C.verdict, why: C.why, net: (C.net || []).slice(0, 3) }));
+    const A = (S.accts || [])[0] || {};
+    ok(S.need === 'form' && D.form === 'none' && (D.steps || []).length >= 1 && D.steps[0].at === 'page' && /statements\/account-statement/.test(D.steps[0].route) && (D.steps[0].h || []).includes('الصفحة غير متاحة') && (D.steps[0].btn || []).includes('رجوع للرئيسية') && D.steps[0].ctl && D.steps[0].ctl.sel === 0 && Array.isArray(D.net)
+      && A.st === 'form-miss' && st.stmtPosts.filter((x) => !x.probe).length === 0 && (S.nav || []).includes('menu:none'),
+      '(898) الكشف: الصفحة من غير نموذج ⇒ need=form + diag (المسار/العناوين/الزراير/الخانات/الشبكة) + ولا POST ' + JSON.stringify({ need: S.need, form: D.form, nav: S.nav, st0: D.steps && D.steps[0] && { route: D.steps[0].route, h: D.steps[0].h, ctl: D.steps[0].ctl } }));
+    const hitA = SECRET_STRINGS.filter((v) => oA.includes(v) || JSON.stringify(R).includes(v)); ok(hitA.length === 0, '(898) مفيش قيم في stdout/التقرير (التشخيص كمان)' + (hitA.length ? ' ' + hitA.slice(0, 3).join(',') : '')); }
+  // ── (V4.898) البطاقات بشكل البوابة الحقيقي: القائمة GET cards/debit/cif + الحركات POST transaction/log (استعلام مسموح جوه خطوة البطاقات بس) ⇒ المعلّقة pending
+  st = fresh(); st.cardsReal = true;
+  console.log('▶ (898) البطاقات: cards/debit/cif + POST transaction/log ⇒ معلّقة');
+  { const { code: cC, out: oC } = await run(port, { BM_ALIVE_MS: '1000' }); const R = (st.finish && st.finish.p_report) || {}, C = R.cards || {}, cs = (st.cardstore && st.cardstore.p_rows) || [], by = (id) => cs.find((x) => x.id === id) || {};
+    const al = ((R.guard || {}).allowed || []), bl = ((R.guard || {}).blocked || []);
+    ok(cC === 0 && C.st === 'ok' && C.n_cards === 1 && C.n_tx === 3 && C.pend === 2 && C.post >= 1 && (st.cardPosts || []).length >= 1 && cs.length === 3 && by('P1').status === 'pending' && by('P1').amount === -400000 && by('P2').status === 'pending' && by('S1').status === 'accepted' && by('P1').card === '************1854',
+      '(898) البطاقات: القائمة (رقم مقنّع من غير أول 6) + الحركات من رد POST الاستعلام ⇒ 2 معلّقة (414,854) + 1 متسوّية ' + JSON.stringify({ st: C.st, n_cards: C.n_cards, n_tx: C.n_tx, pend: C.pend, post: C.post, nav: C.nav, rows: cs.map((x) => [x.id, x.status, x.amount]) }));
+    ok(st.violations.length === 0 && al.some((g) => g.m === 'POST' && /transaction\/log/.test(g.p) && g.rule === 'card-transactions') && bl.some((g) => g.m === 'POST' && /block/.test(g.p)) && bl.some((g) => g.m === 'PUT' && /cards/.test(g.p)) && /cards ok n_cards=1 n_tx=3 rej=0 pend=2/.test(oC),
+      '(898) الحارس: POST الاستعلام مسموح (card-transactions) · تجميد/تفضيلات البطاقة ممنوعين · اللوج أعداد بس ' + JSON.stringify({ al: al.map((g) => g.m + ' ' + g.p + ' ' + g.rule), bl: bl.map((g) => g.m + ' ' + g.p) }));
+    const hitC = SECRET_STRINGS.filter((v) => oC.includes(v) || JSON.stringify(R).includes(v)); ok(hitC.length === 0, '(898) البطاقات: مفيش قيم في stdout/التقرير'); }
+  // ── (V4.898) النموذج اتنقل: القائمة «التقارير والمتابعة ⇐ كشف حساب» ⇒ النموذج ⇒ الطلب بيكمّل عادي (POST واحد مسلّح)
+  st = fresh(); st.stmtNoForm = 'menu';
+  console.log('▶ (898) الكشف من القائمة البديلة');
+  { const { code: cB } = await run(port, { BM_ALIVE_MS: '1000' }); const S = ((st.finish && st.finish.p_report) || {}).stmt || {}, D = S.diag || {};
+    ok(cB === 0 && D.form === 'menu' && (S.nav || []).some((n) => /^menu:sub/.test(n)) && (D.steps || [])[0] && D.steps[0].at === 'page' && !S.need && S.created === 2 && st.stmtPosts.filter((x) => !x.probe).length === 2 && st.violations.length === 0,
+      '(898) الكشف: المسار القديم فاضي ⇒ القائمة ⇒ النموذج اتلقى ⇒ طلب واحد لكل حساب (2 حساب = 2 زي المسار العادي) ' + JSON.stringify({ form: D.form, nav: S.nav, need: S.need, created: S.created, posts: st.stmtPosts.filter((x) => !x.probe).length })); }
 
   st = fresh(); st.stopMode = true;
   console.log('▶ إيقاف من المستخدم (bm_job_alive ⇒ stop)');

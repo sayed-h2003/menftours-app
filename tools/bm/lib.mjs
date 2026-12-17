@@ -20,6 +20,9 @@ export const ALLOW = [
   ['account-details', /^(?:\/[\w-]+)?\/api\/corporate\/(accounts?\/)?([\w-]+\/)?(account-?)?details?\/?$/i],
   ['statement-request', /^(?:\/[\w-]+)?\/api\/corporate\/(accounts?\/)?(account-?)?statements?(\/(request|generate|export|excel|download|history|list|search|inquiry))?\/?$/i],
   ['card-transactions', /^(?:\/[\w-]+)?\/api\/corporate\/cards?\/([\w-]+\/)?(card-?)?(transactions?(-?history)?|history)\/?$/i],
+  // (V4.898) شكل البوابة الحقيقي (ENDPOINTS.md): POST cards/debit/transaction/log/:cif/:cardId — body فترة/نوع/عدد/مرفوضة = استعلام بس.
+  //  مسموح بس وقت قراءة البطاقات (bank_balance.mjs: CARDS.run) — برا كده بيتمنع ويتسجّل
+  ['card-transactions', /^(?:\/[\w-]+)?\/api\/corporate\/cards?\/debit\/transactions?\/log\/[\w-]+\/[\w-]+\/?$/i],
 ];
 // كلمات ممنوعة بتغلب على المسموح (ما عدا الدخول/الخروج/التجديد)
 export const DENY = /(transfer|payment|\bpay\b|\/pay\/|approv|authori[sz]|submit|create|\badd\b|\/add|delete|remove|update|edit|beneficiar|cancel|reject|activat|block|limit|\bpin\b|\/pin|otp|confirm|execute|initiate|\bsave\b|\/save)/i;
@@ -190,4 +193,78 @@ export function headerOnly(rows) {
   if (idx < 0) return { header: [], skipped: rows.length };
   const header = rows[idx].map((c) => { const s = String(c).trim(); if (!s) return ''; if ((s.match(/\d/g) || []).length >= 4) return '«رقم»'; return [...s].length > 40 ? '«نص ' + [...s].length + ' حرفًا»' : s; });
   return { header, skipped: idx };
+}
+
+// ── (V4.898 · 681) إشعارات جرس البوابة: رد البنك الحقيقي (job 234) شكله {notificationId, notificationDateTime, seenFlag, readFlag, msgCode, msgParams,
+//    moduleType, moduleParams:{referenceId, status}} — من غير أي نص جاهز. قبل كده الحقل الوحيد اللي «شكله نص» كان notificationId (uuid) ⇒ اتخزّن uuid بس.
+//    هنا: نص عربي مفهوم من msgCode + msgParams + moduleType + referenceId + status (قوالب للأكواد المعروفة بالشكل، والباقي «إشعار <النوع>: <الكود> — مرجع … · الحالة …»)
+//    وkind من الحالة/الكود، وref = referenceId (للربط بالتحويلات)، وmeta (code/mod/st/ref/p — قيم قصيرة، الأرقام الطويلة مقنّعة) — عمر النص ما يبقى uuid لوحده.
+export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const BELL_MOD = [[/swift|international|foreign|عالمي/i, 'تحويل عالمي (سويفت)'], [/ipn|insta|instant|لحظ/i, 'تحويل لحظي'], [/inside|within|internal|own|داخل/i, 'تحويل داخل بنك مصر'],
+  [/outside|ach|rtgs|local|domestic|محلي/i, 'تحويل محلي'], [/bulk|payroll|salar|batch|مرتب/i, 'دفعة مجمّعة / مرتبات'], [/bill|gov|tax|custom|insurance|payment|pay|مدفوع/i, 'مدفوعات'],
+  [/statement|report|كشف/i, 'كشف حساب'], [/card|بطاق/i, 'بطاقات'], [/benef|مستفيد/i, 'مستفيد'], [/cheque|check|شيك/i, 'شيكات'], [/deposit|وديع/i, 'ودائع'], [/user|profile|password|login/i, 'المستخدم'], [/transfer|تحويل/i, 'تحويل']];
+export function bellModAr(m) { const s = String(m || ''); for (const [re, t] of BELL_MOD) if (re.test(s)) return t; return s ? s.replace(/[_-]+/g, ' ').toLowerCase().slice(0, 30) : 'البنك'; }
+export const BELL_ST_AR = { APPROVED: 'تمت الموافقة', COMPLETED: 'مكتمل', SUCCESS: 'مكتمل', SUCCESSFUL: 'مكتمل', EXECUTED: 'منفّذ', DONE: 'مكتمل', REJECTED: 'مرفوض', DECLINED: 'مرفوض', FAILED: 'فشل',
+  CANCELLED: 'ملغي', CANCELED: 'ملغي', SUBMITTED_FOR_APPROVAL: 'مقدَّم للتصريح', SUBMITTED: 'مقدَّم', PENDING_APPROVAL: 'مطلوب تصريحه', PENDING: 'معلق', SCHEDULED: 'مؤجل',
+  IN_PROGRESS: 'جاري التنفيذ', INPROGRESS: 'جاري التنفيذ', PROCESSING: 'جاري التنفيذ', EXPIRED: 'منتهي', FAILED_AND_REFUNDED: 'فشل وتم رد المبلغ', REFUNDED: 'تم رد المبلغ' };
+export function bellStAr(s) { const k = String(s || '').trim().toUpperCase().replace(/[\s-]+/g, '_'); return BELL_ST_AR[k] || (s ? String(s).replace(/[_-]+/g, ' ').toLowerCase().slice(0, 30) : ''); }
+export function bellKindOf(st, code, text) {
+  const s = String(st || '') + ' ' + String(code || '');
+  if (/reject|declin|fail|cancel|رفض|مرفوض/i.test(s)) return 'rejected';
+  if (/submit|pending|await|تقديم|مقدم/i.test(s)) return 'submitted';   // قبل approv: PENDING_APPROVAL / SUBMITTED_FOR_APPROVAL
+  if (/approv|complet|success|execut|done|تمت الموافقة|موافقة/i.test(s)) return 'approved';
+  const t = String(text || '');
+  return /رفض|مرفوض|reject|declin/i.test(t) ? 'rejected' : /تمت الموافقة|موافقة|approved/i.test(t) ? 'approved' : /تقديم|مقدم|submitted/i.test(t) ? 'submitted' : 'other';
+}
+// قيمة بارامتر آمنة للعرض: نص قصير، الأرقام الطويلة (حسابات/بطاقات ≥10 أرقام) آخر 4 بس — أرقام التحويلات (حروف + أرقام) بتفضل للربط
+function bellParam(v) {
+  if (v == null || typeof v === 'object') return '';
+  let s = String(v).replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, '').replace(/\s+/g, ' ').trim();
+  if (!s || UUID_RE.test(s) || s.length > 60 || !/[\p{L}\d]/u.test(s)) return '';
+  if (/^[\d\s*Xx•-]{10,}$/.test(s) && (s.match(/\d/g) || []).length >= 10) s = '…' + s.replace(/\D/g, '').slice(-4);
+  return s;
+}
+function bellParams(p) {
+  let v = p;
+  if (typeof v === 'string') { const t = v.trim(); if (/^[[{]/.test(t)) { try { v = JSON.parse(t); } catch { v = [t]; } } else v = t ? t.split(/[|;,]\s*/) : []; }
+  const out = [];
+  if (Array.isArray(v)) { for (const x of v.slice(0, 8)) { const s = bellParam(x); if (s) out.push(s); } }
+  else if (v && typeof v === 'object') { for (const k of Object.keys(v).slice(0, 8)) { const s = bellParam(v[k]); if (s) out.push(s); } }
+  return out.slice(0, 5);
+}
+const bellAmt = (s) => (/^-?\d{1,3}(,\d{3})+(\.\d{1,3})?$/.test(s) || /^-?\d{1,9}\.\d{1,3}$/.test(s) ? s : '');   // مبلغ = فيه فاصلة آلاف أو كسور (مش رقم مرجع)
+// x = عنصر من رد قائمة الإشعارات ⇒ {id, text, at, kind, ref, meta} أو null
+export function bellParse(x) {
+  if (!x || typeof x !== 'object' || Array.isArray(x)) return null;
+  const strs = []; const walk = (o, d, pre) => { for (const k of Object.keys(o).slice(0, 40)) { const v = o[k]; if (typeof v === 'string' || typeof v === 'number') strs.push([pre + k, v]); else if (v && typeof v === 'object' && !Array.isArray(v) && d < 1) walk(v, d + 1, pre + k + '.'); } };
+  walk(x, 0, '');
+  const TIME = /(\d{1,2}:\d{2}(?::\d{2})?\s+\d{1,2}\/\d{1,2}\/\d{4}|\d{1,2}\/\d{1,2}\/\d{4}\s+\d{1,2}:\d{2}(?::\d{2})?)/;
+  const at = strs.find(([k, v]) => /date|time|^(created|sent)(at|on)?$|(^|\.)at$/i.test(k) && v !== '' && v != null);
+  const id = strs.find(([k, v]) => /^(id|notificationId|notifId|uuid|_id)$/i.test(k) && v !== '' && v != null);
+  const mp = x.moduleParams && typeof x.moduleParams === 'object' && !Array.isArray(x.moduleParams) ? x.moduleParams : {};
+  const code = String(x.msgCode ?? x.messageCode ?? x.code ?? '').trim().slice(0, 60);
+  const mod = String(x.moduleType ?? x.module ?? '').trim().slice(0, 40);
+  const st = String(mp.status ?? x.status ?? '').trim().slice(0, 40);
+  let ref = String(mp.referenceId ?? mp.referenceNumber ?? mp.transferId ?? mp.reference ?? x.referenceId ?? '').trim();
+  if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{3,39}$/.test(ref) || UUID_RE.test(ref) || /^\d{10,}$/.test(ref)) ref = '';   // uuid / رقم طويل (زي رقم حساب) مش رقم تحويل — نفس قاعدة 681 (≤40)
+  const params = bellParams(x.msgParams ?? x.messageParams ?? x.params);
+  // ① نص جاهز من البنك (عربي/إنجليزي) لو موجود — أي حقل اسمه رسالة/نص، مش معرّف ومش uuid ومش الكود نفسه
+  const txt = strs.filter(([k, v]) => typeof v === 'string' && /message|body|text|desc|content|title|notif|^msg$|(^|\.)msg(ar|en)?$/i.test(k) && !/(id|code|type|flag|params?|date|time|status)$/i.test(k)
+      && !UUID_RE.test(v.trim()) && !/^\d{4}-\d{2}-\d{2}[T ]?/.test(v.trim()) && v.trim().length >= 3 && v.length <= 600 && !TIME.test(v.trim()) && v.trim() !== code)
+    .sort((a, b) => (/[؀-ۿ]/.test(b[1]) - /[؀-ۿ]/.test(a[1])) || (b[1].length - a[1].length))[0];
+  let text = txt ? txt[1] : '';
+  const kind = bellKindOf(st, code, text);
+  const meta = {}; if (code) meta.code = code; if (mod) meta.mod = mod; if (st) meta.st = st; if (ref) meta.ref = ref; if (params.length) meta.p = params.slice(0, 6);
+  if (JSON.stringify(meta).length > 580) delete meta.p;   // (681) القاعدة بتقبل meta ≤ 600 حرف
+  if (!text && (code || mod || ref)) {   // ② من الكود والبارامترات
+    const m = bellModAr(mod || code), sa = bellStAr(st), amt = params.map(bellAmt).find(Boolean);
+    const cur = params.find((p) => /^[A-Z]{3}$/.test(p)) || '';
+    const lead = kind === 'approved' ? 'تمت الموافقة على ' + m : kind === 'rejected' ? 'تم رفض ' + m : kind === 'submitted' ? m + ' اتقدّم للمصرح' : 'إشعار ' + m + (code ? ': ' + code : '');
+    const extra = params.filter((p) => p !== amt && p !== cur && p !== ref).slice(0, 3);
+    text = lead + (ref ? ' — مرجع ' + ref : '') + (amt ? ' · مبلغ ' + amt + (cur ? ' ' + cur : '') : '') + (sa ? ' · الحالة ' + sa : '') + (extra.length ? ' · ' + extra.join(' · ') : '');
+  }
+  text = String(text || '').replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, '').replace(/\s+/g, ' ').trim().slice(0, 400);
+  if (!text || UUID_RE.test(text)) return null;   // عمره ما يتخزّن uuid لوحده
+  if (!ref) { const m = /\b([A-Z]{2,5}\d{6,30})\b/.exec(text); if (m) ref = m[1]; }
+  return { id: id ? id[1] : null, text, at: at ? at[1] : null, kind, ref, meta: Object.keys(meta).length ? meta : null };
 }
