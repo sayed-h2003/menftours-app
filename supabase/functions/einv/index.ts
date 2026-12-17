@@ -13,7 +13,9 @@
 //   auto     — pg_cron (einv_auto_fire) بسر داخلي — القاعدة بتقرر المستحق (p2.einv_cron مقفول افتراضياً).
 // التحقق: رمز المستخدم ⇒ einv_ok(act) (الصلاحية + p2.einv_read). كلمة المرور بتتفك جوه السيرفر بس (einv_cred بمفتاح الخدمة) وما بترجعش للمتصفح.
 // النشر: supabase functions deploy einv --no-verify-jwt (التحقق جوه الدالة).
-import { runDoc, runDraft, runDrafts, runDraftWrite, runSync, runTest } from './core.ts';
+//   (684 · einvsign899) sign_prepare {co, items:[{key, draftId}|{key, doc}]} / sign_check {co, items} — المرحلة 2 (التوقيع) بقرار المالك 17/12: einv_sign_ok() (p2.einv_sign + einv.draftw/einv.submit/المدير)
+//            submit {co, confirm, items} — المرحلة 3 (الإرسال): **مقفول** — einv_submit_ok(n) (p2.einv_submit افتراضي false + einv.submit/المدير + الحد اليومي) — أول إرسال حقيقي محتاج موافقة منفصلة.
+import { runDoc, runDraft, runDrafts, runDraftWrite, runSignCheck, runSignPrepare, runSubmit, runSync, runTest } from './core.ts';
 
 const URL_ = Deno.env.get('SUPABASE_URL')!, KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, ANON = Deno.env.get('SUPABASE_ANON_KEY') || '';
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'content-type, apikey, authorization, x-client-info', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
@@ -24,7 +26,13 @@ async function rpcAs(fn: string, body: unknown, auth?: string) {
   const t = await r.text(); let d: any = null; try { d = JSON.parse(t); } catch { /* */ }
   return r.ok ? d : { code: r.status, err: (d && (d.message || d.code)) || 'rpc ' + r.status };
 }
-const ctx = { fetch: (u: any, i?: any) => fetch(u, i), rpc: (fn: string, b: unknown) => rpcAs(fn, b), sleep: (ms: number) => new Promise<void>((r) => setTimeout(r, ms)), now: () => Date.now() };
+// (684) mac للتحضير (sign_prepare ⇒ sign_check/submit): HMAC-SHA256 بمفتاح مشتق من مفتاح الخدمة (مش بيطلع من السيرفر) — من غير تخزين في القاعدة
+let macKey: CryptoKey | null = null;
+async function mac(s: string) {
+  if (!macKey) { const k0 = await crypto.subtle.importKey('raw', new TextEncoder().encode(KEY), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']); const d = await crypto.subtle.sign('HMAC', k0, new TextEncoder().encode('einvsign899-mac')); macKey = await crypto.subtle.importKey('raw', d, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']); }
+  return Array.from(new Uint8Array(await crypto.subtle.sign('HMAC', macKey, new TextEncoder().encode(s))), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+const ctx = { fetch: (u: any, i?: any) => fetch(u, i), rpc: (fn: string, b: unknown) => rpcAs(fn, b), sleep: (ms: number) => new Promise<void>((r) => setTimeout(r, ms)), now: () => Date.now(), mac };
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: cors });
@@ -38,7 +46,8 @@ Deno.serve(async (req) => {
       return json(await runSync(ctx, 'auto', 'cron'));
     }
     const DW: Record<string, 'create' | 'update' | 'delete' | 'ready'> = { draft_create: 'create', draft_update: 'update', draft_delete: 'delete', draft_ready: 'ready' };   // (675) + (einvhub899) draft_ready {co, ids≤10}
-    const act = b.action === 'test' ? 'test' : b.action === 'sync' ? 'sync' : b.action === 'details' || b.action === 'pdf' || b.action === 'drafts' || b.action === 'draft' || DW[b.action] ? 'view' : '';
+    const SG: Record<string, 1> = { sign_prepare: 1, sign_check: 1, submit: 1 };   // (684)
+    const act = b.action === 'test' ? 'test' : b.action === 'sync' ? 'sync' : b.action === 'details' || b.action === 'pdf' || b.action === 'drafts' || b.action === 'draft' || DW[b.action] || SG[b.action] ? 'view' : '';
     if (!act) return json({ error: 'action' }, 400);
     const auth = req.headers.get('authorization') || '';
     if (!/^Bearer .{20,}/.test(auth)) return json({ error: 'auth' }, 401);
@@ -57,6 +66,16 @@ Deno.serve(async (req) => {
       if (g?.off) return json({ ok: false, err: 'off', msg: 'إنشاء المسودات موقوف من مفاتيح الإيقاف (einv_draft_w)' }, 409);
       if (!g?.ok) return json({ error: 'لا تملك صلاحية «إنشاء مسودات على بوابة الضرائب»' }, 403);
       const r = await runDraftWrite(ctx, DW[b.action], who, b);
+      return json(r.json, r.status);
+    }
+    if (SG[b.action]) {   // (684) التوقيع: einv_sign_ok · الإرسال: einv_submit_ok(n) (مقفول افتراضياً) — الاتنين برمز المستخدم
+      const nI = Array.isArray(b.items) ? b.items.length : 0;
+      const g = b.action === 'submit' ? await rpcAs('einv_submit_ok', { p_n: nI }, auth) : await rpcAs('einv_sign_ok', {}, auth);
+      if (g?.code === 404 || /PGRST202|Could not find/.test(String(g?.err || ''))) return json({ ok: false, err: 'db', msg: 'ملف القاعدة 684 (التوقيع والإرسال) لسه ما اتطبقش' }, 409);
+      if (g?.off) return json({ ok: false, err: 'off', msg: b.action === 'submit' ? 'الإرسال لبوابة الضرائب مقفول (einv_submit) — محتاج موافقة المالك الصريحة' : 'التوقيع موقوف من مفاتيح الإيقاف (einv_sign)' }, 409);
+      if (b.action === 'submit' && g?.err === 'cap') return json({ ok: false, err: 'cap', cap: g.cap, left: g.left, msg: 'وصلت للحد اليومي للإرسال (' + g.cap + ' مستند)' }, 409);
+      if (!g?.ok) return json({ error: b.action === 'submit' ? 'لا تملك صلاحية «إرسال الفواتير لبوابة الضرائب»' : 'لا تملك صلاحية «توقيع الفواتير الإلكترونية»' }, 403);
+      const r = b.action === 'sign_prepare' ? await runSignPrepare(ctx, who, b) : b.action === 'sign_check' ? await runSignCheck(ctx, who, b) : await runSubmit(ctx, who, b);
       return json(r.json, r.status);
     }
     if (b.action === 'drafts' || b.action === 'draft') {   // (V4.891) صلاحية إضافية einv.draft (app_has بيقرا الصلاحيات من رمز المستخدم نفسه — admin/all بتعدّي)

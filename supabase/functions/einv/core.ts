@@ -66,6 +66,11 @@ export const WRITE_OK: { m: string; re: RegExp }[] = [
   { m: 'PUT', re: /^\/api\/v1\/documents\/drafts\/[0-9A-Za-z][0-9A-Za-z\-]{0,63}$/ },
   { m: 'DELETE', re: /^\/api\/v1\/documents\/drafts\/[0-9A-Za-z][0-9A-Za-z\-]{0,63}$/ },
 ];
+// (684 · einvsign899) المرحلة 2 (التوقيع — بقرار المالك 17/12 «موافق على المرحلة 2») + المرحلة 3 (الإرسال — **مقفول**: p2.einv_submit افتراضي false ومحتاج موافقة منفصلة):
+//   purpose 'sign'   ⇒ PUT getsignabledata بس (مقارنة النص المعياري بتاعنا بنص البوابة — مفيش أي حفظ على البوابة)
+//   purpose 'submit' ⇒ POST documentsubmissions (/ui زي متصفح البوابة، أو الرسمي) + DELETE /drafts/{id} بعد القبول (زي InvoPort) — من غير باراميترات
+export const SIGN_OK = /^\/api\/v1\/pipeline\/validations\/documents\/pipeline\/processors\/getsignabledata$/;
+export const SUBMIT_OK = /^\/api\/v1\/documentsubmissions(\/ui)?$/;
 const ID_GET_OK = [/^\/\.well-known\/openid-configuration$/, /^\/connect\/userinfo$/];                      // قراءة
 const ID_GET_LOGIN = /^\/[A-Za-z0-9_.\-\/]{1,100}$/;                                                            // خطوات الدخول (authorize/Account/Login/callback…) — GET بس
 const ID_POST_OK = [/^\/connect\/token$/, /^\/(identity\/)?account\/login$/i, /^\/(identity\/)?account\/selecttaxpayer$/i];   // الدخول نفسه + اختيار الممول (V4.880)
@@ -73,14 +78,17 @@ const PORTAL_GET_OK = /^\/([A-Za-z0-9_\-\/.]{0,120}\.(js|json)|)$/;            /
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
 
 export class Blocked extends Error { constructor(m: string) { super('blocked: ' + m); this.name = 'Blocked'; } }
-export type Ctx = { fetch: typeof fetch; rpc: (fn: string, body: unknown) => Promise<any>; sleep: (ms: number) => Promise<void>; now: () => number; E?: { id: string; api: string; portal: string } };
+export type Ctx = { fetch: typeof fetch; rpc: (fn: string, body: unknown) => Promise<any>; sleep: (ms: number) => Promise<void>; now: () => number; mac?: (s: string) => Promise<string>; E?: { id: string; api: string; portal: string } };
 
 // ── الحارس: كل طلب بيعدّي من هنا ──
-export function guard(method: string, url: string, E: { id: string; api: string; portal: string }, purpose: 'read' | 'login' | 'draftw' = 'read'): 'api' | 'id' | 'portal' {
+export type Purpose = 'read' | 'login' | 'draftw' | 'sign' | 'submit';
+export function guard(method: string, url: string, E: { id: string; api: string; portal: string }, purpose: Purpose = 'read'): 'api' | 'id' | 'portal' {
   let u: URL; try { u = new URL(url); } catch { throw new Blocked('url'); }
   const o = u.origin, m = method.toUpperCase();
   if (o === new URL(E.api).origin) {
     if (m !== 'GET' && purpose === 'draftw' && !u.search && WRITE_OK.some((w) => w.m === m && w.re.test(u.pathname))) return 'api';   // (675) كتابة المسودات بس
+    if (m === 'PUT' && purpose === 'sign' && !u.search && SIGN_OK.test(u.pathname)) return 'api';   // (684) النص القابل للتوقيع من البوابة (مقارنة)
+    if (purpose === 'submit' && !u.search && ((m === 'POST' && SUBMIT_OK.test(u.pathname)) || (m === 'DELETE' && DRAFT_ONE.test(u.pathname)))) return 'api';   // (684) الإرسال + حذف المسودة بعد القبول
     if (m !== 'GET') throw new Blocked(m + ' ' + u.pathname);
     if (!READ_OK.some((r) => r.test(u.pathname))) throw new Blocked('GET ' + u.pathname);
     if (DRAFT_LIST.test(u.pathname)) { for (const [k, v] of u.searchParams) if (!DRAFT_Q[k] || !DRAFT_Q[k].test(v)) throw new Blocked('GET ' + u.pathname + ' ?' + k); if (!u.searchParams.has('OrderBy')) throw new Blocked('GET ' + u.pathname + ' OrderBy'); }   // (V4.891)
@@ -111,7 +119,7 @@ export class Jar {
 }
 
 type Res = { st: number; loc: string; ct: string; text: string; j: any; raw?: Response; err?: string };
-async function http(ctx: Ctx, E: any, method: string, url: string, o: { jar?: Jar; hdr?: Record<string, string>; body?: string; form?: boolean; purpose?: 'read' | 'login' | 'draftw'; stream?: boolean; accept?: string } = {}): Promise<Res> {
+async function http(ctx: Ctx, E: any, method: string, url: string, o: { jar?: Jar; hdr?: Record<string, string>; body?: string; form?: boolean; purpose?: Purpose; stream?: boolean; accept?: string } = {}): Promise<Res> {
   guard(method, url, E, o.purpose || 'read');
   const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 25000);
   try {
@@ -410,14 +418,14 @@ export class Session {
     return { st: 401, loc: '', ct: '', text: '', j: null };
   }
   // (675) كتابة على البوابة — المسودات بس (WRITE_OK بـ purpose 'draftw')؛ نفس الهدوء PACE_MS والحد MAX_CALLS و401 ⇒ تجديد مرة واحدة. الجسم JSON (أو من غيره في DELETE).
-  async write(method: 'POST' | 'PUT' | 'DELETE', path: string, body?: any): Promise<Res> {
+  async write(method: 'POST' | 'PUT' | 'DELETE', path: string, body?: any, purpose: 'draftw' | 'sign' | 'submit' = 'draftw'): Promise<Res> {
     if (++this.calls > MAX_CALLS) return { st: -1, loc: '', ct: '', text: '', j: null, err: 'max-calls' };
     const url = this.E.api + path;
-    guard(method, url, this.E, 'draftw');   // قبل أي دخول — أي مسار برّه WRITE_OK ⇒ Blocked هنا
+    guard(method, url, this.E, purpose);   // قبل أي دخول — أي مسار برّه WRITE_OK/SIGN_OK/SUBMIT_OK (حسب الغرض) ⇒ Blocked هنا
     const txt = body === undefined ? undefined : JSON.stringify(body);
     for (let i = 0; i < 2; i++) {
       const at = await this.token(); if (!at) return { st: -2, loc: '', ct: '', text: '', j: null, err: 'login' };
-      const r = await http(this.ctx, this.E, method, url, { purpose: 'draftw', body: txt, hdr: { Authorization: 'Bearer ' + at, ...(txt !== undefined ? { 'Content-Type': 'application/json' } : {}) } });
+      const r = await http(this.ctx, this.E, method, url, { purpose, body: txt, hdr: { Authorization: 'Bearer ' + at, ...(txt !== undefined ? { 'Content-Type': 'application/json' } : {}) } });
       await this.ctx.sleep(PACE_MS);
       if (r.st === 401 && i === 0) { if (this.s) this.s.exp = 0; continue; }
       if (r.st === 429) await this.ctx.sleep(5000);
@@ -1064,4 +1072,316 @@ export async function runDraftWrite(ctx: Ctx, op: DraftWOp, who: string, body: a
   await ctx.rpc('einv_audit_add', { p_who: who, p_act: 'draft_' + op, p_info: { co, env, n: out.length, ok: out.filter((x) => x.ok).length, rows: out.slice(0, DRAFTW_BATCH).map((x) => ({ id: x.id || '', iid: x.iid || '', key: x.key || '', ok: x.ok, ...(x.err ? { err: x.err, msg: String(x.msg || '').slice(0, 160) } : {}) })) } });
   if (S.failed && !S.failed.co && !out.some((x) => x.ok)) return { status: 409, json: { ok: false, err: S.failed.stop || S.failed.err || 'login', msg: S.failed.stop ? STOP_MSG[S.failed.stop] : undefined, res: out } };
   return { status: 200, json: { ok: out.some((x) => x.ok), res: out, calls: S.calls } };
+}
+
+// ══════════ (684 · einvsign899) المرحلة 2: التوقيع (بقرار المالك 17/12 «موافق على المرحلة 2») — والمرحلة 3: الإرسال مبني بس **مقفول** (p2.einv_submit افتراضي false) ══════════
+//  المسار: الواجهة ⇒ sign_prepare (المستند النهائي من المسودة على البوابة أو من الباني + تنضيف + النص المعياري + البصمة + mac) ⇒ برنامج التوقيع المحلي
+//  «Smart Manager Signer» على 127.0.0.1 (توكن Egypt Trust بـ PKCS#11 — الـPIN جوه البرنامج بس) ⇒ CAdES-BES base64 ⇒ sign_check (اختبار: تحقق كامل من غير إرسال)
+//  أو submit (لما الإرسال يتفتح): نفس التحقق ⇒ POST documentsubmissions ⇒ قبول/رفض لكل مستند ⇒ حذف المسودة المقبولة (زي InvoPort) ⇒ einv_submit_rec + einv_audit.
+//  النص المعياري (ETA «Document serialization approach»): اسم كل خاصية بحروف كبيرة بين علامتين ⇒ قيمتها بين علامتين (الأرقام بنصها زي ما هي في الـJSON)،
+//   الكائن = خواصه بالترتيب، المصفوفة = اسم الخاصية قبل كل عنصر. مطابق لمثال ETA الرسمي (tools/einvsign899/eta_example.json) ولمصدرين مفتوحين:
+//   ETA SDK C# (Newtonsoft: JsonConvert.ToString للنصوص) و github.com/mostafaism1/eta-einvoice-signer (Java/Gson: النص من غير escape).
+//   الاتنين بيختلفوا في النصوص اللي فيها " أو \ أو حروف تحكم ⇒ sanitize بيشيلها من المستند **قبل** التوقيع والإرسال (فالنتيجة واحدة في الاتنين)،
+//   وcanonSafe بيرفض أي حاجة الاتنين مختلفين فيها (true/false، أرقام بأس، مصفوفة جوه مصفوفة، رقم جوه مصفوفة، أسماء مش ASCII).
+type JN = { t: 'o'; kv: [string, JN][] } | { t: 'a'; v: JN[] } | { t: 's'; v: string } | { t: 'n'; v: string } | { t: 'b'; v: boolean } | { t: 'z' };
+export function jsonTree(s: string): JN {
+  let i = 0;
+  const ws = () => { while (i < s.length && (s[i] === ' ' || s[i] === '\t' || s[i] === '\n' || s[i] === '\r')) i++; };
+  const fail = (m: string): never => { throw new Error('json: ' + m + ' @' + i); };
+  const str = (): string => {
+    if (s[i] !== '"') fail('string'); i++; let o = '';
+    for (;;) {
+      if (i >= s.length) fail('eof');
+      const c = s[i++];
+      if (c === '"') return o;
+      if (c !== '\\') { o += c; continue; }
+      const e = s[i++];
+      if (e === 'u') { const h = s.slice(i, i + 4); if (!/^[0-9a-fA-F]{4}$/.test(h)) fail('\\u'); o += String.fromCharCode(parseInt(h, 16)); i += 4; }
+      else { const m: Record<string, string> = { '"': '"', '\\': '\\', '/': '/', b: '\b', f: '\f', n: '\n', r: '\r', t: '\t' }; if (!(e in m)) fail('escape'); o += m[e]; }
+    }
+  };
+  const val = (): JN => {
+    ws(); const c = s[i];
+    if (c === '{') { i++; const kv: [string, JN][] = []; ws(); if (s[i] === '}') { i++; return { t: 'o', kv }; }
+      for (;;) { ws(); const k = str(); ws(); if (s[i++] !== ':') fail(':'); kv.push([k, val()]); ws(); const d = s[i++]; if (d === '}') return { t: 'o', kv }; if (d !== ',') fail(','); } }
+    if (c === '[') { i++; const v: JN[] = []; ws(); if (s[i] === ']') { i++; return { t: 'a', v }; }
+      for (;;) { v.push(val()); ws(); const d = s[i++]; if (d === ']') return { t: 'a', v }; if (d !== ',') fail(','); } }
+    if (c === '"') return { t: 's', v: str() };
+    if (s.startsWith('true', i)) { i += 4; return { t: 'b', v: true }; }
+    if (s.startsWith('false', i)) { i += 5; return { t: 'b', v: false }; }
+    if (s.startsWith('null', i)) { i += 4; return { t: 'z' }; }
+    const m = /-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?/y; m.lastIndex = i; const r = m.exec(s); if (!r || !r[0]) fail('value'); i += r![0].length; return { t: 'n', v: r![0] };
+  };
+  const out = val(); ws(); if (i !== s.length) fail('trailing'); return out;
+}
+// escape زي Newtonsoft JsonConvert.ToString (الافتراضي): \" \\ \b \f \n \r \t · باقي حروف التحكم \u00xx (hex صغير) · U+0085/U+2028/U+2029
+export function canonEsc(s: string): string {
+  let o = '';
+  for (const ch of s) {
+    const c = ch.codePointAt(0)!;
+    if (ch === '"') o += '\\"'; else if (ch === '\\') o += '\\\\'; else if (ch === '\n') o += '\\n'; else if (ch === '\r') o += '\\r'; else if (ch === '\t') o += '\\t'; else if (ch === '\f') o += '\\f'; else if (ch === '\b') o += '\\b';
+    else if (c < 0x20 || c === 0x85 || c === 0x2028 || c === 0x2029) o += '\\u' + c.toString(16).padStart(4, '0');
+    else o += ch;
+  }
+  return o;
+}
+const canonV = (n: JN, k: string): string => {
+  if (n.t === 'o') return n.kv.map(([kk, v]) => '"' + kk.toUpperCase() + '"' + canonV(v, kk)).join('');
+  if (n.t === 'a') return n.v.map((x) => '"' + k.toUpperCase() + '"' + (x.t === 'o' || x.t === 's' ? canonV(x, k) : '')).join('');   // عنصر رقم/مصفوفة جوه مصفوفة ⇒ زي C# (فاضي) — canonSafe بيرفضه أصلاً
+  if (n.t === 's') return '"' + canonEsc(n.v) + '"';
+  if (n.t === 'n') return '"' + n.v + '"';
+  if (n.t === 'b') return '"' + (n.v ? 'True' : 'False') + '"';   // زي C# — canonSafe بيرفضه
+  return '';   // null ⇒ الاسم بس (C# و Java الاتنين)
+};
+export function canonText(json: string): string { const t = jsonTree(json); if (t.t !== 'o') throw new Error('json: root'); return canonV(t, ''); }
+export const canonOf = (doc: any): string => canonText(JSON.stringify(doc));
+// '' = آمن (C# و Java بيدّوا نفس النتيجة) — غير كده السبب
+export function canonSafe(doc: any, path = ''): string {
+  if (doc === null || doc === undefined) return '';
+  if (typeof doc === 'boolean') return 'bool ' + path;
+  if (typeof doc === 'number') return isFinite(doc) && /^-?\d+(\.\d+)?$/.test(JSON.stringify(doc)) ? '' : 'num ' + path;
+  if (typeof doc === 'string') return /["\\\u0000-\u001f\u0085\u2028\u2029]/.test(doc) ? 'str ' + path : '';
+  if (Array.isArray(doc)) { for (let i = 0; i < doc.length; i++) { const x = doc[i]; if (x === null || Array.isArray(x) || (typeof x !== 'object' && typeof x !== 'string')) return 'arr ' + path + '[' + i + ']'; const r = canonSafe(x, path + '[' + i + ']'); if (r) return r; } return ''; }
+  if (typeof doc === 'object') { for (const [k, v] of Object.entries(doc)) { if (!/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(k)) return 'key ' + path + '.' + k.slice(0, 20); const r = canonSafe(v, path + '.' + k); if (r) return r; } return ''; }
+  return 'type ' + path;
+}
+// تنضيف المستند قبل التوقيع والإرسال: من غير signatures · من غير null/undefined · " ⇒ ' و \ ⇒ / وحروف التحكم ⇒ مسافة · الأرقام زي ما هي
+export function signClean(doc: any): any {
+  const c = (v: any): any => {
+    if (v === null || v === undefined) return undefined;
+    if (typeof v === 'string') return v.replace(/"/g, "'").replace(/\\/g, '/').replace(/[\u0000-\u001f\u0085\u2028\u2029]/g, ' ');
+    if (Array.isArray(v)) return v.map(c).filter((x) => x !== undefined);
+    if (typeof v === 'object') { const o: any = {}; for (const [k, x] of Object.entries(v)) { const y = c(x); if (y !== undefined) o[k] = y; } return o; }
+    return v;
+  };
+  const o = c(doc) || {}; delete o.signatures; return o;
+}
+const hex = (u: Uint8Array) => Array.from(u, (b) => b.toString(16).padStart(2, '0')).join('');
+export async function sha256Hex(s: string | Uint8Array): Promise<string> { return hex(new Uint8Array(await crypto.subtle.digest('SHA-256', typeof s === 'string' ? new TextEncoder().encode(s) : s))); }
+const b64dec = (s: string) => { const b = atob(String(s).replace(/\s+/g, '')); const u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; };
+
+// ── فحص توقيع CAdES-BES (CMS SignedData detached) من غير مكتبات: DER + WebCrypto ──
+type Tlv = { tag: number; s: number; hl: number; e: number };
+function tlv(b: Uint8Array, p: number): Tlv {
+  if (p + 2 > b.length) throw new Error('der'); const tag = b[p]; if ((tag & 0x1f) === 0x1f) throw new Error('der tag');
+  let q = p + 1, len = b[q++];
+  if (len & 0x80) { const n = len & 0x7f; if (n < 1 || n > 4) throw new Error('der len'); len = 0; for (let i = 0; i < n; i++) len = len * 256 + b[q++]; }
+  if (q + len > b.length) throw new Error('der short'); return { tag, s: p, hl: q - p, e: q + len };
+}
+const kids = (b: Uint8Array, t: Tlv) => { const o: Tlv[] = []; let p = t.s + t.hl; while (p < t.e) { const c = tlv(b, p); o.push(c); p = c.e; } return o; };
+const vOf = (b: Uint8Array, t: Tlv) => b.subarray(t.s + t.hl, t.e), rawOf = (b: Uint8Array, t: Tlv) => b.subarray(t.s, t.e);
+function oidOf(v: Uint8Array): string { const o: number[] = [Math.floor(v[0] / 40), v[0] % 40]; let x = 0; for (let i = 1; i < v.length; i++) { x = x * 128 + (v[i] & 0x7f); if (!(v[i] & 0x80)) { o.push(x); x = 0; } } return o.join('.'); }
+const OID = { signedData: '1.2.840.113549.1.7.2', data: '1.2.840.113549.1.7.1', digestedData: '1.2.840.113549.1.7.5', sha256: '2.16.840.1.101.3.4.2.1', rsa: '1.2.840.113549.1.1.1', rsaSha256: '1.2.840.113549.1.1.11',
+  ct: '1.2.840.113549.1.9.3', md: '1.2.840.113549.1.9.4', st: '1.2.840.113549.1.9.5', scv2: '1.2.840.113549.1.9.16.2.47', cn: '2.5.4.3', o: '2.5.4.10', ser: '2.5.4.5' };
+const eqB = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((x, i) => x === b[i]);
+function strOf(b: Uint8Array, t: Tlv): string {
+  const v = vOf(b, t);
+  if (t.tag === 0x1e) { let s = ''; for (let i = 0; i + 1 < v.length; i += 2) s += String.fromCharCode(v[i] * 256 + v[i + 1]); return s; }
+  return new TextDecoder().decode(v);
+}
+function nameAttr(b: Uint8Array, name: Tlv, oid: string): string { for (const rdn of kids(b, name)) for (const atv of kids(b, rdn)) { const [o, v] = kids(b, atv); if (o && v && oidOf(vOf(b, o)) === oid) return strOf(b, v); } return ''; }
+function timeOf(b: Uint8Array, t: Tlv): string {
+  const s = new TextDecoder().decode(vOf(b, t)); const m = t.tag === 0x17 ? s.match(/^(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)?Z$/) : s.match(/^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)?/);
+  if (!m) return ''; const y = t.tag === 0x17 ? (Number(m[1]) >= 50 ? 1900 : 2000) + Number(m[1]) : Number(m[1]);
+  return `${y}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6] || '00'}Z`;
+}
+export function certInfo(b: Uint8Array) {
+  const c = tlv(b, 0), [tbs] = kids(b, c), f = kids(b, tbs), o = f[0].tag === 0xa0 ? 1 : 0;
+  const [serial, , issuer, validity, subject, spki] = f.slice(o, o + 6), [nb, na] = kids(b, validity);
+  return { serial: hex(vOf(b, serial)).replace(/^00(?=[0-9a-f]{2})/, ''), serialRaw: vOf(b, serial), issuerRaw: rawOf(b, issuer), cn: nameAttr(b, subject, OID.cn), org: nameAttr(b, subject, OID.o), icn: nameAttr(b, issuer, OID.cn),
+    nb: timeOf(b, nb), na: timeOf(b, na), spki: rawOf(b, spki), der: rawOf(b, c) };
+}
+export type CmsChk = { ok: boolean; why: string; cn?: string; org?: string; icn?: string; serial?: string; nb?: string; na?: string; ct?: string; ess?: string; at?: string };
+// b64 = التوقيع · wantHex = sha256 للنص المعياري (messageDigest لازم يساويه) — كل الشروط بتاعة ETA (CAdES-BES): detached · SHA-256 · contentType + messageDigest + signingCertificateV2 موقّعين ·
+//   شهادة الموقّع جوه التوقيع وبصمتها = certHash · من غير unsigned attrs · RSA PKCS#1 v1.5 صحيح على signedAttrs (DER SET)
+export async function cmsCheck(b64: string, wantHex: string): Promise<CmsChk> {
+  let b: Uint8Array; try { b = b64dec(b64); } catch { return { ok: false, why: 'b64' }; }
+  try {
+    const ci = tlv(b, 0); if (ci.e !== b.length) return { ok: false, why: 'trailing' };
+    const [ctO, sdW] = kids(b, ci); if (!ctO || oidOf(vOf(b, ctO)) !== OID.signedData || !sdW || sdW.tag !== 0xa0) return { ok: false, why: 'not-signeddata' };
+    const sd = kids(b, sdW)[0], F = kids(b, sd); let k = 1;
+    const dAlgs = kids(b, F[k++]).map((a) => oidOf(vOf(b, kids(b, a)[0]))); if (!dAlgs.includes(OID.sha256)) return { ok: false, why: 'digest-alg' };
+    const eci = kids(b, F[k++]), eType = oidOf(vOf(b, eci[0])); if (eci.length > 1) return { ok: false, why: 'not-detached' };
+    let certs: Tlv[] = []; if (F[k] && F[k].tag === 0xa0) certs = kids(b, F[k++]); if (F[k] && F[k].tag === 0xa1) k++;
+    const sis = kids(b, F[k]); if (sis.length !== 1) return { ok: false, why: 'signers ' + sis.length };
+    const si = kids(b, sis[0]); let j = 1; const sid = si[j++], dAlg = oidOf(vOf(b, kids(b, si[j++])[0]));
+    if (dAlg !== OID.sha256) return { ok: false, why: 'signer-digest' };
+    if (!si[j] || si[j].tag !== 0xa0) return { ok: false, why: 'no-signed-attrs' };
+    const saT = si[j++], sAlg = oidOf(vOf(b, kids(b, si[j++])[0])), sig = vOf(b, si[j++]);
+    if (si[j]) return { ok: false, why: 'unsigned-attrs' };
+    if (sAlg !== OID.rsa && sAlg !== OID.rsaSha256) return { ok: false, why: 'sig-alg ' + sAlg };
+    const A: Record<string, Tlv> = {}; for (const a of kids(b, saT)) { const [o, set] = kids(b, a); const id = oidOf(vOf(b, o)); if (A[id]) return { ok: false, why: 'dup-attr' }; A[id] = kids(b, set)[0]; }
+    if (!A[OID.ct] || !A[OID.md] || !A[OID.scv2]) return { ok: false, why: 'attrs ' + Object.keys(A).join(',') };
+    if (oidOf(vOf(b, A[OID.ct])) !== eType) return { ok: false, why: 'content-type' };
+    if (hex(vOf(b, A[OID.md])) !== String(wantHex || '').toLowerCase()) return { ok: false, why: 'digest' };
+    // الشهادة: issuerAndSerialNumber
+    const sk = kids(b, sid); if (sid.tag !== 0x30 || sk.length !== 2) return { ok: false, why: 'sid' };
+    const ser = vOf(b, sk[1]), isr = rawOf(b, sk[0]); let C: ReturnType<typeof certInfo> | null = null;
+    for (const c of certs) { if (c.tag !== 0x30) continue; const x = certInfo(rawOf(b, c)); if (eqB(x.serialRaw, ser) && eqB(x.issuerRaw, isr)) { C = x; break; } }
+    if (!C) return { ok: false, why: 'no-cert' };
+    // signingCertificateV2: SEQ { SEQ OF ESSCertIDv2 { [hashAlgorithm] , certHash OCTET, ... } }
+    const ids = kids(b, kids(b, A[OID.scv2])[0]), id0 = kids(b, ids[0]); let ess = 'sha256', hT = id0[0];
+    if (hT.tag === 0x30) { ess = oidOf(vOf(b, kids(b, hT)[0])); hT = id0[1]; }
+    if (hex(vOf(b, hT)) !== await sha256Hex(C.der)) return { ok: false, why: 'cert-hash' };
+    const tbs = rawOf(b, saT).slice(); tbs[0] = 0x31;
+    const key = await crypto.subtle.importKey('spki', C.spki, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
+    if (!await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, sig, tbs)) return { ok: false, why: 'signature' };
+    return { ok: true, why: '', cn: C.cn, org: C.org, icn: C.icn, serial: C.serial, nb: C.nb, na: C.na, ct: eType, ess, at: A[OID.st] ? timeOf(b, A[OID.st]) : '' };
+  } catch (e) { return { ok: false, why: 'der ' + String((e as Error)?.message || e).slice(0, 40) }; }
+}
+
+export const SIGN_BATCH = 10, SIGN_TTL = 30 * 60000, SUBMIT_BATCH = 10;
+export const SUBMIT_PATH_DEFAULT = '/api/v1/documentsubmissions/ui';   // زي متصفح البوابة بجلسة المستخدم (api-portal) — الرسمي /api/v1/documentsubmissions محتاج حساب ERP
+export const SIGNERR_AR: Record<string, string> = {
+  'b64': 'التوقيع مش Base64', 'not-signeddata': 'التوقيع مش CMS SignedData', 'not-detached': 'التوقيع فيه المحتوى (لازم detached)', 'digest-alg': 'خوارزمية الملخص مش SHA-256', 'signer-digest': 'خوارزمية الملخص مش SHA-256',
+  'no-signed-attrs': 'مفيش signed attributes', 'unsigned-attrs': 'فيه unsigned attributes (ETA بيرفضها)', 'digest': 'الملخص في التوقيع مش مطابق للمستند (المستند اتغير بعد التحضير؟)', 'no-cert': 'شهادة الموقّع مش جوه التوقيع',
+  'cert-hash': 'signingCertificateV2 مش مطابق للشهادة', 'signature': 'التوقيع نفسه مش سليم (المفتاح مش بتاع الشهادة)', 'content-type': 'contentType مش مطابق', 'mac': 'بيانات التحضير اتغيرت أو انتهت (حضّر تاني)', 'exp': 'التحضير انتهى (30 دقيقة) — حضّر تاني',
+};
+async function macOf(ctx: Ctx, s: string) { if (!ctx.mac) throw new Error('mac'); return ctx.mac('einvsign899|' + s); }
+const docOfDraft = (z: any) => { let d = z && typeof z === 'object' ? (z.document ?? z.result?.document ?? null) : null; if (typeof d === 'string') { try { d = JSON.parse(d); } catch { d = null; } } return d && typeof d === 'object' && !Array.isArray(d) ? d : null; };
+async function signSess(ctx: Ctx, co: string) {
+  const cred = await ctx.rpc('einv_cred', { p_force: false });
+  if (!cred?.ok) return { err: { status: 409, json: { ok: false, err: cred?.err || 'cred', lock: cred?.lock || '' } } };
+  const E = ctx.E || ENVS[String(cred.env)]; if (!E) return { err: { status: 409, json: { ok: false, err: 'env' } } };
+  const all = cosOf(cred), map = sessMapOf(cred), c = all.find((x) => x.rin === co) || null;
+  if (all.length && !c) return { err: { status: 400, json: { ok: false, err: 'co' } } };
+  if (!all.length && String(flowOf(cred).taxpayer_rin || '') && String(flowOf(cred).taxpayer_rin) !== co) return { err: { status: 400, json: { ok: false, err: 'co' } } };
+  const S = c ? coSession(ctx, E, cred, c, map, all.length, ctx.now(), 0) : new Session(ctx, E, cred);
+  if (!S.bff) return { err: { status: 409, json: { ok: false, err: 'bff' } } };
+  return { cred, E, map, c, S, env: String(cred.env || '') };
+}
+async function signDone(ctx: Ctx, z: { cred: any; map: any; c: Co | null; S: Session }, who: string) {
+  const { cred, map, c, S } = z;
+  if (c) { if (S.changed) { if (S.s) map[c.rin] = S.s; else delete map[c.rin]; await putMap(ctx, cred, map); } if (S.failed?.co) await ctx.rpc('einv_mark', { p: { co_st: { [c.rin]: { st: 'مشكلة في الشركة', ok: false, err: S.failed.why || '' } } } }); else if (S.failed) await markFail(ctx, S.failed, who); }
+  else await finishLogin(ctx, S, who);
+}
+const lineTot = (d: any) => num(d?.totalAmount) ?? 0;
+// sign_prepare {co, items:[{key, draftId} | {key, doc}], cmp?:boolean} ⇒ {res:[{key, ok, iid, draftId, doc, canonical, sha256, fp, mac, exp, total, rcv, cmp}]}
+export async function runSignPrepare(ctx: Ctx, who: string, body: any): Promise<{ status: number; json: any }> {
+  const co = String(body?.co || ''); if (!/^\d{9}$/.test(co)) return { status: 400, json: { ok: false, err: 'co' } };
+  const items: any[] = Array.isArray(body?.items) ? body.items : []; if (!items.length) return { status: 400, json: { ok: false, err: 'empty' } };
+  if (items.length > SIGN_BATCH) return { status: 400, json: { ok: false, err: 'batch', max: SIGN_BATCH } };
+  if (!ctx.mac) return { status: 500, json: { ok: false, err: 'mac' } };
+  const needPortal = items.some((it) => it && it.draftId) || body?.cmp !== false;
+  let z: any = null;
+  if (needPortal) { const r = await signSess(ctx, co); if ('err' in r) return r.err as any; z = r; }
+  const out: any[] = [];
+  for (const it of items) {
+    const R: any = { key: String(it?.key || '').slice(0, 60), ok: false }; out.push(R);
+    let doc: any = null;
+    if (it?.draftId) {
+      const id = String(it.draftId); if (!DRAFT_ID_RE.test(id)) { R.err = 'id'; continue; } R.draftId = id;
+      if (z.S.failed) { R.err = z.S.failed.co ? 'co' : z.S.failed.stop || z.S.failed.err || 'login'; continue; }
+      const r = await z.S.get('/api/v1/documents/drafts/' + id);
+      if (r.st === -2) { R.err = z.S.failed?.co ? 'co' : z.S.failed?.stop || z.S.failed?.err || 'login'; continue; }
+      if (r.st !== 200) { R.err = 'portal'; R.st = r.st; R.msg = portalErr(r).msg; continue; }
+      doc = docOfDraft(r.j?.result && typeof r.j.result === 'object' && !Array.isArray(r.j.result) && !r.j.document ? r.j.result : r.j);
+      if (!doc) { R.err = 'shape'; R.msg = keysOf(r.j); continue; }
+    } else doc = it?.doc;
+    const bad = draftDocCheck(doc && typeof doc === 'object' && !Array.isArray(doc.signatures) ? { ...doc, signatures: [] } : doc, co);
+    if (bad) { R.err = 'doc'; R.msg = bad; continue; }
+    const clean = signClean(doc), uns = canonSafe(clean); if (uns) { R.err = 'canon'; R.msg = uns; continue; }
+    const canonical = canonOf(clean), sha = await sha256Hex(canonical), fp = await sha256Hex(JSON.stringify(clean)), exp = ctx.now() + SIGN_TTL;
+    Object.assign(R, { iid: String(clean.internalID), doc: clean, canonical, sha256: sha, fp, exp, total: lineTot(clean), rcv: String(clean.receiver?.name || '').slice(0, 80), cmp: 'skip' });
+  }
+  // مقارنة بنص البوابة (getsignabledata — PUT بيحسب ومش بيحفظ): لو مختلف ⇒ نوقّع نص البوابة (هو اللي هيتحقق بيه) ونسجّل الاختلاف (طول + أول موضع، من غير محتوى)
+  const P = out.filter((x) => x.doc);
+  if (P.length && body?.cmp !== false && z && !z.S.failed && z.S.calls < MAX_CALLS - 1) {
+    const r = await z.S.write('PUT', '/api/v1/pipeline/validations/documents/pipeline/processors/getsignabledata', { documents: P.map((x) => JSON.stringify(x.doc)), signatureTypeCode: 'I' }, 'sign');
+    const ds = r.st >= 200 && r.st < 300 && r.j && typeof r.j === 'object' ? (Array.isArray(r.j.documents) ? r.j.documents : Array.isArray(r.j.result?.documents) ? r.j.result.documents : null) : null;
+    if (!ds || ds.length !== P.length) P.forEach((x) => { x.cmp = 'na'; x.cmpSt = r.st; });
+    else for (let i = 0; i < P.length; i++) {
+      const sd = typeof ds[i] === 'string' ? ds[i] : String(ds[i]?.signableData ?? ds[i]?.SignableData ?? '');
+      if (!sd) { P[i].cmp = 'na'; continue; }
+      if (sd === P[i].canonical) { P[i].cmp = 'same'; continue; }
+      let k = 0; while (k < sd.length && sd[k] === P[i].canonical[k]) k++;
+      P[i].cmp = 'diff'; P[i].diff = { at: k, ours: P[i].canonical.length, portal: sd.length }; P[i].canonical = sd; P[i].sha256 = await sha256Hex(sd);
+      console.log('einv sign_prepare: canonical differs from portal', JSON.stringify(P[i].diff));
+    }
+  }
+  for (const x of P) { x.mac = await macOf(ctx, [co, x.key, x.fp, x.sha256, x.exp, x.draftId || ''].join('|')); x.ok = true; }
+  if (z) await signDone(ctx, z, who);
+  await ctx.rpc('einv_audit_add', { p_who: who, p_act: 'sign_prepare', p_info: { co, n: out.length, ok: P.length, rows: out.map((x) => ({ key: x.key, iid: x.iid || '', draftId: x.draftId || '', ok: x.ok, ...(x.err ? { err: x.err, msg: String(x.msg || '').slice(0, 80) } : { cmp: x.cmp, sha: String(x.sha256).slice(0, 16) }) })) } });
+  if (z?.S.failed && !z.S.failed.co && !P.length) return { status: 409, json: { ok: false, err: z.S.failed.stop || z.S.failed.err || 'login', msg: z.S.failed.stop ? STOP_MSG[z.S.failed.stop] : undefined, res: out } };
+  return { status: 200, json: { ok: P.length > 0, res: out } };
+}
+// تحقق عنصر جاهز للإرسال/الاختبار: mac + البصمة + الصلاحية الزمنية + نفس المستند نظيف + CMS على الملخص
+export async function signVerify(ctx: Ctx, co: string, it: any): Promise<{ ok: boolean; why: string; doc?: any; chk?: CmsChk; sha?: string }> {
+  const doc = it?.doc, exp = Number(it?.exp || 0), key = String(it?.key || '').slice(0, 60), sha = String(it?.sha256 || '').toLowerCase(), draftId = String(it?.draftId || '');
+  if (!doc || typeof doc !== 'object' || Array.isArray(doc) || !it?.sig || !it?.mac || !/^[0-9a-f]{64}$/.test(sha)) return { ok: false, why: 'input' };
+  if (!(exp > ctx.now())) return { ok: false, why: 'exp' };
+  const clean = signClean(doc), fp = await sha256Hex(JSON.stringify(clean));
+  if (JSON.stringify(clean) !== JSON.stringify(doc)) return { ok: false, why: 'mac' };
+  if (await macOf(ctx, [co, key, fp, sha, exp, draftId].join('|')) !== String(it.mac)) return { ok: false, why: 'mac' };
+  const bad = draftDocCheck({ ...clean, signatures: [] }, co); if (bad) return { ok: false, why: 'doc ' + bad };
+  const chk = await cmsCheck(String(it.sig), sha); if (!chk.ok) return { ok: false, why: chk.why, chk };
+  return { ok: true, why: '', doc: clean, chk, sha };
+}
+const certOut = (c?: CmsChk) => (c && c.ok ? { cn: c.cn, org: c.org, icn: c.icn, serial: c.serial, na: c.na, nb: c.nb, ess: c.ess } : undefined);
+// sign_check {co, items:[{key, doc, sha256, fp, exp, mac, draftId, sig}]} — «اختبار التوقيع»: نفس تحقق الإرسال بالظبط ومن غير أي نداء للبوابة
+export async function runSignCheck(ctx: Ctx, who: string, body: any): Promise<{ status: number; json: any }> {
+  const co = String(body?.co || ''); if (!/^\d{9}$/.test(co)) return { status: 400, json: { ok: false, err: 'co' } };
+  const items: any[] = Array.isArray(body?.items) ? body.items : []; if (!items.length) return { status: 400, json: { ok: false, err: 'empty' } };
+  if (items.length > SIGN_BATCH) return { status: 400, json: { ok: false, err: 'batch', max: SIGN_BATCH } };
+  if (!ctx.mac) return { status: 500, json: { ok: false, err: 'mac' } };
+  const out: any[] = [];
+  for (const it of items) { const v = await signVerify(ctx, co, it); out.push({ key: String(it?.key || '').slice(0, 60), iid: String(it?.doc?.internalID || '').slice(0, 60), ok: v.ok, ...(v.ok ? { cert: certOut(v.chk), at: v.chk?.at } : { err: v.why, msg: SIGNERR_AR[v.why.split(' ')[0]] || v.why }) }); }
+  const c0 = out.find((x) => x.cert)?.cert;
+  await ctx.rpc('einv_audit_add', { p_who: who, p_act: 'sign_test', p_info: { co, n: out.length, ok: out.filter((x) => x.ok).length, cert: c0 ? { cn: c0.cn, serial: c0.serial, na: c0.na } : null, errs: out.filter((x) => !x.ok).map((x) => x.err).slice(0, 10) } });
+  return { status: 200, json: { ok: out.every((x) => x.ok), res: out } };
+}
+// submit {co, confirm:'submit:<co>:<n>', items:[…نفس sign_check…]} — المرحلة 3: **مقفول** لحد ما المالك يفتح p2.einv_submit (index.ts بيتحقق من einv_submit_ok قبل ما ينده هنا)
+//  دفعة ≤ 10 · كل عنصر لازم يعدّي signVerify · حجز في القاعدة (einv_submit_begin: الحد اليومي) قبل أي POST · POST واحد للدفعة كلها · مفيش إعادة محاولة تلقائية
+//  (رد مش مفهوم / شبكة ⇒ 'unknown' — «راجع المزامنة قبل ما تبعت تاني» علشان ما يتكررش) · المقبول ⇒ حذف المسودة بتاعته · einv_submit_rec + einv_audit
+export async function runSubmit(ctx: Ctx, who: string, body: any, opt: { path?: string } = {}): Promise<{ status: number; json: any }> {
+  const co = String(body?.co || ''); if (!/^\d{9}$/.test(co)) return { status: 400, json: { ok: false, err: 'co' } };
+  const items: any[] = Array.isArray(body?.items) ? body.items : []; if (!items.length) return { status: 400, json: { ok: false, err: 'empty' } };
+  if (items.length > SUBMIT_BATCH) return { status: 400, json: { ok: false, err: 'batch', max: SUBMIT_BATCH } };
+  if (String(body?.confirm || '') !== 'submit:' + co + ':' + items.length) return { status: 400, json: { ok: false, err: 'confirm' } };
+  if (!ctx.mac) return { status: 500, json: { ok: false, err: 'mac' } };
+  const path = opt.path && SUBMIT_OK.test(opt.path) ? opt.path : SUBMIT_PATH_DEFAULT;
+  const out: any[] = [], good: any[] = [], seen = new Set<string>();
+  for (const it of items) {
+    const v = await signVerify(ctx, co, it), R: any = { key: String(it?.key || '').slice(0, 60), iid: String(it?.doc?.internalID || '').slice(0, 60), draftId: DRAFT_ID_RE.test(String(it?.draftId || '')) ? String(it.draftId) : '', ok: false, st: 'invalid' };
+    out.push(R);
+    if (!v.ok) { R.err = v.why; R.msg = SIGNERR_AR[v.why.split(' ')[0]] || v.why; continue; }
+    if (seen.has(R.iid)) { R.err = 'dup'; R.msg = 'نفس الرقم الداخلي مكرر في الدفعة'; continue; } seen.add(R.iid);
+    good.push({ R, doc: { ...v.doc, signatures: [{ signatureType: 'I', value: String(it.sig) }] }, cert: v.chk });
+  }
+  if (!good.length) return { status: 200, json: { ok: false, res: out } };
+  const z = await signSess(ctx, co); if ('err' in z) return z.err as any;
+  const env = z.env;
+  const bg = await ctx.rpc('einv_submit_begin', { p: { rin: co, env, by: who, rows: good.map((g) => ({ key: g.R.key, iid: g.R.iid, draft: g.R.draftId })) } });
+  if (!bg?.ok) {   // (684) dup = الرقم الداخلي عليه محاولة حية/مقبولة/مش معروفة ⇒ ما يتبعتش تاني (الفهرس الفريد einv_submission_live)
+    await signDone(ctx, z, who);
+    const msg = bg?.err === 'dup' ? 'الرقم الداخلي «' + String(bg?.iid || '').slice(0, 60) + '» اتبعت قبل كده أو بيتبعت دلوقتي (أو نتيجته مش معروفة) — راجع حالته على البوابة قبل أي إرسال تاني' : bg?.err === 'cap' ? 'وصلت للحد اليومي للإرسال' : undefined;
+    if (bg?.err === 'dup') for (const g of good) if (g.R.iid === String(bg?.iid || '')) Object.assign(g.R, { err: 'dup', msg });
+    return { status: 409, json: { ok: false, err: bg?.err || 'begin', iid: bg?.iid, msg, cap: bg?.cap, left: bg?.left, res: out } };
+  }
+  const ids: any[] = Array.isArray(bg.ids) ? bg.ids : []; good.forEach((g, i) => { g.R.rid = ids[i]; g.R.st = 'pending'; });
+  const payload = path.endsWith('/ui') ? { submission: { documents: good.map((g) => g.doc) } } : { documents: good.map((g) => g.doc) };
+  const r = await z.S.write('POST', path, payload, 'submit');
+  let sub = '';
+  if (r.st >= 200 && r.st < 300 && r.j && typeof r.j === 'object') {
+    const j = r.j.result && typeof r.j.result === 'object' && !Array.isArray(r.j.result) ? { ...r.j, ...r.j.result } : r.j;
+    sub = String(j.submissionId ?? j.submissionUUID ?? j.submissionUuid ?? j.submissionID ?? '').slice(0, 64);
+    const acc: any[] = Array.isArray(j.acceptedDocuments) ? j.acceptedDocuments : [], rej: any[] = Array.isArray(j.rejectedDocuments) ? j.rejectedDocuments : [];
+    const iidOf = (x: any) => String(x?.internalId ?? x?.internalID ?? x?.InternalId ?? '');
+    for (const g of good) {
+      const a = acc.find((x) => iidOf(x) === g.R.iid), b = rej.find((x) => iidOf(x) === g.R.iid);
+      if (a) { Object.assign(g.R, { ok: true, st: 'accepted', uuid: String(a.uuid ?? a.UUID ?? '').slice(0, 64), longId: String(a.longId ?? '').slice(0, 120), hashKey: String(a.hashKey ?? '').slice(0, 120) }); }
+      else if (b) { const pe = portalErr({ st: 400, loc: '', ct: '', text: '', j: { error: b.error ?? b } }); Object.assign(g.R, { st: 'rejected', err: 'rejected', msg: pe.msg, ...(pe.det ? { det: pe.det } : {}) }); }
+      else Object.assign(g.R, { st: 'unknown', err: 'unknown', msg: 'المستند مش في رد البوابة — راجع المزامنة قبل ما تبعته تاني' });
+    }
+  } else if (r.st >= 400 && r.st < 500 && r.st !== 408 && r.st !== 429) {
+    const pe = portalErr(r); for (const g of good) Object.assign(g.R, { st: 'rejected', err: 'portal', http: r.st, msg: pe.msg, ...(pe.det ? { det: pe.det } : {}) });
+  } else for (const g of good) Object.assign(g.R, { st: 'unknown', err: r.st === -2 ? 'login' : 'unknown', http: r.st, msg: r.st === -2 ? 'الدخول للبوابة فشل — ما اتبعتش' : 'الرد مش واضح (' + r.st + ') — راجع المزامنة قبل ما تبعت تاني' });
+  if (r.st === -2) for (const g of good) g.R.st = 'failed';   // ما وصلش البوابة أصلاً
+  // حذف المسودة المقبولة (زي InvoPort) — فشله ما بيأثرش على الإرسال
+  for (const g of good) if (g.R.ok && g.R.draftId && z.S.calls < MAX_CALLS - 1) { const d = await z.S.write('DELETE', '/api/v1/documents/drafts/' + g.R.draftId, undefined, 'submit'); g.R.del = d.st >= 200 && d.st < 300 ? 'ok' : 'st ' + d.st; }
+  await ctx.rpc('einv_submit_rec', { p: { rin: co, env, by: who, sub, rows: good.map((g) => ({ id: g.R.rid, st: g.R.st, uuid: g.R.uuid || '', long_id: g.R.longId || '', err: String(g.R.msg || '').slice(0, 300), draft: g.R.draftId, del: g.R.del || '', cert: g.cert ? String(g.cert.serial || '').slice(0, 40) : '' })) } });
+  await signDone(ctx, z, who);
+  await ctx.rpc('einv_audit_add', { p_who: who, p_act: 'submit', p_info: { co, env, sub, path, http: r.st, n: good.length, acc: good.filter((g) => g.R.st === 'accepted').length, rej: good.filter((g) => g.R.st === 'rejected').length, unk: good.filter((g) => g.R.st === 'unknown').length,
+    rows: out.map((x) => ({ iid: x.iid, st: x.st, uuid: x.uuid || '', ...(x.err ? { err: x.err } : {}) })) } });
+  return { status: 200, json: { ok: out.some((x) => x.ok), sub, res: out } };
 }
