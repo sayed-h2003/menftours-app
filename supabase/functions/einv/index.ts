@@ -7,10 +7,12 @@
 //   (646) كذا شركة تحت نفس المستخدم (einv_settings.cos + p2.einv_multi): sync/test بيلفّوا على الشركات المفعّلة · hint.co = شركة واحدة · details/pdf بياخدوا co (رقم التسجيل).
 //   (V4.891) drafts — einv.view + einv.draft (المدير دايماً): قائمة مسودات البوابة لكل شركة (co أو cos[]) — قراءة بس وقت الطلب، مش بتتخزن.
 //            draft  — نفس الصلاحية: مسودة واحدة كاملة (id + co). مفيش إنشاء/حذف/إرسال.
+//   (675 · einvdraftw896) draft_create {co, docs:[{key,iid,hash,doc}]} (≤ 10) · draft_update {co,id,key,iid,hash,doc} · draft_delete {co,id,key,iid} — المرحلة 1 بقرار المالك 16/12:
+//            كتابة **مسودات بس** على البوابة (من غير توقيع ولا إرسال). الصلاحية einv.draftw (المدير دايماً) + مفتاح p2.einv_draft_w عن طريق einv_draft_w_ok() (675) — لو الملف مش متطبق ⇒ 403 برسالة.
 //   auto     — pg_cron (einv_auto_fire) بسر داخلي — القاعدة بتقرر المستحق (p2.einv_cron مقفول افتراضياً).
 // التحقق: رمز المستخدم ⇒ einv_ok(act) (الصلاحية + p2.einv_read). كلمة المرور بتتفك جوه السيرفر بس (einv_cred بمفتاح الخدمة) وما بترجعش للمتصفح.
 // النشر: supabase functions deploy einv --no-verify-jwt (التحقق جوه الدالة).
-import { runDoc, runDraft, runDrafts, runSync, runTest } from './core.ts';
+import { runDoc, runDraft, runDrafts, runDraftWrite, runSync, runTest } from './core.ts';
 
 const URL_ = Deno.env.get('SUPABASE_URL')!, KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, ANON = Deno.env.get('SUPABASE_ANON_KEY') || '';
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'content-type, apikey, authorization, x-client-info', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
@@ -34,7 +36,8 @@ Deno.serve(async (req) => {
       if (!due.due) return json({ ok: true, idle: true });
       return json(await runSync(ctx, 'auto', 'cron'));
     }
-    const act = b.action === 'test' ? 'test' : b.action === 'sync' ? 'sync' : b.action === 'details' || b.action === 'pdf' || b.action === 'drafts' || b.action === 'draft' ? 'view' : '';
+    const DW: Record<string, 'create' | 'update' | 'delete'> = { draft_create: 'create', draft_update: 'update', draft_delete: 'delete' };   // (675)
+    const act = b.action === 'test' ? 'test' : b.action === 'sync' ? 'sync' : b.action === 'details' || b.action === 'pdf' || b.action === 'drafts' || b.action === 'draft' || DW[b.action] ? 'view' : '';
     if (!act) return json({ error: 'action' }, 400);
     const auth = req.headers.get('authorization') || '';
     if (!/^Bearer .{20,}/.test(auth)) return json({ error: 'auth' }, 401);
@@ -47,6 +50,14 @@ Deno.serve(async (req) => {
       return json(await runTest(ctx, cred, who));
     }
     if (b.action === 'sync') return json(await runSync(ctx, 'manual', who, b.hint || {}));
+    if (DW[b.action]) {   // (675) كتابة المسودات: مفتاح الإيقاف p2.einv_draft_w + صلاحية einv.draftw جوه einv_draft_w_ok() (برمز المستخدم) — القفل/البيئة/الشركة جوه runDraftWrite
+      const g = await rpcAs('einv_draft_w_ok', {}, auth);
+      if (g?.code === 404 || /PGRST202|Could not find/.test(String(g?.err || ''))) return json({ ok: false, err: 'db', msg: 'ملف القاعدة 675 (مسودات البوابة) لسه ما اتطبقش' }, 409);
+      if (g?.off) return json({ ok: false, err: 'off', msg: 'إنشاء المسودات موقوف من مفاتيح الإيقاف (einv_draft_w)' }, 409);
+      if (!g?.ok) return json({ error: 'لا تملك صلاحية «إنشاء مسودات على بوابة الضرائب»' }, 403);
+      const r = await runDraftWrite(ctx, DW[b.action], who, b);
+      return json(r.json, r.status);
+    }
     if (b.action === 'drafts' || b.action === 'draft') {   // (V4.891) صلاحية إضافية einv.draft (app_has بيقرا الصلاحيات من رمز المستخدم نفسه — admin/all بتعدّي)
       if ((await rpcAs('app_has', { p: 'einv.draft' }, auth)) !== true) return json({ error: 'لا تملك صلاحية «مسودات الفاتورة الإلكترونية»' }, 403);
       const co = /^\d{9}$/.test(String(b.co || '')) ? String(b.co) : '';

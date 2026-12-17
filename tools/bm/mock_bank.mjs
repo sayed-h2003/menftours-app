@@ -39,6 +39,7 @@ function stmtXlsx() {
 
 const APP = (mode) => `<!doctype html><html dir="rtl"><head><meta charset="utf-8"><title>BM Online Business (mock)</title></head><body><div id="app"></div><script src="/assets/main.a1b2.js"></script><script>
 const MODE = ${JSON.stringify(mode)};
+${DASH_JS}
 const tok = () => sessionStorage.getItem('t') || '';
 const api = (m, p, b) => fetch(p, { method: m, headers: { Authorization: 'Bearer ' + tok(), 'Content-Type': 'application/json' }, body: b ? JSON.stringify(b) : undefined }).then(r => { if (r.status === 401) { sessionStorage.clear(); history.replaceState({}, '', '/corporate/login'); render(); return {}; } return r.json(); }).catch(() => ({}));
 const $ = (h) => { document.getElementById('app').innerHTML = h; };
@@ -105,6 +106,11 @@ async function render() {
     $('<h2>الحسابات</h2>' + a.map(x => '<div>' + x.accountName + ' — ' + fmt(x.balance) + ' ' + x.currency + '</div>').join('') + '<div>المتاح: ' + fmt(d.availableBalance) + '</div>');
     return;
   }
+  if (p === '/corporate/dashboard') {   // (V4.896) اللوحة الجديدة (قراءة بس) — ?lang=en للإنجليزي
+    const lang = new URLSearchParams(location.search).get('lang') || 'ar', curs = ['EGP', 'USD'];
+    const show = async (c) => { const d = await api('GET', '/api/corporate/dashboard/summary?currency=' + c); bmDashRender(document.getElementById('app'), lang, d, curs, show); };
+    show('EGP'); return;
+  }
   if (p === '/corporate/cards') { const c = await api('GET', '/api/corporate/cards'); $('<h2>البطاقات</h2>' + c.map(x => '<div>' + x.holder + '</div>').join('')); return; }
   if (p === '/corporate/cards/transactions') { const t = await api('POST', '/api/corporate/cards/transactions-history', { from: '2026-12-01' }); $('<h2>حركات</h2>' + (t.items || []).map(x => '<div>' + x.merchant + ' ' + x.amount + '</div>').join('')); return; }
   if (p === '/corporate/transfers/internal/history' || p === '/corporate/transfers/internal/pending') {
@@ -125,6 +131,38 @@ async function render() {
 }
 addEventListener('popstate', render); render();
 </script></body></html>`;
+
+// ── (V4.896) لوحة البنك الرئيسية (/bmonlinebusiness/cust-eng/dashboard) زي صور المالك 16/12 ──
+// كارت أحمر لكل عملة: «إجمالي أرصدة الحسابات المتاحة» + «تحت التسوية» + «تحت التحصيل» + قايمة عملة مخصّصة (role=combobox) + «N حساب جاري» بمبالغها.
+// DASH_JS = كود متصفح (نص) بيعرّف bmDashRender(el, lang, d, curs, onPick) — d = { currency, totalAvailableBalance, underSettlementAmount, underCollectionAmount, accounts:[{accountNumber, accountName, amount}] }
+//  lang: 'ar' (أرقام لاتيني بفواصل + علامات RTL، والعملة اللي كلها أصفار بأرقام عربية ٠) · 'en' (عناوين إنجليزي، والمبلغ قبل العنوان في الأرقام الفرعية) · 'broken' (من غير عناوين)
+export const DASH_JS = `
+function bmDashRender(el, lang, d, curs, onPick) {
+  var en = lang === 'en', rl = '\\u200f';
+  var ar = function (s) { return String(s).replace(/[0-9]/g, function (x) { return String.fromCharCode(0x660 + +x); }).replace(/\\./g, '\\u066b').replace(/,/g, '\\u066c'); };
+  var f = function (n) { var s = Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 2 }); return (lang === 'ar' && !Number(d.totalAvailableBalance) && !Number(d.underSettlementAmount)) ? ar(s) : s; };
+  var m = function (n) { return (en ? '' : rl) + d.currency + ' ' + f(n); };
+  var grp = function (s) { return String(s).replace(/(.{4})(?=.)/g, '$1 '); };
+  var L = lang === 'broken' ? ['', '', ''] : en ? ['Total Available Accounts Balances', 'Under Settlement', 'Under Collection'] : ['إجمالي أرصدة الحسابات المتاحة', 'تحت التسوية', 'تحت التحصيل'];
+  var dd = '<div class="bm-currency-dropdown" role="combobox" aria-haspopup="listbox" tabindex="0" style="display:inline-block;background:#fff;color:#900;border-radius:6px;padding:2px 10px;cursor:pointer"><span>' + d.currency + '</span> ▾</div>'
+    + '<ul role="listbox" class="bm-dd-list" style="display:none;list-style:none;background:#fff;color:#222;padding:4px;margin:4px 0;position:absolute">' + curs.map(function (c) { return '<li role="option" class="bm-dd-option" style="padding:3px 12px;cursor:pointer" data-c="' + c + '">' + c + '</li>'; }).join('') + '</ul>';
+  var sub = function (lbl, v) { return en ? '<div class="sub"><b>' + m(v) + '</b> <span>' + lbl + '</span></div>' : '<div class="sub"><span>' + lbl + '</span> <b>' + m(v) + '</b></div>'; };
+  el.innerHTML = '<div class="dash-card" style="background:#c8102e;color:#fff;border-radius:12px;padding:14px;max-width:520px;position:relative">'
+    + '<div class="hd"><span class="ttl">' + L[0] + '</span> ' + dd + '</div>'
+    + '<div class="big" style="font-size:26px;font-weight:800">' + m(d.totalAvailableBalance) + '</div>'
+    + '<div class="subs" style="display:flex;gap:24px">' + sub(L[1], d.underSettlementAmount) + sub(L[2], d.underCollectionAmount) + '</div></div>'
+    + '<div class="accts"><h4>' + d.accounts.length + (en ? ' Current Account' : ' حساب جاري') + '</h4>'
+    + d.accounts.map(function (a) { return '<div class="acc-row" style="display:flex;gap:16px"><div class="nm">' + a.accountName + '</div><div class="no">' + grp(a.accountNumber) + '</div><div class="amt">' + m(a.amount) + '</div></div>'; }).join('') + '</div>';
+  var t = el.querySelector('[role="combobox"]'), lst = el.querySelector('[role="listbox"]');
+  t.onclick = function () { lst.style.display = lst.style.display === 'none' ? 'block' : 'none'; };
+  [].forEach.call(el.querySelectorAll('[role="option"]'), function (o) { o.onclick = function () { lst.style.display = 'none'; onPick(o.getAttribute('data-c')); }; });
+}
+`;
+// بيانات افتراضية زي الصورة: الجنيه بأرقام + الدولار كله أصفار
+export const DASH_DEMO = {
+  EGP: { totalAvailableBalance: 79794.1, underSettlementAmount: 414854, underCollectionAmount: 0, accounts: [{ accountNumber: '1080001000004483', accountName: 'حساب جاري', amount: 79794.1 }] },
+  USD: { totalAvailableBalance: 0, underSettlementAmount: 0, underCollectionAmount: 0, accounts: [{ accountNumber: '1080001000005501', accountName: 'Current USD', amount: 0 }] },
+};
 
 export function startMock({ mode = 'ok', kind = 'explore', pages = [] } = {}) {
   const st = { mode, kind, posts: [], logout: 0, finish: null, claimed: 0, cred: 0, tokens: new Set(), revoked: new Set(), violations: [] };
@@ -167,6 +205,7 @@ export function startMock({ mode = 'ok', kind = 'explore', pages = [] } = {}) {
     if (u.pathname === '/api/corporate/user/profile') return send(200, { displayName: S.name, role: 'INQUIRY', lastLogin: '2026-12-10T10:00:00Z' });
     if (u.pathname === '/api/corporate/accounts') return send(200, [{ accountNumber: S.acct, accountName: S.name, balance: S.amount, currency: 'EGP', iban: S.iban, opened: '2019-03-14' }]);
     if (u.pathname === '/api/corporate/accounts/details') return send(200, { accountNumber: S.acct, availableBalance: S.avail, blocked: false, lastTx: '2026-12-01' });
+    if (u.pathname === '/api/corporate/dashboard/summary') { const c = u.searchParams.get('currency') || 'EGP'; return send(200, { currency: c, ...(DASH_DEMO[c] || DASH_DEMO.EGP) }); }
     if (u.pathname === '/api/corporate/cards') return send(200, [{ cardNo: S.card, holder: S.name, limit: 50000 }]);
     if (u.pathname === '/api/corporate/cards/transactions-history') return send(200, { items: [{ date: '2026-12-01', amount: S.txAmt, merchant: S.merchant }], total: 1 });
     if (u.pathname === '/api/corporate/transfers/internal') {

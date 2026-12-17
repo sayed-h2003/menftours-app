@@ -6,6 +6,7 @@
 //   ⇒ خروج صريح + تأكيد ⇒ bm_job_finish (تقرير من غير أي قيمة).
 //  الأمان: الحارس (lib.guard) GET + قائمة POST مسموحة بس؛ الأرصدة بتروح لـbm_balance_store (جدول محمي) — مش للـstdout ولا التقرير.
 //   أي قيمة شافها السكربت (أرقام حسابات/أسماء/IBAN/cif/توكن) بتتعمل addSecret ⇒ تتشال من أي مخرجات.
+//  (V4.896 · 676) الاستثناء الوحيد للكتابة: طلب كشف الحساب (stmtAuto) — POST واحد لمسار واحد وقت ما الخطوة تسلّح الحارس بس، بقرار المالك الصريح 16/12.
 //  اختبار محلي: tools/bm/bm_balance_dryrun.mjs (بنك + قاعدة وهميين) — BM_DRY=1 بيسمح بـ http://127.0.0.1 بس.
 import { createRequire } from 'node:module';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
@@ -65,12 +66,18 @@ function guardBump(kind, method, url, rule) {
 async function guardRoute(route) {
   const rq = route.request(), m = rq.method(), u = rq.url();
   const g = L.guard(m, u, ORIGIN);
+  // (676) طلب كشف الحساب: مسموح بس لما stmtAuto يسلّح الحارس (مسار واحد، مرة واحدة) — غير كده ممنوع ومسجّل زي أي كتابة
+  if ((g.ok && g.rule === 'statement-request') || (!g.ok && ['not-allowed', 'deny-word'].includes(g.rule) && STMT.learned && STMT.armed)) {
+    if (stmtGuard(m, u)) { guardBump('allowed', m, u, 'stmt-post'); return route.continue(); }
+    if (guardBump('blocked', m, u, 'stmt-not-armed')) log('BLOCK ' + m + ' ' + L.maskUrlForLog(u) + ' (stmt-not-armed)');
+    return route.abort('blockedbyclient');
+  }
   if (g.ok) { if (g.rule !== 'read') guardBump('allowed', m, u, g.rule); return route.continue(); }
   if (guardBump('blocked', m, u, g.rule)) log('BLOCK ' + m + ' ' + L.maskUrlForLog(u) + ' (' + g.rule + ')');
   return route.abort('blockedbyclient');
 }
 // حارس نداءاتنا المباشرة (ctx.request مش بيمرّ على route) — بنتأكد قبل أي نداء
-function assertAllowed(method, url) { const g = L.guard(method, url, ORIGIN); if (!g.ok) throw new Stop('guard', method + ' ' + L.maskUrlForLog(url) + ' ' + g.rule); return g; }
+function assertAllowed(method, url) { const g = L.guard(method, url, ORIGIN); if (g.ok && g.rule === 'statement-request') throw new Stop('guard', method + ' ' + L.maskUrlForLog(url) + ' stmt-direct'); /* (676) طلب الكشف بالضغط المسلّح بس — ممنوع من النداءات المباشرة */ if (!g.ok) throw new Stop('guard', method + ' ' + L.maskUrlForLog(url) + ' ' + g.rule); return g; }
 
 // ===== التقاط الجلسة + الـcif =====
 const PROTO_KEEP = /^(authorization|x-form-id|x-form-r|x-locale|transactiontype|bm_queuable_header_key|queuable|channelid|x-channel|x-channel-id|x-app-version|accept|content-type)$/i;
@@ -79,6 +86,7 @@ function onRequest(rq) {
   let p = ''; try { p = new URL(u).pathname; } catch { /* */ }
   const h = rq.headers();
   if (L.isLoginPath(p) && rq.method() === 'POST') { AUTH_SENT = true; API_PREFIX = L.loginPrefix(p); }
+  if (BELL.open && rq.method() !== 'GET') BELL.nonget++;   // (668) القائمة مفتوحة ⇒ أي محاولة كتابة بتتعدّ (والحارس بيمنعها)
   for (const k of Object.keys(h)) if (/^(authorization|x-[\w-]*(auth|token|session|csrf|xsrf)[\w-]*)$/i.test(k) && h[k]) { AUTH_HDR[k] = h[k]; addSecret(String(h[k]).replace(/^Bearer\s+/i, '')); }
   // قالب الرؤوس من أول نداء محمي حقيقي (مش الدخول) — عشان x-form-id/x-locale/queuable
   if (!L.isLoginPath(p) && /\/api\/corporate\//.test(p) && h.authorization && !PROTO.authorization) {
@@ -106,7 +114,11 @@ function onResponse(resp) {
       if (b) {
         const arr = looksAccountList(b);
         if (TXNAV.on && /transfer/i.test(p) && resp.request().method() === 'GET') txNavSeen(p, u, b);
-        if (arr) { OBS.summary = arr; OBS.summaryEp = L.maskPath(p); OBS.keys = Object.keys(arr.find((x) => x && typeof x === 'object') || {}); }
+        if (DASH.on) dashSeen(p, b);
+        if (CARDS.run && /card/i.test(p) && resp.request().method() === 'GET') cardsSeen(p, u, b);
+        if (STMT.run && /statement|report/i.test(p) && resp.request().method() === 'GET') stmtSeen(p, u, b);   // (676) قائمة طلبات الكشف — رد التطبيق نفسه   // (V4.896 · 672) حركات البطاقات — رد التطبيق نفسه
+        if (BELL.on && resp.request().method() === 'GET' && /notif/i.test(p) && !/count/i.test(p)) bellSeen(p, b);   // (668) إشعارات الجرس — رد التطبيق نفسه   // (V4.896) أسماء حقول ردود اللوحة بس
+        if (arr) { if (!DASH.iter) { OBS.summary = arr; OBS.summaryEp = L.maskPath(p); OBS.keys = Object.keys(arr.find((x) => x && typeof x === 'object') || {}); } }   // (V4.896) وقت تقليب عملة اللوحة: القائمة المفلترة بالعملة ما تغطّيش على الملخّص
         else if (/account-?details/i.test(p)) { const d = b.account || b.data || b; const an = String(d.accountNumber || d.accountNo || '').trim(); if (an) OBS.details.set(an, d); OBS.dseq++; OBS.dlast = { an, d }; }
       }
       return;
@@ -322,6 +334,320 @@ async function readBalances() {
   return rows;
 }
 
+// ===== (V4.896 · 665) لوحة البنك الرئيسية (أول شاشة بعد الدخول — cust-eng/dashboard) =====
+// المالك 16/12: البوابة بقت بتعرض لكل عملة كارت «إجمالي أرصدة الحسابات المتاحة» + «تحت التسوية» + «تحت التحصيل» + قائمة الحسابات بمبالغها.
+// قراءة بس: بنقرا النص الظاهر (عربي أو إنجليزي، أرقام عربية/لاتيني، فواصل) وبنقلّب قايمة العملة (ضغط على القايمة واختياراتها بس — مفيش أي زرار تاني).
+// أي فشل ⇒ تحذير في التقرير (R.dash) والقراءة القديمة (صفحة الحسابات) بتكمّل زي ما هي. القيم في الذاكرة بس ⇒ bm_balance_store
+// (صف kind:'dash' لكل عملة + settle/dash_amt في صف الحساب لو هو الحساب الوحيد بالعملة دي). الإيقاف: BM_DASH=0 · p2.bm_settle (القاعدة بتتجاهل)
+const DASH = { on: false, iter: false, cur: new Map(), accts: [], eps: [] };
+// بتشتغل جوه الصفحة (page.evaluate) — بترجّع القيم لـnode بس (ما بتتطبعش)
+function dashScanFn() {
+  const N = (s) => String(s == null ? '' : s).replace(/[‎‏‪-‮⁦-⁩؜]/g, '').replace(/ /g, ' ')
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660)).replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x6f0))
+    .replace(/٫/g, '.').replace(/٬/g, ',').replace(/ـ/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي');
+  const LB = {
+    av: /اجمالي\s*ارصده\s*(ال)?حسابات\s*(ال)?متاحه|total\s+(of\s+)?(the\s+)?available\s+(accounts?\s+)?balances?|total\s+(accounts?\s+)?available\s+balances?|total\s+balances?\s+of\s+(the\s+)?available\s+accounts?/i,
+    st: /تحت\s*التسويه|under\s*settlement/i,
+    uc: /تحت\s*التحصيل|under\s*collection/i,
+  };
+  const STOP = /\d+\s*(حساب(ات)?\s*(جاري|جاريه|توفير)|current\s+accounts?|savings?\s+accounts?)/i;
+  const CUR_AR = [[/ج\.?\s?م|جنيه/, 'EGP'], [/ريال/, 'SAR'], [/دولار/, 'USD']];
+  const ccOf = (w) => { const m = /(^|[^A-Za-z])([A-Z]{3})(?![A-Za-z])/.exec(w); if (m) return m[2]; for (const [re, c] of CUR_AR) if (re.test(w)) return c; return ''; };
+  const nums = (t) => {
+    const out = []; const re = /(-?)(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)(-?)/g; let m;
+    while ((m = re.exec(t))) {
+      const raw = m[2], i = m.index, j = i + m[0].length;
+      if (/^\d{9,}$/.test(raw)) continue;                                   // رقم حساب/مرجع مش مبلغ
+      if (/[\d/:.]$/.test(t.slice(Math.max(0, i - 1), i)) || /^[/:]/.test(t.slice(j, j + 1))) continue;   // تاريخ/وقت
+      const v = Number(raw.replace(/,/g, '')) * (m[1] || m[3] ? -1 : 1); if (!isFinite(v)) continue;
+      out.push({ v, i, cc: ccOf(t.slice(Math.max(0, i - 8), i)) || ccOf(t.slice(j, j + 8)), sep: /[,.]/.test(raw) });
+    }
+    return out;
+  };
+  const visible = (e) => !!(e && (e.offsetWidth || e.offsetHeight || e.getClientRects().length));
+  const txt = (e) => N(e.innerText || e.textContent || '');
+  const found = { av: [], st: [], uc: [] };
+  const tw = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT);
+  let tn, k = 0;
+  while ((tn = tw.nextNode()) && k++ < 20000) {
+    const s = N(tn.nodeValue); if (s.trim().length < 5) continue;
+    for (const key of Object.keys(LB)) if (LB[key].test(s) && visible(tn.parentElement) && found[key].length < 6) found[key].push(tn.parentElement);
+  }
+  const res = { av: null, st: null, uc: null, cur: '', has: { av: found.av.length > 0, st: found.st.length > 0, uc: found.uc.length > 0 }, en: false, accts: [] };
+  if (!found.av.length) return res;
+  const avEl = found.av[0];
+  res.en = /[a-z]/i.test(N(avEl.textContent).replace(/[^A-Za-z؀-ۿ]/g, '').slice(0, 3));
+  // الكارت: أصغر أب فيه العناوين التلاتة (أو فيه رقم بعد عنوان المتاح)
+  let card = null;
+  for (let e = avEl, d = 0; e && d < 10 && e !== document.body; e = e.parentElement, d++) { const t = txt(e); if (t.length > 4000) break; if (LB.st.test(t) && LB.uc.test(t)) { card = e; break; } }
+  if (!card) for (let e = avEl, d = 0; e && d < 6 && e !== document.body; e = e.parentElement, d++) { const t = txt(e); const m = LB.av.exec(t); if (m && nums(t.slice(m.index + m[0].length)).length) { card = e; break; } }
+  if (!card) return res;
+  const valFor = (el, key) => {
+    for (let e = el, d = 0; e && d < 10; e = e.parentElement, d++) {
+      const t = txt(e), m = LB[key].exec(t);
+      if (m) {
+        let rest = t.slice(m.index + m[0].length), cut = rest.length;
+        for (const o of Object.keys(LB)) if (o !== key) { const x = LB[o].exec(rest); if (x && x.index < cut) cut = x.index; }
+        { const x = STOP.exec(rest); if (x && x.index < cut) cut = x.index; }
+        const ns = nums(rest.slice(0, cut));
+        if (ns.length) { const p = ns.find((x) => x.cc) || ns[0]; return p; }
+        if (e !== card) {   // المبلغ فوق العنوان (ترتيب تاني) — من غير ما نعدّي عنوان تاني
+          let pre = t.slice(0, m.index), st0 = 0;
+          for (const o of Object.keys(LB)) if (o !== key) { const re = new RegExp(LB[o].source, 'gi'); let x; while ((x = re.exec(pre))) st0 = Math.max(st0, x.index + x[0].length); }
+          const np = nums(pre.slice(st0)); if (np.length) { const p = np.filter((x) => x.cc).pop() || np[np.length - 1]; return p; }
+        }
+      }
+      if (e === card) break;
+    }
+    return null;
+  };
+  const pick = (key) => { for (const el of found[key]) if (el === avEl || card.contains(el)) { const p = valFor(el, key); if (p) return p; } return null; };
+  const a = pick('av'), s = pick('st'), u = pick('uc');
+  res.av = a ? a.v : null; res.st = s ? s.v : null; res.uc = u ? u.v : null;
+  res.has = { av: !!a, st: !!s, uc: !!u };
+  res.cur = (a && a.cc) || (s && s.cc) || (u && u.cc) || '';
+  // قائمة الحسابات تحت الكارت: رقم حساب (10–20 رقم) + أقرب مبلغ في نفس الصف
+  const seen = new Set(); const tw2 = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); k = 0;
+  while ((tn = tw2.nextNode()) && k++ < 20000 && res.accts.length < 30) {
+    const s0 = N(tn.nodeValue).replace(/(\d)[ -](?=\d)/g, '$1'); const mm = /(^|\D)(\d{10,20})(?!\d)/.exec(s0);
+    if (!mm || !visible(tn.parentElement)) continue;
+    const no = mm[2]; if (seen.has(no)) continue;
+    for (let e = tn.parentElement, d = 0; e && d < 6 && e !== document.body; e = e.parentElement, d++) {
+      const t = txt(e), many = (t.replace(/(\d)[ -](?=\d)/g, '$1').match(/(^|\D)\d{10,20}(?!\d)/g) || []).length;
+      if (many > 1) break;   // وصلنا للقائمة كلها ⇒ مفيش مبلغ في صف الحساب نفسه
+      // رقم الحساب ممكن يكون مقسوم مجموعات (1080 0010 …) ⇒ نستبعد أي رقم جوه مكانه عشان ما يتحسبش مبلغ
+      const sp = new RegExp(no.split('').join('[ -]?')).exec(t), a0 = sp ? sp.index : -1, a1 = sp ? sp.index + sp[0].length : -1;
+      const ns = nums(t).filter((x) => (x.sep || x.cc) && !(x.i >= a0 && x.i < a1));
+      if (ns.length) { const p = ns.find((x) => x.cc) || ns[0]; res.accts.push({ no, amt: p.v, cc: p.cc }); seen.add(no); break; }
+    }
+  }
+  return res;
+}
+// قايمة العملة: <select> فيها أكواد، أو عنصر نصّه كود عملة جنب الكارت (قايمة مخصّصة) ⇒ علامة data-bmdx
+function dashDdFn() {
+  const N = (s) => String(s == null ? '' : s).replace(/[‎‏‪-‮⁦-⁩؜ ]/g, ' ').replace(/\s+/g, ' ').trim();
+  const visible = (e) => !!(e && (e.offsetWidth || e.offsetHeight || e.getClientRects().length));
+  const CODE = /^[A-Z]{3}$/;
+  for (const x of document.querySelectorAll('[data-bmdx]')) x.removeAttribute('data-bmdx');
+  for (const sel of document.querySelectorAll('select')) {
+    if (!visible(sel)) continue;
+    const opts = [...sel.options].map((o) => ({ v: o.value, c: (N(o.textContent).match(/\b[A-Z]{3}\b/) || [''])[0] })).filter((o) => o.c);
+    if (opts.length >= 1 && opts.length >= sel.options.length - 1) { sel.setAttribute('data-bmdx', 't'); return { kind: 'select', opts: opts.map((o) => o.c), vals: opts.map((o) => o.v), cur: (N(sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].textContent : '').match(/\b[A-Z]{3}\b/) || [''])[0] }; }
+  }
+  const cands = [];
+  for (const e of document.querySelectorAll('[role="combobox"], [aria-haspopup], mat-select, ng-select, button, .dropdown-toggle, [class*="dropdown" i], [class*="select" i], [class*="currency" i]')) {
+    if (!visible(e)) continue; const t = N(e.innerText || e.textContent);
+    const m = /^(?:[^A-Za-z0-9]{0,3})([A-Z]{3})(?:\s*[▾▼⌄∨˅⌵›‹<>v^]?\s*)$/.exec(t); if (!m) continue;
+    cands.push({ e, c: m[1], d: e.querySelectorAll('*').length });
+  }
+  if (!cands.length) return { kind: 'none', opts: [], cur: '' };
+  cands.sort((x, y) => (x.e.matches('[role="combobox"], [aria-haspopup], mat-select, ng-select, .dropdown-toggle') ? 0 : 1) - (y.e.matches('[role="combobox"], [aria-haspopup], mat-select, ng-select, .dropdown-toggle') ? 0 : 1) || x.d - y.d);
+  cands[0].e.setAttribute('data-bmdx', 't');
+  return { kind: 'custom', opts: [], cur: cands[0].c };
+}
+// اختيارات القايمة المخصّصة الظاهرة (بعد فتحها) ⇒ علامة data-bmdo=الكود
+function dashOptsFn() {
+  const N = (s) => String(s == null ? '' : s).replace(/[‎‏‪-‮⁦-⁩؜ ]/g, ' ').replace(/\s+/g, ' ').trim();
+  const visible = (e) => !!(e && (e.offsetWidth || e.offsetHeight || e.getClientRects().length));
+  const tr = document.querySelector('[data-bmdx="t"]'); const out = [];
+  for (const x of document.querySelectorAll('[data-bmdo]')) x.removeAttribute('data-bmdo');
+  for (const e of document.querySelectorAll('[role="option"], mat-option, .ng-option, .dropdown-item, li, [class*="option" i], [class*="item" i]')) {
+    if (!visible(e) || (tr && (tr === e || tr.contains(e)))) continue;
+    const t = N(e.innerText || e.textContent); const m = /^([A-Z]{3})(?![A-Za-z])/.exec(t); if (!m || t.length > 40) continue;
+    if (out.includes(m[1])) continue;
+    if ([...e.querySelectorAll('[data-bmdo]')].length) continue;
+    e.setAttribute('data-bmdo', m[1]); out.push(m[1]);
+  }
+  return out;
+}
+const dashPath = () => { try { return new URL(page.url()).pathname; } catch { return ''; } };
+async function dashScan() { try { return await page.evaluate(dashScanFn); } catch { return null; } }
+async function dashWait(ms, want) {   // لحد ما الكارت يظهر (وبالعملة المطلوبة لو محددة)
+  const t0 = Date.now(); let s = null;
+  while (Date.now() - t0 < ms && !timedOut) { s = await dashScan(); if (s && s.has.av && (!want || s.cur === want)) return s; await sleep(400); }
+  return s;
+}
+function dashKeep(s, tag) {
+  if (!s || !s.has.av) return false;
+  const c = String(s.cur || tag || '').toUpperCase(); if (!/^[A-Z]{3}$/.test(c)) { R.dash.warn.push('no-cur'); return false; }
+  DASH.cur.set(c, { av: s.av, st: s.st, uc: s.uc, has: s.has });
+  for (const a of s.accts || []) { addSecret(a.no); if (!DASH.accts.some((x) => x.no === a.no)) DASH.accts.push({ no: a.no, amt: a.amt, cc: a.cc || c }); }
+  return true;
+}
+async function readDash() {
+  if (env.BM_DASH === '0' || timedOut || !LOGGED_IN) { R.dash = { st: 'off' }; return; }
+  const prev = curPage; curPage = 'dash'; const t0 = Date.now(); DASH.on = true;
+  const D = R.dash = { st: 'run', warn: [], n: 0 };
+  try {
+    let s = await dashWait(8000);
+    if (!(s && s.has.av) && !/\/dashboard(\/|$)/.test(dashPath())) {   // الصفحة الأولى مش اللوحة ⇒ نفتحها بعنوانها مرة واحدة (GET)
+      D.nav = 1;
+      try { await page.goto(ORIGIN + '/bmonlinebusiness/cust-eng/dashboard', { waitUntil: 'domcontentloaded', timeout: 20000 }); } catch { D.warn.push('nav-err'); }
+      await page.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {});
+      await checkGate('dashboard');
+      s = await dashWait(8000);
+    }
+    if (!(s && s.has.av)) { D.st = 'none'; D.warn.push('no-card'); return; }
+    D.en = s.en ? 1 : 0; D.has = (s.has.av ? 'a' : '') + (s.has.st ? 's' : '') + (s.has.uc ? 'u' : '');
+    const home = dashPath();
+    const dd = await page.evaluate(dashDdFn).catch(() => ({ kind: 'err', opts: [], cur: '' }));
+    D.dd = dd.kind;
+    dashKeep(s, dd.cur);
+    const done = new Set(DASH.cur.keys()), cur0 = [...DASH.cur.keys()][0] || '';
+    DASH.iter = true;
+    if (dd.kind === 'select') {
+      D.opts = dd.opts.length;
+      for (let i = 0; i < dd.opts.length && Date.now() - t0 < 45000 && !timedOut; i++) {
+        const c = dd.opts[i]; if (done.has(c)) continue;
+        try { await page.selectOption('[data-bmdx="t"]', dd.vals[i], { timeout: 4000 }); } catch { D.warn.push('sel-' + c); continue; }
+        const s2 = await dashWait(7000, c);
+        if (dashPath() !== home) { D.warn.push('left'); break; }
+        if (s2 && s2.cur === c && dashKeep(s2, c)) done.add(c); else D.warn.push('nochg-' + c);
+      }
+      if (cur0 && done.size > 1 && !timedOut) { const i0 = dd.opts.indexOf(cur0); if (i0 >= 0) { try { await page.selectOption('[data-bmdx="t"]', dd.vals[i0], { timeout: 4000 }); await dashWait(5000, cur0); } catch { D.warn.push('back'); } } }
+    } else if (dd.kind === 'custom') {
+      const openDd = async () => { const t = await vis('[data-bmdx="t"]'); if (!t) return []; try { await t.click({ timeout: 4000 }); } catch { return []; } await sleep(700); return page.evaluate(dashOptsFn).catch(() => []); };
+      let opts = await openDd(); D.opts = opts.length;
+      const all = opts.slice();
+      for (const c of all) {
+        if (Date.now() - t0 > 45000 || timedOut) { D.warn.push('time'); break; }
+        if (done.has(c)) continue;
+        if (!(await vis('[data-bmdo="' + c + '"]'))) { opts = await openDd(); if (!opts.includes(c)) { D.warn.push('opt-' + c); continue; } }
+        const o = await vis('[data-bmdo="' + c + '"]'); if (!o) { D.warn.push('opt-' + c); continue; }
+        try { await o.click({ timeout: 4000 }); } catch { D.warn.push('clk-' + c); continue; }
+        const s2 = await dashWait(7000, c);
+        if (dashPath() !== home) { D.warn.push('left'); try { await page.goBack({ waitUntil: 'domcontentloaded', timeout: 12000 }); } catch { /* */ } break; }
+        if (s2 && s2.cur === c && dashKeep(s2, c)) done.add(c); else D.warn.push('nochg-' + c);
+        // الترتيب: لو القايمة بتعيد بناء نفسها بعد الاختيار ⇒ العلامات اتمسحت ⇒ بتتعلّم تاني في openDd
+        if (!(await page.evaluate(() => !!document.querySelector('[data-bmdx="t"]')).catch(() => false))) await page.evaluate(dashDdFn).catch(() => {});
+      }
+      // نرجّع العملة الأولى (الشاشة زي ما كانت — لو أي خطوة بعد كده بتعتمد على قائمة الحسابات الظاهرة)
+      if (cur0 && done.size > 1 && !timedOut) { const o0 = (await openDd()).includes(cur0) ? await vis('[data-bmdo="' + cur0 + '"]') : null; if (o0) { try { await o0.click({ timeout: 4000 }); await dashWait(5000, cur0); } catch { D.warn.push('back'); } } else D.warn.push('back'); }
+      try { await page.keyboard.press('Escape'); } catch { /* */ }
+    }
+    D.n = DASH.cur.size; D.curs = [...DASH.cur.keys()]; D.accts = DASH.accts.length;
+    D.st = D.n ? (D.warn.length ? 'warn' : 'ok') : 'none';
+  } catch (e) { D.st = 'err'; D.err = safeErr(e); }
+  finally { await sleep(600); DASH.on = false; DASH.iter = false; D.eps = DASH.eps; D.ms = Date.now() - t0; D.warn = D.warn.slice(0, 12); curPage = prev; log('dash ' + D.st + ' n=' + (D.n || 0) + (D.warn && D.warn.length ? ' warn=' + D.warn.join(',') : '')); }
+}
+// ردود تطبيق البنك وقت اللوحة: المسار (مخفي) + أسماء الحقول بس — عشان لو النص اتغيّر نعرف الحقول ونقراها من الرد بعدين
+function dashSeen(p, b) {
+  if (DASH.eps.length >= 10) return;
+  const ks = keysOf(Array.isArray(b) ? (b.find((x) => x && typeof x === 'object') || {}) : b).filter((k) => /settl|collect|avail|ledger|hold|balance|amount|currenc|total/i.test(k)).slice(0, 25);
+  if (ks.length) { DASH.eps.push({ ep: L.maskPath(p), keys: ks }); noteValues(b); }
+}
+// ربط أرقام اللوحة بصفوف الحسابات: عملة فيها حساب واحد للدخول ⇒ settle (+ تحت التحصيل لو صفحة الحساب ما جابتهوش) · أكتر من حساب ⇒ مستوى الدخول+العملة بس
+function dashApply(rows) {
+  const out = []; if (!DASH.cur.size || !Array.isArray(rows)) return out;
+  const M = R.dash.map = { one: 0, multi: 0, zero: 0, amt: 0 };
+  const dig = (s) => String(s || '').replace(/\D/g, '');
+  for (const [c, v] of DASH.cur) {
+    const mine = rows.filter((r) => String(r.currency || '').trim().toUpperCase() === c);
+    if (mine.length === 1) {
+      M.one++; const r = mine[0];
+      if (v.has.st) r.settle = v.st;
+      if (v.has.uc && (r.uncollected == null || r.uncollected === '')) r.uncollected = v.uc;
+    } else if (mine.length > 1) { M.multi++; for (const r of mine) r.settle = null; }
+    else M.zero++;
+    if (v.has.av || v.has.st || v.has.uc) out.push({ kind: 'dash', currency: c, available: v.has.av ? v.av : null, settle: v.has.st ? v.st : null, uncollected: v.has.uc ? v.uc : null, n_acct: mine.length });
+  }
+  for (const a of DASH.accts) {
+    const d = dig(a.no); const hit = rows.filter((r) => dig(r.account_no) === d || (d.length >= 10 && dig(r.account_no).endsWith(d.slice(-10))));
+    if (hit.length === 1 && a.amt != null) { hit[0].dash_amt = a.amt; M.amt++; }
+  }
+  return out;
+}
+
+// ===== (V4.896 · 668) إشعارات جرس البوابة («إشعارات»: تمت الموافقة على التحويل… / تم تقديمه للمصرح…) — قراءة بس =====
+// الأول: رد تطبيق البنك نفسه (GET فيه notif في المسار، مش counts) لو اتلقط وقت الدخول/اللوحة. لو مفيش: ضغطة واحدة على أيقونة الجرس في الشريط
+// العلوي (فتح القائمة = واجهة بس) ونستنى رد الـGET؛ ولو مفيش رد ⇒ نقرا نص القائمة. ممنوع أي ضغطة جوه القائمة («وضع علامة مقروءة» وغيرها) —
+// وأي طلب غير GET وقت ما القائمة مفتوحة بيتعدّ (nonget) والحارس بيمنعه أصلاً. الإيقاف: BM_BELL=0 · من غير ضغط: BM_BELL_CLICK=0 · p2.bm_notif2 (القاعدة بترجّع off)
+const BELL = { on: env.BM_BELL !== '0', api: null, ep: '', keys: [], open: false, nonget: 0 };
+let BELLROWS = [];
+function bellSeen(p, b) {
+  const fa = findArr(b); if (!fa) return;
+  const objs = fa.a.filter((x) => x && typeof x === 'object' && !Array.isArray(x));
+  if (fa.a.length && !objs.length) return;
+  BELL.api = objs.slice(0, 50); BELL.ep = L.maskPath(p); BELL.keys = keysOf(objs[0] || {}).slice(0, 25);
+}
+const BELL_TIME = /(\d{1,2}:\d{2}(?::\d{2})?\s+\d{1,2}\/\d{1,2}\/\d{4}|\d{1,2}\/\d{1,2}\/\d{4}\s+\d{1,2}:\d{2}(?::\d{2})?)/;
+function bellKind(t) { return /رفض|مرفوض|reject|declin/i.test(t) ? 'rejected' : /تمت الموافقة|موافقة|approved/i.test(t) ? 'approved' : /تقديم|مقدم|submitted/i.test(t) ? 'submitted' : 'other'; }
+function bellRow(id, text, at) {
+  // (668 · I1) نفس التطبيع للمصدرين (رد الـAPI ونص القائمة) وزي القاعدة: من غير علامات الاتجاه/المسافات الصفرية + مسافة واحدة
+  const tx = String(text || '').replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, '').replace(/\s+/g, ' ').trim().slice(0, 400); if (!tx) return null;
+  const a = at == null ? '' : (typeof at === 'number' ? new Date(at).toISOString() : String(at).trim()).slice(0, 40);
+  const sid = id == null ? '' : String(id).replace(/[^A-Za-z0-9_.=-]/g, '').slice(0, 70);
+  const nid = sid ? 'b:' + sid : 'h:' + require('node:crypto').createHash('sha1').update(tx + '|' + a).digest('hex').slice(0, 24);
+  const m = /\b([A-Z]{2,5}\d{6,30})\b/.exec(tx);
+  return { nid, text: tx, at: a, kind: bellKind(tx), ref: m ? m[1] : '' };
+}
+function bellFromApi(x) {
+  const strs = []; const walk = (o, d, pre) => { for (const k of Object.keys(o).slice(0, 40)) { const v = o[k]; if (typeof v === 'string') strs.push([pre + k, v]); else if (typeof v === 'number') strs.push([pre + k, v]); else if (v && typeof v === 'object' && !Array.isArray(v) && d < 1) walk(v, d + 1, k + '.'); } };
+  walk(x, 0, '');
+  const txt = strs.filter(([k, v]) => typeof v === 'string' && /message|body|text|desc|content|title|msg|notif/i.test(k) && v.trim().length >= 3 && v.length <= 600 && !BELL_TIME.test(v.trim()))
+    .sort((a, b) => (/[؀-ۿ]/.test(b[1]) - /[؀-ۿ]/.test(a[1])) || (b[1].length - a[1].length))[0];
+  const at = strs.find(([k, v]) => /date|time|^(created|sent)(at|on)?$|(^|\.)at$/i.test(k) && v !== '' && v != null);
+  const id = strs.find(([k, v]) => /^(id|notificationId|notifId|uuid|_id)$/i.test(k) && v !== '' && v != null);
+  return txt ? bellRow(id && id[1], txt[1], at && at[1]) : null;
+}
+function bellDomFn() {   // (في الصفحة) نص عناصر القائمة المفتوحة: كل وقت «HH:MM DD/MM/YYYY» ⇒ أقرب أب فيه نص الإشعار
+  const T = /(\d{1,2}:\d{2}(?::\d{2})?\s+\d{1,2}\/\d{1,2}\/\d{4}|\d{1,2}\/\d{1,2}\/\d{4}\s+\d{1,2}:\d{2}(?::\d{2})?)/;
+  const N = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+  const vis = (e) => !!(e && (e.offsetWidth || e.offsetHeight || e.getClientRects().length));
+  const out = [], seen = new Set();
+  for (const e of document.querySelectorAll('body *')) {
+    if (out.length >= 50) break;
+    if (!vis(e) || e.children.length > 2) continue;
+    const t = N(e.innerText || e.textContent); const m = T.exec(t); if (!m || t.length > 30) continue;
+    let p = e.parentElement, txt = '';
+    for (let i = 0; i < 3 && p; i++, p = p.parentElement) { txt = N(p.innerText || p.textContent).replace(m[1], '').replace(/وضع علامة مقروءة|mark as read/gi, '').trim(); if (txt.length >= 8) break; }
+    if (!txt || txt.length > 400 || seen.has(txt + m[1])) continue;
+    seen.add(txt + m[1]); out.push({ text: txt, at: m[1] });
+  }
+  return out;
+}
+async function bellIcon() {   // أيقونة الجرس في الشريط العلوي بس (أعلى 160px) ومش لينك «مقروءة»
+  const sels = ['[aria-label*="إشعار"]', '[aria-label*="notif" i]', '[title*="إشعار"]', '[title*="notif" i]', 'mat-icon:has-text("notifications")', 'i[class*="fa-bell"]', '[class*="bell" i]', '[id*="bell" i]', '[id*="notif" i]'];
+  for (const s of sels) {
+    const l = page.locator(s); const n = Math.min(await l.count().catch(() => 0), 5);
+    for (let i = 0; i < n; i++) {
+      const e = l.nth(i); if (!(await e.isVisible().catch(() => false))) continue;
+      const bb = await e.boundingBox().catch(() => null); if (!bb || bb.y > 160) continue;
+      const t = await e.innerText().catch(() => ''); if (/مقروء|read|علامة/i.test(t)) continue;
+      return e;
+    }
+  }
+  return null;
+}
+async function bellRead() {
+  if (!BELL.on || timedOut || !LOGGED_IN) { R.bell = { st: BELL.on ? 'skip' : 'off' }; log('bell ' + R.bell.st); return; }
+  const t0 = Date.now(), B = R.bell = { st: 'run', src: '', n: 0, clicked: 0 }; let dom = [];
+  try {
+    if (BELL.api === null && env.BM_BELL_CLICK !== '0') {
+      const ic = await bellIcon();
+      if (!ic) B.warn = 'no-icon';
+      else {
+        BELL.open = true; B.clicked = 1;
+        try { await ic.click({ timeout: 4000 }); } catch { B.warn = 'click'; }
+        const t1 = Date.now(); while (BELL.api === null && Date.now() - t1 < 6000 && !timedOut) await sleep(300);
+        if (BELL.api === null) { await sleep(800); dom = await page.evaluate(bellDomFn).catch(() => []); }
+        try { await page.keyboard.press('Escape'); } catch { /* */ }
+        await sleep(400); BELL.open = false;
+      }
+    }
+    const rows = [];
+    if (BELL.api !== null) { B.src = 'api'; for (const x of BELL.api) { const r = bellFromApi(x); if (r) rows.push(r); } }
+    else if (dom.length) { B.src = 'dom'; for (const x of dom) { const r = bellRow(null, x.text, x.at); if (r) rows.push(r); } }
+    else B.src = 'none';
+    const u = new Map(); for (const r of rows) if (!u.has(r.nid)) u.set(r.nid, r);
+    BELLROWS = [...u.values()].slice(0, 50);
+    for (const r of BELLROWS) { if (r.ref) addSecret(r.ref); if (r.nid.startsWith('b:')) addSecret(r.nid.slice(2)); }
+    B.n = BELLROWS.length; B.ep = BELL.ep; B.keys = BELL.keys; B.kinds = BELLROWS.reduce((o, r) => { o[r.kind] = (o[r.kind] || 0) + 1; return o; }, {});
+    B.st = B.n ? 'ok' : 'none';
+  } catch (e) { B.st = 'err'; B.err = safeErr(e); }
+  finally { BELL.open = false; B.nonget = BELL.nonget; B.ms = Date.now() - t0; log('bell ' + B.st + ' src=' + (B.src || '-') + ' n=' + (B.n || 0) + ' nonget=' + BELL.nonget); }
+}
+
 // ===== (V4.863) فحص التحويلات — قراءة بس (GET) من مسارات ENDPOINTS.md: بيسجّل في التقرير حالة كل نداء + عدد الصفوف + أسماء الحقول بس (من غير أي قيمة) =====
 // الغرض: نعرف شكل سجل التحويلات بحالاته (منفّذ/بانتظار الاعتماد/مُرسل للتفويض) قبل ما نبني التخزين والعرض. ما بيوقفش قراءة الأرصدة أبداً. الإيقاف: BM_TXSCAN=0
 const TX_EPS = [['inside', 'inside-transfer/transfers/history/inside/{cif}/status/'], ['outside', 'outside-transfer/transfers/history/outside/{cif}/status/'], ['swift', 'outside-transfer/transfers/dashboard/swift/{cif}/status/']];
@@ -342,12 +668,28 @@ function keysOf(o, d = 0) {   // أسماء الحقول بس (والمتداخ�
 // بندوس على روابط القايمة (المكتملة/المقدّمة/المؤجلة/المرفوضة) والتبويبات (داخل بنك مصر/محلية/عالمية) وبنلاقط ردود تطبيق البنك نفسه (GET).
 // ممنوع نهائياً: «تحويل جديد» وأي زرار تنفيذ/اعتماد — مش في القايمة أصلاً، والحارس بيمنع أي طلب غير GET. الإيقاف: BM_TXNAV=0
 const TXNAV = { on: false, sec: '', seen: [] };
+// (V4.896 · 668) الأقسام اللي صفحتها اتقرت كاملة في المزامنة دي (القائمة رجعت + مفيش تبويب فشل/من غير رد) ⇒ بتتبعت لـbm_tx_store كصف meta.
+//  القاعدة بتقبل رجوع التحويل لقسم «أقل» (ومنبّه) بس لو القسم القديم بتاعه في القائمة دي — غير كده القسم القديم بيفضل. الإيقاف: BM_TXOK=0
+const TXOK = new Set();
 const TXNAV_SECS = [['done', '#dashboard-sidenav-transfers-history-lable'], ['submitted', '#dashboard-sidenav-submitted-for-approval-lable'],
   ['scheduled', '#dashboard-sidenav-scheduled-transfers-lable'], ['rejected', '#dashboard-sidenav-rejected-transfers-lable']];
+// (V4.896 · 666) «التحويلات المطلوب تصريحها» (pending-approval) — طلب المالك 16/12: دي اللي مستنية تصريح المدير نفسه (يوزر البرنامج منفّذ بس ⇒ عادةً فاضية).
+//  شبكة أمان رخيصة: آخر قسم، وفتح سريع (مهلات قصيرة) — لو قايمة الصفحة فاضية التبويبات بتتعدّى بمهلة قصيرة. الإيقاف: BM_TXPEND=0
+const TXPEND = env.BM_TXPEND !== '0';
+if (TXPEND) TXNAV_SECS.push(['pending', '#dashboard-sidenav-pending-approval-lable']);
+// أولوية القسم لو نفس التحويل ظهر في أكتر من قايمة: النهائي (مكتمل/مرفوض) ثم المؤجل ثم «المقدمة للتصريح» (الأساسية عند المالك) ثم «المطلوب تصريحها» — والتساوي ⇒ آخر ظهور
+const TXSEC_RANK = { done: 5, rejected: 5, scheduled: 4, submitted: 3, pending: 2 };
+function txPut(m) {
+  const k = m.kind + '|' + m.id, i = TXROWS.findIndex((r) => r.kind + '|' + r.id === k);
+  if (i < 0) { TXROWS.push(m); return; }
+  const rn = TXSEC_RANK[m.sec] || 0, ro = TXSEC_RANK[TXROWS[i].sec] || 0;
+  if (rn > ro || (rn === ro && (m.status || !TXROWS[i].status))) TXROWS[i] = m;   // التساوي: الجديد بس لو حالته مش فاضية (أو القديم فاضي)
+}
 const TXNAV_TABS = ['#bm-tab-header-1 > div', '#bm-tab-header-2 > div', '#bm-tab-header-3 > div', '#bm-tab-header-4 > div'];
 // (V4.870) لو الـid مش موجود ⇒ ندوّر بالاسم الظاهر زي تسجيل المالك (text/…)
 const TXNAV_TXT = { '#dashboard-sidenav-transfers-history-lable': 'التحويلات المكتملة', '#dashboard-sidenav-submitted-for-approval-lable': 'التحويلات المقدمه',
   '#dashboard-sidenav-scheduled-transfers-lable': 'التحويلات المؤجلة', '#dashboard-sidenav-rejected-transfers-lable': 'التحويلات المرفوضه',
+  '#dashboard-sidenav-pending-approval-lable': 'التحويلات المطلوب تصريحها',
   '#bm-tab-header-2 > div': 'داخل بنك مصر', '#bm-tab-header-3 > div': 'تحويلات محلية', '#bm-tab-header-4 > div': 'تحويلات عالمية' };
 function txKindOf(p) { return /swift|international|global/i.test(p) ? 'swift' : /outside|local|ach|instapay/i.test(p) ? 'outside' : /inside|within|own|internal/i.test(p) ? 'inside' : ''; }
 function txNavSeen(p, u, b) {
@@ -358,8 +700,7 @@ function txNavSeen(p, u, b) {
     for (const x of fa.a) noteValues(x);
     // (V4.871) نفس التحويل بيرجع أكتر من مرة (كل فتح للصفحة/التبويب) ⇒ مرة واحدة بس لكل نوع+رقم (آخر نسخة)
     if (kind && env.BM_TXSTORE !== '0') for (const x of fa.a) if (x && typeof x === 'object' && (x.transferId != null || x.id != null) && TXROWS.length < 3000) {
-      const m = mapTx(kind, x), k = m.kind + '|' + m.id, i = TXROWS.findIndex((r) => r.kind + '|' + r.id === k);
-      if (i >= 0) TXROWS[i] = m; else TXROWS.push(m);
+      txPut(mapTx(kind, x, TXNAV.sec));
     }
   }
 }
@@ -379,8 +720,8 @@ async function txNav() {
   const click = async (sel, tag) => {
     if (timedOut || Date.now() - t0 > 220000) return false;
     // (V4.871) ممنوع أي ضغطة جوه صفحات «تحويل جديد» (أيقونة التحويلات نفسها بتفتح new-transfers) — غير أيقونة التحويلات نفسها
-    // (V4.872) مسموح بس جوه صفحات السجل الأربعة (المكتملة/المقدّمة/المؤجلة/المرفوضة) — أي صفحة تانية (زي «تحويل جديد») ممنوع
-    { const u = page.url(); if (sel !== '#transfers-icon' && (/new-transfer/i.test(u) || !/\/transfers\/dashboard\/(transfers-history|submitted-for-approval|scheduled-transfers|rejected-transfers)(\/|$)/.test(u))) { R.txnav.clicks.push(tag + ':nt'); return false; } }
+    // (V4.872) مسموح بس جوه صفحات السجل (المكتملة/المقدّمة/المطلوب تصريحها/المؤجلة/المرفوضة) — أي صفحة تانية (زي «تحويل جديد») ممنوع
+    { const u = page.url(); if (sel !== '#transfers-icon' && (/new-transfer/i.test(u) || !/\/transfers\/dashboard\/(transfers-history|submitted-for-approval|pending-approval|scheduled-transfers|rejected-transfers)(\/|$)/.test(u))) { R.txnav.clicks.push(tag + ':nt'); return false; } }
     // (V4.869) روابط القايمة الجانبية بتبقى مخفية (أيقونات بس) في الشاشة الواسعة ⇒ نستنى العنصر يتحمّل، ولو مخفي ندوس على الرابط اللي هو جواه (تنقّل GET عادي)
     let e = await vis(sel);
     // (V4.877 · تسريع) التبويبات بتترسم مع الصفحة — لو مش موجودة بعد 1.5 ث يبقى القسم ماعندوش التبويب ده (زي المؤجلة: محلية/عالمية)
@@ -396,20 +737,20 @@ async function txNav() {
       R.txnav.clicks.push(tag + ':hid'); return true;
     }
     let clkErr = false;
-    const got = await settleTx(async () => { try { await e.click({ timeout: 6000 }); } catch { clkErr = true; } }, sel === '#transfers-icon' ? 2500 : 7000);   // الأيقونة بتفتح «تحويل جديد» (مفيهاش قائمة) ⇒ مانستناش 7 ث
+    const got = await settleTx(async () => { try { await e.click({ timeout: 6000 }); } catch { clkErr = true; } }, sel === '#transfers-icon' ? 2500 : TXNAV.fast ? 3000 : 7000);   // (666) fast: المطلوب تصريحها الفاضية   // الأيقونة بتفتح «تحويل جديد» (مفيهاش قائمة) ⇒ مانستناش 7 ث
     if (clkErr) { R.txnav.clicks.push(tag + ':err'); return false; }
     R.txnav.clicks.push(tag + (got ? ':ok' : ':ok0')); return true;
   };
-  const TXNAV_ROUTE = { done: 'transfers-history', submitted: 'submitted-for-approval', scheduled: 'scheduled-transfers', rejected: 'rejected-transfers' };
+  const TXNAV_ROUTE = { done: 'transfers-history', submitted: 'submitted-for-approval', pending: 'pending-approval', scheduled: 'scheduled-transfers', rejected: 'rejected-transfers' };
   // (V4.871) صفحات السجل بعنوانها المباشر زي المتصفح (المالك 14/12: .../transfers/dashboard/transfers-history/inside-bm) — GET بس
   const curPath = () => { try { return new URL(page.url()).pathname; } catch { return ''; } };
-  const navSec = async (sec) => {
+  const navSec = async (sec, fast) => {
     if (timedOut || Date.now() - t0 > 200000) return false;
     const rt = TXNAV_ROUTE[sec]; if (!rt) return false;
     let navErr = false;
-    await settleTx(async () => { try { await page.goto(ORIGIN + '/bmonlinebusiness/transfers/dashboard/' + rt + '/inside-bm', { waitUntil: 'domcontentloaded', timeout: 25000 }); } catch { navErr = true; } }, 12000);
+    TXNAV.got = await settleTx(async () => { try { await page.goto(ORIGIN + '/bmonlinebusiness/transfers/dashboard/' + rt + '/inside-bm', { waitUntil: 'domcontentloaded', timeout: 25000 }); } catch { navErr = true; } }, fast ? 6000 : 12000);
     if (navErr) { R.txnav.clicks.push('nav-' + sec + ':err'); return false; }
-    try { await page.locator('#bm-tab-header-1').first().waitFor({ state: 'visible', timeout: 5000 }); } catch { /* */ }
+    try { await page.locator('#bm-tab-header-1').first().waitFor({ state: 'visible', timeout: fast ? 2000 : 5000 }); } catch { /* */ }
     const at = curPath(), okp = at.includes(rt);
     if (/login|auth/i.test(at) && !okp) { R.txnav.lost = true; }
     R.txnav.clicks.push('nav-' + sec + ':' + (okp ? 'ok' : at.replace(/\d{3,}/g, ':n').slice(-50)));
@@ -421,7 +762,7 @@ async function txNav() {
     let ok = await click('#transfers-icon', 'icon');
     {   // تشخيص: معرّفات القايمة/التبويبات الموجودة (أسماء بس، من غير بيانات) + المسار
       try { R.txnav.diag = await page.evaluate(() => ({ path: location.pathname.replace(/\d{3,}/g, ':n'), ids: Array.from(document.querySelectorAll('[id]')).map((x) => x.id).filter((i) => /sidenav|transfer|tab-header|trx|icon|menu|nav/i.test(i)).slice(0, 80),
-        txt: ['التحويلات المكتملة', 'التحويلات المقدمه', 'التحويلات المؤجلة', 'التحويلات المرفوضه', 'داخل بنك مصر'].filter((t) => document.body.innerText.includes(t)) })); } catch { /* */ }
+        txt: ['التحويلات المكتملة', 'التحويلات المقدمه', 'التحويلات المطلوب تصريحها', 'التحويلات المؤجلة', 'التحويلات المرفوضه', 'داخل بنك مصر'].filter((t) => document.body.innerText.includes(t)) })); } catch { /* */ }
     }
     if (!ok) {   // من صفحة الرئيسية زي التسجيل — ولو برضه مفيش ⇒ نرجع للصفحة اللي كنا فيها (عشان الخروج يفضل مضمون)
       const back = page.url();
@@ -438,9 +779,16 @@ async function txNav() {
     for (const [sec, sel] of TXNAV_SECS) {
       TXNAV.sec = sec;
       if (R.txnav.lost) break;
-      if (!(await navSec(sec))) continue;
+      const pend = sec === 'pending', s0 = TXNAV.seen.length;
+      if (!(await navSec(sec, pend))) continue;
+      // (666) المطلوب تصريحها: لو قايمة الصفحة رجعت فاضية (الطبيعي) ⇒ التبويبات بمهلة قصيرة (والفاضي مش تحذير)
+      TXNAV.fast = pend && !TXNAV.seen.slice(s0).some((x) => x.n > 0);
       // الصفحة اتفتحت على «داخل بنك مصر» (التبويب 2) وقائمته اتجابت ⇒ نبدأ بالباقي ونسيبه (تسريع V4.873)
       for (const i of [0, 2, 3]) { if (await click(TXNAV_TABS[i], sec + '-t' + (i + 1))) R.txnav.clicks.push('p:' + curPath().split('/').slice(-2).join('/')); }
+      // (668) القسم اتقرا كامل: قائمة الصفحة رجعت (GET) وكل تبويب يا اتقرا (:ok) يا مش موجود في القسم ده (:x) — أي فشل/من غير رد/مخفي ⇒ مش مضمون
+      if (TXNAV.got && !R.txnav.lost && !R.txnav.clicks.some((c) => c.startsWith(sec + '-t') && !/:(ok|x)$/.test(c))) TXOK.add(sec);
+      if (pend) R.txnav.pend = { empty: TXNAV.fast, ms: Date.now() - t0 };   // للتقرير بس (من غير بيانات)
+      TXNAV.fast = false;
     }
     // (V4.868) فحص إيصال واحد (زي تسجيل المالك): أول تحويل مكتمل ⇐ «تحميل الإيصال» ⇐ بنسجّل شكل الطلب ونوع/حجم الملف بس، والملف بيتمسح فوراً. إيقاف: BM_RCPT_PROBE=0
     if (ok && env.BM_RCPT_PROBE === '1' && !timedOut) {   // (632) التجربة بقت اختيارية — الشغل الفعلي في rcptRun
@@ -597,13 +945,42 @@ async function txNav() {
 // (626) صفوف التحويلات للتخزين في bm_transfers (جدول محمي) — مش للتقرير ولا الـstdout
 let TXROWS = [];
 const txs = (v, n) => (v == null ? '' : String(v)).trim().slice(0, n || 120);
-function mapTx(k, x) {
-  return { kind: k, id: txs(x.transferId != null ? x.transferId : x.id, 60), status: txs(x.status, 40), from: txs(x.fromAccount, 40), from_name: txs(x.fromAccountName),
+function mapTx(k, x, sec) {
+  const o = { kind: k, id: txs(x.transferId != null ? x.transferId : x.id, 60), status: txs(x.status, 40), from: txs(x.fromAccount, 40), from_name: txs(x.fromAccountName),
     to: txs(x.toAccount, 60), to_name: txs(x.toAccountName), nick: txs(x.beneficiaryNickName), bank_en: txs(x.bankNameEn), bank_ar: txs(x.bankNameAr),
     acct_type: txs(x.accountType, 40), tr_type: txs(x.transferType, 40), amount: txs(x.amount, 30), cur: txs(x.currency, 5), fees: txs(x.fees, 30), fees_cur: txs(x.feesCurrency, 5),
     fees_us: x.feesPaidByUs === true ? 'true' : x.feesPaidByUs === false ? 'false' : '', date: txs(x.transferDate, 40), user: txs(x.userId, 60),
     appr_n: txs(x.totalApprovals, 4), appr_ok: txs(x.totalApproved, 4) };
+  if (TXPEND && TXSEC_RANK[sec]) o.sec = sec;   // (666) القسم اللي التحويل ظهر فيه في البنك (المطلوب تصريحها ≠ المقدّمة للتصريح حتى لو الحالة واحدة)
+  if (env.BM_TXPPL !== '0') { const p = txPeople(x); if (p.maker) o.maker = p.maker; if (p.apprs) o.apprs = p.apprs; }   // (667) أسماء المنفّذ/المصرّحين — بتتبعت بس لو موجودة (البصمة في 667 من غيرها)
+  return o;
 }
+// (667 · طلب المالك) اسم المنفّذ (Maker) وأسماء المصرّحين (Checkers) من صف التحويل نفسه — نصوص بس (أسماء الحقول الحقيقية مش مؤكدة ⇒ بندوّر على المعروف).
+//   القيم دي بتتسجّل كسر (noteValues — مفاتيح فيها name) ⇒ ما بتظهرش في التقرير ولا الـstdout. الإيقاف: BM_TXPPL=0
+const txNm = (v) => {
+  if (v == null) return '';
+  if (typeof v === 'string') return txs(v, 80);
+  if (typeof v === 'object' && !Array.isArray(v)) for (const k of ['fullName', 'userFullName', 'displayName', 'name', 'nameAr', 'nameEn', 'userName', 'username', 'loginName']) if (typeof v[k] === 'string' && v[k].trim()) return txs(v[k], 80);
+  return '';
+};
+function txPeople(x) {
+  if (!x || typeof x !== 'object') return {};
+  let maker = '';
+  for (const k of ['maker', 'makerName', 'makerFullName', 'makerUserName', 'createdByName', 'createdBy', 'initiator', 'initiatorName', 'initiatedBy', 'submittedBy', 'submittedByName']) { maker = txNm(x[k]); if (maker) break; }
+  const names = [];
+  for (const k of ['checkers', 'approvers', 'approvals', 'checkerDtoList', 'checkerList', 'approvedBy', 'checker', 'approver', 'authorizedBy']) {
+    const v = x[k]; const arr = Array.isArray(v) ? v : (v != null ? [v] : []);
+    for (const c of arr.slice(0, 10)) {
+      if (c && typeof c === 'object') { const act = String(c.action || c.status || c.decision || c.state || ''); if (/pend|wait|reject|declin/i.test(act)) continue; }
+      const n = txNm(c); if (n && !names.includes(n)) names.push(n);
+    }
+    if (names.length) break;
+  }
+  return { maker, apprs: names.slice(0, 5).sort((a, b) => a.localeCompare(b)).join('، ').slice(0, 200) };   // (مراجعة N2) مترتبين ⇒ نفس الأسماء بترتيب مختلف ما تكتبش تاني
+}
+// (مراجعة 666) txScan: 'done' بس لو الحالة نفسها مكتملة (نفس مجموعة الواجهة) — المقدمة/المطلوب تصريحها من صفحات البنك (txNav) بس
+const TX_DONE_ST = /^(COMPLETED|SUCCESS|SUCCESSFUL|EXECUTED|DONE)$/i;
+const txScanSec = (s, x) => (s === 'HISTORY' && TX_DONE_ST.test(String((x && x.status) || '').trim()) ? 'done' : '');
 async function txScan() {
   if (env.BM_TXSCAN === '0' || !CIF || timedOut) return;
   const prev = curPage; curPage = 'txscan'; const t0 = Date.now();
@@ -618,7 +995,7 @@ async function txScan() {
       else row.top = keysOf(j);
       if (j && typeof j === 'object' && !Array.isArray(j)) row.topk = Object.keys(j).slice(0, 15);
       if (fa && fa.a.length) for (const x of fa.a) noteValues(x);
-      if (fa && fa.a.length && k !== 'statements' && st === 200 && env.BM_TXSTORE !== '0') for (const x of fa.a) if (x && typeof x === 'object' && TXROWS.length < 3000) TXROWS.push(mapTx(k, x));   // أي قيمة اسم/حساب تتسجّل كسر ⇒ تتشال من التقرير
+      if (fa && fa.a.length && k !== 'statements' && st === 200 && env.BM_TXSTORE !== '0') for (const x of fa.a) if (x && typeof x === 'object' && TXROWS.length < 3000) txPut(mapTx(k, x, txScanSec(s, x)));   // أي قيمة اسم/حساب تتسجّل كسر ⇒ تتشال من التقرير
     } catch (e) { row.err = safeErr(e); }
     R.tx.r.push(row); await sleep(250);
   };
@@ -630,6 +1007,416 @@ async function txScan() {
 }
 
 // ===== خروج صريح + تأكيد =====
+// ===== (V4.896 · 672) حركات البطاقات — قراءة بس: روابط GET لصفحات «البطاقات» + التقاط ردود تطبيق البنك نفسه (زي txNav). الإيقاف: BM_CARDS=0 · p2.bm_cards (القاعدة بترجّع off) =====
+//  البوابة: القائمة «البطاقات» ⇒ بطاقات الخصم ⇒ صفحة البطاقة /cards/debit-cards/<id>/transactions (تبويب «حركات البطاقة» — «آخر 100 حركة» افتراضي).
+//  ممنوع أي ضغطة بتكتب (تجميد/حدود/PIN/…) — الضغطة الوحيدة المسموحة تبويب «حركات البطاقة» لو الصفحة ما جابتش الحركات لوحدها، والحارس بيمنع أي طلب غير GET أصلاً.
+//  «أظهر الحركات المرفوضة»: من غير تقليب الزرار في الشاشة — لو رابط الحركات فيه بارامتر GET للمرفوضة بنطلب نفس الرابط بالقيمة التانية (GET مباشر بنفس الرؤوس).
+//  الميزانية ≈40 ث (BM_CARDS_MS): لو عدّت بنكمّل اللي اتجمع ونسيب الباقي للمزامنة الجاية. التقرير: أعداد + أسماء حقول + مسارات مقنّعة بس (الأرقام المقنّعة/الأوصاف/أرقام الموافقة بتتسجّل كسر).
+const CARDS = { on: env.BM_CARDS !== '0', run: false, list: null, listEp: '', cur: null, txUrl: '', eps: [] };
+let CARDROWS = [];
+const CARD_MASK_RE = /^[0-9]{4,6}[*Xx•]{4,12}[0-9]{4}$/;
+function cardMaskOf(x) {   // رقم البطاقة المقنّع زي ما البوابة بتعرضه (498814******1854) — من حقل اسمه فيه card/pan/number/mask، وإلا أي قيمة بالشكل ده
+  if (!x || typeof x !== 'object') return '';
+  const ks = Object.keys(x).sort((a, b) => (/card|pan|mask|number/i.test(b) ? 1 : 0) - (/card|pan|mask|number/i.test(a) ? 1 : 0));
+  for (const k of ks) { const v = x[k]; if (typeof v === 'string' || typeof v === 'number') { const s = String(v).replace(/\s/g, ''); if (CARD_MASK_RE.test(s)) return s; } }
+  return '';
+}
+const cardPick = (x, re) => { for (const k of Object.keys(x)) { const v = x[k]; if (re.test(k) && v != null && v !== '' && typeof v !== 'object') return v; } return null; };
+const cardHasAmt = (x) => x && typeof x === 'object' && cardPick(x, /^(amount|amt|transactionamount|txnamount|value)$/i) != null;
+function mapCardTx(x, mask, rejHint) {
+  const s = (v, n) => (v == null ? '' : String(v).replace(/\s+/g, ' ').trim().slice(0, n));
+  const id = s(cardPick(x, /^(transactionid|txnid|txid|id|transactionreference|referencenumber|rrn)$/i), 60);
+  const at = s(cardPick(x, /date|time|^at$/i), 60);
+  const desc = s(cardPick(x, /desc|narrat|detail|^text$|title|remark/i), 300);
+  const merchant = s(cardPick(x, /merchant|payee|store/i), 120);
+  const approval = s(cardPick(x, /approv|auth(orization)?code|authcode/i), 20);
+  const cur = s(cardPick(x, /curr|ccy/i), 6);
+  let amount = cardPick(x, /^(amount|amt|transactionamount|txnamount|value)$/i);
+  if (typeof amount === 'string') { const m = amount.replace(/[٠-٩]/g, (c) => String(c.charCodeAt(0) - 0x660)).match(/-?\d[\d,]*(\.\d+)?/); amount = m ? Number(m[0].replace(/,/g, '')) * (/-/.test(amount) ? (m[0].startsWith('-') ? 1 : -1) : 1) : null; }
+  if (typeof amount !== 'number' || !Number.isFinite(amount)) amount = null;
+  const ind = s(cardPick(x, /^(drcr|dr_cr|indicator|debitcredit|crdr|transactiontype|txntype|type)$/i), 20);
+  if (amount != null && amount > 0 && /^(d|dr|debit|purchase|withdrawal)$/i.test(ind)) amount = -amount;   // الخصم بالسالب
+  const stRaw = s(cardPick(x, /status|state|result|response/i), 30);
+  const status = /reject|declin|fail|denied/i.test(stRaw) ? 'rejected' : stRaw ? 'accepted' : (rejHint ? 'rejected' : 'accepted');
+  const o = { card: mask, network: CARDS.cur ? CARDS.cur.net : '', at, desc, amount, cur: cur.replace(/[^A-Za-z]/g, '').slice(0, 3) || (typeof cardPick(x, /^(amount|amt)$/i) === 'string' ? (String(cardPick(x, /^(amount|amt)$/i)).match(/[A-Z]{3}/) || [''])[0] : ''), status };
+  if (id) o.id = id; if (merchant) o.merchant = merchant; if (approval) o.approval = approval;
+  if (CARDS.cur && CARDS.cur.label) o.label = CARDS.cur.label;
+  for (const v of [id, desc, merchant, approval]) addSecret(v);
+  return o;
+}
+function cardKey(m) { return m.card + '|' + (m.id ? 'i:' + m.id : 'h:' + [m.at, m.amount, m.approval || '', m.desc].join('|')); }
+function cardPut(m, rejHint) {
+  if (!m.card || (!m.id && !m.desc && m.amount == null) || CARDROWS.length >= 3000) return;
+  const k = cardKey(m), i = CARDROWS.findIndex((r) => cardKey(r) === k);
+  if (i < 0) { CARDROWS.push(m); return; }
+  if (!rejHint && m.status !== CARDROWS[i].status && /reject/.test(m.status)) CARDROWS[i].status = m.status;   // نفس الحركة ظهرت مرفوضة بحالة صريحة
+}
+function cardsSeen(p, u, b) {
+  const fa = findArr(b), mp = L.maskPath(p);
+  if (CARDS.eps.length < 20) CARDS.eps.push({ ep: mp, q: L.paramNames(u), n: fa ? fa.a.length : null, at: fa ? fa.at : '', keys: fa ? keysOf(fa.a.find((x) => x && typeof x === 'object') || {}) : keysOf(b).slice(0, 30) });
+  if (!fa || !fa.a.length) return;
+  const objs = fa.a.filter((x) => x && typeof x === 'object');
+  if (!objs.length) return;
+  for (const x of objs) noteValues(x);
+  const masks = objs.map(cardMaskOf), hasAmt = objs.some(cardHasAmt);
+  if (!hasAmt && masks.some(Boolean)) {   // قائمة البطاقات
+    if (!CARDS.list) {
+      CARDS.list = objs.map((x, i) => ({ mask: masks[i], net: String(cardPick(x, /network|scheme|brand|cardtype|type/i) || '').replace(/\s+/g, ' ').trim().slice(0, 20), label: String(cardPick(x, /name|label|nick|holder|alias|product/i) || '').trim().slice(0, 80), id: String(cardPick(x, /^(cardid|id|cardreference|cardref|token|cardtoken|referencenumber)$/i) || '').trim().slice(0, 80) }))
+        .filter((c) => c.mask).slice(0, 10);
+      CARDS.listEp = mp;
+      for (const c of CARDS.list) { addSecret(c.mask); addSecret(c.label); addSecret(c.id); }
+    }
+    return;
+  }
+  if (hasAmt && CARDS.cur) {   // حركات البطاقة الحالية (رد التطبيق نفسه) — الرابط كامل عشان المرفوضة
+    CARDS.txUrl = u;
+    for (const x of objs) cardPut(mapCardTx(x, cardMaskOf(x) || CARDS.cur.mask, false), false);
+  }
+}
+async function cardsRejected(c, C) {
+  const u = new URL(CARDS.txUrl); let k = null;
+  for (const [key, val] of u.searchParams) if (/reject|declin/i.test(key) && /^(false|0|no|n)$/i.test(val)) k = [key, val === '0' ? '1' : 'true'];
+  if (!k) { C.rej_param = 'none'; return; }
+  u.searchParams.set(k[0], k[1]); const url = u.toString(); assertAllowed('GET', url);
+  const rs = await ctx.request.get(url, { headers: reqHeaders(), timeout: 15000, failOnStatusCode: false, maxRedirects: 0 });
+  const st = rs.status(); let j = null; try { j = await rs.json(); } catch { /* */ } await rs.dispose();
+  C.rej_param = k[0]; C.rej_http = st;
+  if (st < 400 && j) { const fa = findArr(j); if (fa) for (const x of fa.a) if (x && typeof x === 'object') { noteValues(x); cardPut(mapCardTx(x, cardMaskOf(x) || c.mask, true), true); } }
+}
+async function cardsRead() {
+  if (!CARDS.on || timedOut || !LOGGED_IN) { R.cards = { st: CARDS.on ? 'skip' : 'off' }; log('cards ' + R.cards.st); return; }
+  const prev = curPage; curPage = 'cards'; const t0 = Date.now(), C = R.cards = { st: 'run', n_cards: 0, n_tx: 0, rej: 0, nav: [] }; CARDS.run = true;
+  const budget = () => Date.now() - t0 < (Number(env.BM_CARDS_MS) || 40000) && !timedOut;
+  const waitCards = (ms) => page.waitForResponse((r) => /\/api\/corporate\//i.test(r.url()) && /card/i.test(r.url()) && r.request().method() === 'GET' && r.status() < 400, { timeout: ms }).then(() => true, () => false);
+  try {
+    // ① قائمة بطاقات الخصم — بالرابط المباشر (GET) زي صفحات التحويلات
+    for (const rt of ['/bmonlinebusiness/cards/debit-cards', '/bmonlinebusiness/cards']) {
+      if (!budget() || CARDS.list) break;
+      const p = waitCards(8000); let navErr = false;
+      try { await page.goto(ORIGIN + rt, { waitUntil: 'domcontentloaded', timeout: 20000 }); } catch { navErr = true; }
+      const got = navErr ? false : await p; await sleep(got ? 600 : 300);
+      C.nav.push(rt.split('/').pop() + (navErr ? ':err' : got ? ':ok' : ':ok0'));
+    }
+    if (!CARDS.list && budget()) {   // رابط «البطاقات» في القائمة الجانبية (تنقّل GET عادي) — من غير أي زرار تاني
+      const e = await firstVisible(['a:has-text("البطاقات")', 'a[href*="card" i]', '[id*="sidenav"][id*="card" i]']);
+      if (e) { const p = waitCards(8000); try { await e.click({ timeout: 4000 }); } catch { /* */ } const got = await p; await sleep(600); C.nav.push('link:' + (got ? 'ok' : 'ok0')); }
+    }
+    if (!CARDS.list) { C.st = 'none'; C.eps = CARDS.eps; C.ms = Date.now() - t0; log('cards none'); return; }
+    C.n_cards = CARDS.list.length; C.list_ep = CARDS.listEp;
+    // ② لكل بطاقة: صفحة الحركات بالرابط (آخر 100 حركة = افتراضي البوابة) ⇒ لو الحركات ما جتش لوحدها: تبويب «حركات البطاقة»
+    for (const c of CARDS.list) {
+      if (!budget()) { C.cut = true; break; }
+      CARDS.cur = c; CARDS.txUrl = ''; const n0 = CARDROWS.length;
+      if (c.id) { const p = waitCards(10000); let ok = false; try { await page.goto(ORIGIN + '/bmonlinebusiness/cards/debit-cards/' + encodeURIComponent(c.id) + '/transactions', { waitUntil: 'domcontentloaded', timeout: 20000 }); ok = await p; } catch { /* */ } await sleep(ok ? 700 : 300); C.nav.push('card:' + (ok ? 'ok' : 'ok0')); }
+      if (CARDROWS.length === n0 && budget()) {
+        const tab = await firstVisible(['[role="tab"]:has-text("حركات البطاقة")', 'a:has-text("حركات البطاقة")', 'button:has-text("حركات البطاقة")', 'li:has-text("حركات البطاقة")', 'div[id*="tab-header"]:has-text("حركات البطاقة")']);
+        if (tab) { const p = waitCards(8000); try { await tab.click({ timeout: 4000 }); } catch { /* */ } const ok = await p; await sleep(600); C.nav.push('tab:' + (ok ? 'ok' : 'ok0')); }
+      }
+      c.n = CARDROWS.length - n0;
+      // ③ المرفوضة: بارامتر GET في رابط الحركات لو موجود (من غير تقليب الزرار)
+      if (CARDS.txUrl && budget()) { try { await cardsRejected(c, C); } catch (e) { if (e instanceof Stop) throw e; C.rej_err = safeErr(e); } }
+    }
+    CARDS.cur = null;
+    C.n_tx = CARDROWS.length; C.rej = CARDROWS.filter((r) => r.status === 'rejected').length; C.cards = CARDS.list.map((c) => ({ net: c.net, n: c.n || 0, id: !!c.id })); C.eps = CARDS.eps; C.st = 'ok'; C.ms = Date.now() - t0;
+    log('cards ok n_cards=' + C.n_cards + ' n_tx=' + C.n_tx + ' rej=' + C.rej + ' ms=' + C.ms);
+  } finally { CARDS.run = false; curPage = prev; }
+}
+
+// ===== (V4.896 · 676) كشف الحساب تلقائياً — المرحلة 2 بقرار المالك الصريح 16/12 («موافق على أتمتة طلب الكشف») =====
+//  البوابة: «التقارير والمتابعة ⇐ كشف حساب» (/bmonlinebusiness/statements/account-statement): نموذج (الحساب · نوع «كشف حساب بنكي» · فترة ≤ 90 يوم · Excel · عربي) ⇒ زرار «طلب» = POST واحد
+//  ⇒ قائمة الطلبات (معلق ⇒ مكتملة + أيقونة تنزيل GET) — الطلبات بتتمسح بعد 10 أيام.
+//  الخطوة (بعد البطاقات): bm_stmt_auto_state(login) ⇒ لكل حساب متتبَّع الفترة جاهزة من القاعدة (قاعدة المالك 17/12: من نهاية آخر كشف مستورد لنفس الحساب −1 يوم احتياطي، أو آخر 90 يوم أول مرة ⇒ النهارده؛
+//  متى يتطلب (قاعدة المالك 17/12 «تلقائي عند حدوث تغير في الرصيد + زر يدوي»): تلقائي لو رصيد الحساب الحالي (bm_balances) مختلف عن الرصيد وقت آخر طلب (bal_at_req) أو أول مرة.
+//  الخطة بتفصل «ما تعملش طلب جديد» (create:false + wait:'pending'|'nochg'|'nobal'|'off') عن «ما تلمسش الحساب» (skip — بس لما مفيش طلب مفتوح): مع create:false السكربت لسه بيقرا القائمة وينزّل المكتمل، وبيمنع stmtCreate بس.
+//  إعداد المدير متوقف (cfg:false) ⇒ مفيش طلب جديد إلا اليدوي (تنزيل بس). معلق أقدم من 3 أيام = منتهي في القاعدة.
+//  المتنزّل قبل كده (dl من القاعدة) ما يتنزّلش تاني (وbm_stmt_store بترجّع {same} لو حصل). اليدوي بفترته بالظبط (من غير قصّ)؛ لو البنك رفض الطلب (4xx) ⇒ الصف failed + 'range-rejected' والواجهة «البنك رفض الفترة».
+//  شبكة أمان مستقلة عن الخطة (fail-closed): قبل أي POST حجز في القاعدة (bm_stmt_post_reserve ⇒ عند ≥6 محاولات للحساب أو ≥30 للدخول في 24 ساعة err:'cap' ⇒ ولا ضغطة؛ أي خطأ/انقطاع = ولا ضغطة) وبعده التسجيل (bm_stmt_post_log)؛
+//  الخطة كمان بترجّع wait:'cap' (app_config bm_stmt_auto.max_acct_day/max_login_day). والسكربت نفسه ما بيعملش POST مرتين لنفس الحساب في اللفة، و≤6 حسابات محجوزة في اللفة. فشل POST تلقائي بيتسجّل صف failed (ما يتعادش كل مزامنة)؛ فشل التنزيل 3 مرات ⇒ الطلب failed (dl-fail).
+//  اليدوي: زرار «📥 اطلب كشف الآن» ⇒ صف queued (bm_stmt_req_manual) ⇒ الخطة بترجّعه manual{id,from,to} والسكربت بيطلبه في المزامنة الجاية حتى لو إعداد المدير التلقائي مقفول (p2 لسه بيوقف الكل)، وبيبعت qid في bm_stmt_req_put عشان الصف يتحوّل لطلب حقيقي.
+//  الخطة من القاعدة هي المرجع الوحيد؛ ولو القاعدة قديمة (من غير from/to): آخر حركة − overlap أو آخر back يوم.
+//  قراءة القائمة (GET + التقاط رد التطبيق نفسه زي txNav): مكتمل بيغطي الفترة ⇒ تنزيل (GET) ⇒ قراءة (bm_stmt_parse.mjs — نفس بصمة الواجهة والقاعدة) ⇒ bm_stmt_store · معلق ⇒ نستنى اللفة الجاية
+//  · ولا واحد ⇒ طلب واحد بس من النموذج الحقيقي (الحارس بيتسلّح لمسار واحد ومرة واحدة — BM_STMT_POST_PATH أو المسار اللي اتعلّم من البوابة؛ أي non-GET تاني بيفضل ممنوع ومسجّل).
+//  الحدود: ≤ 1 طلب لكل حساب في اللفة، ≤ 6 طلبات في اللفة، ميزانية BM_STMT_MS (≈90 ث). التنزيل في نفس اللفة لو اكتمل خلال 20 ث، وإلا في اللفة الجاية.
+//  الإيقاف: BM_STMT=0 · p2.bm_stmt_auto · إعداد المدير «🤖 طلب كشف الحساب تلقائياً» (القاعدة بترجّع on:false). التقرير R.stmt: أعداد/حالات/آخر 4 أرقام من الحساب بس — من غير أي قيمة.
+const STMT = { on: env.BM_STMT !== '0', run: false, armed: null, learned: String(env.BM_STMT_POST_PATH || '').trim(), post: null, eps: [], list: null, listEp: '', listAt: 0 };
+const STMT_PATH = '/bmonlinebusiness/statements/account-statement';
+const STMT_HARD_DENY = /(transfer|payment|\bpay\b|\/pay\/|approv|authori[sz]|beneficiar|otp|\bpin\b|\/pin|execute|initiate|cancel|delete|remove|block|limit|activat)/i;
+const STMT_ALLOW_RE = L.ALLOW.find((a) => a[0] === 'statement-request')[1];
+// الحارس: POST طلب الكشف مسموح بس لما stmtAuto يسلّحه (حساب واحد)، لمسار واحد (المحدد/المتعلَّم)، ومرة واحدة لكل تسليح
+function stmtGuard(m, u) {
+  if (env.BM_STMT_DEBUG) log('stmtGuard ' + m + ' armed=' + JSON.stringify(STMT.armed) + ' learned=' + JSON.stringify(STMT.learned) + ' ' + L.maskUrlForLog(u));
+  if (!STMT.armed || STMT.armed.n >= 1 || m !== 'POST' || !sameOrigin(u)) return false;
+  let p = ''; try { p = new URL(u).pathname; } catch { return false; }
+  if (STMT_HARD_DENY.test(p)) return false;
+  if (STMT.learned ? p !== STMT.learned : !(STMT_ALLOW_RE.test(p) && !L.DENY.test(p))) return false;
+  STMT.armed.n++; STMT.learned = STMT.learned || p; STMT.post = { p: L.maskPath(p), at: Date.now() };
+  return true;
+}
+function stmtDay(v) {   // أي شكل تاريخ ⇒ YYYY-MM-DD (أو '')
+  if (v == null || v === '') return '';
+  const s = L.normText(String(v)).trim();
+  let m = s.match(/^(\d{4})-(\d{2})-(\d{2})/); if (m) return m[1] + '-' + m[2] + '-' + m[3];
+  m = s.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})/); if (m) return m[3] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2);
+  if (typeof v === 'number' && v > 1e11) { const d = new Date(v); return isNaN(d) ? '' : d.toISOString().slice(0, 10); }
+  return '';
+}
+const cairoToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+const addDays = (iso, n) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+function stmtReqOf(x) {   // صف من قائمة الطلبات (رد التطبيق) ⇒ {id, st, acct, from, to, file}
+  const id = String(cardPick(x, /^(requestid|request_id|reqid|id|referenceid|referencenumber|reference|refno|requestno|requestnumber|statementid|statementrequestid|code)$/i) || '').trim().slice(0, 80);
+  const stRaw = String(cardPick(x, /status|state/i) || '').trim();
+  const st = /مكتمل|complet|ready|done|success|finish|avail|generated/i.test(stRaw) ? 'completed' : /معلق|pend|progress|process|wait|new|submit|queue|initiat/i.test(stRaw) ? 'pending' : /fail|error|reject|فشل|مرفوض/i.test(stRaw) ? 'failed' : /expir|منتهي/i.test(stRaw) ? 'expired' : 'other';
+  let acct = String(cardPick(x, /^(accountnumber|accountno|account|acct|accountnum|iban|debitaccount|fromaccount)$/i) || '').replace(/\D/g, '');
+  if (acct.length < 4) { for (const k of Object.keys(x)) { const v = x[k]; if (typeof v === 'string' && /^[\d\s*Xx•]{8,34}$/.test(v) && /\d{4}$/.test(v)) { acct = v.replace(/\D/g, ''); break; } } }
+  const from = stmtDay(cardPick(x, /^(from|fromdate|from_date|startdate|start|datefrom|begin|begindate|periodfrom)$/i)), to = stmtDay(cardPick(x, /^(to|todate|to_date|enddate|end|dateto|until|periodto)$/i));
+  const file = String(cardPick(x, /^(url|fileurl|downloadurl|link|downloadlink|filepath|path|file)$/i) || '').trim();
+  return { id, st, acct, from, to, file: /^(\/|https?:)/.test(file) ? file : '' };
+}
+function stmtSeen(p, u, b) {   // ردود صفحة الكشف (GET) — قائمة الطلبات بالشكل: مصفوفة عناصر فيها حقل حالة
+  const fa = findArr(b), mp = L.maskPath(p);
+  if (STMT.eps.length < 20 && !STMT.eps.some((e) => e.ep === mp)) STMT.eps.push({ ep: mp, m: 'GET', q: L.paramNames(u), n: fa ? fa.a.length : null, at: fa ? fa.at : '', keys: fa ? keysOf(fa.a.find((x) => x && typeof x === 'object') || {}).slice(0, 30) : keysOf(b).slice(0, 30) });
+  if (!fa) return;
+  const objs = fa.a.filter((x) => x && typeof x === 'object');
+  if (!objs.length) { if (fa.a.length === 0 && !STMT.list) { STMT.list = []; STMT.listEp = mp; STMT.listAt = Date.now(); } return; }
+  if (!objs.some((x) => Object.keys(x).some((k) => /status|state/i.test(k)))) return;
+  for (const x of objs) noteValues(x);
+  const reqs = objs.map(stmtReqOf).filter((r) => r.id);
+  for (const r of reqs) { addSecret(r.id); if (r.acct) addSecret(r.acct); }
+  STMT.list = reqs; STMT.listEp = mp; STMT.listAt = Date.now();
+}
+const stmtAcctMatch = (ra, acct) => !!ra && (ra === acct || (ra.length >= 4 && ra.length < acct.length && acct.endsWith(ra)));
+const stmtCovers = (r, w) => !!(r.from && r.to && r.from <= w.from && r.to >= w.to);
+const stmtWaitList = (ms) => page.waitForResponse((r) => /\/api\/corporate\//i.test(r.url()) && /statement|report/i.test(r.url()) && r.request().method() === 'GET' && r.status() < 400, { timeout: ms }).then(() => true, () => false);
+async function stmtOpen(S) {   // صفحة الكشف (GET) ⇒ قائمة الطلبات من رد التطبيق
+  let pr = stmtWaitList(8000), navErr = false;
+  try { await page.goto(ORIGIN + STMT_PATH, { waitUntil: 'domcontentloaded', timeout: 20000 }); } catch { navErr = true; }
+  let got = navErr ? false : await pr; await sleep(got ? 700 : 400);
+  S.nav.push('page' + (navErr ? ':err' : got ? ':ok' : ':ok0'));
+  if (!STMT.list) {   // رابط «كشف حساب» في القائمة (تنقّل GET عادي)
+    const e = await firstVisible(['a:has-text("كشف حساب")', 'a[href*="statement" i]', '[id*="sidenav"][id*="statement" i]']);
+    if (e) { pr = stmtWaitList(8000); try { await e.click({ timeout: 4000 }); } catch { /* */ } got = await pr; await sleep(700); S.nav.push('link' + (got ? ':ok' : ':ok0')); }
+  }
+}
+async function stmtReload() { const pr = stmtWaitList(8000); try { await page.reload({ waitUntil: 'domcontentloaded', timeout: 20000 }); } catch { /* */ } await pr; await sleep(600); }
+// وصف النموذج من غير قيم (أسماء/أنواع بس) — للتقرير وقت ما حاجة تنقص
+async function stmtFormShape() {
+  return page.evaluate(() => {
+    const safe = (s) => String(s || '').replace(/\d{4,}/g, '#').slice(0, 40);
+    return { sel: [...document.querySelectorAll('select')].slice(0, 10).map((s) => ({ nm: safe(s.getAttribute('formcontrolname') || s.name || s.id), n: s.options.length })),
+      inp: [...document.querySelectorAll('input')].slice(0, 12).map((i) => ({ nm: safe(i.getAttribute('formcontrolname') || i.name || i.id || i.placeholder), t: i.type })),
+      combo: document.querySelectorAll('[role="combobox"], mat-select, ng-select, .ng-select').length,
+      btn: [...document.querySelectorAll('button')].slice(0, 15).map((b) => safe(b.textContent.trim())).filter(Boolean) };
+  }).catch(() => null);
+}
+async function stmtSelect(kind, re, miss) {   // قائمة select اللي فيها خيار مطابق ⇒ اختياره (النموذج الحقيقي)
+  const sels = page.locator('select'); const n = Math.min(await sels.count().catch(() => 0), 10);
+  for (let i = 0; i < n; i++) {
+    const s = sels.nth(i); if (!(await s.isVisible().catch(() => false))) continue;
+    const opts = await s.evaluate((el) => [...el.options].map((o) => ({ v: o.value, t: String(o.textContent || '').replace(/[٠-٩]/g, (c) => String(c.charCodeAt(0) - 0x660)).replace(/\s+/g, ' ').trim() }))).catch(() => []);
+    const o = opts.find((x) => re.test(x.t) || re.test(x.v));
+    if (!o) continue;
+    try { await s.selectOption(o.v !== '' ? { value: o.v } : { label: o.t }, { timeout: 4000 }); return true; } catch { /* */ }
+  }
+  miss.push(kind); return false;
+}
+async function stmtDateFill(which, iso, miss) {   // input[type=date] ⇒ ISO · نص ⇒ DD/MM/YYYY
+  const re = which === 'from' ? /from|start|begin|بداية|من/i : /\bto\b|end|until|نهاية|إلى|الى/i;
+  const inputs = page.locator('input'); const n = Math.min(await inputs.count().catch(() => 0), 20); const cand = [];
+  for (let i = 0; i < n; i++) { const e = inputs.nth(i); if (!(await e.isVisible().catch(() => false))) continue; const a = await e.evaluate((el) => ({ t: el.type, k: [el.getAttribute('formcontrolname'), el.name, el.id, el.placeholder, el.getAttribute('aria-label')].filter(Boolean).join(' ') })).catch(() => null); if (a && (a.t === 'date' || /date|تاريخ|dd\/mm|yyyy/i.test(a.k))) cand.push({ e, ...a }); }
+  let pick = cand.find((c) => re.test(c.k)); if (!pick && cand.length >= 2) pick = cand[which === 'from' ? 0 : 1];
+  if (!pick) { miss.push('date-' + which); return false; }
+  try {
+    if (pick.t === 'date') await pick.e.fill(iso, { timeout: 4000 });
+    else { const dmy = iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(0, 4); await pick.e.click({ timeout: 4000 }); await pick.e.fill(''); await pick.e.pressSequentially(dmy, { delay: 40 }); await page.keyboard.press('Tab').catch(() => {}); }
+    return true;
+  } catch { miss.push('date-' + which); return false; }
+}
+async function stmtCreate(w, S, A) {   // النموذج الحقيقي ⇒ زرار «طلب» (POST واحد مسموح وقت التسليح بس)
+  const miss = [];
+  await stmtSelect('account', new RegExp(w.acct.slice(-4) + '(\\D|$)'), miss);
+  await stmtSelect('type', /كشف\s*حساب\s*بنكي|^bank\s*statement$/i, miss);
+  await stmtDateFill('from', w.from, miss); await stmtDateFill('to', w.to, miss);
+  await stmtSelect('format', /excel|xls/i, miss);
+  await stmtSelect('lang', /عرب|arabic|^ar$/i, miss);
+  if (miss.length) { A.st = 'form-miss'; A.miss = miss; S.form = S.form || await stmtFormShape(); return false; }
+  const btn = await firstVisible(['button:text-is("طلب")', 'button:has-text("طلب الكشف")', 'button:has-text("طلب كشف")', 'button[type="submit"]']);
+  if (!btn) { A.st = 'form-miss'; A.miss = ['button']; S.form = S.form || await stmtFormShape(); return false; }
+  if (S.posted.has(w.acct)) { A.st = 'posted-already'; return false; }   // (شبكة أمان) ولا POST تاني لنفس الحساب في نفس اللفة مهما حصل
+  S.posted.add(w.acct);
+  if (!await stmtReserve(JOB_OF(S), w, A)) return false;   // (fail-closed) الحجز في القاعدة قبل الضغط: cap/خطأ/ما ردّتش ⇒ ولا ضغطة (ومفيش صف failed — ما اتعملش محاولة)
+  const before = new Set((STMT.list || []).filter((r) => stmtAcctMatch(r.acct, w.acct) && r.id).map((r) => String(r.id)));   // (I-A) الطلبات اللي كانت موجودة قبل POST — الجديد مش منهم
+  STMT.post = null; const armed = STMT.armed = { acct: w.acct, n: 0, at: Date.now() };
+  const pr = page.waitForResponse((r) => r.request().method() === 'POST' && sameOrigin(r.url()) && !!STMT.post && L.maskUrlForLog(r.url()) === STMT.post.p, { timeout: 15000 }).then((r) => r, () => null);
+  try { await btn.click({ timeout: 5000 }); } catch (e) { A.click = safeErr(e); }
+  const resp = await pr; STMT.armed = null; A.attempted = armed.n > 0;   // اتعملت محاولة فعلاً = الحارس سمح بـPOST واحد
+  if (!resp) { A.st = armed.n > 0 ? 'post-noresp' : 'post-none'; if (armed.n > 0) await stmtPostLog(JOB_OF(S), w, 0, null, A); return false; }   // POST اتعمل والرد ما وصلش ⇒ الصف المحجوز بيتسجّل http=0 (ولو ما اتعملش ضغط الحجز بيفضل -1 وبيتحسب برضه)
+  A.http = resp.status(); let j = null; try { j = await resp.json(); } catch { /* */ }
+  S.posts++; S.post_ep = STMT.post.p;
+  if (resp.status() >= 400) { A.st = 'post-' + resp.status(); await stmtPostLog(JOB_OF(S), w, resp.status(), null, A); return false; }
+  let id = ''; if (j && typeof j === 'object') { noteValues(j); const r = stmtReqOf(j.data && typeof j.data === 'object' && !Array.isArray(j.data) ? j.data : j); id = r.id; if (!id) { const fa = findArr(j); if (fa && fa.a[0] && typeof fa.a[0] === 'object') id = stmtReqOf(fa.a[0]).id; } }
+  if (id) addSecret(id);
+  await sleep(1200); await stmtReload();
+  if (!id) {   // الرد من غير رقم ⇒ من القائمة: المعلق لنفس الحساب، وإلا أحدث مكتمل مش متنزّل قبل كده (اتنفّذ فوراً)
+    const same = (STMT.list || []).filter((r) => stmtAcctMatch(r.acct, w.acct) && r.id && !w.dl.has(String(r.id)) && !before.has(String(r.id)));   // (I-A) مش طلب كان موجود قبل الضغط
+    const pm = same.find((r) => r.st === 'pending') || same.find((r) => r.st === 'completed' && stmtCovers(r, w)); if (pm) id = pm.id;
+  }
+  w.created = { id: id || ('pending:' + w.from + ':' + w.to + ':' + Date.now()), from: w.from, to: w.to };   // صف بديل فريد لحد ما الرقم يبان (القاعدة بتحوّله)
+  A.st = 'created'; A.id = !!id; S.created++;
+  await stmtPostLog(JOB_OF(S), w, A.http, id || null, A);
+  return true;
+}
+// شبكة الأمان (fail-closed): قبل أي POST حجز صف في القاعدة (bm_stmt_post_reserve — قفل على الدخول + عدّ 24 ساعة ⇒ عند الحد err:'cap' ومفيش صف) ⇒ أي رد غير ok:true (cap/خطأ/استثناء) = ولا ضغطة.
+// بعد المحاولة bm_stmt_post_log بيحدّث الصف المحجوز بالكود ورقم الطلب. الحد (≤6 للحساب · ≤30 للدخول في 24 ساعة) القاعدة بتطبّقه في الخطة وفي الحجز مستقل عن أي منطق تاني.
+const JOB_OF = (S) => S.job;
+async function stmtReserve(JOB, w, A) {
+  let r = null; try { r = await rpc('bm_stmt_post_reserve', { p_job: JOB, p_acct: w.acct, p_src: w.manual ? 'manual' : 'auto' }); } catch { r = null; }
+  const d = r && r.ok && r.data && typeof r.data === 'object' ? r.data : null;
+  if (d && d.ok === true && d.id != null) { w.rsv = d.id; A.cap = [d.acct_24h, d.login_24h]; return true; }
+  A.st = d && d.err === 'cap' ? 'cap' : 'reserve-err'; A.err = String((d && d.err) || (r && r.status) || 'rpc').slice(0, 20);
+  if (d && d.err === 'cap') A.cap = [d.acct_24h, d.login_24h];
+  return false;
+}
+async function stmtPostLog(JOB, w, http, id, A) {
+  try { const r = await rpc('bm_stmt_post_log', { p_job: JOB, p_id: w.rsv, p_http: http == null ? 0 : http, p_req: id || null });
+    if (r.ok && r.data && r.data.ok) { A.cap = [r.data.acct_24h, r.data.login_24h]; } else A.cap = 'log-err'; } catch { A.cap = 'log-err'; }
+}
+async function stmtDownload(w, r, S, A) {   // تنزيل ملف الطلب المكتمل (GET بس) ⇒ Buffer
+  let buf = null;
+  if (r.file) {   // رابط مباشر من رد التطبيق
+    const url = /^https?:/.test(r.file) ? r.file : ORIGIN + r.file; if (!sameOrigin(url)) { A.dl = 'other-host'; return null; }
+    assertAllowed('GET', url);
+    const rs = await ctx.request.get(url, { headers: reqHeaders(), timeout: 30000, failOnStatusCode: false, maxRedirects: 2 });
+    if (rs.status() < 400) buf = Buffer.from(await rs.body()); A.dl_http = rs.status(); await rs.dispose(); A.dl = 'url';
+  }
+  if (!buf) {   // أيقونة التنزيل في صف الطلب (تطبيق البنك بيعمل GET بنفسه)
+    const row = page.locator('tr, [role="row"], [id*="table-row"], .bm-table-row, li').filter({ hasText: r.id }).first();
+    if (!(await row.count().catch(() => 0))) { A.dl = 'row-miss'; return null; }
+    const icon = row.locator('a[download], a[href*="download" i], a[href*="file" i], [title*="تنزيل"], [title*="تحميل"], [aria-label*="تنزيل"], [title*="download" i], [aria-label*="download" i], [class*="download" i], button:has-text("تنزيل"), button:has-text("تحميل"), a:has-text("تنزيل")').first();
+    if (!(await icon.count().catch(() => 0))) { A.dl = 'icon-miss'; return null; }
+    // رابط مباشر في الأيقونة ⇒ GET بنفس رؤوس الجلسة (تنزيل المتصفح ما بيبعتش رأس التفويض)
+    const href = await icon.evaluate((el) => (el.tagName === 'A' && el.getAttribute('href') && !/^(javascript:|#)/.test(el.getAttribute('href'))) ? el.href : '').catch(() => '');
+    if (href && sameOrigin(href)) {
+      assertAllowed('GET', href);
+      const rs = await ctx.request.get(href, { headers: reqHeaders(), timeout: 30000, failOnStatusCode: false, maxRedirects: 2 });
+      A.dl_http = rs.status(); if (rs.status() < 400) { const bb = Buffer.from(await rs.body()); const sg = bb.slice(0, 4).toString('hex'); if (sg === 'd0cf11e0' || sg.startsWith('504b')) { buf = bb; A.dl = 'href'; } } await rs.dispose();
+    }
+  }
+  if (!buf) {
+    const row = page.locator('tr, [role="row"], [id*="table-row"], .bm-table-row, li').filter({ hasText: r.id }).first();
+    const icon = row.locator('a[download], a[href*="download" i], a[href*="file" i], [title*="تنزيل"], [title*="تحميل"], [aria-label*="تنزيل"], [title*="download" i], [aria-label*="download" i], [class*="download" i], button:has-text("تنزيل"), button:has-text("تحميل"), a:has-text("تنزيل")').first();
+    const pd = page.waitForEvent('download', { timeout: 20000 }).then((d) => d, () => null);
+    const prs = page.waitForResponse((rs) => rs.request().method() === 'GET' && sameOrigin(rs.url()) && /sheet|excel|octet|vnd\.ms|attachment/i.test(String(rs.headers()['content-type'] || '') + ' ' + String(rs.headers()['content-disposition'] || '')), { timeout: 20000 }).then((rs) => rs, () => null);
+    try { await icon.click({ timeout: 5000 }); } catch { A.dl = 'click-err'; }
+    const got = await Promise.race([pd, prs, sleep(20000).then(() => null)]);
+    if (got && typeof got.path === 'function') { try { const p = await got.path(); if (p) buf = fs.readFileSync(p); else A.dl_err = String(await got.failure().catch(() => '') || 'no-path').slice(0, 60); } catch (e) { A.dl_err = safeErr(e); } A.dl = 'event'; }
+    else if (got && typeof got.body === 'function') { try { buf = Buffer.from(await got.body()); } catch { /* */ } A.dl = 'resp'; }
+    else A.dl = A.dl || 'timeout';
+  }
+  if (!buf || buf.length < 100) { A.dl = (A.dl || '') + ':empty'; return null; }
+  const sig = buf.slice(0, 4).toString('hex'); A.sig = sig === 'd0cf11e0' ? 'xls' : sig.startsWith('504b') ? 'xlsx' : 'other';
+  if (A.sig === 'other') { A.dl = 'not-excel'; return null; }
+  return buf;
+}
+async function stmtStore(JOB, w, r, buf, S, A) {
+  let P = null, M = null;
+  try { M = await import('./bm_stmt_parse.mjs'); P = M.parseStmtBuffer(buf); } catch (e) { A.st = /xlsx-missing/.test(String(e && e.message)) ? 'no-xlsx-lib' : 'parse-err'; A.err = safeErr(e); return false; }
+  if (P.acct) addSecret(P.acct); if (P.name) addSecret(P.name); if (P.iban) addSecret(P.iban); if (P.cif) addSecret(P.cif);
+  if (P.acct && P.acct !== w.acct && !w.acct.endsWith(P.acct)) { A.st = 'acct-mismatch'; return false; }
+  A.n = P.rows.length; A.sumOk = P.sumOk; A.warn = P.warn.length;
+  const res = await rpc('bm_stmt_store', { p_job: JOB, p_rows: M.stmtRowsForDb(P), p_meta: { acct: w.acct, cur: P.cur, open: P.open, close: P.close, avail: P.avail, from: P.from || r.from || w.from, to: P.to || r.to || w.to, file: 'auto-' + (r.from || w.from) + '_' + (r.to || w.to) + '.' + (A.sig || 'xls'), req_id: r.id } });
+  if (res.ok && res.data && res.data.ok) { A.st = 'stored'; A.new = res.data.inserted; A.dup = res.data.dup; S.downloaded++; S.rows_new += Number(res.data.inserted || 0); return true; }
+  A.st = 'store-err'; A.err = String((res.data && (res.data.err || res.data.code)) || res.status).slice(0, 30); return false;
+}
+async function stmtAuto(JOB, cfg) {
+  if (!STMT.on) { R.stmt = { st: 'off' }; log('stmt off'); return; }
+  if (timedOut || !LOGGED_IN) { R.stmt = { st: 'skip' }; log('stmt skip'); return; }
+  const t0 = Date.now(), S = R.stmt = { st: 'run', n: 0, created: 0, downloaded: 0, pending: 0, skipped: 0, posts: 0, rows_new: 0, nav: [], accts: [] };
+  Object.defineProperty(S, 'posted', { value: new Set(), enumerable: false }); Object.defineProperty(S, 'job', { value: JOB, enumerable: false });   // (مش في التقرير) الحسابات اللي اتعمل لها POST في اللفة دي
+  const budget = () => Date.now() - t0 < (Number(env.BM_STMT_MS) || 90000) && !timedOut;
+  const stRes = await rpc('bm_stmt_auto_state', { p_login: Number(cfg.login_id || 0) });
+  if (!stRes.ok || !stRes.data || stRes.data.ok !== true) { S.st = 'db-err'; S.err = String((stRes.data && (stRes.data.err || stRes.data.code || stRes.data.message)) || stRes.status).slice(0, 40); log('stmt db-err'); return; }
+  if (stRes.data.on === false) { S.st = 'off-db'; log('stmt off-db'); return; }
+  const D = stRes.data, today = cairoToday(), back = Number(D.back_days) || 90, overlap = Number(D.overlap_days) || 3, maxDays = Number(D.max_days) || 90;   // (back/overlap احتياطي لقاعدة قديمة بس — مفيش تخطّي بـ min_gap_h: الخطة من القاعدة)
+  const work = [];
+  for (const a of (D.accts || []).slice(0, 20)) {
+    const acct = String(a.acct || '').replace(/\D/g, ''); if (acct.length < 6) continue; addSecret(acct);
+    const A = { tail: acct.slice(-4), st: '' }; S.accts.push(A); S.n++;
+    if (a.skip) { A.st = String(a.skip).slice(0, 12); S.skipped++; continue; }   // skip = مفيش حاجة مفتوحة ومفيش طلب جديد ('nochg' الرصيد ما اتغيّرش · 'nobal' مفيش رصيد · 'off' الإعداد متوقف) ⇒ الحساب يتعدّى خالص
+    const manual = a.manual && typeof a.manual === 'object' && a.manual.id != null ? a.manual : null;   // طلب يدوي من الشاشة (bm_stmt_req_manual) ⇒ بيتنفّذ حتى لو التلقائي مقفول من الإعدادات
+    if (manual) { A.manual = true; S.manual = (S.manual || 0) + 1; }
+    // (B1/B2) create:false + wait ('pending'|'nochg'|'off'|'nobal') = ما نعملش طلب جديد، لكن لسه بنقرا قائمة البوابة وننزّل المكتمل للحساب. إعداد المدير متوقف (D.cfg=false) ⇒ مفيش طلب جديد إلا اليدوي.
+    const create = a.create !== false && (D.cfg !== false || !!manual);
+    if (!create) A.wait = String(a.wait || (D.cfg === false ? 'off' : 'nocreate')).slice(0, 12);
+    let from = stmtDay(a.from), to = today;
+    if (manual) { from = stmtDay(manual.from) || from; to = stmtDay(manual.to) || today; }   // اليدوي: الفترة اللي المستخدم حدّدها بالظبط (≤ سنة من القاعدة) — من غير قصّ على 90 يوم ولا نهاية = النهارده
+    else {
+      if (!from) { const lastTx = stmtDay(a.last_tx); from = lastTx ? addDays(lastTx, -overlap) : addDays(today, -back); }   // قاعدة قديمة من غير خطة
+      if (from < addDays(today, -maxDays)) from = addDays(today, -maxDays);
+    }
+    A.from = from; if (to !== today) A.to = to;   // (تواريخ بس — مش سر)
+    if (from > to || to > today) { A.st = 'bad-range'; S.skipped++; continue; }
+    A.days = Math.round((new Date(to) - new Date(from)) / 864e5);
+    work.push({ acct, from, to, A, manual, create, dl: new Set(Array.isArray(a.dl) ? a.dl.map(String) : []), reqs: Array.isArray(a.reqs) ? a.reqs : [] });
+  }
+  if (!work.length) { S.st = 'none'; S.ms = Date.now() - t0; log('stmt none n=' + S.n); return; }
+  const prev = curPage; curPage = 'stmt'; STMT.run = true;
+  try {
+    await stmtOpen(S);
+    S.list_ep = STMT.listEp; S.list_n = STMT.list ? STMT.list.length : null;
+    const putRows = [];
+    for (const w of work) {
+      if (!budget()) { w.A.st = 'budget'; S.skipped++; continue; }
+      const A = w.A, list = STMT.list || [];
+      const mine = list.filter((r) => stmtAcctMatch(r.acct, w.acct));
+      // طلباتنا المتسجّلة في القاعدة (المفتوحة): لو ظاهرة في القائمة بناخد حالتها منها، ولو مش ظاهرة بنعتبرها لسه معلقة (ما نعملش طلب تاني)
+      const byDb = w.reqs.map((q) => list.find((r) => r.id === String(q.req_id)) || { id: String(q.req_id), st: q.st === 'completed' ? 'completed' : 'pending', acct: w.acct, from: stmtDay(q.from), to: stmtDay(q.to), db: true });
+      for (const r of mine) if (r.id) putRows.push({ acct: w.acct, req_id: r.id, from: r.from || null, to: r.to || null, status: r.st });   // (أول مزامنة بتسجّل الطلبات القديمة اللي على البوابة أصلاً — من غير ما تنزّلها لو مش بتغطي الفترة)
+      // اليدوي: المستخدم طلب كشف جديد ⇒ ما نكتفيش بطلب مكتمل قديم بيغطي الفترة؛ لكن لو فيه معلق على البوابة بنستنّاه
+      // (B-new) المكتمل اللي اتنزّل قبل كده (dl من القاعدة) ما يتنزّلش تاني؛ الأولوية للطلب المكتمل المفتوح المسجّل في القاعدة، وبعده أي مكتمل بيغطي الفترة
+      let done = w.manual ? null : (byDb.find((r) => r.st === 'completed' && !r.db && !w.dl.has(String(r.id))) || mine.find((r) => r.st === 'completed' && !w.dl.has(String(r.id)) && stmtCovers(r, w)));
+      const pend = mine.find((r) => r.st === 'pending') || byDb.find((r) => r.st === 'pending');
+      const tryCreate = async () => {   // طلب جديد (POST واحد) ⇒ pending (+qid لليدوي) · فشل بعد محاولة حقيقية ⇒ صف failed (+السبب) علشان ما يتعادش كل مزامنة (القاعدة: wait:'failed' لنفس الرصيد 24 ساعة)
+        const ok = await stmtCreate(w, S, A);
+        if (ok && w.created) {
+          putRows.push({ acct: w.acct, req_id: w.created.id, from: w.from, to: w.to, status: 'pending', ...(w.manual ? { qid: w.manual.id } : {}) });   // qid ⇒ الصف اليدوي queued بيتحوّل لطلب حقيقي
+          const tw = Date.now(); let got = null;   // اكتمل خلال 20 ث؟ ⇒ تنزيل في نفس اللفة (من غير المتنزّل قبل كده)
+          while (Date.now() - tw < 20000 && budget()) { got = (STMT.list || []).find((r) => stmtAcctMatch(r.acct, w.acct) && r.st === 'completed' && !w.dl.has(String(r.id)) && (r.id === w.created.id || stmtCovers(r, w))); if (got) break; await sleep(4000); await stmtReload(); }
+          if (got) return got; A.st = 'created-pending'; return null;
+        }
+        S.skipped++;
+        const attempted = A.attempted === true;   // (I-B) الحارس سمح بـPOST فعلاً — cap/reserve-err/form-miss مش محاولة ⇒ مفيش صف failed
+        if (attempted) {
+          let err = A.st;
+          if (w.manual && /^post-4\d\d$/.test(A.st) && A.http !== 401 && A.http !== 403) { A.err = A.st; A.st = 'range-rejected'; S.rejected = (S.rejected || 0) + 1; err = 'range-rejected:' + A.http; }   // البنك رفض الطلب اليدوي (غالباً الفترة) ⇒ الواجهة «البنك رفض الفترة» — من غير تقسيم ولا محاولة تانية
+          putRows.push({ acct: w.acct, req_id: w.manual ? 'manual-' + w.manual.id : 'failed:' + w.from + ':' + w.to + ':' + Date.now(), from: w.from, to: w.to, status: 'failed', ...(w.manual ? { qid: w.manual.id } : {}), err });
+        }
+        return null;
+      };
+      if (!done && !pend && w.create && S.posted.size < 6 && budget()) done = await tryCreate();   // حد اللفة بالحسابات اللي اتحجز لها POST (مش الناجح بس)
+      else if (!done && pend) { A.st = 'pending'; S.pending++; }
+      else if (!done && !w.create) { A.st = A.wait || 'nocreate'; S.skipped++; }   // مفيش طلب جديد (الرصيد ثابت/الإعداد متوقف/الحد اليومي) ومفيش مكتمل ينزّل
+      else if (!done) { A.st = 'cap'; S.skipped++; }
+      if (done && budget()) {
+        let buf = null; try { buf = await stmtDownload(w, done, S, A); } catch (e) { if (e instanceof Stop) throw e; A.dl = 'err'; A.err = safeErr(e); }
+        if (buf) await stmtStore(JOB, w, done, buf, S, A); else A.st = 'dl-fail';
+        if (A.st !== 'stored') {
+          putRows.push({ acct: w.acct, req_id: done.id, from: done.from || null, to: done.to || null, status: 'completed', dl_fail: true });   // dl_try++ في القاعدة؛ بعد 3 ⇒ failed (ما يقفلش الحساب 12 يوم)
+          if (!pend && w.create && !S.posted.has(w.acct) && S.posted.size < 6 && budget()) { A.dl_then = 'create'; await tryCreate(); }   // فشل التنزيل في اللفة دي ما يمنعش طلب جديد
+        }
+      }
+    }
+    if (putRows.length) {
+      // (I-A) نفس (الحساب، الطلب) أكتر من مرة ⇒ صف واحد مدموج والأحدث بيغلب (status/qid/dl_fail/err) — مثلاً صف القائمة completed + فشل تنزيله dl_fail
+      const mp = new Map(); for (const r of putRows) { const k = r.acct + '|' + r.req_id; mp.set(k, Object.assign(mp.get(k) || {}, Object.fromEntries(Object.entries(r).filter(([, v]) => v != null)))); }
+      const rows = [...mp.values()].slice(0, 200);
+      const pr = await rpc('bm_stmt_req_put', { p_job: JOB, p_rows: rows });
+      S.reqput = pr.ok && pr.data && pr.data.ok ? { seen: pr.data.seen, new: pr.data.new, chg: pr.data.chg } : { err: String((pr.data && (pr.data.err || pr.data.code)) || pr.status).slice(0, 30) };
+    }
+    S.eps = STMT.eps; S.st = 'ok'; S.ms = Date.now() - t0;
+    log('stmt ok n=' + S.n + ' created=' + S.created + ' downloaded=' + S.downloaded + ' pending=' + S.pending + ' skipped=' + S.skipped + ' manual=' + (S.manual || 0) + ' posts=' + S.posts + ' ms=' + S.ms);
+  } finally { STMT.run = false; STMT.armed = null; curPage = prev; }
+}
+
 async function doLogout() {
   if (!ORIGIN) return;
   R.logout.called = true; const t0 = Date.now(); const prev = curPage; curPage = 'logout';
@@ -890,17 +1677,24 @@ async function main() {
   try {
     const { chromium } = require(env.PW_MODULE || 'playwright');
     browser = await chromium.launch({ headless: true });
-    ctx = await browser.newContext({ locale: 'ar-EG', viewport: { width: 1366, height: 900 }, serviceWorkers: 'block' });
+    ctx = await browser.newContext({ locale: 'ar-EG', viewport: { width: 1366, height: 900 }, serviceWorkers: 'block', acceptDownloads: true });   // (676) تنزيل ملف الكشف
     ctx.setDefaultTimeout(30000);
     await ctx.route('**/*', guardRoute);
     page = await ctx.newPage();
     page.on('request', onRequest); page.on('response', onResponse);
     await doLogin(base, user, pw, 'inquiry');
+    // (V4.896 · 665) لوحة البنك (المتاح/تحت التسوية/تحت التحصيل لكل عملة) — أي فشل ⇒ تحذير بس والقراءة القديمة بتكمّل
+    try { await readDash(); } catch (eD) { R.dash = { ...(R.dash || {}), st: 'err', err: safeErr(eD) }; }
+    try { await bellRead(); } catch (eB) { R.bell = { ...(R.bell || {}), st: 'err', err: safeErr(eB) }; }   // (668) جرس البوابة — على اللوحة، قبل الحسابات
     rows = await readBalances();
     try { await txScan(); } catch (eTx) { if (eTx instanceof Stop) throw eTx; R.tx = { err: safeErr(eTx) }; }   // (V4.863) قراءة بس
     // (V4.878 · 639) المزامنة اليدوية من غير شاشات التحويلات (≈75 ث لكل شركة) — القاعدة بترجّع nav:false (p2.bm_fast_manual)؛ المجدولة زي ما هي
     if (cfg.nav !== false) { try { await txNav(); } catch (eNv) { if (eNv instanceof Stop) throw eNv; R.txnav = { err: safeErr(eNv) }; } }   // (V4.867) شاشات التحويلات زي تسجيل المالك — قراءة بس
     else { R.txnav = { skip: 'manual' }; log('txnav skipped (manual)'); }
+    // (V4.896 · 672) حركات البطاقات — قراءة بس بميزانية ≈40 ث؛ أي فشل ⇒ في التقرير بس (ما يوقّعش المهمة)
+    try { await cardsRead(); } catch (eC) { if (eC instanceof Stop) throw eC; R.cards = { ...(R.cards || {}), st: 'err', err: safeErr(eC) }; }
+    // (V4.896 · 676) كشف الحساب تلقائياً (المرحلة 2 بقرار المالك) — طلب/تنزيل/تخزين؛ أي فشل ⇒ في التقرير بس
+    try { await stmtAuto(JOB, cfg); } catch (eS) { if (eS instanceof Stop) throw eS; R.stmt = { ...(R.stmt || {}), st: 'err', err: safeErr(eS) }; }
   } catch (e) {
     if (e instanceof Stop) { st = 'stopped'; stop = e.reason; R.stop = { reason: e.reason, detail: String(e.detail || '').slice(0, 60), page: curPage }; if (R.login.st === 'not-run') R.login.st = e.reason; }
     else { st = 'failed'; stop = timedOut ? 'timeout' : 'error'; R.stop = { reason: stop, detail: safeErr(e), page: curPage }; if (R.login.st === 'not-run') R.login.st = 'error'; }
@@ -909,7 +1703,8 @@ async function main() {
   if (USER_STOP) { st = 'stopped'; stop = 'user'; R.stop = { reason: 'user', detail: '', page: curPage }; }
   // تخزين الأرصدة (لو اتقروا) — القيم بتروح للجدول المحمي بس
   if (rows && rows.length) {
-    const sres = await rpc('bm_balance_store', { p_job: JOB, p_rows: rows });
+    let dRows = []; try { dRows = dashApply(rows); } catch (eA) { R.dash = { ...(R.dash || {}), map_err: safeErr(eA) }; }   // (V4.896) صفوف kind:'dash' — القاعدة القديمة بتتخطّاها
+    const sres = await rpc('bm_balance_store', { p_job: JOB, p_rows: rows.concat(dRows) });
     if (sres.ok && sres.data && sres.data.ok) { R.store = { seen: sres.data.seen, changed: sres.data.changed }; log('store seen=' + sres.data.seen + ' changed=' + sres.data.changed); }
     else { R.store = { err: String((sres.data && sres.data.err) || sres.status).slice(0, 30) }; if (st === 'ok') { st = 'failed'; stop = 'store_failed'; } }
   } else if (st === 'ok') { st = 'failed'; stop = 'no-rows'; }
@@ -917,12 +1712,31 @@ async function main() {
   // (626) التحويلات ⇒ bm_tx_store (الجديد/المتغيّر بس). فشلها ما يوقّعش المهمة.
   if (TXROWS.length) {
     try {
+      if (TXPEND && env.BM_TXOK !== '0' && TXROWS.length < 3000) { TXROWS.push({ kind: 'meta', secs_ok: [...TXOK] }); R.txok = [...TXOK]; }   // (668) القاعدة القديمة بتتخطّاه (نوع مش معروف)
       const tres = await rpc('bm_tx_store', { p_job: JOB, p_rows: TXROWS });
       if (tres.ok && tres.data && tres.data.ok) { R.txstore = { seen: tres.data.seen, new: tres.data.new, chg: tres.data.chg }; log('txstore seen=' + tres.data.seen + ' new=' + tres.data.new + ' chg=' + tres.data.chg); }
       else R.txstore = { err: String((tres.data && (tres.data.err || tres.data.code)) || tres.status).slice(0, 30) };
     } catch (eTs) { R.txstore = { err: safeErr(eTs) }; }
   }
   TXROWS = null;
+  // (668) إشعارات الجرس ⇒ bm_bell_store (الجديد بس). القاعدة القديمة (مفيش الدالة) ⇒ خطأ في التقرير بس
+  if (BELLROWS.length) {
+    try {
+      const bres = await rpc('bm_bell_store', { p_job: JOB, p_rows: BELLROWS });
+      if (bres.ok && bres.data && bres.data.ok) { R.bellstore = { seen: bres.data.seen, new: bres.data.new }; log('bellstore seen=' + bres.data.seen + ' new=' + bres.data.new); }
+      else R.bellstore = { err: String((bres.data && (bres.data.err || bres.data.code)) || bres.status).slice(0, 30) };
+    } catch (eBs) { R.bellstore = { err: safeErr(eBs) }; }
+  }
+  BELLROWS = null;
+  // (672) حركات البطاقات ⇒ bm_card_store (الجديد بس + تغيّر الحالة). القاعدة القديمة (مفيش الدالة) ⇒ خطأ في التقرير بس
+  if (CARDROWS && CARDROWS.length) {
+    try {
+      const cres = await rpc('bm_card_store', { p_job: JOB, p_rows: CARDROWS });
+      if (cres.ok && cres.data && cres.data.ok) { R.cardstore = { seen: cres.data.seen, new: cres.data.new, chg: cres.data.chg, cards: cres.data.cards }; log('cardstore seen=' + cres.data.seen + ' new=' + cres.data.new + ' chg=' + cres.data.chg); }
+      else R.cardstore = { err: String((cres.data && (cres.data.err || cres.data.code)) || cres.status).slice(0, 30) };
+    } catch (eCs) { R.cardstore = { err: safeErr(eCs) }; }
+  }
+  CARDROWS = null;
   // (632) الإيصالات الرسمية + التفاصيل (بعد التخزين عشان الجديد يدخل في نفس المزامنة) — قبل الخروج
   if (st === 'ok' && !USER_STOP) { try { await rcptRun(JOB); } catch (eRc) { if (eRc instanceof Stop) { R.rcpt = { stop: eRc.reason }; } else R.rcpt = { ...(R.rcpt || {}), fatal: safeErr(eRc) }; } }
   if (alive) clearInterval(alive);

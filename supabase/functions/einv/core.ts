@@ -1,5 +1,5 @@
 // «einv» core — الفاتورة الإلكترونية (مصلحة الضرائب المصرية) — **قراءة بس** بحساب الشركة على بوابة الممولين (invoicing.eta.gov.eg).
-// (612_einv_read.sql) مفيش إرسال ولا توقيع ولا أي كتابة على البوابة — (V4.891) المسودات: قراءة بس (GET القائمة + مسودة واحدة) من غير تخزين. الملف ده منطق خالص (من غير Deno.*) علشان يتجرب على بوابة وهمية محلياً:
+// (612_einv_read.sql) مفيش إرسال ولا توقيع — (V4.891) المسودات: قراءة (GET القائمة + مسودة واحدة) من غير تخزين · (675 · einvdraftw896) المرحلة 1: إنشاء/تعديل/حذف **مسودات** بس (WRITE_OK) بقرار المالك 16/12. الملف ده منطق خالص (من غير Deno.*) علشان يتجرب على بوابة وهمية محلياً:
 //   node --experimental-strip-types tools/einv_mock/test.mjs
 // كل الاعتماديات بتيجي في ctx: { fetch, rpc(fn, body), sleep(ms), now() }.
 //
@@ -59,6 +59,13 @@ export const READ_OK: RegExp[] = [
 // (V4.891) باراميترات المسودات المسموحة بالظبط: القائمة = OrderBy (+ Ps/Pn اختياري) · المسودة الواحدة = من غير باراميترات
 export const DRAFT_LIST = /^\/api\/v1\/documents\/drafts$/, DRAFT_ONE = /^\/api\/v1\/documents\/drafts\/[0-9A-Za-z][0-9A-Za-z\-]{0,63}$/;
 const DRAFT_Q: Record<string, RegExp> = { OrderBy: /^lastModificationDateTimeUtc$/, Ps: /^\d{1,3}$/, Pn: /^\d{1,3}$/ };
+// (675 · einvdraftw896) قائمة الكتابة المسموحة — **المسودات بس** (قرار المالك 16/12 «المرحلة 1»): إنشاء/تعديل/حذف مسودة على البوابة، من غير أي توقيع ولا إرسال.
+//   بتتفعّل بس لما purpose = 'draftw' (من Session.write) · من غير باراميترات · أي كتابة تانية (documentsubmissions, getsignabledata, templates, codes…) لسه Blocked.
+export const WRITE_OK: { m: string; re: RegExp }[] = [
+  { m: 'POST', re: /^\/api\/v1\/documents\/drafts$/ },
+  { m: 'PUT', re: /^\/api\/v1\/documents\/drafts\/[0-9A-Za-z][0-9A-Za-z\-]{0,63}$/ },
+  { m: 'DELETE', re: /^\/api\/v1\/documents\/drafts\/[0-9A-Za-z][0-9A-Za-z\-]{0,63}$/ },
+];
 const ID_GET_OK = [/^\/\.well-known\/openid-configuration$/, /^\/connect\/userinfo$/];                      // قراءة
 const ID_GET_LOGIN = /^\/[A-Za-z0-9_.\-\/]{1,100}$/;                                                            // خطوات الدخول (authorize/Account/Login/callback…) — GET بس
 const ID_POST_OK = [/^\/connect\/token$/, /^\/(identity\/)?account\/login$/i, /^\/(identity\/)?account\/selecttaxpayer$/i];   // الدخول نفسه + اختيار الممول (V4.880)
@@ -69,10 +76,11 @@ export class Blocked extends Error { constructor(m: string) { super('blocked: ' 
 export type Ctx = { fetch: typeof fetch; rpc: (fn: string, body: unknown) => Promise<any>; sleep: (ms: number) => Promise<void>; now: () => number; E?: { id: string; api: string; portal: string } };
 
 // ── الحارس: كل طلب بيعدّي من هنا ──
-export function guard(method: string, url: string, E: { id: string; api: string; portal: string }, purpose: 'read' | 'login' = 'read'): 'api' | 'id' | 'portal' {
+export function guard(method: string, url: string, E: { id: string; api: string; portal: string }, purpose: 'read' | 'login' | 'draftw' = 'read'): 'api' | 'id' | 'portal' {
   let u: URL; try { u = new URL(url); } catch { throw new Blocked('url'); }
   const o = u.origin, m = method.toUpperCase();
   if (o === new URL(E.api).origin) {
+    if (m !== 'GET' && purpose === 'draftw' && !u.search && WRITE_OK.some((w) => w.m === m && w.re.test(u.pathname))) return 'api';   // (675) كتابة المسودات بس
     if (m !== 'GET') throw new Blocked(m + ' ' + u.pathname);
     if (!READ_OK.some((r) => r.test(u.pathname))) throw new Blocked('GET ' + u.pathname);
     if (DRAFT_LIST.test(u.pathname)) { for (const [k, v] of u.searchParams) if (!DRAFT_Q[k] || !DRAFT_Q[k].test(v)) throw new Blocked('GET ' + u.pathname + ' ?' + k); if (!u.searchParams.has('OrderBy')) throw new Blocked('GET ' + u.pathname + ' OrderBy'); }   // (V4.891)
@@ -103,7 +111,7 @@ export class Jar {
 }
 
 type Res = { st: number; loc: string; ct: string; text: string; j: any; raw?: Response; err?: string };
-async function http(ctx: Ctx, E: any, method: string, url: string, o: { jar?: Jar; hdr?: Record<string, string>; body?: string; form?: boolean; purpose?: 'read' | 'login'; stream?: boolean; accept?: string } = {}): Promise<Res> {
+async function http(ctx: Ctx, E: any, method: string, url: string, o: { jar?: Jar; hdr?: Record<string, string>; body?: string; form?: boolean; purpose?: 'read' | 'login' | 'draftw'; stream?: boolean; accept?: string } = {}): Promise<Res> {
   guard(method, url, E, o.purpose || 'read');
   const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 25000);
   try {
@@ -394,6 +402,22 @@ export class Session {
     for (let i = 0; i < 2; i++) {
       const at = await this.token(); if (!at) return { st: -2, loc: '', ct: '', text: '', j: null, err: 'login' };
       const r = await http(this.ctx, this.E, 'GET', url, { hdr: { Authorization: 'Bearer ' + at, ...(opt.lang ? { 'Accept-Language': opt.lang } : {}) }, stream: opt.stream, accept: opt.accept });
+      await this.ctx.sleep(PACE_MS);
+      if (r.st === 401 && i === 0) { if (this.s) this.s.exp = 0; continue; }
+      if (r.st === 429) await this.ctx.sleep(5000);
+      return r;
+    }
+    return { st: 401, loc: '', ct: '', text: '', j: null };
+  }
+  // (675) كتابة على البوابة — المسودات بس (WRITE_OK بـ purpose 'draftw')؛ نفس الهدوء PACE_MS والحد MAX_CALLS و401 ⇒ تجديد مرة واحدة. الجسم JSON (أو من غيره في DELETE).
+  async write(method: 'POST' | 'PUT' | 'DELETE', path: string, body?: any): Promise<Res> {
+    if (++this.calls > MAX_CALLS) return { st: -1, loc: '', ct: '', text: '', j: null, err: 'max-calls' };
+    const url = this.E.api + path;
+    guard(method, url, this.E, 'draftw');   // قبل أي دخول — أي مسار برّه WRITE_OK ⇒ Blocked هنا
+    const txt = body === undefined ? undefined : JSON.stringify(body);
+    for (let i = 0; i < 2; i++) {
+      const at = await this.token(); if (!at) return { st: -2, loc: '', ct: '', text: '', j: null, err: 'login' };
+      const r = await http(this.ctx, this.E, method, url, { purpose: 'draftw', body: txt, hdr: { Authorization: 'Bearer ' + at, ...(txt !== undefined ? { 'Content-Type': 'application/json' } : {}) } });
       await this.ctx.sleep(PACE_MS);
       if (r.st === 401 && i === 0) { if (this.s) this.s.exp = 0; continue; }
       if (r.st === 429) await this.ctx.sleep(5000);
@@ -898,4 +922,106 @@ export async function runDraft(ctx: Ctx, id: string, who: string, co = ''): Prom
   const k = draftCut(z);
   if (!k.j) return { status: 413, json: { ok: false, err: 'size' } };
   return { status: 200, json: { ok: true, d: k.j, cut: k.cut || undefined, row: normDraft(z) || undefined } };
+}
+
+// ══ (675 · einvdraftw896) المرحلة 1 — كتابة المسودات على البوابة (قرار المالك 16/12 «موافق على المرحلة 1»): إنشاء/تعديل/حذف مسودة بس ══
+//  مفيش توقيع (المرحلة 2: موقّع محلي على ويندوز لتوكن Egypt Trust — CAdES-BES على getsignabledata) ومفيش إرسال (المرحلة 3: documentsubmissions/ui) — الاتنين محتاجين موافقة منفصلة.
+//  draft_create: دفعة ≤ DRAFTW_BATCH مستند (POST /documents/drafts لكل واحد، هدوء PACE_MS بينهم) · draft_update: PUT /documents/drafts/{id} · draft_delete: DELETE /documents/drafts/{id}
+//  الحارس: WRITE_OK بالظبط (purpose 'draftw') — أي كتابة تانية Blocked · البيئة من einv_settings.env (ENVS[env]) — مفيش prod ثابت · القفل (lock) ⇒ einv_cred بترفض ⇒ مفيش كتابة
+//  المستند بيتبني في الواجهة (eipDwBuild_) وبيتفحص هنا تاني (draftDocCheck): النوع I/1.0 · المُصدر = الشركة اللي بنكتب بجلستها · المستلم B/P/F · البنود ≤ 200 · الحجم ≤ 200KB
+//  كل عملية: einv_draft_link_set (ربط المسودة بملف البرنامج + البصمة + الحالة) + einv_audit_add (act = draft_create|draft_update|draft_delete)
+export const DRAFTW_BATCH = 10, DRAFTW_MAX = 200000, DRAFTW_LINES = 200;
+const DRAFT_ID_RE = /^[0-9A-Za-z][0-9A-Za-z\-]{0,63}$/;
+export function draftTags(doc: any, nowMs: number): string[] {
+  const t = ['FullInvoice', 'SignatureRequired'];   // 1.0 ⇒ SignatureRequired + توقيع placeholder (docs/einv_portal_api_drafts.md 1.3)
+  const d = String(doc?.dateTimeIssued || '').slice(0, 10);
+  if (d && d !== new Date(nowMs).toISOString().slice(0, 10)) t.push('AutoDateIssued');
+  return t;
+}
+export function draftDocCheck(doc: any, rin: string): string {
+  if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return 'doc';
+  let t = ''; try { t = JSON.stringify(doc); } catch { return 'doc'; }
+  if (t.length > DRAFTW_MAX) return 'size';
+  if (doc.documentType !== 'I' || doc.documentTypeVersion !== '1.0') return 'type';
+  if (typeof doc.internalID !== 'string' || !/^[0-9A-Za-z][0-9A-Za-z\-_/.]{0,49}$/.test(doc.internalID)) return 'internalID';
+  if (!doc.issuer || typeof doc.issuer !== 'object' || doc.issuer.type !== 'B' || String(doc.issuer.id || '') !== rin) return 'issuer';
+  if (!doc.receiver || typeof doc.receiver !== 'object' || !/^[BPF]$/.test(String(doc.receiver.type || ''))) return 'receiver';
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(String(doc.dateTimeIssued || ''))) return 'dateTimeIssued';
+  if (!Array.isArray(doc.invoiceLines) || !doc.invoiceLines.length || doc.invoiceLines.length > DRAFTW_LINES) return 'invoiceLines';
+  for (let i = 0; i < doc.invoiceLines.length; i++) {
+    const l = doc.invoiceLines[i];
+    if (!l || typeof l !== 'object' || !l.description || !l.itemType || !l.itemCode || !l.unitType || !(Number(l.quantity) > 0) || !l.unitValue || !(Number(l.unitValue.amountEGP) >= 0)) return 'line ' + (i + 1);
+  }
+  for (const k of ['totalSalesAmount', 'totalDiscountAmount', 'netAmount', 'totalAmount']) if (!isFinite(Number(doc[k]))) return k;
+  if (!Array.isArray(doc.signatures)) return 'signatures';
+  return '';
+}
+// أكواد البنود للـ PUT (زي InvoPort 1.4) — من غير تكرار
+export function lineItemCodesOf(doc: any) {
+  const seen = new Set<string>(), out: any[] = [];
+  for (const l of Array.isArray(doc?.invoiceLines) ? doc.invoiceLines : []) { const k = String(l.itemType || '') + ':' + String(l.itemCode || ''); if (!l.itemCode || seen.has(k)) continue; seen.add(k); out.push({ codeType: String(l.itemType || 'EGS'), itemCode: String(l.itemCode), codeNamePrimaryLang: String(l.description || '').slice(0, 200), codeNameSecondaryLang: String(l.description || '').slice(0, 200) }); }
+  return out;
+}
+// خطأ البوابة ⇒ {msg, det:[{code,msg,tgt}]} مختصر (الواجهة بتترجمه بالقاموس) — من غير أي بيانات تانية من الرد
+export function portalErr(r: Res): { msg: string; det?: { code?: string; msg: string; tgt?: string }[] } {
+  const j = r.j, e = j && typeof j === 'object' ? (j.error && typeof j.error === 'object' ? j.error : j) : null;
+  const msg = String((e && (e.message || e.Message || e.error || e.title)) || (typeof j === 'string' ? j : '') || (r.text || '').slice(0, 200) || ('st ' + r.st)).slice(0, 300);
+  const ds = e && Array.isArray(e.details) ? e.details : e && Array.isArray(e.errors) ? e.errors : [];
+  const det = ds.slice(0, 12).map((d: any) => (d && typeof d === 'object' ? { ...(d.code ? { code: String(d.code).slice(0, 40) } : {}), msg: String(d.message || d.error || d.msg || '').slice(0, 300), ...(d.target || d.propertyPath ? { tgt: String(d.target || d.propertyPath).slice(0, 80) } : {}) } : { msg: String(d).slice(0, 300) }));
+  return det.length ? { msg, det } : { msg };
+}
+const draftIdOf = (j: any) => { const v = j && typeof j === 'object' ? (j.draftId ?? j.draftID ?? j.id ?? j.result?.draftId ?? j.result?.id) : null; return v != null && DRAFT_ID_RE.test(String(v)) ? String(v) : ''; };
+export type DraftWOp = 'create' | 'update' | 'delete';
+export async function runDraftWrite(ctx: Ctx, op: DraftWOp, who: string, body: any): Promise<{ status: number; json: any }> {
+  const co = String(body?.co || '');
+  if (!/^\d{9}$/.test(co)) return { status: 400, json: { ok: false, err: 'co' } };
+  const items: any[] = op === 'create' ? (Array.isArray(body?.docs) ? body.docs : []) : [body || {}];
+  if (!items.length) return { status: 400, json: { ok: false, err: 'empty' } };
+  if (items.length > DRAFTW_BATCH) return { status: 400, json: { ok: false, err: 'batch', max: DRAFTW_BATCH } };
+  const cred = await ctx.rpc('einv_cred', { p_force: false });   // القفل ⇒ {err:'locked'} ⇒ مفيش أي كتابة
+  if (!cred?.ok) return { status: 409, json: { ok: false, err: cred?.err || 'cred', lock: cred?.lock || '' } };
+  const E = ctx.E || ENVS[String(cred.env)];
+  if (!E) return { status: 409, json: { ok: false, err: 'env' } };
+  const all = cosOf(cred), map = sessMapOf(cred);
+  const c = all.find((x) => x.rin === co) || null;
+  if (all.length && !c) return { status: 400, json: { ok: false, err: 'co' } };   // المسودة بتتكتب بجلسة الشركة صاحبتها بس
+  if (!all.length && String(flowOf(cred).taxpayer_rin || '') && String(flowOf(cred).taxpayer_rin) !== co) return { status: 400, json: { ok: false, err: 'co' } };
+  const S = c ? coSession(ctx, E, cred, c, map, all.length, ctx.now(), 0) : new Session(ctx, E, cred);
+  if (!S.bff) return { status: 409, json: { ok: false, err: 'bff' } };
+  const t0 = ctx.now(), out: any[] = [], env = String(cred.env || '');
+  const link = async (p: any) => { try { const r = await ctx.rpc('einv_draft_link_set', { p: { rin: co, env, by: who, ...p } }); if (r && r.ok === false) out[out.length - 1].link = r.err || 'link'; } catch { /* الربط مش بيوقف العملية */ } };
+  for (const it of items) {
+    const R: any = { key: String(it?.key || '').slice(0, 60), iid: String(it?.iid || it?.doc?.internalID || '').slice(0, 60), ok: false };
+    out.push(R);
+    if (BUDGET_MS - (ctx.now() - t0) < 15000 || S.calls >= MAX_CALLS - 1) { R.err = 'time'; continue; }
+    if (S.failed) { R.err = S.failed.co ? 'co' : S.failed.stop || S.failed.err || 'login'; continue; }
+    let r: Res;
+    if (op === 'delete') {
+      const id = String(it?.id || ''); if (!DRAFT_ID_RE.test(id)) { R.err = 'id'; continue; } R.id = id;
+      r = await S.write('DELETE', '/api/v1/documents/drafts/' + id);
+    } else {
+      const bad = draftDocCheck(it?.doc, co); if (bad) { R.err = 'doc'; R.msg = bad; continue; }
+      R.iid = String(it.doc.internalID); R.hash = String(it?.hash || '').slice(0, 64);
+      const payload: any = { tags: draftTags(it.doc, ctx.now()), document: it.doc };
+      if (op === 'update') { const id = String(it?.id || ''); if (!DRAFT_ID_RE.test(id)) { R.err = 'id'; continue; } R.id = id; payload.clientsidevalidationresult = true; payload.lineItemCodes = lineItemCodesOf(it.doc); r = await S.write('PUT', '/api/v1/documents/drafts/' + id, payload); }
+      else r = await S.write('POST', '/api/v1/documents/drafts', payload);
+    }
+    if (r.st === -2) { R.err = S.failed?.co ? 'co' : S.failed?.stop || S.failed?.err || 'login'; if (S.failed?.co) R.msg = String(S.failed.why || '').slice(0, 200); continue; }
+    if (r.st === -1) { R.err = 'max-calls'; continue; }
+    if (r.st === 0) { R.err = 'net'; R.msg = r.err || ''; continue; }
+    if (r.st >= 200 && r.st < 300) {
+      if (op === 'create') { const id = draftIdOf(r.j); if (!id) { R.err = 'shape'; R.msg = keysOf(r.j); console.log('einv draft_create: unexpected shape', keysOf(r.j)); continue; } R.id = id; }
+      if (op === 'update' && r.j && typeof r.j === 'object') { if (typeof r.j.isSubmissionReady === 'boolean') R.rd = r.j.isSubmissionReady; const es = Array.isArray(r.j.errors) ? r.j.errors : []; if (es.length) R.warn = es.slice(0, 12).map((e: any) => String((e && typeof e === 'object' ? e.error || e.message : e) || '').slice(0, 300)); }
+      R.ok = true;
+      await link({ id: R.id, iid: R.iid, key: R.key, hash: R.hash, st: op === 'create' ? 'draft' : op === 'update' ? 'updated' : 'deleted', err: '' });
+    } else {
+      const pe = portalErr(r); R.err = 'portal'; R.st = r.st; R.msg = pe.msg; if (pe.det) R.det = pe.det;
+      if (R.id) await link({ id: R.id, iid: R.iid, key: R.key, hash: R.hash, st: op === 'delete' ? 'deleted' : 'updated', keep: true, err: ('st ' + r.st + ' ' + pe.msg).slice(0, 300) });   // الحالة القديمة بتفضل (keep) والخطأ في last_err
+    }
+  }
+  if (c) { if (S.changed) { if (S.s) map[c.rin] = S.s; else delete map[c.rin]; await putMap(ctx, cred, map); } if (S.failed?.co) await ctx.rpc('einv_mark', { p: { co_st: { [c.rin]: { st: 'مشكلة في الشركة', ok: false, err: S.failed.why || '' } } } }); else if (S.failed) await markFail(ctx, S.failed, who); }
+  else await finishLogin(ctx, S, who);
+  await ctx.rpc('einv_audit_add', { p_who: who, p_act: 'draft_' + op, p_info: { co, env, n: out.length, ok: out.filter((x) => x.ok).length, rows: out.slice(0, DRAFTW_BATCH).map((x) => ({ id: x.id || '', iid: x.iid || '', key: x.key || '', ok: x.ok, ...(x.err ? { err: x.err, msg: String(x.msg || '').slice(0, 160) } : {}) })) } });
+  if (S.failed && !S.failed.co && !out.some((x) => x.ok)) return { status: 409, json: { ok: false, err: S.failed.stop || S.failed.err || 'login', msg: S.failed.stop ? STOP_MSG[S.failed.stop] : undefined, res: out } };
+  return { status: 200, json: { ok: out.some((x) => x.ok), res: out, calls: S.calls } };
 }
