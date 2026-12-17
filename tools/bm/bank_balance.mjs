@@ -1225,7 +1225,7 @@ function cardsVerdict(C, diags) {
 //  · ولا واحد ⇒ طلب واحد بس من النموذج الحقيقي (الحارس بيتسلّح لمسار واحد ومرة واحدة — BM_STMT_POST_PATH أو المسار اللي اتعلّم من البوابة؛ أي non-GET تاني بيفضل ممنوع ومسجّل).
 //  الحدود: ≤ 1 طلب لكل حساب في اللفة، ≤ 6 طلبات في اللفة، ميزانية BM_STMT_MS (≈90 ث). التنزيل في نفس اللفة لو اكتمل خلال 20 ث، وإلا في اللفة الجاية.
 //  الإيقاف: BM_STMT=0 · p2.bm_stmt_auto · إعداد المدير «🤖 طلب كشف الحساب تلقائياً» (القاعدة بترجّع on:false). التقرير R.stmt: أعداد/حالات/آخر 4 أرقام من الحساب بس — من غير أي قيمة.
-const STMT = { on: env.BM_STMT !== '0', run: false, armed: null, learned: String(env.BM_STMT_POST_PATH || '').trim(), post: null, eps: [], list: null, listEp: '', listAt: 0 };
+const STMT = { on: env.BM_STMT !== '0', run: false, armed: null, learned: String(env.BM_STMT_POST_PATH || '').trim(), post: null, eps: [], list: null, listEp: '', listAt: 0, dl2: env.BM_STMT_DL2 !== '0' };   // dl2 (V4.903): تنزيل كل المكتمل + اليدوي ما يعلقش — الإيقاف BM_STMT_DL2=0
 const STMT_PATH = '/bmonlinebusiness/statements/account-statement';
 const STMT_HARD_DENY = /(transfer|payment|\bpay\b|\/pay\/|approv|authori[sz]|beneficiar|otp|\bpin\b|\/pin|execute|initiate|cancel|delete|remove|block|limit|activat)/i;
 const STMT_ALLOW_RE = L.ALLOW.find((a) => a[0] === 'statement-request')[1];
@@ -1386,17 +1386,65 @@ async function stmtPostLog(JOB, w, http, id, A) {
   try { const r = await rpc('bm_stmt_post_log', { p_job: JOB, p_id: w.rsv, p_http: http == null ? 0 : http, p_req: id || null });
     if (r.ok && r.data && r.data.ok) { A.cap = [r.data.acct_24h, r.data.login_24h]; } else A.cap = 'log-err'; } catch { A.cap = 'log-err'; }
 }
+// (V4.903) رابط التنزيل الموثّق في ENDPOINTS.md: GET non-financial/statement/cif/:cif/:id/download (GET بس — الحارس بيسمح بالقراءة لوحدها) — رقم طلب حقيقي بس
+const stmtRealId = (id) => !!id && !/^(pending:|failed:|manual-)/.test(String(id));
+// رد التنزيل ⇒ Buffer: ملف Excel مباشرة، أو JSON فيه الملف base64 (بعض البوابات بترجّعه كده) — غير كده null
+function stmtBufOf(bb, ct) {
+  const isX = (x) => { const g = x.slice(0, 4).toString('hex'); return g === 'd0cf11e0' || g.startsWith('504b'); };
+  if (isX(bb)) return bb;
+  if (!/json|text/i.test(String(ct || '')) && bb[0] !== 0x7b) return null;
+  let j = null; try { j = JSON.parse(bb.toString('utf8')); } catch { return null; }
+  const seen = new Set();
+  const walk = (o, d) => {
+    if (!o || typeof o !== 'object' || d > 4 || seen.has(o)) return null; seen.add(o);
+    for (const v of Object.values(o)) {
+      if (typeof v === 'string' && v.length > 200 && /^[A-Za-z0-9+/=\s]+$/.test(v.slice(0, 400))) { const x = Buffer.from(v.replace(/\s+/g, ''), 'base64'); if (isX(x)) return x; }
+      else if (v && typeof v === 'object') { const x = walk(v, d + 1); if (x) return x; }
+    }
+    return null;
+  };
+  return walk(j, 0);
+}
+// (V4.903) قائمة الطلبات من الـAPI الموثّق (GET) لو صفحة الكشف ما طلبتهاش (النموذج/الصفحة مش موجودين) — نفس قراءة stmtSeen
+async function stmtApiList(S) {
+  if (!CIF) { S.api_list = 'no-cif'; return; }
+  const ep = 'non-financial/statement/' + CIF, url = apiUrl(ep);
+  try { const { st, j } = await apiGet(ep); S.api_list = st; if (st < 400 && j && typeof j === 'object') stmtSeen(new URL(url).pathname, url, j); }
+  catch (e) { if (e instanceof Stop) throw e; S.api_list = 'err'; }
+}
+// صف الطلب في جدول البوابة: برقم الطلب، وإلا (V4.903) بالفترة لو صف واحد بس مطابق — قراءة بس
+async function stmtRow(r) {
+  const base = page.locator('tr, [role="row"], [id*="table-row"], .bm-table-row, li');
+  const byId = base.filter({ hasText: r.id }).first();
+  if (await byId.count().catch(() => 0)) return byId;
+  if (!STMT.dl2 || !r.from || !r.to) return null;
+  const fm = (iso) => { const [y, m, d] = iso.split('-'); return [d + '/' + m + '/' + y, d + '-' + m + '-' + y, iso, y + '/' + m + '/' + d]; };
+  for (const a of fm(r.from)) for (const b of fm(r.to)) {
+    const c = base.filter({ hasText: a }).filter({ hasText: b });
+    if ((await c.count().catch(() => 0)) === 1) return c.first();
+  }
+  return null;
+}
 async function stmtDownload(w, r, S, A) {   // تنزيل ملف الطلب المكتمل (GET بس) ⇒ Buffer
   let buf = null;
-  if (r.file) {   // رابط مباشر من رد التطبيق
+  if (STMT.dl2 && CIF && stmtRealId(r.id)) {   // (V4.903) الأول: رابط التنزيل الموثّق — بيشتغل حتى لو الطلب مش ظاهر في صفحة البوابة
+    const url = apiUrl('non-financial/statement/cif/' + CIF + '/' + encodeURIComponent(String(r.id)) + '/download');
+    assertAllowed('GET', url);
+    try {
+      const rs = await ctx.request.get(url, { headers: reqHeaders({ Accept: '*/*' }), timeout: 30000, failOnStatusCode: false, maxRedirects: 2 });
+      A.dl_api = rs.status(); if (rs.status() < 400) { buf = stmtBufOf(Buffer.from(await rs.body()), rs.headers()['content-type']); if (buf) A.dl = 'api'; else A.dl_api = 'not-excel'; } await rs.dispose();
+    } catch (e) { if (e instanceof Stop) throw e; A.dl_api = 'err'; }
+  }
+  if (!buf && r.file) {   // رابط مباشر من رد التطبيق
     const url = /^https?:/.test(r.file) ? r.file : ORIGIN + r.file; if (!sameOrigin(url)) { A.dl = 'other-host'; return null; }
     assertAllowed('GET', url);
     const rs = await ctx.request.get(url, { headers: reqHeaders(), timeout: 30000, failOnStatusCode: false, maxRedirects: 2 });
     if (rs.status() < 400) buf = Buffer.from(await rs.body()); A.dl_http = rs.status(); await rs.dispose(); A.dl = 'url';
   }
+  if (!buf && r.db && STMT.dl2) { A.dl = 'row-miss'; return null; }   // طلب معروف من القاعدة ومش ظاهر في القائمة ⇒ مفيش صف نضغط عليه (الرابط الموثّق بس)
   if (!buf) {   // أيقونة التنزيل في صف الطلب (تطبيق البنك بيعمل GET بنفسه)
-    const row = page.locator('tr, [role="row"], [id*="table-row"], .bm-table-row, li').filter({ hasText: r.id }).first();
-    if (!(await row.count().catch(() => 0))) { A.dl = 'row-miss'; return null; }
+    const row = await stmtRow(r);
+    if (!row) { A.dl = 'row-miss'; return null; }
     const icon = row.locator('a[download], a[href*="download" i], a[href*="file" i], [title*="تنزيل"], [title*="تحميل"], [aria-label*="تنزيل"], [title*="download" i], [aria-label*="download" i], [class*="download" i], button:has-text("تنزيل"), button:has-text("تحميل"), a:has-text("تنزيل")').first();
     if (!(await icon.count().catch(() => 0))) { A.dl = 'icon-miss'; return null; }
     // رابط مباشر في الأيقونة ⇒ GET بنفس رؤوس الجلسة (تنزيل المتصفح ما بيبعتش رأس التفويض)
@@ -1408,7 +1456,7 @@ async function stmtDownload(w, r, S, A) {   // تنزيل ملف الطلب ال
     }
   }
   if (!buf) {
-    const row = page.locator('tr, [role="row"], [id*="table-row"], .bm-table-row, li').filter({ hasText: r.id }).first();
+    const row = (await stmtRow(r)) || page.locator('tr, [role="row"], [id*="table-row"], .bm-table-row, li').filter({ hasText: r.id }).first();
     const icon = row.locator('a[download], a[href*="download" i], a[href*="file" i], [title*="تنزيل"], [title*="تحميل"], [aria-label*="تنزيل"], [title*="download" i], [aria-label*="download" i], [class*="download" i], button:has-text("تنزيل"), button:has-text("تحميل"), a:has-text("تنزيل")').first();
     const pd = page.waitForEvent('download', { timeout: 20000 }).then((d) => d, () => null);
     const prs = page.waitForResponse((rs) => rs.request().method() === 'GET' && sameOrigin(rs.url()) && /sheet|excel|octet|vnd\.ms|attachment/i.test(String(rs.headers()['content-type'] || '') + ' ' + String(rs.headers()['content-disposition'] || '')), { timeout: 20000 }).then((rs) => rs, () => null);
@@ -1432,6 +1480,47 @@ async function stmtStore(JOB, w, r, buf, S, A) {
   const res = await rpc('bm_stmt_store', { p_job: JOB, p_rows: M.stmtRowsForDb(P), p_meta: { acct: w.acct, cur: P.cur, open: P.open, close: P.close, avail: P.avail, from: P.from || r.from || w.from, to: P.to || r.to || w.to, file: 'auto-' + (r.from || w.from) + '_' + (r.to || w.to) + '.' + (A.sig || 'xls'), req_id: r.id } });
   if (res.ok && res.data && res.data.ok) { A.st = 'stored'; A.new = res.data.inserted; A.dup = res.data.dup; S.downloaded++; S.rows_new += Number(res.data.inserted || 0); return true; }
   A.st = 'store-err'; A.err = String((res.data && (res.data.err || res.data.code)) || res.status).slice(0, 30); return false;
+}
+// (V4.903) لكل حساب: ① نزّل كل المكتمل اللي لسه ما اتنزّلش (من القائمة أو المعروف في القاعدة — حتى لو فيه طلب يدوي منتظر، وحتى لو التلقائي متوقف) — ≤ BM_STMT_DL_MAX (3) في اللفة
+//  ② اليدوي: مكتمل اتنزّل دلوقتي بيغطي فترته ⇒ الطلب اليدوي اتنفّذ (qid ⇒ downloaded) من غير أي POST · فيه معلق ⇒ نستنى · غير كده طلب جديد (نفس tryCreate بالحجز والحارس)
+//     والطلب ما اتعملش لأن نموذج البوابة مش موجود (form-miss) ⇒ الطلب اليدوي failed 'form-miss' (ما يفضلش «في الانتظار» على طول — الواجهة بتقول السبب)
+//  ③ التلقائي: نفس القديم — مفيش متنزّل ومفيش معلق ⇒ طلب جديد لو الخطة بتسمح (create)
+async function stmtDl2(JOB, w, A, S, mine, byDb, pend, putRows, budget, tryCreate) {
+  const want = (r) => r && r.st === 'completed' && stmtRealId(r.id) && !w.dl.has(String(r.id));
+  const seen = new Set(), ready = [];
+  for (const r of byDb.concat(mine)) if (want(r) && !seen.has(String(r.id))) { seen.add(String(r.id)); ready.push(r); }
+  ready.sort((a, b) => (stmtCovers(b, w) ? 1 : 0) - (stmtCovers(a, w) ? 1 : 0));   // اللي بيغطي الفترة الأول
+  if (ready.length) A.ready = ready.length;
+  let stored = 0, cover = null, first = true;
+  const one = async (r) => {
+    const X = {}; let buf = null;
+    try { buf = await stmtDownload(w, r, S, X); } catch (e) { if (e instanceof Stop) throw e; X.dl = 'err'; X.err = safeErr(e); }
+    if (buf) await stmtStore(JOB, w, r, buf, S, X); else X.st = 'dl-fail';
+    if (X.st === 'stored') { stored++; if (stmtCovers(r, w) && !cover) cover = r; }   // (bm_stmt_store نفسها بتعلّم الطلب downloaded)
+    else putRows.push({ acct: w.acct, req_id: r.id, from: r.from || null, to: r.to || null, status: 'completed', dl_fail: true });   // dl_try++ في القاعدة؛ بعد 3 ⇒ failed
+    if (first || (A.st !== 'stored' && X.st === 'stored')) Object.assign(A, X);   // التقرير: أول تنزيل (أو أول نجاح) — نفس الحقول القديمة
+    else (A.more = A.more || []).push(X.st);
+    first = false;
+  };
+  const max = Math.max(1, Math.min(10, Number(env.BM_STMT_DL_MAX) || 3));
+  for (const r of ready.slice(0, max)) { if (!budget()) { A.budget = true; break; } await one(r); }
+  const canPost = () => w.create && !S.posted.has(w.acct) && S.posted.size < 6 && budget();
+  if (w.manual) {
+    if (cover) { putRows.push({ acct: w.acct, req_id: cover.id, from: cover.from || null, to: cover.to || null, status: 'downloaded', qid: w.manual.id }); A.manual_by = 'ready'; return; }   // الطلب اليدوي اتغطّى بكشف جاهز
+    if (pend) { if (!stored) A.st = 'pending'; S.pending++; return; }
+    if (canPost()) {
+      const got = await tryCreate();
+      if (got) { await one(got); return; }
+      if (A.attempted !== true && A.st === 'form-miss') { putRows.push({ acct: w.acct, req_id: 'manual-' + w.manual.id, from: w.from, to: w.to, status: 'failed', qid: w.manual.id, err: 'form-miss' }); A.manual_fail = 'form-miss'; }
+      return;
+    }
+    if (!stored) { A.st = !w.create ? (A.wait || 'nocreate') : 'cap'; S.skipped++; }
+    return;
+  }
+  if (stored) return;
+  if (pend) { if (!ready.length) { A.st = 'pending'; S.pending++; } return; }
+  if (canPost()) { if (ready.length) A.dl_then = 'create'; const got = await tryCreate(); if (got) await one(got); return; }
+  if (!ready.length) { A.st = !w.create ? (A.wait || 'nocreate') : 'cap'; S.skipped++; }
 }
 async function stmtAuto(JOB, cfg) {
   if (!STMT.on) { R.stmt = { st: 'off' }; log('stmt off'); return; }
@@ -1468,6 +1557,7 @@ async function stmtAuto(JOB, cfg) {
   const prev = curPage; curPage = 'stmt'; STMT.run = true; if (env.BM_DIAG !== '0') PH.net = [];
   try {
     await stmtOpen(S);
+    if (STMT.dl2 && !STMT.list) await stmtApiList(S);   // (V4.903) الصفحة ما جابتش القائمة ⇒ الـAPI الموثّق (GET)
     S.list_ep = STMT.listEp; S.list_n = STMT.list ? STMT.list.length : null;
     const putRows = [];
     for (const w of work) {
@@ -1498,6 +1588,7 @@ async function stmtAuto(JOB, cfg) {
         }
         return null;
       };
+      if (STMT.dl2) { await stmtDl2(JOB, w, A, S, mine, byDb, pend, putRows, budget, tryCreate); continue; }   // (V4.903)
       if (!done && !pend && w.create && S.posted.size < 6 && budget()) done = await tryCreate();   // حد اللفة بالحسابات اللي اتحجز لها POST (مش الناجح بس)
       else if (!done && pend) { A.st = 'pending'; S.pending++; }
       else if (!done && !w.create) { A.st = A.wait || 'nocreate'; S.skipped++; }   // مفيش طلب جديد (الرصيد ثابت/الإعداد متوقف/الحد اليومي) ومفيش مكتمل ينزّل

@@ -169,6 +169,11 @@ const server = http.createServer((req, res) => {
       st.bellList++; return json(200, { data: { content: BELLN, totalElements: 3 } }); }
     if (req.method !== 'GET' && /notif/i.test(p)) { st.violations.push(req.method + ' ' + p); return json(200, { ok: true }); }
     // (676) كشف الحساب تلقائياً: الحالة · متابعة الطلبات · التخزين (الجديد بس بنفس مفتاح 673+الرصيد)
+    if (p === '/rest/v1/rpc/bm_stmt_auto_state' && req.method === 'POST' && st.stmtMode === 'dl902') { st.stmtState++; const t = cairoToday();   // (V4.903) الإعداد متوقف · الأول: يدوي منتظر (21) + مكتمل معروف في القاعدة بيغطيه · التاني: يدوي منتظر (22) والنموذج مش موجود
+      return json(200, { ok: true, on: true, cfg: false, back_days: 90, overlap_days: 3, min_gap_h: 20, max_days: 90, accts: [
+        { acct: ACCTS[0].accountNumber, cur: 'EGP', from: addDays(t, -16), to: addDays(t, -4), create: !st.dbOnly, wait: st.dbOnly ? 'off' : null, skip: null, manual: st.dbOnly ? null : { id: 21, by: 'u1', at: new Date().toISOString(), from: addDays(t, -16), to: addDays(t, -4), custom: true }, dl: [],
+          reqs: [{ req_id: 'SRD5501', from: addDays(t, -16), to: addDays(t, -4), st: 'completed', at: new Date().toISOString() }] },
+        ...(st.dbOnly ? [] : [{ acct: ACCTS[1].accountNumber, cur: 'USD', from: addDays(t, -30), to: t, create: true, wait: null, skip: null, manual: { id: 22, by: 'u1', at: new Date().toISOString(), from: addDays(t, -30), to: t, custom: false }, dl: [], reqs: [] }])] }); }
     if (p === '/rest/v1/rpc/bm_stmt_auto_state' && req.method === 'POST') { st.stmtState++; return json(200, { ok: true, on: st.stmtOn !== false, cfg: st.stmtMode !== 'completed', back_days: 90, overlap_days: 3, min_gap_h: 20, max_days: 90,   // (B2) سيناريو completed: الإعداد متوقف ⇒ تنزيل بس
       // قاعدة الفترة (من القاعدة): الحساب الأول أول مرة ⇒ from=today−90 (أو من آخر كشف −1 في سيناريو completed: last_to=today−9 ⇒ from=today−10) · متى يتطلب: تغيّر الرصيد (bal≠bal_prev) أو أول مرة
       // الأول: عادي ⇒ create · «يدوي»(pending) ⇒ معلق على البوابة (create:false wait:pending — لسه بيتقرا) · completed ⇒ الإعداد متوقف ⇒ create:false wait:'off' لكن المكتمل بيتنزّل (B1/B2)
@@ -188,7 +193,7 @@ const server = http.createServer((req, res) => {
     if (p === '/rest/v1/rpc/bm_stmt_post_log' && req.method === 'POST') { let b = {}; try { b = JSON.parse(body); } catch { /* */ } const e = (st.postLog || []).find((x) => x.id === b.p_id && x.p_http === -1); if (!e) return json(200, { ok: false, err: 'bad-id' }); e.p_http = b.p_http; e.p_req = b.p_req; e.logged = true;
       const n = (st.postSeed || 0) + st.postLog.filter((x) => x.p_acct === e.p_acct).length; return json(200, { ok: true, acct_24h: n, login_24h: n, max_acct: 6, max_login: 30 }); }
     if (p === '/rest/v1/rpc/bm_stmt_req_put' && req.method === 'POST') { try { st.stmtReqPut = JSON.parse(body); } catch { st.stmtReqPut = null; } const n = ((st.stmtReqPut || {}).p_rows || []).length; return json(200, { ok: true, seen: n, new: n, chg: 0 }); }
-    if (p === '/rest/v1/rpc/bm_stmt_store' && req.method === 'POST') { try { st.stmtStore = JSON.parse(body); } catch { st.stmtStore = null; } const rows = ((st.stmtStore || {}).p_rows || []); const ks = new Set(rows.map(stmtKey)); return json(200, { ok: true, inserted: ks.size, dup: rows.length - ks.size, n: rows.length, imp: 7 }); }
+    if (p === '/rest/v1/rpc/bm_stmt_store' && req.method === 'POST') { try { st.stmtStore = JSON.parse(body); (st.stmtStores = st.stmtStores || []).push(st.stmtStore); } catch { st.stmtStore = null; } const rows = ((st.stmtStore || {}).p_rows || []); const ks = new Set(rows.map(stmtKey)); return json(200, { ok: true, inserted: ks.size, dup: rows.length - ks.size, n: rows.length, imp: 7 }); }
     if (/^\/api\/corporate\/statements\/requests\/\d+$/.test(p) && req.method === 'GET') { if (!live) return json(401, { err: 'unauth' }); st.stmtListCalls = (st.stmtListCalls || 0) + 1; return json(200, { data: { content: stmtList(), totalElements: stmtList().length } }); }
     if (p === '/api/corporate/statements/request' && req.method === 'POST') { if (!live) return json(401, { err: 'unauth' }); let b = {}; try { b = JSON.parse(body); } catch { /* */ } st.stmtPosts.push(b);
       if (b.probe) return json(200, { ok: true }); if (b.fromDate && b.toDate && (new Date(b.toDate) - new Date(b.fromDate)) / 864e5 > 365) return json(400, { message: 'Invalid statement period' });   // البنك بيرفض فترة أطول من سنة
@@ -196,6 +201,13 @@ const server = http.createServer((req, res) => {
       const id = 'SRN' + st.stmtCreated.length + '17781'; st.stmtCreated.push({ requestId: id, accountNumber: b.accountNumber, fromDate: b.fromDate, toDate: b.toDate, status: 'PENDING', format: b.format }); return json(200, { data: { requestId: id, status: 'PENDING' } }); }
     { const fm = p.match(/^\/api\/corporate\/statements\/file\/([\w-]+)$/); if (fm && req.method === 'GET') { if (!live) return json(401, { err: 'unauth' }); st.stmtFiles++; (st.stmtFileIds = st.stmtFileIds || []).push(fm[1]); if (!XL_OK || st.dlFail) return json(503, { err: 'no-xlsx-in-mock' }); const buf = fixtureFile('xls', null, { acct: ACCTS[0].accountNumber });
       res.writeHead(200, { 'Content-Type': 'application/vnd.ms-excel', 'Content-Disposition': 'attachment; filename="Statement.xls"', 'Content-Length': buf.length }); return res.end(buf); } }
+    // (V4.903) شكل البوابة الموثّق (ENDPOINTS.md): GET non-financial/statement/:cif (القائمة) · GET non-financial/statement/cif/:cif/:id/download (الملف — SRD5502 بيرجع JSON فيه base64)
+    if (st.stmtMode === 'dl902' && /^\/api\/corporate\/non-financial\/statement\/\d+$/.test(p) && req.method === 'GET') { if (!live) return json(401, { err: 'unauth' }); st.apiList = (st.apiList || 0) + 1; if (st.dbOnly) return json(500, { err: 'down' }); const t = cairoToday();
+      return json(200, { data: [{ id: 'SRD5502', accountNumber: ACCTS[0].accountNumber, startDate: addDays(t, -40), endDate: addDays(t, -20), status: 'COMPLETED', format: 'EXCEL' }, { id: 'SRD5501', accountNumber: ACCTS[0].accountNumber, startDate: addDays(t, -16), endDate: addDays(t, -4), status: 'COMPLETED', format: 'EXCEL' }] }); }
+    { const dm = p.match(/^\/api\/corporate\/non-financial\/statement\/cif\/\d+\/([\w-]+)\/download$/); if (st.stmtMode === 'dl902' && dm && req.method === 'GET') { if (!live) return json(401, { err: 'unauth' }); (st.apiDl = st.apiDl || []).push(dm[1]);
+      if (!XL_OK) return json(503, { err: 'no-xlsx-in-mock' }); const buf = fixtureFile('xls', null, { acct: ACCTS[0].accountNumber });
+      if (dm[1] === 'SRD5502') return json(200, { data: { fileName: 'Statement.xls', content: buf.toString('base64') } });
+      res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': buf.length }); return res.end(buf); } }
     if (req.method !== 'GET' && /statement/i.test(p)) { st.violations.push(req.method + ' ' + p); return json(200, { ok: true }); }
     if (p === '/rest/v1/rpc/bm_card_store' && req.method === 'POST') { try { st.cardstore = JSON.parse(body); } catch { st.cardstore = null; } const n = (st.cardstore && st.cardstore.p_rows || []).length; return json(200, { ok: true, seen: n, new: n, chg: 0, cards: 1 }); }
     if (/^\/api\/corporate\/cards\/debit-cards\/list\/\d+$/.test(p) && req.method === 'GET' && st.noCards) { if (!live) return json(401, { err: 'unauth' }); st.cardList = (st.cardList || 0) + 1; return json(200, { data: [] }); }
@@ -446,6 +458,32 @@ const main = async () => {
   { const { code: cB } = await run(port, { BM_ALIVE_MS: '1000' }); const S = ((st.finish && st.finish.p_report) || {}).stmt || {}, D = S.diag || {};
     ok(cB === 0 && D.form === 'menu' && (S.nav || []).some((n) => /^menu:sub/.test(n)) && (D.steps || [])[0] && D.steps[0].at === 'page' && !S.need && S.created === 2 && st.stmtPosts.filter((x) => !x.probe).length === 2 && st.violations.length === 0,
       '(898) الكشف: المسار القديم فاضي ⇒ القائمة ⇒ النموذج اتلقى ⇒ طلب واحد لكل حساب (2 حساب = 2 زي المسار العادي) ' + JSON.stringify({ form: D.form, nav: S.nav, need: S.need, created: S.created, posts: st.stmtPosts.filter((x) => !x.probe).length })); }
+
+  // ── (V4.903) مكتمل لسه ما اتنزّلش + يدوي منتظر + صفحة من غير نموذج: القائمة من الـAPI الموثّق ⇒ تنزيل (GET) + تخزين · اليدوي اتغطّى ⇒ downloaded · التاني form-miss ⇒ failed (مش «في الانتظار» على طول)
+  st = fresh(); st.stmtMode = 'dl902'; st.stmtNoForm = 'none';
+  console.log('▶ (903) الكشف الجاهز بيتنزّل حتى مع طلب يدوي منتظر والتلقائي متوقف');
+  { const { code: cD, out: oD } = await run(port, { BM_ALIVE_MS: '1000' }); const R = (st.finish && st.finish.p_report) || {}, S = R.stmt || {}, A0 = (S.accts || [])[0] || {}, A1 = (S.accts || [])[1] || {}, rp = (st.stmtReqPut && st.stmtReqPut.p_rows) || [], by = (id) => rp.find((x) => x.req_id === id) || {};
+    if (!XL_OK) skipXl('(903) تنزيل المكتمل — الحالة من غير مكتبة: ' + JSON.stringify(S.accts)); else {
+    ok(cD === 0 && S.st === 'ok' && S.api_list === 200 && S.downloaded === 2 && S.posts === 0 && (st.apiDl || []).join() === 'SRD5501,SRD5502' && (st.stmtStores || []).length === 2 && (st.stmtStores || []).map((x) => x.p_meta.req_id).join() === 'SRD5501,SRD5502' && (st.stmtStores || []).every((x) => x.p_rows.length === 26)
+      && A0.st === 'stored' && A0.dl === 'api' && A0.ready === 2 && A0.new === 26 && A0.manual_by === 'ready' && st.stmtFiles === 0,
+      '(903) القائمة من GET non-financial/statement/:cif (الصفحة ما جابتهاش) ⇒ المكتملين اتنزّلوا بالرابط الموثّق (ملف مباشر + JSON base64) واتخزّنوا 26+26 · اللي بيغطي الفترة الأول ' + JSON.stringify({ api_list: S.api_list, dl: st.apiDl, A0: { st: A0.st, dl: A0.dl, ready: A0.ready, by: A0.manual_by }, downloaded: S.downloaded }));
+    ok(by('SRD5501').status === 'downloaded' && by('SRD5501').qid === 21 && by('manual-22').status === 'failed' && by('manual-22').qid === 22 && by('manual-22').err === 'form-miss' && A1.st === 'form-miss' && A1.manual_fail === 'form-miss' && A1.attempted !== true
+      && st.stmtPosts.filter((b) => !b.probe).length === 0 && (st.reserveCalls || 0) === 0 && st.violations.length === 0,
+      '(903) اليدوي: 21 اتغطّى بالكشف الجاهز (qid ⇒ downloaded من غير POST) · 22 النموذج مش موجود ⇒ failed form-miss (مش منتظر على طول) · ولا POST ولا حجز ' + JSON.stringify(rp.map((x) => [x.req_id.replace(/\d{3,}/, '#'), x.status, x.qid || '', x.err || '']))); }
+    const hitD = SECRET_STRINGS.filter((v) => oD.includes(v) || JSON.stringify(R).includes(v)); ok(hitD.length === 0 && !/SRD55/.test(JSON.stringify(S)), '(903) مفيش قيم ولا أرقام طلبات في stdout/التقرير'); }
+  // ── (V4.903) المكتمل معروف في القاعدة بس (القائمة مش متاحة: الصفحة من غير نموذج والـAPI 500) ⇒ بيتنزّل بالرابط الموثّق برضه (قبل كده كان بيتعدّى)
+  st = fresh(); st.stmtMode = 'dl902'; st.stmtNoForm = 'none'; st.dbOnly = true;
+  console.log('▶ (903) مكتمل معروف في القاعدة بس ⇒ تنزيل');
+  { const { code: cE } = await run(port, { BM_ALIVE_MS: '1000' }); const S = ((st.finish && st.finish.p_report) || {}).stmt || {}, A0 = (S.accts || [])[0] || {};
+    if (!XL_OK) skipXl('(903) db-only'); else
+    ok(cE === 0 && S.api_list === 500 && S.downloaded === 1 && (st.apiDl || []).join() === 'SRD5501' && A0.st === 'stored' && A0.dl === 'api' && S.posts === 0 && st.violations.length === 0,
+      '(903) القائمة مش متاحة ⇒ المكتمل المسجّل في القاعدة اتنزّل واتخزّن (التلقائي متوقف — تنزيل بس) ' + JSON.stringify({ api_list: S.api_list, dl: st.apiDl, st: A0.st, d: A0.dl })); }
+  // ── مفتاح الإيقاف BM_STMT_DL2=0 ⇒ السلوك القديم (اليدوي بيمنع تنزيل المكتمل ⇒ ولا تنزيل · اليدوي بيفضل منتظر) — ده سبب المشكلة
+  st = fresh(); st.stmtMode = 'dl902'; st.stmtNoForm = 'none';
+  console.log('▶ (903) BM_STMT_DL2=0 ⇒ السلوك القديم');
+  { const { code: cF } = await run(port, { BM_ALIVE_MS: '1000', BM_STMT_DL2: '0' }); const S = ((st.finish && st.finish.p_report) || {}).stmt || {}, rp = (st.stmtReqPut && st.stmtReqPut.p_rows) || [];
+    ok(cF === 0 && S.downloaded === 0 && !(st.apiDl || []).length && !S.api_list && !rp.some((x) => x.qid) && (S.accts || []).every((a) => a.st === 'form-miss'),
+      '(903) الإيقاف: السلوك القديم بالظبط (المكتمل ما اتنزّلش واليدوي فضل منتظر) ' + JSON.stringify({ dl: S.downloaded, accts: (S.accts || []).map((a) => a.st) })); }
 
   st = fresh(); st.stopMode = true;
   console.log('▶ إيقاف من المستخدم (bm_job_alive ⇒ stop)');
