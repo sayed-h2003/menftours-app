@@ -1378,6 +1378,7 @@ export function visaStMsgs(p, lim) {
         '👥 العميل: <b>' + D(r.c) + '</b>',
         '🎫 التأشيرة: ' + D(r.vno) + (r.mofa ? ' · موفا ' + esc(r.mofa) : '') + ' · ' + D(r.vst) + ' · ' + D(r.vtype) + (r.vext ? ' · تمديد: ' + esc(r.vext) : ''),
         res ? '⛔ الحالة السابقة: ' + D(r.pst || VST_LBL[r.prev]) + '\n🔄 الحالة الجديدة: <b>' + D(r.evst || r.st) + '</b>\n🕒 وقت التغيير: ' + D(r.chg)
+          + (r.ndays ? '\n🗓 <b>مدة البرنامج: ' + esc(r.ndays) + ' يوم · نهاية البرنامج: ' + D(r.xexp) + '</b>' + (r.xpast ? ' <i>(فاتت — نسك لسه ما سجّلش مدة جديدة)</i>' : '') : '')   /* (723) التمديد = مدة برنامج جديدة في نسك */
           : '📌 حالة المعتمر: <b>' + D(r.st || r.evst) + '</b>',
         '🛬 الدخول: ' + D(r.entry) + ' ' + D(r.etime) + ' · ✈️ ' + D(r.flt) + ' · 🏢 ' + D(r.port),
         '⏳ إقامة <b>' + D(r.stay) + '</b> يوم / برنامج ' + D(r.prog) + ' يوم · 🔢 الحدود: <code>' + D(r.border) + '</code>'];

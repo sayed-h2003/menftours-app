@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V4.913  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V4.915  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -6192,6 +6192,7 @@ input[type="date"]:not(:focus):not(:valid) {
   #section-visas, .vz-dlg, .mf-dlg{ --vzG:#0b7a5e; --vzGD:#075c46; --vzGL:#e7f6f1; --vzGold:#c98a1e; --vzInk:#153b32;
     --vzBorder:#cfe6de; --vzSurf:#f4fbf8; --vzLbl:#3b6b5e; }
   #section-visas .vz-latin, .mf-dlg .vz-latin{ direction:ltr; unicode-bidi:embed; display:inline-block; font-variant-numeric:tabular-nums; }
+  /* (V4.915) تبويبات شاشة التجاوزات */ .vst-tabs{display:flex;flex-wrap:wrap;gap:6px;border-bottom:2px solid #e2e8f0;padding-bottom:6px} .vst-tab{background:#f8fafc;border:1px solid #e2e8f0;border-radius:999px;padding:4px 12px;font-weight:700;font-size:13px;cursor:pointer;color:#334155} .vst-tab.on{background:#b91c1c;border-color:#b91c1c;color:#fff} .vst-tab .vst-n{background:rgba(0,0,0,.08);border-radius:999px;padding:0 7px;font-size:12px} .vst-tab.on .vst-n{background:rgba(255,255,255,.25)}
   #section-visas .vz-bar{ background:#fff; border:1px solid var(--vzBorder); border-radius:13px; padding:11px 13px; box-shadow:0 1px 3px rgba(11,122,94,.06); }
   /* (V4.319) صندوق اختيار المعتمرين داخل نوافذ التأشيرات (.vz-dlg — النموذج المنفرد وبطاقات الربط الجماعي) بنفس شكل الشاشة */
   .vz-dlg .vz-bar{ background:#fff; border:1px solid var(--vzBorder); border-radius:13px; padding:11px 13px; box-shadow:0 1px 3px rgba(11,122,94,.06); }
@@ -13402,7 +13403,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "4.913";
+var CLIENT_APP_VERSION = "4.915";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -56079,7 +56080,7 @@ function vzMasarRpc_(name, body, cb) {
 /* 🚨 (V4.897 · 677) تنبيهات حالة المعتمر في نسك: تجاوز مدة البرنامج / متأخر +90 يوم (أحمر) · خرج من المملكة بعد تجاوز (أخضر).
    زر «🚨 تجاوزات (n)» في شاشة التأشيرات: الحاليين متجمّعين برحلتنا + نسبة كل وكيل + آخر التحولات (14 يوم) + أنماط الحالات للمدير.
    تفاصيل تنبيه الجرس: الجدول الكامل (نفس أعمدة صف شاشة التأشيرات + بياناتنا) من masar_st_batch_get. الإيقاف: localStorage.v897_off_visast='1' */
-var VST_ = { d: null, v: null, at: 0, err: '' };
+var VST_ = { d: null, v: null, at: 0, err: '', tab: '*' };   /* tab (V4.915): الشركة المختارة في شاشة التجاوزات ('*' = الكل) */
 var VST_LBL_ = { ovr: 'تجاوز مدة البرنامج', l90: 'متأخر عن المغادرة +90 يوم', out: 'خرج من المملكة', res: 'تغيّرت حالة متجاوز' };
 function vstOn_() { try { return localStorage.getItem('v897_off_visast') !== '1'; } catch (e) { return true; } }
 /* 🔄 (V4.899 · 685) res = متجاوز (تجاوز/+90) اتحوّل لأي حالة تانية ⇒ أزرق «اتحلّت؟» + الحالة السابقة → الجديدة + وقت التغيير. الإيقاف: localStorage.v899_off_vstres='1' (العرض العادي) */
@@ -56125,6 +56126,7 @@ function vstTable_(rows, cls) {
     ['رقم الحدود', function (r) { return '<span class="vz-latin">' + esc(r.border || '—') + '</span>'; }], ['نوع الدخول', function (r) { return esc(r.vtype || '—'); }],
     ['انتهاء الجواز', function (r) { return esc(r.pexp || '—'); }]];
   if (res) cols.splice(6, 0, ['وقت التغيير', function (r) { return '<b style="color:#1d4ed8;white-space:nowrap">' + esc(r.chg || '—') + '</b>'; }]);
+  if (res && vstTabsOn_()) cols.splice(7, 0, ['مدة البرنامج / نهايته المتوقعة', function (r) { var x = vstExt_(r); return x ? '<b style="color:' + (x.past ? '#b45309' : '#0f766e') + ';white-space:nowrap">' + x.n + ' يوم · ' + esc(x.x || '—') + '</b>' + (x.past ? '<div class="text-muted" style="font-size:10.5px">فاتت — نسك لسه ما سجّلش مدة جديدة</div>' : '') : '—'; }]);   /* (V4.915 · 723) */
   if (out) cols.push(['الخروج', function (r) { return '<b style="color:#15803d">' + esc((r.exit || '—') + ' ' + (r.xtime || '—')) + '</b>'; }], ['رحلة المغادرة', function (r) { return '<span class="vz-latin">' + esc(r.dflt || '—') + '</span>'; }], ['منفذ الخروج', function (r) { return esc(r.xport || '—'); }]);
   cols.push(['الشركة', function (r) { return esc(r.co || '—'); }], ['الوكيل السعودي', function (r) { return esc(r.ag || r.agent || r.mag || '—'); }], ['المجموعة', function (r) { return '<span class="vz-latin">' + esc(r.gno || '—') + '</span>' + (r.gname ? '<div class="text-muted" style="font-size:10.5px">' + esc(r.gname) + '</div>' : ''); }]);
   var th = '<tr>' + cols.map(function (c) { return '<th style="white-space:nowrap;background:#f1f5f9;padding:5px 7px;font-size:11.5px">' + c[0] + '</th>'; }).join('') + '</tr>';
@@ -56282,9 +56284,10 @@ function vstRender_() {
     (d.admin && d.send === false ? '<div class="alert alert-warning small py-1 mb-2">⏸ إرسال التنبيهات (جرس + تليجرام) لسه مقفول من بوابة <b>visa_st_send</b> — بيتفتح من مفاتيح الإيقاف بعد نشر تحديث تليجرام. الرصد شغال والشاشة دي محدّثة.</div>' : '') +
     (chips ? '<div class="mb-2"><div class="small fw-bold mb-1">📊 نسبة التجاوز لكل وكيل (تجاوز + 90 يوم ÷ اللي دخلوا)</div>' + chips + '</div>' : '') +
     (coChips ? '<div class="mb-2" id="vstCoRates"><div class="small fw-bold mb-1">🏢 نسبة التجاوز لكل شركة مصرية (تجاوز + 90 يوم ÷ اللي دخلوا)</div>' + coChips + '</div>' : '') +
+    (vstTabsOn_() ? vstCoTabs_(cur) :   /* (V4.915) تبويب لكل شركة + مشاركة */
     (ovr.length ? '<h6 class="fw-bold mt-3" style="color:#b91c1c">🔴 تجاوز مدة البرنامج (' + ovr.length + ')</h6>' + vstTable_(ovr, 'ovr') : '') +
     (l90.length ? '<h6 class="fw-bold mt-3" style="color:#991b1b">🔴 متأخر عن المغادرة +90 يوم (' + l90.length + ')</h6>' + vstTable_(l90, 'l90') : '') +
-    (!cur.length ? '<div class="alert alert-success my-2">✅ مفيش معتمر متجاوز دلوقتي.</div>' : '') +
+    (!cur.length ? '<div class="alert alert-success my-2">✅ مفيش معتمر متجاوز دلوقتي.</div>' : '')) +
     '<details class="mt-3"' + (cur.length ? '' : ' open') + '><summary style="cursor:pointer;font-weight:700">🕘 آخر التحوّلات (14 يوم)</summary>' + evh + '</details>' + cfg;
 }
 /* 📨 (مراجعة 677) ملخص المتجاوزين الحاليين — للمدير بس، مرة بالطلب (الخادم: مرة كل 10 د بالكتير) — نفس الجدول الأحمر في الجرس وتليجرام */
@@ -56324,6 +56327,102 @@ function vstNotifDetail_(n) {
     bx.innerHTML = '<div class="small mb-1"><b>' + vzEsc(j.co || '') + '</b> · وكيل ' + vzEsc(j.agent || '') + ' · ' + j.n + ' معتمر</div>' + vstTable_(j.rows, j.cls);
   });
   return true;
+}
+/* 🏢 (V4.915) شاشة التجاوزات: تبويب لكل شركة («الكل» + كل شركة بعددها) + لكل تبويب: مشاركة PDF · مشاركة صورة 4K · نسخ صورة 4K للحافظة · حفظ.
+   الصورة: html2canvas على نسخة مخفية بعرض 1600 ومقياس 2.4 ⇒ 3840 بكسل عرض. الـPDF: html2pdf (A4 عرضي). الإيقاف: localStorage.v915_off_vsttabs='1' (العرض القديم بلا تبويبات)
+   + (723) عمود «مدة البرنامج / نهايته المتوقعة» لتغيّر الحالة (التمديد بيتسجل في نسك بمدة برنامج جديدة): من الصف (ndays/xexp/xpast) أو محسوب هنا من prog + تاريخ الدخول */
+function vstTabsOn_() { try { return localStorage.getItem('v915_off_vsttabs') !== '1'; } catch (e) { return true; } }
+function vstExt_(r) {   // المدة = «مده البرنامج» الحالية في نسك (prog) · النهاية = الدخول + المدة · فاتت ⇒ past
+  if (!r) return null;
+  var n = r.ndays ? +r.ndays : parseInt(String(r.prog || '').replace(/[٠-٩]/g, function (d) { return '٠١٢٣٤٥٦٧٨٩'.indexOf(d); }), 10);
+  if (!(n >= 1 && n <= 365)) return null;
+  var x = r.xexp || '', past = r.xpast === true, e = String(r.entry || '').match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+  if (!x && e) { var d = new Date(+e[3], +e[2] - 1, +e[1] + n); x = ('0' + d.getDate()).slice(-2) + '/' + ('0' + (d.getMonth() + 1)).slice(-2) + '/' + d.getFullYear(); var t = new Date(); t.setHours(0, 0, 0, 0); past = d < t; }
+  return { n: n, x: x, past: past };
+}
+function vstCoKey_(r) { return (r && r.co) || 'مش مربوط برحلة عندنا'; }
+function vstCoList_(cur) {
+  var m = {}, order = [];
+  (cur || []).forEach(function (r) { var k = vstCoKey_(r); if (!m[k]) { m[k] = 0; order.push(k); } m[k]++; });
+  order.sort(function (a, b) { return m[b] - m[a] || a.localeCompare(b, 'ar'); });
+  return order.map(function (k) { return { co: k, n: m[k] }; });
+}
+function vstCoRows_(cur, co) { return co === '*' ? (cur || []) : (cur || []).filter(function (r) { return vstCoKey_(r) === co; }); }
+function vstCoTabs_(cur) {
+  var esc = vzEsc, cos = vstCoList_(cur), cur0 = VST_.tab || '*';
+  if (cur0 !== '*' && !cos.some(function (c) { return c.co === cur0; })) cur0 = VST_.tab = '*';
+  if (!cur.length) return '<div class="alert alert-success my-2">✅ مفيش معتمر متجاوز دلوقتي.</div>';
+  var tab = function (co, lbl, n) { return '<button type="button" class="vst-tab' + (co === cur0 ? ' on' : '') + '" data-co="' + esc(co) + '" onclick="vstTabSet_(this.getAttribute(\'data-co\'))">' + esc(lbl) + ' <span class="vst-n">' + n + '</span></button>'; };
+  return '<div class="vst-tabs mt-3" role="tablist">' + tab('*', '🏢 الكل', cur.length) + cos.map(function (c) { return tab(c.co, c.co, c.n); }).join('') + '</div>' +
+    '<div id="vstTabBody">' + vstTabBody_(cur, cur0) + '</div>';
+}
+function vstTabBody_(cur, co) {
+  var rows = vstCoRows_(cur, co), ovr = rows.filter(function (r) { return r.cls === 'ovr'; }), l90 = rows.filter(function (r) { return r.cls === 'l90'; }), esc = vzEsc;
+  var bar = '<div class="d-flex gap-2 flex-wrap align-items-center my-2" id="vstShareBar">' +
+    '<span class="small text-muted">' + (co === '*' ? 'كل الشركات' : esc(co)) + ' · ' + rows.length + ' معتمر</span>' +
+    '<button class="btn btn-sm btn-outline-danger ms-auto" onclick="vstPdf_(this)" title="ملف PDF (A4 عرضي) — مشاركة أو تنزيل">📄 مشاركة PDF</button>' +
+    '<button class="btn btn-sm btn-outline-primary" onclick="vstImg_(this, \'share\')" title="صورة PNG عرض 3840 بكسل — مشاركة أو تنزيل">🖼 مشاركة صورة 4K</button>' +
+    '<button class="btn btn-sm btn-outline-secondary" onclick="vstImg_(this, \'copy\')" title="نسخ الصورة 4K للحافظة (الصق في واتساب/تليجرام)">📋 نسخ صورة 4K</button>' +
+    '<button class="btn btn-sm btn-outline-secondary" onclick="vstImg_(this, \'save\')" title="حفظ الصورة 4K على الجهاز">⬇ حفظ</button></div>';
+  return bar + '<div id="vstTabTables">' +
+    (ovr.length ? '<h6 class="fw-bold mt-2" style="color:#b91c1c">🔴 تجاوز مدة البرنامج (' + ovr.length + ')</h6>' + vstTable_(ovr, 'ovr') : '') +
+    (l90.length ? '<h6 class="fw-bold mt-3" style="color:#991b1b">🔴 متأخر عن المغادرة +90 يوم (' + l90.length + ')</h6>' + vstTable_(l90, 'l90') : '') +
+    (!rows.length ? '<div class="alert alert-success my-2">✅ مفيش متجاوز للشركة دي.</div>' : '') + '</div>';
+}
+function vstTabSet_(co) {
+  VST_.tab = co || '*';
+  var b = document.getElementById('vstTabBody'); if (b) b.innerHTML = vstTabBody_((VST_.d && VST_.d.cur) || [], VST_.tab);
+  document.querySelectorAll('.vst-tab').forEach(function (t) { t.classList.toggle('on', t.getAttribute('data-co') === VST_.tab); });
+}
+function vstShareName_(ext) { var co = VST_.tab && VST_.tab !== '*' ? VST_.tab : 'كل الشركات', d = new Date(); return 'تجاوزات ' + co.replace(/[\\/:*?"<>|]/g, ' ') + ' ' + d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2) + '.' + ext; }
+/* نسخة مخفية للتصوير: رأس (الشركة · التاريخ · الأعداد) + نفس الجداول بعرض ثابت 1600 */
+function vstShareNode_() {
+  var cur = (VST_.d && VST_.d.cur) || [], co = VST_.tab || '*', rows = vstCoRows_(cur, co), ovr = rows.filter(function (r) { return r.cls === 'ovr'; }).length, l90 = rows.length - ovr, esc = vzEsc;
+  var t = document.getElementById('vstTabTables'), w = document.createElement('div');
+  w.setAttribute('dir', 'rtl'); w.className = 'vst-shot';
+  w.style.cssText = 'position:fixed;left:-20000px;top:0;width:1600px;background:#fff;color:#0f172a;padding:28px 32px;font-family:inherit;z-index:-1';
+  w.innerHTML = '<div style="display:flex;align-items:center;gap:14px;border-bottom:3px solid #b91c1c;padding-bottom:10px;margin-bottom:12px"><div style="font-size:30px;font-weight:900;color:#b91c1c">🚨 تجاوزات المعتمرين في نسك</div>' +
+    '<div style="font-size:20px;font-weight:800">' + esc(co === '*' ? 'كل الشركات' : co) + '</div><div style="margin-inline-start:auto;font-size:15px;color:#475569">' + esc(new Date().toLocaleString('ar-EG')) + '</div></div>' +
+    '<div style="display:flex;gap:10px;margin-bottom:10px;font-size:16px;font-weight:800"><span style="background:#fef2f2;border:1px solid #fecaca;border-radius:10px;padding:5px 12px;color:#b91c1c">🔴 تجاوز مدة البرنامج: ' + ovr + '</span><span style="background:#fef2f2;border:1px solid #fecaca;border-radius:10px;padding:5px 12px;color:#991b1b">🔴 متأخر +90 يوم: ' + l90 + '</span><span style="background:#f1f5f9;border-radius:10px;padding:5px 12px;color:#334155">الإجمالي: ' + rows.length + '</span></div>' +
+    (t ? t.innerHTML : '') + '<div style="margin-top:12px;font-size:13px;color:#64748b;border-top:1px solid #e2e8f0;padding-top:6px">Smart Manager Pro · البيانات من نسك مسار وقت التصوير</div>';
+  w.querySelectorAll('[style*="overflow:auto"]').forEach(function (d) { d.style.overflow = 'visible'; });
+  w.querySelectorAll('table').forEach(function (tb) { tb.style.fontSize = '13px'; tb.style.tableLayout = 'auto'; tb.style.width = '100%'; });
+  w.querySelectorAll('tr').forEach(function (tr) { tr.style.pageBreakInside = 'avoid'; });
+  document.body.appendChild(w); return w;
+}
+function vstCanvas_(scale) {
+  if (typeof html2canvas !== 'function') return Promise.reject(new Error('html2canvas'));
+  var w = vstShareNode_();
+  return new Promise(function (ok) { setTimeout(ok, 60); }).then(function () { return html2canvas(w, { scale: scale, backgroundColor: '#fff', useCORS: true, logging: false, windowWidth: 1600 }); })
+    .then(function (cv) { w.remove(); return cv; }, function (e) { w.remove(); throw e; });
+}
+function vstPngBlob_() { return vstCanvas_(2.4).then(function (cv) { return new Promise(function (ok, no) { cv.toBlob(function (b) { if (b) ok(b); else no(new Error('png')); }, 'image/png'); }); }); }
+function vstDownload_(b, nm) { var a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = nm; document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 4000); }
+function vstShareBlob_(b, nm, mime) {
+  try {
+    var f = new File([b], nm, { type: mime });
+    if (navigator.share && navigator.canShare && navigator.canShare({ files: [f] })) return navigator.share({ files: [f], title: nm }).then(function () { return 'shared'; }, function (e) { if (e && e.name === 'AbortError') return 'abort'; vstDownload_(b, nm); return 'dl'; });
+  } catch (e) {}
+  vstDownload_(b, nm); return Promise.resolve('dl');
+}
+function vstImg_(btn, how) {   // how: 'share' | 'copy' | 'save' — النسخ للحافظة بيبدأ جوه الضغطة (وعد الصورة) علشان المتصفح يسمح
+  var nm = vstShareName_('png'), res, rej, pr = new Promise(function (a, b) { res = a; rej = b; }), clipP = null; pr.catch(function () {});
+  if (how === 'copy') { try { if (navigator.clipboard && navigator.clipboard.write && window.ClipboardItem) clipP = navigator.clipboard.write([new ClipboardItem({ 'image/png': pr })]).then(function () { return true; }, function () { return false; }); } catch (eC) { clipP = null; } }
+  if (btn) btn.disabled = true; showToast('⏳ بجهّز صورة 4K…');
+  var bp = vstPngBlob_(); bp.then(res, rej);
+  bp.then(function (b) {
+    if (how === 'copy') return (clipP || Promise.resolve(false)).then(function (okc) { if (okc) showToast('✅ اتنسخت الصورة للحافظة — الصقها في واتساب/تليجرام'); else { vstDownload_(b, nm); showToast('المتصفح ما سمحش بالنسخ — اتنزّلت الصورة بدل كده', true); } });
+    if (how === 'save') { vstDownload_(b, nm); showToast('✅ اتحفظت ' + nm); return; }
+    return vstShareBlob_(b, nm, 'image/png').then(function (r) { if (r === 'dl') showToast('المشاركة المباشرة مش متاحة هنا — اتنزّلت الصورة'); });
+  }).catch(function (e) { showToast('تعذّر تجهيز الصورة: ' + (e && e.message || e), true); }).then(function () { if (btn) btn.disabled = false; });
+}
+function vstPdf_(btn) {   // PDF من نفس صورة الـ4K (مقياس 2): html2pdf من canvas ⇒ A4 عرضي والصورة بتتقطّع صفحات تلقائياً
+  if (typeof html2pdf !== 'function') { showToast('مكتبة PDF مش محمّلة', true); return; }
+  var nm = vstShareName_('pdf'); if (btn) btn.disabled = true; showToast('⏳ بجهّز ملف PDF…');
+  vstCanvas_(2).then(function (cv) {
+    return html2pdf().set({ margin: 6, filename: nm, image: { type: 'jpeg', quality: 0.92 }, jsPDF: { unit: 'mm', format: 'a4', orientation: 'landscape' } }).from(cv, 'canvas').toPdf().output('blob');
+  }).then(function (b) { return vstShareBlob_(b, nm, 'application/pdf').then(function (r) { if (r === 'dl') showToast('✅ اتنزّل ' + nm); }); })
+    .catch(function (e) { showToast('تعذّر تجهيز PDF: ' + (e && e.message || e), true); }).then(function () { if (btn) btn.disabled = false; });
 }
 /* 📈 (V4.897 · 678) مؤشرات نسك — لوحة «منطقة الاستقبال» كما التقطها سكربت المزامنة (قراءة فقط). العرض عام (مش عارفين أسماء الحقول بالظبط):
    كروت + جداول الصفحة + ردود الـAPI (جدول لو مصفوفة صفوف، كروت لو أرقام) + تفصيل الصف بالضغط · ربط أي رقم جواز/حدود بعميلنا ورحلتنا. الإيقاف: localStorage.v897_off_kpi='1' */
@@ -57723,17 +57822,20 @@ function bmxSyncStop_() {
     clearTimeout(BMX._sp); BMX._sp = setTimeout(bmxSyncPoll_, 1500);
   });
 }
-function bmBalSyncNow_() {
+function bmCardsSyncOn_() { try { return localStorage.getItem('v914_off_bmcardsbtn') !== '1'; } catch (e) { return true; } }
+/* (V4.914 · 721) زرار منفصل «💳📑 مزامنة البطاقات والكشوف»: نفس المسار بـ scope:'cards' ⇒ القاعدة تعلّم الطلب ⇒ السكربت يقرأ الأرصدة + البطاقات + الكشوف بميزانية أكبر (من غير شاشات التحويلات). «مزامنة الآن» بقت أرصدة + تحويلات بس. الإيقاف: localStorage.v914_off_bmcardsbtn='1' */
+function bmBalSyncNow_(scope) {
+  scope = scope === 'cards' ? 'cards' : '';
   var c = (window.__hbSupaCfg && window.__hbSupaCfg()) || null;
   if (!c || !c.url || !c.token) { _showPopup('الاتصال بقاعدة البيانات غير متاح الآن', 'error'); return; }
-  var btn = document.getElementById('bmBalSyncBtn'), msg = document.getElementById('bmBalSyncMsg');
+  var btn = document.getElementById(scope ? 'bmCardsSyncBtn' : 'bmBalSyncBtn'), msg = document.getElementById('bmBalSyncMsg');
   var say = function (h) { if (msg) msg.innerHTML = h; };
   if (btn) { if (btn.dataset.busy === '1') return; btn.dataset.busy = '1'; btn.disabled = true; }
   say('<span class="text-muted">⏳ بيطلب المزامنة من البنك…</span>');
-  fetch(c.url + '/functions/v1/bm', { method: 'POST', headers: { apikey: c.anon, Authorization: 'Bearer ' + c.token, 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'run', kind: 'balance', login: String(BMB.co) === '*' ? null : Number(BMB.co) }) })
+  fetch(c.url + '/functions/v1/bm', { method: 'POST', headers: { apikey: c.anon, Authorization: 'Bearer ' + c.token, 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ action: 'run', kind: 'balance', login: String(BMB.co) === '*' ? null : Number(BMB.co) }, scope ? { scope: scope } : {})) })
     .then(function (r) { return r.json().catch(function () { return { ok: false, err: 'HTTP ' + r.status }; }); })
     .then(function (j) {
-      if (j && j.ok) { var nn = +j.n || 1; try { BMX.syncAt = Date.now(); BMX.stDone = ''; setTimeout(bmxSyncPoll_, 4000); } catch (eSp) {} var par = bm878On_('par'); say('<span class="text-success">✓ المزامنة بدأت — ' + (j.all ? ('كل الشركات (' + nn + ') ' + (par && nn > 1 ? 'مع بعض (لحد 4 في نفس الوقت)' : 'واحدة ورا التانية')) : 'الشركة المختارة بس') + '. حوالي ' + bmSyncMins_(nn, par) + ' دقيقة؛ العرض بيتحدّث لوحده، أو اضغط «تحديث العرض».</span>'); [90, 210, 330, 450, 570, 690].slice(0, Math.min(6, nn + 1)).forEach(function (s) { setTimeout(function () { try { bmBalLoad_(); } catch (e) { } }, s * 1000); }); }
+      if (j && j.ok) { var nn = +j.n || 1; try { BMX.syncAt = Date.now(); BMX.stDone = ''; setTimeout(bmxSyncPoll_, 4000); } catch (eSp) {} var par = bm878On_('par'); say('<span class="text-success">✓ ' + (scope ? 'مزامنة البطاقات والكشوف بدأت' : 'المزامنة بدأت') + ' — ' + (j.all ? ('كل الشركات (' + nn + ') ' + (par && nn > 1 ? 'مع بعض (لحد 4 في نفس الوقت)' : 'واحدة ورا التانية')) : 'الشركة المختارة بس') + '. حوالي ' + bmSyncMins_(nn, par) + ' دقيقة؛ العرض بيتحدّث لوحده، أو اضغط «تحديث العرض».</span>'); [90, 210, 330, 450, 570, 690].slice(0, Math.min(6, nn + 1)).forEach(function (s) { setTimeout(function () { try { bmBalLoad_(); } catch (e) { } }, s * 1000); }); }
       else if (j && j.skip === 'off-hours') say('<span class="text-warning">المزامنة متاحة من 10 الصبح لـ 12 بالليل.</span>');
       else if (j && j.skip === 'bad-login') say('<span class="text-warning">الشركة دي مش جاهزة للمزامنة (متعطّلة أو بياناتها ناقصة) — راجعها في «إدارة الشركات».</span>');
       else if (j && j.skip === 'cooldown') say('<span class="text-warning">⏱️ لازم 5 دقايق بين كل مزامنة والتانية لنفس الشركة (عشان البنك ما يقفلش الدخول) — جرّب بعد ' + (+j.wait > 60 ? Math.ceil(+j.wait / 60) + ' دقيقة' : (+j.wait || 60) + ' ثانية') + '.</span>');
@@ -57794,7 +57896,7 @@ function bmBalRender_() {
   }).join('');
   b.innerHTML = (d.on ? '' : '<div class="alert alert-warning py-1 small">القراءة الدورية موقوفة من مفتاح الإيقاف (bm_bal) — البيانات المعروضة من آخر قراءة.</div>')
     + '<div class="d-flex justify-content-between flex-wrap gap-2 align-items-center mb-2"><span class="small text-muted">آخر قراءة من البنك: <b>' + (d.checked_at ? bmAt_(d.checked_at) : 'لسه مفيش') + '</b> · القراءة بتحصل تلقائياً كل ساعتين تقريباً في ساعات العمل.</span>'
-    + '<div class="d-flex gap-2 align-items-center flex-wrap">' + coSel + '<button class="btn btn-sm btn-success" id="bmBalSyncBtn" onclick="bmBalSyncNow_()" title="تقرأ الأرصدة من البنك الآن (قراءة فقط) حسب الاختيار: «كل الشركات» ⇒ الكل واحدة ورا التانية، شركة واحدة ⇒ هي بس. دقيقة–دقيقتين لكل شركة.">🔄 ' + E(bmSyncLbl_(logins)) + '</button>'
+    + '<div class="d-flex gap-2 align-items-center flex-wrap">' + coSel + '<button class="btn btn-sm btn-success" id="bmBalSyncBtn" onclick="bmBalSyncNow_()" title="تقرأ الأرصدة من البنك الآن (قراءة فقط) حسب الاختيار: «كل الشركات» ⇒ الكل واحدة ورا التانية، شركة واحدة ⇒ هي بس. دقيقة–دقيقتين لكل شركة.">🔄 ' + E(bmSyncLbl_(logins)) + '</button>' + (bmCardsSyncOn_() ? '<button class="btn btn-sm btn-outline-primary" id="bmCardsSyncBtn" onclick="bmBalSyncNow_(\'cards\')" title="مزامنة يدوية منفصلة: الأرصدة + حركات البطاقات + طلب/تنزيل كشوف الحساب (قراءة فقط، 3–4 دقايق لكل شركة)">💳📑 مزامنة البطاقات والكشوف</button>' : '')
     + '<button class="btn btn-sm btn-outline-secondary" onclick="bmBalLoad_()">↻ تحديث العرض</button></div></div>'
     + '<div id="bmBalSyncMsg" class="small"></div>'
     + bmCurTotals_(fAccs)
@@ -58025,7 +58127,7 @@ function bmxInit_() {
   if (!document.getElementById('bmxOv')) {
     root.innerHTML = '<div id="bmxOv"><div class="bx-box"><div class="bx-hd"><div class="bx-th"><h2 class="bx-ttl">🏦 البنوك — بنك مصر</h2>'
       + '<div class="d-flex align-items-center gap-2 flex-wrap"><span class="small" style="color:#cbd5e1">آخر مزامنة: <b id="bmxLast">—</b></span>'
-      + (bmCan_('sync') ? '<button class="btn btn-sm btn-warning fw-bold" id="bmBalSyncBtn" onclick="bmBalSyncNow_()">🔄 مزامنة الآن</button>' : '')
+      + (bmCan_('sync') ? '<button class="btn btn-sm btn-warning fw-bold" id="bmBalSyncBtn" onclick="bmBalSyncNow_()">🔄 مزامنة الآن</button>' + (bmCardsSyncOn_() ? '<button class="btn btn-sm btn-outline-light" id="bmCardsSyncBtn" onclick="bmBalSyncNow_(\'cards\')" title="مزامنة يدوية منفصلة: الأرصدة + حركات البطاقات + طلب/تنزيل كشوف الحساب (قراءة فقط، 3–4 دقايق لكل شركة)">💳📑 البطاقات والكشوف</button>' : '') : '')
       + '<button class="btn btn-sm btn-outline-light" onclick="bmxLoad_()" title="تحديث العرض">↻</button></div></div>'
       + '<div class="bx-tabs" id="bmxTabs"></div></div>'
       + '<div class="bx-bd"><div id="bmxHold"></div><div id="bmxSyncSt" class="mb-1" style="display:none"></div><div id="bmBalSyncMsg" class="small mb-1"></div><div id="bmxBody"><div class="text-muted p-3">⏳ جارٍ التحميل…</div></div></div></div><div id="bmxMd"></div></div>';
@@ -58068,6 +58170,7 @@ function bmxSyncPoll_() {
     } else if (BMX.stDone) h = BMX.stDone;
     box.innerHTML = h; box.style.display = h ? '' : 'none';
     var btn = document.getElementById('bmBalSyncBtn'); if (btn && btn.dataset.busy !== '1') btn.disabled = !!r || !!q.length;
+    var btn2 = document.getElementById('bmCardsSyncBtn'); if (btn2 && btn2.dataset.busy !== '1') btn2.disabled = !!r || !!q.length;
     BMX._sp = setTimeout(bmxSyncPoll_, active ? 15000 : 90000);
   });
 }

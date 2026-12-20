@@ -59,7 +59,9 @@ Deno.serve(async (req) => {
     // login: null/'*' = كل الشركات · رقم صحيح ≥ 0 = شركة واحدة (0 = الحساب الأساسي)
     const raw = b.login, pl = raw === null || raw === undefined || raw === '*' || raw === '' ? null : Number(raw);
     if (pl !== null && !(Number.isInteger(pl) && pl >= 0 && pl < 1e12)) return json({ ok: false, err: 'bad-login' }, 400);
-    const qb = await rpc('bm_balance_req', { p_login: pl }, auth);
+    // (721 · V4.914) scope: 'cards' = زرار «مزامنة البطاقات والكشوف» المنفصل (بيتبعت بس لو موجود عشان القاعدة القديمة تفضل شغالة)
+    const scope = b.scope === 'cards' ? 'cards' : '';
+    const qb = await rpc('bm_balance_req', scope ? { p_login: pl, p_scope: scope } : { p_login: pl }, auth);
     if (!qb.ok) return json({ ok: false, err: qb.status === 403 || qb.data?.code === '42501' ? 'admin' : (qb.data?.code === 'PGRST202' ? 'no-621' : 'db') }, qb.status === 403 ? 403 : 200);
     if (!qb.data?.ok) return json(qb.data || { ok: false, err: 'db' });
     const db = await dispatchWf(WF_BAL, {});

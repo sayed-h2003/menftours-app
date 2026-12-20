@@ -39,6 +39,7 @@ async function rpc(fn, body) {
 // ===== الحالة =====
 let ORIGIN = '', API_PREFIX = '', CIF = '', curPage = 'start';
 let ctx = null, page = null, browser = null, timedOut = false, LOGGED_IN = false, AUTH_SENT = false;
+let BYPASS = '', LITE = false, SCOPE = '';   // (V4.914) قيمة رأس bypass-logout زي ما البوابة بتبعته في الدخول (بيتبعت في الخروج) · الوضع الخفيف للمزامنة المجدولة
 let USER_STOP = false, LAST_URL = '';   // (V4.878 · 639) «⏹ إيقاف المزامنة» من الشاشة ⇒ نوقف الخطوة الحالية بسرعة، والخروج من البنك بيحصل دايماً
 const AUTH_HDR = {};          // authorization + رؤوس الجلسة (ذاكرة بس)
 const PROTO = {};             // قالب رؤوس من نداء محمي حقيقي (x-form-id/x-locale/…) — محتفظ بيه للتشخيص (مش بنبني نداء أرصدة بإيدينا)
@@ -98,7 +99,7 @@ function onRequest(rq) {
   const u = rq.url(); if (!sameOrigin(u)) return;
   let p = ''; try { p = new URL(u).pathname; } catch { /* */ }
   const h = rq.headers();
-  if (L.isLoginPath(p) && rq.method() === 'POST') { AUTH_SENT = true; API_PREFIX = L.loginPrefix(p); }
+  if (L.isLoginPath(p) && rq.method() === 'POST') { AUTH_SENT = true; API_PREFIX = L.loginPrefix(p); if (h['bypass-logout'] != null && h['bypass-logout'] !== '') BYPASS = String(h['bypass-logout']).slice(0, 40); }
   if (BELL.open && rq.method() !== 'GET') BELL.nonget++;   // (668) القائمة مفتوحة ⇒ أي محاولة كتابة بتتعدّ (والحارس بيمنعها)
   for (const k of Object.keys(h)) if (/^(authorization|x-[\w-]*(auth|token|session|csrf|xsrf)[\w-]*)$/i.test(k) && h[k]) { AUTH_HDR[k] = h[k]; addSecret(String(h[k]).replace(/^Bearer\s+/i, '')); }
   // قالب الرؤوس من أول نداء محمي حقيقي (مش الدخول) — عشان x-form-id/x-locale/queuable
@@ -1175,7 +1176,7 @@ async function cardsRead() {
   if (!CARDS.on || timedOut || !LOGGED_IN) { R.cards = { st: CARDS.on ? 'skip' : 'off' }; log('cards ' + R.cards.st); return; }
   const prev = curPage; curPage = 'cards'; const t0 = Date.now(), C = R.cards = { st: 'run', n_cards: 0, n_tx: 0, rej: 0, nav: [] }; CARDS.run = true;
   const DIAG = env.BM_DIAG !== '0'; if (DIAG) PH.net = []; const diags = [];   // (V4.898) تشخيص «مفيش بطاقات» ولا «المسار غلط». الإيقاف: BM_DIAG=0
-  const budget = () => Date.now() - t0 < (Number(env.BM_CARDS_MS) || 40000) && !timedOut;
+  const budget = () => Date.now() - t0 < (Number(env.BM_CARDS_MS) || (SCOPE === 'cards' ? 100000 : 40000)) && !timedOut;   // (V4.914) زرار البطاقات ⇒ ميزانية أكبر
   const waitCards = (ms) => page.waitForResponse((r) => /\/api\/corporate\//i.test(r.url()) && /card/i.test(r.url()) && (r.request().method() === 'GET' || (r.request().method() === 'POST' && L.guard('POST', r.url(), ORIGIN).rule === 'card-transactions')) && r.status() < 400, { timeout: ms }).then(() => true, () => false);
   try {
     // ① قائمة بطاقات الخصم — بالرابط المباشر (GET) زي صفحات التحويلات
@@ -1717,7 +1718,7 @@ async function stmtAuto(JOB, cfg) {
   if (timedOut || !LOGGED_IN) { R.stmt = { st: 'skip' }; log('stmt skip'); return; }
   const t0 = Date.now(), S = R.stmt = { st: 'run', n: 0, created: 0, downloaded: 0, pending: 0, skipped: 0, posts: 0, rows_new: 0, nav: [], accts: [] };
   Object.defineProperty(S, 'posted', { value: new Set(), enumerable: false }); Object.defineProperty(S, 'job', { value: JOB, enumerable: false });   // (مش في التقرير) الحسابات اللي اتعمل لها POST في اللفة دي
-  const budget = () => Date.now() - t0 < (Number(env.BM_STMT_MS) || 90000) && !timedOut;
+  const budget = () => Date.now() - t0 < (Number(env.BM_STMT_MS) || (SCOPE === 'cards' ? 160000 : 90000)) && !timedOut;   // (V4.914) زرار البطاقات والكشوف ⇒ ميزانية أكبر
   const stRes = await rpc('bm_stmt_auto_state', { p_login: Number(cfg.login_id || 0) });
   if (!stRes.ok || !stRes.data || stRes.data.ok !== true) { S.st = 'db-err'; S.err = String((stRes.data && (stRes.data.err || stRes.data.code || stRes.data.message)) || stRes.status).slice(0, 40); log('stmt db-err'); return; }
   if (stRes.data.on === false) { S.st = 'off-db'; log('stmt off-db'); return; }
@@ -1805,13 +1806,44 @@ async function stmtAuto(JOB, cfg) {
   } finally { STMT.run = false; STMT.armed = null; curPage = prev; if (PH.net) { if (S.diag) S.diag.net = PH.net; PH.net = null; } }
 }
 
+// (V4.914) الخروج من زرار «تسجيل الخروج» بتاع البوابة نفسها (نفس اللي المستخدم بيضغطه) — قبل النداءات المباشرة اللي كانت بترجع 500/444 في 277 من 295 مزامنة.
+//  الضغطات: زرار الخروج، أو فتح قائمة المستخدم في الهيدر الأول، أو تأكيد حوار «هل تريد الخروج؟». الحارس على الـcontext كله ⇒ أي كتابة غير الخروج ممنوعة. الإيقاف BM_UI_LOGOUT=0.
+const LOGOUT_RX = /تسجيل الخروج|تسجيل خروج|^\s*خروج\s*$|log ?out|sign ?out/i;
+async function uiLogout() {
+  if (env.BM_UI_LOGOUT === '0' || !page || page.isClosed() || !LOGGED_IN) return false;
+  const find = async () => {
+    const els = await page.$$('a, button, [role="menuitem"], [role="button"], li, span.nav-link, mat-list-item');
+    for (const e of els) { try { if (!(await e.isVisible())) continue; const t = (((await e.innerText()) || '') + ' ' + ((await e.getAttribute('aria-label')) || '') + ' ' + ((await e.getAttribute('title')) || '')).replace(/\s+/g, ' ').trim(); if (t.length < 60 && LOGOUT_RX.test(t)) return e; } catch { /* */ } }
+    return null;
+  };
+  let el = await find(); R.logout.ui = el ? 'direct' : 'menu';
+  if (!el) {
+    const menus = await page.$$('header button, header a, nav button, [class*="profile" i], [class*="avatar" i], [class*="user-menu" i], [class*="username" i], [aria-haspopup="true"], [aria-haspopup="menu"]');
+    let tried = 0;
+    for (const m of menus) { if (tried >= 6) break; try { if (!(await m.isVisible())) continue; tried++; await m.click({ timeout: 3000 }); await sleep(700); el = await find(); if (el) break; await page.keyboard.press('Escape').catch(() => {}); await sleep(200); } catch { /* */ } }
+  }
+  if (!el) { R.logout.ui = 'no-button'; return false; }
+  const wait = page.waitForResponse((rs) => { try { return sameOrigin(rs.url()) && /logout|log-out|signout|sign-out/i.test(new URL(rs.url()).pathname); } catch { return false; } }, { timeout: 15000 }).catch(() => null);
+  await el.click({ timeout: 5000 }).catch(() => {});
+  await sleep(900);
+  const yes = await firstVisible(['.modal.show button.btn-primary', '.modal.show button:has-text("نعم")', '.modal.show button:has-text("تأكيد")', '.swal2-confirm', '.cdk-overlay-container button:has-text("نعم")', '.cdk-overlay-container button:has-text("تأكيد")', '.cdk-overlay-container button:has-text("تسجيل الخروج")', '[role="dialog"] button:has-text("نعم")', '[role="dialog"] button:has-text("تسجيل الخروج")']);
+  if (yes) { R.logout.ui += '+confirm'; await yes.click({ timeout: 3000 }).catch(() => {}); }
+  const rs = await wait;
+  if (rs) { R.logout.http = rs.status(); R.logout.path = L.maskPath(new URL(rs.url()).pathname); R.logout.ui += ':' + rs.status(); }
+  await page.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {});
+  await sleep(800);
+  return !!(rs && rs.status() < 400) || (await isLoginPage().catch(() => false));
+}
 async function doLogout() {
   if (!ORIGIN) return;
   R.logout.called = true; const t0 = Date.now(); const prev = curPage; curPage = 'logout';
-  const hdr = { ...AUTH_HDR, 'Content-Type': 'application/json', Accept: 'application/json' };
+  let uiOk = false;
+  try { uiOk = await uiLogout(); } catch (eU) { R.logout.ui = 'err:' + safeErr(eU).slice(0, 40); }
+  // (V4.914) النداء المباشر بنفس رؤوس البوابة (x-form-id/x-locale/queuable + bypass-logout زي الدخول) — بس لو الزرار ما نفعش
+  const hdr = { ...reqHeaders({ 'Content-Type': 'application/json' }), ...(BYPASS ? { 'bypass-logout': BYPASS } : {}) };
   const cands = [ORIGIN + API_PREFIX + L.LOGOUT_PATH, ...['corp-logout', 'logout', 'log-out', 'signout', 'sign-out'].map((x) => ORIGIN + API_PREFIX + '/api/corporate/authentication/' + x), ORIGIN + API_PREFIX + '/api/corporate/logout'];
   R.logout.tried = [];
-  for (const u of cands) {
+  for (const u of (uiOk ? [] : cands)) {
     let st = 0;
     try { if (ctx) { const r = await ctx.request.post(u, { headers: hdr, data: '{}', timeout: 15000, failOnStatusCode: false, maxRedirects: 0 }); st = r.status(); await r.dispose(); } }
     catch (e) { st = 0; R.logout.err = safeErr(e); }
@@ -1850,7 +1882,10 @@ function summary(st, stop) {
   const lg = R.login.st === 'ok' ? 'دخل ✓' : 'الدخول: ' + (stop || R.login.st);
   const rd = R.read.st === 'ok' ? (R.read.rows || 0) + ' حساب' : 'القراءة: ' + R.read.st;
   const lo = R.logout.verified === 'yes' ? 'خرج ✓' : R.logout.verified === 'no' ? 'الخروج ما اتأكدش ✗' : 'خرج (' + (R.logout.http || 0) + ')';
-  return [lg, rd, R.store ? ('تغيّر ' + (R.store.changed || 0)) : '', lo, st !== 'ok' && stop ? 'وقف: ' + stop : ''].filter(Boolean).join(' · ');
+  // (V4.914) زرار البطاقات والكشوف ⇒ النتيجة في الملخص نفسه (بتظهر في قائمة المهام)
+  const cx = SCOPE === 'cards' ? ['💳 ' + ((R.cards && R.cards.n_cards != null) ? ((R.cards.n_cards || 0) + ' بطاقة/' + (R.cards.n_tx || 0) + ' حركة' + (R.cardstore && R.cardstore.new != null ? ' (جديد ' + R.cardstore.new + ')' : '')) : ('بطاقات: ' + ((R.cards && (R.cards.why || R.cards.st)) || '—'))),
+    '📑 ' + (R.stmt && R.stmt.n != null ? ('كشوف: طلب ' + (R.stmt.created || 0) + ' · نزّل ' + (R.stmt.downloaded || 0) + ' · صفوف ' + (R.stmt.rows_new || 0) + (R.stmt.accts && R.stmt.accts.length ? ' · ' + R.stmt.accts.map((x) => (x.tail || '') + ':' + (x.st || '')).slice(0, 4).join(' ') : '')) : ('كشوف: ' + ((R.stmt && R.stmt.st) || '—')))] : [];
+  return [lg, rd, R.store ? ('تغيّر ' + (R.store.changed || 0)) : ''].concat(cx).concat([lo, st !== 'ok' && stop ? 'وقف: ' + stop : '']).filter(Boolean).join(' · ');
 }
 
 // ===== (632) الإيصال الرسمي + تفاصيل التحويل — بعد تخزين التحويلات وقبل الخروج. قراءة بس =====
@@ -2036,6 +2071,8 @@ async function main() {
   // (621) كود 10 = مفيش دخول مستحق/مطلوب دلوقتي ⇒ حلقة الـworkflow تقف. أي رد تاني من غير ok (خطأ اتصال) ⇒ 11 (وقف برضه).
   if (!start.ok || !start.data || start.data.ok !== true) { log('skip: ' + String((start.data && (start.data.skip || start.data.err)) || start.status).slice(0, 40)); const sk = start.ok && start.data ? String(start.data.skip || '') : ''; return sk === 'no-cred' ? 1 : sk ? 10 : 11; }   // no-cred: المهمة اتسجلت failed ⇒ اللفة تكمّل للي بعده
   const cfg = start.data, JOB = Number(cfg.id || 0);
+  LITE = cfg.lite === true && env.BM_LITE !== '0'; if (LITE) log('lite mode');
+  SCOPE = cfg.scope === 'cards' ? 'cards' : (cfg.scope === 'full' && cfg.nav === false ? 'manual' : ''); if (SCOPE) log('scope ' + SCOPE);   // (V4.914 · 721) cards = زرار «البطاقات والكشوف» (ميزانية أكبر) · manual = «مزامنة الآن» (من غير بطاقات/كشوف إلا طلب كشف يدوي مفتوح)   // (V4.914 · 721) المجدولة خفيفة: أرصدة + تحويلات بالـAPI بس (الجلسة أقصر)؛ البطاقات/الكشوف/شاشات التحويلات للطلب اليدوي
   if (!(JOB > 0)) { log('bad job'); return 1; }
   let base = null; try { base = new URL(cfg.base); } catch { /* */ }
   const local = base && DRY && ['127.0.0.1', 'localhost'].includes(base.hostname) && base.protocol === 'http:';
@@ -2077,12 +2114,12 @@ async function main() {
     rows = await readBalances();
     try { await txScan(); } catch (eTx) { if (eTx instanceof Stop) throw eTx; R.tx = { err: safeErr(eTx) }; }   // (V4.863) قراءة بس
     // (V4.878 · 639) المزامنة اليدوية من غير شاشات التحويلات (≈75 ث لكل شركة) — القاعدة بترجّع nav:false (p2.bm_fast_manual)؛ المجدولة زي ما هي
-    if (cfg.nav !== false) { try { await txNav(); } catch (eNv) { if (eNv instanceof Stop) throw eNv; R.txnav = { err: safeErr(eNv) }; } }   // (V4.867) شاشات التحويلات زي تسجيل المالك — قراءة بس
-    else { R.txnav = { skip: 'manual' }; log('txnav skipped (manual)'); }
+    if (cfg.nav !== false && !LITE) { try { await txNav(); } catch (eNv) { if (eNv instanceof Stop) throw eNv; R.txnav = { err: safeErr(eNv) }; } }   // (V4.867) شاشات التحويلات زي تسجيل المالك — قراءة بس
+    else { R.txnav = { skip: LITE ? 'lite' : 'manual' }; log('txnav skipped (' + (LITE ? 'lite' : 'manual') + ')'); }
     // (V4.896 · 672) حركات البطاقات — قراءة بس بميزانية ≈40 ث؛ أي فشل ⇒ في التقرير بس (ما يوقّعش المهمة)
-    try { await cardsRead(); } catch (eC) { if (eC instanceof Stop) throw eC; R.cards = { ...(R.cards || {}), st: 'err', err: safeErr(eC) }; }
+    if (LITE || SCOPE === 'manual') R.cards = { st: LITE ? 'lite' : 'manual-skip' }; else try { await cardsRead(); } catch (eC) { if (eC instanceof Stop) throw eC; R.cards = { ...(R.cards || {}), st: 'err', err: safeErr(eC) }; }
     // (V4.896 · 676) كشف الحساب تلقائياً (المرحلة 2 بقرار المالك) — طلب/تنزيل/تخزين؛ أي فشل ⇒ في التقرير بس
-    try { await stmtAuto(JOB, cfg); } catch (eS) { if (eS instanceof Stop) throw eS; R.stmt = { ...(R.stmt || {}), st: 'err', err: safeErr(eS) }; }
+    if ((LITE || SCOPE === 'manual') && cfg.stmt_pending !== true) R.stmt = { st: LITE ? 'lite' : 'manual-skip' }; else try { await stmtAuto(JOB, cfg); } catch (eS) { if (eS instanceof Stop) throw eS; R.stmt = { ...(R.stmt || {}), st: 'err', err: safeErr(eS) }; }
   } catch (e) {
     if (e instanceof Stop) { st = 'stopped'; stop = e.reason; R.stop = { reason: e.reason, detail: String(e.detail || '').slice(0, 60), page: curPage }; if (R.login.st === 'not-run') R.login.st = e.reason; }
     else { st = 'failed'; stop = timedOut ? 'timeout' : 'error'; R.stop = { reason: stop, detail: safeErr(e), page: curPage }; if (R.login.st === 'not-run') R.login.st = 'error'; }
