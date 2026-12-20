@@ -22,6 +22,10 @@ for (const f of gs) { const t = fs.readFileSync(path.join(root, f), 'utf8'); syn
 const dups = (c) => Object.fromEntries(Object.entries(c).filter(([, k]) => k > 1));
 const cur = { web: dups(webC), gs: dups(gsC) };
 if (process.argv.includes('--update')) { fs.writeFileSync(allowF, JSON.stringify(cur, null, 1) + '\n'); console.log('check_allow.json updated:', Object.keys(cur.web).length, 'web,', Object.keys(cur.gs).length, 'gs'); process.exit(0); }
+// ③ (V4.907) سكربت الموظفين: @version = BUILT (المُحمِّل) = VER — 1.38 اتنشر و BUILT '1.37' ⇒ المُحمِّل شغّل نفسه لحد ما الـ stack خلص (tools/masar/loader_test.cjs)
+{ const m = html.match(/var VZ_MASAR_TPL19_ = ("(?:[^"\\]|\\.)*");/); if (m) { const t = JSON.parse(m[1]);
+  const v = (t.match(/^\/\/ @version\s+([0-9.]+)/m) || [])[1], b = (t.match(/const BUILT = '([0-9.]+)'/) || [])[1], r = (t.match(/const VER = '([0-9.]+)'/) || [])[1];
+  if (!(v && v === b && v === r)) errs.push('سكربت الموظفين (VZ_MASAR_TPL19_): @version ' + v + ' / BUILT ' + b + ' / VER ' + r + ' لازم يكونوا واحد'); } }
 const allow = fs.existsSync(allowF) ? JSON.parse(fs.readFileSync(allowF, 'utf8')) : { web: {}, gs: {} };
 for (const k of ['web', 'gs']) for (const [n, c] of Object.entries(cur[k])) if (c > ((allow[k] || {})[n] || 1)) errs.push('اسم مكرر جديد (' + (k === 'web' ? 'index_web.html' : 'ملفات .gs') + '): ' + n + ' ×' + c);
 console.log('script blocks:', blocks.length, '· gs files:', gs.length, '· errors:', errs.length);

@@ -366,26 +366,36 @@ async function sync(id: number, hint: any) {
     if (!resCut && rr.length) { cut = false; await prune('res', rr.map((x) => x.rid).concat(fbdKeep)); }
   }
   // 7) تفاصيل الرحلات + معتمريها — بالأولوية: اللي ما اتجابتش ⇒ اللي مسافرة قريب (كل 6 س) ⇒ الباقي (كل 7 أيام)، في حدود الوقت
+  // (V4.907) الإيقاف: p2.eu_pinc = false ⇒ السلوك القديم (الرحلة الناقصة تتعلّم «اتحدّثت» والدفعة تبدأ عند 14 ث)
+  const pincOn = (await rpc('_p2_on', { k: 'eu_pinc' })).data !== false;
   const kd = new Map<string, number>((await known('pkgd', 'rid,at:d->>_at')).map((r: any) => [String(r.rid), Number(r.at || 0)]));
   const today = new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10), now = Date.now();
-  const ids = pk.filter((x) => x?.id).map((x) => ({ id: String(x.id), dep: String(x.departure_date || ''), at: kd.get(String(x.id)) ?? -1 }))
+  // (V4.906) _at ≤ 0 = قائمة المعتمرين اتقرت ناقصة في المرة اللي فاتت ⇒ تتعامل زي اللي ما اتجابتش خالص (أولوية أولى)
+  const ids = pk.filter((x) => x?.id).map((x) => { const a0 = kd.get(String(x.id)); return { id: String(x.id), dep: String(x.departure_date || ''), at: a0 == null || !(a0 > 0) ? -1 : a0 }; })
     .filter((x) => hint?.full || x.at < 0 || (x.dep >= today && now - x.at > 6 * 3600000) || now - x.at > 7 * 86400000)
     .sort((a, b) => (a.at < 0 ? 0 : 1) - (b.at < 0 ? 0 : 1) || (hint?.full ? a.at - b.at : 0) || (a.dep >= today ? 0 : 1) - (b.dep >= today ? 0 : 1) || a.dep.localeCompare(b.dep));   // (V4.839) full: الأقدم تحديثاً الأول ⇒ كل جولة بتكمّل الباقي
-  let done = 0; const dRows: any[] = [], pRows: any[] = [], pruneL: { pre: string; keep: string[] }[] = [];
+  let done = 0, nInc = 0; const dRows: any[] = [], pRows: any[] = [], pruneL: { pre: string; keep: string[] }[] = [];
   // (V4.838) 3 رحلات في نفس الوقت (كل رحلة 3 طلبات متوازية) — كان رحلة رحلة ⇒ 11 رحلة بس في الدقيقتين
   const one = async (x: any) => { const [d, hm, pl, ck] = await Promise.all([g('/api/packages/' + x.id), g('/api/hotel-modification/' + x.id), g('/api/pilgrims/list-package-pilgrims?package_id=' + x.id + '&per_page=500'), g('/api/packages/' + x.id + '/checks')]);
     // (V4.839) المعتمرين بييجوا 10 في الصفحة (per_page مش بيتطبق) ⇒ نكمّل باقي الصفحات علشان العدد والجوازات تبقى كاملة
-    const lp = Math.min(Number(pl?.meta?.last_page || 1), 30);
-    if (pl && !pl._nf && Array.isArray(pl.data) && lp > 1) { for (let k = 2; k <= lp; k++) { if (left() < 16000) { pl.meta = { ...(pl.meta || {}), last_page: 99 }; break; } const pk2 = await g('/api/pilgrims/list-package-pilgrims?package_id=' + x.id + '&per_page=500&page=' + k); if (!Array.isArray(pk2?.data)) { pl.meta = { ...(pl.meta || {}), last_page: 99 }; break; } pl.data = pl.data.concat(pk2.data); } if (Number(pl.meta?.last_page) !== 99) pl.meta = { ...(pl.meta || {}), last_page: 1 }; }
-    return { x, d, hm, pl, ck }; };
+    const lp0 = Number(pl?.meta?.last_page || 1), lp = Math.min(lp0, 30);
+    if (pl && !pl._nf && Array.isArray(pl.data) && lp > 1) { for (let k = 2; k <= lp; k++) { if (left() < 16000) { pl.meta = { ...(pl.meta || {}), last_page: 99 }; break; } const pk2 = await g('/api/pilgrims/list-package-pilgrims?package_id=' + x.id + '&per_page=500&page=' + k); if (!Array.isArray(pk2?.data)) { pl.meta = { ...(pl.meta || {}), last_page: 99 }; break; } pl.data = pl.data.concat(pk2.data); } if (Number(pl.meta?.last_page) !== 99) pl.meta = { ...(pl.meta || {}), last_page: lp0 > 30 ? 99 : 1 }; }
+    // (V4.906) الصفحة الأولى نفسها فشلت (pl = null) ⇒ القائمة ناقصة برضه
+    // (V4.907) أكتر من 30 صفحة (300+ معتمر) ⇒ إعادة السحب مش هتكمّلها ⇒ تتعلّم _pinc بس من غير _at = 0 (وإلا هتتسحب أول كل مزامنة على الفاضي)
+    const inc = pincOn && (!pl || (!pl._nf && Number(pl?.meta?.last_page || 1) === 99)), big = inc && lp0 > 30;
+    return { x, d, hm, pl, ck, inc, big }; };
   // (V4.839) فحوصات الرحلة (الرصيد/المعايير/التحذيرات — من غير قائمة المعتمرين) ⇒ فيها قيم البوابة اللي مش في الأسعار
   const chk = (c: any) => { const o = c?.data ?? c; if (!o || typeof o !== 'object') return null; const r: any = {}; for (const k of ['balance', 'criteria', 'warnings', 'supervisor', 'reservations', 'brn_hotel', 'brn_transportation']) if (o[k] !== undefined) r[k] = o[k]; return JSON.stringify(r).length < 20000 ? r : null; };
   for (let i = 0; i < ids.length; i += 3) {
-    if (left() < 14000) break;
+    if (left() < (pincOn ? 24000 : 14000)) break;   // (V4.906) كان 14000 والقطع جوه صفحات المعتمرين عند 16000 ⇒ آخر 3 رحلات في كل مزامنة كانت بتاخد الصفحة الأولى بس
     const got = await Promise.all(ids.slice(i, i + 3).map(one));
-  for (const { x, d, hm, pl, ck } of got) {
+  for (const { x, d, hm, pl, ck, inc, big } of got) {
     if (!d) continue;
-    dRows.push({ rid: x.id, d: { _at: Date.now(), ...pick(d, ['id', 'file_code', 'type', 'package_route_label', 'transport_type', 'departure_date', 'return_date', 'name', 'pax', 'notes', 'stars', 'status', 'transporter_company']),
+    // (V4.906) سبب «39 في الرأس و10 أسماء بس»: لما الوقت يخلص (left() < 16000) أو صفحة معتمرين تفشل، كانت الصفحة الأولى (10) بتتحفظ
+    //   والرحلة بتتعلّم «اتحدّثت دلوقتي» (_at = now) ⇒ الرحلة اللي رجعت ما بتتسحبش تاني غير بعد 7 أيام، والمزامنة اليدوية ما بتلمسهاش.
+    //   دلوقتي: القائمة الناقصة ⇒ _at = 0 + _pinc ⇒ أول رحلة في المزامنة الجاية (يدوي أو تلقائي) لحد ما تتقري كاملة.
+    if (inc) nInc++;
+    dRows.push({ rid: x.id, d: { _at: inc && !big ? 0 : Date.now(), ...(inc ? { _pinc: 1 } : {}), ...pick(d, ['id', 'file_code', 'type', 'package_route_label', 'transport_type', 'departure_date', 'return_date', 'name', 'pax', 'notes', 'stars', 'status', 'transporter_company']),
       segs: (d.segments || []).map((s: any) => ({ t: s.segment_type, from: port(s.details?.from_port), to: port(s.details?.to_port), s: s.start_date, e: s.end_date, room: s.details?.room_type || '' })),
       // (V4.853) الاسم بأكتر من شكل (supervisor.name / employeeName / names) + مشرف الاستقبال والرحلة الأم — كان الاسم الفاضي بيخلّي المقارنة تعرض «—»
       sups: (d.supervisors || []).map((s: any) => ({ sid: s.supervisor_id ?? s.supervisor?.id ?? null, name: s.supervisor?.name || s.supervisor?.employeeName || s.supervisor?.names?.ar || s.supervisor?.arabic_name || s.employeeName || s.name || '', passport: s.supervisor?.passport || '', nid: s.supervisor?.national_id || '', st: s.request_status || '', co: s.company?.name || '', rec: s.is_reception ? 1 : 0, parent: s.parent_package ?? null })),
@@ -402,7 +412,7 @@ async function sync(id: number, hint: any) {
   if (dRows.length) await ing('pkgd', dRows); if (pRows.length) await ing('pil', pRows);
   cut = false; for (const q of pruneL) await prune('pil', q.keep, q.pre);   // معتمر اتشال من رحلة
   void pkCut;
-  const n = { ...N, det: { done, left: ids.length - done }, ms: Date.now() - t0, errs: errs.slice(0, 12) };
+  const n = { ...N, det: { done, left: ids.length - done, inc: nInc }, ms: Date.now() - t0, errs: errs.slice(0, 12) };
   await rpc('eu_log', { p_acc: id, p_ok: true, p_n: n, p_err: errs.length ? errs.slice(0, 5).join(' · ') : null });
   await rpc('eu_acc_mark', { p_id: id, p_st: 'ok', p_info: { sync: true, files: files.length, pkg: pk.length } });
   return { ok: true, n };

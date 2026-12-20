@@ -66,18 +66,20 @@ jobs:
           D=$(echo "$R" | jq -r '.due // empty' 2>/dev/null || true)
           # قبل 622 (الدالة مش موجودة) أو تعذّر السؤال ⇒ نكمّل زي الأول والقاعدة هي الحَكم
           if [ "$D" = "false" ]; then echo "nothing due ($(echo "$R" | jq -r '.why // ""'))"; echo "go=0" >> "$GITHUB_OUTPUT"; else echo "go=1" >> "$GITHUB_OUTPUT"; fi
-      - name: Install Playwright Chromium (headless, plain)
+      - name: Install Playwright Chromium (headless, plain) + SheetJS
         if: steps.due.outputs.go == '1'
+        # (V4.906) xlsx = قارئ ملف كشف الحساب (tools/bm/bm_stmt_parse.mjs) — نفس نسخة tools/bm/local/setup_bm.ps1. من غيرها الكشوف الجاهزة ما بتتقريش.
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw"
           npm init -y > /dev/null
-          npm i --no-audit --no-fund --silent playwright@1.49.1 > /dev/null
+          npm i --no-audit --no-fund --silent playwright@1.49.1 xlsx@0.18.5 > /dev/null
           npx --yes playwright install --with-deps chromium > /dev/null
       - name: Read balances (read-only)
         if: steps.due.outputs.go == '1'
         env:
           PW_MODULE: ${{ runner.temp }}/pw/node_modules/playwright/index.js
+          XLSX_MODULE: ${{ runner.temp }}/pw/node_modules/xlsx
           BM_RUN_PREFIX: ${{ (github.event_name == 'workflow_dispatch' && inputs.auto != '1') && 'manual:' || '' }}
         # (621) دخول واحد لكل تشغيلة للسكربت (عملية نضيفة: دخول ⇒ قراءة ⇒ خروج) ولحد 6 دخولات ورا بعض لكل عامل.
         # 10/11 = مفيش دخول تاني مستحق/مطلوب (أو تعذّر السؤال، أو «⏹ إيقاف المزامنة» ⇒ stopped) ⇒ وقوف. فشل دخول واحد ما يوقفش الباقي؛ الـjob بيفشل في الآخر لو حصل.

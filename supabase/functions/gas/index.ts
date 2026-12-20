@@ -284,7 +284,7 @@ Deno.serve(async (req) => {
 
 // 📎 (V4.525) دوال الملفات والذكاء الاصطناعي من الواجهة: بلا كتابة ببيانات البرنامج (رفع للمخزن + قراءة Gemini) ⇒ تحميل خفيف، والملفات لمخزن bk-att
 let DONE_OK: boolean | null = null, DONE_AT = 0;
-const FILE_AI_FNS = /^(getBookingNoticeHtmlForImage|accStatementPdf|glStmtPdf|flightCmpPdf|generateHousingPdf|htmlToPdfText|createBookingPdfFromHtml|uploadAndAnalyzeTicket|uploadCateringAttachment|uploadCompanyLogo|glVchCoLogoUpload|extractPassportData|extractPassportDataManual|extractPassportOcrV2|visionKeyStatus|fetchSarSellRate|extractPassportFromText|analyzeTicketTextServer|extractCateringContract|extractCateringContractText|extractHousingAgreement|extractRoomFeeReceiptSmart|flightPrintExtract|flightPrintOcr|parseTicketTextOnly|aiChatList|aiChatOpen|aiChatSend|aiChatStep|aiChatDelete|aiGetSettings|aiSaveSettings|aiTestConnection)$/;
+const FILE_AI_FNS = /^(getBookingNoticeHtmlForImage|accStatementPdf|glStmtPdf|flightCmpPdf|generateHousingPdf|htmlToPdfText|createBookingPdfFromHtml|uploadAndAnalyzeTicket|uploadCateringAttachment|uploadCompanyLogo|glVchCoLogoUpload|extractPassportData|extractPassportDataManual|extractPassportOcrV2|visionKeyStatus|fetchSarSellRate|extractPassportFromText|analyzeTicketTextServer|extractCateringContract|extractCateringContractText|extractHousingAgreement|extractRoomFeeReceiptSmart|einvIdExtract|flightPrintExtract|flightPrintOcr|parseTicketTextOnly|aiChatList|aiChatOpen|aiChatSend|aiChatStep|aiChatDelete|aiGetSettings|aiSaveSettings|aiTestConnection)$/;
 async function runFn(fn: string, args: unknown[], session: Record<string, unknown>, hbPre: boolean, rid = '') {
   const owner = crypto.randomUUID(), t0 = Date.now();
   let got = false, why = '';

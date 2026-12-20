@@ -5690,6 +5690,8 @@ function glCsConnectorSetup(authToken, code) {
   _GL_SET_MEMO_ = null;
   try { _glCsEnsureTrigger_(); } catch (eT) {}
   var pull = list.some(function (x) { try { CacheService.getScriptCache().remove('cdm_' + x.code); } catch (e) {} return _glCdMirrorMode_(x.code) !== 'off'; });   // (V4.748)
+  // 📄 (V907 · 698) شيت بنك ⇒ csPull كمان (كتابة قيود «بيان تغيّر الرصيد» في شيت البنك) — لو مفيش بنك مفعّل الخادم بيرد {off} والموصل يبطّل يسأل لآخر اليوم
+  if (!pull) try { var amap = _glAccounts_().map; pull = list.some(function (x) { return (amap[x.code] || {}).kind === 'bank'; }); } catch (eB) {}
   return { success: true, script: _glCsConnScript_(list, cfg, undefined, pull), sheets: list.map(function (x) { return x.code; }), status: glCsConnStatus_(code) };
 }
 // ⏱️ (V4.440) تكرار فحص الموصل داخل الشيت = زمن مزامنة هذا الشيت (التلقائية مطفأة ⇒ كل ساعة احتياطاً؛ التعديلات تُرسل فوراً دائماً)
@@ -5721,9 +5723,87 @@ function _glCdMirrorMode_(code) {
   try { if (C) C.put(k, m, 120); } catch (e2) {}
   return m;
 }
+// 📄 (V907 · 698) مكان القيد في شيت البنك — دالة نقية (بدون Google) بتتنسخ حرفياً جوه الموصل (csBkRow_) وفي الواجهة (bmsRow_)، والاختبار بيقارن النسختين.
+//   vals: قيم الورقة من السطر 1 (vals[0] = السطر 1) · fms: المعادلات بنفس الشكل أو null (نسخة القاعدة ما فيهاش معادلات)
+//   o: {sr أول سطر بيانات, g: أعمدة لازم تكون فاضية (B..F كأرقام), w: الأعمدة اللي هتتكتب, q: عمود رقم القيد, d: عمود التاريخ, tot: RegExp صف الإجمالي,
+//       keep: سطور محجوزة فوق الإجمالي, find: رقم القيد, m: {d: 'yyyy-mm-dd', a: المبلغ, c: عمود المبلغ} (سطر شكله نفس الحركة من غير رقم قيد),
+//       nomatch: من غير البحث ده («اكتبه سطر جديد»), link: سطر المطابقة اللي المدير أكّده, noins: من غير إضافة سطور, dkey(v): يوم التاريخ (الموصل بمنطقة الشيت)}
+//   القسم: من «أول سطر» لحد أول نص في عمود التاريخ بعد صف إجمالي (عنوان جدول تاني) · صف الإجمالي = أول صف إجمالي بعد آخر سطر فيه تاريخ أو رقم قيد
+//     (إجمالي فرعي فوق بيانات ما بيتحسبش) · صفين إجمالي بعد آخر بيانات في نفس القسم ⇒ غامض (رفض)
+//   ⇒ {found: سطر} القيد مكتوب قبل كده · {link: سطر} المطابقة لسه سليمة · {maybe: سطر, rows} غالباً موجود من غير رقم قيد ·
+//     {row, tot, last, ins?: {n سطور تتضاف, at قبل السطر, src سطر المعادلات, fc أعمدة المعادلات}} · {err, row?}
+function _glBkRow_(vals, fms, o) {
+  var E = function (v) { return v === '' || v === null || v === undefined || (typeof v === 'string' && v.trim() === ''); };
+  var V = function (r, c) { var x = vals[r - 1]; return x ? x[c - 1] : ''; };
+  var F = function (r, c) { var x = fms && fms[r - 1]; return !!(x && x[c - 1]); };
+  var isD = function (v) {
+    if (E(v) || typeof v === 'number') return true;
+    if (Object.prototype.toString.call(v) === '[object Date]') return true;
+    if (v && typeof v === 'object' && v.$d !== undefined) return true;
+    return /^\s*\d{1,4}[\/\-.]\d{1,2}[\/\-.]\d{1,4}\s*$/.test(String(v));
+  };
+  var dk = function (v) {   // يوم التاريخ yyyy-mm-dd
+    if (E(v)) return '';
+    if (o.dkey) { var z = o.dkey(v); if (z) return z; }
+    var t, x, m;
+    if (Object.prototype.toString.call(v) === '[object Date]') t = Date.UTC(v.getFullYear(), v.getMonth(), v.getDate());
+    else if (v && typeof v === 'object' && v.$d !== undefined) { x = new Date(+v.$d + 7200000); t = Date.UTC(x.getUTCFullYear(), x.getUTCMonth(), x.getUTCDate()); }
+    else if (typeof v === 'number') t = Date.UTC(1899, 11, 30) + Math.round(v) * 86400000;
+    else {
+      m = String(v).trim().match(/^(\d{1,4})[\/\-.](\d{1,2})[\/\-.](\d{1,4})$/); if (!m) return '';
+      var y = +m[1] > 31 ? +m[1] : +m[3], d = +m[1] > 31 ? +m[3] : +m[1]; if (y < 100) y += 2000; t = Date.UTC(y, +m[2] - 1, d);
+    }
+    return isNaN(t) ? '' : new Date(t).toISOString().slice(0, 10);
+  };
+  var num = function (v) { if (typeof v === 'number') return v; var s = String(v == null ? '' : v).replace(/[,\s٬]/g, ''); return /^-?\d+(\.\d+)?$/.test(s) ? +s : NaN; };
+  var n = vals.length, sr = Math.max(1, Math.floor(+o.sr) || 2), r, c, i, T = 0, L = 0, S = 0, B = n + 1, tots = [];
+  var cols = [].concat(o.g || [], o.w || [], [o.q, o.d]).filter(function (x, k, a) { return x > 0 && a.indexOf(x) === k; });
+  if (!(o.q > 0) || !(o.d > 0) || !(o.g || []).length) return { err: 'إعداد الأعمدة ناقص' };
+  if (o.find) {
+    var fd = String(o.find).trim();
+    for (r = 1; r <= n; r++) { var qv = V(r, o.q); if (!E(qv) && String(qv).split(/[\s,+،]+/).indexOf(fd) >= 0) return { found: r }; }
+  }
+  if (sr > n) return { err: 'أول سطر (' + sr + ') بعد آخر سطر في الورقة (' + n + ')' };
+  var isT = function (r) {
+    var row = vals[r - 1] || [];
+    for (var k = 0; k < row.length; k++) if (typeof row[k] === 'string' && o.tot.test(row[k])) return E(V(r, o.q)) && E(V(r, o.d));
+    return false;
+  };
+  for (r = sr; r <= n; r++) {
+    if (isT(r)) { tots.push(r); continue; }
+    if (!isD(V(r, o.d))) {
+      if (tots.length) { B = r; break; }   // عنوان الجدول اللي بعده ⇒ آخر القسم
+      return { err: 'نص «' + String(V(r, o.d)).slice(0, 20) + '» في عمود التاريخ سطر ' + r + ' (عنوان جدول تاني؟) — راجع «أول سطر» في إعدادات الشيت', row: r };
+    }
+    if (!E(V(r, o.d)) || !E(V(r, o.q))) S = r;
+  }
+  for (i = 0; i < tots.length && !T; i++) if (tots[i] > S) T = tots[i];
+  if (!T) return { err: S ? 'مفيش صف إجمالي بعد آخر سطر بيانات (سطر ' + S + ') — الكتابة بتتم بس فوق صف إجمالي واضح' : 'مفيش صف إجمالي تحت السطر ' + sr + ' — الكتابة بتتم بس فوق صف إجمالي واضح' };
+  for (i = 0; i < tots.length; i++) if (tots[i] > T) return { err: 'صف الإجمالي مش واضح: سطر ' + T + ' وسطر ' + tots[i] + ' الاتنين بعد آخر بيانات — حدّد «نمط صف الإجمالي» في الإعدادات', tot: T };
+  for (r = sr; r < T; r++) for (i = 0; i < cols.length; i++) if (!E(V(r, cols[i])) || F(r, cols[i])) { L = r; break; }
+  if (!L) return { err: 'مفيش ولا سطر بيانات بين السطر ' + sr + ' والإجمالي (سطر ' + T + ') — راجع «أول سطر»', tot: T };
+  if (o.m && (o.link || !o.nomatch)) {   // سطر بنفس اليوم ونفس المبلغ في نفس العمود ومن غير رقم قيد
+    var hit = [];
+    for (r = sr; r < T; r++) if (!isT(r) && E(V(r, o.q)) && dk(V(r, o.d)) === o.m.d && Math.abs(num(V(r, o.m.c)) - (+o.m.a)) < 0.005) hit.push(r);
+    if (o.link) return hit.indexOf(+o.link) >= 0 ? { link: +o.link, tot: T } : { err: 'السطر ' + o.link + ' اتغيّر من وقت المطابقة (التاريخ/المبلغ/رقم القيد) — راجع الشيت', row: +o.link, tot: T };
+    if (hit.length) return { maybe: hit[0], rows: hit.slice(0, 5), tot: T };
+  }
+  var R = L + 1, kp = Math.max(0, Math.floor(+o.keep) || 0), lim = T - 1 - kp, ins = null;
+  if (R > lim) {
+    if (o.noins) return { err: 'مفيش سطر فاضي قبل الإجمالي (سطر ' + T + ') — زوّد سطور فاضية فوقه في الشيت', tot: T };
+    // مفيش سطر فاضي ⇒ إضافة سطور فوق الإجمالي: سطر القيد + سطرين فاضيين (أو «المحجوز» لو أكتر). الإضافة جوه مدى المجموع لو فيه سطر فاضي فوق الإجمالي
+    //   (قبل السطر ده)، وإلا فوق الإجمالي مباشرة · معادلات السطر اللي فوق مكان الإضافة بتتنسخ بس في الأعمدة اللي فيها معادلة وبرّه أعمدة الحماية/الكتابة
+    var sp = Math.max(2, kp), P = T - 1 > L ? T - 1 : T, k2 = R + 1 + sp - T, fc = [], sf = (fms && fms[P - 2]) || [];
+    if (k2 < 1 || k2 > 25) return { err: 'عدد السطور المطلوب إضافتها (' + k2 + ') مش منطقي — اتلغت الكتابة', tot: T };
+    for (c = 1; c <= sf.length; c++) if (sf[c - 1] && cols.indexOf(c) < 0) fc.push(c);
+    ins = { n: k2, at: P, src: P - 1, fc: fc };
+  }
+  if (R < (ins ? ins.at : T)) for (i = 0; i < cols.length; i++) if (!E(V(R, cols[i])) || F(R, cols[i])) return { err: 'السطر ' + R + ' مش فاضي — اتلغت الكتابة', row: R, tot: T };
+  return ins ? { row: R, tot: T, last: L, ins: ins } : { row: R, tot: T, last: L };
+}
 // (V4.452) عام: لكل ورقة cols (عدد الأعمدة، افتراضي 26) · txt=false (لا يحوّل الخلية لنص) · sc (عمود مفتاح الصف لتحديده بدل بصمة الصف كاملة)
 function _glCsConnScript_(list, cfg, label, pull) {
-  var C = { url: _supaP_('SUPA_URL').replace(/\/+$/, ''), anon: _supaP_('SUPA_ANON_KEY'), sheets: list, ver: 'cs-12', label: label || 'موصل العهدة' };
+  var C = { url: _supaP_('SUPA_URL').replace(/\/+$/, ''), anon: _supaP_('SUPA_ANON_KEY'), sheets: list, ver: 'cs-13', label: label || 'موصل العهدة' };
   if (pull) C.pull = 1;   // (V4.748) csPull (صفوف صفحة العهدة) بس لموصل شيت عهدة فيه مكتب وضعه مش off — موصل الحجوزات ما بيبعتهاش
   // (V4.571) cs-5: نداء شبكة واحد لكل أوراق الملف (cs_push_many) بدل نداء لكل ورقة · لا نداء إطلاقاً عند تعديل لم يغيّر محتوى الورقة ·
   //   onChange لتغييرات البنية فقط (التعديل العادي يلتقطه onEdit) · أقل فحص دوري 5 دقائق — كان ملف بسبع أوراق يستهلك ≈10,000 نداء يومياً من حصة الحساب
@@ -5848,25 +5928,111 @@ function _glCsConnScript_(list, cfg, label, pull) {
     '  try {',
     '    if (!CS.pull) return;',
     '    var P = PropertiesService.getDocumentProperties(), day = Utilities.formatDate(new Date(), \'Africa/Cairo\', \'yyyy-MM-dd\');',
-    '    if (P.getProperty(\'cs_pull_off\') === day) return;',
+    '    var po = P.getProperty(\'cs_pull_off\') || \'\'; if (po === day || Date.now() - (+po || 0) < 3600000) return;   // (cs-13) {off} ⇒ سؤال تاني بعد ساعة (كان لآخر اليوم: تشغيل بنك في نص اليوم كان بيستنى لبكرة)',
     '    if (+Utilities.formatDate(new Date(), \'Africa/Cairo\', \'H\') < 10) {   // (V4.752) cs-9: برا ساعات الشغل ⇒ فحص كل 30 دقيقة بس',
     '      var lp = +P.getProperty(\'cs_pull_n\') || 0; if (Date.now() - lp < 29 * 60000) return; P.setProperty(\'cs_pull_n\', String(Date.now()));',
     '    }',
     '    var lk = LockService.getDocumentLock(); if (!lk.tryLock(5000)) return;',
     '    try {',
     '      var top = csCall_(\'cs_ops_peek\', { p: { items: CS.sheets.map(function (S) { return { c: S.code, k: S.key }; }) } }) || {};',
-    '      if (top.off) { P.setProperty(\'cs_pull_off\', day); return; }',
+    '      if (top.off) { P.setProperty(\'cs_pull_off\', String(Date.now())); return; }',
     '      if (!top.r) return;',
     '      var ss = SpreadsheetApp.getActive();',
     '      CS.sheets.forEach(function (S) {',
-    '        var R = top.r[S.code]; if (!R || !R.ops || !R.ops.length) return;',
+    '        var R = top.r[S.code]; if (!R || !((R.ops && R.ops.length) || (R.bk && R.bk.length))) return;',
     '        var sh = S.tab ? ss.getSheetByName(S.tab) : ss.getSheets()[0]; if (!sh) return;',
-    '        var ack = csOps_(sh, R, ss.getSpreadsheetTimeZone() || \'Africa/Cairo\');',
+    '        var tz = ss.getSpreadsheetTimeZone() || \'Africa/Cairo\', ack = R.ops && R.ops.length ? csOps_(sh, R, tz) : {}, wr = R.ops && R.ops.length ? 1 : 0;',
+    '        if (R.bk && R.bk.length) { var b = csBk_(sh, R, tz); Object.keys(b.ack).forEach(function (k) { ack[k] = b.ack[k]; }); wr += b.wrote; }   // (cs-13) قيود شيت البنك',
     '        csCall_(\'cs_ops_ack\', { p_code: S.code, p_key: S.key, p: ack });',
-    '        csSyncL_(\'force\', sh.getName());',
+    '        if (wr) csSyncL_(\'force\', sh.getName());',
     '      });',
     '    } finally { lk.releaseLock(); }',
     '  } catch (x) { console.log(x); }',
+    '}',
+    '// 📄 (cs-13 · 698) قيود «بيان تغيّر رصيد البنك» ⇒ أول سطر فاضي قبل صف الإجمالي (csBkRow_ = _glBkRow_ في البرنامج حرفياً) — تحت قفل الملف:',
+    '//   ① رقم القيد موجود في عمود القيد ⇒ اتكتب قبل كده (تأكيد بنفس السطر، من غير كتابة) · ② dry ⇒ السطر بس من غير كتابة ·',
+    '//   ③ مدى المجموع في صف الإجمالي لازم يشمل السطر · ④ قراءة السطر تاني قبل الكتابة مباشرة: أعمدة الحماية (B..F) وأعمدة الكتابة فاضية ومن غير معادلات، وإلا إلغاء ·',
+    '//   ⑤ الكتابة: رقم القيد الأول ثم الباقي (csPut_) — أي خلية فيها معادلة ما بتتلمسش · (V907) مفيش سطر فاضي ⇒ csBkIns_ (سطر القيد + سطرين فاضيين فوق الإجمالي) ·',
+    '//   رقم القيد موجود بس السطر ناقص ⇒ تكملة الخلايا الفاضية بس · سطر بنفس اليوم والمبلغ من غير رقم قيد ⇒ maybe (المدير يأكد: link يكتب رقم القيد بس، أو nomatch سطر جديد).',
+    'var csBkRow_ = ' + _glBkRow_.toString() + ';',
+    'function csColL_(n) { var s = \'\'; while (n > 0) { var m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; }',
+    'function csBkSum_(sh, tot, row, cols, okEnd) {   // okEnd: مدى آخره السطر ده مسموح (هيتمد بعد الإضافة — csBkIns_)',
+    '  var f = sh.getRange(tot, 1, 1, Math.max.apply(null, cols)).getFormulasR1C1()[0], rx = /R(\\[-?\\d+\\]|\\d+)?C(?:\\[-?\\d+\\]|\\d+)?\\s*:\\s*R(\\[-?\\d+\\]|\\d+)?C(?:\\[-?\\d+\\]|\\d+)?/g;',
+    '  var ab = function (t) { return t === undefined ? tot : t.charAt(0) === \'[\' ? tot + (+t.slice(1, -1)) : +t; };',
+    '  cols.forEach(function (c) { var x = f[c - 1], m; if (!x) return; rx.lastIndex = 0;',
+    '    while ((m = rx.exec(x))) { var a = ab(m[1]), b = ab(m[2]), lo = Math.min(a, b), hi = Math.max(a, b);',
+    '      if (lo <= row && hi < row && hi !== okEnd) throw new Error(\'مدى المجموع في صف الإجمالي (سطر \' + tot + \' عمود \' + csColL_(c) + \') مش شامل السطر \' + row + \' — اتلغت الكتابة\'); } });',
+    '}',
+    '// (V907) إضافة ins.n سطر قبل ins.at (جوه مدى المجموع لو فيه سطر فاضي فوق الإجمالي) — قبلها: أي مدى في صف الإجمالي لازم يوصل لـ at (وإلا الإضافة',
+    '//   هتبقى برّه المجموع ⇒ رفض من غير إضافة) · السطور الجديدة تاخد معادلات سطر ins.src (R1C1، أعمدة fc بس) وتنسيقه · السطر الفاضي اللي اتزحزح بيرجعله',
+    '//   نفس معادلاته (R1C1) عشان سلسلة الرصيد · (قرار المالك 20/12) مدى SUM/SUBTOTAL في صف الإجمالي اللي آخره آخر سطر بيانات بيتمد لآخر سطر فوق الإجمالي',
+    '//   الجديد (آخر المدى بس، والباقي ما بيتلمسش) والتغيير بيرجع في التأكيد (fx) · بعدها مدى المجموع لازم يشمل لحد آخر سطر فوق الإجمالي — وإلا السطور اللي اتضافت',
+    '//   بتتشال ومعادلات الإجمالي بترجع زي ما كانت والكتابة بتتلغي',
+    'function csBkIns_(sh, f, g, lc, vals, fms) {',
+    '  var I = f.ins, P = I.at, n = I.n, T = f.tot, Lr = f.last, W = Math.max(lc, 1), k, fx = [];',
+    '  try { csBkSum_(sh, T, P, g, Lr); } catch (e0) { throw new Error(\'الإضافة فوق الإجمالي هتبقى برّه مدى المجموع: \' + e0.message); }',
+    '  var t0 = sh.getRange(T, 1, 1, W).getFormulas()[0];   // معادلات الإجمالي قبل الإضافة (للرجوع)',
+    '  var up = sh.getRange(I.src, 1, 1, W).getFormulasR1C1()[0], mv = P < T ? sh.getRange(P, 1, 1, W).getFormulasR1C1()[0] : null;',
+    '  sh.insertRowsBefore(P, n);',
+    '  try {',
+    '    I.fc.forEach(function (c) { if (up[c - 1]) sh.getRange(P, c, n, 1).setFormulaR1C1(up[c - 1]); });',
+    '    if (mv) mv.forEach(function (x, j) { if (x) sh.getRange(P + n, j + 1).setFormulaR1C1(x); });',
+    '    try { var src = sh.getRange(I.src, 1, 1, W), dst = sh.getRange(P, 1, n, W); src.copyTo(dst, SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false); src.copyTo(dst, SpreadsheetApp.CopyPasteType.PASTE_DATA_VALIDATION, false); } catch (e1) { console.log(\'csBkIns_ format: \' + e1); }',
+    '    var tf = sh.getRange(T + n, 1, 1, W).getFormulas()[0];',
+    '    tf.forEach(function (x, j) {',
+    '      if (!x || !/\\b(SUM|SUBTOTAL)\\s*\\(/i.test(x)) return;',
+    '      var y = x.replace(/(\\$?[A-Z]{1,3}\\$?(\\d+))\\s*:\\s*(\\$?[A-Z]{1,3}\\$?)(\\d+)/g, function (m, a, r1, b, r2) { return +r2 === Lr && +r1 <= Lr ? a + \':\' + b + (T + n - 1) : m; });',
+    '      if (y !== x) { sh.getRange(T + n, j + 1).setFormula(y); fx.push(csColL_(j + 1) + (T + n) + \': \' + x + \' ⇒ \' + y); }',
+    '    });',
+    '    csBkSum_(sh, T + n, T + n - 1, g);   // المدى لازم يوصل لآخر سطر فوق الإجمالي الجديد (سطر القيد + الفاضيين)',
+    '  } catch (e) {',
+    '    try { sh.deleteRows(P, n); t0.forEach(function (x, j) { if (x) { var c0 = sh.getRange(T, j + 1); if (c0.getFormula() !== x) c0.setFormula(x); } }); } catch (e2) { throw new Error(\'اتضاف \' + n + \' سطر قبل السطر \' + P + \' وتعذّر شيلهم — راجع الشيت: \' + (e2 && e2.message || e2)); }',
+    '    throw new Error(\'بعد إضافة \' + n + \' سطر قبل الإجمالي: \' + String(e && e.message || e) + \' (السطور اللي اتضافت اتشالت)\');',
+    '  }',
+    '  for (k = 0; k < n; k++) { vals.splice(P - 1, 0, []); fms.splice(P - 1, 0, I.fc.reduce(function (a, c) { a[c - 1] = \'=\'; return a; }, [])); }   // العملية الجاية تشوف الشيت بعد الإضافة',
+    '  return fx;',
+    '}',
+    'function csBk_(sh, R, tz) {',
+    '  var B = R.bs || {}, ack = {}, wrote = 0, sr = Math.max(1, +B.sr || 2), q = csColN_(B.q || \'J\'), d = csColN_(B.d || \'B\'), rx = csTotRx_(B.tot), keep = +B.keep || 0;',
+    '  var g = (B.g && B.g.length ? B.g : [\'B\', \'C\', \'D\', \'E\', \'F\']).map(csColN_), maxC = Math.max.apply(null, g.concat([q, d]));',
+    '  R.bk.forEach(function (op) { Object.keys(op.cells || {}).forEach(function (l) { maxC = Math.max(maxC, csColN_(l)); }); });',
+    '  var last = sh.getLastRow(), lc = Math.max(maxC, Math.min(26, sh.getLastColumn() || maxC));',
+    '  var rg = last >= 1 ? sh.getRange(1, 1, last, lc) : null, vals = rg ? rg.getValues() : [], fms = rg ? rg.getFormulas() : [];',
+    '  var dkey = function (v) { return Object.prototype.toString.call(v) === \'[object Date]\' ? Utilities.formatDate(v, tz, \'yyyy-MM-dd\') : \'\'; };',
+    '  R.bk.forEach(function (op) {',
+    '    try {',
+    '      var L = Object.keys(op.cells || {}), w = L.map(csColN_);',
+    '      var m = op.m && op.m.c ? { d: op.m.d, a: op.m.a, c: csColN_(op.m.c) } : null;',
+    '      var f = csBkRow_(vals, fms, { sr: sr, g: g, w: w, q: q, d: d, tot: rx, keep: keep, find: op.find && op.find[0], m: m, nomatch: !!op.nomatch, link: +op.link || 0, dkey: dkey });',
+    '      if (f.found) {   // (V907) مكتوب قبل كده ⇒ تكملة الخلايا الفاضية بس (لو السطر ناقص) — أبداً «تمام» على سطر ناقص',
+    '        var fr = sh.getRange(f.found, 1, 1, Math.max.apply(null, w.concat([q]))), fv = fr.getValues()[0], ff = fr.getFormulas()[0];',
+    '        var miss = L.filter(function (l) { var c = csColN_(l); return csEmpty_(fv[c - 1]) || String(fv[c - 1]).trim() === \'\'; });',
+    '        var bad = miss.filter(function (l) { return ff[csColN_(l) - 1]; });',
+    '        if (bad.length) { ack[op.k] = { ok: false, err: \'سطر ناقص (سطر \' + f.found + \'): عمود \' + bad.join(\'/\') + \' فيه معادلة ومن غير قيمة — كمّله يدوي\', row: f.found }; return; }',
+    '        if (miss.length && !op.dry) { csPut_(sh, f.found, miss, op.cells, op.fmt || {}, q, tz); var fm2 = vals[f.found - 1] = vals[f.found - 1] || []; miss.forEach(function (l) { fm2[csColN_(l) - 1] = op.cells[l]; }); wrote++; }',
+    '        ack[op.k] = { ok: true, row: f.found, dup: true, fix: miss.length, dry: !!op.dry }; return;',
+    '      }',
+    '      if (f.err) { ack[op.k] = { ok: false, err: f.err, row: f.row || 0 }; return; }',
+    '      if (f.maybe) { ack[op.k] = { ok: false, maybe: f.maybe, rows: f.rows, row: f.maybe, err: \'غالباً موجود في السطر \' + f.maybe + \' (نفس اليوم والمبلغ ومن غير رقم قيد) — محتاج تأكيد\' }; return; }',
+    '      if (f.link) {   // المدير أكّد المطابقة ⇒ رقم القيد بس في خانته (لو لسه فاضية)',
+    '        if (op.dry) { ack[op.k] = { ok: true, row: f.link, dry: true, link: true }; return; }',
+    '        var lr = sh.getRange(f.link, q), lv = lr.getValue(), lf = lr.getFormula();',
+    '        if (lf || !(csEmpty_(lv) || String(lv).trim() === \'\')) throw new Error(\'خانة رقم القيد في السطر \' + f.link + \' اتملت قبل الكتابة — اتلغت\');',
+    '        csPut_(sh, f.link, [csColL_(q)], (function () { var o = {}; o[csColL_(q)] = op.find[0]; return o; })(), {}, q, tz);',
+    '        (vals[f.link - 1] = vals[f.link - 1] || [])[q - 1] = op.find[0]; wrote++;',
+    '        ack[op.k] = { ok: true, row: f.link, link: true }; return;',
+    '      }',
+    '      if (op.dry) { ack[op.k] = f.ins ? { ok: true, row: f.row, dry: true, tot: f.tot, ins: f.ins.n } : { ok: true, row: f.row, dry: true, tot: f.tot }; return; }',
+    '      var fx = f.ins ? csBkIns_(sh, f, g, lc, vals, fms) : (csBkSum_(sh, f.tot, f.row, g), []);',
+    '      var cols = g.concat(w, [q]), rr = sh.getRange(f.row, 1, 1, Math.max.apply(null, cols)), v1 = rr.getValues()[0], f1 = rr.getFormulas()[0];',
+    '      cols.forEach(function (c) { if (f1[c - 1] || !(csEmpty_(v1[c - 1]) || String(v1[c - 1]).trim() === \'\')) throw new Error(\'السطر \' + f.row + \' اتملى قبل الكتابة (عمود \' + csColL_(c) + \') — اتلغت الكتابة\'); });',
+    '      csPut_(sh, f.row, L, op.cells, op.fmt || {}, q, tz);',
+    '      var mr = vals[f.row - 1] = vals[f.row - 1] || []; L.forEach(function (l) { mr[csColN_(l) - 1] = op.cells[l]; }); wrote++;   // العملية الجاية تشوف السطر مشغول (التاريخ {$d} = تاريخ)',
+    '      ack[op.k] = f.ins ? { ok: true, row: f.row, ins: f.ins.n } : { ok: true, row: f.row };',
+    '      if (fx.length) ack[op.k].fx = fx.join(\' · \').slice(0, 300);',
+    '    } catch (e) { ack[op.k] = { ok: false, err: String(e && e.message || e).slice(0, 180) }; }',
+    '  });',
+    '  return { ack: ack, wrote: wrote };',
     '}',
     'function csColN_(L) { L = String(L).toUpperCase(); var n = 0; for (var i = 0; i < L.length; i++) n = n * 26 + L.charCodeAt(i) - 64; return n; }',
     'function csEmpty_(v) { return v === \'\' || v === null || v === undefined; }',

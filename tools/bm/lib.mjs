@@ -19,6 +19,8 @@ export const ALLOW = [
   ['refresh', /^(?:\/[\w-]+)?\/api\/corporate\/authentication\/(refresh|refresh-token|token\/refresh|keep-?alive|extend-session)\/?$/i],
   ['account-details', /^(?:\/[\w-]+)?\/api\/corporate\/(accounts?\/)?([\w-]+\/)?(account-?)?details?\/?$/i],
   ['statement-request', /^(?:\/[\w-]+)?\/api\/corporate\/(accounts?\/)?(account-?)?statements?(\/(request|generate|export|excel|download|history|list|search|inquiry))?\/?$/i],
+  // (V4.905) مسار طلب الكشف الحقيقي (ENDPOINTS.md §2): POST non-financial/statement — نفس القاعدة: مسموح بس وقت تسليح stmtAuto (ضغطة «طلب» واحدة بعد الحجز) وممنوع من النداءات المباشرة
+  ['statement-request', /^(?:\/[\w-]+)?\/api\/corporate\/non-financial\/statements?\/?$/i],
   ['card-transactions', /^(?:\/[\w-]+)?\/api\/corporate\/cards?\/([\w-]+\/)?(card-?)?(transactions?(-?history)?|history)\/?$/i],
   // (V4.898) شكل البوابة الحقيقي (ENDPOINTS.md): POST cards/debit/transaction/log/:cif/:cardId — body فترة/نوع/عدد/مرفوضة = استعلام بس.
   //  مسموح بس وقت قراءة البطاقات (bank_balance.mjs: CARDS.run) — برا كده بيتمنع ويتسجّل

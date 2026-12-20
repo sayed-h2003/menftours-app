@@ -33,7 +33,7 @@ var __PERF_T0__ = (typeof __PERF_T0__ === 'number') ? __PERF_T0__ : Date.now();
 // 🏷️ رقم إصدار الخادم — يُطبع في سجل Executions مع كل طلب، وارفعه مع كل نشر
 // جنباً إلى جنب مع شارة الإصدار في index_web.html (سطر الـ badge بالشريط العلوي)
 // حتى تتأكد من مطابقة الاثنين بعد أي Deploy.
-var APP_VERSION = "4.905";
+var APP_VERSION = "4.910";
 
 // يستدعيها العميل (index_web.html) لمقارنة إصدار الخادم الفعلي المنشور بإصدار الواجهة الظاهر بالشريط العلوي
 function getAppVersion() {
@@ -29202,6 +29202,84 @@ function extractHousingAgreement(authToken, base64Data, mimeType, fileName) {
   }).filter(function (a) { return a.agrNo || a.hotel; });
   if (!out.length) return { success: false, error: 'لم يُعثر على بيانات اتفاقية سكن مقروءة بالملف' };
   return { success: true, agreements: out };
+}
+
+/* 🪪 (V4.910 · einvxl910) قراءة بيانات المستلم للفاتورة الإلكترونية من صورة/PDF — طلب المالك 19/12:
+   kind 'id'  ⇒ بطاقة الرقم القومي المصرية (وش و/أو ضهر): الاسم كامل + الرقم القومي (14 رقم) + العنوان (المحافظة/المدينة أو القسم/الشارع/رقم العقار).
+   kind 'tax' ⇒ البطاقة الضريبية أو شهادة التسجيل الضريبي: رقم التسجيل (9 أرقام) + اسم الممول + العنوان.
+   نفس Gemini بالمفتاحين (زي الجوازات وعقود السكن) · مفيش تخزين هنا (الملف بيتحفظ مرفق بعد حفظ الفاتورة من الواجهة) · الرد بيتراجع في الواجهة قبل ما يتحط.
+   الصلاحية: einv.draftw (إنشاء مسودات على البوابة) — المدير دايماً. (q12) احتياطي بعد القارئ المحلي (einvIdl_ في الواجهة) · الإيقاف p2.einv_idocr. */
+function einvIdExtract(authToken, base64Data, mimeType, kind) {
+  var session = requireAuth_(authToken);
+  if (!_sessionHasPerm_(session, 'einv.draftw')) throw new Error('لا تملك صلاحية «إنشاء مسودات على البوابة»');
+  // (q12 · 702) مفتاح الإيقاف p2.einv_idocr (شغال افتراضياً — المالك 20/12: Gemini احتياطي بعد القارئ المحلي في المتصفح). القاعدة قالت false صريحة ⇒ موقوف؛ لو 702 لسه ما اتطبقش ⇒ زي ما كان.
+  try { var oc = _supaReq_('post', 'rpc/einv_idocr_on', {}); if (oc.code < 300 && /^false$/.test(String(oc.text).trim())) return { success: false, off: true, error: 'قراءة البطاقة بالذكاء الاصطناعي موقوفة (einv_idocr)' }; } catch (e) { }
+  kind = kind === 'tax' ? 'tax' : 'id';
+  var mt = String(mimeType || '').toLowerCase();
+  if (!/^(image\/(jpeg|png|webp)|application\/pdf)$/.test(mt)) return { success: false, error: 'الملف لازم صورة (JPG/PNG/WEBP) أو PDF' };
+  var b64 = String(base64Data || '').replace(/^data:[^,]*,/, '');
+  if (!b64) return { success: false, error: 'لا يوجد ملف' };
+  if (b64.length > 14000000) return { success: false, error: 'الملف كبير (أقصى 10 ميجا)' };
+  var GKEYS = _geminiKeys_();
+  if (!GKEYS.length) return { success: false, error: 'مفتاح Gemini غير مُعدّ — أضفه من شاشة الإعدادات' };
+  var prompt = kind === 'id'
+    ? "This image/PDF is an EGYPTIAN NATIONAL ID CARD (بطاقة الرقم القومي) — front and/or back side, possibly both sides on one page or several pages. Read ALL sides.\n" +
+      "Extract DATA values only (never field labels). Convert Arabic-Indic digits (٠-٩) to Latin digits.\n" +
+      "- name: the FULL Arabic name exactly as printed. On the front the first name is on the first line and the rest of the name (father, grandfather, family) on the next line — join them with single spaces in printed order.\n" +
+      "- nid: the 14-digit national ID number (الرقم القومي) — digits only, exactly 14.\n" +
+      "- address: the full address lines as printed on the front, joined with ' - '.\n" +
+      "- gov: the governorate (المحافظة) from the address (usually the last part, e.g. القاهرة / الجيزة / الإسكندرية).\n" +
+      "- city: the district / police section / markaz / city (القسم أو المركز أو المدينة) from the address.\n" +
+      "- street: the street / area part of the address (without the governorate and district).\n" +
+      "- bldg: building / house number if printed in the address, else empty.\n" +
+      "- side: 'front', 'back' or 'both' — which sides were readable.\n" +
+      'Return ONLY pure JSON: {"name":"","nid":"","address":"","gov":"","city":"","street":"","bldg":"","side":""}. If unreadable return {"name":"","nid":""}.'
+    : "This image/PDF is an EGYPTIAN TAX CARD (البطاقة الضريبية) or TAX REGISTRATION CERTIFICATE (شهادة التسجيل الضريبي / شهادة تسجيل ضريبة القيمة المضافة).\n" +
+      "Extract DATA values only (never field labels). Convert Arabic-Indic digits (٠-٩) to Latin digits.\n" +
+      "- rin: the 9-digit tax registration number (رقم التسجيل الضريبي / رقم التسجيل / الرقم الضريبي) — digits only (it may be printed as ###-###-###).\n" +
+      "- name: the taxpayer / company name in Arabic exactly as printed (اسم الممول / اسم المنشأة).\n" +
+      "- address: the business address as printed.\n" +
+      "- gov, city, street, bldg: parts of that address (governorate, city/district, street, building number) or empty.\n" +
+      "- activity: the main activity text if printed, else empty.\n" +
+      'Return ONLY pure JSON: {"rin":"","name":"","address":"","gov":"","city":"","street":"","bldg":"","activity":""}. If unreadable return {"rin":"","name":""}.';
+  var payload = { contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: mt, data: b64 } }] }], generationConfig: { temperature: 0 } };
+  var MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash'];
+  var rawText = '', lastErr = '', minQuotaWait = 0;
+  for (var ki = 0; ki < GKEYS.length && !rawText; ki++) {
+    for (var mi = 0; mi < MODELS.length; mi++) {
+      var resp = _gemFetch_('https://generativelanguage.googleapis.com/v1beta/models/' + MODELS[mi] + ':generateContent?key=' + GKEYS[ki],
+        { method: 'post', contentType: 'application/json', payload: JSON.stringify(payload), muteHttpExceptions: true });
+      var code = resp.getResponseCode(), j = null;
+      try { j = JSON.parse(resp.getContentText()); } catch (pe) {}
+      if (code === 200 && j && j.candidates && j.candidates.length && j.candidates[0].content) { rawText = ((j.candidates[0].content.parts || [])[0] || {}).text || ''; if (rawText) break; }
+      lastErr = (j && j.error && j.error.message) ? j.error.message : ('HTTP ' + code);
+      var rm = String(lastErr).match(/retry in ([0-9.]+)s/i);
+      if (rm) { var w = Math.ceil(parseFloat(rm[1])); if (!minQuotaWait || w < minQuotaWait) minQuotaWait = w; }
+      if (code === 401 || code === 403) break;
+    }
+  }
+  if (!rawText) return { success: false, error: 'تعذّر القراءة: ' + (lastErr || 'رد غير صالح'), quotaWait: minQuotaWait };
+  var text = rawText.replace(/```json|```/g, '').trim(), m = text.match(/\{[\s\S]*\}/); if (m) text = m[0];
+  var d; try { d = JSON.parse(text); } catch (e) { return { success: false, error: 'رد الذكاء الاصطناعي غير مفهوم' }; }
+  var dig = function (v) { return String(v == null ? '' : v).replace(/[٠-٩]/g, function (c) { return String(c.charCodeAt(0) - 1632); }).replace(/[۰-۹]/g, function (c) { return String(c.charCodeAt(0) - 1776); }).replace(/\D/g, ''); };
+  var str = function (v, n) { return String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n || 200); };
+  var labels = /^(الاسم|العنوان|الرقم القومي|المحافظة|القسم|اسم الممول|رقم التسجيل)\s*:?$/;
+  var cl = function (v, n) { var s = str(v, n); return labels.test(s) ? '' : s; };
+  var out = { kind: kind, name: cl(d.name, 200), address: cl(d.address, 300), gov: cl(d.gov, 80), city: cl(d.city, 80), street: cl(d.street, 200), bldg: cl(d.bldg, 30), warn: [] };
+  if (kind === 'id') {
+    out.nid = dig(d.nid); out.side = str(d.side, 10);
+    if (out.nid && out.nid.length !== 14) { out.warn.push('الرقم القومي المقروء مش 14 رقم — راجعه'); }
+    else if (out.nid) {
+      var c = out.nid.charAt(0), yy = out.nid.substr(1, 2), mm = +out.nid.substr(3, 2), dd = +out.nid.substr(5, 2), gv = out.nid.substr(7, 2);
+      if (!/[23]/.test(c) || mm < 1 || mm > 12 || dd < 1 || dd > 31 || !/^(0[1-4]|1[1-9]|2[1-9]|3[1-5]|88)$/.test(gv)) out.warn.push('الرقم القومي المقروء شكله مش سليم (تاريخ الميلاد أو كود المحافظة) — راجعه على الصورة');
+    }
+    if (!out.name && !out.nid) return { success: false, error: 'مش لاقي بيانات بطاقة مقروءة في الملف' };
+  } else {
+    out.rin = dig(d.rin); out.activity = cl(d.activity, 200);
+    if (out.rin && out.rin.length !== 9) out.warn.push('رقم التسجيل المقروء مش 9 أرقام — راجعه');
+    if (!out.name && !out.rin) return { success: false, error: 'مش لاقي بيانات بطاقة ضريبية مقروءة في الملف' };
+  }
+  return { success: true, data: out };
 }
 
 /* 🧹 (V4.212) معالجة «أسطر خارج كشوف الرحلات»: بنود/دفعات عميل على رحلة لم يعد له فيها أي معتمر (غالباً بعد

@@ -2,6 +2,7 @@
 // الأوامر (POST JSON):
 //   test     — المدير: دخول جديد + بيانات الممول بس («اختبار الدخول»). hint.force = بعد قفل (المدير أكد إنه جرّب البيانات من عنده).
 //   sync     — einv.sync أو المدير: «مزامنة الآن» (الفواتير المصدرة/المستلمة + الإيصالات + الأكواد) بالفرق.
+//            (V4.906) hint.win = {from, to} (YYYY-MM-DD، ≤ 400 يوم) ⇒ قراءة الفواتير المصدرة في فترة تاريخ الإصدار دي بس، من غير تحريك المؤشر («🔄 تحديث حالة البوابة» في تجهيز فواتير العمرة).
 //   details  — einv.view: تفاصيل مستند وقت الطلب (مش بتتخزن).   pdf — einv.view: الـPDF من البوابة stream (مش بيتخزن).
 //   قرار المالك 13/12: الرقم يظهر كامل لمستخدمي einv.view — التفاصيل والـPDF فيهم رقم المستلم (ممكن رقم قومي) كامل، ومتاحين لـ einv.view بس (einv_ok('view')) زي الشاشة والتصدير.
 //   (646) كذا شركة تحت نفس المستخدم (einv_settings.cos + p2.einv_multi): sync/test بيلفّوا على الشركات المفعّلة · hint.co = شركة واحدة · details/pdf بياخدوا co (رقم التسجيل).
@@ -10,12 +11,21 @@
 //   (675 · einvdraftw896) draft_create {co, docs:[{key,iid,hash,doc}]} (≤ 10) · draft_update {co,id,key,iid,hash,doc} · draft_delete {co,id,key,iid} — المرحلة 1 بقرار المالك 16/12:
 //            كتابة **مسودات بس** على البوابة (من غير توقيع ولا إرسال). الصلاحية einv.draftw (المدير دايماً) + مفتاح p2.einv_draft_w عن طريق einv_draft_w_ok() (675) — لو الملف مش متطبق ⇒ 403 برسالة.
 //   (einvhub899) draft_ready {co, ids:[≤10]} — «🔄 تجهيز للإرسال» من تبويب المسودات: GET المسودة ⇒ PUT بنفس المستند + clientsidevalidationresult (نفس صلاحية/مفتاح draft_update).
+//   (696) acc_test {acc} — المدير: اختبار حساب بوابة إضافي + قائمة شركاته («اختر الممول») — بيانات الحساب من einv_acc_cred (مفتاح الخدمة) وما بترجعش للمتصفح.
+//   (q12 · 702) att_up {rin, iid, draft, kind, name, mime, b64} · att_url {id} · att_gc (المدير؛ مقفول افتراضياً) — مرفقات الفاتورة في فولدر خاص بمفتاح الخدمة (att.ts).
+//   (V4.910 · einvxl910) taxpayer {rin, co} — einv.view + einv.draft (زي المسودات): اسم الممول وعنوانه برقم التسجيل من البوابة وقت الطلب (مش بيتخزن).
 //   auto     — pg_cron (einv_auto_fire) بسر داخلي — القاعدة بتقرر المستحق (p2.einv_cron مقفول افتراضياً).
 // التحقق: رمز المستخدم ⇒ einv_ok(act) (الصلاحية + p2.einv_read). كلمة المرور بتتفك جوه السيرفر بس (einv_cred بمفتاح الخدمة) وما بترجعش للمتصفح.
 // النشر: supabase functions deploy einv --no-verify-jwt (التحقق جوه الدالة).
 //   (684 · einvsign899) sign_prepare {co, items:[{key, draftId}|{key, doc}]} / sign_check {co, items} — المرحلة 2 (التوقيع) بقرار المالك 17/12: einv_sign_ok() (p2.einv_sign + einv.draftw/einv.submit/المدير)
+//   (692 · einv906) sign_prepare بيقبل كمان {key, lid} = مسودة محلية في قاعدتنا (einv_ldraft_docs — المستند المخزّن هو اللي بيتوقّع) · submit بيسجّل نتيجتها (einv_ldraft_mark)
+//            وdoc_key = «pkg:g» للاعتماد التلقائي (688) · حدود تاريخ الإصدار (مستقبل / أقدم من einv_late.days) في sign_prepare وsubmit.
 //            submit {co, confirm, items} — المرحلة 3 (الإرسال): **مقفول** — einv_submit_ok(n) (p2.einv_submit افتراضي false + einv.submit/المدير + الحد اليومي) — أول إرسال حقيقي محتاج موافقة منفصلة.
-import { runDoc, runDraft, runDrafts, runDraftWrite, runSignCheck, runSignPrepare, runSubmit, runSync, runTest } from './core.ts';
+//   (V909 · sgdl) signer_dl — einv.view + (einv.draftw أو einv.submit أو المدير): آخر نسخة من برنامج التوقيع + رابط تحميل موقّع 10 دقايق من فولدر Storage خاص.
+//            signer_up {ver, size} / signer_pub {ver, sha256, size, notes} — المدير بس: رفع نسخة جديدة (رابط رفع موقّع) ثم نشرها. المنطق في signer_dl.ts.
+import { runSignerDl } from './signer_dl.ts';
+import { runAtt } from './att.ts';
+import { runAccTest, runDoc, runDraft, runDrafts, runDraftWrite, runSignCheck, runSignPrepare, runSubmit, runSync, runTaxpayer, runTest } from './core.ts';
 
 const URL_ = Deno.env.get('SUPABASE_URL')!, KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, ANON = Deno.env.get('SUPABASE_ANON_KEY') || '';
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'content-type, apikey, authorization, x-client-info', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
@@ -47,7 +57,9 @@ Deno.serve(async (req) => {
     }
     const DW: Record<string, 'create' | 'update' | 'delete' | 'ready'> = { draft_create: 'create', draft_update: 'update', draft_delete: 'delete', draft_ready: 'ready' };   // (675) + (einvhub899) draft_ready {co, ids≤10}
     const SG: Record<string, 1> = { sign_prepare: 1, sign_check: 1, submit: 1 };   // (684)
-    const act = b.action === 'test' ? 'test' : b.action === 'sync' ? 'sync' : b.action === 'details' || b.action === 'pdf' || b.action === 'drafts' || b.action === 'draft' || DW[b.action] || SG[b.action] ? 'view' : '';
+    const SD: Record<string, 1> = { signer_dl: 1, signer_up: 1, signer_pub: 1 };   // (V909 · sgdl)
+    const AT: Record<string, 1> = { att_up: 1, att_url: 1, att_gc: 1 };   // (q12 · 702)
+    const act = b.action === 'test' || b.action === 'acc_test' ? 'test' : b.action === 'sync' ? 'sync' : b.action === 'details' || b.action === 'pdf' || b.action === 'drafts' || b.action === 'draft' || b.action === 'taxpayer' || AT[b.action] || DW[b.action] || SG[b.action] || SD[b.action] ? 'view' : '';
     if (!act) return json({ error: 'action' }, 400);
     const auth = req.headers.get('authorization') || '';
     if (!/^Bearer .{20,}/.test(auth)) return json({ error: 'auth' }, 401);
@@ -58,6 +70,10 @@ Deno.serve(async (req) => {
       const cred = await rpcAs('einv_cred', { p_force: !!b.hint?.force });
       if (!cred?.ok) return json({ ok: false, err: cred?.err || 'cred', lock: cred?.lock || '' });
       return json(await runTest(ctx, cred, who));
+    }
+    if (b.action === 'acc_test') {   // (696) حساب بوابة إضافي: اختبار + اكتشاف شركاته (المدير بس — نفس einv_ok('test'))
+      const r = await runAccTest(ctx, who, b.acc);
+      return json(r.json, r.status);
     }
     if (b.action === 'sync') return json(await runSync(ctx, 'manual', who, b.hint || {}));
     if (DW[b.action]) {   // (675) كتابة المسودات: مفتاح الإيقاف p2.einv_draft_w + صلاحية einv.draftw جوه einv_draft_w_ok() (برمز المستخدم) — القفل/البيئة/الشركة جوه runDraftWrite
@@ -76,6 +92,24 @@ Deno.serve(async (req) => {
       if (b.action === 'submit' && g?.err === 'cap') return json({ ok: false, err: 'cap', cap: g.cap, left: g.left, msg: 'وصلت للحد اليومي للإرسال (' + g.cap + ' مستند)' }, 409);
       if (!g?.ok) return json({ error: b.action === 'submit' ? 'لا تملك صلاحية «إرسال الفواتير لبوابة الضرائب»' : 'لا تملك صلاحية «توقيع الفواتير الإلكترونية»' }, 403);
       const r = b.action === 'sign_prepare' ? await runSignPrepare(ctx, who, b) : b.action === 'sign_check' ? await runSignCheck(ctx, who, b) : await runSubmit(ctx, who, b);
+      return json(r.json, r.status);
+    }
+    if (SD[b.action]) {   // (V909 · sgdl) برنامج التوقيع من الفولدر الخاص: التحميل لصلاحية التوقيع/التجهيز · الرفع والنشر للمدير بس (app_has برمز المستخدم — admin/all بتعدّي)
+      const adm = (await rpcAs('app_has', { p: 'admin' }, auth)) === true;
+      if (b.action !== 'signer_dl' && !adm) return json({ error: 'للمدير فقط' }, 403);
+      if (!adm && (await rpcAs('app_has', { p: 'einv.draftw' }, auth)) !== true && (await rpcAs('app_has', { p: 'einv.submit' }, auth)) !== true) return json({ error: 'لا تملك صلاحية «توقيع الفواتير الإلكترونية»' }, 403);
+      const r = await runSignerDl({ fetch: (u, i) => fetch(u, i), url: URL_, key: KEY, now: () => Date.now() }, b.action, who, b);
+      return json(r.json, r.status);
+    }
+    if (AT[b.action]) {   // (q12 · 702) الصلاحية والإيقاف جوه einv_att_ok برمز المستخدم · التسجيل/التنضيف بمفتاح الخدمة
+      const adm = b.action === 'att_gc' ? (await rpcAs('app_has', { p: 'admin' }, auth)) === true : false;
+      const rand = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (x) => x.toString(16).padStart(2, '0')).join('');
+      const r = await runAtt({ fetch: (u, i) => fetch(u, i), url: URL_, key: KEY, now: () => Date.now(), rand, rpcSvc: (fn, x) => rpcAs(fn, x), rpcUser: (fn, x) => rpcAs(fn, x, auth) }, b.action, who, b, adm);
+      return json(r.json, r.status);
+    }
+    if (b.action === 'taxpayer') {   // (V4.910 · einvxl910) نفس صلاحية المسودات (einv.draft — admin/all بتعدّي)
+      if ((await rpcAs('app_has', { p: 'einv.draft' }, auth)) !== true) return json({ error: 'لا تملك صلاحية «مسودات الفاتورة الإلكترونية»' }, 403);
+      const r = await runTaxpayer(ctx, String(b.rin || '').replace(/\D/g, '').slice(0, 9), who, /^\d{9}$/.test(String(b.co || '')) ? String(b.co) : '');
       return json(r.json, r.status);
     }
     if (b.action === 'drafts' || b.action === 'draft') {   // (V4.891) صلاحية إضافية einv.draft (app_has بيقرا الصلاحيات من رمز المستخدم نفسه — admin/all بتعدّي)

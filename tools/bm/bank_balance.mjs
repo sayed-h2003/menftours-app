@@ -1044,6 +1044,7 @@ async function pageDiag() {
       h: txt('h1,h2,h3,h4,h5,[role="heading"],.page-title,.title,.header-title,.card-title', 10),
       tabs: txt('[role="tab"],.mat-tab-label,.mdc-tab,.nav-tabs a,.tab', 12),
       btn: txt('button,[role="button"]', 15),
+      menu: txt('nav a, aside a, [role="menuitem"], .menu-item, .nav-item, mat-list-item, [id*="sidenav" i] a, [id*="sidenav" i] span', 20),   // (V4.905) عناصر القائمة الجانبية (أسماء الشاشات بس)
       lbl: uniq([...document.querySelectorAll('label,mat-label,.mat-form-field-label,.form-label')].filter(vis).map((e) => safe(e.innerText)).concat([...document.querySelectorAll('input[placeholder],textarea[placeholder]')].filter(vis).map((e) => safe(e.placeholder))).filter(Boolean), 15),
       ctl: { sel: document.querySelectorAll('select').length, inp: [...document.querySelectorAll('input')].filter(vis).length, combo: document.querySelectorAll('[role="combobox"],mat-select,ng-select,.ng-select,p-dropdown').length, form: document.querySelectorAll('form').length, date: document.querySelectorAll('input[type="date"],mat-datepicker-toggle,[class*="datepicker" i]').length },
       ifr: [...document.querySelectorAll('iframe')].map((f) => { try { return new URL(f.getAttribute('src') || 'about:blank', location.href).pathname; } catch { return '?'; } }).slice(0, 5),
@@ -1075,7 +1076,7 @@ async function navText(texts, ms) {
 //  ممنوع أي ضغطة بتكتب (تجميد/حدود/PIN/…) — الضغطة الوحيدة المسموحة تبويب «حركات البطاقة» لو الصفحة ما جابتش الحركات لوحدها، والحارس بيمنع أي طلب غير GET أصلاً.
 //  «أظهر الحركات المرفوضة»: من غير تقليب الزرار في الشاشة — لو رابط الحركات فيه بارامتر GET للمرفوضة بنطلب نفس الرابط بالقيمة التانية (GET مباشر بنفس الرؤوس).
 //  الميزانية ≈40 ث (BM_CARDS_MS): لو عدّت بنكمّل اللي اتجمع ونسيب الباقي للمزامنة الجاية. التقرير: أعداد + أسماء حقول + مسارات مقنّعة بس (الأرقام المقنّعة/الأوصاف/أرقام الموافقة بتتسجّل كسر).
-const CARDS = { on: env.BM_CARDS !== '0', run: false, list: null, listEp: '', cur: null, txUrl: '', eps: [] };
+const CARDS = { on: env.BM_CARDS !== '0', run: false, list: null, listEp: '', cur: null, txUrl: '', eps: [], v905: env.BM_CARDS_V905 !== '0' };   // v905: قائمة/حركات بالـAPI الموثّق + من غير «/cards» (Access Denied) — الإيقاف BM_CARDS_V905=0
 let CARDROWS = [];
 const CARD_MASK_RE = /^[0-9]{0,6}[*Xx•]{4,12}[0-9]{4}$/;   // (V4.898) كمان «************1854» و«XXXX-XXXX-XXXX-1854» (بعد شيل المسافات والشَرط)
 function cardMaskOf(x) {   // رقم البطاقة المقنّع زي ما البوابة بتعرضه (498814******1854) — من حقل اسمه فيه card/pan/number/mask، وإلا أي قيمة بالشكل ده
@@ -1085,7 +1086,16 @@ function cardMaskOf(x) {   // رقم البطاقة المقنّع زي ما ا�
   return '';
 }
 const cardPick = (x, re) => { for (const k of Object.keys(x)) { const v = x[k]; if (re.test(k) && v != null && v !== '' && typeof v !== 'object') return v; } return null; };
-const cardHasAmt = (x) => x && typeof x === 'object' && cardPick(x, /^(amount|amt|transactionamount|txnamount|value)$/i) != null;
+// (V4.906) أسماء حقول أوسع لمبلغ الحركة ورقم البطاقة (الردّ الحقيقي لـcards/debit لسه ما اتشافش — الموثّق: maskedCardNumber/linkedBankAccount/status/cardHolderName من غير id صريح)
+//  الإيقاف: BM_CARDS_KEYS=0 ⇒ الأسماء القديمة بالظبط
+const CARD_KEYS = env.BM_CARDS_KEYS !== '0';
+const CARD_AMT_RE = CARD_KEYS ? /^(amount|amt|transactionamount|txnamount|value|transactionamt|txnamt|trxamount|trxamt|trnamount|tranamount|billingamount|billamount|billingamt|originalamount|origamount|localamount|amountlocal|amountinlocalcurrency|localcurrencyamount|settlementamount|settledamount|postedamount|debitamount|cardamount|amountvalue)$/i : /^(amount|amt|transactionamount|txnamount|value)$/i;
+const CARD_ID_RE = CARD_KEYS ? /^(card_?id|id|cardreference|cardref|token|cardtoken|referencenumber|cardkey|cardidentifier|cardnumberid|cardtokenid|cardseq(uence)?(no|number)?|cardserial(no|number)?|serialnumber|encryptedcardnumber|cardnumberencrypted|encryptedpan|pantoken|cardnumber|cardno)$/i : /^(cardid|id|cardreference|cardref|token|cardtoken|referencenumber)$/i;
+function cardIdOf(x, mask) {   // أول قيمة مطابقة مش هي الرقم المقنّع نفسه (رقم مقنّع ما ينفعش يبقى :cardId)
+  for (const k of Object.keys(x)) { const v = x[k]; if (!CARD_ID_RE.test(k) || v == null || v === '' || typeof v === 'object') continue; const t = String(v).trim(); if (!t || t.length > 80) continue; if (CARD_KEYS && (/[*•]|X{3,}|x{3,}/.test(t) || t.replace(/[\s-]/g, '') === mask)) continue; return t; }
+  return '';
+}
+const cardHasAmt = (x) => x && typeof x === 'object' && cardPick(x, CARD_AMT_RE) != null;
 function mapCardTx(x, mask, rejHint) {
   const s = (v, n) => (v == null ? '' : String(v).replace(/\s+/g, ' ').trim().slice(0, n));
   const id = s(cardPick(x, /^(transactionid|txnid|txid|id|transactionreference|referencenumber|rrn)$/i), 60);
@@ -1094,7 +1104,7 @@ function mapCardTx(x, mask, rejHint) {
   const merchant = s(cardPick(x, /merchant|payee|store/i), 120);
   const approval = s(cardPick(x, /approv|auth(orization)?code|authcode/i), 20);
   const cur = s(cardPick(x, /curr|ccy/i), 6);
-  let amount = cardPick(x, /^(amount|amt|transactionamount|txnamount|value)$/i);
+  let amount = cardPick(x, CARD_AMT_RE);
   if (typeof amount === 'string') { const m = amount.replace(/[٠-٩]/g, (c) => String(c.charCodeAt(0) - 0x660)).match(/-?\d[\d,]*(\.\d+)?/); amount = m ? Number(m[0].replace(/,/g, '')) * (/-/.test(amount) ? (m[0].startsWith('-') ? 1 : -1) : 1) : null; }
   if (typeof amount !== 'number' || !Number.isFinite(amount)) amount = null;
   const ind = s(cardPick(x, /^(drcr|dr_cr|indicator|debitcredit|crdr|transactiontype|txntype|type)$/i), 20);
@@ -1127,8 +1137,9 @@ function cardsSeen(p, u, b, post) {
   const masks = objs.map(cardMaskOf), hasAmt = objs.some(cardHasAmt);
   if (!hasAmt && masks.some(Boolean)) {   // قائمة البطاقات
     if (!CARDS.list) {
-      CARDS.list = objs.map((x, i) => ({ mask: masks[i], net: String(cardPick(x, /network|scheme|brand|cardtype|type/i) || '').replace(/\s+/g, ' ').trim().slice(0, 20), label: String(cardPick(x, /name|label|nick|holder|alias|product/i) || '').trim().slice(0, 80), id: String(cardPick(x, /^(cardid|id|cardreference|cardref|token|cardtoken|referencenumber)$/i) || '').trim().slice(0, 80) }))
+      CARDS.list = objs.map((x, i) => ({ mask: masks[i], net: String(cardPick(x, /network|scheme|brand|cardtype|type/i) || '').replace(/\s+/g, ' ').trim().slice(0, 20), label: String(cardPick(x, /name|label|nick|holder|alias|product/i) || '').trim().slice(0, 80), id: cardIdOf(x, masks[i]) }))
         .filter((c) => c.mask).slice(0, 10);
+      if (CARD_KEYS && CARDS.list.some((c) => !c.id)) CARDS.noid = keysOf(objs[0]).slice(0, 20);   // (V4.906) بطاقة من غير رقم داخلي ⇒ أسماء الحقول بس (تشخيص) — من غيره مفيش استعلام حركات
       CARDS.listEp = mp;
       for (const c of CARDS.list) { addSecret(c.mask); addSecret(c.label); addSecret(c.id); }
     }
@@ -1157,7 +1168,8 @@ async function cardsRead() {
   const waitCards = (ms) => page.waitForResponse((r) => /\/api\/corporate\//i.test(r.url()) && /card/i.test(r.url()) && (r.request().method() === 'GET' || (r.request().method() === 'POST' && L.guard('POST', r.url(), ORIGIN).rule === 'card-transactions')) && r.status() < 400, { timeout: ms }).then(() => true, () => false);
   try {
     // ① قائمة بطاقات الخصم — بالرابط المباشر (GET) زي صفحات التحويلات
-    for (const rt of ['/bmonlinebusiness/cards/debit-cards', '/bmonlinebusiness/cards']) {
+    // (V4.905) job 259/260: «/cards» لوحدها بترجّع صفحة «Access Denied» من سيرفر البنك (مش التطبيق) ⇒ القائمة الجانبية بتختفي وما نلاقيش «البطاقات» ⇒ ما بنفتحهاش تاني
+    for (const rt of CARDS.v905 ? ['/bmonlinebusiness/cards/debit-cards'] : ['/bmonlinebusiness/cards/debit-cards', '/bmonlinebusiness/cards']) {
       if (!budget() || CARDS.list) break;
       const p = waitCards(8000); let navErr = false;
       try { await page.goto(ORIGIN + rt, { waitUntil: 'domcontentloaded', timeout: 20000 }); } catch { navErr = true; }
@@ -1165,7 +1177,16 @@ async function cardsRead() {
       C.nav.push(rt.split('/').pop() + (navErr ? ':err' : got ? ':ok' : ':ok0'));
       if (DIAG && !CARDS.list && !navErr) { await sleep(1200); diags.push({ at: rt.split('/').pop(), ...(await pageDiag()) }); }
     }
-    if (!CARDS.list && budget()) {   // رابط «البطاقات» في القائمة الجانبية (تنقّل GET عادي) — من غير أي زرار تاني
+    // (V4.905) قائمة البطاقات من الـAPI الموثّق (ENDPOINTS.md §4: GET cards/debit/cif/:cif) — GET بس، بنفس رؤوس الجلسة؛ بيفرق بين «مفيش بطاقات» و«مفيش صلاحية» و«المسار غلط»
+    if (CARDS.v905 && !CARDS.list && budget() && CIF) {
+      const ep = 'cards/debit/cif/' + CIF + '?pageNumber=0&pageSize=10', url = apiUrl(ep);
+      try { const { st, j } = await apiGet(ep); C.api_list = st; if (st < 400 && j && typeof j === 'object') cardsSeen(new URL(url).pathname, url, j, false); else if (j && typeof j === 'object') C.api_err = cardsErrMsg(j); }
+      catch (e) { if (e instanceof Stop) throw e; C.api_list = 'err'; }
+    }
+    if (CARDS.v905 && !CARDS.list && budget() && C.api_list !== 200) {   // (V4.905) الصفحة اللي فاتت فاضية ⇒ نرجع للرئيسية (القائمة الجانبية موجودة) قبل ما ندوّر على «البطاقات»
+      try { await page.goto(ORIGIN + '/bmonlinebusiness/cust-eng/dashboard', { waitUntil: 'domcontentloaded', timeout: 20000 }); await page.waitForLoadState('networkidle', { timeout: 8000 }).catch(() => {}); C.nav.push('home'); } catch { C.nav.push('home:err'); }
+    }
+    if (!CARDS.list && budget() && !(CARDS.v905 && C.api_list === 200)) {   // رابط «البطاقات» في القائمة الجانبية (تنقّل GET عادي) — من غير أي زرار تاني
       const e = await firstVisible(['a:has-text("البطاقات")', 'a[href*="card" i]', '[id*="sidenav"][id*="card" i]']);
       if (e) { const p = waitCards(8000); try { await e.click({ timeout: 4000 }); } catch { /* */ } const got = await p; await sleep(600); C.nav.push('link:' + (got ? 'ok' : 'ok0')); if (DIAG && !CARDS.list) diags.push({ at: 'link', ...(await pageDiag()) }); }
       else if (DIAG && budget()) {   // (V4.898) القائمة: «البطاقات» ⇐ «بطاقات الخصم» كنص في أي عنصر قائمة (تنقّل بس)
@@ -1188,20 +1209,44 @@ async function cardsRead() {
         const tab = await firstVisible(['[role="tab"]:has-text("حركات البطاقة")', 'a:has-text("حركات البطاقة")', 'button:has-text("حركات البطاقة")', 'li:has-text("حركات البطاقة")', 'div[id*="tab-header"]:has-text("حركات البطاقة")']);
         if (tab) { const p = waitCards(8000); try { await tab.click({ timeout: 4000 }); } catch { /* */ } const ok = await p; await sleep(600); C.nav.push('tab:' + (ok ? 'ok' : 'ok0')); }
       }
+      if (CARDS.v905 && CARDROWS.length === n0 && !CARDS.txUrl && c.id && budget()) { try { await cardsTxApi(c, C); } catch (e) { if (e instanceof Stop) throw e; C.tx_api = (C.tx_api || []).concat(['err']); } }   // (V4.905) التطبيق ما جابش الحركات ⇒ نفس استعلام البوابة مباشرة
       c.n = CARDROWS.length - n0;
       // ③ المرفوضة: بارامتر GET في رابط الحركات لو موجود (من غير تقليب الزرار)
       if (CARDS.txUrl && budget()) { try { await cardsRejected(c, C); } catch (e) { if (e instanceof Stop) throw e; C.rej_err = safeErr(e); } }
     }
     CARDS.cur = null;
-    C.n_tx = CARDROWS.length; C.rej = CARDROWS.filter((r) => r.status === 'rejected').length; C.pend = CARDROWS.filter((r) => r.status === 'pending').length; if (CARDS.post) C.post = CARDS.post; C.cards = CARDS.list.map((c) => ({ net: c.net, n: c.n || 0, id: !!c.id })); C.eps = CARDS.eps; C.st = 'ok'; C.verdict = 'ok'; C.ms = Date.now() - t0;
+    C.n_tx = CARDROWS.length; C.rej = CARDROWS.filter((r) => r.status === 'rejected').length; C.pend = CARDROWS.filter((r) => r.status === 'pending').length; if (CARDS.post) C.post = CARDS.post; C.cards = CARDS.list.map((c) => ({ net: c.net, n: c.n || 0, id: !!c.id })); if (CARDS.noid) { C.noid_keys = CARDS.noid; C.noid = CARDS.list.filter((c) => !c.id).length; }   /* (من bank-fix 19/12) عدد البطاقات من غير معرّف */ C.eps = CARDS.eps; C.st = 'ok'; C.verdict = 'ok'; C.ms = Date.now() - t0;
     log('cards ok n_cards=' + C.n_cards + ' n_tx=' + C.n_tx + ' rej=' + C.rej + ' pend=' + C.pend + ' ms=' + C.ms);
   } finally { CARDS.run = false; curPage = prev; PH.net = null; }
+}
+// (V4.905) رسالة خطأ البنك (نص ثابت زي «Invalid date format») — من غير أرقام
+function cardsErrMsg(j) { const m = j && typeof j === 'object' ? (cardPick(j, /^(message|errormessage|errordescription|description|error|msg|statusdescription|code|errorcode|statuscode)$/i) || (j.error && typeof j.error === 'object' ? cardPick(j.error, /message|description|code/i) : '') || (j.status && typeof j.status === 'object' ? cardPick(j.status, /message|description|code/i) : '')) : ''; return scrubOut(String(m || '')).replace(/\d{3,}/g, '#').slice(0, 80); }
+// (V4.905) حركات البطاقة بالاستعلام الموثّق (ENDPOINTS.md §4: POST cards/debit/transaction/log/:cif/:cardId) — مسموح بس جوه خطوة البطاقات (CARDS.run) والإيقاف BM_CARDS_POST=0.
+//  ≤ 3 نداءات للبطاقة: الفترة بصيغة ISO ⇒ لو اترفضت (4xx) نفس الطلب بـDD/MM/YYYY ⇒ لو نجح: نفس الفترة بالمرفوضة (rejected:true). body استعلام بس (فترة/نوع/عدد/مرفوضة) — مفيش أي تغيير.
+async function cardsTxApi(c, C) {
+  if (!CARDS.run || env.BM_CARDS_POST === '0' || !CIF) { C.tx_api = (C.tx_api || []).concat(['off']); return; }
+  const ep = 'cards/debit/transaction/log/' + CIF + '/' + encodeURIComponent(c.id), url = apiUrl(ep), p = new URL(url).pathname;
+  const g = L.guard('POST', url, ORIGIN); if (!g.ok || g.rule !== 'card-transactions') { C.tx_api = (C.tx_api || []).concat(['guard:' + g.rule]); return; }
+  const days = Math.max(1, Math.min(90, Number(env.BM_CARDS_DAYS) || 30)), to = cairoToday(), from = addDays(to, -days);
+  const dmy = (iso) => iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(0, 4);
+  const body = (f, t, rej) => ({ fromDate: f, toDate: t, transactionType: env.BM_CARDS_TXTYPE || 'ALL', numberOfTransactions: 100, rejected: rej });
+  const fire = async (b) => { const r = await apiPost(ep, b); guardBump('allowed', 'POST', url, 'card-transactions'); C.tx_api = (C.tx_api || []).concat([r.st]); if (r.st >= 400 && r.j) C.tx_err = cardsErrMsg(r.j); return r; };
+  let fmt = 'iso', r = await fire(body(from, to, false));
+  if (r.st >= 400 && r.st < 500 && r.st !== 401 && r.st !== 403) { fmt = 'dmy'; r = await fire(body(dmy(from), dmy(to), false)); }
+  if (r.st >= 400 || !r.j || typeof r.j !== 'object') return;
+  C.tx_fmt = fmt; const n0 = CARDROWS.length;
+  cardsSeen(p, url, r.j, true);
+  if (CARDROWS.length === n0) { C.tx_jk = keysOf(r.j).slice(0, 20); return; }   // رد من غير حركات ⇒ أسماء الحقول بس (تشخيص)
+  const rr = await fire(fmt === 'iso' ? body(from, to, true) : body(dmy(from), dmy(to), true));
+  if (rr.st < 400 && rr.j) { const fa = findArr(rr.j); if (fa) for (const x of fa.a) if (x && typeof x === 'object' && cardHasAmt(x)) { noteValues(x); cardPut(mapCardTx(x, cardMaskOf(x) || c.mask, true), true); } }
 }
 // (V4.898) الحكم: 'empty' = البوابة ردّت قائمة بطاقات فاضية أو الصفحة كاتبة «لا توجد بطاقات» · 'unknown' = ما اتقرتش (السبب في why: login/redirect/http-<code>/no-api)
 function cardsVerdict(C, diags) {
   const cardNet = (PH.net || []).filter((k) => /card/i.test(k));
   if (CARDS.eps.some((e) => e.n === 0 && /card/i.test(e.ep))) return ['empty', 'api-0'];
   if (diags.some((d) => (d.empty || []).length && /card|بطاق/i.test(String(d.route) + ' ' + (d.h || []).join(' ') + ' ' + (d.empty || []).join(' ')))) return ['empty', 'page-text'];
+  if (typeof C.api_list === 'number' && C.api_list >= 400) return ['unknown', 'api-' + C.api_list];
+  if (C.api_list === 200) return ['unknown', 'api-shape'];   // (V4.905) الـAPI ردّ بس مش بشكل قائمة بطاقات معروف (أسماء الحقول في eps)   // (V4.905) الـAPI الموثّق رفض (403 = المستخدم ده ما لوش صلاحية البطاقات)
   if (diags.some((d) => d.login)) return ['unknown', 'login'];
   const bad = cardNet.map((k) => +(k.split(':').pop())).find((c) => c >= 400); if (bad) return ['unknown', 'http-' + bad];
   if (diags.length && diags.every((d) => !/card/i.test(String(d.route)))) return ['unknown', 'redirect'];
@@ -1225,10 +1270,11 @@ function cardsVerdict(C, diags) {
 //  · ولا واحد ⇒ طلب واحد بس من النموذج الحقيقي (الحارس بيتسلّح لمسار واحد ومرة واحدة — BM_STMT_POST_PATH أو المسار اللي اتعلّم من البوابة؛ أي non-GET تاني بيفضل ممنوع ومسجّل).
 //  الحدود: ≤ 1 طلب لكل حساب في اللفة، ≤ 6 طلبات في اللفة، ميزانية BM_STMT_MS (≈90 ث). التنزيل في نفس اللفة لو اكتمل خلال 20 ث، وإلا في اللفة الجاية.
 //  الإيقاف: BM_STMT=0 · p2.bm_stmt_auto · إعداد المدير «🤖 طلب كشف الحساب تلقائياً» (القاعدة بترجّع on:false). التقرير R.stmt: أعداد/حالات/آخر 4 أرقام من الحساب بس — من غير أي قيمة.
-const STMT = { on: env.BM_STMT !== '0', run: false, armed: null, learned: String(env.BM_STMT_POST_PATH || '').trim(), post: null, eps: [], list: null, listEp: '', listAt: 0, dl2: env.BM_STMT_DL2 !== '0' };   // dl2 (V4.903): تنزيل كل المكتمل + اليدوي ما يعلقش — الإيقاف BM_STMT_DL2=0
+const STMT = { on: env.BM_STMT !== '0', run: false, armed: null, learned: String(env.BM_STMT_POST_PATH || '').trim(), post: null, eps: [], list: null, listEp: '', listAt: 0, dl2: env.BM_STMT_DL2 !== '0', fmt: env.BM_STMT_FMT !== '0', combo: env.BM_STMT_COMBO !== '0' };   // combo (V4.905): قوائم النموذج المخصّصة + خانات التاريخ المخفية — الإيقاف BM_STMT_COMBO=0   // fmt (V4.905): صيغة الطلب من القائمة + قراءة ردود التنزيل الأوسع (data-URI/PDF/HTML/CSV) — الإيقاف BM_STMT_FMT=0   // dl2 (V4.903): تنزيل كل المكتمل + اليدوي ما يعلقش — الإيقاف BM_STMT_DL2=0
 const STMT_PATH = '/bmonlinebusiness/statements/account-statement';
 const STMT_HARD_DENY = /(transfer|payment|\bpay\b|\/pay\/|approv|authori[sz]|beneficiar|otp|\bpin\b|\/pin|execute|initiate|cancel|delete|remove|block|limit|activat)/i;
-const STMT_ALLOW_RE = L.ALLOW.find((a) => a[0] === 'statement-request')[1];
+const STMT_ALLOW_RES = L.ALLOW.filter((a) => a[0] === 'statement-request').map((a) => a[1]);   // (V4.905) كل قواعد طلب الكشف (منها non-financial/statement الحقيقي)
+const STMT_ALLOW_RE = { test: (p) => STMT_ALLOW_RES.some((re) => re.test(p)) };
 // الحارس: POST طلب الكشف مسموح بس لما stmtAuto يسلّحه (حساب واحد)، لمسار واحد (المحدد/المتعلَّم)، ومرة واحدة لكل تسليح
 function stmtGuard(m, u) {
   if (env.BM_STMT_DEBUG) log('stmtGuard ' + m + ' armed=' + JSON.stringify(STMT.armed) + ' learned=' + JSON.stringify(STMT.learned) + ' ' + L.maskUrlForLog(u));
@@ -1257,7 +1303,12 @@ function stmtReqOf(x) {   // صف من قائمة الطلبات (رد التط�
   if (acct.length < 4) { for (const k of Object.keys(x)) { const v = x[k]; if (typeof v === 'string' && /^[\d\s*Xx•]{8,34}$/.test(v) && /\d{4}$/.test(v)) { acct = v.replace(/\D/g, ''); break; } } }
   const from = stmtDay(cardPick(x, /^(from|fromdate|from_date|startdate|start|datefrom|begin|begindate|periodfrom)$/i)), to = stmtDay(cardPick(x, /^(to|todate|to_date|enddate|end|dateto|until|periodto)$/i));
   const file = String(cardPick(x, /^(url|fileurl|downloadurl|link|downloadlink|filepath|path|file)$/i) || '').trim();
-  return { id, st, acct, from, to, file: /^(\/|https?:)/.test(file) ? file : '' };
+  // (V4.905) صيغة/لغة الطلب من رد القائمة (format/language — قيم ثابتة زي PDF/EXCEL/AR مش سر): PDF/MT940 مش ملف نقدر نقراه ⇒ ما يتنزّلش ويتقفل failed 'fmt-…' (مش «جاهز» على طول)
+  const fmtRaw = String(cardPick(x, /^(format|fileformat|filetype|statementformat|extension)$/i) || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 10);
+  const lang = String(cardPick(x, /^(language|lang|locale|statementlanguage)$/i) || '').replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 6);
+  const fmt = /PDF/.test(fmtRaw) ? 'pdf' : /MT|940|SWIFT/.test(fmtRaw) ? 'mt940' : /XLS|EXCEL|SHEET/.test(fmtRaw) ? 'xls' : /CSV|TXT/.test(fmtRaw) ? 'csv' : '';
+  const nofmt = STMT.fmt && (fmt === 'pdf' || fmt === 'mt940') ? fmt : '';
+  return { id, st, acct, from, to, file: /^(\/|https?:)/.test(file) ? file : '', fmtRaw, lang, ...(nofmt ? { nofmt } : {}) };
 }
 function stmtSeen(p, u, b) {   // ردود صفحة الكشف (GET) — قائمة الطلبات بالشكل: مصفوفة عناصر فيها حقل حالة
   const fa = findArr(b), mp = L.maskPath(p);
@@ -1325,25 +1376,68 @@ async function stmtSelect(kind, re, miss) {   // قائمة select اللي في
   }
   miss.push(kind); return false;
 }
-async function stmtDateFill(which, iso, miss) {   // input[type=date] ⇒ ISO · نص ⇒ DD/MM/YYYY
-  const re = which === 'from' ? /from|start|begin|بداية|من/i : /\bto\b|end|until|نهاية|إلى|الى/i;
+// (V4.905) قوائم البوابة الحقيقية مش <select> (job 259: خانات «bm-dropdown-search-statements-statementT / -file-forma / -statement-language» + زرار «إختر رقم الحساب»):
+//  ضغطة تفتح القائمة ⇒ ضغطة على الخيار المطابق (جوه النموذج بس — ولا طلب كتابة؛ الحارس بيمنع أي غير GET مش مسلّح). F[kind] = اللي حصل (تشخيص من غير قيم)
+const STMT_COMBO = { account: /account|acct|حساب/i, type: /statementt|statement-?type|stmt-?type|نوع/i, format: /forma|format|تنسيق|صيغ/i, lang: /lang|لغ/i };
+const stmtNormTxt = (t) => String(t || '').replace(/[٠-٩]/g, (c) => String(c.charCodeAt(0) - 0x660)).replace(/\s+/g, ' ').trim();
+async function stmtCombo(kind, re, F, typeHint) {
+  let opener = null;
+  const inputs = page.locator('input'); const n = Math.min(await inputs.count().catch(() => 0), 25);
+  for (let i = 0; i < n && !opener; i++) {
+    const e = inputs.nth(i);
+    const a = await e.evaluate((el) => { const k = [el.getAttribute('formcontrolname'), el.name, el.id, el.getAttribute('aria-label')].filter(Boolean).join(' '); return { k, dd: /dropdown|select|combo/i.test(k) || !!el.closest('[class*="dropdown" i],[class*="select" i],[role="combobox"]'), dt: el.type === 'date' || /date/i.test(k) }; }).catch(() => null);
+    if (a && a.dd && !a.dt && STMT_COMBO[kind].test(a.k)) opener = e;
+  }
+  if (!opener && kind === 'account') opener = await firstVisible(['button:has-text("رقم الحساب")', '[role="button"]:has-text("رقم الحساب")', '[class*="dropdown" i]:has-text("رقم الحساب")', 'button:has-text("Select Account")', 'button:has-text("Account Number")']);
+  if (!opener) { F[kind] = 'no-ctl'; return false; }
+  const OPT = '[role="option"], mat-option, .ng-option, li, .dropdown-item, [class*="option" i], [class*="dropdown-item" i], [class*="list-item" i]' + (kind === 'account' ? ', [role="dialog"] tr, .modal tr, .cdk-overlay-container tr, [role="dialog"] [role="row"]' : '');
+  const choose = async () => {
+    const opts = page.locator(OPT); const m = Math.min(await opts.count().catch(() => 0), 80); let seen = 0;
+    for (let i = m - 1; i >= 0; i--) {   // الأعمق/الأخير الأول (القائمة المفتوحة بتتضاف آخر الصفحة)
+      const o = opts.nth(i); if (!(await o.isVisible().catch(() => false))) continue;
+      const t = stmtNormTxt(await o.innerText().catch(() => '')); if (!t || t.length > 140) continue; seen++;
+      if (!re.test(t)) continue;
+      const inner = await o.evaluate((el) => !!el.querySelector('[role="option"], li, .dropdown-item, [class*="option" i]')).catch(() => false); if (inner) continue;
+      try { await o.click({ timeout: 4000 }); await sleep(450); return -1; } catch { /* */ }
+    }
+    return seen;
+  };
+  try { await opener.scrollIntoViewIfNeeded({ timeout: 2000 }).catch(() => {}); await opener.click({ timeout: 4000, force: true }); } catch { F[kind] = 'click-err'; return false; }
+  await sleep(700);
+  let r = await choose();
+  if (r !== -1 && typeHint && (await opener.evaluate((el) => el.tagName === 'INPUT').catch(() => false))) {   // قائمة «بحث» من غير خيارات ظاهرة ⇒ نكتب جزء من الخيار
+    try { await opener.fill(''); await opener.pressSequentially(typeHint, { delay: 50 }); } catch { /* */ }
+    await sleep(800); r = await choose();
+  }
+  if (r === -1) { F[kind] = 'ok'; return true; }
+  F[kind] = 'opt-miss:' + r; await page.keyboard.press('Escape').catch(() => {}); return false;
+}
+async function stmtDateFill(which, iso, miss, F) {   // input[type=date] ⇒ ISO · نص ⇒ DD/MM/YYYY
+  const re = which === 'from' ? /from|start|begin|بداية|من/i : /\bto\b|-to$|end|until|نهاية|إلى|الى/i;
   const inputs = page.locator('input'); const n = Math.min(await inputs.count().catch(() => 0), 20); const cand = [];
-  for (let i = 0; i < n; i++) { const e = inputs.nth(i); if (!(await e.isVisible().catch(() => false))) continue; const a = await e.evaluate((el) => ({ t: el.type, k: [el.getAttribute('formcontrolname'), el.name, el.id, el.placeholder, el.getAttribute('aria-label')].filter(Boolean).join(' ') })).catch(() => null); if (a && (a.t === 'date' || /date|تاريخ|dd\/mm|yyyy/i.test(a.k))) cand.push({ e, ...a }); }
-  let pick = cand.find((c) => re.test(c.k)); if (!pick && cand.length >= 2) pick = cand[which === 'from' ? 0 : 1];
-  if (!pick) { miss.push('date-' + which); return false; }
+  for (let i = 0; i < n; i++) { const e = inputs.nth(i); const v = await e.isVisible().catch(() => false); if (!v && !(STMT.combo && F)) continue; const a = await e.evaluate((el) => ({ t: el.type, k: [el.getAttribute('formcontrolname'), el.name, el.id, el.placeholder, el.getAttribute('aria-label')].filter(Boolean).join(' ') })).catch(() => null); if (a && (a.t === 'date' || /date|تاريخ|dd\/mm|yyyy/i.test(a.k))) cand.push({ e, v, ...a }); }
+  const vis = cand.filter((c) => c.v), pool = vis.length ? vis : cand;   // (V4.905) الخانة مخفية (مكوّن datepicker) ⇒ نكتب فيها برضه
+  let pick = pool.find((c) => re.test(c.k)); if (!pick && pool.length >= 2) pick = pool[which === 'from' ? 0 : 1];
+  if (!pick) { if (F) F['date-' + which] = 'none:' + cand.length; miss.push('date-' + which); return false; }
+  const dmy = iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(0, 4);
   try {
     if (pick.t === 'date') await pick.e.fill(iso, { timeout: 4000 });
-    else { const dmy = iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(0, 4); await pick.e.click({ timeout: 4000 }); await pick.e.fill(''); await pick.e.pressSequentially(dmy, { delay: 40 }); await page.keyboard.press('Tab').catch(() => {}); }
+    else if (pick.v) { await pick.e.click({ timeout: 4000 }); await pick.e.fill(''); await pick.e.pressSequentially(dmy, { delay: 40 }); await page.keyboard.press('Tab').catch(() => {}); }
+    else await pick.e.evaluate((el, v) => { const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(el, v); for (const t of ['input', 'change', 'blur']) el.dispatchEvent(new Event(t, { bubbles: true })); }, dmy);
+    if (F) F['date-' + which] = pick.v ? 'ok' : 'hidden';
+    if (STMT.combo) await page.keyboard.press('Escape').catch(() => {});   // تقويم مفتوح ⇒ يتقفل
     return true;
-  } catch { miss.push('date-' + which); return false; }
+  } catch { if (F) F['date-' + which] = 'err'; miss.push('date-' + which); return false; }
 }
 async function stmtCreate(w, S, A) {   // النموذج الحقيقي ⇒ زرار «طلب» (POST واحد مسموح وقت التسليح بس)
-  const miss = [];
-  await stmtSelect('account', new RegExp(w.acct.slice(-4) + '(\\D|$)'), miss);
-  await stmtSelect('type', /كشف\s*حساب\s*بنكي|^bank\s*statement$/i, miss);
-  await stmtDateFill('from', w.from, miss); await stmtDateFill('to', w.to, miss);
-  await stmtSelect('format', /excel|xls/i, miss);
-  await stmtSelect('lang', /عرب|arabic|^ar$/i, miss);
+  const miss = [], F = STMT.combo ? {} : null;
+  const pick = async (kind, re, hint) => { if (await stmtSelect(kind, re, F ? [] : miss)) return true; if (F && await stmtCombo(kind, re, F, hint)) return true; if (F) miss.push(kind); return false; };   // (V4.905) <select> الأول ⇒ القائمة المخصّصة
+  await pick('account', new RegExp(w.acct.slice(-4) + '(\\D|$)'), w.acct.slice(-4));
+  await pick('type', /كشف\s*حساب\s*بنكي|^bank\s*statement$/i, 'بنكي');
+  await stmtDateFill('from', w.from, miss, F); await stmtDateFill('to', w.to, miss, F);
+  await pick('format', /excel|xls/i, 'Excel');
+  await pick('lang', /عرب|arabic|^ar$/i, '');
+  if (F && Object.keys(F).length) A.combo = F;
   if (miss.length) { A.st = 'form-miss'; A.miss = miss; S.form = S.form || await stmtFormShape(); S.need = 'form'; if (S.diag && !S.diag.steps.some((x) => x.at === 'create')) S.diag.steps.push({ at: 'create', ...(await pageDiag()) }); return false; }
   const btn = await firstVisible(['button:text-is("طلب")', 'button:has-text("طلب الكشف")', 'button:has-text("طلب كشف")', 'button[type="submit"]']);
   if (!btn) { A.st = 'form-miss'; A.miss = ['button']; S.form = S.form || await stmtFormShape(); S.need = 'form'; return false; }
@@ -1388,22 +1482,46 @@ async function stmtPostLog(JOB, w, http, id, A) {
 }
 // (V4.903) رابط التنزيل الموثّق في ENDPOINTS.md: GET non-financial/statement/cif/:cif/:id/download (GET بس — الحارس بيسمح بالقراءة لوحدها) — رقم طلب حقيقي بس
 const stmtRealId = (id) => !!id && !/^(pending:|failed:|manual-)/.test(String(id));
+// (V4.905) نوع الملف من أول البايتات: xls (OLE) · xlsx (zip) · pdf · json · xml (Excel 2003 XML) · html (فيه <table> — «xls» اللي هو HTML) · page (صفحة من غير جدول) · csv · other
+function stmtKind(b) {
+  if (!b || b.length < 4) return 'empty';
+  const g = b.slice(0, 4).toString('hex');
+  if (g === 'd0cf11e0') return 'xls'; if (g.startsWith('504b')) return 'xlsx'; if (g === '25504446') return 'pdf';
+  const t = b.slice(0, 4096).toString('utf8').replace(/^\uFEFF/, '').trimStart();
+  if (/^[{["]/.test(t)) return 'json';
+  if (/^<\?xml/i.test(t) && /urn:schemas-microsoft-com:office:spreadsheet|<(ss:)?Workbook/i.test(t)) return 'xml';
+  if (/^</.test(t)) return /<table/i.test(b.toString('utf8', 0, Math.min(b.length, 400000))) ? 'html' : 'page';
+  if (!/[\x00-\x08]/.test(t) && /[,;\t]/.test(t) && /\n/.test(t)) return 'csv';
+  return 'other';
+}
+const stmtOkKind = (k) => k === 'xls' || k === 'xlsx' || (STMT.fmt && (k === 'html' || k === 'xml' || k === 'csv'));
 // رد التنزيل ⇒ Buffer: ملف Excel مباشرة، أو JSON فيه الملف base64 (بعض البوابات بترجّعه كده) — غير كده null
-function stmtBufOf(bb, ct) {
-  const isX = (x) => { const g = x.slice(0, 4).toString('hex'); return g === 'd0cf11e0' || g.startsWith('504b'); };
-  if (isX(bb)) return bb;
-  if (!/json|text/i.test(String(ct || '')) && bb[0] !== 0x7b) return null;
-  let j = null; try { j = JSON.parse(bb.toString('utf8')); } catch { return null; }
-  const seen = new Set();
+//  (V4.905) كمان: base64 بـ«data:…;base64,» أو url-safe · JSON نص واحد · مصفوفة بايتات · ملف HTML/XML/CSV جدول. X.kind = نوع اللي وصل فعلاً (pdf ⇒ الطلب PDF) · X.jk = أسماء حقول الـJSON بس
+function stmtBufOf(bb, ct, X) {
+  X = X || {}; const k0 = stmtKind(bb); X.kind = k0;
+  if (k0 === 'xls' || k0 === 'xlsx' || (STMT.fmt && stmtOkKind(k0))) return bb;
+  if (k0 !== 'json' && !/json/i.test(String(ct || '')) && bb[0] !== 0x7b) return null;
+  let j = null; try { j = JSON.parse(bb.toString('utf8').replace(/^\uFEFF/, '')); } catch { return null; }
+  if (j && typeof j === 'object') X.jk = keysOf(j).slice(0, 12);
+  const seen = new Set(); let pdf = false;
+  const dec = (v) => {
+    if (!STMT.fmt) { if (v.length > 200 && /^[A-Za-z0-9+/=\s]+$/.test(v.slice(0, 400))) { const x = Buffer.from(v.replace(/\s+/g, ''), 'base64'); const kx = stmtKind(x); if (kx === 'xls' || kx === 'xlsx') return x; } return null; }
+    const s0 = v.replace(/^data:[^,]{0,120};base64,/i, '');
+    if (s0.length <= 200 || !/^[A-Za-z0-9+/=_\s-]+$/.test(s0.slice(0, 400))) return null;
+    const x = Buffer.from(s0.replace(/\s+/g, '').replace(/-/g, '+').replace(/_/g, '/'), 'base64'), kx = stmtKind(x);
+    if (kx === 'pdf') pdf = true;
+    return stmtOkKind(kx) ? x : null;
+  };
   const walk = (o, d) => {
-    if (!o || typeof o !== 'object' || d > 4 || seen.has(o)) return null; seen.add(o);
-    for (const v of Object.values(o)) {
-      if (typeof v === 'string' && v.length > 200 && /^[A-Za-z0-9+/=\s]+$/.test(v.slice(0, 400))) { const x = Buffer.from(v.replace(/\s+/g, ''), 'base64'); if (isX(x)) return x; }
-      else if (v && typeof v === 'object') { const x = walk(v, d + 1); if (x) return x; }
-    }
+    if (typeof o === 'string') return dec(o);
+    if (!o || typeof o !== 'object' || d > 5 || seen.has(o)) return null; seen.add(o);
+    if (STMT.fmt && Array.isArray(o) && o.length > 100 && o.slice(0, 200).every((n) => Number.isInteger(n) && n >= -128 && n <= 255)) { const x = Buffer.from(o.map((n) => n & 255)); if (stmtKind(x) === 'pdf') pdf = true; return stmtOkKind(stmtKind(x)) ? x : null; }
+    for (const v of Object.values(o)) { const x = walk(v, d + 1); if (x) return x; }
     return null;
   };
-  return walk(j, 0);
+  const out = walk(j, 0);
+  if (out) X.kind = stmtKind(out); else if (pdf) X.kind = 'pdf';
+  return out;
 }
 // (V4.903) قائمة الطلبات من الـAPI الموثّق (GET) لو صفحة الكشف ما طلبتهاش (النموذج/الصفحة مش موجودين) — نفس قراءة stmtSeen
 async function stmtApiList(S) {
@@ -1432,7 +1550,12 @@ async function stmtDownload(w, r, S, A) {   // تنزيل ملف الطلب ال
     assertAllowed('GET', url);
     try {
       const rs = await ctx.request.get(url, { headers: reqHeaders({ Accept: '*/*' }), timeout: 30000, failOnStatusCode: false, maxRedirects: 2 });
-      A.dl_api = rs.status(); if (rs.status() < 400) { buf = stmtBufOf(Buffer.from(await rs.body()), rs.headers()['content-type']); if (buf) A.dl = 'api'; else A.dl_api = 'not-excel'; } await rs.dispose();
+      A.dl_api = rs.status();
+      if (rs.status() < 400) { const bb = Buffer.from(await rs.body()), ct = String(rs.headers()['content-type'] || ''), D = {}; buf = stmtBufOf(bb, ct, D);
+        if (STMT.fmt) { A.dl_ct = ct.split(';')[0].trim().replace(/[^\w.+\/-]/g, '').slice(0, 40); A.dl_kb = Math.round(bb.length / 1024); A.dl_kind = D.kind; if (D.jk) A.dl_jk = D.jk; }   // (V4.905) تشخيص: نوع/حجم/حقول الرد (من غير قيم)
+        if (buf) A.dl = 'api'; else A.dl_api = 'not-excel'; }
+      await rs.dispose();
+      if (!buf && STMT.fmt && A.dl_kind === 'pdf') { A.dl = 'pdf'; A.kind = 'pdf'; return null; }   // (V4.905) الملف نفسه PDF ⇒ ما فيش فايدة من الضغط على الأيقونة
     } catch (e) { if (e instanceof Stop) throw e; A.dl_api = 'err'; }
   }
   if (!buf && r.file) {   // رابط مباشر من رد التطبيق
@@ -1467,13 +1590,26 @@ async function stmtDownload(w, r, S, A) {   // تنزيل ملف الطلب ال
     else A.dl = A.dl || 'timeout';
   }
   if (!buf || buf.length < 100) { A.dl = (A.dl || '') + ':empty'; return null; }
-  const sig = buf.slice(0, 4).toString('hex'); A.sig = sig === 'd0cf11e0' ? 'xls' : sig.startsWith('504b') ? 'xlsx' : 'other';
-  if (A.sig === 'other') { A.dl = 'not-excel'; return null; }
+  if (!STMT.fmt) { const sig = buf.slice(0, 4).toString('hex'); A.sig = sig === 'd0cf11e0' ? 'xls' : sig.startsWith('504b') ? 'xlsx' : 'other'; if (A.sig === 'other') { A.dl = 'not-excel'; return null; } return buf; }
+  // (V4.905) أي رد (ملف/JSON) ⇒ نفس القراءة الأوسع؛ PDF ⇒ kind=pdf (الطلب نفسه PDF — ما يتعادش)
+  if (!stmtOkKind(stmtKind(buf))) { const D = {}; const x = stmtBufOf(buf, '', D); if (x) buf = x; else { A.kind = D.kind; A.sig = 'other'; A.dl = (A.dl ? A.dl + ':' : '') + 'not-excel'; return null; } }
+  A.sig = stmtKind(buf);
   return buf;
 }
+// (V4.906) قارئ الكشف موجود فعلاً؟ (job 259: الريبو العام ما كانش فيه bm_stmt_parse.mjs ولا مكتبة xlsx ⇒ «parse-err» واتحسب على الكشف dl_try لحد ما اتقفل dl-fail)
+//  'ok' | 'no-parser' (الملف مش موجود جنب السكربت) | 'no-xlsx-lib' (SheetJS مش متسطّبة) — مرة واحدة في التشغيلة. الإيقاف: BM_STMT_LIBCHK=0 (السلوك القديم)
+let STMT_LIB = null;
+async function stmtLib() {
+  if (STMT_LIB) return STMT_LIB;
+  if (env.BM_STMT_LIBCHK === '0') return (STMT_LIB = 'ok');
+  try { const M = await import('./bm_stmt_parse.mjs'); M.loadXlsx(); STMT_LIB = 'ok'; }
+  catch (e) { const m = String(e && (e.code || '') + ' ' + (e.message || '')); STMT_LIB = /xlsx-missing/.test(m) ? 'no-xlsx-lib' : 'no-parser'; }
+  return STMT_LIB;
+}
+const STMT_LIB_ERR = (st) => st === 'no-parser' || st === 'no-xlsx-lib';
 async function stmtStore(JOB, w, r, buf, S, A) {
   let P = null, M = null;
-  try { M = await import('./bm_stmt_parse.mjs'); P = M.parseStmtBuffer(buf); } catch (e) { A.st = /xlsx-missing/.test(String(e && e.message)) ? 'no-xlsx-lib' : 'parse-err'; A.err = safeErr(e); return false; }
+  try { M = await import('./bm_stmt_parse.mjs'); P = M.parseStmtBuffer(buf); } catch (e) { A.st = /xlsx-missing/.test(String(e && e.message)) ? 'no-xlsx-lib' : env.BM_STMT_LIBCHK !== '0' && !M ? 'no-parser' : 'parse-err'; A.err = safeErr(e); if (STMT.fmt && A.st === 'parse-err' && M && M.stmtHeadHint) A.hint = scrubOut(String(M.stmtHeadHint(buf))); return false; }   // (V4.905) hint = عناوين الأعمدة اللي لقيناها (من غير قيم)
   if (P.acct) addSecret(P.acct); if (P.name) addSecret(P.name); if (P.iban) addSecret(P.iban); if (P.cif) addSecret(P.cif);
   if (P.acct && P.acct !== w.acct && !w.acct.endsWith(P.acct)) { A.st = 'acct-mismatch'; return false; }
   A.n = P.rows.length; A.sumOk = P.sumOk; A.warn = P.warn.length;
@@ -1486,20 +1622,24 @@ async function stmtStore(JOB, w, r, buf, S, A) {
 //     والطلب ما اتعملش لأن نموذج البوابة مش موجود (form-miss) ⇒ الطلب اليدوي failed 'form-miss' (ما يفضلش «في الانتظار» على طول — الواجهة بتقول السبب)
 //  ③ التلقائي: نفس القديم — مفيش متنزّل ومفيش معلق ⇒ طلب جديد لو الخطة بتسمح (create)
 async function stmtDl2(JOB, w, A, S, mine, byDb, pend, putRows, budget, tryCreate) {
-  const want = (r) => r && r.st === 'completed' && stmtRealId(r.id) && !w.dl.has(String(r.id));
+  const want = (r) => r && r.st === 'completed' && !r.nofmt && stmtRealId(r.id) && !w.dl.has(String(r.id));   // (V4.905) PDF/MT940 ما بيتنزّلش
   const seen = new Set(), ready = [];
   for (const r of byDb.concat(mine)) if (want(r) && !seen.has(String(r.id))) { seen.add(String(r.id)); ready.push(r); }
   ready.sort((a, b) => (stmtCovers(b, w) ? 1 : 0) - (stmtCovers(a, w) ? 1 : 0));   // اللي بيغطي الفترة الأول
   if (ready.length) A.ready = ready.length;
+  // (V4.906) القارئ مش موجود ⇒ ما ننزّلش خالص (ولا dl_try — الكشف نفسه سليم؛ هيتنزّل أول ما القارئ يبقى موجود) · الطلب اليدوي الجديد لسه بيتعمل عادي
+  const lib = ready.length ? await stmtLib() : 'ok'; if (STMT_LIB_ERR(lib)) { A.lib = lib; S.lib = lib; ready.length = 0; }
   let stored = 0, cover = null, first = true;
   const one = async (r) => {
     const X = {}; let buf = null;
     try { buf = await stmtDownload(w, r, S, X); } catch (e) { if (e instanceof Stop) throw e; X.dl = 'err'; X.err = safeErr(e); }
-    if (buf) await stmtStore(JOB, w, r, buf, S, X); else X.st = 'dl-fail';
+    if (buf) await stmtStore(JOB, w, r, buf, S, X); else X.st = STMT.fmt && X.kind === 'pdf' ? 'fmt-pdf' : 'dl-fail';
     if (X.st === 'stored') { stored++; if (stmtCovers(r, w) && !cover) cover = r; }   // (bm_stmt_store نفسها بتعلّم الطلب downloaded)
+    else if (X.st === 'fmt-pdf') putRows.push({ acct: w.acct, req_id: r.id, from: r.from || null, to: r.to || null, status: 'failed', err: 'fmt-pdf' });   // (V4.905) الملف PDF ⇒ مش هيتقري أبداً ⇒ failed فوراً (الواجهة: «اطلب Excel»)
+    else if (STMT_LIB_ERR(X.st) && env.BM_STMT_LIBCHK !== '0') S.lib = X.st;   // (V4.906) عيب في التشغيل مش في الكشف ⇒ من غير dl_try
     else putRows.push({ acct: w.acct, req_id: r.id, from: r.from || null, to: r.to || null, status: 'completed', dl_fail: true });   // dl_try++ في القاعدة؛ بعد 3 ⇒ failed
     if (first || (A.st !== 'stored' && X.st === 'stored')) Object.assign(A, X);   // التقرير: أول تنزيل (أو أول نجاح) — نفس الحقول القديمة
-    else (A.more = A.more || []).push(X.st);
+    else (A.more = A.more || []).push(STMT.fmt ? [X.st, X.dl || '', X.kind || X.dl_kind || '', X.err ? String(X.err).slice(0, 60) : '', X.hint || ''].join('|') : X.st);   // (V4.905) التفاصيل كمان (من غير قيم)
     first = false;
   };
   const max = Math.max(1, Math.min(10, Number(env.BM_STMT_DL_MAX) || 3));
@@ -1566,7 +1706,8 @@ async function stmtAuto(JOB, cfg) {
       const mine = list.filter((r) => stmtAcctMatch(r.acct, w.acct));
       // طلباتنا المتسجّلة في القاعدة (المفتوحة): لو ظاهرة في القائمة بناخد حالتها منها، ولو مش ظاهرة بنعتبرها لسه معلقة (ما نعملش طلب تاني)
       const byDb = w.reqs.map((q) => list.find((r) => r.id === String(q.req_id)) || { id: String(q.req_id), st: q.st === 'completed' ? 'completed' : 'pending', acct: w.acct, from: stmtDay(q.from), to: stmtDay(q.to), db: true });
-      for (const r of mine) if (r.id) putRows.push({ acct: w.acct, req_id: r.id, from: r.from || null, to: r.to || null, status: r.st });   // (أول مزامنة بتسجّل الطلبات القديمة اللي على البوابة أصلاً — من غير ما تنزّلها لو مش بتغطي الفترة)
+      for (const r of mine) if (r.id) putRows.push({ acct: w.acct, req_id: r.id, from: r.from || null, to: r.to || null, status: r.nofmt && r.st === 'completed' ? 'failed' : r.st, ...(r.nofmt && r.st === 'completed' ? { err: 'fmt-' + r.nofmt } : {}) });   // (V4.905) مكتمل PDF ⇒ failed 'fmt-pdf'
+      if (mine.length) { const f = {}; for (const r of mine) { const k = (r.fmtRaw || '?') + (r.lang ? '/' + r.lang : ''); f[k] = (f[k] || 0) + 1; } A.fmts = f; }   // (V4.905) صيغ/لغات طلبات الحساب على البوابة (أعداد بس)   // (أول مزامنة بتسجّل الطلبات القديمة اللي على البوابة أصلاً — من غير ما تنزّلها لو مش بتغطي الفترة)
       // اليدوي: المستخدم طلب كشف جديد ⇒ ما نكتفيش بطلب مكتمل قديم بيغطي الفترة؛ لكن لو فيه معلق على البوابة بنستنّاه
       // (B-new) المكتمل اللي اتنزّل قبل كده (dl من القاعدة) ما يتنزّلش تاني؛ الأولوية للطلب المكتمل المفتوح المسجّل في القاعدة، وبعده أي مكتمل بيغطي الفترة
       let done = w.manual ? null : (byDb.find((r) => r.st === 'completed' && !r.db && !w.dl.has(String(r.id))) || mine.find((r) => r.st === 'completed' && !w.dl.has(String(r.id)) && stmtCovers(r, w)));
