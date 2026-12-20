@@ -73,6 +73,9 @@ export const WRITE_OK: { m: string; re: RegExp }[] = [
 //   purpose 'submit' ⇒ POST documentsubmissions (/ui زي متصفح البوابة، أو الرسمي) + DELETE /drafts/{id} بعد القبول (زي InvoPort) — من غير باراميترات
 export const SIGN_OK = /^\/api\/v1\/pipeline\/validations\/documents\/pipeline\/processors\/getsignabledata$/;
 export const SUBMIT_OK = /^\/api\/v1\/documentsubmissions(\/ui)?$/;
+// (715 · einvcx913) إلغاء مستند صادر — ETA SDK «Cancel Document»: PUT /api/v1.0/documents/state/{uuid}/state {status:"cancelled", reason} (البوابة: /api/v1/… على api-portal)
+//   بيتفعّل بس لما purpose = 'cancel' (runCancel) · PUT بس · من غير باراميترات · decline/reject وأي حالة تانية لسه Blocked.
+export const CANCEL_OK = /^\/api\/v1(\.0)?\/documents\/state\/[0-9A-Za-z]{10,64}\/state$/;
 const ID_GET_OK = [/^\/\.well-known\/openid-configuration$/, /^\/connect\/userinfo$/];                      // قراءة
 const ID_GET_LOGIN = /^\/[A-Za-z0-9_.\-\/]{1,100}$/;                                                            // خطوات الدخول (authorize/Account/Login/callback…) — GET بس
 const ID_POST_OK = [/^\/connect\/token$/, /^\/(identity\/)?account\/login$/i, /^\/(identity\/)?account\/selecttaxpayer$/i];   // الدخول نفسه + اختيار الممول (V4.880)
@@ -83,7 +86,7 @@ export class Blocked extends Error { constructor(m: string) { super('blocked: ' 
 export type Ctx = { fetch: typeof fetch; rpc: (fn: string, body: unknown) => Promise<any>; sleep: (ms: number) => Promise<void>; now: () => number; mac?: (s: string) => Promise<string>; E?: { id: string; api: string; portal: string } };
 
 // ── الحارس: كل طلب بيعدّي من هنا ──
-export type Purpose = 'read' | 'login' | 'draftw' | 'sign' | 'submit';
+export type Purpose = 'read' | 'login' | 'draftw' | 'sign' | 'submit' | 'cancel';
 export function guard(method: string, url: string, E: { id: string; api: string; portal: string }, purpose: Purpose = 'read'): 'api' | 'id' | 'portal' {
   let u: URL; try { u = new URL(url); } catch { throw new Blocked('url'); }
   const o = u.origin, m = method.toUpperCase();
@@ -91,6 +94,7 @@ export function guard(method: string, url: string, E: { id: string; api: string;
     if (m !== 'GET' && purpose === 'draftw' && !u.search && WRITE_OK.some((w) => w.m === m && w.re.test(u.pathname))) return 'api';   // (675) كتابة المسودات بس
     if (m === 'PUT' && purpose === 'sign' && !u.search && SIGN_OK.test(u.pathname)) return 'api';   // (684) النص القابل للتوقيع من البوابة (مقارنة)
     if (purpose === 'submit' && !u.search && ((m === 'POST' && SUBMIT_OK.test(u.pathname)) || (m === 'DELETE' && DRAFT_ONE.test(u.pathname)))) return 'api';   // (684) الإرسال + حذف المسودة بعد القبول
+    if (m === 'PUT' && purpose === 'cancel' && !u.search && CANCEL_OK.test(u.pathname)) return 'api';   // (715) طلب إلغاء مستند صادر بس
     if (m !== 'GET') throw new Blocked(m + ' ' + u.pathname);
     if (!READ_OK.some((r) => r.test(u.pathname))) throw new Blocked('GET ' + u.pathname);
     if (DRAFT_LIST.test(u.pathname)) { for (const [k, v] of u.searchParams) if (!DRAFT_Q[k] || !DRAFT_Q[k].test(v)) throw new Blocked('GET ' + u.pathname + ' ?' + k); if (!u.searchParams.has('OrderBy')) throw new Blocked('GET ' + u.pathname + ' OrderBy'); }   // (V4.891)
@@ -434,7 +438,7 @@ export class Session {
     return { st: 401, loc: '', ct: '', text: '', j: null };
   }
   // (675) كتابة على البوابة — المسودات بس (WRITE_OK بـ purpose 'draftw')؛ نفس الهدوء PACE_MS والحد MAX_CALLS و401 ⇒ تجديد مرة واحدة. الجسم JSON (أو من غيره في DELETE).
-  async write(method: 'POST' | 'PUT' | 'DELETE', path: string, body?: any, purpose: 'draftw' | 'sign' | 'submit' = 'draftw'): Promise<Res> {
+  async write(method: 'POST' | 'PUT' | 'DELETE', path: string, body?: any, purpose: 'draftw' | 'sign' | 'submit' | 'cancel' = 'draftw'): Promise<Res> {
     if (++this.calls > MAX_CALLS) return { st: -1, loc: '', ct: '', text: '', j: null, err: 'max-calls' };
     const url = this.E.api + path;
     guard(method, url, this.E, purpose);   // قبل أي دخول — أي مسار برّه WRITE_OK/SIGN_OK/SUBMIT_OK (حسب الغرض) ⇒ Blocked هنا
@@ -1597,4 +1601,93 @@ export async function runSubmit(ctx: Ctx, who: string, body: any, opt: { path?: 
   await ctx.rpc('einv_audit_add', { p_who: who, p_act: 'submit', p_info: { co, env, sub, path, http: r.st, n: good.length, acc: good.filter((g) => g.R.st === 'accepted').length, rej: good.filter((g) => g.R.st === 'rejected').length, unk: good.filter((g) => g.R.st === 'unknown').length,
     rows: out.map((x) => ({ iid: x.iid, st: x.st, uuid: x.uuid || '', ...(x.lid ? { lid: x.lid } : {}), ...(x.err ? { err: x.err } : {}) })) } });
   return { status: 200, json: { ok: out.some((x) => x.ok), sub, res: out } };
+}
+
+// ══════════ (715 · einvcx913) 🚫 إلغاء مستند صادر — «بنفس قواعد موقع الضرائب» (طلب المالك 20/12) ══════════
+// المصدر: ETA SDK «Cancel Document» (sdk.invoicing.eta.gov.eg/einvoicingapi/02-cancel-document) + كود بوابة الممولين (ShowCancelButton وحوار «إلغاء الوثيقة»):
+//   • المُصدر بس ((issuerId = الشركة) — غيره 403) · الحالة Valid (أو Submitted) · من غير طلب إلغاء/رفض قبل كده · مش مجمّد · جوه مدة الإلغاء (canbeCancelledUntil
+//     من workflow parameters لنوع المستند) · مفيش إشعار صالح بيرجع له (ActiveReferencingDocuments ⇒ الإشعار يتلغى الأول — في einv_cancel_begin).
+//   • الأسباب زي البوابة: «Wrong buyer details» / «Wrong invoice details» / أخرى (≤ 60 حرف) · النتيجة طلب إلغاء: المستلم ممكن يعترض خلال مدة (cancelRequestDelayedDate).
+//   • مفيش حد معدّل منشور للإلغاء (APIs Governance) ⇒ نداء واحد بس، و429/503 ⇒ «ما اتنفذش» (failed) من غير إعادة.
+// cancel_check {co, uuid} — قراءة بس (GET details) ⇒ الأهلية الحية · cancel {co, uuid, rc: buyer|invoice|other, txt, cf: الرقم الداخلي مكتوب, confirm:'cancel:<co>:<uuid>'} ⇒ فحص حي ⇒ حجز ⇒ PUT ⇒ قراءة بعده ⇒ تسجيل.
+export const CX_REASON: Record<string, string> = { buyer: 'Wrong buyer details', invoice: 'Wrong invoice details' };
+export const CX_AR: Record<string, string> = {
+  not_issuer: 'المستند ده مش صادر من الشركة دي — الإلغاء للمُصدر بس (المستلم بيعمل «رفض»)', state: 'الإلغاء لمستند صالح (Valid) بس — حالته على البوابة: ',
+  cancel_req: 'عليه طلب إلغاء قبل كده (البوابة بتسمح بطلب واحد)', reject_req: 'المستلم طلب رفضه — البوابة مش بتسمح بالإلغاء بعد طلب الرفض',
+  frozen: 'المستند مجمّد من مصلحة الضرائب (TryingToCancelFreezedDocument)', period: 'مدة الإلغاء خلصت — اعمل «➖ إشعار دائن» على المستند بدل الإلغاء',
+  OperationPeriodOver: 'مدة الإلغاء خلصت (OperationPeriodOver) — اعمل «➖ إشعار دائن» بدل الإلغاء', IncorrectState: 'حالة المستند ما بتسمحش بالإلغاء (IncorrectState) — ممكن يكون اتلغى أو اترفض أو مش صالح',
+  ActiveReferencingDocuments: 'عليه إشعار دائن/مدين صالح (ActiveReferencingDocuments) — الغي الإشعار الأول وبعدين المستند', TryingToCancelFreezedDocument: 'المستند مجمّد (TryingToCancelFreezedDocument)',
+  Forbidden: 'البوابة رفضت (403): المستند مش صادر منك، أو حسابك عليه منع إلغاء/رفض من مصلحة الضرائب',
+  refs: 'عليه إشعار دائن/مدين صالح عندنا — الغي الإشعار الأول (البوابة بترفض: ActiveReferencingDocuments)', dup: 'عليه طلب إلغاء متسجّل قبل كده (أو نتيجته مش معروفة) — راجع حالته على البوابة',
+  cap: 'وصلت للحد اليومي لطلبات الإلغاء', off: 'الإلغاء مقفول (einv_cancel) — محتاج موافقة المالك', reason: 'السبب مطلوب (3 حروف على الأقل، و60 بالكتير في «أخرى»)', confirm: 'التأكيد ناقص',
+};
+const pdOf = (j: any) => { const r = j && typeof j === 'object' && j.result && typeof j.result === 'object' && !Array.isArray(j.result) ? { ...j, ...j.result } : j; if (!r || typeof r !== 'object') return null;
+  let doc = r.document; if (typeof doc === 'string' && doc.length < 2000000) { try { doc = JSON.parse(doc); } catch { doc = null; } } return { r, doc: doc && typeof doc === 'object' ? doc : null }; };
+const msOf = (v: any) => { const s = v == null ? '' : String(v); if (!/^\d{4}-\d{2}-\d{2}/.test(s)) return NaN; return Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(s) ? s : s + 'Z'); };
+export type CxChk = { ok: boolean; why: string; msg?: string; st: string; iid: string; type: string; issuer: string; until?: string; creq?: string; rreq?: string; cdelay?: string; rdelay?: string; dcreq?: string; frz?: any };
+// الأهلية من رد «Get Document Details» (نفس شروط ShowCancelButton في البوابة + المدة + التجميد)
+export function cancelCheck(j: any, co: string, nowMs: number): CxChk {
+  const p = pdOf(j); if (!p) return { ok: false, why: 'nodoc', st: '', iid: '', type: '', issuer: '' };
+  const { r, doc } = p, g = (...ks: string[]) => pk1(r, ...ks) ?? (doc ? pk1(doc, ...ks) : null);
+  const st = String(g('status', 'documentStatusEN', 'documentStatus') ?? ''), issuer = String(g('issuerId', 'issuer.id', 'submitterId') ?? '');
+  const o: CxChk = { ok: false, why: '', st, iid: String(g('internalId', 'internalID') ?? '').slice(0, 60), type: String(tyUp(str(g('typeName', 'documentType'), 10)) || ''), issuer };
+  const opt = (k: keyof CxChk, ...ks: string[]) => { const v = str(g(...ks), 60); if (v) (o as any)[k] = v; };
+  opt('until', 'canbeCancelledUntil', 'canBeCancelledUntil'); opt('creq', 'cancelRequestDate'); opt('rreq', 'rejectRequestDate'); opt('cdelay', 'cancelRequestDelayedDate'); opt('rdelay', 'rejectRequestDelayedDate'); opt('dcreq', 'declineCancelRequestDate');
+  const fz = r.freezeStatus && typeof r.freezeStatus === 'object' ? r.freezeStatus : null, fzOn = !!fz && (fz.frozen === true || [1, 2].includes(Number(fz.type)));
+  if (fz) o.frz = { type: fz.type ?? null, scope: fz.scope ?? null };
+  if (!issuer || issuer !== co) o.why = 'not_issuer';
+  else if (!/^(valid|submitted)$/i.test(st)) o.why = 'state';
+  else if (o.creq) o.why = 'cancel_req';
+  else if (o.rreq) o.why = 'reject_req';
+  else if (fzOn) o.why = 'frozen';
+  else if (o.until && isFinite(msOf(o.until)) && msOf(o.until) <= nowMs) o.why = 'period';
+  o.ok = !o.why; if (o.why) o.msg = (CX_AR[o.why] || o.why) + (o.why === 'state' ? (st || '—') : '');
+  return o;
+}
+export function cancelReason(rc: any, txt: any): string {
+  if (CX_REASON[String(rc)]) return CX_REASON[String(rc)];
+  if (String(rc) !== 'other') return '';
+  const t = String(txt ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return t.length >= 3 && t.length <= 60 ? t : '';
+}
+const CX_CODES = ['OperationPeriodOver', 'IncorrectState', 'ActiveReferencingDocuments', 'TryingToCancelFreezedDocument'];
+export async function runCancel(ctx: Ctx, who: string, body: any, check = false): Promise<{ status: number; json: any }> {
+  const co = String(body?.co || ''), uuid = String(body?.uuid || '');
+  if (!/^\d{9}$/.test(co)) return { status: 400, json: { ok: false, err: 'co' } };
+  if (!/^[0-9A-Za-z]{10,64}$/.test(uuid)) return { status: 400, json: { ok: false, err: 'uuid' } };
+  const reason = check ? '' : cancelReason(body?.rc, body?.txt);
+  if (!check && !reason) return { status: 400, json: { ok: false, err: 'reason', msg: CX_AR.reason } };
+  if (!check && String(body?.confirm || '') !== 'cancel:' + co + ':' + uuid) return { status: 400, json: { ok: false, err: 'confirm', msg: CX_AR.confirm } };
+  const z = await signSess(ctx, co); if ('err' in z) return z.err as any;
+  const env = z.env, path = '/api/v1/documents/state/' + uuid + '/state';
+  const d0 = await z.S.get('/api/v1.0/documents/' + uuid + '/details');
+  const done = async (act: string, info: any, out: { status: number; json: any }) => { await signDone(ctx, z, who); await ctx.rpc('einv_audit_add', { p_who: who, p_act: act, p_info: { co, env, uuid, ...info } }); return out; };
+  if (d0.st === -2) return done(check ? 'cancel_check' : 'cancel', { st: 'login' }, { status: 409, json: { ok: false, err: z.S.failed?.co ? 'co' : z.S.failed?.stop || 'login', msg: z.S.failed?.why || (z.S.failed?.stop ? STOP_MSG[z.S.failed.stop] : 'الدخول للبوابة فشل') } });
+  if (d0.st !== 200) return done(check ? 'cancel_check' : 'cancel', { st: 'details ' + d0.st }, { status: 502, json: { ok: false, err: 'st ' + d0.st, msg: d0.st === 404 ? 'المستند مش موجود على البوابة للشركة دي' : 'البوابة ما ردّتش بتفاصيل المستند (' + d0.st + ')' } });
+  const ck = cancelCheck(d0.j, co, ctx.now());
+  if (check) return done('cancel_check', { ok: ck.ok, why: ck.why, st: ck.st }, { status: 200, json: { ok: true, chk: ck } });
+  if (!ck.ok) return done('cancel', { st: 'refused', why: ck.why, pst: ck.st }, { status: 409, json: { ok: false, err: ck.why, msg: ck.msg, chk: ck } });
+  const cfx = ck.iid || uuid.slice(-6);   // (مراجعة) التأكيد المكتوب = الرقم الداخلي من البوابة (السيرفر بيقارن مش الواجهة بس)
+  if (String(body?.cf ?? '').trim() !== cfx) return done('cancel', { st: 'refused', why: 'confirm' }, { status: 400, json: { ok: false, err: 'confirm', msg: 'الرقم المكتوب للتأكيد مش مطابق لرقم المستند على البوابة (' + cfx + ')', chk: ck } });
+  const bg = await ctx.rpc('einv_cancel_begin', { p: { rin: co, env, uuid, iid: ck.iid, reason, by: who, live: true } });   // live = الفحص الحي لسه قال Valid من غير طلب إلغاء
+  if (!bg?.ok) {
+    const e = String(bg?.err || 'begin'), refs = Array.isArray(bg?.refs) ? bg.refs.slice(0, 10) : undefined;
+    return done('cancel', { st: 'refused', why: e }, { status: 409, json: { ok: false, err: e, msg: (CX_AR[e] || 'ما اتسجّلش طلب الإلغاء (' + e + ')') + (refs ? ': ' + refs.map((x: any) => x.iid || x.u || '').join('، ') : ''), refs, cap: bg?.cap, chk: ck } });
+  }
+  const r = await z.S.write('PUT', path, { status: 'cancelled', reason }, 'cancel');
+  let st = 'unknown', code = '', msg = '', pst = '', creq = '', until = '';
+  if (r.st >= 200 && r.st < 300) {
+    const d1 = await z.S.get('/api/v1.0/documents/' + uuid + '/details'), c1 = d1.st === 200 ? cancelCheck(d1.j, co, ctx.now()) : null;   // الحالة بعد الطلب (مش شرط)
+    pst = c1?.st || ''; creq = c1?.creq || ''; until = c1?.cdelay || '';
+    st = /^cancelled$/i.test(pst) ? 'cancelled' : 'requested';
+    msg = st === 'cancelled' ? 'اتلغى على البوابة' : 'اتبعت طلب الإلغاء — المستلم ممكن يعترض' + (until ? ' لحد ' + until.slice(0, 16).replace('T', ' ') + ' (UTC)' : ' خلال المدة') + '، وبعدها بيبقى ملغي نهائي';
+  } else if (r.st === 429 || r.st === 503 || r.st === -2 || r.st === -1) {
+    st = 'failed'; msg = r.st === -2 ? 'الدخول للبوابة فشل — ما اتبعتش' : r.st === -1 ? 'وصل لحد النداءات — ما اتبعتش' : 'البوابة مشغولة (' + r.st + ') — ما اتنفذش، جرّب بعد شوية';
+  } else if (r.st >= 400 && r.st < 500 && r.st !== 408) {
+    st = 'rejected'; const pe = portalErr(r), all = JSON.stringify(r.j ?? '') + ' ' + (r.text || '').slice(0, 2000);
+    code = CX_CODES.find((c) => all.includes(c)) || (r.st === 403 ? 'Forbidden' : String((r.j && (r.j.error?.code || r.j.code)) || '').slice(0, 60));
+    msg = CX_AR[code] || pe.msg;
+  } else msg = 'رد البوابة مش واضح (' + r.st + ') — راجع حالة المستند بالمزامنة قبل أي محاولة تانية';
+  await ctx.rpc('einv_cancel_rec', { p: { id: bg.id, rin: co, st, http: r.st, code, err: st === 'requested' || st === 'cancelled' ? '' : msg.slice(0, 300), pst, creq, until } });
+  return done('cancel', { st, http: r.st, code, pst, why: reason }, { status: 200, json: { ok: st === 'requested' || st === 'cancelled', st, code: code || undefined, msg, pst: pst || undefined, creq: creq || undefined, until: until || undefined } });
 }
