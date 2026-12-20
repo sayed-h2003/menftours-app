@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V4.912  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V4.913  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -10487,6 +10487,10 @@ function _glKick_(d) { try { if (d && d.success !== false) _RAWRUN_().withFailur
   STRPC.saveTripDraft.pre = function (a) {
     try { if (!window.BKSRV_) return false; var e = BKSRV_.validate(JSON.parse(JSON.stringify(a[1] || {}))); return e ? new Error('MVERR::' + JSON.stringify(e)) : true; } catch (eV) { return false; }
   };
+  /* 🔗 (V913 · 716) حفظ مجموعات دمج الرحلات (saveClientMergeGroupV2) على القاعدة: rw_call كان بيرفض أي اسم فيه رقم ⇒ «V2» كانت بتروح Apps Script دايماً (716 صلّحه).
+     0A000 (716 لسه ما اتطبّقش / p2.client_merge_pg = false) ⇒ Apps Script زي الأول (WFB legacy) · رفض شغل (صلاحية…) ⇒ رسالته. نفس الرد ونفس الرسائل.
+     الإيقاف: localStorage.v913_off_cmergepg='1' ⇒ Apps Script على طول */
+  STRPC.saveClientMergeGroupV2.pre = function () { try { return localStorage.getItem('v913_off_cmergepg') !== '1'; } catch (eCm) { return true; } };
   /* رابط العميل: رابط التطبيق من app_kv وإلا من المتصفح */
   // 🔗 (V4.616) البرنامج من GitHub Pages ⇒ رابط العميل يفتح الصفحة المستقلة trip.html (تُبنى في Supabase) بدل صفحة Apps Script
   var _clPg_ = function () { try { return window.__APP_HOST__ === 'pages' && localStorage.getItem('trip_as') !== '1'; } catch (e) { return false; } };
@@ -13398,7 +13402,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "4.912";
+var CLIENT_APP_VERSION = "4.913";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -13547,7 +13551,7 @@ var PERM_SCREENS = [
   { key: 'kashf',     label: 'كشف المعتمرين / التسكين' },
   { key: 'registry',  label: 'السجل العام للمعتمرين' },
   { key: 'transport', label: 'حسابات النقل' },
-  { key: 'accounts',  label: 'حسابات العملاء' },
+  { key: 'accounts',  label: 'حسابات العملاء (+ 🧮 «حسابات عملاء العمرة» الجديدة)' },
   { key: 'catering',  label: 'اتفاقيات الإعاشة' },
   { key: 'ministry',  label: 'مراجعة ملفات الوزارة' },
   { key: 'visas',     label: 'متابعة التأشيرات والوكلاء' },
@@ -13672,16 +13676,18 @@ function _buildPermMatrixHtml(prefix) {
   }).join('');   // (V4.703) صلاحيات الفنادق من زر 🏨 فقط
   // (V4.877) الصلاحيات الخاصة من مصدر واحد (PERM_EXTRAS_) — نفس القائمة في نموذج المستخدم ومصفوفة كل المستخدمين
   var xchk = function (x) {
-    var id = prefix + '-x-' + x[0].replace(/[^a-z0-9]/gi, '_'), mc = x[0] === 'msg.use';
+    var id = prefix + '-x-' + x[0].replace(/[^a-z0-9]/gi, '_'), mc = x[0] === 'msg.use', dg = x[0] === 'einv.cancel';   // (V4.913) الإلغاء بلون التحذير
     return '<div class="form-check m-0"><input class="form-check-input perm-extra' + (mc ? ' mc-perm' : '') + '" type="checkbox"' + (mc ? ' checked' : '') + ' value="' + x[0] + '" id="' + id + '"' + (x[4] ? ' data-grp="' + x[4] + '"' : '') + '>' +
-      '<label class="form-check-label small" for="' + id + '"' + (x[3] ? ' title="' + escapeHtml_(x[3]) + '"' : '') + '>' + (x[2] || x[1]) + '</label></div>';
+      '<label class="form-check-label small' + (dg ? ' text-danger fw-bold' : '') + '" for="' + id + '"' + (x[3] ? ' title="' + escapeHtml_(x[3]) + '"' : '') + '>' + (x[2] || x[1]) + '</label></div>';
   };
   // (V4.878) عنوان واضح للصلاحيات الخاصة + رابط في أول الصندوق بينزل لها (كانت تحت الجدول الطويل والمالك ما لقاهاش) — من غير تغيير سلوك
   var extras =
-    '<div id="' + prefix + '-extras" class="fw-bold mt-3 mb-1 pt-2 border-top" style="font-size:13.5px;">🔑 صلاحيات خاصة (البنوك، الطباعة، الاعتمادات…)</div>' +
-    '<div class="d-flex flex-wrap gap-3 align-items-center mt-1">' + PERM_EXTRAS_.filter(function (x) { return !x[4]; }).map(xchk).join('') + '</div>' +
+    '<div id="' + prefix + '-extras" class="fw-bold mt-3 mb-1 pt-2 border-top" style="font-size:13.5px;">🔑 صلاحيات خاصة (الفاتورة الإلكترونية، البنوك، الطباعة، الاعتمادات…)</div>' +
+    '<div class="d-flex flex-wrap gap-3 align-items-center mt-1">' + PERM_EXTRAS_.filter(function (x) { return !_pmxGrp_(x); }).map(xchk).join('') + '</div>' +
+    (PERM_EXTRAS_.some(function (x) { return _pmxGrp_(x) === 'ei'; }) ? '<div class="border rounded p-2 mt-2" style="background:#f0fdf4;"><div class="small fw-bold mb-1">🧾 الفاتورة الإلكترونية <span class="fw-normal text-muted">(كل صلاحية لوحدها — مرّر الماوس على الاسم للتفاصيل · «🚫 إلغاء الفواتير» منفصلة ومش بتتمنح مع أي صلاحية تانية)</span></div>' +
+      '<div class="d-flex flex-wrap gap-3 align-items-center">' + PERM_EXTRAS_.filter(function (x) { return _pmxGrp_(x) === 'ei'; }).map(xchk).join('') + '</div></div>' : '') +
     '<div class="border rounded p-2 mt-2" style="background:#f0f9ff;"><div class="small fw-bold mb-1">🏦 البنوك <span class="fw-normal text-muted">(أي صلاحية هنا — غير التنبيهات — بتفتح شاشة البنوك للعرض · الإعدادات والاستكشاف للمدير بس)</span></div>' +
-      '<div class="d-flex flex-wrap gap-3 align-items-center">' + PERM_EXTRAS_.filter(function (x) { return x[4] === 'bm'; }).map(xchk).join('') + '</div></div>' +
+      '<div class="d-flex flex-wrap gap-3 align-items-center">' + PERM_EXTRAS_.filter(function (x) { return _pmxGrp_(x) === 'bm'; }).map(xchk).join('') + '</div></div>' +
     '<div class="d-flex flex-wrap gap-3 align-items-center mt-2">' +
       '<div class="form-check m-0"><input class="form-check-input perm-admin" type="checkbox" value="admin" id="' + prefix + '-x-admin" data-prefix="' + prefix + '"><label class="form-check-label small fw-bold text-danger" for="' + prefix + '-x-admin">👑 ADMIN (كل الصلاحيات)</label></div>' +
     '</div>';
@@ -13785,25 +13791,26 @@ var PERM_EXTRAS_ = [
   ['masar.wallet', '💳 محفظة مسار', '💳 رصيد محفظة مسار', '(V4.784) يظهر في شاشة متابعة الوكلاء رصيد محفظة نسك مسار المتاح لكل وكيل ووقت آخر تحديث'],
   ['eu.view', '🕋 بوابة العمرة', '🕋 بوابة العمرة', '(V4.838) شاشة «بوابة العمرة»: رحلات وملفات ومعتمري البوابة المصرية للعمرة + السجل المالي وطلبات الإضافة + زرار التحديث'],
   ['eu.draft', '🧪 رفع مسودة على البوابة', '🧪 رفع مسودة على البوابة', '(V4.849 · 598) م2: «🧪 رفع كمسودة تجريبية» على بوابة العمرة من معالج تجهيز الملف (مسودة «لم يتم التوجيه» + حذفها) — من غير توجيه ولا خصم'],
-  ['eu.einv_edit', '✏️ أرقام الفواتير (بوابة العمرة)', '✏️ تعديل أرقام الفواتير الإلكترونية في بوابة العمرة', '(V4.905 · 690) تعديل/مسح أرقام عمود «🧾 الفاتورة الإلكترونية» لرحلة في بوابة العمرة طالما فواتيرها ما اتبعتتش على بوابة الضرائب (المبعوتة مقفولة لحد الإلغاء أو إشعار دائن بقيمتها) — الرقم بيتسجّل كمان تلقائياً على ملف الوزارة'],
-  ['einv.view', '🧾 الفاتورة الإلكترونية', '🧾 الفاتورة الإلكترونية', '(612) شاشة «الفاتورة الإلكترونية»: الفواتير المصدرة والمستلمة والإيصالات والأكواد من بوابة الضرائب (قراءة بس) + التفاصيل + PDF + Excel · 🪪 تنبيه انتهاء شهادات التوقيع لكل الشركات (686) · 🚦 الحالات والطلبات'],
-  ['einvp.view', '🧾 تجهيز فواتير العمرة', '🧾 تجهيز فواتير العمرة الإلكترونية', '(V4.879 · 644) زرار «🧾 تجهيز الفواتير الإلكترونية» في بوابة العمرة: الملفات والتجميع والأرقام المقترحة ومعاينة الشيت (الرقم القومي كامل — V4.880)'],
-  ['einvp.export', '📥 تصدير الفواتير الإلكترونية', '📥 تصدير شيت الفواتير الإلكترونية', '(V4.879 · 644) تنزيل شيت InvoPort بالرقم القومي كامل (بيتسجل في سجل التدقيق) — بيشمل العرض'],
-  ['einvp.approve', '✅ اعتماد أرقام الفواتير', '✅ اعتماد أرقام الفواتير الإلكترونية', '(654 · قديم) زرار «✅ اعتماد أرقام الفواتير» اليدوي — من V4.902 (688) الاعتماد بقى تلقائي بعد قبول بوابة الضرائب والزرار مخفي (بيرجع بس بمفتاح الإيقاف v902_off_eipauto) — بيشمل العرض · سجل الاعتماد القديم والرجوع للمدير'],
-  ['einvp.amount', '💰 تعديل مبالغ الفواتير', '💰 تعديل مبالغ فواتير العمرة', '(656) تبويب «💰 المبالغ والمطابقة» في تجهيز فواتير العمرة: تعديل مبلغ أي فاتورة جاهزة (بيتسجل مين/إمتى/القديم/الجديد) لمطابقة إجمالي الفترة مع بوابة الضرائب — الملف المعتمد مقفول (الأدمن بس يرجّع الاعتماد)'],
-  ['einv.sync', '🔄 مزامنة الفاتورة الإلكترونية', '🔄 مزامنة الفاتورة الإلكترونية', '(612) زرار «🔄 مزامنة الآن» في شاشة الفاتورة الإلكترونية (بيشمل العرض). الإعدادات واختبار الدخول للمدير بس'],
-  ['einv.dash', '📊 تحليلات الفاتورة الإلكترونية', '📊 تحليلات الفاتورة الإلكترونية', '(V4.890 · 652) تبويب «📊 التحليلات» في شاشة الفاتورة الإلكترونية: مؤشرات الفترة والمبيعات/المشتريات الشهرية والضرائب ورصيد ق.م (بيشمل العرض)'],
-  ['einv.rep', '📑 تقارير الفاتورة الإلكترونية', '📑 تقارير الفاتورة الإلكترونية', '(V4.890 · 652) تبويب «📑 التقارير»: الشامل وكشف الحساب والمطابقة وشهادة التعاملات والمخصص والتصدير والأرشيف وإشعار الخصم + سجل التقارير (بيشمل العرض)'],
-  ['einv.draft', '📝 مسودات الفاتورة الإلكترونية', '📝 مسودات الفاتورة الإلكترونية', '(V4.891) تبويب «📝 المسودات»: قراءة مسودات بوابة الضرائب لكل شركة وقت الطلب (مش بتتخزن) + تفاصيل المسودة — من غير إنشاء/حذف/إرسال (محتاج كمان صلاحية عرض الفاتورة الإلكترونية)'],
-  ['einv.draftw', '📝 إنشاء مسودات على البوابة', '📝 إنشاء مسودات على بوابة الضرائب', '(675 · einvdraftw896) المرحلة 1 بقرار المالك 16/12: زرار «📝 إنشاء مسودات على البوابة» في تجهيز فواتير العمرة — إنشاء/تحديث/حذف مسودات (من غير توقيع ولا إرسال) على بوابة الضرائب بجلسة الشركة للفواتير اللي أرقامها معتمدة؛ بيشمل عرض الفاتورة الإلكترونية · بيانات المُصدر للمدير. (V899–V902) كمان في تبويب «📝 المسودات»: 🔄 تجهيز للإرسال/🗑 حذف/➕ من ملفات العمرة/➕ فاتورة جديدة حرة/✏️ تعديل + 🔌 ربط «برنامج التوقيع» و«✍️ اختبار التوقيع» (من غير إرسال) + تسجيل تاريخ انتهاء شهادة التوكن (686)'],
-  ['einv.submit', '📤 توقيع وإرسال للضرائب', '📤 توقيع وإرسال الفواتير لبوابة الضرائب', '(684 · V899) «✍️ توقيع وإرسال المحدد» من تبويب «📝 المسودات» ببرنامج التوقيع (توكن Egypt Trust على جهاز المستخدم) — الإرسال نهائي. بيشتغل بس لما المدير يفتح «📤 الإرسال للضرايب» في إعدادات الفاتورة الإلكترونية (p2.einv_submit) وفي حدود الحد اليومي لو محدد · بيشمل «اختبار التوقيع» وربط البرنامج (محتاج كمان «📝 مسودات الفاتورة الإلكترونية» علشان التبويب يظهر)'],
-  ['einv.cancel', '🚫 إلغاء الفواتير الإلكترونية', '🚫 إلغاء فاتورة/إشعار صادر على بوابة الضرائب', '(715 · V913) زرار «🚫 إلغاء الفاتورة» في تفاصيل المستند الصادر وفي القائمة: طلب إلغاء على بوابة الضرائب بنفس قواعدها (المُصدر بس، صالح، جوه مدة الإلغاء، من غير إشعار صالح عليه، سبب إجباري وكتابة الرقم للتأكيد) — المستلم يقدر يعترض خلال المدة. بيشتغل بس لما المالك يفتح «einv_cancel» من مفاتيح الإيقاف، وفي حدود الحد اليومي (5 افتراضياً) · منفصلة عن «📤 توقيع وإرسال» علشان الإلغاء عملية عكسية حساسة — والمدير دايماً'],
-  ['einv.remote', '📱 التوقيع عن بُعد', '📱 التوقيع عن بُعد (من الموبايل عن طريق كمبيوتر عليه التوكن)', '(689 · V902) «✍️ توقيع وإرسال عن طريق جهاز …»: لما برنامج التوقيع مش على الجهاز ده (موبايل مثلاً) الطلب بيروح لكمبيوتر مسجّل عليه التوكن وبرنامج التوقيع، والتوقيع بيحصل هناك (بتأكيد على الكمبيوتر إلا لو اتقفل هناك). محتاج كمان «📤 توقيع وإرسال للضرائب» للإرسال — وبيشتغل بس لما المدير يفتح «📱 التوقيع عن بُعد» في إعدادات الفاتورة الإلكترونية والجهاز نفسه سامح'],
-  ['einv.ldraft', '📥 المسودات المحلية', '📥 المسودات المحلية للفاتورة الإلكترونية (إنشاء/تعديل/حذف)', '(692 · V906) «🧾 تجهيز فواتير العمرة ⇒ 📝 إنشاء مسودات ⇒ 📥 مسودات محلية»: المستند بيتحفظ في البرنامج ويظهر في «📝 المسودات» ويتوقّع ويتبعت من هناك على طول من غير مسودة على البوابة — + الحفظ كمسودة محلية من المحرر. التوقيع والإرسال محتاجين صلاحياتهم. «✍️ كتابة المسودات على البوابة» بتشمل دي'],
-  ['einv.latesub', '⏰ الإرسال المتأخر', '⏰ الإرسال المتأخر (تاريخ إصدار سابق لدفعة فواتير)', '(692 · V906) تحديد تاريخ إصدار سابق (بتوقيت القاهرة) لدفعة مسودات محلية — عند الإنشاء أو «⏰ تاريخ إصدار موحد» في المسودات. بيشتغل بس لما المدير يفعّل «⏰ الإرسال المتأخر» في «📤 الإرسال للضرايب» (الحد الافتراضي 7 أيام) — المستقبل مرفوض دايماً'],
-  ['einv.rvgrid', '🔎 مراجعة الفواتير قبل الإرسال', '🔎 مراجعة الفواتير قبل الحفظ/الإرسال (سطر لكل فاتورة + تاريخ إصدار موحد)', '(V906) «🔎 مراجعة وحفظ» في تجهيز فواتير العمرة و«🔎 مراجعة قبل الإرسال» في المسودات: جدول بكل فاتورة في سطر، ضبط وقت الإصدار للكل، وتعديل المستلم والبنود والخصم قبل الحفظ والتوقيع. «📥 المسودات المحلية» و«📤 توقيع وإرسال» بيشملوها. التاريخ السابق محتاج «⏰ الإرسال المتأخر»'],
-  ['einv.note', '📝 ملاحظات الفاتورة الإلكترونية', '📝 كتابة ملاحظات داخلية على الفواتير الإلكترونية', '(705 · V4.911) عمود «📝 ملاحظات» قدام كل فاتورة/إيصال/مسودة في شاشة الفاتورة الإلكترونية: ملاحظة داخلية تظهر عندنا بس (مش بتروح لبوابة الضرائب) بالتنبؤ زي Excel من الملاحظات اللي اتكتبت قبل كده. القراءة لأي حد بيشوف الشاشة؛ الكتابة للمدير وeinv.note وeinv.draftw وeinv.ldraft وeinv.submit'],
-  ['einv.vat', '🧾 إقرار القيمة المضافة', '🧾 إقرار القيمة المضافة (الفاتورة الإلكترونية)', '(V4.892 · 655) تبويب «🧾 إقرار ق.م»: إقرار القيمة المضافة الشهري (النظام الجديد، 24 عمود) لكل شركة — معاينة + فحوصات + تصدير Excel/CSV (قراءة بس؛ بيشمل عرض الفاتورة الإلكترونية)'],
+  // 🧾 (V4.913 · perm913) مجموعة «الفاتورة الإلكترونية» (x[4] = 'ei') — صندوق لوحده في النموذج وفي مصفوفة كل المستخدمين · الإيقاف v913_off_pmei
+  ['einv.view', '🧾 الفاتورة الإلكترونية', '🧾 الفاتورة الإلكترونية', '(612) شاشة «الفاتورة الإلكترونية»: الفواتير المصدرة والمستلمة والإيصالات والأكواد من بوابة الضرائب (قراءة بس) + التفاصيل + PDF + Excel · 🪪 تنبيه انتهاء شهادات التوقيع لكل الشركات (686) · 🚦 الحالات والطلبات', 'ei'],
+  ['einv.sync', '🔄 مزامنة الفاتورة الإلكترونية', '🔄 مزامنة الفاتورة الإلكترونية', '(612) زرار «🔄 مزامنة الآن» في شاشة الفاتورة الإلكترونية (بيشمل العرض) + «🔄 تحديث حالة البوابة» في تجهيز فواتير العمرة (V4.906). الإعدادات واختبار الدخول للمدير بس', 'ei'],
+  ['einv.dash', '📊 تحليلات الفاتورة الإلكترونية', '📊 تحليلات الفاتورة الإلكترونية', '(V4.890 · 652) تبويب «📊 التحليلات» في شاشة الفاتورة الإلكترونية: مؤشرات الفترة والمبيعات/المشتريات الشهرية والضرائب ورصيد ق.م (بيشمل العرض)', 'ei'],
+  ['einv.rep', '📑 تقارير الفاتورة الإلكترونية', '📑 تقارير الفاتورة الإلكترونية', '(V4.890 · 652) تبويب «📑 التقارير»: الشامل وكشف الحساب والمطابقة وشهادة التعاملات والمخصص والتصدير والأرشيف وإشعار الخصم + سجل التقارير (بيشمل العرض)', 'ei'],
+  ['einv.vat', '🧾 إقرار القيمة المضافة', '🧾 إقرار القيمة المضافة (الفاتورة الإلكترونية)', '(V4.892 · 655) تبويب «🧾 إقرار ق.م»: إقرار القيمة المضافة الشهري (النظام الجديد، 24 عمود) لكل شركة — معاينة + فحوصات + تصدير Excel/CSV (قراءة بس؛ بيشمل عرض الفاتورة الإلكترونية)', 'ei'],
+  ['einv.note', '📝 ملاحظات الفاتورة الإلكترونية', '📝 كتابة ملاحظات داخلية على الفواتير الإلكترونية', '(705 · V4.911) عمود «📝 ملاحظات» قدام كل فاتورة/إيصال/مسودة في شاشة الفاتورة الإلكترونية: ملاحظة داخلية تظهر عندنا بس (مش بتروح لبوابة الضرائب) بالتنبؤ زي Excel من الملاحظات اللي اتكتبت قبل كده. القراءة لأي حد بيشوف الشاشة؛ الكتابة للمدير وeinv.note وeinv.draftw وeinv.ldraft وeinv.submit', 'ei'],
+  ['einv.draft', '📝 مسودات الفاتورة الإلكترونية', '📝 مسودات الفاتورة الإلكترونية', '(V4.891) تبويب «📝 المسودات»: قراءة مسودات بوابة الضرائب لكل شركة وقت الطلب (مش بتتخزن) + تفاصيل المسودة — من غير إنشاء/حذف/إرسال (محتاج كمان صلاحية عرض الفاتورة الإلكترونية)', 'ei'],
+  ['einvp.view', '🧾 تجهيز فواتير العمرة', '🧾 تجهيز فواتير العمرة الإلكترونية', '(V4.879 · 644) زرار «🧾 تجهيز الفواتير الإلكترونية» في بوابة العمرة: الملفات والتجميع والأرقام المقترحة ومعاينة الشيت (الرقم القومي كامل — V4.880) · 🔎 «مطابقة الإيراد × الفواتير» (693) · 🧩 «استكمال الفواتير» للرحلات المتفوترة جزئياً (V4.912 · 710 — المراجعة قراءة بس؛ إنشاء المسودات بعدها محتاج «📝 إنشاء مسودات» أو «📥 المسودات المحلية»)', 'ei'],
+  ['einvp.export', '📥 تصدير الفواتير الإلكترونية', '📥 تصدير شيت الفواتير الإلكترونية', '(V4.879 · 644) تنزيل شيت InvoPort بالرقم القومي كامل (بيتسجل في سجل التدقيق) — بيشمل العرض', 'ei'],
+  ['einvp.amount', '💰 تعديل مبالغ الفواتير', '💰 تعديل مبالغ فواتير العمرة', '(656) تبويب «💰 المبالغ والمطابقة» في تجهيز فواتير العمرة: تعديل مبلغ أي فاتورة جاهزة (بيتسجل مين/إمتى/القديم/الجديد) لمطابقة إجمالي الفترة مع بوابة الضرائب — الملف المعتمد مقفول (الأدمن بس يرجّع الاعتماد)', 'ei'],
+  ['einvp.approve', '✅ اعتماد أرقام الفواتير', '✅ اعتماد أرقام الفواتير الإلكترونية', '(654 · قديم) زرار «✅ اعتماد أرقام الفواتير» اليدوي — من V4.902 (688) الاعتماد بقى تلقائي بعد قبول بوابة الضرائب والزرار مخفي (بيرجع بس بمفتاح الإيقاف v902_off_eipauto) — بيشمل العرض · سجل الاعتماد القديم والرجوع للمدير', 'ei'],
+  ['eu.einv_edit', '✏️ أرقام الفواتير (بوابة العمرة)', '✏️ تعديل أرقام الفواتير الإلكترونية في بوابة العمرة', '(V4.905 · 690) تعديل/مسح أرقام عمود «🧾 الفاتورة الإلكترونية» لرحلة في بوابة العمرة طالما فواتيرها ما اتبعتتش على بوابة الضرائب (المبعوتة مقفولة لحد الإلغاء أو إشعار دائن بقيمتها) — الرقم بيتسجّل كمان تلقائياً على ملف الوزارة', 'ei'],
+  ['einv.draftw', '📝 إنشاء مسودات على البوابة', '📝 إنشاء مسودات على بوابة الضرائب', '(675 · einvdraftw896) المرحلة 1 بقرار المالك 16/12: زرار «📝 إنشاء مسودات على البوابة» في تجهيز فواتير العمرة — إنشاء/تحديث/حذف مسودات (من غير توقيع ولا إرسال) على بوابة الضرائب بجلسة الشركة للفواتير اللي أرقامها معتمدة؛ بيشمل عرض الفاتورة الإلكترونية · بيانات المُصدر للمدير. (V899–V902) كمان في تبويب «📝 المسودات»: 🔄 تجهيز للإرسال/🗑 حذف/➕ من ملفات العمرة/➕ فاتورة جديدة حرة/✏️ تعديل + 🔌 ربط «برنامج التوقيع» و«✍️ اختبار التوقيع» (من غير إرسال) + تسجيل تاريخ انتهاء شهادة التوكن (686) + ⬇️ تحميل برنامج التوقيع (V4.909) + 🪪 بيانات التوكن المتركّب (714)', 'ei'],
+  ['einv.ldraft', '📥 المسودات المحلية', '📥 المسودات المحلية للفاتورة الإلكترونية (إنشاء/تعديل/حذف)', '(692 · V906) «🧾 تجهيز فواتير العمرة ⇒ 📝 إنشاء مسودات ⇒ 📥 مسودات محلية»: المستند بيتحفظ في البرنامج ويظهر في «📝 المسودات» ويتوقّع ويتبعت من هناك على طول من غير مسودة على البوابة — + الحفظ كمسودة محلية من المحرر. التوقيع والإرسال محتاجين صلاحياتهم. «✍️ كتابة المسودات على البوابة» بتشمل دي', 'ei'],
+  ['einv.rvgrid', '🔎 مراجعة الفواتير قبل الإرسال', '🔎 مراجعة الفواتير قبل الحفظ/الإرسال (سطر لكل فاتورة + تاريخ إصدار موحد)', '(V906) «🔎 مراجعة وحفظ» في تجهيز فواتير العمرة و«🔎 مراجعة قبل الإرسال» في المسودات: جدول بكل فاتورة في سطر، ضبط وقت الإصدار للكل، وتعديل المستلم والبنود والخصم قبل الحفظ والتوقيع. «📥 المسودات المحلية» و«📤 توقيع وإرسال» بيشملوها. التاريخ السابق محتاج «⏰ الإرسال المتأخر»', 'ei'],
+  ['einv.latesub', '⏰ الإرسال المتأخر', '⏰ الإرسال المتأخر (تاريخ إصدار سابق لدفعة فواتير)', '(692 · V906) تحديد تاريخ إصدار سابق (بتوقيت القاهرة) لدفعة مسودات محلية — عند الإنشاء أو «⏰ تاريخ إصدار موحد» في المسودات. بيشتغل بس لما المدير يفعّل «⏰ الإرسال المتأخر» في «📤 الإرسال للضرايب» (الحد الافتراضي 7 أيام) — المستقبل مرفوض دايماً · + طلبات الإرسال المتأخر للشركة (707): تقديمها/إلغاؤها وتسجيل موافقة أو رفض البوابة', 'ei'],
+  ['einv.submit', '📤 توقيع وإرسال للضرائب', '📤 توقيع وإرسال الفواتير لبوابة الضرائب', '(684 · V899) «✍️ توقيع وإرسال المحدد» من تبويب «📝 المسودات» ببرنامج التوقيع (توكن Egypt Trust على جهاز المستخدم) — الإرسال نهائي. بيشتغل بس لما المدير يفتح «📤 الإرسال للضرايب» في إعدادات الفاتورة الإلكترونية (p2.einv_submit) وفي حدود الحد اليومي لو محدد · بيشمل «اختبار التوقيع» وربط البرنامج + ⬇️ تحميل برنامج التوقيع (V4.909) + تقديم/إلغاء «طلب إرسال متأخر» للشركة (707) (محتاج كمان «📝 مسودات الفاتورة الإلكترونية» علشان التبويب يظهر) — مش بتشمل «🚫 إلغاء الفواتير»', 'ei'],
+  ['einv.remote', '📱 التوقيع عن بُعد', '📱 التوقيع عن بُعد (من الموبايل عن طريق كمبيوتر عليه التوكن)', '(689 · V902) «✍️ توقيع وإرسال عن طريق جهاز …»: لما برنامج التوقيع مش على الجهاز ده (موبايل مثلاً) الطلب بيروح لكمبيوتر مسجّل عليه التوكن وبرنامج التوقيع، والتوقيع بيحصل هناك (بتأكيد على الكمبيوتر إلا لو اتقفل هناك). محتاج كمان «📤 توقيع وإرسال للضرائب» للإرسال — وبيشتغل بس لما المدير يفتح «📱 التوقيع عن بُعد» في إعدادات الفاتورة الإلكترونية والجهاز نفسه سامح · + طلب «🪪 بيانات التوكن المتركّب» من الكمبيوتر (714)', 'ei'],
+  ['einv.cancel', '🚫 إلغاء الفواتير الإلكترونية', '🚫 إلغاء فاتورة/إشعار صادر على بوابة الضرائب', '(715 · V913) زرار «🚫 إلغاء الفاتورة» في تفاصيل المستند الصادر وفي القائمة: طلب إلغاء على بوابة الضرائب بنفس قواعدها (المُصدر بس، صالح، جوه مدة الإلغاء، من غير إشعار صالح عليه، سبب إجباري وكتابة الرقم للتأكيد) — المستلم يقدر يعترض خلال المدة. بيشتغل بس لما المالك يفتح «einv_cancel» من مفاتيح الإيقاف، وفي حدود الحد اليومي اللي بيحدده المدير من إعدادات الإلغاء (حالياً 50 في اليوم — أقصى 50) · منفصلة عن «📤 توقيع وإرسال» علشان الإلغاء عملية عكسية حساسة ومش بتتمنح تلقائياً مع أي صلاحية تانية (لازم تتعلّم لوحدها) · محتاج كمان «🧾 الفاتورة الإلكترونية» علشان الشاشة تفتح — والمدير دايماً', 'ei'],
   ['gl.approve', '✅ اعتماد تغييرات القيود', '✅ اعتماد تغييرات القيود', 'اعتماد التغييرات التي تحدث على القيود بعد تسجيلها (تعديل مصدرها بالشاشات) — المدير يملكها تلقائياً'],
   ['settings_basic', '⚙️ إعدادات أساسية', '⚙️ إعدادات أساسية', 'الشركات والوكلاء واللوجوهات + تنبيه البريد اليومي + تنبيه تيليجرام اليومي + الحقول الإلزامية في الإشعار'],
   ['trips.client_link', '🔗 رابط العميل', '🔗 رابط العميل', 'إنشاء/إلغاء روابط قراءة-فقط لعملاء الرحلة'],
@@ -13826,6 +13833,7 @@ var PERM_EXTRAS_ = [
   ['bm.logins', '🏢 الشركات والدخول', '🏢 الشركات وبيانات الدخول', 'إضافة/تعديل شركات البنك (الحذف للمدير بس) وبيانات دخولها + استئناف الشركة الموقوفة بعد تغيير كلمة المرور', 'bm'],
   ['bm.notif', '🔔 تنبيهات البنوك', '🔔 تنبيهات البنوك في الجرس', 'استلام تنبيهات تغيّر الرصيد والتحويلات في جرس البرنامج (من غير ما يفتح الشاشة)', 'bm']
 ];
+function _pmxGrp_(x) { var g = x[4] || ''; if (g === 'ei') { try { if (localStorage.getItem('v913_off_pmei') === '1') return ''; } catch (e) {} } return g; }   // (V4.913 · perm913)
 function _pmxExtraHas_(set, k, isAdmin) { if (isAdmin) return true; if (k === 'msg.use') return !set['msg.off']; return !!set[k]; }
 function _pmxHb_(u, isAdmin) {   // [{lbl, v}] لكل شاشة فنادق + المدينة + المالية + الإصدار
   var low = (typeof hbuParse_ === 'function' ? hbuParse_(u.permissions) : String(u.permissions || '').split(',')).map(function (x) { return String(x).trim().toLowerCase(); });
@@ -13868,10 +13876,11 @@ function _renderPermMatrix(users, targetId) {
   var pmx = true; try { pmx = localStorage.getItem('v817_off_pmx') !== '1'; } catch (eP) {}
   var hbScr = (window.HBP_SCR_ || []), hbFl = ['مكة', 'المدينة', 'التكلفة', 'البيع', 'الهامش', 'تأكيد حجز', 'كشف حساب'];
   var LVI = { none: '<span class="text-muted">·</span>', view: '👁', add: '➕', edit: '✏️', 'delete': '🗑' };
-  var xOth = PERM_EXTRAS_.filter(function (x) { return !x[4]; }), xBm = PERM_EXTRAS_.filter(function (x) { return x[4] === 'bm'; }), xAll = xOth.concat(xBm);
+  var xOth = PERM_EXTRAS_.filter(function (x) { return !_pmxGrp_(x); }), xEi = PERM_EXTRAS_.filter(function (x) { return _pmxGrp_(x) === 'ei'; }), xBm = PERM_EXTRAS_.filter(function (x) { return _pmxGrp_(x) === 'bm'; }), xAll = xOth.concat(xEi, xBm);
   if (pmx) {
     _pmxDesksLoad_();
     topCols += '<th colspan="' + xOth.length + '" class="text-center" style="background:#fde68a;">⭐ صلاحيات خاصة</th>' +
+      (xEi.length ? '<th colspan="' + xEi.length + '" class="text-center" style="background:#bbf7d0;">🧾 الفاتورة الإلكترونية</th>' : '') +
       '<th colspan="' + xBm.length + '" class="text-center" style="background:#bfdbfe;">🏦 البنوك</th>' +
       '<th rowspan="2" class="text-center" style="background:#e9d5ff;font-size:10.5px;min-width:110px;" title="العهد اللي المستخدم مسؤول عنها (👤) أو له فيها «حذف المُقيَّد» (🗑) — من إعدادات العهد، للعرض بس">🧰 العهد</th>' +
       '<th colspan="' + (hbScr.length + hbFl.length) + '" class="text-center" style="background:#bae6fd;">🏨 برنامج الحجوزات والفنادق</th>';
@@ -40246,6 +40255,7 @@ function caccCss_() {
     '.cacc-t{width:100%;border-collapse:separate;border-spacing:0;border:1px solid #d6e2df;border-radius:10px;font-size:13px;overflow:hidden}',
     '.cacc-t th,.cacc-t td{border-bottom:1px solid #e3ecea;padding:7px 9px;text-align:right;vertical-align:middle}',
     '.cacc-t thead th{background:#0f4c4c;color:#fff;font-weight:700;white-space:nowrap}',
+    '.cacc-th{background:none;border:0;padding:0;margin:0;color:#fff;font:inherit;font-weight:700;cursor:pointer;white-space:nowrap}.cacc-th span{opacity:.55;font-size:11px}.cacc-th.on span{opacity:1;color:#fde68a}.cacc-th:hover{text-decoration:underline}',
     '.cacc-t tbody tr:last-child td{border-bottom:0}',
     '.cacc-t tfoot td{background:#e6f2ef;font-weight:800;border-top:1px solid #c5dbd6}',
     '.cacc-t tr.pk td{background:#e0f2fe}.cacc-t tr.hi td{background:#fef9c3}.cacc-t tr.ua td{background:#fffbeb}',
@@ -40297,6 +40307,7 @@ function caccInit_() {
   if (!caccCanView_()) { root.innerHTML = '<div class="alert alert-warning">🔒 لا تملك صلاحية حسابات العملاء</div>'; return; }
   try { _accInit_(); } catch (e) {}
   try { CACC.order = localStorage.getItem('cacc911_order') === 'code' ? 'code' : 'date'; } catch (e) { CACC.order = 'date'; }
+  caccSortInit_();   // (V4.913) الترتيب الافتراضي: تاريخ الرحلة تنازلياً + ترتيب من رأس أي عمود
   caccDetClose_(true);
   CACC.client = ''; CACC.picked = {}; CACC.sel = { k: 'A' }; CACC.flt = 'all'; CACC.gv = false; CACC.undo = null; CACC.det = ''; CACC.hi = ''; CACC.pq = ''; CACC.pf = ''; CACC.pt = ''; CACC.loading = false; CACC.err = '';
   caccShell_(); caccRender_();
@@ -40456,14 +40467,58 @@ function caccModel_() {
   var alerts = {}; try { alerts = _accAlerts_(d) || {}; } catch (eA) {}
   return { d: d, entries: entries, byKey: byKey, groups: groups, gOf: gOf, ginfo: ginfo, gen: gen, tAll: tAll, orphanN: orphanN, hasSar: hasSar, alerts: alerts };
 }
+/* (V4.913 · cacc913) ترتيب من رأس أي عمود — الافتراضي تاريخ الرحلة تنازلياً (الأحدث فوق). الإيقاف: localStorage.v913_off_caccsort='1' ⇒ السلوك القديم (تاريخ تصاعدي / رقم الرحلة). */
+var CACC_COLS_ = { code: ['الرحلة', 1], name: ['الاسم', 1], date: ['السفر', -1], pax: ['معتمر', -1], due: ['المستحق', -1], paid: ['المدفوع', -1], net: ['الرصيد', -1], grp: ['المجموعة', 1] };
+function caccSortOn_() { try { return localStorage.getItem('v913_off_caccsort') !== '1'; } catch (e) { return true; } }
+function caccSortInit_() {
+  CACC.sc = CACC.order === 'code' ? 'code' : 'date'; CACC.sd = CACC.sc === 'date' ? -1 : 1;
+  if (!caccSortOn_()) { CACC.sd = 1; return; }
+  try { var j = JSON.parse(localStorage.getItem('cacc913_sort') || 'null'); if (j && CACC_COLS_[j.c]) { CACC.sc = j.c; CACC.sd = j.d === 1 ? 1 : -1; CACC.order = j.c === 'code' ? 'code' : 'date'; } } catch (e) {}
+}
+function caccSortVal_(e, c) {
+  switch (c) {
+    case 'code': return caccRefN_(e);
+    case 'name': return String(e.label || '');
+    case 'pax': return +e.pax || 0;
+    case 'due': return e.unacc ? -1e15 : (+e.dueE || 0) + (+e.dueS || 0) * 1e-6;
+    case 'paid': return (+e.paidE || 0) + (+e.paidS || 0) * 1e-6;
+    case 'net': return e.unacc ? -1e15 : (+e.netE || 0) + (+e.netS || 0) * 1e-6;
+    case 'grp': return e.g ? String(e.g.name || '') : '\uffff';
+    default: return caccDk_(e.dep);
+  }
+}
 function caccSort_(list) {
-  var o = CACC.order;
+  var o = CACC.order, c = caccSortOn_() && CACC_COLS_[CACC.sc] ? CACC.sc : (o === 'code' ? 'code' : 'date'), d = caccSortOn_() ? (CACC.sd === 1 ? 1 : -1) : 1;
+  var ar = /^(date|code)$/.test(c) && (!caccSortOn_() || CACC.sd === 1);   // الفرع القديم بالحرف (تاريخ/رقم تصاعدي)
   return list.slice().sort(function (a, b) {
-    if (o === 'code') { var x = caccRefN_(a), y = caccRefN_(b); if (x !== y) return x < y ? -1 : 1; }
-    var da = caccDk_(a.dep), db = caccDk_(b.dep); if (da !== db) return da - db;
+    if (ar) {
+      if (c === 'code') { var x = caccRefN_(a), y = caccRefN_(b); if (x !== y) return x < y ? -1 : 1; }
+      var da = caccDk_(a.dep), db = caccDk_(b.dep); if (da !== db) return da - db;
+    } else {
+      var va = caccSortVal_(a, c), vb = caccSortVal_(b, c), r = typeof va === 'string' ? va.localeCompare(vb, 'ar') : (va < vb ? -1 : va > vb ? 1 : 0);
+      if (r) return r * d;
+      if (c !== 'date') { var d2 = caccDk_(b.dep) - caccDk_(a.dep); if (d2) return d2; }   // التعادل: الأحدث سفراً فوق
+    }
     var ra = caccRefN_(a), rb = caccRefN_(b); if (ra !== rb) return ra < rb ? -1 : 1;
     return String(a.key).localeCompare(String(b.key), 'ar');
   });
+}
+function caccSetSort_(c) {
+  if (!CACC_COLS_[c]) return;
+  if (CACC.sc === c) CACC.sd = -CACC.sd; else { CACC.sc = c; CACC.sd = CACC_COLS_[c][1]; }
+  CACC.order = c === 'code' ? 'code' : 'date';
+  try { localStorage.setItem('cacc913_sort', JSON.stringify({ c: CACC.sc, d: CACC.sd })); localStorage.setItem('cacc911_order', CACC.order); } catch (e) {}
+  caccRender_();
+}
+function caccTh_(c, w) {
+  var lbl = CACC_COLS_[c][0];
+  if (!caccSortOn_()) return '<th scope="col" style="width:' + w + '">' + lbl + '</th>';
+  var on = CACC.sc === c, arrow = on ? (CACC.sd === 1 ? ' ▲' : ' ▼') : ' ⇅';
+  return '<th scope="col" style="width:' + w + '"' + (on ? ' aria-sort="' + (CACC.sd === 1 ? 'ascending' : 'descending') + '"' : '') + '><button type="button" class="cacc-th' + (on ? ' on' : '') + '" title="ترتيب حسب ' + lbl + (on ? (CACC.sd === 1 ? ' (تصاعدي — اضغط للعكس)' : ' (تنازلي — اضغط للعكس)') : '') + '" onclick="caccSetSort_(\'' + c + '\')">' + lbl + '<span aria-hidden="true">' + arrow + '</span></button></th>';
+}
+function caccSortTitle_() {
+  var c = caccSortOn_() && CACC_COLS_[CACC.sc] ? CACC.sc : (CACC.order === 'code' ? 'code' : 'date'), d = caccSortOn_() ? CACC.sd : 1;
+  return 'كل الرحلات — بالترتيب حسب ' + (c === 'code' ? 'رقم الرحلة' : c === 'date' ? 'تاريخ السفر' : CACC_COLS_[c][0]) + (caccSortOn_() ? (d === 1 ? ' ↑' : ' ↓') : '');
 }
 function caccPass_(e, f) {
   if (f === 'unacc') return e.unacc;
@@ -40472,7 +40527,7 @@ function caccPass_(e, f) {
   if (f === 'single') return !e.g;
   return true;
 }
-function caccSetOrder_(o) { CACC.order = o === 'code' ? 'code' : 'date'; try { localStorage.setItem('cacc911_order', CACC.order); } catch (e) {} caccRender_(); }
+function caccSetOrder_(o) { CACC.order = o === 'code' ? 'code' : 'date'; if (caccSortOn_()) { CACC.sc = CACC.order; CACC.sd = CACC_COLS_[CACC.sc][1]; try { localStorage.setItem('cacc913_sort', JSON.stringify({ c: CACC.sc, d: CACC.sd })); } catch (e) {} } try { localStorage.setItem('cacc911_order', CACC.order); } catch (e) {} caccRender_(); }
 function caccSetGv_(on) { CACC.gv = !!on; caccRender_(); }
 
 /* ---------- الرسم ---------- */
@@ -40529,7 +40584,7 @@ function caccRender_() {
     if (s.length) sh += caccSecHtml_(M, 'رحلات منفردة', s.length + ' رحلات', s, null);
     if (!sh) sh = '<div class="cacc-sec" style="color:#4b6461">مفيش رحلات مطابقة للفلتر</div>';
   } else {
-    sh = caccSecHtml_(M, CACC.order === 'code' ? 'كل الرحلات — بالترتيب حسب رقم الرحلة' : 'كل الرحلات — بالترتيب حسب تاريخ السفر', vis.length + ' رحلات', caccSort_(vis), null);
+    sh = caccSecHtml_(M, caccSortTitle_(), vis.length + ' رحلات', caccSort_(vis), null);
   }
   secs.innerHTML = sh;
   caccPickBar_(M); caccStmt_(M); caccToast_();
@@ -40555,8 +40610,8 @@ function caccSecHtml_(M, title, sub, list, g) {
       '</span>' : '') + '</div>' +
     '<div style="overflow-x:auto"><table class="cacc-t" style="min-width:980px"><thead><tr>' +
       '<th scope="col" style="width:4%"><input type="checkbox" class="cacc-chk" aria-label="تحديد الكل" ' + (allOn ? 'checked ' : '') + 'onchange="caccPickAll_(this.checked,' + (CACC._sk.push(list.map(function (e) { return e.key; })) - 1) + ')"></th>' +
-      '<th scope="col" style="width:10%">الرحلة</th><th scope="col" style="width:20%">الاسم</th><th scope="col" style="width:9%">السفر</th><th scope="col" style="width:6%">معتمر</th>' +
-      '<th scope="col" style="width:11%">المستحق</th><th scope="col" style="width:11%">المدفوع</th><th scope="col" style="width:13%">الرصيد</th><th scope="col" style="width:16%">المجموعة</th></tr></thead><tbody>';
+      caccTh_('code', '10%') + caccTh_('name', '20%') + caccTh_('date', '9%') + caccTh_('pax', '6%') +
+      caccTh_('due', '11%') + caccTh_('paid', '11%') + caccTh_('net', '13%') + caccTh_('grp', '16%') + '</tr></thead><tbody>';
   list.forEach(function (e) {
     var kj = caccJ_(e.key), pk = !!CACC.picked[e.key];
     h += '<tr data-trip="' + caccE_(e.key) + '" data-nete="' + e.netE + '" data-nets="' + e.netS + '" data-net="' + caccE_(e.netTxt) + '" class="' + (pk ? 'pk' : CACC.hi === e.key ? 'hi' : e.unacc ? 'ua' : '') + '">' +
@@ -62628,7 +62683,7 @@ function einvSgDlLink_() { var L = EISGDL.link; return einvSgLinkOn_() && L && e
 // @@SGGUIDE-BEGIN — المصدر الوحيد للشرح (الشاشة + الملف اللي بيتنزّل + signer/Guide-AR.html في الـzip — بعد أي تعديل: node tools/einvsgdl909/guide.mjs index_web.html signer/Guide-AR.html). عدّل هنا بس.
 var EISG_GUIDE = {
   title: 'برنامج التوقيع الإلكتروني (S.H Smart Signer) — التشغيل والربط بالبرنامج',
-  ver: '1.0.4',
+  ver: '1.0.5',
   lead: 'البرنامج ده بيوقّع الفواتير الإلكترونية بتوكن الشركة (Egypt Trust) على الكمبيوتر اللي التوكن متركّب فيه. النسخة دي محمولة: بتفك الضغط وتشغّل — من غير تثبيت ومن غير صلاحية مدير.',
   sec: [
     { h: '1) اللي محتاجه', ul: [
