@@ -1388,10 +1388,21 @@ const lineTot = (d: any) => num(d?.totalAmount) ?? 0;
 //   مش في المستقبل (سماح 5 دقايق لفرق الساعة) · مش أقدم من days يوم (حد البوابة CF313 «وقت تاريخ الاصدار تجاوز الفتره المسموح بها» — من الإعداد einv_late، الافتراضي 7)
 //   الإعداد من einv_late_srv (service_role) — لو 692 مش متطبّق أو مفتاح einv_latesub مقفول ⇒ المستقبل بس (زي الأول: البوابة هي اللي بترفض القديم).
 export const ISSUE_FUTURE_MS = 5 * 60000, LATE_DAYS_MAX = 30;
-export type LateCfg = { days: number | null };
+export type LateReq = { rin: string; f: string; t: string };
+export type LateCfg = { days: number | null; reqs?: LateReq[] };
+// (707 · V911) طلبات الإرسال المتأخر الموافق عليها من البوابة (einv_late_req، المستخدم بيسجّل «اتوافق» + رقم الطلب) ⇒ reqs [{rin, f, t}] أيام بتوقيت القاهرة
+//   مستند تاريخه أقدم من الحد بس يومه جوه طلب موافق عليه لنفس الشركة ⇒ مسموح (البوابة هي اللي بتتحقق من الطلب نفسه). من غير 707 ⇒ reqs فاضية = زي الأول بالظبط.
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+export function lateReqsOf(c: any): LateReq[] {
+  const a: any[] = c && Array.isArray(c.reqs) ? c.reqs.slice(0, 500) : [];
+  return a.filter((x) => x && /^\d{9}$/.test(String(x.rin)) && DAY_RE.test(String(x.f)) && DAY_RE.test(String(x.t)) && String(x.f) <= String(x.t)).map((x) => ({ rin: String(x.rin), f: String(x.f), t: String(x.t) }));
+}
 export async function lateCfgOf(ctx: Ctx): Promise<LateCfg> {
-  try { const c = await ctx.rpc('einv_late_srv', {}); if (c && typeof c === 'object' && c.sw === true && Number(c.days) >= 1) return { days: Math.min(Number(c.days), LATE_DAYS_MAX) }; } catch { /* */ }
+  try { const c = await ctx.rpc('einv_late_srv', {}); if (c && typeof c === 'object' && c.sw === true && Number(c.days) >= 1) return { days: Math.min(Number(c.days), LATE_DAYS_MAX), reqs: lateReqsOf(c) }; } catch { /* */ }
   return { days: null };
+}
+export function cairoDay(ms: number): string {
+  try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms)); } catch { return new Date(ms + 2 * 3600e3).toISOString().slice(0, 10); }
 }
 export const ISSUE_AR: Record<string, string> = {
   future: 'تاريخ الإصدار في المستقبل — البوابة بترفضه (IssuedDateInFuture). صحّح التاريخ', late_max: 'تاريخ الإصدار أقدم من المسموح على البوابة', date: 'تاريخ الإصدار مش مفهوم',
@@ -1400,10 +1411,35 @@ export const ISSUE_AR: Record<string, string> = {
 export function issueCheck(doc: any, nowMs: number, cfg: LateCfg): string {
   const t = Date.parse(String(doc?.dateTimeIssued || '')); if (!isFinite(t)) return 'date';
   if (t > nowMs + ISSUE_FUTURE_MS) return 'future';
-  if (cfg.days != null && t < nowMs - cfg.days * 86400000) return 'late_max';
+  if (cfg.days != null && t < nowMs - cfg.days * 86400000) {
+    const rin = String(doc?.issuer?.id || ''), d = cairoDay(t);   // (707) طلب إرسال متأخر موافق عليه للشركة ويغطي يوم الإصدار
+    if (cfg.reqs && cfg.reqs.some((q) => q.rin === rin && q.f <= d && d <= q.t)) return '';
+    return 'late_max';
+  }
   return '';
 }
-const issueMsg = (k: string, cfg: LateCfg) => (ISSUE_AR[k] || k) + (k === 'late_max' && cfg.days != null ? ' (' + cfg.days + ' يوم من دلوقتي) — اختار تاريخ أحدث' : '');
+const issueMsg = (k: string, cfg: LateCfg) => (ISSUE_AR[k] || k) + (k === 'late_max' && cfg.days != null ? ' (' + cfg.days + ' يوم من دلوقتي) — اختار تاريخ أحدث، أو قدّم «⏰ طلب إرسال متأخر» على البوابة وسجّل الموافقة عليه' : '');
+// (707 · V911) الإشعار الدائن/المدين: فحص المرجع والسقف في القاعدة (einv_cd_srv — service_role) قبل التوقيع وقبل الإرسال.
+//   docs [{k, doc}] ⇒ Map(k ⇒ {err, msg}) للممنوع بس. من غير 707 أو المفتاح p2.einv_cd مقفول أو أي خطأ ⇒ مفيش منع (زي الأول، البوابة هي اللي بتفحص).
+export const CD_AR: Record<string, string> = {
+  cd_ref_issuer: 'المستند الأصلي (المرجع) مش من نفس الشركة المُصدرة', cd_ref_bad: 'المستند الأصلي (المرجع) مش صالح على البوابة (ملغي/مرفوض/غير صالح)', cd_ref_type: 'نوع المرجع مش مسموح (الإشعار بيرجع لفاتورة I أو إشعار مدين D)',
+  cd_rcv: 'المستلم في الإشعار مختلف عن مستلم المستند الأصلي', cd_cap: 'إجمالي الإشعارات الدائنة هيعدّي إجمالي المستند الأصلي', cd_noref: 'الإشعار المدين لازم له مرجع',
+  cd_act: 'كود النشاط الضريبي في الإشعار مختلف عن المستند الأصلي (البوابة بتمنع تغييره)', cd_date: 'تاريخ الإشعار قبل تاريخ المستند الأصلي (البوابة بتشترط إن الأصلي يكون اتصدر قبله)',
+  cd_ref_dn: 'الإشعار الدائن مرجعه إشعار مدين — البوابة بتشترط إن المراجع تكون فواتير صالحة؛ اعمله على الفاتورة الأصلية',
+};
+export async function cdGate(ctx: Ctx, co: string, list: { k: string; doc: any }[]): Promise<Map<string, { err: string; msg: string }>> {
+  const out = new Map<string, { err: string; msg: string }>();
+  const L = list.filter((x) => x.doc && /^[CD]$/.test(String(x.doc.documentType || '')));
+  if (!L.length) return out;
+  let r: any = null;
+  try {
+    r = await ctx.rpc('einv_cd_srv', { p: { rin: co, docs: L.map((x) => ({ k: x.k, iid: String(x.doc.internalID || ''), type: String(x.doc.documentType), refs: Array.isArray(x.doc.references) ? x.doc.references.slice(0, 10).map(String) : [],
+      net: num(x.doc.netAmount) ?? 0, total: num(x.doc.totalAmount) ?? 0, rt: String(x.doc.receiver?.type || ''), rid: String(x.doc.receiver?.id || ''), at: String(x.doc.dateTimeIssued || ''), act: String(x.doc.taxpayerActivityCode || '') })) } });
+  } catch { return out; }
+  if (!r || r.ok !== true || r.off || !Array.isArray(r.res)) return out;
+  for (const y of r.res) if (y && y.err && typeof y.k === 'string') out.set(y.k, { err: String(y.err).slice(0, 40), msg: (CD_AR[String(y.err)] || String(y.err)) + (y.msg ? ' — ' + String(y.msg).slice(0, 200) : '') });
+  return out;
+}
 const LID_RE = /^[0-9]{1,18}$/, DK_RE = /^[0-9A-Za-z_-]{1,40}:[0-9]{1,6}$/;
 const macStr = (co: string, key: string, fp: string, sha: string, exp: number, draftId: string, lid: string, dk: string) => [co, key, fp, sha, exp, draftId].join('|') + (lid ? '|L' + lid + '|' + dk : '');   // من غير lid = نفس نص 684 بالظبط
 // sign_prepare {co, items:[{key, draftId} | {key, lid} | {key, doc}], cmp?:boolean} ⇒ {res:[{key, ok, iid, draftId, lid, dk, doc, canonical, sha256, fp, mac, exp, total, rcv, cmp}]}
@@ -1451,6 +1487,8 @@ export async function runSignPrepare(ctx: Ctx, who: string, body: any): Promise<
     const canonical = canonOf(clean), sha = await sha256Hex(canonical), fp = await sha256Hex(JSON.stringify(clean)), exp = ctx.now() + SIGN_TTL;
     Object.assign(R, { iid: String(clean.internalID), doc: clean, canonical, sha256: sha, fp, exp, total: lineTot(clean), rcv: String(clean.receiver?.name || '').slice(0, 80), cmp: 'skip' });
   }
+  { const CG = await cdGate(ctx, co, out.filter((x) => x.doc).map((x) => ({ k: x.key, doc: x.doc })));   // (707) الإشعار الدائن/المدين: المرجع والسقف قبل التوقيع
+    for (const x of out) { const g = x.doc && CG.get(x.key); if (g) { for (const k of ['doc', 'canonical', 'sha256', 'fp', 'exp', 'total', 'rcv', 'cmp']) delete x[k]; x.err = g.err; x.msg = g.msg; } } }
   // مقارنة بنص البوابة (getsignabledata — PUT بيحسب ومش بيحفظ): لو مختلف ⇒ نوقّع نص البوابة (هو اللي هيتحقق بيه) ونسجّل الاختلاف (طول + أول موضع، من غير محتوى)
   const P = out.filter((x) => x.doc);
   if (P.length && body?.cmp !== false && z && !z.S.failed && z.S.calls < MAX_CALLS - 1) {
@@ -1519,6 +1557,8 @@ export async function runSubmit(ctx: Ctx, who: string, body: any, opt: { path?: 
     if (seen.has(R.iid)) { R.err = 'dup'; R.msg = 'نفس الرقم الداخلي مكرر في الدفعة'; continue; } seen.add(R.iid);
     good.push({ R, doc: { ...v.doc, signatures: [{ signatureType: 'I', value: String(it.sig) }] }, cert: v.chk });
   }
+  { const CG = await cdGate(ctx, co, good.map((g) => ({ k: g.R.key, doc: g.doc })));   // (707) نفس فحص الإشعار الدائن/المدين وقت الإرسال (ممكن إشعار تاني اتبعت في النص)
+    if (CG.size) for (let i = good.length - 1; i >= 0; i--) { const g = CG.get(good[i].R.key); if (g) { Object.assign(good[i].R, { err: g.err, msg: g.msg }); good.splice(i, 1); } } }
   if (!good.length) return { status: 200, json: { ok: false, res: out } };
   const z = await signSess(ctx, co); if ('err' in z) return z.err as any;
   const env = z.env;

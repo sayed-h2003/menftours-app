@@ -1090,9 +1090,9 @@ const cardPick = (x, re) => { for (const k of Object.keys(x)) { const v = x[k]; 
 //  الإيقاف: BM_CARDS_KEYS=0 ⇒ الأسماء القديمة بالظبط
 const CARD_KEYS = env.BM_CARDS_KEYS !== '0';
 const CARD_AMT_RE = CARD_KEYS ? /^(amount|amt|transactionamount|txnamount|value|transactionamt|txnamt|trxamount|trxamt|trnamount|tranamount|billingamount|billamount|billingamt|originalamount|origamount|localamount|amountlocal|amountinlocalcurrency|localcurrencyamount|settlementamount|settledamount|postedamount|debitamount|cardamount|amountvalue)$/i : /^(amount|amt|transactionamount|txnamount|value)$/i;
-const CARD_ID_RE = CARD_KEYS ? /^(card_?id|id|cardreference|cardref|token|cardtoken|referencenumber|cardkey|cardidentifier|cardnumberid|cardtokenid|cardseq(uence)?(no|number)?|cardserial(no|number)?|serialnumber|encryptedcardnumber|cardnumberencrypted|encryptedpan|pantoken|cardnumber|cardno)$/i : /^(cardid|id|cardreference|cardref|token|cardtoken|referencenumber)$/i;
+const CARD_ID_RE = CARD_KEYS ? /^(card_?id|id|cardreference|cardref|token|cardtoken|referencenumber|cardkey|cardidentifier|cardnumberid|cardtokenid|cardseq(uence)?(no|number)?|cardserial(no|number)?|serialnumber|encryptedcardnumber|cardnumberencrypted|encryptedpan|pantoken|cardnumber|cardno|pan)$/i : /^(cardid|id|cardreference|cardref|token|cardtoken|referencenumber)$/i;
 function cardIdOf(x, mask) {   // أول قيمة مطابقة مش هي الرقم المقنّع نفسه (رقم مقنّع ما ينفعش يبقى :cardId)
-  for (const k of Object.keys(x)) { const v = x[k]; if (!CARD_ID_RE.test(k) || v == null || v === '' || typeof v === 'object') continue; const t = String(v).trim(); if (!t || t.length > 80) continue; if (CARD_KEYS && (/[*•]|X{3,}|x{3,}/.test(t) || t.replace(/[\s-]/g, '') === mask)) continue; return t; }
+  for (const k of Object.keys(x)) { const v = x[k]; if (!CARD_ID_RE.test(k) || v == null || v === '' || typeof v === 'object') continue; const t = String(v).trim(); if (!t || t.length > (CARD_FLAT ? 400 : 80)) continue; if (CARD_KEYS && (/[*•]|X{3,}|x{3,}/.test(t) || t.replace(/[\s-]/g, '') === mask)) continue; return t; }
   return '';
 }
 const cardHasAmt = (x) => x && typeof x === 'object' && cardPick(x, CARD_AMT_RE) != null;
@@ -1127,20 +1127,31 @@ function cardPut(m, rejHint) {
   if (i < 0) { CARDROWS.push(m); return; }
   if (!rejHint && m.status !== CARDROWS[i].status && /reject/.test(m.status)) CARDROWS[i].status = m.status;   // نفس الحركة ظهرت مرفوضة بحالة صريحة
 }
+// (V4.911) رد البوابة الحقيقي (job 370–372): data.debitCardList[] = { pan, cardHolderName, corporateName, cardDetails: { maskedCardNumber, cardType, cardDescription, … }, linkedBankAccount, status, accountType, … }
+//  ⇒ الرقم المقنّع جوه cardDetails (مش في أول مستوى) فالقائمة ما كانتش بتتعرف (verdict api-shape) · pan = الرقم الداخلي لـ:cardId
+//  cardFlat: الحقول البسيطة في أول مستوى + حقول الكائنات المتداخلة (مستوى واحد) لو الاسم مش موجود فوق. الإيقاف BM_CARDS_FLAT=0
+const CARD_FLAT = env.BM_CARDS_FLAT !== '0';
+function cardFlat(x) {
+  if (!CARD_FLAT || !x || typeof x !== 'object' || Array.isArray(x)) return x;
+  const o = {}; for (const k of Object.keys(x)) { const v = x[k]; if (v == null || typeof v !== 'object') o[k] = v; }
+  for (const k of Object.keys(x)) { const v = x[k]; if (v && typeof v === 'object' && !Array.isArray(v)) for (const kk of Object.keys(v)) { const vv = v[kk]; if (!(kk in o) && (vv == null || typeof vv !== 'object')) o[kk] = vv; } }
+  return o;
+}
+const cardIdShape = (t) => { const s = String(t || ''); return s ? 'len' + s.length + ':' + (/^\d+$/.test(s) ? 'dig' : /^[0-9a-f-]+$/i.test(s) ? 'hex' : /^[A-Za-z0-9+/=_-]+$/.test(s) ? 'b64' : 'oth') : ''; };   // شكل الرقم الداخلي من غير قيمته (تشخيص)
 function cardsSeen(p, u, b, post) {
   const fa = findArr(b), mp = L.maskPath(p);
   if (CARDS.eps.length < 20) CARDS.eps.push({ ep: mp, q: L.paramNames(u), n: fa ? fa.a.length : null, at: fa ? fa.at : '', keys: fa ? keysOf(fa.a.find((x) => x && typeof x === 'object') || {}) : keysOf(b).slice(0, 30) });
   if (!fa || !fa.a.length) return;
-  const objs = fa.a.filter((x) => x && typeof x === 'object');
+  const objs = fa.a.filter((x) => x && typeof x === 'object').map(cardFlat);
   if (!objs.length) return;
   for (const x of objs) noteValues(x);
   const masks = objs.map(cardMaskOf), hasAmt = objs.some(cardHasAmt);
   if (!hasAmt && masks.some(Boolean)) {   // قائمة البطاقات
     if (!CARDS.list) {
-      CARDS.list = objs.map((x, i) => ({ mask: masks[i], net: String(cardPick(x, /network|scheme|brand|cardtype|type/i) || '').replace(/\s+/g, ' ').trim().slice(0, 20), label: String(cardPick(x, /name|label|nick|holder|alias|product/i) || '').trim().slice(0, 80), id: cardIdOf(x, masks[i]) }))
+      CARDS.list = objs.map((x, i) => ({ mask: masks[i], net: String((CARD_FLAT && cardPick(x, /^(network|cardnetwork|scheme|cardscheme|brand|cardbrand|cardtype)$/i)) || cardPick(x, /network|scheme|brand|cardtype|type/i) || '').replace(/\s+/g, ' ').trim().slice(0, 20), label: String(cardPick(x, /name|label|nick|holder|alias|product/i) || '').trim().slice(0, 80), id: cardIdOf(x, masks[i]) }))
         .filter((c) => c.mask).slice(0, 10);
       if (CARD_KEYS && CARDS.list.some((c) => !c.id)) CARDS.noid = keysOf(objs[0]).slice(0, 20);   // (V4.906) بطاقة من غير رقم داخلي ⇒ أسماء الحقول بس (تشخيص) — من غيره مفيش استعلام حركات
-      CARDS.listEp = mp;
+      CARDS.listEp = mp; if (CARD_FLAT) CARDS.idShape = CARDS.list.map((c) => cardIdShape(c.id));
       for (const c of CARDS.list) { addSecret(c.mask); addSecret(c.label); addSecret(c.id); }
     }
     return;
@@ -1158,7 +1169,7 @@ async function cardsRejected(c, C) {
   const rs = await ctx.request.get(url, { headers: reqHeaders(), timeout: 15000, failOnStatusCode: false, maxRedirects: 0 });
   const st = rs.status(); let j = null; try { j = await rs.json(); } catch { /* */ } await rs.dispose();
   C.rej_param = k[0]; C.rej_http = st;
-  if (st < 400 && j) { const fa = findArr(j); if (fa) for (const x of fa.a) if (x && typeof x === 'object') { noteValues(x); cardPut(mapCardTx(x, cardMaskOf(x) || c.mask, true), true); } }
+  if (st < 400 && j) { const fa = findArr(j); if (fa) for (const x0 of fa.a) if (x0 && typeof x0 === 'object') { const x = cardFlat(x0); noteValues(x); cardPut(mapCardTx(x, cardMaskOf(x) || c.mask, true), true); } }
 }
 async function cardsRead() {
   if (!CARDS.on || timedOut || !LOGGED_IN) { R.cards = { st: CARDS.on ? 'skip' : 'off' }; log('cards ' + R.cards.st); return; }
@@ -1215,7 +1226,7 @@ async function cardsRead() {
       if (CARDS.txUrl && budget()) { try { await cardsRejected(c, C); } catch (e) { if (e instanceof Stop) throw e; C.rej_err = safeErr(e); } }
     }
     CARDS.cur = null;
-    C.n_tx = CARDROWS.length; C.rej = CARDROWS.filter((r) => r.status === 'rejected').length; C.pend = CARDROWS.filter((r) => r.status === 'pending').length; if (CARDS.post) C.post = CARDS.post; C.cards = CARDS.list.map((c) => ({ net: c.net, n: c.n || 0, id: !!c.id })); if (CARDS.noid) { C.noid_keys = CARDS.noid; C.noid = CARDS.list.filter((c) => !c.id).length; }   /* (من bank-fix 19/12) عدد البطاقات من غير معرّف */ C.eps = CARDS.eps; C.st = 'ok'; C.verdict = 'ok'; C.ms = Date.now() - t0;
+    C.n_tx = CARDROWS.length; C.rej = CARDROWS.filter((r) => r.status === 'rejected').length; C.pend = CARDROWS.filter((r) => r.status === 'pending').length; if (CARDS.post) C.post = CARDS.post; C.cards = CARDS.list.map((c) => ({ net: c.net, n: c.n || 0, id: !!c.id })); if (CARDS.idShape) C.id_shape = CARDS.idShape; if (CARDS.noid) { C.noid_keys = CARDS.noid; C.noid = CARDS.list.filter((c) => !c.id).length; }   /* (من bank-fix 19/12) عدد البطاقات من غير معرّف */ C.eps = CARDS.eps; C.st = 'ok'; C.verdict = 'ok'; C.ms = Date.now() - t0;
     log('cards ok n_cards=' + C.n_cards + ' n_tx=' + C.n_tx + ' rej=' + C.rej + ' pend=' + C.pend + ' ms=' + C.ms);
   } finally { CARDS.run = false; curPage = prev; PH.net = null; }
 }
@@ -1238,7 +1249,7 @@ async function cardsTxApi(c, C) {
   cardsSeen(p, url, r.j, true);
   if (CARDROWS.length === n0) { C.tx_jk = keysOf(r.j).slice(0, 20); return; }   // رد من غير حركات ⇒ أسماء الحقول بس (تشخيص)
   const rr = await fire(fmt === 'iso' ? body(from, to, true) : body(dmy(from), dmy(to), true));
-  if (rr.st < 400 && rr.j) { const fa = findArr(rr.j); if (fa) for (const x of fa.a) if (x && typeof x === 'object' && cardHasAmt(x)) { noteValues(x); cardPut(mapCardTx(x, cardMaskOf(x) || c.mask, true), true); } }
+  if (rr.st < 400 && rr.j) { const fa = findArr(rr.j); if (fa) for (const x0 of fa.a) { const x = cardFlat(x0); if (x && typeof x === 'object' && cardHasAmt(x)) { noteValues(x); cardPut(mapCardTx(x, cardMaskOf(x) || c.mask, true), true); } } }
 }
 // (V4.898) الحكم: 'empty' = البوابة ردّت قائمة بطاقات فاضية أو الصفحة كاتبة «لا توجد بطاقات» · 'unknown' = ما اتقرتش (السبب في why: login/redirect/http-<code>/no-api)
 function cardsVerdict(C, diags) {
@@ -1270,7 +1281,7 @@ function cardsVerdict(C, diags) {
 //  · ولا واحد ⇒ طلب واحد بس من النموذج الحقيقي (الحارس بيتسلّح لمسار واحد ومرة واحدة — BM_STMT_POST_PATH أو المسار اللي اتعلّم من البوابة؛ أي non-GET تاني بيفضل ممنوع ومسجّل).
 //  الحدود: ≤ 1 طلب لكل حساب في اللفة، ≤ 6 طلبات في اللفة، ميزانية BM_STMT_MS (≈90 ث). التنزيل في نفس اللفة لو اكتمل خلال 20 ث، وإلا في اللفة الجاية.
 //  الإيقاف: BM_STMT=0 · p2.bm_stmt_auto · إعداد المدير «🤖 طلب كشف الحساب تلقائياً» (القاعدة بترجّع on:false). التقرير R.stmt: أعداد/حالات/آخر 4 أرقام من الحساب بس — من غير أي قيمة.
-const STMT = { on: env.BM_STMT !== '0', run: false, armed: null, learned: String(env.BM_STMT_POST_PATH || '').trim(), post: null, eps: [], list: null, listEp: '', listAt: 0, dl2: env.BM_STMT_DL2 !== '0', fmt: env.BM_STMT_FMT !== '0', combo: env.BM_STMT_COMBO !== '0' };   // combo (V4.905): قوائم النموذج المخصّصة + خانات التاريخ المخفية — الإيقاف BM_STMT_COMBO=0   // fmt (V4.905): صيغة الطلب من القائمة + قراءة ردود التنزيل الأوسع (data-URI/PDF/HTML/CSV) — الإيقاف BM_STMT_FMT=0   // dl2 (V4.903): تنزيل كل المكتمل + اليدوي ما يعلقش — الإيقاف BM_STMT_DL2=0
+const STMT = { on: env.BM_STMT !== '0', run: false, armed: null, learned: String(env.BM_STMT_POST_PATH || '').trim(), post: null, eps: [], list: null, listEp: '', listAt: 0, dl2: env.BM_STMT_DL2 !== '0', apipost: env.BM_STMT_APIPOST !== '0', tpl: null, fmt: env.BM_STMT_FMT !== '0', combo: env.BM_STMT_COMBO !== '0' };   // combo (V4.905): قوائم النموذج المخصّصة + خانات التاريخ المخفية — الإيقاف BM_STMT_COMBO=0   // fmt (V4.905): صيغة الطلب من القائمة + قراءة ردود التنزيل الأوسع (data-URI/PDF/HTML/CSV) — الإيقاف BM_STMT_FMT=0   // dl2 (V4.903): تنزيل كل المكتمل + اليدوي ما يعلقش — الإيقاف BM_STMT_DL2=0
 const STMT_PATH = '/bmonlinebusiness/statements/account-statement';
 const STMT_HARD_DENY = /(transfer|payment|\bpay\b|\/pay\/|approv|authori[sz]|beneficiar|otp|\bpin\b|\/pin|execute|initiate|cancel|delete|remove|block|limit|activat)/i;
 const STMT_ALLOW_RES = L.ALLOW.filter((a) => a[0] === 'statement-request').map((a) => a[1]);   // (V4.905) كل قواعد طلب الكشف (منها non-financial/statement الحقيقي)
@@ -1320,6 +1331,8 @@ function stmtSeen(p, u, b) {   // ردود صفحة الكشف (GET) — قائ�
   for (const x of objs) noteValues(x);
   const reqs = objs.map(stmtReqOf).filter((r) => r.id);
   for (const r of reqs) { addSecret(r.id); if (r.acct) addSecret(r.acct); }
+  // (V4.911) قالب طلب: أول طلب Excel في القائمة (format/language/statementType وشكل التاريخ زي ما البوابة نفسها بتبعتهم) — في الذاكرة بس، مش في التقرير
+  { const xl = objs.filter((x) => /XLS|EXCEL/i.test(String(cardPick(x, /^(format|fileformat)$/i) || ''))), t = xl.find((x) => /^AR/i.test(String(cardPick(x, /^(language|lang)$/i) || ''))) || xl[0] || null; if (t) STMT.tpl = { format: cardPick(t, /^(format|fileformat)$/i), language: cardPick(t, /^(language|lang)$/i), statementType: cardPick(t, /^statementtype$/i), date: cardPick(t, /^(startdate|fromdate)$/i) }; }
   STMT.list = reqs; STMT.listEp = mp; STMT.listAt = Date.now();
 }
 const stmtAcctMatch = (ra, acct) => !!ra && (ra === acct || (ra.length >= 4 && ra.length < acct.length && acct.endsWith(ra)));
@@ -1395,7 +1408,7 @@ async function stmtCombo(kind, re, F, typeHint) {
     const opts = page.locator(OPT); const m = Math.min(await opts.count().catch(() => 0), 80); let seen = 0;
     for (let i = m - 1; i >= 0; i--) {   // الأعمق/الأخير الأول (القائمة المفتوحة بتتضاف آخر الصفحة)
       const o = opts.nth(i); if (!(await o.isVisible().catch(() => false))) continue;
-      const t = stmtNormTxt(await o.innerText().catch(() => '')); if (!t || t.length > 140) continue; seen++;
+      const t = stmtNormTxt(await o.innerText().catch(() => '')); if (!t || t.length > (kind === 'account' && STMT.apipost ? 400 : 140)) continue; seen++;   // (V4.911) كارت الحساب فيه اسم/رقم/رصيد ⇒ نص أطول
       if (!re.test(t)) continue;
       const inner = await o.evaluate((el) => !!el.querySelector('[role="option"], li, .dropdown-item, [class*="option" i]')).catch(() => false); if (inner) continue;
       try { await o.click({ timeout: 4000 }); await sleep(450); return -1; } catch { /* */ }
@@ -1438,6 +1451,7 @@ async function stmtCreate(w, S, A) {   // النموذج الحقيقي ⇒ زر
   await pick('format', /excel|xls/i, 'Excel');
   await pick('lang', /عرب|arabic|^ar$/i, '');
   if (F && Object.keys(F).length) A.combo = F;
+  if (miss.length && STMT.apipost && STMT.tpl) return stmtApiCreate(w, S, A, miss);   // (V4.911) النموذج ما اتملاش ⇒ نفس الطلب بالـAPI الموثّق (POST واحد مسلّح بعد الحجز)
   if (miss.length) { A.st = 'form-miss'; A.miss = miss; S.form = S.form || await stmtFormShape(); S.need = 'form'; if (S.diag && !S.diag.steps.some((x) => x.at === 'create')) S.diag.steps.push({ at: 'create', ...(await pageDiag()) }); return false; }
   const btn = await firstVisible(['button:text-is("طلب")', 'button:has-text("طلب الكشف")', 'button:has-text("طلب كشف")', 'button[type="submit"]']);
   if (!btn) { A.st = 'form-miss'; A.miss = ['button']; S.form = S.form || await stmtFormShape(); S.need = 'form'; return false; }
@@ -1461,6 +1475,42 @@ async function stmtCreate(w, S, A) {   // النموذج الحقيقي ⇒ زر
     const pm = same.find((r) => r.st === 'pending') || same.find((r) => r.st === 'completed' && stmtCovers(r, w)); if (pm) id = pm.id;
   }
   w.created = { id: id || ('pending:' + w.from + ':' + w.to + ':' + Date.now()), from: w.from, to: w.to };   // صف بديل فريد لحد ما الرقم يبان (القاعدة بتحوّله)
+  A.st = 'created'; A.id = !!id; S.created++;
+  await stmtPostLog(JOB_OF(S), w, A.http, id || null, A);
+  return true;
+}
+// (V4.911) طلب الكشف بالـAPI الموثّق (ENDPOINTS.md §2: POST non-financial/statement) لما نموذج البوابة ما يتملاش (job 372: قائمة الحساب/النوع ما فتحتش ⇒ form-miss).
+//  نفس شبكة الأمان بالظبط: حساب واحد مرة واحدة في اللفة (S.posted) ⇒ الحجز في القاعدة (cap/خطأ ⇒ ولا طلب) ⇒ تسليح الحارس لمسار non-financial/statement بس ⇒ POST واحد ⇒ bm_stmt_post_log.
+//  القيم (format/language/statementType وشكل التاريخ) منسوخة من طلب Excel موجود في قائمة البوابة (STMT.tpl) — من غيره ما بنبعتش. الإيقاف: BM_STMT_APIPOST=0 ⇒ form-miss زي الأول.
+function stmtTplDate(sample, iso) {   // نفس شكل تاريخ البوابة: «2026-12-01…» ⇒ نبدّل الجزء بتاعنا · «01/12/2026…» ⇒ DD/MM/YYYY · غير كده ISO
+  const s = String(sample || '');
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return iso + s.slice(10).replace(/[1-9]/g, '0');
+  if (/^\d{2}\/\d{2}\/\d{4}/.test(s)) return iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(0, 4) + s.slice(10).replace(/[1-9]/g, '0');
+  return iso;
+}
+async function stmtApiCreate(w, S, A, miss) {
+  A.via = 'api'; A.form_miss = miss.slice(0, 8);
+  if (!CIF) { A.st = 'form-miss'; A.miss = miss; A.api = 'no-cif'; return false; }
+  if (S.posted.has(w.acct)) { A.st = 'posted-already'; return false; }
+  S.posted.add(w.acct);
+  if (!await stmtReserve(JOB_OF(S), w, A)) return false;
+  const T = STMT.tpl, body = { accountNumber: w.acct, cif: CIF, startDate: stmtTplDate(T.date, w.from), endDate: stmtTplDate(T.date, w.to), format: T.format || 'EXCEL', language: T.language || 'AR', ...(T.statementType ? { statementType: T.statementType } : {}) };
+  A.api_body = Object.keys(body); A.api_fmt = [String(T.format || ''), String(T.language || ''), String(T.statementType || '')].map((x) => x.replace(/[^A-Za-z_]/g, '').slice(0, 16));
+  const before = new Set((STMT.list || []).filter((r) => stmtAcctMatch(r.acct, w.acct) && r.id).map((r) => String(r.id)));
+  const url = apiUrl('non-financial/statement');
+  STMT.post = null; const armed = STMT.armed = { acct: w.acct, n: 0, at: Date.now() };
+  const okGuard = stmtGuard('POST', url); STMT.armed = null; A.attempted = armed.n > 0;
+  if (!okGuard) { A.st = 'api-guard'; return false; }   // المسار مش هو المتعلَّم/المسموح ⇒ ولا طلب (الحجز بيتحسب)
+  let rs = null; try { rs = await ctx.request.post(url, { headers: reqHeaders({ 'Content-Type': 'application/json' }), data: JSON.stringify(body), timeout: 20000, failOnStatusCode: false, maxRedirects: 0 }); } catch (e) { A.err = safeErr(e); }
+  if (!rs) { A.st = 'post-noresp'; await stmtPostLog(JOB_OF(S), w, 0, null, A); return false; }
+  A.http = rs.status(); let j = null; try { j = await rs.json(); } catch { /* */ } await rs.dispose();
+  S.posts++; S.post_ep = STMT.post ? STMT.post.p : L.maskPath(new URL(url).pathname); guardBump('allowed', 'POST', url, 'stmt-post');
+  if (A.http >= 400) { A.st = 'post-' + A.http; if (j && typeof j === 'object') A.api_err = cardsErrMsg(j); await stmtPostLog(JOB_OF(S), w, A.http, null, A); return false; }
+  let id = ''; if (j && typeof j === 'object') { noteValues(j); const r = stmtReqOf(j.data && typeof j.data === 'object' && !Array.isArray(j.data) ? j.data : j); id = r.id; }
+  if (id) addSecret(id);
+  await sleep(1200); await stmtReload(); if (STMT.dl2 && !(STMT.list || []).length) await stmtApiList(S);
+  if (!id) { const same = (STMT.list || []).filter((r) => stmtAcctMatch(r.acct, w.acct) && r.id && !w.dl.has(String(r.id)) && !before.has(String(r.id))); const pm = same.find((r) => r.st === 'pending') || same.find((r) => r.st === 'completed' && stmtCovers(r, w)); if (pm) id = pm.id; }
+  w.created = { id: id || ('pending:' + w.from + ':' + w.to + ':' + Date.now()), from: w.from, to: w.to };
   A.st = 'created'; A.id = !!id; S.created++;
   await stmtPostLog(JOB_OF(S), w, A.http, id || null, A);
   return true;
