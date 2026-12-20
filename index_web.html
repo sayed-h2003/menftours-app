@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V4.916  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V4.917  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -13403,7 +13403,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "4.916";
+var CLIENT_APP_VERSION = "4.917";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -57839,6 +57839,7 @@ function bmBalSyncNow_(scope) {
       else if (j && j.skip === 'off-hours') say('<span class="text-warning">المزامنة متاحة من 10 الصبح لـ 12 بالليل.</span>');
       else if (j && j.skip === 'bad-login') say('<span class="text-warning">الشركة دي مش جاهزة للمزامنة (متعطّلة أو بياناتها ناقصة) — راجعها في «إدارة الشركات».</span>');
       else if (j && j.skip === 'cooldown') say('<span class="text-warning">⏱️ لازم 5 دقايق بين كل مزامنة والتانية لنفس الشركة (عشان البنك ما يقفلش الدخول) — جرّب بعد ' + (+j.wait > 60 ? Math.ceil(+j.wait / 60) + ' دقيقة' : (+j.wait || 60) + ' ثانية') + '.</span>');
+      else if (j && j.skip === 'gap') say('<span class="text-warning">⏱️ لازم فاصل بين أي دخولين للبنك (عشان البنك ما يقفلش الدخول) — جرّب بعد ' + (+j.wait > 60 ? Math.ceil(+j.wait / 60) + ' دقيقة' : (+j.wait || 60) + ' ثانية') + '.</span>');   // (V4.917 · 725)
       else if (j && j.skip === 'busy') say('<span class="text-warning">فيه مزامنة شغّالة دلوقتي — استناها تخلص وحدّث العرض.</span>');
       else if (j && (j.skip === 'off' || j.skip === 'probe-off')) say('<span class="text-warning">المزامنة موقوفة من مفتاح الإيقاف (bm_bal).</span>');
       else if (j && j.err === 'admin') say('<span class="text-danger">لا تملك صلاحية مزامنة البنك.</span>');   // (V4.877) دالة bm بترجع err:'admin' لأي رفض 42501
