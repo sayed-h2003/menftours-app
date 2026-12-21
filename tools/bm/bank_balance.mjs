@@ -35,6 +35,16 @@ async function rpc(fn, body) {
   let data = null; try { data = await r.json(); } catch { /* */ }
   return { ok: r.ok, status: r.status, data };
 }
+// (bmfix 22/12) النتيجة النهائية (bm_job_finish): 3 محاولات مع انتظار متزايد لو 5xx/521 أو انقطاع شبكة — مهمة ناجحة ما تتسجّلش «stale» بسبب عطل عابر. 4xx ما بيتعادش.
+async function rpcR(fn, body, tries = 3) {
+  let last = null;
+  for (let i = 0; i < tries; i++) {
+    try { last = await rpc(fn, body); if (last.status < 500) return last; log('rpc ' + fn + ' http ' + last.status + ' (try ' + (i + 1) + ')'); }
+    catch (e) { last = { ok: false, status: 0, data: null, err: safeErr(e) }; log('rpc ' + fn + ' net-error (try ' + (i + 1) + ')'); }
+    if (i < tries - 1) await sleep(2000 * (i + 1) + Math.floor(Math.random() * 1000));
+  }
+  return last;
+}
 
 // ===== الحالة =====
 let ORIGIN = '', API_PREFIX = '', CIF = '', curPage = 'start';
@@ -226,7 +236,7 @@ async function doLogin(base, user, pw, utype) {
   await typeIn(pwEl, pw); await sleep(500);
   const authWait = page.waitForResponse((rs) => { try { return L.isLoginPath(new URL(rs.url()).pathname) && rs.request().method() === 'POST'; } catch { return false; } }, { timeout: 35000 }).catch(() => null);
   await pwEl.press('Enter');
-  await sleep(4000);
+  await sleep(2500);   // (bmfix 22/12) كان 4000 — رد الدخول بنستناه بـauthWait على أي حال
   if (!AUTH_SENT) { const btn = await firstVisible(['form button[type="submit"]', 'button[type="submit"]', 'input[type="submit"]']); if (btn) await btn.click({ timeout: 5000 }).catch(() => {}); }
   const ar = await authWait;
   if (!ar) { await checkGate('after-submit'); throw new Stop('unexpected', 'no-auth-response'); }
@@ -237,7 +247,7 @@ async function doLogin(base, user, pw, utype) {
   if (R.login._authBody === 'otp') throw new Stop('otp', 'auth-response');
   LOGGED_IN = true; curPage = 'home';
   await page.waitForLoadState('networkidle', { timeout: 20000 }).catch(() => {});
-  await calm(1500, 1000);
+  await calm(1000, 600);   // (bmfix 22/12) كان calm(1500, 1000)
   await checkGate('after-login');
   if (await isLoginPage()) throw new Stop('login_failed', 'still-on-login');
   R.login.st = 'ok'; R.login.ms = Date.now() - t0;
@@ -1011,9 +1021,9 @@ async function txScan() {
   if (env.BM_TXSCAN === '0' || !CIF || timedOut) return;
   const prev = curPage; curPage = 'txscan'; const t0 = Date.now();
   R.tx = { r: [], hdr: Object.keys(PROTO).filter((k) => k !== 'authorization').sort() };
-  const one = async (k, s, ep) => {
+  const one = async (k, s, ep, tt) => {
     if (timedOut || Date.now() - t0 > 90000) return;
-    const row = { k, s };
+    const row = { k, s }; if (tt) row.tt = tt;   // (bmfix 22/12) tt = transferType للنداء الداخلي (OWN/IBM) — شكل التقرير زي ما هو
     try {
       const { st, j } = await apiGet(ep);
       row.code = st; const fa = findArr(j);
@@ -1026,7 +1036,13 @@ async function txScan() {
     R.tx.r.push(row); await sleep(250);
   };
   // (V4.873 · تسريع) «داخل بنك مصر» بالنداء المباشر بيرجع 400 دايماً ⇒ بنجيبه من صفحات البنك (txNav) بس
-  for (const [k, base] of TX_EPS) if (k !== 'inside' || env.BM_TXSCAN_IN === '1') for (const s of TX_ST) await one(k, s, base.replace('{cif}', CIF) + s);
+  // (bmfix 22/12) «داخل بنك مصر» بالنداء المباشر محتاج param transferType (OWN = بين حساباتي · IBM = لمستفيد داخل البنك) — ENDPOINTS.md §3 — GET بس، نداء واحد كل ثانية.
+  //  افتراضياً مقفول (BM_TXSCAN_IN مش '1' ⇒ 0) لحد ما المالك يوافق — التشغيل سطر واحد في bank-balance.yml (BM_TXSCAN_IN) أو متغير المستودع BM_TXSCAN_IN=1.
+  const TXIN = env.BM_TXSCAN_IN === '1', TX_IN_TYPES = ['OWN', 'IBM'];
+  for (const [k, base] of TX_EPS) {
+    if (k === 'inside') { if (!TXIN) continue; for (const s of TX_ST) for (const tt of TX_IN_TYPES) { await one(k, s, base.replace('{cif}', CIF) + s + '?transferType=' + tt, tt); await sleep(750); } }
+    else for (const s of TX_ST) await one(k, s, base.replace('{cif}', CIF) + s);
+  }
   await one('statements', 'list', 'non-financial/statement/' + CIF);
   R.tx.ms = Date.now() - t0; curPage = prev;
   log('txscan ' + R.tx.r.map((x) => x.k[0] + x.s[0] + ':' + (x.code || 'e') + (x.n != null ? '/' + x.n : '')).join(' '));
@@ -1872,13 +1888,13 @@ async function uiLogout() {
   if (!el) { R.logout.ui = 'no-button'; return false; }
   const wait = page.waitForResponse((rs) => { try { return sameOrigin(rs.url()) && /logout|log-out|signout|sign-out/i.test(new URL(rs.url()).pathname); } catch { return false; } }, { timeout: 15000 }).catch(() => null);
   await el.click({ timeout: 5000 }).catch(() => {});
-  await sleep(900);
+  await sleep(600);   // (bmfix 22/12) كان 900
   const yes = await firstVisible(['.modal.show button.btn-primary', '.modal.show button:has-text("نعم")', '.modal.show button:has-text("تأكيد")', '.swal2-confirm', '.cdk-overlay-container button:has-text("نعم")', '.cdk-overlay-container button:has-text("تأكيد")', '.cdk-overlay-container button:has-text("تسجيل الخروج")', '[role="dialog"] button:has-text("نعم")', '[role="dialog"] button:has-text("تسجيل الخروج")']);
   if (yes) { R.logout.ui += '+confirm'; await yes.click({ timeout: 3000 }).catch(() => {}); }
   const rs = await wait;
   if (rs) { R.logout.http = rs.status(); R.logout.path = L.maskPath(new URL(rs.url()).pathname); R.logout.ui += ':' + rs.status(); }
   await page.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {});
-  await sleep(800);
+  await sleep(500);   // (bmfix 22/12) كان 800
   return !!(rs && rs.status() < 400) || (await isLoginPage().catch(() => false));
 }
 async function doLogout() {
@@ -1900,7 +1916,7 @@ async function doLogout() {
   // تأكيد: إعادة تحميل ⇒ صفحة دخول أو 401/403 ⇒ الجلسة اترفضت
   if (page && !page.isClosed() && (!timedOut || USER_STOP)) {
     let rej = false; const h = (rs) => { if (sameOrigin(rs.url()) && (rs.status() === 401 || rs.status() === 403)) rej = true; };
-    try { page.on('response', h); await page.reload({ waitUntil: 'domcontentloaded', timeout: 30000 }); await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {}); await sleep(1200);
+    try { page.on('response', h); await page.reload({ waitUntil: 'domcontentloaded', timeout: 30000 }); await page.waitForLoadState('networkidle', { timeout: 6000 }).catch(() => {}); /* (bmfix 22/12) كان 15 ث — صفحة البنك نادراً ما تهدى (beacons) */ await sleep(1200);
       R.logout.verified = rej || (await isLoginPage()) ? 'yes' : 'unknown'; }
     catch (e) { R.logout.verified = 'unknown'; R.logout.verify_err = safeErr(e); }
     finally { page.off('response', h); }
@@ -2123,7 +2139,7 @@ async function main() {
   if (!(JOB > 0)) { log('bad job'); return 1; }
   let base = null; try { base = new URL(cfg.base); } catch { /* */ }
   const local = base && DRY && ['127.0.0.1', 'localhost'].includes(base.hostname) && base.protocol === 'http:';
-  if (!base || !(base.protocol === 'https:' || local)) { await rpc('bm_job_finish', { p_id: JOB, p_st: 'failed', p_stop: 'bad-base', p_sum: 'رابط صفحة الدخول غير صالح', p_report: null }); return 1; }
+  if (!base || !(base.protocol === 'https:' || local)) { await rpcR('bm_job_finish', { p_id: JOB, p_st: 'failed', p_stop: 'bad-base', p_sum: 'رابط صفحة الدخول غير صالح', p_report: null }); return 1; }
   ORIGIN = base.origin; R.host = base.host;
   const user = String(cfg.user || ''), pw = String(cfg.pw || ''); cfg.user = null; cfg.pw = null;
   addSecret(user); addSecret(pw);
@@ -2224,7 +2240,7 @@ async function main() {
   clearTimeout(wd);
   if (st === 'ok' && R.logout.verified === 'no') { st = 'failed'; stop = 'logout_unverified'; }
   const rep = buildReport();
-  const f = await rpc('bm_job_finish', { p_id: JOB, p_st: st, p_stop: stop, p_sum: (USER_STOP ? 'أوقفها المستخدم · ' : '') + summary(st, stop), p_report: rep });
+  const f = await rpcR('bm_job_finish', { p_id: JOB, p_st: st, p_stop: stop, p_sum: (USER_STOP ? 'أوقفها المستخدم · ' : '') + summary(st, stop), p_report: rep });
   clearTimeout(hard);
   log('finish ' + st + (stop ? ' (' + stop + ')' : '') + ' saved=' + !!(f.data && f.data.ok) + ' leak_fixed=' + rep.leak_fixed);
   if (USER_STOP) return 10;   // الإيقاف ⇒ حلقة الـworkflow تقف (والمطالبة الجاية بنفس التشغيلة بترجع stopped ⇒ 10 برضه)

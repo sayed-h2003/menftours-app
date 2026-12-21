@@ -420,7 +420,8 @@ const main = async () => {
   ok(/finish ok/.test(out), 'المهمة خلصت ok');
   { const tx = st.finish && st.finish.p_report && st.finish.p_report.tx; const h = tx && (tx.r || []).find((x) => x.k === 'inside' && x.s === 'HISTORY');
     ok(!!h && h.code === 200 && h.n === 1 && (h.keys || []).includes('amount') && (h.keys || []).includes('maker.userName'), 'فحص التحويلات (V4.863): الحالة + العدد + أسماء الحقول بس في التقرير');
-    ok(st.txCalls === 1 && (tx.r || []).length === 10, 'فحص التحويلات: 10 نداءات GET بس (' + (tx && tx.r ? tx.r.length : 0) + ')'); }
+    // (bmfix 22/12) «داخل بنك مصر» بـtransferType=OWN و=IBM لكل حالة (BM_TXSCAN_IN=1 هنا) ⇒ 6 داخلي + 3 محلي + 3 سويفت + 1 كشوف = 13 نداء GET، والـmock بيعدّ HISTORY الداخلي مرتين
+    ok(st.txCalls === 2 && (tx.r || []).length === 13 && (tx.r || []).filter((x) => x.k === 'inside').every((x) => /^(OWN|IBM)$/.test(x.tt || '')), 'فحص التحويلات: 13 نداء GET بس (' + (tx && tx.r ? tx.r.length : 0) + ') · الداخلي بـtransferType'); }
   ok(st.finish && st.finish.p_report && st.finish.p_report.read && st.finish.p_report.read.st === 'ok', 'التقرير فيه read.st=ok (من غير قيم)');
 
   // (V4.896) لوحة البنك: المتاح/تحت التسوية/تحت التحصيل لكل عملة (قايمة العملة اتقلّبت) + الربط بالحساب الوحيد في العملة

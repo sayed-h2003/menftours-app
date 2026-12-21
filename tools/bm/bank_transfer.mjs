@@ -37,6 +37,16 @@ async function rpc(fn, body) {
   let data = null; try { data = await r.json(); } catch { /* */ }
   return { ok: r.ok, status: r.status, data };
 }
+// (bmfix 22/12) الكتابات المهمة (النتيجة/المستفيدين): 3 محاولات مع انتظار متزايد لو 5xx/521 أو انقطاع شبكة — عشان مهمة ناجحة ما تتسجّلش «stale» بسبب عطل عابر في القاعدة. 4xx ما بيتعادش.
+async function rpcR(fn, body, tries = 3) {
+  let last = null;
+  for (let i = 0; i < tries; i++) {
+    try { last = await rpc(fn, body); if (last.status < 500) return last; log('rpc ' + fn + ' http ' + last.status + ' (try ' + (i + 1) + ')'); }
+    catch (e) { last = { ok: false, status: 0, data: null, err: safeErr(e) }; log('rpc ' + fn + ' net-error (try ' + (i + 1) + ')'); }
+    if (i < tries - 1) await sleep(2000 * (i + 1) + Math.floor(Math.random() * 1000));
+  }
+  return last;
+}
 
 // ===== الحالة =====
 let ORIGIN = '', API_PREFIX = '', CIF = '', curPage = 'start', BYPASS = '';
@@ -91,7 +101,10 @@ function findCif(v, d = 0) {
 }
 function findTokens(v, d = 0) { const o = []; if (!v || typeof v !== 'object' || d > 4) return o; for (const k of Object.keys(v)) { const x = v[k]; if (typeof x === 'string' && x.length >= 16 && /token|jwt|session|access|refresh|bearer/i.test(k)) o.push(x); else if (x && typeof x === 'object') o.push(...findTokens(x, d + 1)); } return o; }
 const YES = (x) => x === true || /^(true|y|yes|1|required)$/i.test(String(x));
-function otpFlag(v, d = 0) { if (!v || typeof v !== 'object' || d > 4) return false; for (const k of Object.keys(v)) { const x = v[k]; if (/^(otp|mfa|2fa|two[-_]?factor)[-_]?(is)?[-_]?(required|needed|pending)$|^(is|requires?)[-_]?(otp|mfa|2fa)([-_]?required)?$/i.test(k) && YES(x)) return true; if (x && typeof x === 'object' && otpFlag(x, d + 1)) return true; } return false; }
+// (bmfix 22/12) نفس قاعدة bank_balance.mjs: + sms / challenge* (رد الدخول اللي بيطلب تحدّي)
+function otpFlag(v, d = 0) { if (!v || typeof v !== 'object' || d > 4) return false; for (const k of Object.keys(v)) { const x = v[k]; if (/^(otp|mfa|2fa|two[-_]?factor|sms)[-_]?(is)?[-_]?(required|needed|pending)$|^(is|requires?)[-_]?(otp|mfa|2fa|two[-_]?factor)([-_]?required)?$|challenge[-_]?(required|type|id|name)?$/i.test(k) && (YES(x) || (/challenge/i.test(k) && typeof x === 'string' && x.length > 0 && !/^(none|false|n|no)$/i.test(x)))) return true; if (x && typeof x === 'object' && otpFlag(x, d + 1)) return true; } return false; }
+// (bmfix 22/12) رسالة/حالة رد الدخول (نص قصير من غير أرقام طويلة) — عشان نعرف «still-on-login» سببه إيه (مثلاً: نفس اليوزر داخل من متصفح تاني)
+function authMsg(b) { for (const k of ['message', 'status', 'statusMessage', 'errorMessage', 'error', 'description', 'msg']) { const v = b && b[k]; if (typeof v === 'string' && v.trim() && v.length <= 160 && !/\d{4,}/.test(v)) return v.replace(/\s+/g, ' ').trim().slice(0, 100); } return ''; }
 function onResponse(resp) {
   (async () => {
     const u = resp.url(); if (!sameOrigin(u)) return;
@@ -100,6 +113,7 @@ function onResponse(resp) {
     let body = null; try { body = await resp.json(); } catch { return; }
     if (!body || typeof body !== 'object') return;
     R.login._otp = otpFlag(body);
+    const am = authMsg(body); if (am) R.login.auth_msg = am; R.login.auth_keys = Object.keys(body).filter(L.safeKey).slice(0, 12);   // (bmfix 22/12) أسماء الحقول + رسالة الرد بس
     for (const t of findTokens(body)) addSecret(t);
     if (!CIF) { const c = findCif(body); if (c) { CIF = c; addSecret(c); } }
   })().catch(() => {});
@@ -118,6 +132,8 @@ const USER_SELS = ['input[autocomplete="username"]', 'input[formcontrolname*="us
 const PW_SEL = 'input[type="password"], input#password, input[id*="passw" i], input[name*="passw" i], input[formcontrolname*="passw" i], input[autocomplete="current-password"]';
 async function typeIn(el, v) { await el.click({ timeout: 5000 }).catch(() => {}); await el.fill(''); await el.pressSequentially(String(v), { delay: 60 }); }
 const isLoginPage = async () => !!(await vis(PW_SEL));
+// (bmfix 22/12) رسالة الصفحة الظاهرة (تنبيه/خطأ) — زي bank_balance.mjs: نص قصير ≤100 حرف
+async function pageMsg() { return page.evaluate(() => { const e = [...document.querySelectorAll('[role="alert"], .alert, .error, .invalid-feedback, mat-error, .toast-message, .text-danger')].find((x) => x.offsetWidth || x.offsetHeight); return e ? e.innerText.replace(/\s+/g, ' ').trim().slice(0, 100) : ''; }).catch(() => ''); }
 async function pickMaker() {   // نوع المستخدم: Maker لو الصفحة بتسأل (من غير ما نختار أي نوع تاني)
   const r = page.locator('input[type="radio"][value*="maker" i], label:has-text("Maker") input[type="radio"], label:has-text("منشئ") input[type="radio"]');
   if (await r.count().catch(() => 0)) { await r.first().check({ timeout: 3000 }).catch(() => {}); return 'maker'; }
@@ -154,15 +170,16 @@ async function doLogin(base, user, pw) {
   const ar = await authWait;
   if (!ar) { await checkGate('after-submit'); throw new Stop('unexpected', 'no-auth-response'); }
   R.login.auth_http = ar.status();
-  if (ar.status() >= 500 || ar.status() === 429) throw new Stop('unexpected', 'bank-http-' + ar.status());
-  if (ar.status() >= 400) { await checkGate('after-submit'); throw new Stop('login_failed', 'http-' + ar.status()); }
+  if (ar.status() >= 500 || ar.status() === 429) { R.login.page_msg = await pageMsg(); throw new Stop('unexpected', 'bank-http-' + ar.status()); }
+  if (ar.status() >= 400) { await checkGate('after-submit'); R.login.page_msg = await pageMsg(); throw new Stop('login_failed', 'http-' + ar.status()); }
   await sleep(300);
   if (R.login._otp) throw new Stop('otp', 'auth-response');
   LOGGED_IN = true; curPage = 'home';
   await page.waitForLoadState('networkidle', { timeout: 20000 }).catch(() => {});
   await sleep(1200);
   await checkGate('after-login');
-  if (await isLoginPage()) throw new Stop('login_failed', 'still-on-login');
+  // (bmfix 22/12) الدخول رجع 200 بس الصفحة لسه صفحة الدخول (مهمة #470): غالباً نفس اليوزر مفتوح في متصفح تاني ⇒ نسجّل رسالة الصفحة/الرد عشان الشاشة تشرح السبب
+  if (await isLoginPage()) { R.login.page_msg = await pageMsg(); throw new Stop('login_failed', 'still-on-login'); }
   R.login.st = 'ok'; R.login.ms = Date.now() - t0; delete R.login._otp;
   log('login ok');
 }
@@ -272,7 +289,7 @@ async function doLogout() {
   }
   if (page && !page.isClosed()) {
     let rej = false; const h = (rs) => { if (sameOrigin(rs.url()) && (rs.status() === 401 || rs.status() === 403)) rej = true; };
-    try { page.on('response', h); await page.reload({ waitUntil: 'domcontentloaded', timeout: 30000 }); await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {}); await sleep(800);
+    try { page.on('response', h); await page.reload({ waitUntil: 'domcontentloaded', timeout: 30000 }); await page.waitForLoadState('networkidle', { timeout: 6000 }).catch(() => {}); await sleep(600);   // (bmfix 22/12) صفحة البنك نادراً ما «تهدى» (beacons) ⇒ 6 ث بدل 15 — التأكيد نفسه (401/403 أو صفحة الدخول) زي ما هو
       R.logout.verified = rej || (await isLoginPage()) ? 'yes' : 'unknown'; } catch (e) { R.logout.verified = 'unknown'; R.logout.verify_err = safeErr(e); } finally { page.off('response', h); }
   } else R.logout.verified = LOGGED_IN ? 'unknown' : 'n/a';
   log('logout verified=' + R.logout.verified);
@@ -319,7 +336,7 @@ async function main() {
   const cfg = c.data; R.mode = cfg.mode === 'tx' ? 'tx' : 'benef';
   let base = null; try { base = new URL(cfg.base); } catch { /* */ }
   const local = base && DRY && ['127.0.0.1', 'localhost'].includes(base.hostname) && base.protocol === 'http:';
-  if (!base || !(base.protocol === 'https:' || local)) { if (R.mode === 'tx') await txState('failed', '', 'bad-base'); await rpc('bm_job_finish', { p_id: JOB, p_st: 'failed', p_stop: 'bad-base', p_sum: 'رابط صفحة الدخول غير صالح', p_report: null }); return 1; }
+  if (!base || !(base.protocol === 'https:' || local)) { if (R.mode === 'tx') await txState('failed', '', 'bad-base'); await rpcR('bm_job_finish', { p_id: JOB, p_st: 'failed', p_stop: 'bad-base', p_sum: 'رابط صفحة الدخول غير صالح', p_report: null }); return 1; }
   ORIGIN = base.origin; R.host = base.host;
   const user = String(cfg.user || ''), pw = String(cfg.pw || ''); cfg.user = null; cfg.pw = null; addSecret(user); addSecret(pw);
   const tx = cfg.tx || null;
@@ -342,7 +359,7 @@ async function main() {
     curPage = 'benef';
     const rows = await readBenef();
     if (rows.length) {
-      const sr = await rpc('bm_benef_store', { p_job: JOB, p_login: Number(cfg.login_id || 0), p_rows: rows });
+      const sr = await rpcR('bm_benef_store', { p_job: JOB, p_login: Number(cfg.login_id || 0), p_rows: rows });
       R.benef.store = sr.data && sr.data.ok ? { new: sr.data.new, chg: sr.data.chg, re: sr.data.re, gone: sr.data.gone } : { err: String((sr.data && (sr.data.err || sr.data.code)) || sr.status).slice(0, 30) };
     }
     R.benef.st = 'ok'; log('benef rows=' + rows.length);
@@ -396,7 +413,7 @@ async function main() {
   clearTimeout(wd);
   if (st === 'ok' && R.logout.verified === 'no') { st = 'failed'; stop = 'logout_unverified'; }
   const rep = buildReport();
-  const f = await rpc('bm_job_finish', { p_id: JOB, p_st: st, p_stop: stop, p_sum: summary(st, stop), p_report: rep });
+  const f = await rpcR('bm_job_finish', { p_id: JOB, p_st: st, p_stop: stop, p_sum: summary(st, stop), p_report: rep });
   clearTimeout(hard);
   log('finish ' + st + (stop ? ' (' + stop + ')' : '') + ' saved=' + !!(f.data && f.data.ok) + ' leak_fixed=' + rep.leak_fixed);
   return st === 'ok' ? 0 : 1;

@@ -60,12 +60,23 @@ jobs:
           AUTO: ${{ inputs.auto }}
         run: |
           set -uo pipefail
+          # (bmfix 22/12) p2.bm_par مقفول ⇒ القاعدة بتشغّل مهمة واحدة بس (العمّال 2–4 كانوا بيستنوا 8/16/24 ث وبعدين «busy») ⇒ يخرجوا فوراً من غير متصفح. تعذّر القراءة ⇒ زي الأول.
+          if [ "${{ matrix.w }}" != "1" ]; then
+            P=$(curl -s -m 15 "$SB_URL/rest/v1/app_config?key=eq.p2&select=value" -H "apikey: $SB_KEY" -H "Authorization: Bearer $SB_KEY" | jq -r '.[0].value.bm_par // empty | ascii_downcase' 2>/dev/null || true)
+            case "$P" in false|0|off|no) echo "bm_par off: single worker"; echo "go=0" >> "$GITHUB_OUTPUT"; exit 0;; esac
+          fi
           sleep $(( (${{ matrix.w }} - 1) * 8 ))   # (V4.878) العمّال بيبدأوا متتابعين (8 ث) عشان المطالبات ما تتزاحمش
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "$AUTO" != "1" ]; then echo "go=1" >> "$GITHUB_OUTPUT"; exit 0; fi
           R=$(curl -s -m 20 -X POST "$SB_URL/rest/v1/rpc/bm_balance_due" -H "apikey: $SB_KEY" -H "Authorization: Bearer $SB_KEY" -H "Content-Type: application/json" -d '{}' || true)
           D=$(echo "$R" | jq -r '.due // empty' 2>/dev/null || true)
           # قبل 622 (الدالة مش موجودة) أو تعذّر السؤال ⇒ نكمّل زي الأول والقاعدة هي الحَكم
           if [ "$D" = "false" ]; then echo "nothing due ($(echo "$R" | jq -r '.why // ""'))"; echo "go=0" >> "$GITHUB_OUTPUT"; else echo "go=1" >> "$GITHUB_OUTPUT"; fi
+      # (bmfix 22/12) كاش متصفح Playwright (~150MB) بنفس نسخة playwright — بيوفّر تنزيل المتصفح (20–40 ث) في كل تشغيلة. خطوة التثبيت زي ما هي (install --with-deps بيتخطّى التنزيل لو موجود وبيكمّل حزم النظام).
+      - uses: actions/cache@v4
+        if: steps.due.outputs.go == '1'
+        with:
+          path: ~/.cache/ms-playwright
+          key: pw-chromium-1.49.1-${{ runner.os }}
       - name: Install Playwright Chromium (headless, plain) + SheetJS
         if: steps.due.outputs.go == '1'
         # (V4.906) xlsx = قارئ ملف كشف الحساب (tools/bm/bm_stmt_parse.mjs) — نفس نسخة tools/bm/local/setup_bm.ps1. من غيرها الكشوف الجاهزة ما بتتقريش.
@@ -81,6 +92,8 @@ jobs:
           PW_MODULE: ${{ runner.temp }}/pw/node_modules/playwright/index.js
           XLSX_MODULE: ${{ runner.temp }}/pw/node_modules/xlsx
           BM_RUN_PREFIX: ${{ (github.event_name == 'workflow_dispatch' && inputs.auto != '1') && 'manual:' || '' }}
+          # (bmfix 22/12) فحص «داخل بنك مصر» بالنداء المباشر (transferType=OWN/IBM — GET بس، نداء/ثانية). افتراضياً 0؛ التشغيل بموافقة المالك: متغير المستودع BM_TXSCAN_IN=1 (أو غيّر '0' هنا لـ'1').
+          BM_TXSCAN_IN: ${{ vars.BM_TXSCAN_IN || '0' }}
         # (621) دخول واحد لكل تشغيلة للسكربت (عملية نضيفة: دخول ⇒ قراءة ⇒ خروج) ولحد 6 دخولات ورا بعض لكل عامل.
         # 10/11 = مفيش دخول تاني مستحق/مطلوب (أو تعذّر السؤال، أو «⏹ إيقاف المزامنة» ⇒ stopped) ⇒ وقوف. فشل دخول واحد ما يوقفش الباقي؛ الـjob بيفشل في الآخر لو حصل.
         run: |

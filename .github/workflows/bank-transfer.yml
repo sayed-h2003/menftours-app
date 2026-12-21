@@ -33,6 +33,11 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
+      # (bmfix 22/12) كاش متصفح Playwright (~150MB) بنفس نسخة playwright — بيوفّر تنزيل المتصفح (20–40 ث) في كل تشغيلة. خطوة التثبيت زي ما هي (install --with-deps بيتخطّى التنزيل لو موجود وبيكمّل حزم النظام).
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: pw-chromium-1.49.1-${{ runner.os }}
       - name: Install Playwright Chromium (headless, plain)
         run: |
           set -euo pipefail
@@ -63,5 +68,5 @@ jobs:
       - name: Mark job failed if the script crashed before writing its result
         if: failure() || cancelled()
         run: |
-          curl -s -m 20 -o /dev/null -X POST "$SB_URL/rest/v1/rpc/bm_job_finish" -H "apikey: $SB_KEY" -H "Authorization: Bearer $SB_KEY" -H "Content-Type: application/json" \
+          curl -s -m 20 --retry 3 --retry-delay 3 --retry-all-errors -o /dev/null -X POST "$SB_URL/rest/v1/rpc/bm_job_finish" -H "apikey: $SB_KEY" -H "Authorization: Bearer $SB_KEY" -H "Content-Type: application/json" \
             -d "{\"p_id\": $JOB_ID, \"p_st\": \"failed\", \"p_stop\": \"crash\", \"p_sum\": \"الـworkflow وقف قبل ما يكتب النتيجة\", \"p_report\": null}" || true
