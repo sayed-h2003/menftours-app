@@ -916,7 +916,7 @@ function chunks(chat, text) {
 }
 
 // ===== تنبيهات بوت الحسابات (125) — نقل _glBotFmt_ / _glBotHead_ / _glBotLinesTxt_ / _glBotGroups_ / _glBotBase_ / _glAmtTxt_ =====
-const GLB_EVENTS_DEF = { vch_new: true, entry_edit: true, entry_void: true, cd_new: true, stmt: false, cs_fix_daily: true, custody_err: true, eu_pkg: true, eu_req: true, eu_daily: true, bm_alert: true, bm_bal: true };
+const GLB_EVENTS_DEF = { vch_new: true, entry_edit: true, entry_void: true, cd_new: true, stmt: false, cs_fix_daily: true, custody_err: true, eu_pkg: true, eu_req: true, eu_daily: true, bm_alert: true, bm_bal: true, cs_row: true, cs_orphan: true, cs_recon: true };
 function glbGroups(p) {
   const by = {}, order = [];
   (p.ls || []).forEach((l) => { const k = String(l[1]); if (!by[k]) { by[k] = { name: k, parts: [], tag: '', dr: 0, cr: 0, ok: true }; order.push(k); }
@@ -992,6 +992,52 @@ export function glAlertText(kind, p, cfg) {
   if (t === 'custody_err') return '👜 <b>عهدة تحتاج مراجعة</b> — ' + esc(p.name) + '\n' + p.n + ' صف بالشيت لم يُقيَّد (حساب غير معروف أو بيانات ناقصة) — راجعها من شاشة العهد.';
   // 🕋 (593 · V4.844) بوابة العمرة: تغيّر حالة رحلة / طلب إضافة رصيد / ملخص الصبح
   if (t === 'eu_pkg' || t === 'eu_req' || t === 'eu_daily') return euAlertText(t, p);
+  // 🧾 (740 · V4.922) شيت الخزينة/البنك: صفوف اتمسحت · تعديل في مبلغ/تاريخ · دفعة ناقصة (mass) · دفعة كبيرة (big — أكتر من حد السجل) — رسالة واحدة للدفعة
+  if (t === 'cs_row') {
+    const R = Array.isArray(p.rows) ? p.rows : [], Mo = Array.isArray(p.mods) ? p.mods : [], nm = esc(p.name || p.code || '—'), cd = ' (' + esc(p.code) + ')';
+    const head = p.mass ? '⚠️ <b>اختفاء صفوف كتير من شيت ' + nm + '</b>' + cd + '\nصفوف البيانات كانت <b>' + (+p.o || 0) + '</b> وبقت <b>' + (+p.n || 0) + '</b>' +
+        ' — ممكن مسح جماعي أو مشكلة في الموصل. نسخة الشيت قبلها محفوظة في السجل.' + (p.over ? ' (الفرق أكبر من حد المقارنة ⇒ من غير تفاصيل الصفوف)' : '')
+      : p.big ? '📚 <b>تغيير كبير في شيت ' + nm + '</b>' + cd + ' — اتمسح ' + (+p.del || 0) + ' صف واتعدّل ' + (+p.mod || 0) + ' في دفعة واحدة (السجل فيه أول جزء بس)'
+      : +p.del ? '🗑️ <b>اتمسح ' + (+p.del) + ' صف من شيت ' + nm + '</b>' + cd
+      : '✏️ <b>تعديل مبلغ/تاريخ في شيت ' + nm + '</b>' + cd;
+    const L = R.slice(0, 30).map((x) => '▫️ صف ' + (+x.r || '?') + ': ' + esc(x.t || '—')).join('\n');
+    const M = Mo.slice(0, 30).map((x) => '✏️ صف ' + (+x.r || '?') + ': ' + esc(x.t || '—') + '\n    ⬅️ ' + esc(x.t2 || '—')).join('\n');
+    return head + (L ? '\n' + L : '') + (+p.del > R.length && R.length ? '\n… و' + (+p.del - R.length) + ' صف كمان' : '') +
+      (M ? '\n' + M : '') + (+p.modm > Mo.length && Mo.length ? '\n… و' + (+p.modm - Mo.length) + ' تعديل كمان' : '') +
+      (!p.big && +p.mod > (+p.modm || 0) ? '\n📝 واتعدّل ' + (+p.mod - (+p.modm || 0)) + ' صف في بيانات تانية (من غير المبلغ/التاريخ)' : '') +
+      '\n━━━━━━━━━━━━\n👤 ' + esc(p.who || 'غير محدد') + (p.at ? ' · 🕒 ' + esc(cairoStamp(p.at)) : '') + '\n<i>التفاصيل: الحسابات العامة ← الخزينة/البنوك ← 📜 سجل تعديلات الشيت</i>';
+  }
+  // 👻 (741 · V4.922) قيود بلا صف: قيد مسجّل من شيت الخزينة/البنك وصفه اتمسح من الشيت (بعد مهلة 30 د) — رسالة واحدة للشيت
+  if (t === 'cs_orphan') {
+    if (p.mass) return '⚠️ <b>تغيير كبير في شيت ' + esc(p.name || p.code || '—') + '</b> (' + esc(p.code) + ')\n' +
+      '<b>' + (+p.n || 0) + '</b> قيد في البرنامج مش لاقيين رقمهم في الشيت' + (+p.o && +p.r < +p.o ? ' — وصفوف الشيت قلّت من ' + (+p.o) + ' لـ ' + (+p.r) : '') +
+      '\nممكن صورة الشيت ناقصة، أو تاب جديد، أو مسح جماعي — ما اتسجلوش واحد واحد. راجع الشيت والموصل (والرسالة دي مرة في اليوم بالكتير).' +
+      '\n━━━━━━━━━━━━\n<i>المراجعة: الحسابات العامة ← الخزينة/البنوك ← 📜 سجل تعديلات الشيت</i>';
+    const I = Array.isArray(p.items) ? p.items : [], CU = { EGP: 'ج', SAR: 'ر', USD: '$' };
+    const amt = (a) => Object.keys(a || {}).map((c) => { const v = +a[c] || 0; return (v >= 0 ? '⬇️ وارد ' : '⬆️ صادر ') + glFmt(Math.abs(v)) + ' ' + esc(CU[c] || c); }).join(' + ') || '—';
+    const dt = (d) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || '')); return m ? m[3] + '/' + m[2] + '/' + m[1] : esc(d || '—'); };
+    const L = I.slice(0, 10).map((x) => (x.rm ? '⏰ ' : x.nq ? '✍️ ' : '▫️ ') + '<b>' + esc(x.id) + '</b> · ' + dt(x.d) + ' · ' + amt(x.a) + (x.t ? '\n    📝 ' + esc(x.t) : '') +
+      '\n    📍 ' + esc(x.h || 'مكانه في الشيت مش معروف') + (x.rm ? ' — <i>تذكير: الصف لسه ما رجعش</i>' : ''));
+    return '👻 <b>قيود في البرنامج صفها مش موجود في شيت ' + esc(p.name || p.code || '—') + '</b> (' + esc(p.code) + ')\n' +
+      'الرصيد في البرنامج هيختلف عن الشيت لحد ما الصف يرجع أو القيد يتلغى.\n' + L.join('\n') +
+      (+p.n > I.length && I.length ? '\n… و' + (+p.n - I.length) + ' قيد كمان' : '') +
+      '\n━━━━━━━━━━━━\n<i>المراجعة: الحسابات العامة ← الخزينة/البنوك ← «⚠️ قيود بلا صف» (إلغاء القيد / الصف هيترجع)</i>';
+  }
+  // 🧮 (741 · V4.922) المطابقة الليلية: رصيد الشيت ≠ رصيد البرنامج — الفرق فين (اليوم + القيد/الصف)
+  if (t === 'cs_recon') {
+    const CU = { EGP: 'ج', SAR: 'ر', USD: '$' }, f = (o, sg) => Object.keys(o || {}).map((c) => (sg && +o[c] > 0 ? '+' : '') + glFmt(+o[c]) + ' ' + esc(CU[c] || c)).join(' · ') || '0';
+    const K = { L: 'مبلغ الصف غير القيد', S: 'صف مالوش قيد', G: 'قيد مالوش صف' };
+    const D = (Array.isArray(p.days) ? p.days : []).slice(0, 5).map((d) => '📅 <b>' + esc(d.d || 'من غير تاريخ') + '</b>: الفرق ' + f(d.df, true) +
+      (Array.isArray(d.it) ? d.it.slice(0, 5).map((i) => '\n    ▫️ ' + esc(K[i.k] || i.k) + ': ' +
+        (i.k !== 'S' ? 'القيد <b>' + esc(i.id) + '</b>' : '') + (Array.isArray(i.r) && i.r.length ? (i.k !== 'S' ? ' · ' : '') + 'الصف ' + i.r.slice(0, 3).map((r) => +r).join('، ') : '') +
+        (i.s != null ? ' · الشيت ' + glFmt(+i.s) : '') + (i.g != null ? ' · البرنامج ' + glFmt(+i.g) : '') + (i.t ? ' — ' + esc(String(i.t).slice(0, 60)) : '')).join('') : '') +
+      (+d.n > Math.min(5, (d.it || []).length) ? '\n    … و' + (+d.n - Math.min(5, (d.it || []).length)) + ' كمان' : ''));
+    return '🧮 <b>مطابقة شيت ' + esc(p.name || p.code || '—') + '</b> (' + esc(p.code) + ') — ' + esc(p.day || '') +
+      '\n📄 رصيد الشيت: ' + f(p.sheet) + '\n💻 البرنامج: ' + f(p.gl) + '\n⚖️ الفرق (الشيت − البرنامج): <b>' + f(p.diff, true) + '</b>' +
+      (p.open && Object.keys(p.open).length ? '\n📦 منه قبل صف البداية ' + esc(p.sr || '') + ' (صفوف قديمة): ' + f(p.open, true) : '') +
+      (D.length ? '\n' + D.join('\n') : '') + (+p.nd > D.length && D.length ? '\n… و' + (+p.nd - D.length) + ' يوم كمان' : '') +
+      '\n━━━━━━━━━━━━\n<i>التفاصيل: الحسابات العامة ← الخزينة/البنوك ← «🧮 مطابقة الشيت»</i>';
+  }
   // 🏦 (611) بنك مصر — استكشاف قراءة فقط اتوقف (reCAPTCHA / OTP / صفحة مش متوقعة / كلمة مرور) أو فشل. من غير أي قيمة.
   if (t === 'bm_alert') {
     const W = { captcha: 'ظهر reCAPTCHA', otp: 'البنك طلب رمز OTP', login_failed: 'الدخول اترفض', unexpected: 'صفحة مش متوقعة', timeout: 'المهلة خلصت', error: 'خطأ في السكربت', crash: 'الـworkflow وقف', logout_unverified: 'الخروج ما اتأكدش', 'no-cred': 'بيانات الدخول مش متاحة', 'bad-base': 'رابط صفحة الدخول', read_failed: 'قراءة الأرصدة فشلت', store_failed: 'تخزين الأرصدة فشل', 'no-rows': 'مفيش حسابات اتقرت', 'no-cif': 'رقم العميل (cif) مش ظاهر', guard: 'الحارس منع نداء' };

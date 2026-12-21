@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V4.921  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V4.922  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -4660,7 +4660,7 @@ input[type="date"]:not(:focus):not(:valid) {
         <button class="btn btn-sm btn-outline-danger" id="regNoTripBtn" onclick="toggleRegNoTripFilter()" title="إظهار المعتمرين غير المسجلين في أي رحلة فقط">🚷 بدون رحلة</button>
         <button class="btn btn-sm btn-outline-dark" onclick="openRegColumnPrefsModal()" title="تخصيص الأعمدة الظاهرة">⚙️</button>
         <button class="btn btn-sm btn-outline-secondary" onclick="loadGlobalRegistry()">🔄 تحديث</button>
-        <button class="btn btn-sm btn-secondary" onclick="printGlobalRegistry()">🖨️ طباعة الكشف</button>
+        <button class="btn btn-sm btn-secondary" id="regPrintBtn" onclick="printGlobalRegistry()">🖨️ طباعة الكشف</button>
       </div>
     </div>
     <div class="card-body p-3" style="background:#f8fafc;">
@@ -4683,6 +4683,8 @@ input[type="date"]:not(:focus):not(:valid) {
         <div class="col-md-3"><input id="regFilterBooking" class="form-control form-control-sm" dir="ltr" placeholder="📄 رقم الإشعار..." oninput="renderRegistryTableDebounced()"></div>
         <div class="col-md-6 d-flex align-items-center"><span class="text-muted small">تُطابَق عبر رحلات المعتمر — يظهر بجوار كل رحلة رقم إشعارها ورقم ملف الوزارة الخاص بها.</span></div>
       </div>
+      <!-- (V4.922) تصفية بالتواريخ (دخول المملكة/المغادرة…) + حالة المعتمر + بحث في أي بيان — تُبنى من rg9Bar_() · الإيقاف v922_off_regflt -->
+      <div id="rg9Bar"></div>
       <datalist id="regNamesDatalist"></datalist>
       <datalist id="regPassportsDatalist"></datalist>
       <datalist id="regTripsDatalist"></datalist>
@@ -4695,6 +4697,7 @@ input[type="date"]:not(:focus):not(:valid) {
         <b class="small">المحدد: <span id="regBulkCount">0</span> معتمر</b>
         <button class="btn btn-success btn-sm py-0" onclick="_bulkAssignRegistry()">🧳+ تخصيص مجمع لرحلة</button>
         <button class="btn btn-outline-danger btn-sm py-0" onclick="_bulkDeleteRegistry()">🗑️ حذف مجمع من السجل</button>
+        <button class="btn btn-outline-dark btn-sm py-0" id="rg9BulkExp" style="display:none" onclick="rg9Open_('sel')" title="طباعة/تصدير الصفوف المحددة بس بالأعمدة الظاهرة">🖨️ طباعة / تصدير المحدد</button>
         <button class="btn btn-outline-secondary btn-sm py-0" onclick="_toggleRegSelectAll(false)">إلغاء التحديد</button>
       </div>
       <!-- لوحة تنبيهات استباقية: جوازات منتهية/قاربت الانتهاء -->
@@ -13496,7 +13499,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "4.921";
+var CLIENT_APP_VERSION = "4.922";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -17372,6 +17375,7 @@ function loadGlobalRegistry() {
   _applyRegColumnVisibility();
   _initRegistryDatePicker();
   _initRegistryKeyNav();
+  try { rg9Init_(); } catch (eR9) { console.warn('rg9', eR9); }   // (V4.922)
   // tooltip يعرض النص الكامل للخلايا المقصوصة
   if (!window._regTipInit) {
     window._regTipInit = true;
@@ -17409,16 +17413,18 @@ var REGISTRY_COLUMNS_ = [
   { idx: 14, key: 'notes', label: 'ملاحظات' },
   { idx: 15, key: 'masar', label: 'بيانات مسار (V4.811)' }
 ];
+// (V4.922) عمود ظاهر؟ — المحفوظ أولاً، وإلا افتراضي العمود (أعمدة مسار الجديدة أغلبها مخفي افتراضياً def:false)
+function _regColShown_(c, prefs) { var v = (prefs || {})[c.key]; return v === undefined ? c.def !== false : v !== false; }
 function _loadRegColumnPrefs() {
   try { var raw = localStorage.getItem('registryColumnPrefs'); if (raw) return JSON.parse(raw); } catch (e) {}
-  var def = {}; REGISTRY_COLUMNS_.forEach(function(c) { def[c.key] = true; }); return def;
+  var def = {}; REGISTRY_COLUMNS_.forEach(function(c) { def[c.key] = c.def !== false; }); return def;   // (V4.922) أعمدة مسار الإضافية مخفية افتراضياً
 }
 function _saveRegColumnPrefs(prefs) { try { localStorage.setItem('registryColumnPrefs', JSON.stringify(prefs)); } catch (e) {} }
 function _applyRegColumnVisibility() {
   var prefs = _loadRegColumnPrefs();
   var rules = '';
   REGISTRY_COLUMNS_.forEach(function(c) {
-    if (prefs[c.key] === false) rules += '#registryTable th:nth-child(' + c.idx + '), #registryTable td:nth-child(' + c.idx + '){display:none;}';
+    if (!_regColShown_(c, prefs)) rules += '#registryTable th:nth-child(' + c.idx + '), #registryTable td:nth-child(' + c.idx + '){display:none;}';
   });
   if (!mdRgOn_()) rules += '#registryTable th:nth-child(15), #registryTable td:nth-child(15){display:none;}';   // (V4.811) مفتاح الإيقاف
   var styleEl = document.getElementById('registryColumnStyle');
@@ -17427,12 +17433,12 @@ function _applyRegColumnVisibility() {
 }
 function openRegColumnPrefsModal() {
   var prefs = _loadRegColumnPrefs();
-  var allChecked = REGISTRY_COLUMNS_.every(function(c) { return prefs[c.key] !== false; });
+  var allChecked = REGISTRY_COLUMNS_.every(function(c) { return _regColShown_(c, prefs); });
   var items = '<div class="form-check border-bottom pb-2 mb-1"><input class="form-check-input" type="checkbox" id="regColAll"' + (allChecked ? ' checked' : '') +
     ' onchange="_toggleAllRegCols(this.checked)"><label class="form-check-label fw-bold" for="regColAll">تحديد الكل</label></div>' +
     REGISTRY_COLUMNS_.map(function(c) {
       return '<div class="form-check py-1"><input class="form-check-input reg-col-chk" type="checkbox" value="' + c.key + '" id="regCol-' + c.key + '"' +
-        (prefs[c.key] !== false ? ' checked' : '') + ' onchange="_saveRegColsFromModal()"><label class="form-check-label" for="regCol-' + c.key + '">' + escapeHtml_(c.label) + '</label></div>';
+        (_regColShown_(c, prefs) ? ' checked' : '') + ' onchange="_saveRegColsFromModal()"><label class="form-check-label" for="regCol-' + c.key + '">' + escapeHtml_(c.label) + '</label></div>';
     }).join('');
   document.getElementById('regColumnPrefsList').innerHTML = items;
   bootstrap.Modal.getOrCreateInstance(document.getElementById('regColumnPrefsModal')).show();
@@ -17523,7 +17529,9 @@ function _registryFilteredRows() {
   var soonLimit = new Date(today.getTime() + 180 * 86400000);
   var parseD = function(s) { var m = String(s || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/); return m ? new Date(+m[3], +m[2] - 1, +m[1]) : null; };
 
+  var rg9P = (typeof rg9Pred_ === 'function') ? rg9Pred_() : null;   // (V4.922) تواريخ/حالة/أي بيان
   return window._registryCache.filter(function(r) {
+    if (rg9P && !rg9P(r)) return false;
     if (window._regNoTripOnly && (r.trips || []).length) return false;
     if (fName && _normalizeArabic_(r.name).indexOf(_normalizeArabic_(fName)) === -1) return false;
     if (fPass && (r.passport || '').indexOf(fPass) === -1) return false;
@@ -17700,6 +17708,7 @@ function _renderRegistryActiveFilters() {
   });
   if (window._regNoTripOnly) chips.push('<span class="badge bg-danger d-inline-flex align-items-center gap-1" style="font-size:12px;">بدون رحلة ' +
     '<span style="cursor:pointer;font-weight:bold;" title="إلغاء" onclick="toggleRegNoTripFilter()">×</span></span>');
+  try { if (typeof rg9Chips_ === 'function') chips = chips.concat(rg9Chips_()); } catch (eR9) {}   // (V4.922)
 
   if (!chips.length) { bar.className = 'd-none'; bar.innerHTML = ''; return; }
   bar.className = 'd-flex align-items-center flex-wrap gap-2 mb-2';
@@ -17718,6 +17727,7 @@ function _clearAllRegFilters() {
     window._regNoTripOnly = false;
     var b = document.getElementById('regNoTripBtn'); if (b) b.className = 'btn btn-sm btn-outline-danger';
   }
+  try { if (typeof rg9Clear_ === 'function') rg9Clear_(); } catch (eR9) {}   // (V4.922) فلاتر التواريخ/الحالة + فلاتر رؤوس الأعمدة
   renderRegistryTable();
 }
 
@@ -17827,7 +17837,7 @@ function _regColRaw(k, r) {
     case 'returnDate': { var lt2 = _regLastTrip_(r); return (lt2 && lt2.ret) || ''; }
     case 'notes': return r.notes || '';
     case 'masar': { var ma = MDRG_.c[mdPpN_(r.passport)]; return (ma && ma[0]) || ''; }
-    default: return '';
+    default: return typeof rg9Raw_ === 'function' ? rg9Raw_(k, r) : '';   // (V4.922) أعمدة مسار m_*
   }
 }
 // ⚡ (V4.297/U5) كبح فلتر السجل العام: كان كل ضغطة مفتاح تعيد ترشيح كل الصفوف (تطبيع عربي لكل صف) وإعادة رسم
@@ -17854,21 +17864,23 @@ function renderRegistryTable() {
   document.getElementById('regCountBadge').textContent = allRows.length;
 
   if (!allRows.length) {
-    LF_.setHTML(tbody, '<tr><td colspan="16" class="text-muted p-3">لا توجد نتائج مطابقة للفلاتر الحالية</td></tr>');
+    LF_.setHTML(tbody, '<tr><td colspan="' + (REG_TBL_COLS_.length + 2) + '" class="text-muted p-3">لا توجد نتائج مطابقة للفلاتر الحالية</td></tr>');
     try { mdRgSearchBox_([]); } catch (eMd) {}
+    try { rg9After_(allRows); } catch (eR9) {}
     return;
   }
   // ⚡ عرض كسول: أول دفعة فقط ثم "تحميل المزيد" — رسم آلاف الصفوف دفعة واحدة كان يبطئ الشاشة
   window._regRenderLimit = window._regRenderLimit || 100;
   var rows = allRows.slice(0, window._regRenderLimit);
   var html = '';
+  var _regChk0 = {}; _regCheckedKeys().forEach(function (k) { _regChk0[k] = 1; });   // (V4.922) التحديد يفضل بعد إعادة الرسم (تحميل مسار/تصفية)
   rows.forEach(function(r, i) {
     var key = r.passport || r.name;
     var lastTrip = _regLastTrip_(r);
     var departs = (lastTrip && lastTrip.depart) || '—';
     var returns = (lastTrip && lastTrip.ret) || '—';
-    html += '<tr onclick="_regSelectRow(this)">' +
-      '<td><input type="checkbox" class="form-check-input r-bulk" data-key="' + escapeHtml_(key).replace(/"/g, '&quot;') + '" onclick="event.stopPropagation();" onchange="_updateRegBulkBar()"></td>' +
+    html += '<tr onclick="_regSelectRow(this)"' + rg9TrAttr_(r) + '>' +
+      '<td><input type="checkbox" class="form-check-input r-bulk" data-key="' + escapeHtml_(key).replace(/"/g, '&quot;') + '"' + (_regChk0[key] ? ' checked' : '') + ' onclick="event.stopPropagation();" onchange="_updateRegBulkBar()"></td>' +
       '<td class="text-muted">' + (i + 1) + '</td>' +
       '<td class="fw-bold" style="text-align:right;">' + escapeHtml_(r.name) + '</td>' +
       '<td dir="ltr">' + escapeHtml_(r.latinName || '') + '</td>' +
@@ -17882,7 +17894,7 @@ function renderRegistryTable() {
       '<td dir="ltr">' + escapeHtml_(departs) + '</td>' +
       '<td dir="ltr">' + escapeHtml_(returns) + '</td>' +
       '<td style="text-align:right;' + (_isWarnNote_(r.notes) ? 'color:#dc2626;font-weight:700;' : '') + '">' + escapeHtml_(r.notes || '') + '</td>' +
-      '<td>' + (mdRgOn_() ? mdRgCell_(r) : '') + '</td>' +
+      '<td>' + (mdRgOn_() ? mdRgCell_(r) : '') + '</td>' + rg9Cells_(r) +
       '<td class="text-nowrap">' +
         '<button class="btn btn-outline-dark btn-sm py-0 me-1" title="رحلاته وروابطها (إشعار / ملف وزارة)" onclick="event.stopPropagation(); _regPilgrimLinks_(\'' + escapeHtml_(key).replace(/'/g, "\\'") + '\')">🔗</button>' +
         '<button class="btn btn-outline-success btn-sm py-0 me-1" title="تخصيص لرحلة" onclick="event.stopPropagation(); _regAssignToTrip(\'' + escapeHtml_(key).replace(/'/g, "\\'") + '\')">🧳+</button>' +
@@ -17894,7 +17906,7 @@ function renderRegistryTable() {
   });
   // زر "تحميل المزيد / عرض الكل" عند وجود صفوف غير معروضة بعد
   if (allRows.length > rows.length) {
-    html += '<tr><td colspan="15" class="p-2 text-center" style="background:#f8fafc;">' +
+    html += '<tr><td colspan="' + (REG_TBL_COLS_.length + 2) + '" class="p-2 text-center" style="background:#f8fafc;">' +
       '<span class="text-muted small me-2">معروض ' + rows.length + ' من ' + allRows.length + '</span>' +
       '<button class="btn btn-outline-primary btn-sm me-1" onclick="_regLoadMore(false)">⬇️ تحميل المزيد (+100)</button>' +
       '<button class="btn btn-outline-secondary btn-sm" onclick="_regLoadMore(true)">📜 عرض الكل (' + allRows.length + ')</button>' +
@@ -17902,6 +17914,8 @@ function renderRegistryTable() {
   }
   LF_.setHTML(tbody, html);
   try { mdRgLoad_(rows); mdRgSearchBox_(allRows); } catch (eMd) {}   // (V4.811) بيانات مسار للصفوف المعروضة
+  try { rg9After_(allRows); } catch (eR9) {}   // (V4.922) دليل ألوان الحالات + قائمة الحالات
+  try { if (Object.keys(_regChk0).length) _updateRegBulkBar(); } catch (eCk) {}
 }
 function _regLoadMore(all) {
   window._regRenderLimit = all ? Number.MAX_SAFE_INTEGER : (window._regRenderLimit || 100) + 100;
@@ -17960,7 +17974,7 @@ function mdRgLoad_(rows) {
   var key = need.join(','), fresh = need.every(function (pp) { return MDRG_.c[pp] !== undefined; });
   if (key === MDRG_.k && fresh && Date.now() - (MDRG_.t || 0) < 60000) return;   // نفس الصفوف خلال دقيقة ⇒ لا نداء
   MDRG_.busy = true; MDRG_.k = key; MDRG_.t = Date.now(); MDRG_.hk = MDRG_.hk || {};
-  vzMasarRpc_('md_pp_masar', { p: { pp: need, h: fresh ? (MDRG_.hk[key] || '') : '' } }, function (res) {
+  vzMasarRpc_('md_pp_masar', { p: { pp: need, wide: rg9Wide_() || undefined, h: fresh ? (MDRG_.hk[key] || '') : '' } }, function (res) {   // (V4.922) wide = كل أعمدة مسار (ملف 739)
     MDRG_.busy = false;
     if (!res || res.ok !== true || res.off) { need.forEach(function (pp) { MDRG_.c[pp] = MDRG_.c[pp] || null; }); return; }
     if (res.same) return;   // بياناتنا هي هي — لا إعادة رسم
@@ -18033,6 +18047,779 @@ function mdRgFill_(pp) {
   Object.keys(fill).forEach(function (k) { var el = document.getElementById(ids[k]); if (el && !String(el.value || '').trim()) { el.value = fill[k]; el.style.background = '#ecfdf5'; el.title = 'من مسار — راجعها قبل الحفظ'; } });
   try { showToast('✍️ اتعبّت ' + Object.keys(fill).length + ' خانة فاضية من مسار — راجعها واحفظ'); } catch (e) {}
 }
+
+/* ═══ (V4.922) سجل المعتمرين — طلب المالك 21/12:
+   • كل بيانات مسار لكل معتمر كأعمدة (ملف 739 · md_pp_masar wide) — تتختار من ⚙️ (حالة المعتمر/الدخول/الخروج ظاهرين افتراضياً والباقي مخفي).
+     البيانات بتتحمّل للصفوف المعروضة بس، ولكل السجل عند التصفية/الترتيب بعمود مسار أو التصدير (نفس البصمة ⇒ {same} بلا بيانات).
+   • تصفية بمدى تاريخ (دخول المملكة · المغادرة · السفر · العودة · الميلاد · الجواز) + حالة المعتمر + بحث في أي بيان + زر تصفية على عمود مسار.
+   • ألوان مختلفة لكل حالة معتمر (شارة + خط جانبي للصف + دليل بالأعداد قابل للضغط).
+   • طباعة/تصدير الكل أو المحدد بس بالأعمدة الظاهرة: طباعة (ترقيم حقيقي «صفحة X من Y» بالتذييل) · Excel منسّق · PDF · صورة 4K،
+     وفي رأس التقرير: الفلاتر المستخدمة + تاريخ ووقت الطباعة + المستخدم اللي أعدّه.
+   الإيقاف: localStorage.v922_off_regcols / v922_off_regflt / v922_off_regexp / v922_off_regclr = '1' ═══ */
+function rg9On_(k) { try { return localStorage.getItem('v922_off_' + k) !== '1'; } catch (e) { return true; } }
+var RG9_ = { f: { dk: 'm_entryDate', from: '', to: '', st: '', any: '' }, all: 0, allBusy: false, q: [], last: [], stOpts: '' };
+// [مفتاح, ترتيب الخانة في رد wide, العنوان, ظاهر افتراضياً, d=تاريخ n=رقم]
+var RG9_MC_ = [
+  ['m_status', 5, 'حالة المعتمر', 1], ['m_entryDate', 6, 'دخول المملكة', 1, 'd'], ['m_entryTime', 7, 'وقت الدخول', 0], ['m_entryPort', 8, 'منفذ الدخول', 0],
+  ['m_arrFlight', 9, 'رحلة الوصول', 0], ['m_exitDate', 10, 'المغادرة (الخروج)', 1, 'd'], ['m_exitTime', 11, 'وقت الخروج', 0], ['m_exitPort', 12, 'منفذ الخروج', 0],
+  ['m_depFlight', 13, 'رحلة المغادرة', 0], ['m_stayDays', 14, 'أيام الإقامة', 0, 'n'], ['m_progDays', 15, 'مدة البرنامج', 0, 'n'], ['m_visaNo', 1, 'رقم التأشيرة', 0],
+  ['m_visaType', 16, 'نوع التأشيرة', 0], ['m_visaExt', 24, 'تمديد التأشيرة', 0], ['m_mofaNo', 17, 'رقم الموفا', 0], ['m_borderNo', 18, 'رقم الحدود', 0],
+  ['m_groupNo', 4, 'رقم المجموعة', 0], ['m_groupName', 20, 'اسم المجموعة', 0], ['m_subAgent', 21, 'الوكيل الفرعي', 0], ['m_nationality', 19, 'الجنسية', 0],
+  ['m_gender', 2, 'النوع (مسار)', 0], ['m_age', 23, 'العمر', 0, 'n'], ['m_mType', 22, 'نوع المعتمر', 0], ['m_passExp', 3, 'انتهاء الجواز (مسار)', 0, 'd'],
+  ['m_name', 25, 'الاسم في مسار', 0], ['m_visitSeq', 28, 'تسلسل الزيارة', 0], ['m_firstId', 29, 'رقم أول دخول', 0], ['m_extra', 27, 'بيانات إضافية', 0], ['m_at', 26, 'آخر تحديث مسار', 0]
+];
+var RG9_MAP_ = {}; RG9_MC_.forEach(function (m) { RG9_MAP_[m[0]] = m; });
+var RG9_COLS_ON_ = rg9On_('regcols') && mdRgOn_();
+function rg9Wide_() { return !!RG9_COLS_ON_; }
+(function () {   // الأعمدة الجديدة بعد عمود «🕌 مسار» (nth-child 16+) — وزر التصفية على عمود مسار
+  if (RG9_COLS_ON_) RG9_MC_.forEach(function (m, j) {
+    REG_TBL_COLS_.push({ k: m[0], label: '🕌 ' + m[2], date: m[4] === 'd', num: m[4] === 'n', style: 'min-width:' + (m[4] === 'd' ? 95 : m[4] === 'n' ? 70 : 115) + 'px;' });
+    REGISTRY_COLUMNS_.push({ idx: 16 + j, key: m[0], label: '🕌 ' + m[2] + ' (مسار)', def: !!m[3] });
+  });
+  if (rg9On_('regflt')) REG_TBL_COLS_.forEach(function (c) { if (c.k === 'masar') delete c.nof; });
+})();
+function rg9A_(r) { var a = MDRG_.c[mdPpN_(r && r.passport)]; return a || null; }
+function rg9StOf_(r) { var a = rg9A_(r); return a ? String(a[5] || a[0] || '') : ''; }
+function rg9Raw_(k, r) {
+  var m = RG9_MAP_[k]; if (!m) return '';
+  var a = rg9A_(r); if (!a) return '';
+  if (k === 'm_status') return String(a[5] || a[0] || '');
+  var v = a[m[1]];
+  if (v && typeof v === 'object') return Object.keys(v).map(function (x) { return x + ': ' + v[x]; }).join(' · ');
+  return v == null ? '' : String(v);
+}
+// تصنيف الحالة ⇒ لون (نصوص نسك الفعلية: خرج من المملكة · متواجد داخل المملكة · تم طباعة التأشيرة · مكتمل · داخل المملكة تغيب · لم يتم اصدار · تجاوز · مرفوضه)
+function rg9StCls_(s) {
+  s = String(s || ''); if (!s) return '';
+  if (/تجاوز|متأخر|مخالف/.test(s)) return 'ovr';
+  if (/تغيب|تغيّب|هارب|التبليغ|بلاغ/.test(s)) return 'abs';
+  if (/مرفوض|رفض|ملغ|إلغاء|الغاء/.test(s)) return 'rej';
+  if (/لم يتم|لم تصدر|(^|\s)لم(\s|$)|انتظار|تحت الإجراء|قيد/.test(s)) return 'pend';
+  if (/خرج|غادر|مغادر/.test(s)) return 'out';
+  if (/متواجد|داخل المملكة|دخل/.test(s)) return 'in';
+  if (/مكتمل/.test(s)) return 'done';
+  if (/طباعة|طبع|صادر|صدرت|issued/i.test(s)) return 'ok';
+  return 'oth';
+}
+var RG9_STC_ = {   // [خلفية, نص, خط الصف, اسم الدليل]
+  in: ['#dbeafe', '#1e40af', '#2563eb', 'داخل المملكة'], ovr: ['#fee2e2', '#991b1b', '#dc2626', 'تجاوز'], abs: ['#ffedd5', '#9a3412', '#ea580c', 'تغيّب'],
+  out: ['#e5e7eb', '#374151', '#6b7280', 'خرج من المملكة'], ok: ['#dcfce7', '#166534', '#16a34a', 'التأشيرة مطبوعة'], done: ['#ede9fe', '#5b21b6', '#7c3aed', 'مكتمل'],
+  pend: ['#fef9c3', '#854d0e', '#ca8a04', 'لم تصدر بعد'], rej: ['#7f1d1d', '#ffffff', '#7f1d1d', 'مرفوضة'], oth: ['#f1f5f9', '#334155', '#94a3b8', 'أخرى']
+};
+function rg9Css_() {
+  if (document.getElementById('rg9Css')) return;
+  var css = '.rg9-st{display:inline-block;font-size:10.5px;font-weight:700;border-radius:9px;padding:1px 8px;white-space:nowrap;max-width:190px;overflow:hidden;text-overflow:ellipsis;vertical-align:middle}' +
+    '.rg9-lg{display:inline-flex;align-items:center;gap:4px;border-radius:12px;padding:2px 9px;font-size:11.5px;font-weight:700;cursor:pointer;border:2px solid transparent}.rg9-lg.on{border-color:#0f172a}' +
+    '.rg9-bar .form-control,.rg9-bar .form-select{font-size:12.5px}';
+  Object.keys(RG9_STC_).forEach(function (k) {
+    var c = RG9_STC_[k];
+    css += '.rg9-st-' + k + ',.rg9-lg-' + k + '{background:' + c[0] + ';color:' + c[1] + '}' +
+      '#registryTable tbody tr.rg9-tr-' + k + ' td:first-child{box-shadow:inset -4px 0 0 ' + c[2] + '}';
+  });
+  var st = document.createElement('style'); st.id = 'rg9Css'; st.textContent = css; document.head.appendChild(st);
+}
+function rg9Badge_(s) {
+  if (!s) return '';
+  var k = rg9On_('regclr') ? rg9StCls_(s) : '';
+  return '<span class="rg9-st' + (k ? ' rg9-st-' + k : '') + '" title="' + escapeHtml_(s) + '"' + (k ? '' : ' style="background:#f1f5f9;color:#334155"') + '>' + escapeHtml_(s) + '</span>';
+}
+function rg9TrAttr_(r) {
+  if (!rg9On_('regclr')) return '';
+  var k = rg9StCls_(rg9StOf_(r)); return k ? ' class="rg9-tr-' + k + '"' : '';
+}
+function rg9Cells_(r) {
+  if (!RG9_COLS_ON_) return '';
+  var a = rg9A_(r), pend = a === null && MDRG_.c[mdPpN_(r.passport)] === undefined && mdPpN_(r.passport);
+  return RG9_MC_.map(function (m) {
+    if (!a) return '<td>' + (pend ? '<span class="md-vs-none">…</span>' : '') + '</td>';
+    var v = rg9Raw_(m[0], r);
+    if (m[0] === 'm_status') return '<td>' + rg9Badge_(v) + '</td>';
+    return '<td' + (m[4] || /Flight|No$|Id$|Time$|at$/.test(m[0]) ? ' dir="ltr"' : '') + '>' + escapeHtml_(v) + '</td>';
+  }).join('');
+}
+/* ── تحميل بيانات مسار لكل السجل (عند الحاجة بس) — دفعات 3000 جواز، والبصمة لكل دفعة ⇒ {same} ── */
+function rg9Hash_(s) { var h = 5381; for (var i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
+function rg9LoadLbl_(t) { var el = document.getElementById('rg9Load'); if (el) el.textContent = t || ''; }
+function rg9AllFresh_() { return Date.now() - RG9_.all < 300000; }
+function rg9LoadAll_(cb, force) {
+  if (typeof vzMasarRpc_ !== 'function' || !mdRgOn_() || !mdKvCan_()) { if (cb) cb(false); return; }
+  if (!force && rg9AllFresh_()) { if (cb) cb(true); return; }
+  if (cb) RG9_.q.push(cb);
+  if (RG9_.allBusy) return;
+  var seen = {}, pps = [];
+  (window._registryCache || []).forEach(function (r) { var pp = mdPpN_(r.passport); if (/^[A-Z0-9]{5,15}$/.test(pp) && !seen[pp]) { seen[pp] = 1; pps.push(pp); } });
+  pps.sort();
+  var chunks = []; for (var i = 0; i < pps.length; i += 500) chunks.push(pps.slice(i, i + 500));   // (739 مراجعة) دفعات أصغر ⇒ تغيير جواز واحد يبوّظ بصمة 500 بس مش 3000 (egress)
+  RG9_.allBusy = true; rg9LoadLbl_('⏳ بيانات مسار لكل السجل…');
+  var chg = false, ci = 0, okAll = true;
+  MDRG_.hk = MDRG_.hk || {};
+  var next = function () {
+    if (ci >= chunks.length) {
+      RG9_.allBusy = false; if (okAll) RG9_.all = Date.now();
+      rg9LoadLbl_(okAll ? '' : '⚠️ تعذّر تحميل بيانات مسار');
+      var q = RG9_.q; RG9_.q = [];
+      if (chg) { try { renderRegistryTable(); } catch (e) {} }
+      q.forEach(function (f) { try { f(okAll); } catch (e) { console.warn(e); } });
+      return;
+    }
+    var ch = chunks[ci++], key = 'W' + ch.length + ':' + rg9Hash_(ch.join(',')), have = ch.every(function (pp) { return MDRG_.c[pp] !== undefined; });
+    vzMasarRpc_('md_pp_masar', { p: { pp: ch, wide: rg9Wide_() || undefined, h: have ? (MDRG_.hk[key] || '') : '' } }, function (res) {
+      if (!res || res.ok !== true || res.off) { okAll = false; return next(); }
+      if (!res.same) {
+        ch.forEach(function (pp) { var v = (res.m || {})[pp] || null; if (JSON.stringify(v) !== JSON.stringify(MDRG_.c[pp])) chg = true; MDRG_.c[pp] = v; });
+        MDRG_.hk[key] = res.h || '';
+      }
+      next();
+    });
+  };
+  next();
+}
+function rg9IsM_(k) { return k === 'masar' || /^m_/.test(String(k || '')); }
+function rg9NeedAll_() {
+  var f = RG9_.f, st = _tblState_('regTable');
+  if (rg9On_('regflt') && (f.st || f.any || ((f.from || f.to) && rg9IsM_(f.dk)))) return true;
+  if (Object.keys(st.colFilters).some(function (k) { return rg9IsM_(k) && _cfOn_(st.colFilters[k]); })) return true;
+  return rg9IsM_(st.sort.key);
+}
+/* ── شريط التصفية ── */
+var RG9_DK_ = [['m_entryDate', '🛬 دخول المملكة (مسار)', 1], ['m_exitDate', '🛫 المغادرة / الخروج (مسار)', 1], ['departDate', '📅 تاريخ السفر (الرحلة)'], ['returnDate', '🔙 تاريخ العودة (الرحلة)'],
+  ['birthDate', 'تاريخ الميلاد'], ['issueDate', 'إصدار الجواز'], ['expiryDate', 'انتهاء الجواز'], ['m_passExp', 'انتهاء الجواز (مسار)', 1]];
+function rg9DkLbl_(k) { var d = RG9_DK_.filter(function (x) { return x[0] === k; })[0]; return d ? d[1] : k; }
+function rg9Bar_() {
+  var box = document.getElementById('rg9Bar'); if (!box) return;
+  if (!rg9On_('regflt')) { box.innerHTML = ''; return; }
+  var f = RG9_.f, dks = RG9_DK_.filter(function (d) { return !d[2] || RG9_COLS_ON_; });
+  if (!dks.some(function (d) { return d[0] === f.dk; })) f.dk = dks[0][0];
+  box.innerHTML = '<div class="row g-2 mb-2 p-2 pilgrims-toolbar mx-0 align-items-center rg9-bar">' +
+    '<div class="col-auto"><select id="rg9Dk" class="form-select form-select-sm" onchange="rg9Set_()" title="التاريخ اللي هتصفّي بيه">' +
+      dks.map(function (d) { return '<option value="' + d[0] + '"' + (d[0] === f.dk ? ' selected' : '') + '>' + d[1] + '</option>'; }).join('') + '</select></div>' +
+    '<div class="col-auto d-flex align-items-center gap-1"><span class="small text-muted">من</span><input type="date" id="rg9From" class="form-control form-control-sm" style="width:140px" value="' + escapeHtml_(f.from) + '" onchange="rg9Set_()">' +
+      '<span class="small text-muted">إلى</span><input type="date" id="rg9To" class="form-control form-control-sm" style="width:140px" value="' + escapeHtml_(f.to) + '" onchange="rg9Set_()"></div>' +
+    (RG9_COLS_ON_ ? '<div class="col-auto"><select id="rg9St" class="form-select form-select-sm" onchange="rg9Set_()" title="حالة المعتمر في نسك مسار">' + rg9StOpts_() + '</select></div>' : '') +
+    '<div class="col" style="min-width:200px"><input id="rg9Any" class="form-control form-control-sm" placeholder="🔎 بحث في أي بيان (كل الأعمدة + بيانات مسار)…" value="' + escapeHtml_(f.any) + '" oninput="rg9SetDeb_()"></div>' +
+    '<div class="col-auto d-flex align-items-center gap-2"><span id="rg9Load" class="small text-muted"></span>' +
+      (mdRgOn_() ? '<button class="btn btn-sm btn-outline-success" onclick="rg9LoadAll_(null,true)" title="تحميل/تحديث بيانات مسار لكل معتمري السجل (للتصفية والترتيب والتصدير)">🕌 مسار للكل</button>' : '') + '</div>' +
+    '</div>' + (document.getElementById('rguKpi') ? '' : '<div id="rg9Legend" class="d-flex flex-wrap align-items-center gap-1 mb-2"></div>');   // (V4.922) الشكل الجديد: الدليل = عدّادات رأس الشاشة
+}
+function rg9StOpts_() {
+  var f = RG9_.f, seen = {};
+  (window._registryCache || []).forEach(function (r) { var s = rg9StOf_(r); if (s) seen[s] = (seen[s] || 0) + 1; });
+  var o = '<option value="">كل حالات المعتمر</option>' +
+    Object.keys(RG9_STC_).map(function (k) { return '<option value="cls:' + k + '"' + (f.st === 'cls:' + k ? ' selected' : '') + '>● ' + RG9_STC_[k][3] + ' (مجموعة)</option>'; }).join('') +
+    Object.keys(seen).sort(function (a, b) { return seen[b] - seen[a]; }).map(function (s) { return '<option value="' + escapeHtml_(s) + '"' + (f.st === s ? ' selected' : '') + '>' + escapeHtml_(s) + ' (' + seen[s] + ')</option>'; }).join('') +
+    '<option value="__none"' + (f.st === '__none' ? ' selected' : '') + '>— مش موجود في مسار</option>';
+  if (f.st && o.indexOf('value="' + escapeHtml_(f.st) + '"') < 0) o += '<option value="' + escapeHtml_(f.st) + '" selected>' + escapeHtml_(f.st) + '</option>';
+  return o;
+}
+var _rg9Deb_ = null;
+function rg9SetDeb_() { clearTimeout(_rg9Deb_); _rg9Deb_ = setTimeout(rg9Set_, 250); }
+function rg9Set_() {
+  var g = function (id) { var el = document.getElementById(id); return el ? String(el.value || '').trim() : ''; }, f = RG9_.f;
+  f.dk = g('rg9Dk') || f.dk; f.from = g('rg9From'); f.to = g('rg9To'); f.any = g('rg9Any');
+  if (document.getElementById('rg9St')) f.st = g('rg9St');
+  window._regRenderLimit = 100;
+  renderRegistryTable();
+}
+function rg9Pred_() {
+  if (!rg9On_('regflt')) return null;
+  var f = RG9_.f, fns = [];
+  if (rg9NeedAll_() && !rg9AllFresh_() && !RG9_.allBusy) setTimeout(function () { rg9LoadAll_(); }, 0);
+  if (f.from || f.to) {
+    var lo = f.from ? _cfDate_(f.from) : -Infinity, hi = f.to ? _cfDate_(f.to) : Infinity, dk = f.dk;
+    if (!isNaN(lo) && !isNaN(hi)) fns.push(function (r) { var d = _cfDate_(_regColRaw(dk, r)); return !isNaN(d) && d >= lo && d <= hi; });
+  }
+  if (f.st && RG9_COLS_ON_) {
+    var st = f.st;
+    fns.push(st === '__none' ? function (r) { return !rg9A_(r); } : st.indexOf('cls:') === 0 ? function (r) { return rg9StCls_(rg9StOf_(r)) === st.slice(4); } : function (r) { return rg9StOf_(r) === st; });
+  }
+  if (f.any) { var q = _normalizeArabic_(f.any).toLowerCase(); fns.push(function (r) { return rg9AnyTxt_(r).indexOf(q) >= 0; }); }
+  if (!fns.length) return null;
+  return function (r) { for (var i = 0; i < fns.length; i++) if (!fns[i](r)) return false; return true; };
+}
+function rg9AnyTxt_(r) {
+  var parts = REG_TBL_COLS_.map(function (c) { return c.k === 'idx' ? '' : _regColRaw(c.k, r); });
+  (r.trips || []).forEach(function (t) { parts.push(t.depart, t.ret, t.tripRef, t.bookingId); });
+  var a = rg9A_(r); if (a) a.forEach(function (v) { if (v && typeof v !== 'object') parts.push(v); });
+  return _normalizeArabic_(parts.join(' ')).toLowerCase();
+}
+function rg9Chips_() {
+  if (!rg9On_('regflt')) return [];
+  var f = RG9_.f, out = [], chip = function (txt, js) { return '<span class="badge bg-success d-inline-flex align-items-center gap-1" style="font-size:12px;">' + escapeHtml_(txt) + ' <span style="cursor:pointer;font-weight:bold;" title="إلغاء" onclick="' + js + '">×</span></span>'; };
+  rg9FiltersOwn_().forEach(function (x) { out.push(chip(x[0], x[1])); });
+  return out;
+}
+function rg9FiltersOwn_() {   // [النص, أمر الإلغاء] — شريط التصفية + فلاتر رؤوس الأعمدة + الترتيب
+  var f = RG9_.f, out = [], ymd = function (s) { var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || ''); return m ? m[3] + '/' + m[2] + '/' + m[1] : s; };
+  if (f.from || f.to) out.push([rg9DkLbl_(f.dk).replace(/^[^\u0600-\u06FF]+/, '') + ': ' + (f.from ? 'من ' + ymd(f.from) : '') + (f.from && f.to ? ' ' : '') + (f.to ? 'إلى ' + ymd(f.to) : ''), "rg9Clear_('d');renderRegistryTable()"]);
+  if (f.st) out.push(['حالة المعتمر: ' + (f.st === '__none' ? 'مش موجود في مسار' : f.st.indexOf('cls:') === 0 ? (RG9_STC_[f.st.slice(4)] || [])[3] : f.st), "rg9Clear_('s');renderRegistryTable()"]);
+  if (f.any) out.push(['أي بيان: ' + f.any, "rg9Clear_('a');renderRegistryTable()"]);
+  var st = _tblState_('regTable'), lbl = function (k) { var c = REG_TBL_COLS_.filter(function (x) { return x.k === k; })[0]; return c ? c.label.replace(/^[^\u0600-\u06FFA-Za-z]+/, '') : k; };
+  Object.keys(st.colFilters).forEach(function (k) { if (_cfOn_(st.colFilters[k])) out.push([lbl(k) + ': ' + _cfLbl_(st.colFilters[k]), "rg9Clear_('c:" + k + "');renderRegistryTable()"]); });
+  if (st.sort.key) out.push(['ترتيب: ' + lbl(st.sort.key) + (st.sort.dir > 0 ? ' ▲' : ' ▼'), "rg9Clear_('o');renderRegistryTable()"]);
+  return out;
+}
+function rg9Clear_(what) {
+  var f = RG9_.f, st = _tblState_('regTable');
+  if (!what || what === 'd') { f.from = ''; f.to = ''; }
+  if (!what || what === 's') f.st = '';
+  if (!what || what === 'a') f.any = '';
+  if (!what) { st.colFilters = {}; st.sort = { key: null, dir: 1 }; }
+  if (what && what.indexOf('c:') === 0) delete st.colFilters[what.slice(2)];
+  if (what === 'o') st.sort = { key: null, dir: 1 };
+  rg9Bar_();
+}
+function rg9After_(allRows) {
+  RG9_.last = allRows || [];
+  var be = document.getElementById('rg9BulkExp'); if (be) be.style.display = rg9On_('regexp') ? '' : 'none';
+  var sel = document.getElementById('rg9St');
+  if (sel) { var o = rg9StOpts_(); if (o !== RG9_.stOpts) { RG9_.stOpts = o; sel.innerHTML = o; } }
+  var lg = document.getElementById('rg9Legend'); if (!lg) return;
+  if (!rg9On_('regclr') || !RG9_COLS_ON_) { lg.innerHTML = ''; return; }
+  var cnt = {}, nNo = 0, nUnk = 0;
+  RG9_.last.forEach(function (r) { var a = rg9A_(r); if (a === null) { if (MDRG_.c[mdPpN_(r.passport)] === null) nNo++; else nUnk++; return; } var k = rg9StCls_(rg9StOf_(r)) || 'oth'; cnt[k] = (cnt[k] || 0) + 1; });
+  var f = RG9_.f;
+  lg.innerHTML = '<span class="small text-muted fw-bold">حالات المعتمرين:</span>' +
+    Object.keys(RG9_STC_).filter(function (k) { return cnt[k]; }).map(function (k) {
+      return '<span class="rg9-lg rg9-lg-' + k + (f.st === 'cls:' + k ? ' on' : '') + '" onclick="rg9LegendPick_(\'' + k + '\')" title="اضغط للتصفية بالحالة دي">' + RG9_STC_[k][3] + ' <b>' + cnt[k] + '</b></span>';
+    }).join('') +
+    (nNo ? '<span class="rg9-lg" style="background:#fff;border:1px dashed #cbd5e1;color:#64748b" onclick="rg9LegendPick_(\'__none\')">مش في مسار <b>' + nNo + '</b></span>' : '') +
+    (nUnk && !rg9AllFresh_() ? '<span class="small text-muted ms-1">(' + nUnk + ' لسه ما اتحمّلش — زر «🕌 مسار للكل»)</span>' : '');
+  try { rguKpi_(lg); } catch (eU) {}   // (V4.922) «الكل» + عدّادات الرأس
+}
+function rg9LegendPick_(k) {
+  var v = k === '__none' ? '__none' : 'cls:' + k;
+  RG9_.f.st = RG9_.f.st === v ? '' : v;
+  var sel = document.getElementById('rg9St'); if (sel) { RG9_.stOpts = ''; }
+  rg9Bar_(); renderRegistryTable();
+}
+function rg9Init_() {
+  rg9Css_(); try { rguInit_(); } catch (eU) {} rg9Bar_(); try { rgcInit_(); } catch (eC) {}   // (V4.922) الشكل الجديد + بطاقة المعتمر
+  var pb = document.getElementById('regPrintBtn'); if (pb) pb.textContent = rg9On_('regexp') ? '🖨️ طباعة / تصدير' : '🖨️ طباعة الكشف';
+  if (!window._rg9TblHook && typeof _tblColFilter_ === 'function') {   // فتح تصفية عمود مسار ⇒ تحميل مسار للكل (قائمة القيم تكتمل)
+    window._rg9TblHook = true;
+    var o = _tblColFilter_;
+    window._tblColFilter_ = function (id, ev, k) { if (id === 'regTable' && rg9IsM_(k) && rg9On_('regflt')) rg9LoadAll_(); var rv = o.apply(this, arguments); try { var pop = document.getElementById('mfColFilterPop'); if (pop) pop.classList.toggle('rgu-pop', id === 'regTable' && rguOn_()); } catch (eP) {} return rv; };
+  }
+}
+/* ── التقرير: الأعمدة الظاهرة على الشاشة بس · الكل (بعد الفلاتر) أو المحدد بس ── */
+function rg9VisCols_() {
+  var prefs = _loadRegColumnPrefs() || {};
+  return REG_TBL_COLS_.filter(function (c) {
+    if (c.k === 'idx' || c.k === 'name') return true;
+    if (c.k === 'masar' && !mdRgOn_()) return false;
+    var rc = REGISTRY_COLUMNS_.filter(function (x) { return x.key === c.k; })[0];
+    return !rc || _regColShown_(rc, prefs);
+  });
+}
+function rg9Txt_(k, r, i) {
+  switch (k) {
+    case 'idx': return String(i + 1);
+    case 'trips': return (r.trips || []).map(function (t) {
+        var gr = ''; try { gr = _vzGroupsForTrip_(t.name, r.passport, r.client).map(function (g) { return g.ref || ('#' + g.seq); }).join('، '); } catch (e) {}
+        return (t.active ? '▶ ' : '') + t.name + (t.tripRef ? ' #' + t.tripRef : '') + (t.depart ? ' (' + t.depart + (t.ret ? ' → ' + t.ret : '') + ')' : '') + (gr ? ' [مجموعة ' + gr + ']' : '');
+      }).join(' • ') || 'بدون رحلة';
+    case 'departDate': case 'returnDate': return _regColRaw(k, r) || '—';
+    default: return String(_regColRaw(k, r) == null ? '' : _regColRaw(k, r));
+  }
+}
+function rg9User_() { var u = window.currentUser || {}; return String(u.fullName || u.username || '—'); }
+function rg9FilterDesc_() {
+  var out = [];
+  [['regFilterName', 'الاسم'], ['regFilterPassport', 'الجواز'], ['regFilterTrip', 'الرحلة'], ['regFilterClient', 'العميل'], ['regFilterDate', 'تاريخ السفر'], ['regFilterMfFile', 'ملف الوزارة'], ['regFilterBooking', 'رقم الإشعار']]
+    .forEach(function (d) { var el = document.getElementById(d[0]), v = el ? String(el.value || '').trim() : ''; if (v) out.push(d[1] + ': ' + v); });
+  if (window._regNoTripOnly) out.push('بدون رحلة فقط');
+  if (window._regExpiryFilter === 'expired') out.push('جوازات منتهية');
+  if (window._regExpiryFilter === 'soon') out.push('جوازات تنتهي خلال 6 شهور');
+  if (window._regNoClientFilter) out.push('بلا اسم عميل');
+  if (rg9On_('regflt')) rg9FiltersOwn_().forEach(function (x) { out.push(x[0]); });
+  else { var st = _tblState_('regTable'); Object.keys(st.colFilters).forEach(function (k) { if (_cfOn_(st.colFilters[k])) out.push(k + ': ' + _cfLbl_(st.colFilters[k])); }); }
+  return out;
+}
+function rg9Rep_(scope, keys) {
+  var all = (RG9_.last && RG9_.last.length) ? RG9_.last : _tblApply_('regTable', _registryFilteredRows(), REG_TBL_COLS_, _regColRaw), rows = all;
+  if (scope === 'sel') { var ks = {}; (keys || _regCheckedKeys()).forEach(function (k) { ks[k] = 1; }); rows = all.filter(function (r) { return ks[r.passport || r.name]; }); }
+  return { scope: scope === 'sel' ? 'sel' : 'all', cols: rg9VisCols_(), rows: rows, total: all.length, filters: rg9FilterDesc_(),
+    at: (typeof _formatPrintTimestamp === 'function' ? _formatPrintTimestamp() : new Date().toLocaleString('ar-EG')), user: rg9User_(), title: 'سجل عام المعتمرين' };
+}
+function rg9Ensure_(rep, cb) {   // أعمدة مسار ظاهرة أو حالات ملوّنة ⇒ بيانات مسار لصفوف التقرير
+  var needM = RG9_COLS_ON_ && rep.cols.some(function (c) { return rg9IsM_(c.k); });
+  var miss = needM && rep.rows.some(function (r) { var pp = mdPpN_(r.passport); return /^[A-Z0-9]{5,15}$/.test(pp) && MDRG_.c[pp] === undefined; });
+  if (!miss) return cb();
+  showToast('⏳ بحمّل بيانات مسار للتقرير…');
+  rg9LoadAll_(function () { cb(); }, true);
+}
+function rg9Css2_(fs) {   // كل المحددات تحت .rg9r ⇒ نفس الشكل في الطباعة والصورة
+  var c = '.rg9r{font-family:Cairo,Tahoma,Arial,sans-serif;font-size:' + fs + 'px;color:#0f172a;direction:rtl}' +
+    '.rg9r .rh{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;border-bottom:3px solid #1e3d59;padding-bottom:6px;margin-bottom:6px}' +
+    '.rg9r .rh h2{margin:0;font-size:' + (fs + 7) + 'px;color:#1e3d59;font-weight:800}.rg9r .rh .sub{color:#475569;font-size:' + (fs) + 'px;margin-top:2px}' +
+    '.rg9r .meta{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:' + (fs - 0.5) + 'px;color:#334155}.rg9r .meta b{color:#0f172a}' +
+    '.rg9r .flt{background:#eff6ff;border:1px solid #93c5fd;border-radius:6px;padding:4px 8px;margin:4px 0 6px;color:#1e40af;font-size:' + (fs - 0.5) + 'px;font-weight:700}' +
+    '.rg9r .flt.none{background:#f8fafc;border-color:#e2e8f0;color:#64748b;font-weight:400}' +
+    '.rg9r table{width:100%;border-collapse:collapse}.rg9r thead{display:table-header-group}' +
+    '.rg9r th{background:#1e3d59;color:#fff;font-weight:700;padding:4px 5px;border:1px solid #33547a;white-space:nowrap}' +
+    '.rg9r td{border:1px solid #cbd5e1;padding:3px 5px;text-align:center;vertical-align:middle;overflow-wrap:anywhere}' +
+    '.rg9r td.t{text-align:right}.rg9r tbody tr:nth-child(even) td{background:#f8fafc}.rg9r tr{break-inside:avoid;page-break-inside:avoid}' +
+    '.rg9r .st{display:inline-block;border-radius:8px;padding:1px 7px;font-weight:700;white-space:nowrap}' +
+    '.rg9r .ft{margin-top:8px;border-top:1px solid #cbd5e1;padding-top:4px;color:#64748b;font-size:' + (fs - 1) + 'px;display:flex;justify-content:space-between}' +
+    '.rg9r *{-webkit-print-color-adjust:exact;print-color-adjust:exact}';
+  return c;
+}
+function rg9Body_(rep, rows, part) {
+  var E = escapeHtml_, clr = rg9On_('regclr');
+  var th = rep.cols.map(function (c) { return '<th>' + E(c.label.replace(/^[^\u0600-\u06FFA-Za-z0-9]+/, '')) + '</th>'; }).join('');
+  var off = part ? part.off : 0;
+  var tb = rows.map(function (r, i) {
+    return '<tr>' + rep.cols.map(function (c) {
+      var v = rg9Txt_(c.k, r, off + i);
+      if (c.k === 'm_status' || c.k === 'masar') { var k = clr ? rg9StCls_(v) : ''; return '<td>' + (v ? '<span class="st" style="' + (k ? 'background:' + RG9_STC_[k][0] + ';color:' + RG9_STC_[k][1] : 'background:#f1f5f9') + '">' + E(v) + '</span>' : '') + '</td>'; }
+      var t = c.k === 'name' || c.k === 'trips' || c.k === 'notes' || c.k === 'client' || c.k === 'm_extra';
+      return '<td' + (t ? ' class="t"' : '') + (c.date || /passport|latinName|Flight|No$/.test(c.k) ? ' dir="ltr"' : '') + '>' + E(v) + '</td>';
+    }).join('') + '</tr>';
+  }).join('');
+  var scopeTxt = rep.scope === 'sel' ? 'المحدد فقط: ' + rep.rows.length + ' من ' + rep.total : 'الإجمالي: ' + rep.rows.length + ' معتمر';
+  return '<div class="rg9r"><div class="rh"><div><h2>📖 ' + E(rep.title) + '</h2><div class="sub">' + E(scopeTxt) + (part && part.n > 1 ? ' · جزء ' + part.i + ' من ' + part.n : '') + '</div></div>' +
+    '<div class="meta"><span>🕒 تاريخ ووقت الطباعة: <b dir="ltr">' + E(rep.at) + '</b></span><span>👤 أعدّه: <b>' + E(rep.user) + '</b></span><span>Smart Manager Pro</span></div></div>' +
+    (rep.filters.length ? '<div class="flt">🔎 الفلاتر المستخدمة: ' + E(rep.filters.join(' — ')) + '</div>' : '<div class="flt none">بدون فلاتر — كل السجل</div>') +
+    '<table><thead><tr>' + th + '</tr></thead><tbody>' + tb + '</tbody></table></div>';
+}
+function rg9Fs_(n) { return n <= 8 ? 11 : n <= 12 ? 10 : n <= 16 ? 9 : 8; }
+function rg9Html_(rep, forPdf) {   // صفحة واحدة متصلة (رأس الجدول يتكرر) — الترقيم «صفحة X من Y» في هامش الصفحة نفسها (@page) مش في صفحة منفصلة
+  var q = function (s) { return '"' + String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/[\r\n]+/g, ' ') + '"'; };
+  return '\u003C!DOCTYPE html>\u003Chtml dir="rtl" lang="ar">\u003Chead><meta charset="UTF-8"><title>' + escapeHtml_(rep.title) + '</title>\u003Cstyle>' +
+    '@page{size:A4 landscape;margin:9mm 8mm 12mm 8mm;' +
+      '@bottom-left{content:"صفحة " counter(page) " من " counter(pages);font:9px Tahoma,Arial,sans-serif;color:#475569}' +
+      '@bottom-right{content:' + q('طُبع: ' + rep.at + ' — بواسطة: ' + rep.user) + ';font:9px Tahoma,Arial,sans-serif;color:#475569}}' +
+    'html,body{margin:0;padding:0;background:#fff}' + (forPdf ? 'body{padding:0}' : '@media screen{body{padding:12px}}') + rg9Css2_(rg9Fs_(rep.cols.length)) +
+    '\u003C/style>\u003C/head>\u003Cbody>' + rg9Body_(rep, rep.rows) + '\u003C/body>\u003C/html>';
+}
+function rg9Name_(rep, ext) { var d = new Date(); return 'سجل المعتمرين' + (rep.scope === 'sel' ? ' (المحدد)' : '') + ' ' + d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2) + '.' + ext; }
+function rg9Dl_(b, nm) { if (typeof vstDownload_ === 'function') return vstDownload_(b, nm); var a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = nm; document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 4000); }
+function rg9Print_(rep) {
+  var w = window.open('', '_blank');
+  if (!w) { showToast('المتصفح منع نافذة الطباعة — اسمح بالنوافذ المنبثقة', true); return; }
+  w.document.open(); w.document.write(rg9Html_(rep)); w.document.close();
+  w.onload = function () { setTimeout(function () { try { w.focus(); w.print(); } catch (e) {} }, 350); };
+}
+function rg9Pdf_(rep, btn) {
+  if (typeof window.pdfLocal_ !== 'function') { showToast('مولّد PDF مش متاح', true); return; }
+  if (rep.rows.length > 800 && !confirm('الكشف ' + rep.rows.length + ' صف — ملف PDF هياخد وقت طويل.\nأسرع بديل: «🖨️ طباعة» ثم «حفظ كـ PDF» (نص حقيقي وبنفس الترقيم).\nتكمّل في PDF؟')) return;
+  var nm = rg9Name_(rep, 'pdf'); if (btn) btn.disabled = true; showToast('⏳ بجهّز ملف PDF…');
+  return window.pdfLocal_(rg9Html_(rep, true), nm, { landscape: true, timeout: 600000 }).then(function (r) {
+    var bin = atob(r.pdfBase64), u8 = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    rg9Dl_(new Blob([u8], { type: 'application/pdf' }), nm); showToast('✅ اتنزّل ' + nm + ' (' + r.pages + ' صفحة)');
+  }).catch(function (e) { showToast('تعذّر تجهيز PDF: ' + (e && e.message || e), true); }).then(function () { if (btn) btn.disabled = false; });
+}
+function rg9Img_(rep, btn) {   // PNG عرض 3840 (1600 × 2.4) — الكشف الكبير بيتقسم صور كل واحدة 250 صف (حد مساحة الـcanvas)
+  var H = window.__h2cStandalone || window.html2canvas;
+  if (typeof H !== 'function') { showToast('مكتبة الصور مش محمّلة', true); return; }
+  var PER = 250, n = Math.max(1, Math.ceil(rep.rows.length / PER)), i = 0, made = 0;
+  if (n > 4 && !confirm('الكشف ' + rep.rows.length + ' صف ⇒ ' + n + ' صور 4K (كل صورة 250 صف). تكمّل؟')) return;
+  if (btn) btn.disabled = true; showToast('⏳ بجهّز صورة 4K…');
+  var one = function () {
+    if (i >= n) { if (btn) btn.disabled = false; showToast('✅ اتحفظت ' + made + ' صورة 4K'); return Promise.resolve(made); }
+    var part = { i: i + 1, n: n, off: i * PER }, rows = rep.rows.slice(i * PER, (i + 1) * PER); i++;
+    var w = document.createElement('div'); w.className = 'rg9-shot'; w.setAttribute('dir', 'rtl');
+    w.style.cssText = 'position:fixed;left:-20000px;top:0;width:1600px;background:#fff;padding:24px 28px;z-index:-1';
+    w.innerHTML = '<style>' + rg9Css2_(14) + '</style>' + rg9Body_(rep, rows, part) +
+      '<div class="rg9r"><div class="ft"><span>طُبع: ' + escapeHtml_(rep.at) + ' — بواسطة: ' + escapeHtml_(rep.user) + '</span><span>' + (n > 1 ? 'جزء ' + part.i + ' من ' + n : '') + '</span></div></div>';
+    document.body.appendChild(w);
+    return new Promise(function (ok) { setTimeout(ok, 60); }).then(function () { return H(w, { scale: 2.4, backgroundColor: '#fff', useCORS: true, logging: false, windowWidth: 1600 }); })
+      .then(function (cv) { w.remove(); return new Promise(function (ok, no) { cv.toBlob(function (b) { if (b) ok(b); else no(new Error('png')); }, 'image/png'); }); }, function (e) { w.remove(); throw e; })
+      .then(function (b) { made++; rg9Dl_(b, rg9Name_(rep, 'png').replace(/\.png$/, n > 1 ? ' - ' + part.i + '.png' : '.png')); return one(); });
+  };
+  return one().catch(function (e) { if (btn) btn.disabled = false; showToast('تعذّر تجهيز الصورة: ' + (e && e.message || e), true); });
+}
+function rg9XlDate_(s) { var m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(String(s || '').trim()); return m ? new Date(Date.UTC(+m[3], +m[2] - 1, +m[1])) : null; }
+function rg9Xlsx_(rep, btn) {
+  if (typeof ExcelJS === 'undefined') { showToast('مكتبة الإكسيل غير محمّلة — أعد تحميل الصفحة', true); return; }
+  var cols = rep.cols, n = cols.length, HR = 5, navy = 'FF1E3D59', clr = rg9On_('regclr');
+  var wb = new ExcelJS.Workbook(); wb.creator = 'Smart Manager Pro'; wb.created = new Date();
+  var ws = wb.addWorksheet('سجل المعتمرين', {
+    views: [{ rightToLeft: true, state: 'frozen', ySplit: HR }],
+    pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, printTitlesRow: HR + ':' + HR, margins: { left: 0.3, right: 0.3, top: 0.4, bottom: 0.5, header: 0.2, footer: 0.25 } },
+    headerFooter: { oddFooter: '&L&8صفحة &P من &N&R&8طُبع: ' + rep.at.replace(/&/g, '&&') + ' — بواسطة: ' + rep.user.replace(/&/g, '&&') }
+  });
+  var mergeRow = function (r, text, font, fill, h) {
+    ws.mergeCells(r, 1, r, n); var c = ws.getCell(r, 1); c.value = text; c.font = font; c.alignment = { horizontal: 'right', vertical: 'middle', wrapText: true, readingOrder: 'rtl' };
+    if (fill) c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: fill } }; ws.getRow(r).height = h;
+  };
+  mergeRow(1, '📖 ' + rep.title + (rep.scope === 'sel' ? ' — المحدد فقط (' + rep.rows.length + ' من ' + rep.total + ')' : ' — ' + rep.rows.length + ' معتمر'), { bold: true, size: 15, color: { argb: 'FFFFFFFF' } }, navy, 28);
+  mergeRow(2, '🕒 تاريخ ووقت الطباعة: ' + rep.at + '      👤 أعدّه: ' + rep.user + '      Smart Manager Pro', { size: 10.5, color: { argb: 'FF334155' } }, 'FFF1F5F9', 20);
+  mergeRow(3, rep.filters.length ? '🔎 الفلاتر المستخدمة: ' + rep.filters.join(' — ') : 'بدون فلاتر — كل السجل', { bold: !!rep.filters.length, size: 10, color: { argb: rep.filters.length ? 'FF1E40AF' : 'FF64748B' } }, rep.filters.length ? 'FFEFF6FF' : null, Math.min(60, 18 + Math.floor(rep.filters.join(' — ').length / 160) * 14));
+  var hdr = ws.getRow(HR);
+  cols.forEach(function (c, j) {
+    var cell = hdr.getCell(j + 1); cell.value = c.label.replace(/^[^\u0600-\u06FFA-Za-z0-9]+/, '');
+    cell.font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 10.5 }; cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: navy } };
+    cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }; cell.border = { top: { style: 'thin', color: { argb: 'FF33547A' } }, bottom: { style: 'medium', color: { argb: 'FF0F172A' } }, left: { style: 'thin', color: { argb: 'FF33547A' } }, right: { style: 'thin', color: { argb: 'FF33547A' } } };
+  });
+  hdr.height = 30;
+  var wMax = cols.map(function (c) { return Math.min(22, c.label.length + 2); }), thin = { style: 'thin', color: { argb: 'FFCBD5E1' } };
+  rep.rows.forEach(function (r, i) {
+    var row = ws.getRow(HR + 1 + i);
+    cols.forEach(function (c, j) {
+      var v = rg9Txt_(c.k, r, i), cell = row.getCell(j + 1), d = c.date ? rg9XlDate_(v) : null;
+      if (c.k === 'idx') cell.value = i + 1;
+      else if (d) { cell.value = d; cell.numFmt = 'dd/mm/yyyy'; }
+      else if (c.num && v !== '' && !isNaN(+v)) cell.value = +v;
+      else cell.value = v === '—' ? '' : v;
+      cell.border = { top: thin, bottom: thin, left: thin, right: thin };
+      var left = c.k === 'name' || c.k === 'trips' || c.k === 'notes' || c.k === 'client' || c.k === 'm_extra';
+      cell.alignment = { horizontal: left ? 'right' : 'center', vertical: 'middle', wrapText: c.k === 'trips' || c.k === 'notes' || c.k === 'm_extra' };
+      if (i % 2) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
+      if ((c.k === 'm_status' || c.k === 'masar') && v && clr) { var k = rg9StCls_(v); if (k) { cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF' + RG9_STC_[k][0].slice(1).toUpperCase() } }; cell.font = { bold: true, color: { argb: 'FF' + RG9_STC_[k][1].slice(1).toUpperCase() } }; } }
+      if (c.k === 'name') cell.font = { bold: true };
+      wMax[j] = Math.max(wMax[j], Math.min(c.k === 'trips' ? 60 : 40, String(v).length + 2));
+    });
+  });
+  cols.forEach(function (c, j) { ws.getColumn(j + 1).width = Math.max(c.k === 'idx' ? 5 : 8, wMax[j]); });
+  if (rep.rows.length) ws.autoFilter = { from: { row: HR, column: 1 }, to: { row: HR + rep.rows.length, column: n } };
+  if (btn) btn.disabled = true;
+  var nm = rg9Name_(rep, 'xlsx');
+  return wb.xlsx.writeBuffer().then(function (buf) {
+    rg9Dl_(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), nm); showToast('✅ اتنزّل ' + nm);
+  }).catch(function (e) { showToast('تعذّر تجهيز الإكسيل: ' + (e && e.message || e), true); }).then(function () { if (btn) btn.disabled = false; });
+}
+function rg9Open_(scope) {
+  if (!rg9On_('regexp')) return printGlobalRegistry();
+  var nSel = _regCheckedKeys().length, all = (RG9_.last || []).length, cols = rg9VisCols_(), flt = rg9FilterDesc_();
+  if (!scope) scope = nSel ? 'sel' : 'all';
+  var html = '<div dir="rtl" style="font-size:13px">' +
+    '<div class="mb-2 fw-bold">النطاق:</div>' +
+    '<div class="form-check"><input class="form-check-input" type="radio" name="rg9Sc" id="rg9ScA" value="all"' + (scope !== 'sel' ? ' checked' : '') + '><label class="form-check-label" for="rg9ScA">كل الكشف بعد الفلاتر (' + all + ' معتمر)</label></div>' +
+    '<div class="form-check mb-2"><input class="form-check-input" type="radio" name="rg9Sc" id="rg9ScS" value="sel"' + (scope === 'sel' && nSel ? ' checked' : '') + (nSel ? '' : ' disabled') + '><label class="form-check-label" for="rg9ScS">المحدد فقط (' + nSel + ' معتمر)' + (nSel ? '' : ' — علّم الصفوف بالمربع الأول') + '</label></div>' +
+    '<div class="small text-muted mb-1">الأعمدة = الظاهرة على الشاشة (' + cols.length + '): ' + escapeHtml_(cols.map(function (c) { return c.label.replace(/^[^\u0600-\u06FFA-Za-z0-9]+/, ''); }).join('، ')) +
+      ' — <a href="#" onclick="event.preventDefault();glDlgClose();openRegColumnPrefsModal()">⚙️ تغيير الأعمدة</a></div>' +
+    '<div class="small mb-3" style="color:#1e40af">' + (flt.length ? '🔎 الفلاتر: ' + escapeHtml_(flt.join(' — ')) : 'بدون فلاتر') + '</div>' +
+    '<div class="d-flex flex-wrap gap-2">' +
+      '<button class="btn btn-primary btn-sm" id="rg9DoP" onclick="rg9Do_(\'print\', this)">🖨️ طباعة</button>' +
+      '<button class="btn btn-success btn-sm" id="rg9DoX" onclick="rg9Do_(\'xlsx\', this)">📊 Excel منسّق</button>' +
+      '<button class="btn btn-danger btn-sm" id="rg9DoF" onclick="rg9Do_(\'pdf\', this)">📄 PDF</button>' +
+      '<button class="btn btn-outline-primary btn-sm" id="rg9DoI" onclick="rg9Do_(\'img\', this)">🖼 صورة 4K</button>' +
+    '</div><div class="small text-muted mt-2">التقرير فيه: الفلاتر المستخدمة + تاريخ ووقت الطباعة + اسم اللي أعدّه، وترقيم «صفحة X من Y» في تذييل كل صفحة.</div></div>';
+  glDlg('🖨️ طباعة وتصدير — سجل المعتمرين', html, 620);
+}
+function rg9Do_(kind, btn) {
+  var sc = document.querySelector('input[name="rg9Sc"]:checked'), keys = _regCheckedKeys(), rep = rg9Rep_(sc ? sc.value : 'all', keys);
+  if (!rep.rows.length) { showToast('مفيش صفوف في النطاق ده', true); return; }
+  rg9Ensure_(rep, function () {
+    rep = rg9Rep_(rep.scope, keys);   // بعد تحميل مسار (الأعمدة/الترتيب ممكن يتغيروا)
+    if (kind === 'print') return rg9Print_(rep);
+    if (kind === 'xlsx') return rg9Xlsx_(rep, btn);
+    if (kind === 'pdf') return rg9Pdf_(rep, btn);
+    if (kind === 'img') return rg9Img_(rep, btn);
+  });
+}
+
+/* ═══ (V4.922) بطاقة المعتمر + تصميم «سجل المعتمرين» الجديد — طلب المالك 21/12:
+   • ضغطتين على أي صف ⇒ بطاقة بكل بيانات المعتمر مقسّمة (الشخصية · الرحلات · نسك مسار: الحالة والتأشيرة · الدخول · الخروج · المجموعة والوكيل · بيانات إضافية)
+     + شارة الحالة بنفس ألوان السجل + نسخ الأرقام المهمة + طباعة/PDF للبطاقة + السابق/التالي (الأسهم) + Esc للإغلاق + شاشة كاملة على الموبايل.
+     بيانات مسار: من الذاكرة لو اتحمّلت (أعمدة السجل)، وإلا نداء واحد لجواز واحد (wide) — بلا تحميل للسجل كله.
+   • الشاشة: رأس عصري بعدّادات الحالات (اضغط للتصفية) · رأس الجدول ثابت · تظليل الصفوف · كثافة مضغوطة/مريحة · شريط فلاتر أنظف.
+   الإيقاف: localStorage.v922_off_regcard = '1' (البطاقة) · v922_off_regui = '1' (الشكل الجديد ⇒ الشكل السابق) ═══ */
+var RGC_ = { i: -1, key: '', w: {}, busy: {}, init: false };
+function rgcKey_(r) { return r ? (r.passport || r.name || '') : ''; }
+function rgcList_() { return (RG9_.last && RG9_.last.length) ? RG9_.last : (window._registryCache || []); }
+function rgcInit_() {
+  if (RGC_.init) return; RGC_.init = true;
+  var tb = document.getElementById('registryTableBody'); if (!tb) return;
+  tb.addEventListener('dblclick', function (e) {
+    if (!rg9On_('regcard')) return;
+    if (e.target.closest('button,a,input,select,textarea,.md-vs')) return;
+    var tr = e.target.closest('tr'), cb = tr && tr.querySelector('.r-bulk'); if (!cb) return;
+    try { var s = window.getSelection && window.getSelection(); if (s && s.removeAllRanges) s.removeAllRanges(); } catch (x) {}
+    rgcOpen_(cb.getAttribute('data-key'));
+  });
+  var hint = document.querySelector('#section-registry .table-responsive > .text-muted.small');
+  if (hint && rg9On_('regcard') && !document.getElementById('rgcHint')) hint.insertAdjacentHTML('beforeend', ' • <b id="rgcHint" style="color:#1e3d59">🪪 ضغطتين على أي صف = بطاقة المعتمر الكاملة</b>');
+}
+function rgcCss_() {
+  return '.rgc-ov{position:fixed;inset:0;z-index:2147483000;background:rgba(15,23,42,.5);backdrop-filter:blur(3px);display:flex;align-items:flex-start;justify-content:center;padding:28px 14px;overflow:auto;animation:rgcFade .18s ease-out}' +
+    '@keyframes rgcFade{from{opacity:0}}@keyframes rgcUp{from{opacity:0;transform:translateY(14px) scale(.985)}}' +
+    '.rgc-box{direction:rtl;font-family:Cairo,Tahoma,Arial,sans-serif;background:#f8fafc;border-radius:18px;width:100%;max-width:1040px;box-shadow:0 24px 70px rgba(2,6,23,.35);overflow:hidden;animation:rgcUp .22s cubic-bezier(.2,.8,.2,1);outline:none;color:#0f172a}' +
+    '.rgc-hd{background:linear-gradient(135deg,#0f2a44 0%,#1e3d59 55%,#235b82 100%);color:#fff;padding:16px 18px 14px;display:flex;gap:14px;align-items:center;position:relative}' +
+    '.rgc-av{width:58px;height:58px;border-radius:16px;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.25);display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:800;flex:none}' +
+    '.rgc-ttl{flex:1;min-width:0}.rgc-ttl h3{margin:0;font-size:20px;font-weight:800;line-height:1.3;overflow-wrap:anywhere}.rgc-ttl .lat{font-size:13px;opacity:.8;letter-spacing:.4px;direction:ltr;text-align:right}' +
+    '.rgc-tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:7px}.rgc-tag{font-size:11.5px;font-weight:700;border-radius:999px;padding:2px 10px;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.22);color:#fff;white-space:nowrap}' +
+    '.rgc-pill{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:800;border-radius:999px;padding:3px 11px;white-space:nowrap}.rgc-pill::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}' +
+    '.rgc-nav{display:flex;align-items:center;gap:6px;flex:none;align-self:flex-start}.rgc-nav button{border:1px solid rgba(255,255,255,.3);background:rgba(255,255,255,.1);color:#fff;border-radius:10px;width:34px;height:34px;font-size:17px;line-height:1;cursor:pointer;transition:background .15s}' +
+    '.rgc-nav button:hover:not(:disabled){background:rgba(255,255,255,.25)}.rgc-nav button:disabled{opacity:.35;cursor:default}.rgc-nav .cnt{font-size:12px;opacity:.85;min-width:58px;text-align:center}' +
+    '.rgc-kp{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;padding:12px 16px;background:#fff;border-bottom:1px solid #e2e8f0}' +
+    '.rgc-k{border:1px solid #e2e8f0;border-radius:12px;padding:7px 10px;background:linear-gradient(180deg,#fff,#f8fafc)}.rgc-k .l{font-size:11px;color:#64748b;font-weight:700}.rgc-k .v{font-size:14.5px;font-weight:800;color:#0f172a;display:flex;align-items:center;gap:6px;direction:ltr;justify-content:flex-end}' +
+    '.rgc-prg{height:6px;border-radius:9px;background:#e2e8f0;margin-top:5px;overflow:hidden}.rgc-prg i{display:block;height:100%;border-radius:9px;background:#2563eb}' +
+    '.rgc-bd{padding:14px 16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px}' +
+    '.rgc-sec{background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:10px 12px;box-shadow:0 1px 2px rgba(15,23,42,.04)}.rgc-sec.wide{grid-column:1/-1}' +
+    '.rgc-sec h4{margin:0 0 8px;font-size:13.5px;font-weight:800;color:#1e3d59;display:flex;align-items:center;gap:6px;border-bottom:2px solid #eef2f7;padding-bottom:6px}.rgc-sec h4 .s{font-size:11px;color:#94a3b8;font-weight:600;margin-inline-start:auto}' +
+    '.rgc-g{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:2px 14px}' +
+    '.rgc-f{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:5px 0;border-bottom:1px dashed #eef2f7;font-size:12.5px;min-width:0}.rgc-f .l{color:#64748b;font-weight:600;white-space:nowrap}.rgc-f .v{font-weight:700;color:#0f172a;text-align:left;overflow-wrap:anywhere;display:flex;align-items:center;gap:4px}' +
+    '.rgc-f .v.e{color:#cbd5e1;font-weight:400}.rgc-f.bad .v{color:#b91c1c}.rgc-f.warn .v{color:#b45309}' +
+    '.rgc-cp{border:0;background:#eef2ff;color:#3730a3;border-radius:7px;font-size:11px;padding:1px 6px;cursor:pointer;line-height:1.5}.rgc-cp:hover{background:#c7d2fe}.rgc-cp.ok{background:#dcfce7;color:#166534}' +
+    '.rgc-trip{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;border:1px solid #e2e8f0;border-radius:10px;padding:7px 10px;margin-bottom:6px;font-size:12.5px;background:#fcfdff}.rgc-trip.on{border-color:#86efac;background:#f0fdf4}' +
+    '.rgc-trip b{color:#1e3d59}.rgc-trip .d{direction:ltr;color:#475569}.rgc-chip{font-size:11px;border-radius:999px;padding:1px 8px;background:#f1f5f9;color:#334155;font-weight:700}' +
+    '.rgc-empty{color:#94a3b8;font-size:12.5px;padding:6px 0}.rgc-sk{height:12px;border-radius:6px;background:linear-gradient(90deg,#eef2f7 25%,#f8fafc 50%,#eef2f7 75%);background-size:200% 100%;animation:rgcSk 1.1s infinite linear;margin:7px 0}@keyframes rgcSk{to{background-position:-200% 0}}' +
+    '.rgc-ft{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 16px 14px;border-top:1px solid #e2e8f0;background:#fff}.rgc-ft .btn{border-radius:10px;font-weight:700}.rgc-ft .note{margin-inline-start:auto;font-size:11px;color:#94a3b8}' +
+    '@media (max-width:640px){.rgc-ov{padding:0;align-items:stretch}.rgc-box{max-width:none;min-height:100%;border-radius:0;animation-name:rgcSheet}.rgc-hd{padding:12px}.rgc-av{width:44px;height:44px;font-size:17px;border-radius:12px}.rgc-ttl h3{font-size:16px}.rgc-bd{grid-template-columns:1fr;padding:10px}.rgc-kp{grid-template-columns:1fr 1fr;padding:10px}.rgc-g{grid-template-columns:1fr}}' +
+    '@keyframes rgcSheet{from{transform:translateY(40px);opacity:0}}' +
+    '@media print{.rgc-nav,.rgc-ft .btn,.rgc-cp{display:none!important}}';
+}
+function rgcStyle_() {
+  if (document.getElementById('rgcCss')) return;
+  var st = document.createElement('style'); st.id = 'rgcCss'; st.textContent = rgcCss_(); document.head.appendChild(st);
+}
+function rgcWide_(pp) {   // مصفوفة wide (30 خانة) للجواز: ذاكرة السجل ⇒ ذاكرة البطاقة ⇒ undefined (محتاج نداء)
+  if (!pp) return null;
+  var a = MDRG_.c[pp]; if (a && a.length >= 28) return a;
+  if (RGC_.w[pp] !== undefined) return RGC_.w[pp];
+  if (a === null) return null;
+  return undefined;
+}
+function rgcCanM_() { return mdRgOn_() && typeof vzMasarRpc_ === 'function' && (function () { try { return mdKvCan_(); } catch (e) { return false; } })(); }
+function rgcFetch_(pp, key) {
+  if (RGC_.busy[pp]) return; RGC_.busy[pp] = 1;
+  vzMasarRpc_('md_pp_masar', { p: { pp: [pp], wide: true } }, function (res) {
+    delete RGC_.busy[pp];
+    var ok = res && res.ok === true && !res.off;
+    RGC_.w[pp] = ok ? ((res.m || {})[pp] || null) : null;
+    if (ok && RG9_COLS_ON_ && MDRG_.c[pp] === undefined) MDRG_.c[pp] = RGC_.w[pp];
+    if (!ok) RGC_.err = pp;
+    if (RGC_.key === key && document.getElementById('rgcOv')) rgcDraw_();
+  });
+}
+function rgcOpen_(key) {
+  if (!key) return;
+  var L = rgcList_(), i = -1;
+  for (var j = 0; j < L.length; j++) if (rgcKey_(L[j]) === key) { i = j; break; }
+  if (i < 0) { var r0 = (window._registryCache || []).filter(function (x) { return rgcKey_(x) === key; })[0]; if (!r0) { showToast('❌ لم يُعثر على بيانات المعتمر', true); return; } }
+  RGC_.i = i; RGC_.key = key; rgcStyle_();
+  var ov = document.getElementById('rgcOv');
+  if (!ov) {
+    ov = document.createElement('div'); ov.id = 'rgcOv'; ov.className = 'rgc-ov'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true');
+    ov.addEventListener('click', function (e) {
+      if (e.target === ov) return rgcClose_();
+      var cp = e.target.closest('[data-c]'); if (cp) { e.preventDefault(); rgcCopy_(cp.getAttribute('data-c'), cp); }
+    });
+    document.body.appendChild(ov);
+    RGC_.kh = function (e) {
+      if (!document.getElementById('rgcOv')) return;
+      var k = e.key, t = (e.target && e.target.tagName) || '';
+      if (k === 'Escape') { e.preventDefault(); e.stopPropagation(); return rgcClose_(); }
+      if (t === 'INPUT' || t === 'TEXTAREA' || t === 'SELECT') return;
+      if (k === 'ArrowLeft' || k === 'PageDown') { e.preventDefault(); e.stopPropagation(); rgcGo_(1); }
+      else if (k === 'ArrowRight' || k === 'PageUp') { e.preventDefault(); e.stopPropagation(); rgcGo_(-1); }
+      else if (k === 'ArrowUp' || k === 'ArrowDown') e.stopPropagation();
+    };
+    window.addEventListener('keydown', RGC_.kh, true);
+  }
+  rgcDraw_();
+  var bx = ov.querySelector('.rgc-box'); if (bx) try { bx.focus({ preventScroll: true }); } catch (e) {}
+}
+function rgcCur_() {
+  var L = rgcList_();
+  if (RGC_.i >= 0 && L[RGC_.i] && rgcKey_(L[RGC_.i]) === RGC_.key) return L[RGC_.i];
+  return (window._registryCache || []).filter(function (x) { return rgcKey_(x) === RGC_.key; })[0] || null;
+}
+function rgcGo_(d) {
+  var L = rgcList_(), n = RGC_.i + d;
+  if (RGC_.i < 0 || n < 0 || n >= L.length) return;
+  RGC_.i = n; RGC_.key = rgcKey_(L[n]); rgcDraw_();
+  var ov = document.getElementById('rgcOv'); if (ov) ov.scrollTop = 0;
+}
+function rgcClose_() {
+  var ov = document.getElementById('rgcOv'); if (ov) ov.remove();
+  if (RGC_.kh) { window.removeEventListener('keydown', RGC_.kh, true); RGC_.kh = null; }
+  try {   // الصف اللي كنا عليه يتعلّم في الجدول
+    var cb = Array.prototype.filter.call(document.querySelectorAll('#registryTableBody .r-bulk'), function (c) { return c.getAttribute('data-key') === RGC_.key; })[0];
+    if (cb) _regSelectRow(cb.closest('tr'));
+  } catch (e) {}
+}
+function rgcCopy_(v, btn) {
+  var done = function () { if (btn) { btn.classList.add('ok'); var o = btn.textContent; btn.textContent = '✓'; setTimeout(function () { btn.classList.remove('ok'); btn.textContent = o; }, 1100); } showToast('📋 اتنسخ: ' + v); };
+  try { if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(v).then(done, function () { rgcCopyOld_(v); done(); }); } catch (e) {}
+  rgcCopyOld_(v); done();
+}
+function rgcCopyOld_(v) { try { var t = document.createElement('textarea'); t.value = v; t.style.cssText = 'position:fixed;opacity:0'; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); } catch (e) {} }
+function rgcDmy_(s) { var m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(String(s || '').trim()); return m ? new Date(+m[3], +m[2] - 1, +m[1]) : null; }
+function rgcAge_(s) { var d = rgcDmy_(s); if (!d) return ''; var n = new Date(), a = n.getFullYear() - d.getFullYear(); if (n.getMonth() < d.getMonth() || (n.getMonth() === d.getMonth() && n.getDate() < d.getDate())) a--; return a >= 0 && a < 130 ? a + ' سنة' : ''; }
+function rgcF_(l, v, o) {   // خانة: [العنوان، القيمة، {cp:نسخ, ltr, cls, raw:HTML}]
+  o = o || {}; var E = escapeHtml_, s = v == null ? '' : String(v).trim();
+  return '<div class="rgc-f' + (o.cls ? ' ' + o.cls : '') + '"><span class="l">' + E(l) + '</span><span class="v' + (s || o.raw ? '' : ' e') + '"' + (o.ltr ? ' dir="ltr"' : '') + '>' +
+    (o.raw || (s ? E(s) : '—')) + (s && o.cp ? '<button class="rgc-cp" data-c="' + E(s) + '" title="نسخ">⧉</button>' : '') + '</span></div>';
+}
+function rgcSec_(ic, t, body, o) { o = o || {}; return '<div class="rgc-sec' + (o.wide ? ' wide' : '') + '" data-sec="' + (o.id || '') + '"><h4>' + ic + ' ' + escapeHtml_(t) + (o.s ? '<span class="s">' + escapeHtml_(o.s) + '</span>' : '') + '</h4>' + body + '</div>'; }
+function rgcPill_(s, big) {
+  if (!s) return '';
+  var k = rg9On_('regclr') ? rg9StCls_(s) : '', c = RG9_STC_[k] || ['#f1f5f9', '#334155'];
+  return '<span class="rgc-pill" style="background:' + c[0] + ';color:' + c[1] + (big ? ';font-size:12.5px' : '') + '" title="' + escapeHtml_(s) + '">' + escapeHtml_(s) + '</span>';
+}
+function rgcMv_(a, k) { var m = RG9_MAP_[k]; if (!a || !m) return ''; var v = a[m[1]]; return v == null || typeof v === 'object' ? '' : String(v); }
+function rgcBody_(r, a, mState) {   // mState: 'ok' | 'load' | 'none' | 'off' | 'err'
+  var E = escapeHtml_, pp = mdPpN_(r.passport), mv = function (k) { return rgcMv_(a, k); };
+  var exp = rgcDmy_(r.expiryDate), now = new Date(), expCls = '', expNote = '';
+  if (exp) { var dd = Math.floor((exp - now) / 86400000); if (dd < 0) { expCls = 'bad'; expNote = ' (منتهي)'; } else if (dd < 183) { expCls = 'warn'; expNote = ' (باقي ' + dd + ' يوم)'; } }
+  var fill = {}; try { if (a) fill = mdRgFillVals_(r, a, MDRG_.f[pp]); } catch (e) {}
+  var our = function (k) { return r[k] || ''; }, fl = function (k) { return !r[k] && fill[k] ? '<span class="md-fill">' + E(fill[k]) + '</span>' : ''; };
+  var personal = '<div class="rgc-g">' +
+    rgcF_('الاسم بالعربي', r.name) + rgcF_('الاسم بالإنجليزية', our('latinName'), { ltr: 1, raw: fl('latinName') }) +
+    rgcF_('رقم الجواز', r.passport, { ltr: 1, cp: 1 }) + rgcF_('النوع', our('type'), { raw: fl('type') }) +
+    rgcF_('تاريخ الميلاد', our('birthDate'), { ltr: 1, raw: fl('birthDate') }) + rgcF_('العمر', rgcAge_(r.birthDate || fill.birthDate) || mv('m_age')) +
+    rgcF_('إصدار الجواز', our('issueDate'), { ltr: 1, raw: fl('issueDate') }) + rgcF_('انتهاء الجواز', (r.expiryDate || '') + expNote, { ltr: !expNote, cls: expCls, raw: fl('expiryDate') }) +
+    rgcF_('الجنسية', mv('m_nationality')) + rgcF_('العميل', r.client) +
+    '</div>' + (r.notes ? '<div class="rgc-f' + (_isWarnNote_(r.notes) ? ' bad' : '') + '" style="border:0"><span class="l">ملاحظات</span><span class="v" style="text-align:right">' + E(r.notes) + '</span></div>' : '');
+  var trips = (r.trips || []).slice().sort(function (x, y) { return (rgcDmy_(y.depart) || 0) - (rgcDmy_(x.depart) || 0); }).map(function (t) {
+    var gr = ''; try { gr = _vzGroupsForTrip_(t.name, r.passport, r.client).map(function (g) { return g.ref || ('#' + g.seq); }).join('، '); } catch (e) {}
+    return '<div class="rgc-trip' + (t.active ? ' on' : '') + '"><b>🧳 ' + E(t.name) + '</b>' + (t.tripRef ? '<span class="rgc-chip">#' + E(t.tripRef) + '</span>' : '') +
+      (t.active ? '<span class="rgc-chip" style="background:#dcfce7;color:#166534">▶ جارية</span>' : '') +
+      '<span class="d">' + E(t.depart || '—') + ' → ' + E(t.ret || '—') + '</span>' +
+      (t.bookingId ? '<span class="rgc-chip">📄 إشعار ' + E(t.bookingId) + '</span>' : '') + (gr ? '<span class="rgc-chip">👥 مجموعة ' + E(gr) + '</span>' : '') + '</div>';
+  }).join('') || '<div class="rgc-empty">🚷 غير مسجَّل في أي رحلة حتى الآن.</div>';
+  var h = rgcSec_('👤', 'البيانات الشخصية', personal, { id: 'personal' }) + rgcSec_('🧳', 'الرحلات والملف', trips, { id: 'trips', s: (r.trips || []).length + ' رحلة' });
+  if (mState === 'load') return h + rgcSec_('🕌', 'نسك مسار', '<div class="rgc-sk"></div><div class="rgc-sk" style="width:80%"></div><div class="rgc-sk" style="width:60%"></div><div class="rgc-empty">⏳ بحمّل بيانات مسار للمعتمر ده…</div>', { id: 'masar', wide: 1 });
+  if (mState !== 'ok') return h + rgcSec_('🕌', 'نسك مسار', '<div class="rgc-empty">' + (mState === 'none' ? (pp ? 'المعتمر ده مش موجود في «تقرير/قائمة المعتمرين» بمسار.' : 'مفيش رقم جواز للبحث في مسار.') : mState === 'err' ? '⚠️ تعذّر تحميل بيانات مسار — جرّب تاني بعد شوية.' : 'بيانات مسار مش متاحة لحسابك.') + '</div>', { id: 'masar', wide: 1 });
+  var row = function (ks) { return ks.map(function (k) { var m = RG9_MAP_[k]; return rgcF_(m[2].replace(/ \(مسار\)$/, ''), mv(k), { ltr: m[4] === 'd' || /No$|Flight|Id$/.test(k), cp: /m_visaNo|m_mofaNo|m_borderNo|m_groupNo|m_firstId/.test(k) }); }).join(''); };
+  h += rgcSec_('🛂', 'الحالة والتأشيرة', '<div class="rgc-g">' + rgcF_('حالة المعتمر', '', { raw: rgcPill_(mv('m_status') || a[0]) || '—' }) + rgcF_('حالة التأشيرة', a[0] || '') +
+    row(['m_visaNo', 'm_visaType', 'm_visaExt', 'm_mofaNo', 'm_borderNo', 'm_mType']) + '</div>', { id: 'm_visa' });
+  h += rgcSec_('🛬', 'الدخول للمملكة', '<div class="rgc-g">' + row(['m_entryDate', 'm_entryTime', 'm_entryPort', 'm_arrFlight']) + '</div>', { id: 'm_in' });
+  h += rgcSec_('🛫', 'الخروج والإقامة', '<div class="rgc-g">' + row(['m_exitDate', 'm_exitTime', 'm_exitPort', 'm_depFlight', 'm_stayDays', 'm_progDays']) + '</div>', { id: 'm_out' });
+  h += rgcSec_('👥', 'المجموعة والوكيل', '<div class="rgc-g">' + row(['m_groupNo', 'm_groupName', 'm_subAgent', 'm_name', 'm_gender', 'm_age', 'm_passExp', 'm_visitSeq', 'm_firstId']) + '</div>', { id: 'm_grp' });
+  var x = a[(RG9_MAP_.m_extra || [])[1]];
+  if (x && typeof x === 'object' && Object.keys(x).length) h += rgcSec_('🏨', 'بيانات إضافية من مسار', '<div class="rgc-g">' + Object.keys(x).map(function (k2) { return rgcF_(k2, x[k2]); }).join('') + '</div>', { id: 'm_x', wide: 1 });
+  return h;
+}
+function rgcKp_(r, a) {   // أرقام سريعة فوق الأقسام
+  var mv = function (k) { return rgcMv_(a, k); }, E = escapeHtml_;
+  var k = function (l, v, cp, extra) { return '<div class="rgc-k"><div class="l">' + l + '</div><div class="v">' + (v ? E(v) + (cp ? '<button class="rgc-cp" data-c="' + E(v) + '" title="نسخ">⧉</button>' : '') : '<span style="color:#cbd5e1">—</span>') + '</div>' + (extra || '') + '</div>'; };
+  var ent = rgcDmy_(mv('m_entryDate')), prog = +mv('m_progDays') || 0, out = mv('m_exitDate'), prg = '';
+  if (ent && prog && !out) { var d = Math.max(0, Math.floor((new Date() - ent) / 86400000)) + 1, p = Math.min(100, Math.round(d * 100 / prog)); prg = '<div class="rgc-prg" title="يوم ' + d + ' من ' + prog + '"><i style="width:' + p + '%;' + (d > prog ? 'background:#dc2626' : p > 80 ? 'background:#ea580c' : '') + '"></i></div><div style="font-size:10.5px;color:#64748b;margin-top:2px">يوم ' + d + ' من ' + prog + '</div>'; }
+  return '<div class="rgc-kp">' + k('🛂 رقم الجواز', r.passport, 1) + k('📇 رقم التأشيرة', mv('m_visaNo'), 1) + k('🏛️ رقم الموفا', mv('m_mofaNo'), 1) +
+    k('🛬 دخول المملكة', mv('m_entryDate'), 0, prg) + k('🛫 المغادرة', mv('m_exitDate')) + '</div>';
+}
+function rgcDraw_() {
+  var ov = document.getElementById('rgcOv'); if (!ov) return;
+  var r = rgcCur_(); if (!r) return rgcClose_();
+  var E = escapeHtml_, pp = mdPpN_(r.passport), L = rgcList_(), a = null, mState = 'off';
+  if (rgcCanM_() && /^[A-Z0-9]{5,15}$/.test(pp)) {
+    a = rgcWide_(pp);
+    if (a === undefined) { a = null; mState = 'load'; rgcFetch_(pp, RGC_.key); }
+    else mState = a ? 'ok' : (RGC_.err === pp ? 'err' : 'none');
+  } else if (rgcCanM_() && !pp) mState = 'none';
+  var st = a ? (rgcMv_(a, 'm_status') || a[0] || '') : '';
+  var ini = String(r.name || '?').trim().split(/\s+/).slice(0, 2).map(function (w) { return w.charAt(0); }).join(' ');
+  var lt = _regLastTrip_(r);
+  ov.innerHTML = '<div class="rgc-box" tabindex="-1" data-key="' + E(RGC_.key) + '">' +
+    '<div class="rgc-hd"><div class="rgc-av">' + E(ini) + '</div><div class="rgc-ttl"><h3>' + E(r.name || '—') + '</h3>' + (r.latinName ? '<div class="lat">' + E(r.latinName) + '</div>' : '') +
+      '<div class="rgc-tags">' + (st ? rgcPill_(st, 1) : mState === 'load' ? '<span class="rgc-tag">⏳ مسار…</span>' : mState === 'none' ? '<span class="rgc-tag">مش في مسار</span>' : '') +
+      (r.client ? '<span class="rgc-tag">👤 ' + E(r.client) + '</span>' : '') + (lt ? '<span class="rgc-tag">🧳 ' + E(lt.name) + '</span>' : '<span class="rgc-tag">🚷 بدون رحلة</span>') +
+      (r.type ? '<span class="rgc-tag">' + E(r.type) + '</span>' : '') + '</div></div>' +
+      '<div class="rgc-nav"><button id="rgcPrev" title="السابق (→)" onclick="rgcGo_(-1)"' + (RGC_.i <= 0 ? ' disabled' : '') + '>→</button>' +
+      '<span class="cnt">' + (RGC_.i >= 0 ? (RGC_.i + 1) + ' من ' + L.length : '') + '</span>' +
+      '<button id="rgcNext" title="التالي (←)" onclick="rgcGo_(1)"' + (RGC_.i < 0 || RGC_.i >= L.length - 1 ? ' disabled' : '') + '>←</button>' +
+      '<button id="rgcX" title="إغلاق (Esc)" onclick="rgcClose_()">✕</button></div></div>' +
+    rgcKp_(r, a) + '<div class="rgc-bd">' + rgcBody_(r, a, mState) + '</div>' +
+    '<div class="rgc-ft">' +
+      '<button class="btn btn-sm btn-primary" onclick="rgcAct_(\'edit\')">✏️ تعديل البيانات</button>' +
+      '<button class="btn btn-sm btn-outline-dark" onclick="rgcAct_(\'links\')">🔗 الرحلات والروابط</button>' +
+      (mState === 'ok' && mdRgRich_() ? '<button class="btn btn-sm btn-outline-success" onclick="rgcAct_(\'masar\')">🕌 تفاصيل مسار الكاملة</button>' : '') +
+      '<button class="btn btn-sm btn-outline-secondary" id="rgcCpAll" onclick="rgcAct_(\'copy\')">📋 نسخ البيانات</button>' +
+      '<button class="btn btn-sm btn-outline-primary" id="rgcPrint" onclick="rgcAct_(\'print\')">🖨️ طباعة</button>' +
+      (typeof window.pdfLocal_ === 'function' ? '<button class="btn btn-sm btn-outline-danger" id="rgcPdf" onclick="rgcAct_(\'pdf\', this)">📄 PDF</button>' : '') +
+      '<span class="note">' + (a && rgcMv_(a, 'm_at') ? 'آخر تحديث مسار: ' + E(rgcMv_(a, 'm_at')) + ' · ' : '') + 'Esc إغلاق · ← → التنقل</span></div></div>';
+}
+function rgcText_() {   // نص البطاقة (نسخ)
+  var bx = document.querySelector('#rgcOv .rgc-box'); if (!bx) return '';
+  var out = [], r = rgcCur_(); if (r) out.push(r.name + (r.latinName ? ' — ' + r.latinName : ''));
+  bx.querySelectorAll('.rgc-sec').forEach(function (s) {
+    var h = s.querySelector('h4'); out.push('', '■ ' + (h ? h.firstChild.textContent.trim() : ''));
+    s.querySelectorAll('.rgc-f').forEach(function (f) { var v = f.querySelector('.v').textContent.replace(/⧉/g, '').trim(); if (v && v !== '—') out.push(f.querySelector('.l').textContent + ': ' + v); });
+    s.querySelectorAll('.rgc-trip').forEach(function (t) { out.push('• ' + t.textContent.replace(/\s+/g, ' ').trim()); });
+  });
+  return out.join('\n');
+}
+function rgcHtml_() {   // مستند مستقل للطباعة/PDF — نفس شكل البطاقة
+  var bx = document.querySelector('#rgcOv .rgc-box'); if (!bx) return '';
+  var c = bx.cloneNode(true); c.querySelectorAll('.rgc-nav,.rgc-ft button,.rgc-cp').forEach(function (n) { n.remove(); });
+  var at = typeof _formatPrintTimestamp === 'function' ? _formatPrintTimestamp() : new Date().toLocaleString('ar-EG');
+  return '\u003C!DOCTYPE html>\u003Chtml dir="rtl" lang="ar">\u003Chead><meta charset="UTF-8"><title>بطاقة معتمر</title>\u003Cstyle>@page{size:A4;margin:10mm}html,body{margin:0;background:#fff}' + rgcCss_() +
+    '.rgc-box{box-shadow:none;max-width:none;animation:none;border:1px solid #e2e8f0}.rgc-bd{grid-template-columns:1fr 1fr}.rgc-sec{break-inside:avoid}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
+    '\u003C/style>\u003C/head>\u003Cbody>' + c.outerHTML.replace('<div class="rgc-ft">', '<div class="rgc-ft"><span class="note" style="margin:0">🕒 طُبع: ' + escapeHtml_(at) + ' — 👤 ' + escapeHtml_(rg9User_()) + ' — Smart Manager Pro</span>') + '\u003C/body>\u003C/html>';
+}
+function rgcAct_(k, btn) {
+  var r = rgcCur_(); if (!r) return;
+  var key = RGC_.key;
+  if (k === 'edit') { rgcClose_(); return _regEditPilgrim(key); }
+  if (k === 'links') { rgcClose_(); return _regPilgrimLinks_(key); }
+  if (k === 'masar') { rgcClose_(); return mdRgOpen_(r.passport); }
+  if (k === 'copy') return rgcCopy_(rgcText_(), document.getElementById('rgcCpAll'));
+  var nm = 'بطاقة معتمر - ' + String(r.name || key).replace(/[\\/:*?"<>|]+/g, ' ').trim();
+  if (k === 'print') {
+    var w = window.open('', '_blank'); if (!w) { showToast('المتصفح منع نافذة الطباعة — اسمح بالنوافذ المنبثقة', true); return; }
+    w.document.open(); w.document.write(rgcHtml_()); w.document.close();
+    w.onload = function () { setTimeout(function () { try { w.focus(); w.print(); } catch (e) {} }, 300); };
+    return;
+  }
+  if (k === 'pdf') {
+    if (typeof window.pdfLocal_ !== 'function') return showToast('مولّد PDF مش متاح', true);
+    if (btn) btn.disabled = true; showToast('⏳ بجهّز PDF للبطاقة…');
+    return window.pdfLocal_(rgcHtml_(), nm + '.pdf', { timeout: 120000 }).then(function (res) {
+      var bin = atob(res.pdfBase64), u8 = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+      rg9Dl_(new Blob([u8], { type: 'application/pdf' }), nm + '.pdf'); showToast('✅ اتنزّلت البطاقة PDF');
+    }).catch(function (e) { showToast('تعذّر تجهيز PDF: ' + (e && e.message || e), true); }).then(function () { if (btn) btn.disabled = false; });
+  }
+}
+/* ── الشكل الجديد للشاشة (v922_off_regui = الشكل السابق) ── */
+function rguOn_() { return rg9On_('regui'); }
+function rguInit_() {
+  var sec = document.getElementById('section-registry'); if (!sec || !rguOn_() || sec.classList.contains('rg9ui')) return;
+  sec.classList.add('rg9ui');
+  try { if (localStorage.getItem('rg9_dense') === '1') sec.classList.add('rg9-dense'); } catch (e) {}
+  if (!document.getElementById('rguCss')) {
+    var st = document.createElement('style'); st.id = 'rguCss';
+    st.textContent = '.rg9ui .card{border:0;border-radius:18px;box-shadow:0 1px 2px rgba(15,23,42,.06),0 10px 30px rgba(15,23,42,.07);overflow:visible}' +
+      '.rg9ui>.card>.card-header{background:linear-gradient(135deg,#0f2a44 0%,#1e3d59 55%,#235b82 100%);color:#fff;border:0;border-radius:18px 18px 0 0;padding:14px 18px 12px;font-weight:800;font-size:17px}' +
+      '.rg9ui>.card>.card-header #regCountBadge{background:rgba(255,255,255,.18)!important;border:1px solid rgba(255,255,255,.3);border-radius:999px;font-size:13px;padding:3px 10px;vertical-align:middle}' +
+      '.rg9ui>.card>.card-header .btn{border-radius:10px;font-weight:700;transition:transform .12s,background .15s}.rg9ui>.card>.card-header .btn:hover{transform:translateY(-1px)}' +
+      '.rg9ui>.card>.card-header .btn-primary{background:#fff;color:#1e3d59;border-color:#fff}' +
+      '.rg9ui>.card>.card-header .btn-outline-danger,.rg9ui>.card>.card-header .btn-outline-dark,.rg9ui>.card>.card-header .btn-outline-secondary,.rg9ui>.card>.card-header .btn-secondary{background:rgba(255,255,255,.1);color:#fff;border-color:rgba(255,255,255,.3)}' +
+      '.rg9ui>.card>.card-header .btn-outline-danger.active,.rg9ui>.card>.card-header .btn-danger{background:#dc2626;border-color:#dc2626;color:#fff}' +
+      '.rg9ui>.card>.card-header .btn:hover{background:rgba(255,255,255,.22);color:#fff}.rg9ui>.card>.card-header .btn-primary:hover{background:#e2e8f0;color:#1e3d59}' +
+      '#rguKpi{flex-basis:100%;display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:4px}#rguKpi:empty{display:none}' +
+      '.rg9ui #rg9Legend{margin:0!important;gap:8px!important}.rg9ui #rg9Legend>.small.text-muted.fw-bold{display:none}.rg9ui #rg9Legend>.small.text-muted{color:rgba(255,255,255,.75)!important}' +
+      '.rg9ui .rg9-lg{border-radius:12px;padding:5px 12px;font-size:12px;border:1px solid rgba(255,255,255,.2);box-shadow:0 1px 2px rgba(0,0,0,.12);transition:transform .12s,box-shadow .12s;animation:rguIn .3s ease-out both}' +
+      '.rg9ui .rg9-lg b{font-size:15px;margin-inline-start:4px}.rg9ui .rg9-lg:hover{transform:translateY(-1px);box-shadow:0 4px 12px rgba(0,0,0,.2)}.rg9ui .rg9-lg.on{border:2px solid #fff;box-shadow:0 0 0 3px rgba(255,255,255,.25)}' +
+      '.rg9ui .rg9-lg.rgu-all{background:rgba(255,255,255,.95);color:#1e3d59}@keyframes rguIn{from{opacity:0;transform:translateY(4px)}}' +
+      '.rg9ui>.card>.card-body{background:#f4f7fb!important;border-radius:0 0 18px 18px}' +
+      '.rg9ui .pilgrims-toolbar{background:#fff;border:1px solid #e5eaf2;border-radius:14px;box-shadow:0 1px 2px rgba(15,23,42,.04)}' +
+      '.rg9ui .pilgrims-toolbar .form-control,.rg9ui .pilgrims-toolbar .form-select{border-radius:10px;border-color:#e2e8f0;background-color:#f8fafc;transition:border-color .15s,box-shadow .15s,background-color .15s}' +
+      '.rg9ui .pilgrims-toolbar .form-control:focus,.rg9ui .pilgrims-toolbar .form-select:focus{background-color:#fff;border-color:#60a5fa;box-shadow:0 0 0 3px rgba(59,130,246,.15)}' +
+      '.rg9ui #regActiveFilters .badge{border-radius:999px;padding:5px 10px;font-weight:700}' +
+      '.rg9ui .table-responsive{max-height:calc(100vh - 210px);overflow:auto;padding:0!important;border-radius:14px!important;border-color:#e5eaf2!important}' +
+      '.rg9ui #registryTable{margin:0!important;border-color:#eef2f7}.rg9ui #registryTable td,.rg9ui #registryTable th{border-color:#eef2f7;padding:6px 6px}' +
+      '.rg9ui #registryTable thead th{position:sticky;top:0;z-index:3;background:#f1f5f9;color:#334155;font-weight:800;font-size:12px;box-shadow:inset 0 -2px 0 #cbd5e1;white-space:nowrap}' +
+      '.rg9ui #registryTable tbody tr:nth-child(even)>td{background:#fafcff}.rg9ui #registryTable tbody tr>td{transition:background-color .12s}' +
+      '.rg9ui #registryTable tbody tr:hover>td{background:#eaf3ff}.rg9ui #registryTable tbody tr.reg-selected>td{background:#dbeafe}' +
+      '.rg9ui #registryTable tbody tr{cursor:default}.rg9ui .rg9-st{border-radius:999px;padding:2px 9px}.rg9ui .rg9-st::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:currentColor;margin-inline-end:5px;vertical-align:middle}' +
+      '.rg9ui.rg9-dense #registryTable td,.rg9ui.rg9-dense #registryTable th{padding:2px 4px;font-size:11.5px}.rg9ui.rg9-dense #registryTable .btn-sm{padding:0 4px;font-size:11px}' +
+      '#mfColFilterPop.rgu-pop{border-radius:14px!important;box-shadow:0 18px 40px rgba(15,23,42,.22)!important;border:1px solid #e2e8f0!important;animation:rguIn .15s ease-out}';
+    document.head.appendChild(st);
+  }
+  var hd = sec.querySelector('.card-header');
+  if (hd && !document.getElementById('rguKpi')) {
+    var btns = hd.querySelector('.d-flex.gap-2');
+    if (btns && !document.getElementById('rguDense')) btns.insertAdjacentHTML('afterbegin', '<button class="btn btn-sm btn-outline-secondary" id="rguDense" onclick="rguDense_()" title="كثافة العرض: مضغوط / مريح">' + (sec.classList.contains('rg9-dense') ? '☰ مريح' : '≡ مضغوط') + '</button>');
+    var k = document.createElement('div'); k.id = 'rguKpi'; hd.appendChild(k);
+    var old = document.getElementById('rg9Legend'); if (old) old.remove();
+    k.innerHTML = '<div id="rg9Legend" class="d-flex flex-wrap align-items-center gap-1 mb-2"></div>';
+  }
+}
+function rguDense_() {
+  var sec = document.getElementById('section-registry'); if (!sec) return;
+  var on = sec.classList.toggle('rg9-dense');
+  try { localStorage.setItem('rg9_dense', on ? '1' : '0'); } catch (e) {}
+  var b = document.getElementById('rguDense'); if (b) b.textContent = on ? '☰ مريح' : '≡ مضغوط';
+}
+function rguKpi_(lg) {   // الدليل ⇒ عدّادات في رأس الشاشة (+ «الكل»)
+  if (!lg || !rguOn_() || !document.getElementById('rguKpi')) return;
+  if (lg.innerHTML && !lg.querySelector('.rgu-all')) lg.insertAdjacentHTML('afterbegin', '<span class="rg9-lg rgu-all' + (RG9_.f.st ? '' : ' on') + '" onclick="rguAll_()" title="' + (RG9_.f.st ? 'اضغط لإلغاء تصفية الحالة' : 'كل المعتمرين المعروضين') + '">' + (RG9_.f.st ? '✕ كل الحالات' : 'الكل <b>' + (RG9_.last || []).length + '</b>') + '</span>');
+}
+function rguAll_() { if (!RG9_.f.st) return; RG9_.f.st = ''; rg9Bar_(); renderRegistryTable(); }
 
 /* ----- تسجيل/تعديل مباشر في السجل العام ----- */
 function openRegistryForm(rec) {
@@ -18368,6 +19155,7 @@ function _bulkDeleteRegistry() {
 
 /* ----- طباعة السجل العام (الصفوف المُفلترة حالياً) ----- */
 function printGlobalRegistry() {
+  if (typeof rg9On_ === 'function' && rg9On_('regexp')) { rg9Open_(); return; }   // (V4.922) نافذة الطباعة/التصدير الجديدة — الإيقاف v922_off_regexp
   var rows = _registryFilteredRows();
   if (!rows.length) { alert('لا توجد صفوف للطباعة'); return; }
   var printedAt = (typeof _formatPrintTimestamp === 'function') ? _formatPrintTimestamp() : new Date().toLocaleString('ar-EG');
@@ -54528,6 +55316,7 @@ function vzLoad(force, silent) {
     VZ.files = res.files || []; VZ.prices = res.prices || []; VZ.reentryPrices = res.reentryPrices || []; VZ.transportPrices = res.transportPrices || []; VZ.companies = res.companies || [];
     VZ.trips = res.trips || []; VZ.clients = res.clients || []; VZ.agents = res.agents || [];
     try { vzDfMarks_(); } catch (eDf) {}   // (V4.897 · 680) علامة «افتراضي»
+    try { vzAlpLoad_(); } catch (eAlp) {}   // (V4.922 · 737) شارة «ربط جزئي — باقي N»
     VZ.statuses = (res.statuses || []).slice(); VZ.payStatuses = res.payStatuses || [];
     // (V4.767) حالات نسك مسار تُقبل كما هي: أي حالة موجودة في الملفات تظهر في قوائم الحالات والفلاتر
     VZ.files.forEach(function (f) { var s = f && f.status; if (s && VZ.statuses.indexOf(s) < 0) VZ.statuses.push(s); });
@@ -54721,7 +55510,7 @@ function vzMatchEx_(f, skipComp) {   // 🔗 (V4.378) skipComp: بلا فلتر 
   var to = mfDate(vzFV('vzF_to')); if (to && !isNaN(mfMs(to)) && !(mfMs(f.date) <= mfMs(to))) return false;
   // 🧳 (V4.171) المجموعات غير المربوطة بأي رحلة (لا رحلة أساسية ولا رحلات إضافية)
   var noTripEl = document.getElementById('vzF_noTrip');
-  if (noTripEl && noTripEl.checked && (mfStr(f.tripName) || mfStr(f.extraTrips))) return false;
+  if (noTripEl && noTripEl.checked && (mfStr(f.tripName) || mfStr(f.extraTrips)) && !vzAlpOf_(f)) return false;   // (V4.922 · 737) المربوطة جزئياً بتفضل ظاهرة لحد استكمال الربط
   return true;
 }
 /* 🧱 (V4.136) تعريف أعمدة جدول المجموعات — يُستخدَم لبناء الرأس (تصفية + ترتيب) ولقراءة
@@ -55384,7 +56173,7 @@ function vzRenderChips() {
   // 🧳 (V4.171) شريحة فلتر «غير مربوطة برحلة» (checkbox — لا يُقرأ بنفس منطق .value أعلاه)
   var noTripEl = document.getElementById('vzF_noTrip');
   if (noTripEl && noTripEl.checked) {
-    chips.push('<span class="vz-badge b" style="font-size:11px;padding:3px 8px;">🧳 غير مربوطة برحلة' +
+    chips.push('<span class="vz-badge b" style="font-size:11px;padding:3px 8px;">🧳 غير مربوطة برحلة' + (vzAlpOn_() ? ' <span class="text-muted" style="font-weight:400">(+ الربط الجزئي)</span>' : '') +
       ' <span style="cursor:pointer;font-weight:900;" onclick="document.getElementById(\'vzF_noTrip\').checked=false;vzRender();">✕</span></span>');
   }
   // 🔎 (V4.136) شرائح تصفية الأعمدة الديناميكية أيضاً — كل فلتر عمود بعلامة X خاصة به
@@ -55576,7 +56365,7 @@ function vzRender() {
       company: '<td title="' + vzEsc(f.company || '') + '">' + vzEsc(f.company || '—') + vzDfBadge_(f, 'co') + '</td>',
       agent: '<td title="' + vzEsc(f.agent || '') + '"><b style="color:#075c46;">' + vzEsc(f.agent || '—') + '</b></td>',
       visaCount: '<td><b>' + vzL(vzFmt(f.visaCount)) + '</b></td>',
-      clientTrip: '<td style="max-width:170px;text-align:right;font-size:10.5px;" title="' + vzEsc(clientTripTxt) + '">' + (vzEsc(clientTripTxt) || '—') + vzDfBadge_(f, 'cl') + '</td>',
+      clientTrip: '<td style="max-width:170px;text-align:right;font-size:10.5px;" title="' + vzEsc(clientTripTxt) + '">' + (vzEsc(clientTripTxt) || '—') + vzDfBadge_(f, 'cl') + vzAlpBadge_(f) + '</td>',
       makkahStay: '<td>' + (f.makkahIn || f.makkahOut ? vzL(f.makkahIn || '؟') + ' ← ' + vzL(f.makkahOut || '؟') : '—') + '</td>',
       makkahAgr: agrCell(mkH, mkAuto),
       madinahStay: '<td>' + (f.madinahIn || f.madinahOut ? vzL(f.madinahIn || '؟') + ' ← ' + vzL(f.madinahOut || '؟') : '—') + '</td>',
@@ -57062,18 +57851,46 @@ function vzAlAuto_(id, after) {
   VZ._alTried[id] = 1;
   vzMasarRpc_('vz_autolink', { p: { id: id, mode: 'preview' } }, function (r) {
     var P = (r && r.ok === true && r.plan) || {}, cur = (r && r.cur) || {}, m = +P.matched || 0, t = +P.total || 0;
-    if (!r || r.ok !== true || cur.trip || cur.nsel || !m || m * 2 < t) return;
+    if (!r || r.ok !== true || cur.trip || cur.nsel || !m || (m * 2 < t && !vzAlpSrv_())) return;   // (V4.922 · 737) الخادم بيربط الجاهز (حتى لو أقل من النص) والباقي بشارة «ربط جزئي»
     vzMasarRpc_('vz_autolink', { p: { id: id, mode: 'apply' } }, function (a) {
       if (!a || a.ok !== true || !a.written) return;
       try { var g = vzGet(id), T = a.trips || []; if (g && T.length && Array.isArray(a.selected)) {
         g.tripName = T[0].trip; g.extraTrips = T.slice(1).map(function (x) { return x.trip; }).join('\n'); g.selected = a.selected.slice();
-        g.breakdown = T.map(function (x) { return { name: x.trip, count: +x.n || 0 }; }); if (T[0].company) g.company = T[0].company; vzRender(); } } catch (e) {}
-      showToast('🧲 اتربطت المجموعة ' + (f.ref || '') + ' تلقائياً بـ ' + (a.trips || []).length + ' رحلة · ' + a.matched + ' معتمر من ' + a.total);
+        g.breakdown = T.map(function (x) { return { name: x.trip, count: +x.n || 0 }; }); if (T[0].company && !vzAlKeepCo_(g)) g.company = T[0].company; /* (737L) */ vzRender(); } } catch (e) {}
+      showToast('🧲 اتربطت المجموعة ' + (f.ref || '') + ' تلقائياً بـ ' + (a.trips || []).length + ' رحلة · ' + a.matched + ' معتمر من ' + a.total + (+a.matched < +a.total ? ' — ربط جزئي، باقي ' + (a.total - a.matched) : ''));
+      try { VZ._alpAt = 0; vzAlpLoad_(); } catch (eAlp) {}
       vzLoad(true, true); if (typeof after === 'function') after();
     });
   });
   return true;
 }
+/* (V4.922 · ملف 737) ربط المجموعة مع المزامنة نفسها: الخادم بيربط الجاهز بالجوازات وقت فتح المجموعة من مسار/وصول جوازاتها، والباقي «ربط جزئي».
+   vz_al_part ⇒ {id: {r: الباقي, n, t}} للمربوطة جزئياً (لسه بنفس الربط الآلي) ⇒ شارة «ربط جزئي — باقي N» + فلتر «غير مربوطة برحلة» بيعرضها لحد الاستكمال.
+   الإيقاف: localStorage.v922_off_vzalsync='1' (الخادم: p2 'vz_al_sync') */
+function vzAlpOn_() { try { return localStorage.getItem('v922_off_vzalsync') !== '1'; } catch (e) { return true; } }
+function vzAlpSrv_() { return vzAlpOn_() && !!(VZ._alp && VZ._alp.on); }
+function vzAlpLoad_() {
+  if (!vzAlpOn_() || VZ._alpBusy || (VZ._alpAt && Date.now() - VZ._alpAt < 3000)) return;
+  VZ._alpBusy = true;
+  var ok = vzMasarRpc_('vz_al_part', { p_v: (VZ._alp && VZ._alp.v) || null }, function (res) {
+    VZ._alpBusy = false; VZ._alpAt = Date.now(); if (!res || res.ok !== true || res.same) return;
+    var had = JSON.stringify((VZ._alp && VZ._alp.m) || {}); VZ._alp = { on: res.on !== false, v: res.v || null, m: res.on === false ? {} : (res.m || {}) };
+    if (had !== JSON.stringify(VZ._alp.m) && typeof vzRender === 'function') { try { vzRender(); } catch (e) {} }
+  });
+  if (!ok) VZ._alpBusy = false;
+}
+function vzAlpOf_(f) {
+  if (!f || !f.id || !vzAlpSrv_() || !(mfStr(f.tripName) || mfStr(f.extraTrips))) return null;
+  var x = (VZ._alp.m || {})[f.id]; return x && +x.r > 0 ? x : null;
+}
+function vzAlpBadge_(f) {
+  var x = vzAlpOf_(f); if (!x) return '';
+  var ms = x.miss || {}, why = [];
+  if (+ms.noPilgrim) why.push((+ms.noPilgrim) + ' مش في جدول المعتمرين'); if (+ms.noTrip) why.push((+ms.noTrip) + ' بلا رحلة معروفة'); if (+ms.taken) why.push((+ms.taken) + ' في مجموعة تأشيرات تانية');
+  return ' <span class="badge bg-warning text-dark vz-alp" style="font-size:9.5px" title="' + vzEsc('اتربط ' + x.n + ' من ' + x.t + ' جواز تلقائياً مع المزامنة' + (why.length ? ' — الباقي: ' + why.join('، ') : '') + ' · بتتكمّل لوحدها لما الباقي يتسجّل في رحلاتنا، ولحد كده بتظهر في «غير مربوطة برحلة»') + '">🧩 ربط جزئي — باقي ' + vzL(x.r) + '</span>';
+}
+// (737L) ملف مقفول («تم إصدار الموفا»/ليه قيد) وشركته مكتوبة ⇒ الربط ما بيغيّرش الشركة (نفس الخادم؛ vzLoad بيرجّع الحقيقة على أي حال)
+function vzAlKeepCo_(g) { return !!(g && mfStr(g.company) && (mfStr(g.entryNo) || g.status === 'تم إصدار الموفا')); }
 function vzAutoLinkGo_(id) {
   var ft = document.getElementById('vzAlFt'); if (ft) ft.innerHTML = '<span class="small text-muted">⏳ جارٍ الربط…</span>';
   vzMasarRpc_('vz_autolink', { p: { id: id, mode: 'apply' } }, function (r, why) {
@@ -57082,7 +57899,7 @@ function vzAutoLinkGo_(id) {
     // (V4.804) تحديث صف المجموعة فوراً (كان فتحها قبل وصول التحديث بيظهر المعتمرين مش مختارين)
     try { var f = vzGet(id), T = r.trips || []; if (f && r.written && T.length && Array.isArray(r.selected)) {
       f.tripName = T[0].trip; f.extraTrips = T.slice(1).map(function (t) { return t.trip; }).join('\n'); f.selected = r.selected.slice();
-      f.breakdown = T.map(function (t) { return { name: t.trip, count: +t.n || 0 }; }); if (T[0].company) f.company = T[0].company; vzRender(); } } catch (eAl) {}
+      f.breakdown = T.map(function (t) { return { name: t.trip, count: +t.n || 0 }; }); if (T[0].company && !vzAlKeepCo_(f)) f.company = T[0].company; /* (737L) */ vzRender(); } } catch (eAl) {}
     _showPopup(r.written ? '✓ اتربطت المجموعة بـ ' + (r.trips || []).length + ' رحلة · ' + r.matched + ' معتمر من ' + r.total : 'الربط هو هو — مفيش تغيير', 'success');
     vzLoad(true, true);
   });
@@ -71668,7 +72485,8 @@ function einvRjOpen_(u) {
       '<li>' + T('الرفض مسموح لحد ', 'Rejection allowed until ') + (isFinite(um) ? '<b dir="ltr">' + E(einvRjFmt_(um)) + '</b>' : T('المدة اللي البوابة بتحددها', 'the portal limit')) + T(' — بعدها لازم تطلب من المورد «إشعار دائن».', ' — after that, ask the supplier for a credit note.') + '</li>' +
       '<li>' + T('القيود وفواتير الشراء في البرنامج <b>مش بتتعدّل تلقائياً</b> — عدّلها بنفسك لو محتاج.', 'Ledger entries and purchase invoices in the app are <b>not changed automatically</b>.') + '</li></ul></div>' +
       '<div class="mb-2"><b>' + T('سبب الرفض', 'Reason for rejection') + ' <span class="text-danger">*</span></b> <span class="einv-mut small" id="einvRjN">0/60</span>' +
-      '<textarea id="einvRjTxt" class="form-control form-control-sm mt-1" style="display:block;width:100%" rows="2" maxlength="60" placeholder="' + E(T('مثلاً: البضاعة/الخدمة مش مطابقة للفاتورة (من 3 لـ 60 حرف)', 'e.g. goods/services do not match the invoice (3–60 characters)')) + '" oninput="einvRjChk_()"></textarea></div>' +
+      (einvRjRcOn_() ? [['buyer', T('بيانات المشتري خاطئة', 'Wrong buyer details')], ['invoice', T('بيانات الفاتورة خاطئة', 'Wrong invoice details')], ['other', T('أخرى', 'Other')]].map(function (o) { return '<label class="d-block"><input type="radio" name="einvRjRc" value="' + o[0] + '" onchange="einvRjChk_()"> ' + o[1] + '</label>'; }).join('') : '') +
+      '<textarea id="einvRjTxt" class="form-control form-control-sm mt-1" style="' + (einvRjRcOn_() ? 'display:none;' : 'display:block;') + 'width:100%" rows="2" maxlength="60" placeholder="' + E(T('مثلاً: البضاعة/الخدمة مش مطابقة للفاتورة (من 3 لـ 60 حرف)', 'e.g. goods/services do not match the invoice (3–60 characters)')) + '" oninput="einvRjChk_()"></textarea></div>' +
       '<div class="mb-2"><b>' + T('للتأكيد اكتب رقم المستند', 'To confirm, type the document number') + ' <span dir="ltr" class="einv-pill mu" style="user-select:none">' + E(iid) + '</span></b><input id="einvRjCf" class="form-control form-control-sm mt-1" style="display:block;width:100%" dir="ltr" autocomplete="off" oninput="einvRjChk_()"></div>' +
       '<div id="einvRjMsg" class="small mb-2"></div><div class="d-flex gap-2 justify-content-end"><button class="einv-btn" onclick="document.getElementById(\'einvRjOv\').remove()">' + T('احتفظ بالمستند', 'Keep document') + '</button>' +
       '<button class="einv-btn" id="einvRjGo" disabled style="background:#b91c1c;border-color:#b91c1c;color:#fff;opacity:.55" onclick="einvRjGo_()">🚫 ' + T('طلب الرفض', 'Request rejection') + '</button></div>' + einvRjLogHtml_(I.log);
@@ -71678,10 +72496,17 @@ function einvRjOpen_(u) {
 function einvRjVal_() {
   var tx = document.getElementById('einvRjTxt'), cf = document.getElementById('einvRjCf'), n = document.getElementById('einvRjN');
   var txt = tx ? tx.value.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim() : '', okR = txt.length >= 3 && txt.length <= 60;
-  if (n) n.textContent = txt.length + '/60';
+  if (einvRjRcOn_()) {   /* (V4.921) نفس أسباب الإلغاء: المشتري/الفاتورة ⇒ نفس النص اللي بيروح للبوابة في الإلغاء · أخرى ⇒ نص حر */
+    var rc = (document.querySelector('input[name="einvRjRc"]:checked') || {}).value || '';
+    if (tx) tx.style.display = rc === 'other' ? 'block' : 'none'; if (n) n.style.display = rc === 'other' ? '' : 'none';
+    if (rc && rc !== 'other') { txt = EINV_RJ_RC_[rc]; okR = true; } else if (!rc) okR = false;
+  }
+  if (n) n.textContent = (tx ? tx.value.replace(/\s+/g, ' ').trim().length : 0) + '/60';
   var okC = !!cf && !!EIRJ.cur && cf.value.trim() === String(EIRJ.cur.iid);
   return { txt: txt, ok: okR && okC, okR: okR, okC: okC };
 }
+var EINV_RJ_RC_ = { buyer: 'Wrong buyer details', invoice: 'Wrong invoice details' };   // = CX_REASON في edge einv (الإلغاء)
+function einvRjRcOn_() { try { return localStorage.getItem('v921_off_einvrjrc') !== '1'; } catch (e) { return true; } }
 function einvRjChk_() { var v = einvRjVal_(), b = document.getElementById('einvRjGo'); if (b) { b.disabled = !v.ok || !!EIRJ.busy; b.style.opacity = b.disabled ? '.55' : '1'; } return v; }
 function einvRjGo_() {
   var v = einvRjChk_(), C = EIRJ.cur, T = einvT_, E = einvE_, m = document.getElementById('einvRjMsg'), b = document.getElementById('einvRjGo'); if (!v.ok || !C || EIRJ.busy) return;
@@ -81546,6 +82371,9 @@ var KSW_DB_ = [
   ['cs_fix_release', 'acc', '452', 'إصلاح الشيتات: الإفراج', 'محجوز للمرحلة 3'],
   ['cs_qguard', 'acc', '453', 'حارس طابور الشيتات', ''],
   ['cs_fix_daily', 'acc', '454', 'إصلاح الشيتات: الملخص اليومي', 'الجرس + بوت الحسابات'],
+  ['cs_orphan', 'acc', '741', 'شيت الخزينة/البنك: قيود بلا صف', 'الكشف كل دقيقتين + القائمة في الشاشة'],
+  ['cs_recon', 'acc', '741', 'شيت الخزينة/البنك: المطابقة اليومية', 'الليلي 1:30 + «مطابقة الآن»'],
+  ['cs_orphan_tg', 'acc', '741', 'قيود بلا صف والمطابقة: تليجرام', 'بوت الحسابات'],
   ['csn', 'acc', '470', 'محرك شيتات العهد الجديد (csn)', 'موقوف ⇒ زي csn.kill'],
   ['csn_guard_transient', 'acc', '510', 'csn: تجاهل الأخطاء العابرة', ''],
   ['cust_ack_pg', 'acc', '510', 'تعديل قيد شيت من شاشة الاعتماد في القاعدة', ''],
@@ -81627,6 +82455,7 @@ var KSW_DB_ = [
   ['hb_party_chk', 'hotels', '579', 'الحجز: منع الحجز باسم مش في الشيت', 'موقوف ⇒ الحجز ينزل زي الأول'],
   ['hb_party_bkadd', 'hotels', '579', 'الحجز: تسجيل الأسماء لصاحب صلاحية الحجوزات', 'موقوف ⇒ للمدير بس'],
   ['hb_out_verify', 'hotels', '579', 'الحجز: تنبيه الحجز النازل ناقص في الشيت', ''],
+  ['hb_vc_log', 'hotels', '738', 'الحجز: تسجيل إصدار الفاوتشر في سجل الحجز', 'موقوف ⇒ الفاوتشر بيطلع من غير تسجيل'],
   ['cd_onl_page', 'acc', '581', 'العهد: المتصلين = فاتحين صفحة العهدة', 'موقوف ⇒ حضور البرنامج زي الأول'],
   ['lane_own', 'perf', '571', 'محركات القيود: ما تشغّلش نفسها بعد كتابة قيودها', ''],
   ['lane_tv', 'perf', '571', 'محركات القيود: بصمة محتوى الجداول بدل رقم النسخة', 'موقوف ⇒ أي حفظ يشغّل المحرك (زي الأول)'],
@@ -81696,7 +82525,7 @@ var KSW_DEV_ = [
   ['v739_off_hbren_carry', 'hotels', '', 'نقل الربط مع إعادة تسمية الطرف'], ['v739_off_linkall', 'hotels', '', 'البحث في كل الحسابات عند الربط'], ['v747_off_bkrenum', 'hotels', '', 'إعادة ترقيم الحجوزات'],
   ['v747_off_hbpdel', 'hotels', '', 'زر حذف طرف الحجوزات'], ['v747_off_rf_zero_hide', 'hotels', '', 'إخفاء رسوم الغرفة الصفرية'], ['v755_off_acikind', 'hotels', '', 'نوع تنبيه الربط'],
   ['v757_off_arrhide', 'hotels', '', 'إخفاء الأعمدة الفاضية في كشف الوصول'], ['v780_off_cabg', 'hotels', '', 'تخطّي مرآة الحجوزات بالخلفية'], ['v781_off_hbconn', 'hotels', '', 'موصل شيت الحجوزات (الإعدادات)'],
-  ['v909_off_balst', 'hotels', '', 'متابعة الأرصدة: الكشف الكامل والرجوع لنفس المكان'],
+  ['v909_off_balst', 'hotels', '', 'متابعة الأرصدة: الكشف الكامل والرجوع لنفس المكان'], ['v922_off_vclog', 'hotels', '', 'الحجز: تسجيل إصدار الفاوتشر في سجل الحجز'],
   ['lf_supa_off', 'google', '', 'القراءة السريعة من Supabase'], ['gas_local_off', 'google', '', 'تشغيل كود Apps Script بالمتصفح'],
   ['gas_edge_off', 'google', 'V4.484', 'دالة gas على Edge (إيقاف دائم)'], ['gas_edge_on', 'google', 'V4.491', 'دالة gas على Edge (تشغيل للتجربة)', '', 'inv'],
   ['edge_w_off', 'google', 'V4.528', 'الكتابة الآمنة عبر دالة gas'], ['edge_files_off', 'google', 'V4.673', 'محوّل الملفات على Supabase'],
@@ -85004,7 +85833,7 @@ function hbnBkHist_(key) {
   glSbRpc_('hbk', { p_op: 'history', p: { key: key } }).then(function (d) {
     var o = document.getElementById('glDlgBody'); if (!o) return; var R = (d && d.rows) || [], p2 = function (n) { return ('0' + n).slice(-2); };
     var ts = function (t) { var x = new Date(+t); return isNaN(x) || !t ? '' : p2(x.getDate()) + '/' + p2(x.getMonth() + 1) + '/' + x.getFullYear() + ' ' + p2(x.getHours()) + ':' + p2(x.getMinutes()); };
-    o.innerHTML = R.length ? '<div class="table-responsive" style="max-height:62vh"><table class="gl-tbl" style="font-size:12.5px"><thead><tr><th>الوقت</th><th>النوع</th><th>التفاصيل</th><th>قبل</th><th>بعد</th><th>بواسطة</th></tr></thead><tbody>' + R.slice().reverse().map(function (x) { return '<tr><td style="white-space:nowrap" dir="ltr">' + ts(x.ts) + '</td><td style="white-space:nowrap">' + glEsc(x.type) + '</td><td>' + glEsc(String(x.desc || '').replace(/\s*\((?:مباشرة|مباشرةً)\s+بشيت الحجوزات\)/g, '')) + '</td><td style="color:#b91c1c">' + glEsc(x.old) + '</td><td style="color:#15803d">' + glEsc(x['new']) + '</td><td style="font-weight:700;white-space:nowrap;">' + glEsc(String(x.user || '').replace(/\s*<[^>]*>/g, '').replace(/^غير محدد/, 'غير معروف (لم تُسجَّل هويته)')) + '</td></tr>'; }).join('') + '</tbody></table></div><div class="small text-muted mt-1">' + R.length + ' حدث — الأحدث أولاً</div>' : '<div class="text-center text-muted p-4">لا أحداث مسجّلة لهذا الحجز</div>';
+    o.innerHTML = R.length ? '<div class="table-responsive" style="max-height:62vh"><table class="gl-tbl" style="font-size:12.5px"><thead><tr><th>الوقت</th><th>النوع</th><th>التفاصيل</th><th>قبل</th><th>بعد</th><th>بواسطة</th></tr></thead><tbody>' + R.slice().reverse().map(function (x) { return '<tr><td style="white-space:nowrap" dir="ltr">' + ts(x.ts) + '</td><td style="white-space:nowrap">' + hbnHistType_(x.type) + '</td><td>' + glEsc(String(x.desc || '').replace(/\s*\((?:مباشرة|مباشرةً)\s+بشيت الحجوزات\)/g, '')) + '</td><td style="color:#b91c1c">' + glEsc(x.old) + '</td><td style="color:#15803d">' + glEsc(x['new']) + '</td><td style="font-weight:700;white-space:nowrap;">' + glEsc(String(x.user || '').replace(/\s*<[^>]*>/g, '').replace(/^غير محدد/, 'غير معروف (لم تُسجَّل هويته)')) + '</td></tr>'; }).join('') + '</tbody></table></div><div class="small text-muted mt-1">' + R.length + ' حدث — الأحدث أولاً</div>' : '<div class="text-center text-muted p-4">لا أحداث مسجّلة لهذا الحجز</div>';
   }, function (e) { var o = document.getElementById('glDlgBody'); if (o) o.innerHTML = '<div class="text-danger p-3">' + glEsc(e.message || e) + '</div>'; });
 }
 /* 📄 (V4.553) تأكيد الحجز (Definite/Tentative) داخل القسم — نفس مستند برنامج الحجوزات حرفياً، من بيانات القاعدة. طباعة · PDF نصّي · مشاركة */
@@ -85087,6 +85916,16 @@ function hbvcDocOf_(b, u) {   // المستند (HTML) + اسم الملف — �
   data.title = 'Hotel Voucher - ' + (b.inner || '') + ' - ' + p2(now.getDate()) + '-' + p2(now.getMonth() + 1) + '-' + now.getFullYear() + ' ' + p2(now.getHours()) + '-' + p2(now.getMinutes());
   return { html: hbctDoc_(lay, data), name: data.title, land: !!(lay.page && lay.page.land) };
 }
+/* 📜 (V4.922 · 738) تسجيل إصدار الفاوتشر في سجل الحجز: hbk2 'vcLog' ⇒ «إصدار فاوتشر» (مفيش تليجرام). نفس تكرار cfLog: مرة لكل (حجز + حالة) في الجلسة.
+   738 مش متطبّق / موقوف (p2 hb_vc_log) ⇒ بيفشل بصمت. الإيقاف: localStorage.v922_off_vclog='1' (مفيش تسجيل + السجل بيعرض النوع نص زي الأول). */
+function hbvcLogOn_() { try { return localStorage.getItem('v922_off_vclog') !== '1'; } catch (e) { return true; } }
+function hbvcLog_(b, u) {
+  if (!hbvcLogOn_() || !b || !b.inner) return; var st = /لاغ|ملغ/.test(b.status || '') ? 'cancelled' : (u && u.status === 'tentative' ? 'tentative' : 'confirmed');
+  HBN._vcLogged = HBN._vcLogged || {}; if (HBN._vcLogged[b.inner + '|' + st]) return; HBN._vcLogged[b.inner + '|' + st] = 1;
+  try { glSbRpc_('hbk2', { p_op: 'vcLog', p: { key: b.inner, status: st, client: b.client } }).then(function () {}, function () {}); } catch (e) {}
+}
+var HBN_HTYPE_ = { 'إصدار فاوتشر': ['🎫', 'فاوتشر', '#ede9fe', '#5b21b6'], 'إصدار تأكيد حجز': ['🧾', 'تأكيد حجز', '#dcfce7', '#166534'] };
+function hbnHistType_(t) { var m = hbvcLogOn_() && HBN_HTYPE_[t]; return m ? '<span class="gl-pill" title="' + glEsc(t) + '" style="background:' + m[2] + ';color:' + m[3] + ';font-weight:700">' + m[0] + ' ' + m[1] + '</span>' : glEsc(t); }
 function hbnBkVoucherGo_(kind, btn) {
   if (hbcfOn_() && HBCF_.pend) { var w8 = function () { HBCF_.pend = null; hbnBkVoucherGo_(kind, btn); }; HBCF_.pend.then(w8, w8); return; }   // استنى الشركة المُصدِرة
   if (hbvcStOn_() && HBVC_.pend) { var w9 = function () { HBVC_.pend = null; hbnBkVoucherGo_(kind, btn); }; HBVC_.pend.then(w9, w9); return; }   // استنى القالب الفعّال
@@ -85096,7 +85935,7 @@ function hbnBkVoucherGo_(kind, btn) {
   hbvcMem_('hbn_vc_last', { meal: u.meal, nat: u.nat, terms: u.terms === HBVC_TERMS_ ? null : u.terms });
   var M = hbvcMem_('hbn_vc_bk') || {}; delete M[b.inner]; M[b.inner] = { guest: u.guest, nat: u.nat, mobile: u.mobile, view: u.view }; var ks = Object.keys(M); ks.slice(0, Math.max(0, ks.length - 60)).forEach(function (k) { delete M[k]; }); hbvcMem_('hbn_vc_bk', M);
   var D = hbvcDocOf_(b, u), doc = D.html, name = D.name;
-  // سجل الإصدار: hbk2 cfLog بيسجّله «تأكيد حجز» + تنبيه تأكيد ⇒ مش مناسب للفاوتشر من غير تعديل في القاعدة ⇒ مفيش تسجيل لحد قرار المالك
+  hbvcLog_(b, u);   // 📜 (V4.922) سجل الإصدار — نفس مكان cfLog في التأكيد (قبل الطباعة/PDF/المشاركة)
   if (kind === 'print') { var prev = document.getElementById('hbkPrintFrame'); if (prev) prev.remove(); var f = document.createElement('iframe'); f.id = 'hbkPrintFrame'; f.style.cssText = 'position:fixed;left:-10000px;top:0;width:' + (D.land ? '297mm;height:210mm' : '210mm;height:297mm') + ';border:0;visibility:hidden';
     f.onload = function () { mfTopTitle_(name); setTimeout(function () { try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) {} setTimeout(function () { mfTopTitle_(''); }, 60000); }, 700); }; f.srcdoc = doc; document.body.appendChild(f); return; }
   try { btn.disabled = true; } catch (e) {} showToast('⏳ جارٍ تجهيز ملف PDF…');
@@ -85407,7 +86246,7 @@ function hbnBkForm_(b) {
     (edit ? '<div class="d-flex gap-2 flex-wrap mb-2"><span class="gl-pill">📍 ' + E(b.city) + '</span><span class="gl-pill">🔖 داخلي ' + E(b.inner || '—') + '</span>' + (b.qaid ? '<span class="gl-pill">🧾 قيد ' + E(b.qaid) + '</span>' : '') + '</div>' +
       (b.canEdit ? '' : '<div class="gl-note" style="margin:0 0 8px">العرض فقط — التعديل يحتاج صلاحية «تعديل» بشاشة الحجوزات.</div>') : '') +
     '<div class="hbf-g">' +
-      (edit ? '' : f('المدينة', '<select id="hbfCity" class="form-select form-select-sm"><option>مكة</option><option>المدينة</option></select>')) +
+      (edit ? '' : f('المدينة', '<select id="hbfCity" class="form-select form-select-sm" onchange="var w=document.getElementById(\'hbfView\');if(w)w.innerHTML=hbfViewOpts_(this.value,w.value)"><option>مكة</option><option>المدينة</option></select>')) +
       f('العميل *', '<div class="hbf-in">' + inp('hbfClient', edit ? b.client : '', '', 'hbnPartyList', edit ? ' readonly' : ' onchange="hbfPartyIn_(\'client\')"') + plus('client') + '</div>') +
       f('المورد', '<div class="hbf-in">' + inp('hbfSupplier', edit ? b.supplier : '', '', 'hbnPartyList', ' onchange="hbfPartyIn_(\'supplier\')"') + plus('supplier') + '</div>') +
       '<div id="hbfAdd" style="grid-column:1/-1"></div>' +
@@ -85417,6 +86256,7 @@ function hbnBkForm_(b) {
       f('رقم حجز الفندق / المورد', inp('hbfHref', edit ? b.hotelRef : '')) +
       f('تاريخ السداد (أوبشن)', dt('hbfOpt', edit ? b.opt : '')) +
       f('مسؤول البيع', inp('hbfAgent', edit ? b.agent : '', 'اكتب أو اختار من المسجّل', 'hbfAgL') + dl('hbfAgL', S.a)) +
+      (hbfViewOn_(b) ? f('الإطلالة', '<select id="hbfView" class="form-select form-select-sm"' + dis + '>' + hbfViewOpts_(edit ? b.city : 'مكة', edit ? b.view : 'CV') + '</select>') : '') +
     '</div>' +
     '<div class="table-responsive mt-2 hbf-w"><table class="gl-tbl" style="font-size:12px;width:100%;table-layout:fixed"><thead><tr><th></th>' + RT.map(function (r) { return '<th>' + r + '</th>'; }).join('') + '</tr></thead><tbody>' +
       '<tr><td class="fw-bold">عدد الغرف *</td>' + [0, 1, 2, 3].map(function (i) { return '<td>' + num('hbfR' + i, edit ? b.rooms[i] : '') + '</td>'; }).join('') + '</tr>' +
@@ -85435,6 +86275,10 @@ function hbnBkForm_(b) {
     hbfCalc_();
   }, 30);
 }
+/* (V4.922 · 736) الإطلالة في بيانات الحجز: CV افتراضي · KV/HV/PV لمكة بس · بتتحفظ بـ hbk 'bkview' (جدول hb_bk_view) بس لو اتغيرت. الإيقاف: localStorage.v922_off_bkview='1' */
+function hbfViewOn_(b) { try { if (localStorage.getItem('v922_off_bkview') === '1') return false; if (b) { if (b.view) localStorage.setItem('hbn_bkview_ok', '1'); return !!b.view; } return localStorage.getItem('hbn_bkview_ok') === '1'; } catch (e) { return false; } }
+function hbfViewOpts_(city, cur) { var o = hbvcViewOpts_(city); cur = o.indexOf(cur) >= 0 ? cur : 'CV'; return o.map(function (k) { return '<option value="' + k + '"' + (k === cur ? ' selected' : '') + '>' + k + ' — ' + HBVC_VIEW_[k][1] + '</option>'; }).join(''); }
+function hbfViewSet_(city, key, view) { return glSbRpc_('hbk', { p_op: 'bkview', p: { city: city, key: key, view: view } }); }
 function hbfSave_(btn, force) {
   var b = HBF.b, edit = !!b, v = function (id) { var e = document.getElementById(id); return e ? String(e.value || '').trim() : ''; };
   ['hbfCi', 'hbfCo', 'hbfOpt'].forEach(function (id) { var e = document.getElementById(id); if (e && e.value.trim()) e.value = hbnDmy_(e.value); });
@@ -85459,6 +86303,7 @@ function hbfSave_(btn, force) {
       if (r.duplicate) { back(); var m = r.match || {}; if (confirm('يوجد حجز مشابه لنفس العميل والفندق والتواريخ والغرف' + (m.innerRef ? ' (رقم ' + m.innerRef + (m.status ? ' — ' + m.status : '') + ')' : '') + '.\nتسجيل حجز جديد على أي حال؟')) hbfSave_(btn, true); return; }
       if (r.unknownParty && _pchk831_()) return hbfUnknownParty_(r.unknownParty, function () { hbfSave_(btn, force); }, back);   // (V4.831)
       if (r.ok === false || r.error) { back(); return _showPopup(r.error || 'تعذّر تسجيل الحجز', 'error'); }
+      var nv = v('hbfView'); if (nv && nv !== 'CV' && r.innerRef) hbfViewSet_(r.city || p.city, r.innerRef, nv).then(null, function (e) { showToast('⚠️ الإطلالة ما اتحفظتش: ' + ((e && e.message) || e), true); });   // (736)
       glDlgClose(); hbnAfterBkWrite_(hbfNewMsg_(r)); if (!r.held) hbkAfter_(r.glKey, 'new'); else if (_pnow834_()) hbfHeldWait_(r);
     }, function (e) { back(); _showPopup((e && e.message) || e, 'error'); });
     return;
@@ -85468,7 +86313,7 @@ function hbfSave_(btn, force) {
   rooms.forEach(function (n, i) { put(11 + i, n || '', b.rooms[i] || ''); });
   if (pr.c && b.costP) pr.c.forEach(function (n, i) { put(22 + i, n === null ? '' : n, b.costP[i]); });
   if (pr.s && b.saleP) pr.s.forEach(function (n, i) { put(26 + i, n === null ? '' : n, b.saleP[i]); });
-  if (!Object.keys(map).length) return showToast('لا توجد تعديلات');
+  var ev0 = (document.getElementById('hbfView') || {}).value; if (!Object.keys(map).length && !(ev0 && b.view && ev0 !== b.view)) return showToast('لا توجد تعديلات');   // (736) الإطلالة لوحدها تعديل
   btn.disabled = true; btn.innerHTML = '⏳ حفظ…';
   var gk = String(b.glKey || ''), cx = gk.indexOf('|');
   // (V4.831) المورد اتغيّر ⇒ لازم يكون موجود في شيت العملاء والموردين (عمود E) قبل الكتابة، وإلا الشيت يرفضه
@@ -85481,10 +86326,11 @@ function hbfSave_(btn, force) {
       if (st.v) document.getElementById('hbfSupplier').value = st.v; hbfSave_(btn, true);
     }, function () { hbfSave_(btn, true); });   // الفحص ما اشتغلش (القاعدة قبل 579) ⇒ زي الأول
   }
-  glSbRpc_('hbk', { p_op: 'bksave', p: { city: gk.slice(0, cx), key: gk.slice(cx + 1), fields: map } }).then(function (r) {
-    r = r || {}; glDlgClose();
+  var ev = v('hbfView'), vch = !!(ev && b.view && ev !== b.view), vp = vch ? hbfViewSet_(gk.slice(0, cx), gk.slice(cx + 1), ev) : Promise.resolve(null);   // (736) الإطلالة الأول (لو اتغيرت)
+  vp.then(function () { return glSbRpc_('hbk', { p_op: 'bksave', p: { city: gk.slice(0, cx), key: gk.slice(cx + 1), fields: map } }); }).then(function (r) {
+    r = r || {}; glDlgClose(); if (vch) b.view = ev;
     try { if (r.count && HBN.tab === 'statement') hstPushBk_(gk, r.diffs); } catch (eU) {}
-    hbnAfterBkWrite_('✅ حُفظ الحجز (' + (r.count || 0) + ' حقل) وظهر فوراً' + (r.qaid ? ' — له قيد: التعديل ينتظر المراجعة' : '')); if (r.count) hbkAfter_(gk, 'edit', r.diffs, r.key);
+    hbnAfterBkWrite_('✅ حُفظ الحجز (' + ((r.count || 0) + (vch ? 1 : 0)) + ' حقل) وظهر فوراً' + (r.qaid ? ' — له قيد: التعديل ينتظر المراجعة' : '')); if (r.count) hbkAfter_(gk, 'edit', r.diffs, r.key);
   }, function (e) { back(); _showPopup((e && e.message) || e, 'error'); });
 }
 function hbnBkNew_() {
@@ -86680,6 +87526,8 @@ function glRenderCash(kind) {
       (kind === 'custody' ? '<button class="btn btn-sm btn-warning fw-bold" onclick="glCustSheetDlg(GL._cash.custody.code)" title="ربط العهدة بشيت جوجل ومزامنته">🔗 شيت العهدة</button>' : '') +
       // 🏦 (V4.262) شيت للخزينة/البنك بنفس آلية العهد (أعمدة لكل عملة + عمود ok للمسجَّل من الشاشات)
       (kind === 'safe' || kind === 'bank' ? '<button class="btn btn-sm btn-warning fw-bold" onclick="glCustSheetDlg(GL._cash[\'' + kind + '\'].code)" title="ربط ' + (kind === 'bank' ? 'البنك' : 'الخزينة') + ' بشيت جوجل ومزامنته ومراجعة صفوفه">🔗 شيت ' + (kind === 'bank' ? 'البنك' : 'الخزينة') + '</button>' : '') +
+      csrlHdBtn_(kind) +   // 📜 (V4.922 · 740)
+      csoHdBtn_(kind) +   // ⚠️🧮 (V4.922 · 741)
       (kind === 'safe' ? '<button class="btn btn-sm btn-warning fw-bold" onclick="glCpDlg()" title="دفعات شاشة حسابات العملاء المسجلة تحت التسوية — حدد خزينتها أو بنكها">💵 توجيه الدفعات</button>' : '') +
     '</div>' +
     '<div class="gl-fbar">' +
@@ -86988,6 +87836,263 @@ function glCsApprove_(code, btn) {
   if (miss) askConfirm_(miss + ' صف محدد بلا حساب وسيبقى بانتظار الاعتماد — متابعة اعتماد ' + items.length + ' صف؟', go, { title: 'اعتماد', danger: false });
   else go();
 }
+/* 📜 (V4.922 · 740) سجل تعديلات شيت الخزينة/البنوك (طلب المالك 21/12 «صفوف اتمسحت من شيت الخزينة ومحدش عارف إيه»):
+   القاعدة بتقارن كل دفعة من موصل الشيت (أو كتابة من البرنامج) بالصورة اللي قبلها وتسجّل الصف المحذوف بقيمته والمعدّل قبل/بعد (cs_row_log — من غير عمود الرصيد).
+   الشاشة: cs_row_log_list (فلتر الشيت/الفترة/النوع/بحث) · الخلايا اللي اتغيرت متعلّمة (أعمدة البيانات بلون واضح، والباقي زي الرصيد بلون خفيف) ·
+   سطر «مسح جماعي» فيه زر نسخة الشيت قبلها CSV (الأدمن — cs_row_log_snap). زر 📜 لكل حركة في شاشة الخزينة/البنك = نفس السجل بالبحث برقم القيد.
+   الإيقاف: localStorage.v922_off_csrowlog='1' (الأزرار بتختفي والبيان بيرجع لعرضه القديم). */
+var CSRL_ = { st: {}, res: null };
+function csrlOn_() { try { return localStorage.getItem('v922_off_csrowlog') !== '1'; } catch (e) { return true; } }
+function csrlHdBtn_(kind) { return csrlOn_() && (kind === 'safe' || kind === 'bank') ? '<button class="btn btn-sm btn-light fw-bold" onclick="csrlOpen_({code:(glCashSt_()||{}).code||\'\'})" title="الصفوف اللي اتمسحت أو اتعدلت في شيت جوجل المربوط (من الموصل)">📜 سجل تعديلات الشيت</button>' : ''; }
+function csrlRowBtn_(code, eid) { return csrlOn_() && /^110/.test(String(code || '')) && eid ? '<button class="btn btn-sm btn-link p-0 me-1" title="سجل تعديلات/حذف الصف ده في شيت جوجل" onclick="event.stopPropagation();csrlOpen_({code:\'' + glJs(code) + '\',q:\'' + glJs(eid) + '\'})">📜</button>' : ''; }
+function csrlIso_(d) { var m = String(d || '').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/); return m ? m[3] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2) : null; }
+function csrlDmy_(ms) { var x = new Date(+ms + 2 * 3600e3), p = function (n) { return ('0' + n).slice(-2); }; return p(x.getUTCDate()) + '/' + p(x.getUTCMonth() + 1) + '/' + x.getUTCFullYear(); }
+function csrlAt_(ms) { var x = new Date(+ms + 2 * 3600e3), p = function (n) { return ('0' + n).slice(-2); }; return csrlDmy_(ms) + ' ' + p(x.getUTCHours()) + ':' + p(x.getUTCMinutes()); }   // توقيت القاهرة
+function csrlCell_(v) { if (v && typeof v === 'object' && v.$d !== undefined) return csrlDmy_(v.$d); return v == null ? '' : String(v); }
+function csrlColL_(i) { var s = '', n = i + 1; while (n > 0) { var m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; }
+function csrlOpen_(o) {
+  if (!csrlOn_()) return;
+  o = o || {}; var st = CSRL_.st = { code: o.code != null ? o.code : (CSRL_.st.code || ''), from: o.from || '', to: o.to || '', kind: o.kind || '', q: o.q || '' };
+  if (!o.from && !o.q) { var wk = new Date(Date.now() - 6 * 864e5); st.from = ('0' + wk.getDate()).slice(-2) + '/' + ('0' + (wk.getMonth() + 1)).slice(-2) + '/' + wk.getFullYear(); st.to = glToday(); }
+  var K = [['', 'الكل'], ['del', '🗑️ حذف'], ['mod', '✏️ تعديل'], ['mass', '⚠️ مسح جماعي'], ['add', '➕ إضافة'], ['err', '⛔ خطأ']];
+  glDlg('📜 سجل تعديلات شيت الخزينة / البنوك',
+    '<div class="gl-fbar" style="flex-wrap:wrap;gap:6px;align-items:center;">' +
+      '<select id="csrlCode" class="form-select form-select-sm" style="width:auto;min-width:200px;font-weight:700;" onchange="csrlLoad_()"><option value="">كل الشيتات</option>' + (st.code ? '<option value="' + glEsc(st.code) + '" selected>' + glEsc(st.code) + '</option>' : '') + '</select>' +
+      '<span class="gl-lbl" style="margin:0;">من</span><div style="width:120px;">' + glDateInput('csrlFrom', st.from) + '</div>' +
+      '<span class="gl-lbl" style="margin:0;">إلى</span><div style="width:120px;">' + glDateInput('csrlTo', st.to) + '</div>' +
+      '<select id="csrlKind" class="form-select form-select-sm" style="width:auto;" onchange="csrlLoad_()">' + K.map(function (k) { return '<option value="' + k[0] + '"' + (k[0] === st.kind ? ' selected' : '') + '>' + k[1] + '</option>'; }).join('') + '</select>' +
+      '<input id="csrlQ" class="form-control form-control-sm" style="flex:1;min-width:160px;" placeholder="🔎 بحث في الصف (رقم القيد / الإيصال / الاسم / المبلغ)" value="' + glEsc(st.q) + '" onkeydown="if(event.key===\'Enter\')csrlLoad_()">' +
+      '<button class="btn btn-sm btn-primary fw-bold" onclick="csrlLoad_()">🔄 عرض</button>' +
+    '</div>' +
+    '<div class="small text-muted mb-2">بيتسجل الصف اللي اتمسح بقيمته قبل الحذف، والصف اللي اتعدّل قبل/بعد — من شيت جوجل المربوط (الموصل) أو من البرنامج. ' +
+      '<span style="background:#fde68a;padding:0 4px;border-radius:4px;">لون واضح</span> = خلية بيانات اتغيرت · <span style="background:#f1f5f9;color:#64748b;padding:0 4px;border-radius:4px;">لون خفيف</span> = اتغيرت لوحدها (زي الرصيد). الإضافات مش بتتسجل.</div>' +
+    '<div id="csrlBox"><div class="text-muted small py-3">⏳ جاري التحميل…</div></div>', 1250);
+  csrlLoad_();
+}
+function csrlLoad_() {
+  var v = function (id) { return ((document.getElementById(id) || {}).value || '').trim(); }, st = CSRL_.st;
+  st.code = v('csrlCode'); st.from = v('csrlFrom'); st.to = v('csrlTo'); st.kind = v('csrlKind'); st.q = v('csrlQ');
+  var box = document.getElementById('csrlBox'); if (box) box.innerHTML = '<div class="text-muted small py-3">⏳ جاري التحميل…</div>';
+  var tk = CSRL_.tk = (CSRL_.tk || 0) + 1;
+  return glSbRpc_('cs_row_log_list', { p_code: st.code || null, p_from: csrlIso_(st.from), p_to: csrlIso_(st.to), p_kind: st.kind || null, p_limit: 300, p_q: st.q || null })
+    .then(function (res) { if (tk === CSRL_.tk) csrlRender_(res || {}); })
+    .catch(function (e) {
+      var m = String((e && e.message) || e || '');
+      var b = document.getElementById('csrlBox'); if (b && tk === CSRL_.tk) b.innerHTML = '<div class="alert alert-warning py-2 small">' + (/cs_row_log_list|PGRST202|Could not find/.test(m) ? 'ملف القاعدة 740 لسه ما اتطبقش — السجل هيبدأ يشتغل بعد تطبيقه.' : 'تعذّر التحميل: ' + glEsc(m)) + '</div>';
+    });
+}
+function csrlRender_(res) {
+  CSRL_.res = res; var st = CSRL_.st, box = document.getElementById('csrlBox'); if (!box) return;
+  var sel = document.getElementById('csrlCode'), names = {};
+  (res.codes || []).forEach(function (c) { names[c.c] = c.nm || c.c; });
+  if (sel) sel.innerHTML = '<option value="">كل الشيتات</option>' + (res.codes || []).map(function (c) { return '<option value="' + glEsc(c.c) + '"' + (c.c === st.code ? ' selected' : '') + '>' + glEsc(c.nm || c.c) + ' (' + glEsc(c.c) + ')</option>'; }).join('');
+  if (res.off) { box.innerHTML = '<div class="alert alert-secondary py-2 small">السجل موقوف من مفتاح الإيقاف (cs_row_log).</div>'; return; }
+  var rows = res.rows || [], fp = {}; (res.cols || []).forEach(function (i) { fp[i] = 1; });
+  var hasFp = !!(res.cols && res.cols.length), hdr = Array.isArray(res.hdr) ? res.hdr : null;
+  if (!rows.length) { box.innerHTML = '<div class="text-muted py-3 text-center">مفيش حذف أو تعديل متسجل في الفترة دي' + (st.q ? ' يطابق البحث' : '') + '.</div>'; return; }
+  var KL = { del: ['🗑️ حذف', '#fee2e2', '#991b1b'], mod: ['✏️ تعديل', '#fef3c7', '#92400e'], add: ['➕ إضافة', '#dcfce7', '#166534'], mass: ['⚠️ مسح جماعي / دفعة ناقصة', '#7f1d1d', '#fff'], err: ['⛔ خطأ في التسجيل', '#e5e7eb', '#374151'] };
+  var cnt = {}; rows.forEach(function (x) { cnt[x.k] = (cnt[x.k] || 0) + 1; });
+  var head = '<div class="d-flex gap-2 flex-wrap mb-2">' + Object.keys(cnt).map(function (k) { var L = KL[k] || [k, '#eee', '#333']; return '<span class="gl-pill" style="background:' + L[1] + ';color:' + L[2] + ';">' + L[0] + ': <b>' + cnt[k] + '</b></span>'; }).join('') +
+    (rows.length >= (res.lim || 300) ? '<span class="small text-muted">أول ' + rows.length + ' بس — ضيّق الفترة أو ابحث</span>' : '') + '</div>';
+  var tbl = function (x) {
+    var o = Array.isArray(x.o) ? x.o : null, n = Array.isArray(x.n) ? x.n : null, w = Math.min(16, Math.max(o ? o.length : 0, n ? n.length : 0, hdr && x.c === st.code ? Math.min(hdr.length, 16) : 0));
+    if (!w) return '';
+    var hd = '<tr><th style="width:52px;"></th>' + Array.from({ length: w }, function (_, i) { var t = hdr && x.c === st.code ? csrlCell_(hdr[i]) : ''; return '<th title="' + glEsc(t) + '">' + glEsc(t || csrlColL_(i)) + '</th>'; }).join('') + '</tr>';
+    var line = function (lbl, a, b, bg) {
+      return '<tr style="background:' + bg + ';"><td class="small fw-bold text-muted">' + lbl + '</td>' + Array.from({ length: w }, function (_, i) {
+        var v = csrlCell_(a[i]), ch = b && v !== csrlCell_(b[i]), strong = ch && (!hasFp || fp[i]);
+        return '<td class="csrl-c' + (ch ? (strong ? ' csrl-ch' : ' csrl-chl') : '') + '" style="' + (strong ? 'background:#fde68a;font-weight:800;' : ch ? 'background:#f1f5f9;color:#64748b;' : '') + '" title="' + glEsc(v) + '">' + glEsc(v) + '</td>';
+      }).join('') + '</tr>';
+    };
+    return '<div class="table-responsive" style="border:1px solid #e2e8f0;border-radius:8px;"><table class="gl-tbl" style="font-size:11.5px;margin:0;"><thead>' + hd + '</thead><tbody>' +
+      (o ? line('قبل', o, x.k === 'mod' ? n : null, x.k === 'del' ? '#fff1f2' : '#fff') : '') + (n && x.k !== 'err' ? line('بعد', n, x.k === 'mod' ? o : null, '#f0fdf4') : '') + '</tbody></table></div>';
+  };
+  var body = rows.map(function (x) {
+    var L = KL[x.k] || [x.k, '#eee', '#333'], meta = '';
+    if (x.k === 'mass') { var m = x.n || {}; if (m.big) L = ['📚 تغيير كبير في دفعة واحدة', '#e0e7ff', '#3730a3'];
+      meta = '<div class="small mt-1">' + (m.big ? 'اتمسح <b>' + (+m.del || 0) + '</b> صف واتعدّل <b>' + (+m.mod || 0) + '</b> مرة واحدة — اتسجل أول ' + (+m.cut || 0) + ' سطر بس'
+        : 'صفوف البيانات كانت <b>' + (+m.o || 0) + '</b> وبقت <b>' + (+m.n || 0) + '</b> — ممكن مسح جماعي أو مشكلة في الموصل' + (m.over ? ' · الفرق أكبر من حد المقارنة ⇒ الصفوف ما اتسجلتش واحد واحد (النسخة الكاملة قبلها محفوظة)' : m.cut ? ' · اتسجل أول ' + m.cut + ' سطر من المحذوف' : ' (الصفوف المحذوفة متسجلة تحت)')) + '.' +
+      (x.snap && GL.isAdmin ? ' <button class="btn btn-sm btn-outline-danger py-0" onclick="csrlSnap_(' + (+x.id) + ')">⬇️ نسخة الشيت قبلها (CSV)</button>' : '') + '</div>'; }
+    if (x.k === 'err') meta = '<div class="small mt-1 text-muted">' + glEsc((x.n || {}).e || '') + '</div>';
+    return '<div class="csrl-it" data-k="' + glEsc(x.k) + '" style="border:1px solid #e2e8f0;border-radius:12px;padding:8px 10px;margin-bottom:8px;background:#fff;">' +
+      '<div class="d-flex flex-wrap gap-2 align-items-center mb-1"><span class="gl-st" style="background:' + L[1] + ';color:' + L[2] + ';">' + L[0] + '</span>' +
+        '<b>' + glEsc(names[x.c] || x.c) + '</b><span class="gl-latin text-muted small">(' + glEsc(x.c) + ')</span>' +
+        (x.r ? '<span class="small">صف <b class="gl-latin">' + (+x.r) + '</b>' + (x.r0 ? ' <span class="text-muted">(كان ' + (+x.r0) + ')</span>' : '') + '</span>' : '') +
+        '<span style="flex:1;"></span><span class="small text-muted">👤 ' + glEsc(x.w || 'غير محدد') + '</span><span class="small gl-latin text-muted">🕒 ' + csrlAt_(x.at) + '</span></div>' +
+      meta + (x.k === 'mass' ? '' : tbl(x)) + '</div>';
+  }).join('');
+  box.innerHTML = head + body;
+}
+function csrlSnap_(id) {
+  glSbRpc_('cs_row_log_snap', { p_id: id }).then(function (r) {
+    if (!r || !r.ok || !Array.isArray(r.rows)) { _showPopup('النسخة مش موجودة'); return; }
+    var q = function (v) { v = csrlCell_(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+    var csv = '\ufeff' + r.rows.map(function (row) { return (Array.isArray(row) ? row : []).map(q).join(','); }).join('\n');
+    var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    a.download = 'sheet_' + (r.c || '') + '_before_' + csrlDmy_(r.at).replace(/\//g, '-') + '.csv'; document.body.appendChild(a); a.click(); setTimeout(function () { try { URL.revokeObjectURL(a.href); a.remove(); } catch (e) {} }, 1500);
+  }).catch(function (e) { _showPopup('تعذّر تنزيل النسخة: ' + glEsc((e && e.message) || e)); });
+}
+/* ⚠️🧮 (V4.922 · 741) شيت الخزينة/البنك: «قيود بلا صف» (قيد مسجّل من الشيت وصفه اتمسح) + «مطابقة الشيت» (رصيد الشيت مقابل البرنامج والفرق فين)
+   الإلغاء نفسه من مسار البرنامج العادي (glVoid ⇒ glVoidEntry) — البند بيتقفل لوحده لما القيد يتلغى. الإيقاف: localStorage.v922_off_csorph='1' */
+var CSO_ = { c: {}, tk: 0, rq: 0 };
+function csoOn_() { try { return localStorage.getItem('v922_off_csorph') !== '1'; } catch (e) { return true; } }
+function csoHdBtn_(kind) {
+  if (!csoOn_() || (kind !== 'safe' && kind !== 'bank')) return '';
+  return '<button id="glCsoBadge" class="btn btn-sm btn-danger fw-bold" style="display:none;" onclick="csoOpen_((glCashSt_()||{}).code||\'\')" title="قيود في البرنامج متسجلة من الشيت وصفها اتمسح من الشيت — الرصيد هيختلف لحد ما تتراجع">⚠️ قيود بلا صف</button>' +
+    '<button class="btn btn-sm btn-light fw-bold" onclick="csrOpen_((glCashSt_()||{}).code||\'\')" title="رصيد الشيت مقابل رصيد البرنامج، ولو فيه فرق: في أنهي يوم وبسبب أنهي قيد/صف">🧮 مطابقة الشيت</button>';
+}
+// العدّاد في رأس الشاشة: العدد بس (p_cnt) — مرة كل 5 دقايق للحساب بالكتير (أو بعد إجراء)
+function csoHdLoad_(force) {
+  var b = document.getElementById('glCsoBadge'), code = (glCashSt_() || {}).code || ''; if (!b || !code || !csoOn_()) return;
+  var c = CSO_.c[code], paint = function (r) {
+    var el = document.getElementById('glCsoBadge'); if (!el || ((glCashSt_() || {}).code || '') !== code) return;
+    var n = (r && +r.o) || 0, s = (r && +r.s) || 0;
+    el.style.display = n + s > 0 ? '' : 'none';
+    el.className = 'btn btn-sm fw-bold ' + (n > 0 ? 'btn-danger' : 'btn-outline-light');
+    el.textContent = n > 0 ? '⚠️ قيود بلا صف (' + n + ')' : '⏸ قيود بلا صف مؤجلة (' + s + ')';
+  };
+  if (c && !force && Date.now() - c.t < 300000) return paint(c.r);
+  CSO_.c[code] = { t: Date.now(), r: c ? c.r : null };   // منع نداءين مع بعض
+  glSbRpc_('cs_orphan_list', { p_code: code, p_cnt: true }).then(function (res) {
+    var r = (res && res.cnt && res.cnt[code]) || { o: 0, s: 0 }; CSO_.c[code] = { t: Date.now(), r: r }; paint(r);
+  }).catch(function () { CSO_.c[code] = { t: Date.now(), r: null }; });   // 741 لسه ما اتطبقش ⇒ من غير زرار
+}
+function csoAmt_(a) {
+  return Object.keys(a || {}).map(function (c) { var v = +a[c] || 0; return '<span class="gl-latin" style="color:' + (v < 0 ? '#b91c1c' : '#15803d') + ';">' + (v < 0 ? '⬆️ صادر ' : '⬇️ وارد ') + csoFmt_(Math.abs(v)) + '</span> ' + glEsc(GL_CUR_LBL_[c] || c); }).join(' + ');
+}
+function csoFmt_(n) { var v = Math.round((+n || 0) * 100) / 100, p = String(Math.abs(v)).split('.'); return (v < 0 ? '-' : '') + p[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (p[1] ? '.' + p[1] : ''); }
+function csoDmy_(d) { var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || '')); return m ? m[3] + '/' + m[2] + '/' + m[1] : glEsc(d || '—'); }
+function csoOpen_(code) {
+  if (!csoOn_()) return;
+  CSO_.code = code || '';
+  glDlg('⚠️ قيود في البرنامج صفها مش موجود في شيت الخزينة/البنك',
+    '<div class="d-flex flex-wrap gap-2 align-items-center mb-2"><select id="csoCode" class="form-select form-select-sm" style="width:auto;min-width:220px;font-weight:700;" onchange="CSO_.code=this.value;csoLoad_()">' +
+      '<option value="">كل الشيتات</option>' + (CSO_.code ? '<option value="' + glEsc(CSO_.code) + '" selected>' + glEsc(CSO_.code) + '</option>' : '') + '</select>' +
+      '<button class="btn btn-sm btn-outline-secondary" onclick="csoLoad_()">🔄</button></div>' +
+    '<div class="small text-muted mb-2">القيد ده اتسجل في البرنامج من صف في الشيت، والصف اتمسح بعدها (أو رقم القيد اتشال منه) — فرصيد البرنامج بقى مختلف عن الشيت. ' +
+      'لو الصف اتمسح عن قصد (المبلغ رجع / العملية ما تمتش) ⇒ <b>⛔ إلغاء القيد</b>. لو الصف هيترجع (اتمسح بالغلط أو بيتعدّل) ⇒ <b>⏸ الصف هيترجع</b> (تذكير بعد يوم). ' +
+      'البند بيتقفل لوحده لما الصف يرجع للشيت أو القيد يتلغى.</div>' +
+    '<div id="csoBox"><div class="text-muted small py-3">⏳ جاري التحميل…</div></div>', 1050);
+  csoLoad_();
+}
+function csoLoad_() {
+  var box = document.getElementById('csoBox'); if (!box) return;
+  var tk = CSO_.tk = CSO_.tk + 1, code = CSO_.code || '';
+  glSbRpc_('cs_orphan_list', { p_code: code || null }).then(function (res) { if (tk === CSO_.tk) csoRender_(res || {}); }).catch(function (e) {
+    var m = String((e && e.message) || e || ''), b = document.getElementById('csoBox');
+    if (b && tk === CSO_.tk) b.innerHTML = '<div class="alert alert-warning py-2 small">' + (/cs_orphan_list|PGRST202|Could not find/.test(m) ? 'ملف القاعدة 741 لسه ما اتطبقش — المتابعة هتبدأ بعد تطبيقه.' : 'تعذّر التحميل: ' + glEsc(m)) + '</div>';
+  });
+}
+function csoRender_(res) {
+  var box = document.getElementById('csoBox'); if (!box) return;
+  if (res.off) { box.innerHTML = '<div class="alert alert-secondary py-2 small">متابعة القيود بلا صف موقوفة من مفاتيح الإيقاف (cs_orphan).</div>'; return; }
+  var cnt = res.cnt || {}, sel = document.getElementById('csoCode'), code = CSO_.code || '';
+  if (code) CSO_.c[code] = { t: Date.now(), r: cnt[code] || { o: 0, s: 0 } };
+  if (sel) { var ks = Object.keys(cnt); if (code && ks.indexOf(code) < 0) ks.unshift(code);
+    sel.innerHTML = '<option value="">كل الشيتات</option>' + ks.map(function (k) { var c = cnt[k] || {}; return '<option value="' + glEsc(k) + '"' + (k === code ? ' selected' : '') + '>' + glEsc(c.nm || (GL.map[k] || {}).name || k) + ' (' + glEsc(k) + ')' + (+c.o ? ' — ' + c.o : '') + '</option>'; }).join(''); }
+  var R = res.rows || [], w = Object.keys(cnt).reduce(function (s, k) { return s + (+cnt[k].w || 0); }, 0), MS = res.mass || {};
+  var can = GL.isAdmin || (GL.can && GL.can.edit);
+  var head = (code && res.tgt === false ? '<div class="alert alert-secondary py-2 small">الحساب ده مش مربوط بشيت متابَع (الخزينة/البنوك أو العهد على المحرك الجديد).</div>' : '') +
+    Object.keys(MS).map(function (k) { return '<div class="alert alert-warning py-2 small mb-2">⚠️ <b>تغيير كبير في شيت ' + glEsc((cnt[k] || {}).nm || (GL.map[k] || {}).name || k) + '</b>: ' + (+MS[k].n || 0) +
+      ' قيد مش لاقيين رقمهم في الشيت مرة واحدة — ممكن صورة الشيت ناقصة أو تاب جديد أو مسح جماعي، فما اتسجلوش واحد واحد. راجع الشيت والموصل' + (csrlOn_() ? ' و📜 سجل التعديلات' : '') + '.</div>'; }).join('') +
+    (w ? '<div class="small text-muted mb-1">⏳ ' + w + ' قيد لسه تحت المهلة (' + (+res.grace || 30) + ' دقيقة — لو الصف اتعدّل أو اتربط تاني مش هيظهر).</div>' : '');
+  if (!R.length) { box.innerHTML = head + '<div class="text-success fw-bold py-3">✅ مفيش قيود بلا صف' + (code ? ' في الشيت ده' : '') + '.</div>'; csoHdLoad_(); return; }
+  box.innerHTML = head + R.map(function (x) {
+    var sn = x.s === 'snoozed';
+    return '<div class="p-2 mb-2 rounded" style="border:1px solid ' + (sn ? '#cbd5e1' : '#fecaca') + ';background:' + (sn ? '#f8fafc' : '#fff7f7') + ';">' +
+      '<div class="d-flex flex-wrap gap-2 align-items-center"><b class="gl-latin">' + glEsc(x.e) + '</b><span class="gl-latin">' + csoDmy_(x.d) + '</span>' + csoAmt_(x.a) +
+        (code ? '' : '<span class="small text-muted">' + glEsc((cnt[x.c] || {}).nm || x.c) + ' (' + glEsc(x.c) + ')</span>') +
+        (sn ? '<span class="gl-st" style="background:#e2e8f0;color:#334155;">⏸ الصف هيترجع' + (x.su ? ' — تذكير ' + csrlAt_(x.su) : '') + '</span>' : '') + '</div>' +
+      (x.t ? '<div class="small">📝 ' + glEsc(x.t) + '</div>' : '') +
+      '<div class="small" style="color:' + (x.nq ? '#1d4ed8' : '#9a3412') + ';">' + (x.nq ? '✍️ ' : '📍 ') + glEsc(x.h || '') + '</div>' +
+      (x.base ? '<div class="small text-muted">من قبل تشغيل المتابعة (ما اتبعتش عليه تليجرام)</div>' : '') +
+      '<div class="d-flex flex-wrap gap-1 mt-1">' +
+        (x.nq ? '' : '<button class="btn btn-sm btn-outline-danger" onclick="csoVoid_(\'' + glJs(x.e) + '\')">⛔ إلغاء القيد</button>') +
+        (sn ? '' : '<button class="btn btn-sm btn-outline-secondary" onclick="csoAct_(' + (+x.id) + ',\'snooze\')">⏸ الصف هيترجع</button>') +
+        '<button class="btn btn-sm btn-outline-primary" onclick="glShowEntry(\'' + glJs(x.e) + '\')">🔎 فتح القيد</button>' +
+        (csrlOn_() ? '<button class="btn btn-sm btn-outline-secondary" onclick="csrlOpen_({code:\'' + glJs(x.c) + '\',q:\'' + glJs(x.e) + '\'})" title="سجل تعديلات الشيت (740)">📜</button>' : '') +
+        (can ? '<button class="btn btn-sm btn-link text-muted" title="القيد صح ومش محتاج صف في الشيت — مش هيتنبّه تاني" onclick="csoAct_(' + (+x.id) + ',\'resolve\')">✔ إبقاء من غير صف</button>' : '') +
+      '</div></div>';
+  }).join('');
+  csoHdLoad_();
+}
+function csoVoid_(id) {
+  glDlgClose(); glVoid(id, 'مرحّل');
+  [8000, 25000].forEach(function (ms) { setTimeout(function () { csoHdLoad_(true); }, ms); });   // البند بيتقفل لوحده بعد الإلغاء
+}
+function csoAct_(id, act) {
+  var go = function () {
+    glSbRpc_('cs_orphan_act', { p_id: id, p_act: act }).then(function () { showToast(act === 'snooze' ? '⏸ هيتنبّه تاني بعد يوم لو الصف ما رجعش' : '✔ اتقفل'); csoLoad_(); })
+      .catch(function (e) { _showPopup('تعذّر: ' + glEsc((e && e.message) || e), 'warning'); });
+  };
+  if (act === 'resolve') askConfirm_('إبقاء القيد في البرنامج من غير صف في الشيت؟ (رصيد البرنامج هيفضل مختلف عن الشيت بمبلغه، ومش هيتنبّه تاني)', go, { title: 'إبقاء من غير صف', danger: false });
+  else go();
+}
+// 🧮 المطابقة
+function csrOpen_(code) {
+  if (!csoOn_() || !code) return;
+  CSO_.rc = code;
+  glDlg('🧮 مطابقة الشيت مع البرنامج — ' + glEsc((GL.map[code] || {}).name || code),
+    '<div class="d-flex flex-wrap gap-2 align-items-center mb-2"><button id="csrRun" class="btn btn-sm btn-primary fw-bold" onclick="csrRun_()">🧮 مطابقة الآن</button>' +
+      '<span id="csrSt" class="small text-muted"></span></div><div id="csrBox"><div class="text-muted small py-3">⏳ جاري التحميل…</div></div>', 1050);
+  csrLoad_();
+}
+function csrLoad_(poll) {
+  var code = CSO_.rc; if (!document.getElementById('csrBox')) return Promise.resolve(null);
+  return glSbRpc_('cs_recon_get', { p_code: code }).then(function (r) { if (CSO_.rc === code) csrRender_(r || {}); return r; }).catch(function (e) {
+    var m = String((e && e.message) || e || ''), b = document.getElementById('csrBox');
+    if (b) b.innerHTML = '<div class="alert alert-warning py-2 small">' + (/cs_recon_get|PGRST202|Could not find/.test(m) ? 'ملف القاعدة 741 لسه ما اتطبقش — المطابقة هتشتغل بعد تطبيقه.' : 'تعذّر التحميل: ' + glEsc(m)) + '</div>';
+    return null;
+  });
+}
+function csrRun_() {
+  var code = CSO_.rc, st = document.getElementById('csrSt'), btn = document.getElementById('csrRun'), t0 = Date.now() - 5000;
+  if (btn) btn.disabled = true;
+  glSbRpc_('cs_recon_run', { p_code: code }).then(function (r) {
+    if (r && r.recent) { if (st) st.textContent = 'اتعملت مطابقة من أقل من دقيقتين — دي آخر نتيجة.'; if (btn) btn.disabled = false; return csrLoad_(); }
+    if (r && r.peak) { if (st) st.textContent = '⏳ في الطابور — وقت الذروة (1–5 العصر): الشيت الكبير ده هيتطابق بعد 5، افتح الشاشة بعدها.'; if (btn) btn.disabled = false; return; }
+    if (st) st.textContent = r && r.peak ? '⏳ في الطابور — وقت الذروة (1–5 العصر): الشيت الكبير ده هيتطابق بعد 5.' : '⏳ في الطابور — النتيجة خلال دقيقتين تقريباً…';
+    var rq = CSO_.rq = CSO_.rq + 1, n = 0, tick = function () {
+      if (rq !== CSO_.rq || !document.getElementById('csrBox')) return;
+      csrLoad_().then(function (g) {
+        var done = g && g.last && +g.last.at >= t0;
+        if (done || ++n >= 30) { if (btn) btn.disabled = false; if (st) st.textContent = done ? '' : 'لسه ما خلصتش — جرّب تفتح الشاشة تاني بعد شوية.'; return; }
+        setTimeout(tick, 6000);
+      });
+    };
+    setTimeout(tick, 6000);
+  }).catch(function (e) { if (btn) btn.disabled = false; _showPopup('تعذّر: ' + glEsc((e && e.message) || e), 'warning'); });
+}
+function csrCur_(o, sg) { return Object.keys(o || {}).map(function (c) { var v = +o[c] || 0; return '<span class="gl-latin" dir="ltr">' + (sg && v > 0 ? '+' : '') + csoFmt_(v) + '</span> ' + glEsc(GL_CUR_LBL_[c] || c); }).join(' · ') || '0'; }
+function csrRender_(g) {
+  var box = document.getElementById('csrBox'); if (!box) return;
+  if (g.off) { box.innerHTML = '<div class="alert alert-secondary py-2 small">المطابقة موقوفة من مفاتيح الإيقاف (cs_recon).</div>'; return; }
+  if (g.tgt === false) { var b0 = document.getElementById('csrRun'); if (b0) b0.disabled = true; box.innerHTML = '<div class="alert alert-secondary py-2 small">الحساب ده مش مربوط بشيت متابَع.</div>'; return; }
+  var L = g.last, r = L && L.res;
+  var hist = (g.hist || []).length > 1 ? '<div class="small text-muted mt-2">آخر أيام: ' + g.hist.map(function (h) { return '<span class="gl-latin">' + glEsc(h.dy) + '</span> ' + (h.ok ? '✅' : '⚠️ ' + csrCur_(h.df, true)); }).join(' · ') + '</div>' : '';
+  if (!r) { box.innerHTML = '<div class="text-muted py-2">لسه ما اتعملتش مطابقة للشيت ده' + (g.q ? ' (فيه طلب في الطابور)' : '') + ' — اضغط «🧮 مطابقة الآن».</div>'; return; }
+  if (r.ok === false) { box.innerHTML = '<div class="alert alert-warning py-2 small">❌ ' + glEsc(r.err || 'تعذّرت المطابقة') + '</div>' + hist; return; }
+  var K = { L: ['مبلغ الصف غير القيد', '#fef3c7'], S: ['صف مالوش قيد', '#e0f2fe'], G: ['قيد مالوش صف', '#fee2e2'] };
+  var html = '<div class="small text-muted mb-1">🕒 ' + csrlAt_(L.at) + ' · ' + (L.src === 'night' ? 'المطابقة الليلية' : '👤 ' + glEsc(L.by || '')) + (L.ms ? ' · ' + (L.ms / 1000).toFixed(1) + ' ث' : '') + '</div>' +
+    '<div class="p-2 rounded mb-2" style="background:' + (r.eq ? '#ecfdf5' : '#fef2f2') + ';line-height:2;">📄 رصيد الشيت: <b>' + csrCur_(r.sheet) + '</b><br>💻 البرنامج: <b>' + csrCur_(r.gl) + '</b><br>' +
+      (r.eq ? '<b style="color:#15803d;">✅ متطابق</b>' : '⚖️ الفرق (الشيت − البرنامج): <b style="color:#b91c1c;">' + csrCur_(r.diff, true) + '</b>') +
+      (r.open ? '<br>📦 منه قبل صف البداية <span class="gl-latin">' + glEsc(r.sr) + '</span> (صفوف قديمة مش مربوطة بأرقام قيود): ' + csrCur_(r.open, true) : '') + '</div>';
+  (r.days || []).forEach(function (d) {
+    html += '<div class="mb-2 p-2 rounded" style="border:1px solid #e2e8f0;"><div class="mb-1">📅 <b class="gl-latin">' + glEsc(d.d || 'من غير تاريخ') + '</b> — الفرق ' + csrCur_(d.df, true) + '</div>' +
+      '<table class="table table-sm mb-0" style="font-size:12.5px;"><thead><tr><th>السبب</th><th>القيد</th><th>الصف</th><th>الشيت</th><th>البرنامج</th><th>البيان</th></tr></thead><tbody>' +
+      (d.it || []).map(function (i) {
+        var k = K[i.k] || [i.k, '#fff'];
+        return '<tr><td><span class="gl-st" style="background:' + k[1] + ';">' + k[0] + '</span></td>' +
+          '<td>' + (i.k !== 'S' && i.id ? '<a href="#" class="gl-latin" onclick="event.preventDefault();glShowEntry(\'' + glJs(i.id) + '\')">' + glEsc(i.id) + '</a>' : glEsc(i.id || '')) + '</td>' +
+          '<td class="gl-latin">' + (Array.isArray(i.r) ? i.r.map(function (x) { return +x; }).join('، ') : '') + '</td>' +
+          '<td class="gl-latin" dir="ltr">' + (i.s != null ? csoFmt_(i.s) : '') + '</td><td class="gl-latin" dir="ltr">' + (i.g != null ? csoFmt_(i.g) : '') + '</td>' +
+          '<td>' + glEsc(i.t || '') + (i.bd ? ' <span class="text-muted">(تاريخ الشيت ' + glEsc(i.bd) + ')</span>' : '') + '</td></tr>';
+      }).join('') + (+d.n > (d.it || []).length ? '<tr><td colspan="6" class="text-muted">… و' + (+d.n - (d.it || []).length) + ' كمان</td></tr>' : '') + '</tbody></table></div>';
+  });
+  if (+r.nd > (r.days || []).length) html += '<div class="small text-muted">… و' + (+r.nd - (r.days || []).length) + ' يوم أقدم فيهم فرق</div>';
+  if (r.paired) html += '<div class="small text-muted">🔗 ' + r.paired + ' صف من غير رقم قيد اتقابل مع قيد بنفس المبلغ (مش فرق).</div>';
+  box.innerHTML = html + hist;
+}
 function glCashSt_() { return (GL._cash || {})[GL._trKind || 'safe'] || {}; }
 function glCashNew_(vk) { GL._vMainPreset = glCashSt_().code; glNew(vk); }
 function glTrToday() { var st = glCashSt_(), t = glToday(); st.from = t; st.to = t; glRenderCash(GL._trKind); }
@@ -86997,6 +88102,7 @@ function glTrMonth() { var st = glCashSt_(), t = glToday(); st.from = '01/' + t.
 function glTrFull_(code) { return (GL._trFull || (GL._trFull = {}))[code]; }
 function glLoadTreasury(force) {
   var b = document.getElementById('glTrBox'), st = glCashSt_(); if (!b || !st.code) return;
+  try { csoHdLoad_(); } catch (eCso) {}   // ⚠️ (741) عدّاد «قيود بلا صف»
   var code = st.code, f = glTrFull_(code);
   if (f && !force) {
     glTrShow_();
@@ -87169,6 +88275,7 @@ function glDrawTreasury() {
         '<button class="btn btn-sm btn-link p-0 me-1" title="عرض" onclick="glShowEntry(\'' + glJs(x.entryId) + '\')">👁</button>' +
         (glCanEditPosted_(eo) ? '<button class="btn btn-sm btn-link p-0 me-1" title="تعديل" onclick="glEditEntry(\'' + glJs(x.entryId) + '\')">✏️</button>' : '') +
         (isVch ? '<button class="btn btn-sm btn-link p-0 me-1" title="طباعة الإيصال" onclick="glPrintVoucher(\'' + glJs(x.entryId) + '\')">🖨️</button>' : '') +
+        csrlRowBtn_(st.code, x.entryId) +   // 📜 (V4.922 · 740) سجل الصف في شيت جوجل
         (GL.isAdmin && !x.auto && glV853On_('gl_void_btn') ? '<button class="btn btn-sm btn-link text-danger p-0" title="إلغاء / حذف" onclick="glEntDelete(\'' + glJs(x.entryId) + '\',\'مرحّل\')">🗑️</button>' :   // (V4.853)
          GL.isAdmin ? '<button class="btn btn-sm btn-link text-danger p-0" title="حذف" onclick="glEntDeleteNow(\'' + glJs(x.entryId) + '\',' + (x.auto ? 1 : 0) + ')">🗑️</button>' :
           (GL.can.del && !x.auto ? '<button class="btn btn-sm btn-link text-danger p-0" title="إلغاء" onclick="glEntDelete(\'' + glJs(x.entryId) + '\',\'مرحّل\')">🗑️</button>' : '')) +
@@ -92851,7 +93958,7 @@ var HBVC_VIEW_ = { KV: ['Kaaba View', 'إطلالة على الكعبة'], HV: [
 /* (V4.921 · المالك) الافتراضي CV للكل · KV/HV/PV لحجوزات مكة بس · الإطلالة بتتفتكر لكل حجز (ولو الحجز فيه b.view بيتاخد منه) */
 function hbvcIsMk_(city) { return /مكة|mk|makk|mecca/i.test(String(city || '')); }
 function hbvcViewOpts_(city) { return hbvcIsMk_(city) ? ['CV', 'KV', 'HV', 'PV'] : ['CV']; }
-function hbvcViewDef_(b, bk) { var o = hbvcViewOpts_(b && b.city), k = hbvcViewKey_((bk && bk.view) || (b && b.view)); return o.indexOf(k) >= 0 ? k : 'CV'; }
+function hbvcViewDef_(b, bk) { var o = hbvcViewOpts_(b && b.city), k = hbvcViewKey_(b && b.view ? b.view : (bk && bk.view));   /* (736) إطلالة الحجز الأول، وبعدها المحفوظ على الجهاز */ return o.indexOf(k) >= 0 ? k : 'CV'; }
 function hbvcViewKey_(v) { var k = String(v || '').toUpperCase().replace(/[^A-Z]/g, ''); return HBVC_VIEW_[k] ? k : ''; }
 var HBVC_RT_ = [['DBL', 'Double', 'ثنائية', 2], ['TPL', 'Triple', 'ثلاثية', 3], ['Quad', 'Quad', 'رباعية', 4], ['C.Quad', 'Quint', 'خماسية', 5]];
 function hbvcHijri_(d) {
