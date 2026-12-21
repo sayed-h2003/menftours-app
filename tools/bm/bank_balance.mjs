@@ -83,6 +83,7 @@ async function guardRoute(route) {
   if (BELL.open && !['GET', 'HEAD', 'OPTIONS'].includes(String(m).toUpperCase())) bellNg(m, u, g.ok ? 'allowed' : 'blocked', g.rule);
   // (V4.898) حركات البطاقات (POST استعلام) مسموحة بس جوه خطوة البطاقات — الإيقاف: BM_CARDS_POST=0 (يمنعها خالص)
   if (g.ok && g.rule === 'card-transactions' && (!CARDS.run || env.BM_CARDS_POST === '0')) {
+    if (R && R.cards && !CARDS.run) R.cards.page_late = (R.cards.page_late || 0) + 1;   // (V4.918) طلب الصفحة وصل بعد خطوة البطاقات — للتقرير بس
     if (guardBump('blocked', m, u, 'cards-not-running')) log('BLOCK ' + m + ' ' + L.maskUrlForLog(u) + ' (cards-not-running)');
     return route.abort('blockedbyclient');
   }
@@ -1179,7 +1180,7 @@ async function cardsRead() {
   if (!CARDS.on || timedOut || !LOGGED_IN) { R.cards = { st: CARDS.on ? 'skip' : 'off' }; log('cards ' + R.cards.st); return; }
   const prev = curPage; curPage = 'cards'; const t0 = Date.now(), C = R.cards = { st: 'run', n_cards: 0, n_tx: 0, rej: 0, nav: [] }; CARDS.run = true;
   const DIAG = env.BM_DIAG !== '0'; if (DIAG) PH.net = []; const diags = [];   // (V4.898) تشخيص «مفيش بطاقات» ولا «المسار غلط». الإيقاف: BM_DIAG=0
-  const budget = () => Date.now() - t0 < (Number(env.BM_CARDS_MS) || (SCOPE === 'cards' ? 100000 : 40000)) && !timedOut;   // (V4.914) زرار البطاقات ⇒ ميزانية أكبر
+  const bMs = Number(env.BM_CARDS_MS) || (SCOPE === 'cards' ? 100000 : 40000), budget = () => Date.now() - t0 < bMs && !timedOut;   // (V4.914) زرار البطاقات ⇒ ميزانية أكبر
   const waitCards = (ms) => page.waitForResponse((r) => /\/api\/corporate\//i.test(r.url()) && /card/i.test(r.url()) && (r.request().method() === 'GET' || (r.request().method() === 'POST' && L.guard('POST', r.url(), ORIGIN).rule === 'card-transactions')) && r.status() < 400, { timeout: ms }).then(() => true, () => false);
   try {
     // ① قائمة بطاقات الخصم — بالرابط المباشر (GET) زي صفحات التحويلات
@@ -1220,6 +1221,13 @@ async function cardsRead() {
       if (!budget()) { C.cut = true; break; }
       CARDS.cur = c; CARDS.txUrl = ''; const n0 = CARDROWS.length;
       if (c.id) { const p = waitCards(10000); let ok = false; try { await page.goto(ORIGIN + '/bmonlinebusiness/cards/debit-cards/' + encodeURIComponent(c.id) + '/transactions', { waitUntil: 'domcontentloaded', timeout: 20000 }); ok = await p; } catch { /* */ } await sleep(ok ? 700 : 300); C.nav.push('card:' + (ok ? 'ok' : 'ok0')); }
+      // (V4.918) job 425: صفحة البطاقة بعتت طلب الحركات بعد ما خطوة البطاقات خلصت (اتمنع cards-not-running) ⇒ نستنى طلب الصفحة نفسه (ردّه بيتقري + جسمه بيتعاد بفترة أطول). الإيقاف: BM_CARDS_PAGEWAIT=0
+      if (CARDROWS.length === n0 && !CARDS.pageBody && c.id && env.BM_CARDS_PAGEWAIT !== '0' && budget()) {
+        // (V4.918 · مراجعة الاختبار الشامل) الانتظار ما ياكلش وقت الاستعلام المباشر بعده: نسيب ≥ 15 ث من ميزانية البطاقات (المزامنة العادية 40 ث)
+        const w = Math.min(Math.max(3000, Math.min(40000, Number(env.BM_CARDS_PAGEWAIT) || 20000)), bMs - (Date.now() - t0) - 15000);
+        const got = w < 3000 ? false : await page.waitForResponse((r) => r.request().method() === 'POST' && L.guard('POST', r.url(), ORIGIN).rule === 'card-transactions', { timeout: w }).then(() => true, () => false);
+        if (got) await sleep(600); C.nav.push('pagewait:' + (got ? 'ok' : w < 3000 ? 'skip' : 'none'));
+      }
       if (CARDROWS.length === n0 && budget()) {
         const tab = await firstVisible(['[role="tab"]:has-text("حركات البطاقة")', 'a:has-text("حركات البطاقة")', 'button:has-text("حركات البطاقة")', 'li:has-text("حركات البطاقة")', 'div[id*="tab-header"]:has-text("حركات البطاقة")']);
         if (tab) { const p = waitCards(8000); try { await tab.click({ timeout: 4000 }); } catch { /* */ } const ok = await p; await sleep(600); C.nav.push('tab:' + (ok ? 'ok' : 'ok0')); }

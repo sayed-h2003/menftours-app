@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V4.917  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V4.918  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -13403,7 +13403,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "4.917";
+var CLIENT_APP_VERSION = "4.918";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -39188,6 +39188,7 @@ function _accPrint_(scope, tripOnly, mode, tripFilter, merge, summaryOnly, showS
   // 🗓️ (V4.90) تاريخ الطباعة بأرقام لاتينية — يُضاف لاسم الكشف نفسه (عنوان الصفحة/ملف الـPDF) بطلب صريح،
   // بمعزل عن stamp (المعروض كنص «تاريخ الطباعة» داخل الكشف) لأنه بصيغة بلا فواصل تصلح كاسم ملف
   var printDateStr = ('0' + now.getDate()).slice(-2) + '-' + ('0' + (now.getMonth() + 1)).slice(-2) + '-' + now.getFullYear() + ' ' + ('0' + now.getHours()).slice(-2) + '-' + ('0' + now.getMinutes()).slice(-2);   // (V4.722) اسم الملف: كشف حساب <العميل> dd-mm-yyyy HH-mm
+  var _stNmPre = (function () { try { if (localStorage.getItem('v918_off_stmtname') === '1') return 'كشف حساب '; } catch (eN) {} return ''; })();   // (V4.918) طلب المالك 21/12: اسم الملف = اسم العميل + التاريخ + وقت الطباعة (من غير «كشف حساب»). الإيقاف: localStorage.v918_off_stmtname='1'
   // 🔄 (V4.25) ترتيب الرحلات بتاريخ السفر — ضروري لتسلسل الرصيد المرحّل من رحلة لأخرى بنفس منطق ملخص كشف الحساب
   var parseD_ = function(s) {
     var m = String(s || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
@@ -39510,7 +39511,7 @@ function _accPrint_(scope, tripOnly, mode, tripFilter, merge, summaryOnly, showS
   var tripOnlyDisp = scope === 'trip' ? _accTripDisplay_(tripOnly) : '';
   // 🗓️ (V4.90) تاريخ الطباعة يُضاف لعنوان الصفحة — هو ما يستخدمه المتصفح كاسم افتراضي عند
   // «طباعة/حفظ PDF» من نافذة الطباعة مباشرة (بخلاف وضع PDF عبر السيرفر، له اسم ملف منفصل أدناه)
-  var doc = '<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8"><title>كشف حساب ' + esc(d.client) + (scope === 'trip' ? ' ' + esc(tripOnlyDisp) : '') + ' ' + printDateStr + '</title>' +
+  var doc = '<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8"><title>' + esc(_stNmPre + d.client) + (scope === 'trip' ? ' ' + esc(tripOnlyDisp) : '') + ' ' + printDateStr + '</title>' +
     '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>' +
     '<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&family=Tajawal:wght@400;500;700;900&display=swap" rel="stylesheet">' +
     '<style>' +
@@ -39562,7 +39563,7 @@ function _accPrint_(scope, tripOnly, mode, tripFilter, merge, summaryOnly, showS
     '</body></html>';
 
   // 🏷️ اسم الملف: كشف حساب - العميل - الرحلة (أو بدونها في الكشف الشامل) - تاريخ الطباعة
-  var fileName = 'كشف حساب ' + d.client + (scope === 'trip' ? ' ' + tripOnlyDisp : '') + ' ' + printDateStr;
+  var fileName = _stNmPre + d.client + (scope === 'trip' ? ' ' + tripOnlyDisp : '') + ' ' + printDateStr;   // (V4.918)
 
   // 📸 (V4.196) صورة FHD (1920 بكسل) + نافذة خيارات: نسخ للحافظة / حفظ / مشاركة — نفس مستند الطباعة
   if (mode === 'image') {
@@ -59989,7 +59990,7 @@ function bmstHtml_() {
   if (!BMST.d && !BMST.busy) setTimeout(bmstLoad_, 0); else if (BMST.d) setTimeout(bmstDraw_, 0);
   return bmxCoBar_() + '<div class="bx-card"><div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2"><h5 class="fw-bold mb-0">📑 كشف الحساب</h5>'
     + '<div class="d-flex gap-2 flex-wrap align-items-center"><button class="btn btn-sm btn-warning fw-bold" id="bmstImpBtn" onclick="bmstPick_()">📄 استيراد كشف حساب (Excel من البنك)</button><input type="file" id="bmstFile" accept=".xls,.xlsx,.csv" class="d-none" onchange="bmstFile_(this)">'
-    + '<button class="btn btn-sm btn-outline-dark" onclick="bmstMatch_()" title="المرحلة الجاية: مطابقة صفوف الكشف مع قيود الحسابات">⚖ مطابقة مع القيود</button>'
+    + '<button class="btn btn-sm btn-outline-dark" onclick="bmstMatch_()" title="مطابقة كل حركة في كشف البنك بقيد في حساب البنك في البرنامج (المبلغ + التاريخ + المرجع)">⚖ مطابقة مع القيود</button>'
     + '<button class="btn btn-sm btn-outline-success" onclick="bmstXls_()" title="تصدير اللي ظاهر Excel">📥 Excel</button>'
     + '<button class="btn btn-sm btn-outline-secondary" onclick="bmstLoad_()" title="تحديث (بصمة v ⇒ من غير صفوف لو مفيش جديد)">↻</button></div></div>'
     + '<div class="d-flex gap-2 flex-wrap align-items-center mb-2"><label class="small text-muted mb-0">الحساب</label><select id="bmstAcct" class="form-select form-select-sm" style="width:auto;max-width:360px" onchange="BMST.acct=this.value;bmstReload_()"></select>'
@@ -60341,10 +60342,11 @@ function bmsuPaint_() {
       + '<div class="bmsu-tb"><div class="hd"><b id="bmsuTblTtl">الحركات</b><span class="ms-auto"></span><label class="small text-muted mb-0">من</label><input type="date" id="bmstFrom" class="form-control form-control-sm" style="width:auto" value="' + E(BMST.from) + '" onchange="BMST.from=this.value;bmstReload_()">'
       + '<label class="small text-muted mb-0">إلى</label><input type="date" id="bmstTo" class="form-control form-control-sm" style="width:auto" value="' + E(BMST.to) + '" onchange="BMST.to=this.value;bmstReload_()">'
       + '<input id="bmstQ" class="form-control form-control-sm" style="width:200px" placeholder="🔎 بحث في الحركات" value="' + E(BMST.q || '') + '" oninput="BMST.q=this.value;clearTimeout(BMST._t);BMST._t=setTimeout(bmstDraw_,250)">'
-      + '<button class="btn btn-sm btn-outline-success" onclick="bmstXls_()" title="تصدير اللي ظاهر Excel">📥 Excel</button></div>'
+      + '<button class="btn btn-sm btn-outline-success" onclick="bmstXls_()" title="تصدير اللي ظاهر Excel">📥 Excel</button>'
+      + (bmrcOn_() && bmCan_('recon') ? '<button class="btn btn-sm btn-dark fw-bold" id="bmrcBtn" onclick="bmstMatch_()" title="مطابقة كل حركة في كشف البنك بقيد في حساب البنك في البرنامج (المبلغ + التاريخ + المرجع) — للحساب المختار">⚖ مطابقة مع القيود</button>' : '') + '</div>'   // (V4.918 · 726)
       + '<div id="bmstTot" class="small mb-2"></div><div id="bmstBox" class="small text-muted">⏳ جارٍ التحميل…</div></div>'
       + (adm ? '<details class="bmsu-tech" id="bmsuTech"><summary>⚙️ تفاصيل فنية</summary><div class="mt-2"><select id="bmstAcct" class="d-none" style="display:none"></select><div id="bmstImps" class="small text-muted mb-2"></div><div id="bmstAuto" class="mb-2"></div>'
-        + '<button class="btn btn-sm btn-outline-dark" onclick="bmstMatch_()" title="المرحلة الجاية: مطابقة صفوف الكشف مع قيود الحسابات">⚖ مطابقة مع القيود</button>'
+        + '<button class="btn btn-sm btn-outline-dark" onclick="bmstMatch_()" title="مطابقة كل حركة في كشف البنك بقيد في حساب البنك في البرنامج (المبلغ + التاريخ + المرجع)">⚖ مطابقة مع القيود</button>'
         + '<div class="small text-muted mt-2">الكشف بيتنزّل من بوابة البنك («التقارير والمتابعة ⇐ كشف حساب» ⇐ Excel، لحد 90 يوم) — يدوياً من هنا، أو تلقائياً من مزامنة البنوك. الصفوف الجديدة بس بتتسجّل بنفس البصمة (يدوي أو تلقائي ⇒ صفر تكرار).</div></div></details>' : '')
       + '</div>';
   };
@@ -60506,7 +60508,104 @@ function bmstXls_() {
   rows.forEach(function (r) { var b = bmstBookDrCr_(r); aoa.push([r.acct || BMST.acct, r.raw_at || bmAt_(r.at), r.vd || '', r.desc || '', r.doc || '', r.ref || '', r.code || '', r.ev || '', r.br || '', r.brn || '', b[0] == null ? '' : +b[0], b[1] == null ? '' : +b[1], r.bal == null ? '' : +r.bal]); });
   bmcdXlsSave_(aoa, 'كشف حساب ' + (BMST.acct || '') + ' - ' + new Date().toISOString().slice(0, 10), 'Statement');
 }
-function bmstMatch_() {   // (مكانه محجوز) المرحلة الجاية: مطابقة صفوف الكشف مع قيود الحسابات — دلوقتي عدد غير المطابق بس
+/* ⚖ (V4.918 · 726) مطابقة كشف البنك مع قيود حساب البنك في البرنامج — طلب المالك 21/12
+   تلقائي على السيرفر (bm_recon): المرجع · نفس المبلغ ±3 أيام · تحويل+مصاريفه بنفس المرجع = قيد · 2–3 حركات = قيد · حركة = قيدين
+   يدوي (bm_recon_set): ربط المحدد · تجاهل · فك. الإيقاف: localStorage.v918_off_bmrecon='1' (يرجع الشاشة القديمة) · p2.bm_recon2 في القاعدة */
+var BMRC = { d: null, v: null, busy: 0, f: 'un', sel: {}, lsel: {} };
+var BMRC_HOW_ = { ref: ['🔖 بالمرجع', '#0369a1'], amt: ['= نفس اليوم', '#15803d'], 'amt~': ['≈ فرق أيام', '#65a30d'], grp: ['🧾 تحويل + مصاريفه', '#7c3aed'], sum: ['Σ حركات = قيد (مقترح)', '#b45309'], sum2: ['Σ حركة = قيدين (مقترح)', '#b45309'], man: ['✋ يدوي', '#0f766e'], ign: ['🚫 متجاهَل', '#6b7280'] };
+function bmrcOn_() { try { return localStorage.getItem('v918_off_bmrecon') !== '1'; } catch (e) { return true; } }
+function bmrcOpen_() {
+  var m = document.getElementById('bmxMd'); if (!m) return;
+  if (!BMST.acct) { _showPopup('اختار الحساب الأول من قايمة «الحساب»', 'warning'); return; }
+  if (!bmCan_('recon') || !bmCan_('tx')) { _showPopup('المطابقة محتاجة صلاحية «⚖️ المطابقة» و«التحويلات/الكشف»', 'warning'); return; }
+  if (BMRC.acct !== BMST.acct || BMRC.from !== BMST.from || BMRC.to !== BMST.to) { BMRC.d = null; BMRC.v = null; }
+  BMRC.acct = BMST.acct; BMRC.from = BMST.from; BMRC.to = BMST.to; BMRC.sel = {}; BMRC.lsel = {};
+  m.innerHTML = '<div class="bx-md"><div class="bx-mdb" style="width:min(1180px,98vw);max-height:94vh;display:flex;flex-direction:column"><div class="bx-mh"><div><b>⚖ مطابقة كشف البنك مع القيود</b><div class="small text-muted">' + vzEsc(bmstAcctLbl_(BMST.acct)) + '</div></div><button class="bx-mx" onclick="bmxMdClose_()">✕</button></div>'
+    + '<div class="p-2" style="overflow:auto;flex:1" id="bmrcBox"><div class="text-muted small">⏳ جارٍ المطابقة…</div></div></div></div>';
+  bmrcLoad_();
+}
+function bmrcLoad_() {
+  BMRC.busy = 1;
+  var ok = vzMasarRpc_('bm_recon', { p_acct: BMRC.acct, p_from: BMRC.from || null, p_to: BMRC.to || null, p_v: BMRC.d ? BMRC.v : null }, function (res, why) {
+    BMRC.busy = 0; var box = document.getElementById('bmrcBox'); if (!box) return;
+    if (!res || res.ok !== true) {
+      var msg = res && res.off ? 'المطابقة موقوفة من مفتاح الإيقاف (bm_recon2)' : res && res.err === 'no-gl' ? 'الحساب ده مش مربوط بحساب في الدفاتر — اربطه من «🏦 إدارة الحسابات» الأول' : res && res.err === 'range' ? 'الفترة كبيرة (أقصى حاجة 120 يوم) — صغّر «من/إلى»' : res && res.err === 'big' ? 'الحركات كتير قوي في الفترة دي — صغّر «من/إلى»' : /bm_recon|PGRST202|Could not find/.test(why || '') ? 'ملف القاعدة 726 لسه ما اتطبقش' : (why || 'تعذّر التحميل');
+      box.innerHTML = '<div class="text-danger small">' + vzEsc(msg) + '</div>'; return;
+    }
+    if (!(res.same && BMRC.d)) { BMRC.d = res; BMRC.v = res.v || null; }
+    bmrcDraw_();
+  });
+  if (!ok) { BMRC.busy = 0; var b = document.getElementById('bmrcBox'); if (b) b.innerHTML = '<div class="text-danger small">الاتصال بقاعدة البيانات غير متاح الآن</div>'; }
+}
+function bmrcDraw_() {
+  var box = document.getElementById('bmrcBox'), d = BMRC.d; if (!box || !d) return;
+  var E = vzEsc, N = bmNum_, S = d.s || [], L = d.l || [], M = d.m || [], ds = function (x) { return x ? String(x).slice(8, 10) + '/' + String(x).slice(5, 7) : ''; };
+  var sBy = {}, lBy = {}; S.forEach(function (x) { sBy[x.id] = x; }); L.forEach(function (x) { lBy[x.k] = x; });
+  var su = S.filter(function (x) { return x.g == null; }), lu = L.filter(function (x) { return x.g == null; });
+  var sum = function (a) { return a.reduce(function (t, x) { return t + (+x.a || 0); }, 0); };
+  var auto = M.filter(function (g) { return g.how !== 'man' && g.how !== 'ign'; }).length, man = M.filter(function (g) { return g.how === 'man'; }).length, ign = M.filter(function (g) { return g.how === 'ign'; }).length;
+  var amt = function (v) { v = +v || 0; return '<b dir="ltr" style="color:' + (v < 0 ? '#b91c1c' : '#15803d') + '">' + E(N(v)) + '</b>'; };
+  var h = '<div class="d-flex flex-wrap gap-2 mb-2">'
+    + '<div class="bx-note" style="flex:1;min-width:200px">🏦 حركات البنك: <b>' + S.length + '</b> · متطابقة <b class="text-success">' + (S.length - su.length) + '</b> · ناقصة في البرنامج <b class="text-danger">' + su.length + '</b> (' + amt(sum(su)) + ')</div>'
+    + '<div class="bx-note" style="flex:1;min-width:200px">📒 قيود البرنامج: <b>' + L.length + '</b> · مش في البنك <b class="text-danger">' + lu.length + '</b> (' + amt(sum(lu)) + ')</div>'
+    + (d.cov ? '<div class="bx-note" style="flex:1;min-width:200px">📅 الكشف مغطّي من <b>' + E(ds(d.cov.from)) + '</b> لـ <b>' + E(ds(d.cov.to)) + '</b> — قيود البرنامج اللي برّه الفترة دي مش محسوبة</div>' : '<div class="bx-note" style="flex:1;min-width:200px">مفيش حركات كشف في الفترة دي — نزّل الكشف الأول</div>')
+    + '<div class="bx-note" style="flex:1;min-width:200px">🔗 مجموعات: تلقائي <b>' + auto + '</b> · يدوي <b>' + man + '</b> · متجاهَل <b>' + ign + '</b></div></div>'
+    + '<div class="d-flex flex-wrap gap-2 align-items-center mb-2">'
+    + [['un', 'غير المطابق'], ['ok', 'المتطابق'], ['all', 'الكل']].map(function (t) { return '<button class="btn btn-sm ' + (BMRC.f === t[0] ? 'btn-dark' : 'btn-outline-dark') + '" onclick="BMRC.f=\'' + t[0] + '\';bmrcDraw_()">' + t[1] + '</button>'; }).join('')
+    + '<span class="ms-auto small" id="bmrcSelInfo"></span>'
+    + '<button class="btn btn-sm btn-success fw-bold" onclick="bmrcAct_(\'link\')" title="اربط حركات البنك المحددة بالقيود المحددة">🔗 ربط المحدد</button>'
+    + '<button class="btn btn-sm btn-outline-secondary" onclick="bmrcAct_(\'ign\')" title="مالهاش مقابل (مثلاً مصاريف لسه هتتقيد) — بتطلع من «غير المطابق»">🚫 تجاهل المحدد</button>'
+    + '<button class="btn btn-sm btn-outline-success" onclick="bmrcXls_()">📥 Excel</button>'
+    + '<button class="btn btn-sm btn-outline-secondary" onclick="bmrcLoad_()" title="تحديث">↻</button></div>';
+  var srow = function (x, ck) { return '<tr' + (x.g == null ? ' style="background:#fef2f2"' : '') + '>' + (ck ? '<td><input type="checkbox" ' + (BMRC.sel[x.id] ? 'checked ' : '') + 'onchange="bmrcPick_(\'s\',' + x.id + ',this.checked)"></td>' : '') + '<td class="text-nowrap">' + E(ds(x.d)) + (x.vd && x.vd !== x.d ? '<div class="text-muted" style="font-size:10px">قيمة ' + E(ds(x.vd)) + '</div>' : '') + '</td><td>' + E(x.ds || '') + (x.rf ? '<div class="text-muted" style="font-size:10px" dir="ltr">' + E(x.rf) + '</div>' : '') + '</td><td class="text-end">' + amt(x.a) + '</td></tr>'; };
+  var lrow = function (x, ck) { return '<tr' + (x.g == null ? ' style="background:#fffbeb"' : '') + '>' + (ck ? '<td><input type="checkbox" ' + (BMRC.lsel[x.k] ? 'checked ' : '') + 'onchange="bmrcPick_(\'l\',\'' + E(x.k) + '\',this.checked)"></td>' : '') + '<td class="text-nowrap">' + E(ds(x.d)) + '</td><td>' + E(x.ds || '') + (x.no ? '<div class="text-muted" style="font-size:10px">قيد ' + E(String(x.no)) + '</div>' : '') + '</td><td class="text-end">' + amt(x.a) + '</td></tr>'; };
+  var tbl = function (title, rows, fn, ck) { return '<div style="flex:1;min-width:320px"><div class="fw-bold small mb-1">' + title + ' (' + rows.length + ')</div><table class="table table-sm table-bordered small mb-2"><thead><tr>' + (ck ? '<th></th>' : '') + '<th>التاريخ</th><th>البيان</th><th class="text-end">المبلغ</th></tr></thead><tbody>' + (rows.length ? rows.map(function (x) { return fn(x, ck); }).join('') : '<tr><td colspan="4" class="text-center text-muted">—</td></tr>') + '</tbody></table></div>'; };
+  if (BMRC.f !== 'ok') h += '<div class="d-flex flex-wrap gap-2">' + tbl('🏦 في البنك ومش متسجّلة في البرنامج', su, srow, true) + tbl('📒 في البرنامج ومش في البنك', lu, lrow, true) + '</div>';
+  if (BMRC.f !== 'un') {
+    var gs = M.filter(function (g) { return (g.s || []).length || (g.l || []).length; });
+    h += '<div class="fw-bold small mb-1 mt-1">✅ المتطابق (' + gs.length + ')</div><table class="table table-sm table-bordered small"><thead><tr><th>الطريقة</th><th>البنك</th><th>البرنامج</th><th class="text-end">البنك</th><th class="text-end">البرنامج</th><th></th></tr></thead><tbody>'
+      + gs.map(function (g) {
+        var ss = (g.s || []).map(function (i) { return sBy[i]; }).filter(Boolean), ll = (g.l || []).map(function (k) { return lBy[k]; }).filter(Boolean), hw = BMRC_HOW_[g.how] || [g.how, '#333'];
+        var diff = Math.round((sum(ss) - sum(ll)) * 100) / 100;
+        return '<tr><td class="text-nowrap"><span style="color:' + hw[1] + ';font-weight:700">' + E(hw[0]) + '</span></td>'
+          + '<td>' + ss.map(function (x) { return E(ds(x.d)) + ' · ' + E((x.ds || '').slice(0, 50)) + ' · ' + amt(x.a); }).join('<br>') + '</td>'
+          + '<td>' + ll.map(function (x) { return E(ds(x.d)) + ' · ' + E((x.ds || '').slice(0, 50)) + ' · ' + amt(x.a); }).join('<br>') + '</td>'
+          + '<td class="text-end">' + (ss.length ? amt(sum(ss)) : '') + '</td><td class="text-end">' + (ll.length ? amt(sum(ll)) : '') + (diff && ss.length && ll.length ? '<div class="text-danger" style="font-size:10px">فرق ' + E(N(diff)) + '</div>' : '') + '</td>'
+          + '<td>' + (g.id ? '<button class="btn btn-sm btn-outline-danger py-0" onclick="bmrcDel_(' + (+g.id) + ')">فك</button>' : '') + '</td></tr>';
+      }).join('') + '</tbody></table>';
+  }
+  box.innerHTML = h; bmrcSelInfo_();
+}
+function bmrcPick_(t, k, on) { var o = t === 's' ? BMRC.sel : BMRC.lsel; if (on) o[k] = 1; else delete o[k]; bmrcSelInfo_(); }
+function bmrcSelInfo_() {
+  var el = document.getElementById('bmrcSelInfo'), d = BMRC.d; if (!el || !d) return;
+  var ss = (d.s || []).filter(function (x) { return BMRC.sel[x.id]; }), ll = (d.l || []).filter(function (x) { return BMRC.lsel[x.k]; });
+  if (!ss.length && !ll.length) { el.innerHTML = '<span class="text-muted">حدّد من الجدولين عشان تربط</span>'; return; }
+  var a = ss.reduce(function (t, x) { return t + (+x.a || 0); }, 0), b = ll.reduce(function (t, x) { return t + (+x.a || 0); }, 0), df = Math.round((a - b) * 100) / 100;
+  el.innerHTML = 'بنك ' + ss.length + ': <b dir="ltr">' + vzEsc(bmNum_(a)) + '</b> · برنامج ' + ll.length + ': <b dir="ltr">' + vzEsc(bmNum_(b)) + '</b>' + (ss.length && ll.length ? (df ? ' · <b class="text-danger">فرق ' + vzEsc(bmNum_(df)) + '</b>' : ' · <b class="text-success">✓ متساويين</b>') : '');
+}
+function bmrcAct_(kind) {
+  var s = Object.keys(BMRC.sel).map(Number), l = Object.keys(BMRC.lsel);
+  if (kind === 'link' && (!s.length || !l.length)) { _showPopup('للربط: حدّد حركة بنك واحدة على الأقل وقيد واحد على الأقل', 'warning'); return; }
+  if (!s.length && !l.length) { _showPopup('حدّد حاجة الأول', 'warning'); return; }
+  vzMasarRpc_('bm_recon_set', { p_acct: BMRC.acct, p_kind: kind, p_s: s, p_l: l, p_note: '' }, function (res, why) {
+    if (!res || !res.ok) { _showPopup('تعذّر الحفظ: ' + ((res && ({ used: 'فيه حاجة من المحدد مربوطة يدوي قبل كده', 'not-found': 'حاجة من المحدد مش تبع الحساب ده', size: 'المحدد كتير (أقصى 20)', 'need-both': 'الربط محتاج بنك + قيد' })[res.err]) || why || ''), 'error'); return; }
+    BMRC.sel = {}; BMRC.lsel = {}; bmrcLoad_();
+  });
+}
+function bmrcDel_(id) {
+  if (!confirm('فك الربط اليدوي ده؟')) return;
+  vzMasarRpc_('bm_recon_set', { p_acct: BMRC.acct, p_kind: null, p_del: id }, function (res, why) { if (!res || !res.ok) { _showPopup('تعذّر الفك ' + (why || ''), 'error'); return; } bmrcLoad_(); });
+}
+function bmrcXls_() {
+  var d = BMRC.d; if (!d) return;
+  var aoa = [['النوع', 'التاريخ', 'البيان', 'المرجع/القيد', 'المبلغ', 'الحالة']], how = {}; (d.m || []).forEach(function (g) { how[g.g] = (BMRC_HOW_[g.how] || [g.how])[0]; });
+  (d.s || []).forEach(function (x) { aoa.push(['بنك', x.d, x.ds || '', x.rf || '', +x.a || 0, x.g == null ? 'ناقصة في البرنامج' : how[x.g] || 'متطابقة']); });
+  (d.l || []).forEach(function (x) { aoa.push(['برنامج', x.d, x.ds || '', x.no || '', +x.a || 0, x.g == null ? 'مش في البنك' : how[x.g] || 'متطابقة']); });
+  bmcdXlsSave_(aoa, 'مطابقة ' + (d.acct || '').slice(-4) + ' - ' + new Date().toISOString().slice(0, 10), 'Recon');
+}
+function bmstMatch_() { if (bmrcOn_()) return bmrcOpen_(); return bmstMatchOld_(); }
+function bmstMatchOld_() {   // (مكانه محجوز) المرحلة الجاية: مطابقة صفوف الكشف مع قيود الحسابات — دلوقتي عدد غير المطابق بس
   var rows = BMST._rows || bmstRows_(), m = document.getElementById('bmxMd'); if (!m) return;
   m.innerHTML = '<div class="bx-md"><div class="bx-mdb" style="width:min(560px,98vw)"><div class="bx-mh"><div><b>⚖ مطابقة كشف الحساب مع القيود</b><div class="small text-muted">المرحلة الجاية</div></div><button class="bx-mx" onclick="bmxMdClose_()">✕</button></div>'
     + '<div class="p-3"><div class="bx-note mb-2">المطابقة التلقائية لسه ما اتبنتش — الخطوة الجاية: ربط كل صف في الكشف بقيد في الحسابات (بالمبلغ والتاريخ والمرجع) وتسجيل الناقص كقيد.</div>'

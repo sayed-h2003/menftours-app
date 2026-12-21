@@ -63,7 +63,7 @@ ${DASH_JS}
 const DMODE=${JSON.stringify(st.dashMode)};
 const BMODE=${JSON.stringify(st.cardTab ? 'cardtab' : st.bellMode)};
 const BELLD=${JSON.stringify(BELLT)};
-const NOFORM=${JSON.stringify(st.stmtNoForm || '')}, NOCARDS=${JSON.stringify(!!st.noCards)}, CREAL=${JSON.stringify(!!st.cardsReal)}, CBLANK=${JSON.stringify(!!st.cardsBlank)}, CPAGE=${JSON.stringify(!!st.cardsPage)};
+const NOFORM=${JSON.stringify(st.stmtNoForm || '')}, NOCARDS=${JSON.stringify(!!st.noCards)}, CREAL=${JSON.stringify(!!st.cardsReal)}, CBLANK=${JSON.stringify(!!st.cardsBlank)}, CPAGE=${JSON.stringify(!!st.cardsPage)}, CPDELAY=${JSON.stringify(+st.cardsPageDelay || 0)};
 const bellUrl=()=>'/api/corporate/authentication/workflow/user-notifications/cif/'+sessionStorage.getItem('cif');
 function bellBar(){return '<div id="topbar" style="position:fixed;top:0;left:0;width:44px;height:36px;background:#eee;z-index:9"><span id="bm-bell-icon" aria-label="الإشعارات" style="cursor:pointer;font-size:20px" onclick="bellOpen()">🔔</span></div><div id="bellp" style="display:none;position:fixed;top:40px;left:4px;width:360px;background:#fff;border:1px solid #ccc;z-index:9"></div>';}
 async function bellOpen(){const p=document.getElementById('bellp');p.style.display='block';let items=BELLD;
@@ -98,7 +98,7 @@ function render(){const a=document.getElementById('app');
   else if (location.pathname.endsWith('/cards/debit-cards') && NOCARDS) { a.innerHTML += '<h2>البطاقات</h2><div class="empty-state">لا توجد بطاقات مرتبطة بحسابك</div>'; api('GET', '/api/corporate/cards/debit-cards/list/' + sessionStorage.getItem('cif'), null, prot()); }
   else if (location.pathname.endsWith('/cards/debit-cards')) { a.innerHTML += '<h2>البطاقات</h2><div id="cards"></div>'; api('GET', '/api/corporate/cards/debit-cards/list/' + sessionStorage.getItem('cif'), null, prot()).then(function (j) { document.getElementById('cards').textContent = ((j && j.data) || []).length + ' بطاقة'; }); }
   { var cm = location.pathname.match(new RegExp('/cards/debit-cards/([^/]+)/transactions$')); if (cm) { a.innerHTML += '<div role="tablist"><div role="tab">تفاصيل البطاقة</div><div role="tab" onclick="cardTx()">حركات البطاقة</div></div><label><input type="checkbox" onchange="cardRej(this.checked)"> أظهر الحركات المرفوضة</label><div id="ctx"></div>';
-    window.__cid = cm[1]; if (CPAGE) { var td = new Date(), dd = ('0' + td.getDate()).slice(-2) + '/' + ('0' + (td.getMonth() + 1)).slice(-2) + '/' + td.getFullYear(); api('POST', '/api/corporate/cards/debit/transaction/log/' + sessionStorage.getItem('cif') + '/' + cm[1], { startDate: dd, endDate: dd, txnType: 'ALL', pageSize: 10, showRejected: false }, prot()); } else if (CREAL) { api('POST', '/api/corporate/cards/debit/transaction/log/' + sessionStorage.getItem('cif') + '/' + cm[1], { fromDate: '2026-11-17', toDate: '2026-12-17', transactionType: 'ALL', numberOfTransactions: 100, rejected: false }, prot()); } else if (BMODE !== 'cardtab') cardTx(); api('POST', '/api/corporate/cards/debit-cards/' + cm[1] + '/block', { reason: 'x' }, prot()); api('PUT', '/api/corporate/cards/debit-cards/' + cm[1] + '/preferences', { lastTab: 'tx' }, prot()); } }
+    window.__cid = cm[1]; if (CPAGE) { var td = new Date(), dd = ('0' + td.getDate()).slice(-2) + '/' + ('0' + (td.getMonth() + 1)).slice(-2) + '/' + td.getFullYear(), cpu = '/api/corporate/cards/debit/transaction/log/' + sessionStorage.getItem('cif') + '/' + cm[1], cpb = { startDate: dd, endDate: dd, txnType: 'ALL', pageSize: 10, showRejected: false }; if (CPDELAY) setTimeout(function () { api('POST', cpu, cpb, prot()); }, CPDELAY); else api('POST', cpu, cpb, prot()); } else if (CREAL) { api('POST', '/api/corporate/cards/debit/transaction/log/' + sessionStorage.getItem('cif') + '/' + cm[1], { fromDate: '2026-11-17', toDate: '2026-12-17', transactionType: 'ALL', numberOfTransactions: 100, rejected: false }, prot()); } else if (BMODE !== 'cardtab') cardTx(); api('POST', '/api/corporate/cards/debit-cards/' + cm[1] + '/block', { reason: 'x' }, prot()); api('PUT', '/api/corporate/cards/debit-cards/' + cm[1] + '/preferences', { lastTab: 'tx' }, prot()); } }
   // (676) صفحة «كشف حساب»: نموذج (حساب/نوع/فترة/صيغة/لغة) + زرار «طلب» (POST) + قائمة الطلبات (GET) بأيقونة تنزيل (GET) — والتطبيق بيحاول كتابات تانية الحارس لازم يمنعها
   // (V4.905) شكل نموذج البوابة الحقيقي (job 259): زرار «إختر رقم الحساب» + خانات «bm-dropdown-search-…» بتفتح قائمة + خانتين تاريخ مخفيين (مكوّن datepicker) + القائمة من GET non-financial/statement/:cif + الطلب POST non-financial/statement
   if ((NOFORM === 'combo' || NOFORM === 'combo0') && location.pathname.endsWith('/statements/account-statement')) {   // (V4.911) combo0 = زرار الحساب ما بيفتحش حاجة (زي job 372)
@@ -333,6 +333,16 @@ async function case916(port) {
   console.log('▶ (916) قاعدة قديمة (مفيش 724) ⇒ off-db زي الأول');
   { await run(port, { BM_ALIVE_MS: '1000', BM_CARDS: '0' }); const S = (((st.finish && st.finish.p_report) || {}).stmt) || {};
     ok(S.st === 'off-db' && st.forceCalls === 1 && st.stmtState === 1 && st.stmtPosts.length === 0, '(916) fallback ⇒ off-db ' + JSON.stringify({ st: S.st, fc: st.forceCalls, state: st.stmtState })); }
+  // ── (V4.918) صفحة البطاقة بتبعت طلب الحركات متأخر (>10 ث — job 425: اتمنع بعد ما خطوة البطاقات خلصت) ⇒ نستنى طلب الصفحة نفسه
+  st = fresh(); st.cardsReal = true; st.cardsPage = true; st.cardsPageDelay = 13000;
+  console.log('▶ (918) طلب صفحة البطاقة متأخر 13 ث');
+  { const { code: c9, out: o9 } = await run(port, { BM_ALIVE_MS: '1000', BM_STMT: '0' }); const R = (st.finish && st.finish.p_report) || {}, C = R.cards || {}, cs = (st.cardstore && st.cardstore.p_rows) || [], bl = ((R.guard || {}).blocked || []).filter((g) => g.rule === 'cards-not-running');
+    ok(c9 === 0 && C.st === 'ok' && (C.nav || []).includes('pagewait:ok') && (C.tx_api || [])[0] === 'pg200' && cs.some((x) => x.id === 'G1') && !bl.length, '(918) استنينا طلب الصفحة ⇒ إعادة طلب البوابة بفترة أطول ' + JSON.stringify({ nav: C.nav, api: C.tx_api, n: cs.length, bl: bl.length }));
+    const hit = SECRET_STRINGS.filter((v) => o9.includes(v) || JSON.stringify(R).includes(v)); ok(hit.length === 0, '(918) مفيش قيم في stdout/التقرير'); }
+  st = fresh(); st.cardsReal = true; st.cardsPage = true; st.cardsPageDelay = 13000;
+  console.log('▶ (918) BM_CARDS_PAGEWAIT=0 ⇒ زي الأول');
+  { await run(port, { BM_ALIVE_MS: '1000', BM_STMT: '0', BM_CARDS_PAGEWAIT: '0' }); const C = (((st.finish && st.finish.p_report) || {}).cards) || {};
+    ok(!(C.nav || []).some((x) => /^pagewait/.test(x)) && !(C.tx_api || []).some((x) => /^pg/.test(String(x))), '(918) الإيقاف ⇒ من غير انتظار ' + JSON.stringify({ nav: C.nav, api: C.tx_api, late: C.page_late })); }
   // ── (V4.917) «تحويلات في انتظار التصريح ومش ظاهرة»: اليدوي/المجدول ما كانش بيفتح الشاشات ⇒ قسمي التصريح بس
   st = fresh();
   console.log('▶ (917) يدوي ⇒ قسمي التصريح');
@@ -350,9 +360,18 @@ async function case916(port) {
   { await run(port, { BM_ALIVE_MS: '1000', BM_CARDS: '0' }); const S = (((st.finish && st.finish.p_report) || {}).stmt) || {};
     ok(!st.forceCalls && S.st === 'off-db', '(916) من غير الزرار ⇒ العادي ' + JSON.stringify({ st: S.st, fc: st.forceCalls || 0 })); }
 }
+async function case905(port) {   // (V4.918) BM_DRY_ONLY=905
+  st = fresh(); st.cardsBlank = true; st.cardsReal = true; st.cardsDmy = true;
+  console.log('▶ (905) البطاقات: الصفحة فاضية ⇒ الـAPI الموثّق');
+  { const { code: cH, out: oH } = await run(port, { BM_ALIVE_MS: '1000' }); const R = (st.finish && st.finish.p_report) || {}, C = R.cards || {}, cs = (st.cardstore && st.cardstore.p_rows) || [], by = (id) => cs.find((x) => x.id === id) || {};
+    ok(cH === 0 && C.st === 'ok' && C.api_list === 200 && C.n_cards === 1 && C.tx_fmt === 'dmy' && (C.tx_api || []).length >= 3 && cs.length === 4 && by('P1').status === 'pending' && by('R1').status === 'rejected' && !(st.deniedHits || 0) && st.violations.length === 0,
+      '(905) البطاقات: القائمة من الـAPI · الحركات بالاستعلام المباشر (ISO⇒dmy) + المرفوضة · ما فتحناش /cards ' + JSON.stringify({ st: C.st, api: C.api_list, nav: C.nav, tx_api: C.tx_api, tx_fmt: C.tx_fmt, tx_err: C.tx_err, rows: cs.map((x) => [x.id, x.status]), denied: st.deniedHits || 0 }));
+    const hitH = SECRET_STRINGS.filter((v) => oH.includes(v) || JSON.stringify(R).includes(v)); ok(hitH.length === 0, '(905) البطاقات: مفيش قيم في stdout/التقرير' + (hitH.length ? ' ' + hitH.slice(0, 3).join(',') : '')); }
+}
 const main = async () => {
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const port = server.address().port; if (process.env.BM_DRY_FORM) console.log('PORT', port);
+  if (process.env.BM_DRY_ONLY === '905') { await case905(port); await new Promise((r) => server.close(r)); console.log(fails ? `\n✖ فشل ${fails}` : '\n✔ كل الفحوص نجحت'); process.exit(fails ? 1 : 0); }
   if (process.env.BM_DRY_ONLY === '916') { await case916(port); await new Promise((r) => server.close(r)); console.log(fails ? `\n✖ فشل ${fails}` : '\n✔ كل الفحوص نجحت'); process.exit(fails ? 1 : 0); }
   console.log('▶ bank_balance dry-run (mock بنك + قاعدة)');
   if (!XL_OK) console.log('  ⚠ xlsx غير متاح (' + XL_WHY + ') — سيناريو الكشف المكتمل (تنزيل + قراءة) هيتخطّى؛ الطلب/المعلق/الإيقاف/الحارس بيتفحصوا عادي. للفحص الكامل: XLSX_MODULE=<مسار xlsx> أو npm i xlsx في .bm_pw');
