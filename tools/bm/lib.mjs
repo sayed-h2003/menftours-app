@@ -45,6 +45,20 @@ export function guard(method, url, origin) {
   return { ok: false, rule: 'not-allowed' };
 }
 
+// ── (V4.921 · 733) تسليح لطلب كتابة واحد بس — تقديم التحويل (bank_transfer.mjs). guard() فوق زي ما هو (التحويل ممنوع فيه دايماً):
+//    armOnce(path) بيتعمل قبل نداء التقديم مباشرة ⇒ armedOk بيسمح **مرة واحدة** لـPOST على نفس المسار بالظبط (من غير query) ومن نفس الموقع وخلال 30 ث،
+//    وبس لو المسار من مسارات التحويل (inside-transfer/outside-transfer) — أي مسار تاني ما ينفعش يتسلّح أصلاً. بعد أول استخدام المسلّح بيقفل.
+export const ARM_PATH_RE = /^(?:\/[\w-]+)?\/api\/corporate\/(?:inside|outside)-transfer\/[\w/-]{1,120}$/;
+export function armOnce(p) { const s = String(p || ''); return { path: s, m: 'POST', n: 0, at: Date.now(), valid: ARM_PATH_RE.test(s) && !/\.\./.test(s) }; }
+export function armedOk(arm, method, url, origin, ttlMs = 30000) {
+  if (!arm || !arm.valid || arm.n >= 1) return false;
+  if (String(method || '').toUpperCase() !== arm.m) return false;
+  let u; try { u = new URL(url); } catch { return false; }
+  if (u.origin !== origin || u.pathname !== arm.path || u.search || u.hash) return false;
+  if (Date.now() - arm.at > ttlMs) return false;
+  arm.n = 1; return true;
+}
+
 // المسار من غير قيم: أرقام/معرفات ⇒ :n / :id (علشان أرقام الحسابات والبطاقات ما تتسجلش)
 export function maskPath(p) {
   return String(p || '').split('?')[0].split('/').map((s) => {

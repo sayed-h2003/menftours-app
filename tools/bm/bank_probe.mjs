@@ -7,6 +7,8 @@
 //  reCAPTCHA / OTP / صفحة مش متوقعة ⇒ وقوف فوري (من غير إعادة محاولة) + الحالة «stopped» ⇒ القاعدة بتبعت تنبيه تليجرام واحد.
 //  الحارس: أي طلب غير GET بيتمنع إلا القائمة المسموحة (lib.mjs ALLOW)، وكل طلب اتمنع بيتسجل بالطريقة + المسار المخفي بس.
 //  اختبار محلي: tools/bm/dryrun_test.mjs (بنك وهمي + قاعدة وهمية) — BM_DRY=1 بيسمح بـ http://127.0.0.1 بس.
+//  (V4.921) وضع النماذج (اختياري: cfg.forms === true أو BM_FORMS=1 مع explore): بيقرا نماذج التحويل/المستفيدين/قوايم الاعتماد بس (DOM)،
+//   من غير ضغط إرسال/التالي/حفظ/OTP ولا كتابة ولا اختيار — تفاصيل عند formsPass. الحارس زي ما هو.
 import { createRequire } from 'node:module';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import * as L from './lib.mjs';
@@ -141,7 +143,8 @@ function onResponse(resp) {
     const ct = (resp.headers()['content-type'] || '').toLowerCase(); if (!ct.includes('json')) return;
     let body; try { body = await resp.json(); } catch { return; }
     const U = new URL(u), m = rq.method(), p = L.maskPath(U.pathname), ep = m + ' ' + p;
-    L.collectValues(body, SEEN);
+    // (V4.921) وضع النماذج: نصوص قواميس الواجهة (i18n) مش بيانات ⇒ بتتحفظ لوحدها علشان عناوين الخانات ما تتمسحش من التقرير
+    L.collectValues(body, FORMS.on && /\/i18n\//.test(U.pathname) && m === 'GET' ? I18N_VALS : SEEN);
     if (/\/i18n\//.test(U.pathname)) addNavHints(body);
     let a = API.get(ep);
     if (!a) { a = { ep, m, path: p, pages: new Set(), calls: 0, http: new Set(), params: new Set(), body: new Set(), sigs: new Map(), tree: L.newNode() }; API.set(ep, a); }
@@ -563,8 +566,321 @@ async function harvestSource(budgetMs, label) {
   return r;
 }
 
+// ═══ (V4.921) وضع «استكشاف التحويلات والمستفيدين» (اختياري: cfg.forms === true أو BM_FORMS=1) ═══
+// الهدف: نفهم شكل كل نوع تحويل + نموذج إضافة مستفيد + قوايم «بانتظار الاعتماد» — من غير ما نبعت أي حاجة خالص.
+//  • التنقّل: بالرابط/الراوتر بس لصفحات التحويل/المستفيدين (الحارس في lib.mjs زي ما هو: أي طلب غير GET على تحويل/مستفيد/OTP بيتمنع ويتسجل).
+//  • الضغط المسموح بس: أيقونة التحويلات (تنقّل) · تبويبات أنواع التحويل · فتح قايمة منسدلة «آمنة» (بنك/عملة/غرض/سبب/نوع/دولة/رسوم) ثم Escape.
+//    عمرنا ما بنضغط إرسال/التالي/متابعة/تأكيد/حفظ/إضافة/اعتماد/OTP، ولا بنكتب في خانة، ولا بنختار اختيار.
+//  • القراءة: DOM بس (نوع الخانة · اسمها مخفي لو فيه أرقام · العنوان · مطلوبة؟ · الطول · …) — أرقام الحسابات/الآيبان/الأسماء/الإيميلات/التليفونات بتتخفى.
+const FORMS = { on: false, safe: new Set(), clicks: { icon: 0, tab: 0, dd: 0 }, navs: 0 };
+const I18N_VALS = new Set();   // نصوص قواميس الواجهة (i18n) — مش بيانات؛ في وضع النماذج بس بتتشال من قايمة الحذف علشان العناوين ما تتمسحش
+// صفحات التحويل/المستفيدين/الاعتماد (مسار أو عنوان)
+const FORM_NAV = /transfer|beneficiar|payee|insta-?pay|\bipn\b|instant|swift|\bach\b|payroll|bulk|salar|gov|e-?finance|tax|customs|payments?|pending|approval|submitted|inside-bm|outside-bm|my-corporate-accounts|own-?account|تحويل|مستفيد|مدفوعات|رواتب|مرتبات/i;
+// حتى في وضع النماذج: روابط عمرها ما تتفتح
+const FORM_NAV_DENY = /(logout|log-out|sign[-_]?out|delete|remove|cancel|reject|approve|authori[sz]e|confirm|execute|submit|edit|change-?password)(\b|[-_/?#]|$)/i;
+// نص أي عنصر عمره ما يتداس عليه (إرسال/التالي/حفظ/إضافة/اعتماد/OTP…)
+const CLICK_NEVER = /submit|\bnext\b|continue|proceed|confirm|\bsave\b|\badd\b|approv|authori|reject|\botp\b|\bsend\b|resend|verify|execute|\bpay\b|transfer now|delete|remove|cancel|logout|sign ?out|التالي|متابعة|استمرار|تأكيد|حفظ|إضافة|اضافة|اعتماد|موافق|رفض|إرسال|ارسال|تنفيذ|حذف|إلغاء|الغاء|رمز|خروج/i;
+// قوايم بنقرا نصوص اختياراتها (قواعد البنك مش بيانات) — وقوايم ممنوع نقرا اختياراتها (حسابات/مستفيدين ⇒ العدد بس)
+const DD_SAFE = /bank|بنك|currenc|عمل[ةه]|purpose|غرض|reason|سبب|type|نوع|country|دول[ةه]|بلد|charge|مصاريف|رسوم|fee/i;
+const DD_DENY = /account|حساب|iban|آيبان|ايبان|card|بطاق|name|اسم|payee|beneficiar(?!y ?(bank|type|country))|المستفيد$|^مستفيد|nick|phone|mobile|موبايل|تليفون|email|بريد/i;
+const ddSafe = (lbl) => { const s = String(lbl || ''); return DD_SAFE.test(s) && !DD_DENY.test(s.replace(/بنك المستفيد|نوع المستفيد|دولة المستفيد|عملة المستفيد/g, '')); };
+// أنواع التحويل (للعنوان + تبويبات)
+const FORM_DEFS = [
+  ['tf_own', 'تحويل بين حساباتي', /own[-_ ]?account|between[-_ ]?(my[-_ ]?)?accounts|my-corporate-accounts|بين حسابات|حساباتي/i],
+  ['tf_inside', 'تحويل داخل البنك', /internal|inside|within[-_ ]?bank|same[-_ ]?bank|داخل (بنك|البنك)|داخلي/i],
+  ['tf_instant', 'تحويل لحظي / إنستاباي', /insta[-_ ]?pay|\bipn\b|instant|انستا|إنستا|لحظي/i],
+  ['tf_outside', 'تحويل لبنك آخر (محلي/ACH)', /outside|other[-_ ]?bank|local[-_ ]?bank|external|domestic|\bach\b|خارج (بنك|البنك)|بنوك أخرى|بنك آخر|محلي/i],
+  ['tf_swift', 'تحويل سويفت (دولي)', /swift|international|cross[-_ ]?border|سويفت|دولي/i],
+  ['tf_bulk', 'مدفوعات مجمعة / رواتب', /bulk|payroll|salar|mass|batch|مجمع|رواتب|مرتبات/i],
+  ['tf_gov', 'مدفوعات حكومية', /gov|e[-_ ]?finance|tax|customs|insurance|حكوم|ضرائب|جمارك|تأمينات/i],
+  ['ben_add', 'إضافة مستفيد', /(add|new|create)[-_ ]?(beneficiar|payee)|(beneficiar|payee)[\w-]*\/(add|new|create)|إضافة مستفيد|اضافة مستفيد|مستفيد جديد/i],
+  ['ben_list', 'المستفيدين', /beneficiar|payee|مستفيد/i],
+  ['pend', 'بانتظار الاعتماد', /pending|approval|submitted|authori[sz]ation|awaiting|بانتظار|معلق|مطلوب تصريحها|المقدم/i],
+  ['tf_new', 'تحويل جديد', /new[-_ ]?transfer|transfers?\/(new|create|initiate)|تحويل جديد/i],
+  ['payments', 'المدفوعات', /payments?|مدفوعات/i],
+];
+const formKind = (s) => { const d = FORM_DEFS.find((x) => x[2].test(String(s || ''))); return d ? d : ['f_other', 'صفحة تحويلات', null]; };
+// تنظيف أي نص قبل التقرير: إيميلات/تليفونات/آيبان/أي 8 أرقام متتالية أو أكتر
+function maskTxt(s, n = 160) {
+  return String(s || '').replace(/\s+/g, ' ').trim()
+    .replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, '<email>')
+    .replace(/\b[A-Z]{2}\d{2}[A-Z0-9]{10,30}\b/g, '<iban>')
+    .replace(/(\+?\d[\d\s-]{6,}\d)/g, (m) => (m.replace(/\D/g, '').length >= 8 ? '#' : m))
+    .replace(/\d{8,}/g, '#').slice(0, n);
+}
+const looksSafe = (s) => typeof s === 'string' && s.length >= 2 && s.length <= 60 && !/\d{5,}|@|<iban>|#/.test(s);
+const keepSafe = (s) => { if (looksSafe(s)) FORMS.safe.add(s); return s; };
+
+// قراءة النموذج من الصفحة (DOM بس — من غير أي ضغط/كتابة). بترجع كمان فهرس القوايم المخصّصة علشان نفتح «الآمن» منها بس.
+const DD_SEL = 'mat-select, ng-select, [role="combobox"], [aria-haspopup="listbox"], [id^="bm-dropdown"]';
+const TAB_SEL = '[role="tab"], .mat-tab-label, .mat-mdc-tab, [id^="bm-tab-header"]';
+async function readForm() {
+  return page.evaluate(([ddSel, tabSel]) => {
+    const vis = (e) => !!(e && (e.offsetWidth || e.offsetHeight || e.getClientRects().length));
+    const cut = (x, n = 60) => String(x || '').replace(/\s+/g, ' ').trim().slice(0, n);
+    const nm = (x) => { const s = cut(x, 40); return /\d{3,}/.test(s) ? s.replace(/\d+/g, '#') : s; };
+    const labelOf = (e) => {
+      let t = '';
+      if (e.id) { try { const l = document.querySelector('label[for="' + CSS.escape(e.id) + '"]'); if (l) t = l.innerText; } catch { /* */ } }
+      if (!t) { const ff = e.closest('mat-form-field, .mat-form-field, .mat-mdc-form-field, .form-group, .form-field, [class*="form-field"], [class*="input-group"]'); if (ff) { const l = ff.querySelector('mat-label, label, .label, [class*="label"]'); if (l && l !== e) t = l.innerText; } }
+      if (!t && e.getAttribute('aria-labelledby')) { const l = document.getElementById(e.getAttribute('aria-labelledby').split(' ')[0]); if (l) t = l.innerText; }
+      if (!t) t = e.getAttribute('aria-label') || '';
+      if (!t) { const l = e.closest('label'); if (l) t = l.innerText; }
+      if (!t) { let p = e.previousElementSibling; for (let i = 0; i < 2 && p && !t; i++, p = p.previousElementSibling) if (/^(LABEL|SPAN|P|DIV|H\d)$/.test(p.tagName) && p.innerText && p.innerText.length < 80) t = p.innerText; }
+      return cut(t);
+    };
+    const fields = [], seenEl = new Set();
+    for (const e of document.querySelectorAll('input, select, textarea')) {
+      if (fields.length >= 45) break;
+      const tp = (e.getAttribute('type') || '').toLowerCase();
+      if (tp === 'hidden' || (!vis(e) && tp !== 'radio' && tp !== 'checkbox')) continue;
+      if (e.closest(ddSel) && e.tagName === 'INPUT') { seenEl.add(e.closest(ddSel)); }
+      const f = { tag: e.tagName.toLowerCase(), type: tp || (e.tagName === 'SELECT' ? 'select' : e.tagName === 'TEXTAREA' ? 'textarea' : 'text'), name: nm(e.getAttribute('formcontrolname') || e.name || e.id), label: labelOf(e),
+        ph: cut(e.getAttribute('placeholder'), 50), req: e.required || e.getAttribute('aria-required') === 'true' || undefined, max: e.maxLength > 0 && e.maxLength < 100000 ? e.maxLength : undefined,
+        pat: cut(e.getAttribute('pattern'), 60) || undefined, min: e.getAttribute('min') || undefined, ro: e.readOnly || undefined, dis: e.disabled || undefined, ac: cut(e.getAttribute('autocomplete'), 30) || undefined };
+      if (e.tagName === 'SELECT') { const os = [...e.options].filter((o) => o.value !== '' || o.index > 0); f.n = os.length; f._opts = os.slice(0, 60).map((o) => cut(o.textContent, 60)); }
+      if (tp === 'radio' || tp === 'checkbox') { const g = e.closest('mat-radio-group, [role="radiogroup"], fieldset'); f.label = f.label || (g ? cut((g.querySelector('legend, label') || {}).innerText) : ''); }
+      fields.push(f);
+    }
+    // القوايم المخصّصة (Angular Material / ng-select / مكوّنات البنك) — العنوان + الفهرس بس هنا
+    const all = [...document.querySelectorAll(ddSel)], dds = [];
+    all.forEach((e, i) => {
+      if (!vis(e) || dds.length >= 20) return;
+      if (all.some((p) => p !== e && p.contains(e))) return;   // جوه قايمة تانية
+      const tx = cut(e.innerText, 40);
+      dds.push({ i, tag: e.tagName.toLowerCase(), name: nm(e.getAttribute('formcontrolname') || e.id), label: labelOf(e) || cut(e.getAttribute('placeholder') || ''), req: e.getAttribute('aria-required') === 'true' || e.hasAttribute('required') || undefined,
+        dis: e.getAttribute('aria-disabled') === 'true' || e.hasAttribute('disabled') || undefined, sub: e.tagName === 'BUTTON' && (e.type || '').toLowerCase() === 'submit', txt: tx });
+    });
+    const H = (sel, n, m = 60) => [...new Set([...document.querySelectorAll(sel)].filter(vis).map((e) => cut(e.innerText, m)).filter(Boolean))].slice(0, n);
+    const titles = H('h1, h2, h3, h4, .page-title, [class*="page-title"], [class*="header-title"]', 8);
+    const steps = H('mat-step-header, .mat-step-label, .mat-step-text-label, [role="tab"][aria-posinset], .stepper li, .steps li, [class*="stepper"] [class*="step"]:not([class*="stepper"]) , [class*="wizard"] li, .step-title, [class*="step-title"]', 12);
+    const tabs = [...document.querySelectorAll(tabSel)].map((e, i) => ({ e, i })).filter((x) => vis(x.e)).slice(0, 14).map(({ e, i }) => ({ i, t: cut(e.innerText, 50), sel: e.getAttribute('aria-selected') === 'true' || /(^|\s)(active|selected|mat-tab-label-active|mdc-tab--active)(\s|$)/.test(typeof e.className === 'string' ? e.className : '') || undefined }));
+    const buttons = [...new Set([...document.querySelectorAll('button, [role="button"], input[type="submit"], input[type="button"], a.btn')].filter(vis).map((e) => cut(e.tagName === 'INPUT' ? e.value : (e.innerText || e.getAttribute('aria-label') || e.getAttribute('title')), 40)).filter(Boolean))].slice(0, 30);
+    // الجداول: العناوين + عدد الصفوف + قيم عمود الحالة بس (من غير أي خانة تانية — الأسماء والحسابات ما بتتقريش)
+    const tables = [];
+    for (const t of [...document.querySelectorAll('table, mat-table, [role="table"], [role="grid"]')].filter(vis).slice(0, 4)) {
+      const hd = [...t.querySelectorAll('th, mat-header-cell, [role="columnheader"]')].map((e) => cut(e.innerText, 40));
+      const rows = [...t.querySelectorAll('tbody tr, mat-row, [role="row"]')].filter((r) => !r.querySelector('th, mat-header-cell, [role="columnheader"]'));
+      const si = hd.findIndex((h) => /status|state|الحال[ةه]/i.test(h)), st = new Set();
+      if (si >= 0) for (const r of rows.slice(0, 50)) { const c = r.querySelectorAll('td, mat-cell, [role="cell"], [role="gridcell"]')[si]; if (c) st.add(cut(c.innerText, 30)); }
+      tables.push({ cols: hd.filter(Boolean).slice(0, 20), rows: rows.length, status: [...st].filter(Boolean).slice(0, 10) });
+    }
+    // قوايم كروت (مش جدول) — العدد بس
+    const cards = [...document.querySelectorAll('[class*="beneficiar" i][class*="card" i], [class*="beneficiar" i][class*="item" i], mat-list-item, [class*="list-item"]')].filter(vis).length;
+    const notes = [];
+    for (const line of (document.body ? document.body.innerText : '').split('\n')) {
+      const l = line.replace(/\s+/g, ' ').trim();
+      if (l.length < 6 || l.length > 400) continue;
+      if (/\bfees?\b|charge|commission|\blimits?\b|cut-?off|maximum|minimum|\bmax\b|\bmin\b|حد|رسوم|عمول|مواعيد|موعد|أقصى|اقصى|أدنى|ادنى|مصاريف/i.test(l)) notes.push(l.slice(0, 200));
+      if (notes.length >= 20) break;
+    }
+    return { path: location.pathname + (location.hash || ''), titles, steps, tabs, fields, dds, buttons, tables, cards, notes };
+  }, [DD_SEL, TAB_SEL]).catch(() => null);
+}
+// فتح قايمة مخصّصة «آمنة» (بنك/عملة/…) علشان نقرا اختياراتها، ثم Escape — من غير اختيار أي حاجة
+async function openSafeDd(d) {
+  if (d.sub || d.dis || CLICK_NEVER.test(d.txt || '') || !ddSafe(d.label || d.name)) return null;
+  const el = page.locator(DD_SEL).nth(d.i);
+  if (!(await el.isVisible().catch(() => false))) return null;
+  const tag = await el.evaluate((e) => ({ t: e.tagName, ty: (e.getAttribute('type') || '').toLowerCase(), f: !!e.closest('form') })).catch(() => null);
+  if (!tag || (tag.t === 'BUTTON' && tag.ty === 'submit') || (tag.t === 'INPUT' && tag.ty === 'submit')) return null;
+  const url0 = page.url();
+  FORMS.clicks.dd++;
+  await el.click({ timeout: 4000, noWaitAfter: true }).catch(() => {});
+  await sleep(900); await settle();
+  const opts = await page.evaluate(() => {
+    const vis = (e) => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length);
+    return [...document.querySelectorAll('[role="option"], mat-option, .mat-option, .mat-mdc-option, .ng-option, [class*="dropdown-item"], [class*="option-item"]')].filter(vis).map((e) => String(e.innerText || '').replace(/\s+/g, ' ').trim());
+  }).catch(() => []);
+  await page.keyboard.press('Escape').catch(() => {}); await sleep(300);
+  if (await page.locator('[role="listbox"]:visible, .cdk-overlay-pane:visible').count().catch(() => 0)) { await page.keyboard.press('Escape').catch(() => {}); await sleep(250); }
+  if (page.url() !== url0) return { n: opts.length, moved: true };
+  return { n: opts.length, t: opts.filter(Boolean).slice(0, 60).map((x) => maskTxt(x, 60)) };
+}
+// تحويل قراءة الصفحة لعنصر في التقرير (كل النصوص بتعدي على maskTxt)
+function formOut(raw, tg, extra = {}) {
+  const fields = raw.fields.map((f) => {
+    const o = { tag: f.tag, type: f.type, name: maskTxt(f.name, 40), label: keepSafe(maskTxt(f.label, 60)) };
+    for (const k of ['ph', 'req', 'max', 'pat', 'min', 'ro', 'dis', 'ac']) if (f[k] !== undefined && f[k] !== '' && f[k] !== false) o[k] = typeof f[k] === 'string' ? maskTxt(f[k], 60) : f[k];
+    if (f.n !== undefined) { o.n = f.n; if (ddSafe(f.label || f.name)) o.opts = f._opts.map((x) => keepSafe(maskTxt(x, 60))); }
+    return o;
+  });
+  return { key: tg.key, label: tg.label, src: tg.src, path: L.maskUrlForLog(new URL(raw.path || '/', ORIGIN).href), titles: raw.titles.map((x) => keepSafe(maskTxt(x, 60))),
+    steps: raw.steps.map((x) => keepSafe(maskTxt(x, 60))), tabs: raw.tabs.map((x) => keepSafe(maskTxt(x.t, 50))), fields, dds: [], buttons: raw.buttons.map((x) => keepSafe(maskTxt(x, 40))),
+    tables: raw.tables.map((t) => ({ cols: t.cols.map((c) => keepSafe(maskTxt(c, 40))), rows: t.rows, status: t.status.map((s) => keepSafe(maskTxt(s, 30))) })), cards: raw.cards || undefined,
+    notes: [...new Set(raw.notes.map((x) => maskTxt(x, 160)))].slice(0, 20), ...extra };
+}
+// بوابة الصفحة في وضع النماذج: reCAPTCHA / تغيير كلمة المرور ⇒ وقوف · خانة OTP ظاهرة ⇒ ملاحظة بس (إحنا ما بنكتبش ولا بنبعت)
+async function formsGate(where) {
+  const notes = [];
+  if (await vis('iframe[src*="recaptcha/api2/bframe"], iframe[src*="recaptcha/enterprise/bframe"], iframe[src*="hcaptcha"], iframe[src*="challenges.cloudflare"]')) throw new Stop('captcha', where);
+  const anchor = await vis('iframe[src*="recaptcha/api2/anchor"], iframe[src*="recaptcha/enterprise/anchor"]');
+  if (anchor) { const src = (await anchor.getAttribute('src')) || ''; if (!/size=invisible/.test(src)) throw new Stop('captcha', where); }
+  const txt = L.normText(await page.evaluate(() => (document.body ? document.body.innerText : '')).catch(() => ''));
+  if (/change (your )?password|password (has )?expired|تغيير كلمة (السر|المرور)|انتهت صلاحية كلمة/i.test(txt)) throw new Stop('unexpected', where + ':password-change');
+  if (await vis('input[autocomplete="one-time-code"], input[name*="otp" i], input[id*="otp" i], input[formcontrolname*="otp" i]') || /\bOTP\b|one[- ]time (password|code)|verification code|رمز التحقق|كود التحقق|رمز التفعيل/i.test(txt)) notes.push('otp-visible');
+  if (await isLoginPage()) {
+    let pn = ''; try { pn = new URL(page.url()).pathname; } catch { /* */ }
+    if (/login|auth|sign-?in/i.test(pn)) return { lost: true, notes };
+    notes.push('password-field');
+  }
+  return { lost: false, notes };
+}
+// روابط الصفحة اللي شكلها تحويل/مستفيد (من غير فلتر NAV_DENY بتاع الاستكشاف العادي — بس FORM_NAV_DENY)
+async function formLinks() {
+  const hrefs = await page.evaluate(() => [...document.querySelectorAll('a[href], [routerlink], [ng-reflect-router-link]')].slice(0, 400).map((e) => ({ h: e.getAttribute('href') || e.getAttribute('routerlink') || e.getAttribute('ng-reflect-router-link') || '', t: String(e.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 40) }))).catch(() => []);
+  const out = [];
+  for (const { h, t } of hrefs) {
+    if (!h || /^(javascript:|mailto:|tel:)/i.test(h)) continue;
+    let rel; if (h.startsWith('#')) rel = h; else { try { const u = new URL(h, page.url()); if (u.origin !== ORIGIN) continue; rel = u.pathname + u.search + u.hash; } catch { continue; } }
+    if (!(FORM_NAV.test(rel) || FORM_NAV.test(t)) || FORM_NAV_DENY.test(rel) || /log ?out|sign ?out|خروج/i.test(t)) continue;
+    if (!out.some((x) => x.path === rel)) out.push({ path: rel, t });
+  }
+  return out;
+}
+async function goHome(home) {
+  if (page.url() === home) return;
+  await page.goto(home, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => {});
+  await page.waitForLoadState('networkidle', { timeout: 12000 }).catch(() => {}); await sleep(800); await settle();
+}
+// قراءة الصفحة الحالية + القوايم الآمنة + (اختياري) تبويبات أنواع التحويل
+async function captureHere(tg, t0, budgetMs, opts = {}) {
+  const g = await formsGate('form:' + tg.key);
+  if (g.lost) return { lost: true };
+  const raw = await readForm(); if (!raw) return { err: 'read' };
+  const out = formOut(raw, tg, { st: 'ok', nav: opts.nav, gate: g.notes.length ? g.notes : undefined });
+  for (const d of raw.dds) {
+    const o = { tag: d.tag, name: maskTxt(d.name, 40), label: keepSafe(maskTxt(d.label, 60)) }; if (d.req) o.req = true; if (d.dis) o.dis = true;
+    if (FORMS.clicks.dd < 24 && out.dds.filter((x) => x.opts).length < 5 && Date.now() - t0 < budgetMs) {
+      const r = await openSafeDd(d);
+      if (r) { o.n = r.n; if (r.t) o.opts = r.t.map(keepSafe); if (r.moved) { o.moved = true; out.dds.push(o); break; } }
+    }
+    out.dds.push(o);
+  }
+  const apis = [...API.values()].filter((a) => a.pages.has(curPage)).map((a) => a.ep);
+  out.apis = apis.slice(0, 25);
+  return { out, raw };
+}
+async function formsPass(cfg, budgetMs) {
+  const t0 = Date.now(), home = page.url(); FORMS.on = true;
+  let root = '/'; try { const ps = new URL(home).pathname.split('/').filter(Boolean); if (ps.length > 1) root = '/' + ps[0] + '/'; } catch { /* */ }
+  const forms = []; R.forms = forms; R.forms_meta = { root: L.maskPath(root), tried: 0, ms: 0, clicks: FORMS.clicks, skipped: [] };
+  const blocked0 = [...GUARD.values()].filter((g) => g.kind === 'blocked').reduce((s, g) => s + g.n, 0);
+  const seenPath = new Set(), targets = [];
+  const add = (path, src, t = '') => {
+    if (!path || targets.length >= 40) return;
+    const p = path.startsWith('#') || path.startsWith('/') ? path : root + path.replace(/^\/+/, '');
+    const norm = p.replace(/\/{2,}/g, '/').replace(/\/$/, '');
+    if (!norm || seenPath.has(norm) || /[*:]/.test(norm.replace(/^#/, '')) || FORM_NAV_DENY.test(norm)) { if (norm && FORM_NAV_DENY.test(norm)) R.forms_meta.skipped.push(L.maskPath(norm).slice(0, 60)); return; }
+    if (!FORM_NAV.test(norm + ' ' + t) && src !== 'cfg') return;
+    seenPath.add(norm); const [key, label] = formKind(norm + ' ' + t); targets.push({ key, label, path: norm, src, t: t.slice(0, 40) });
+  };
+  // (1) مسارات المالك من الإعدادات (bm_cfg.pages) اللي مفتاحها تحويل/مستفيد — أدق مصدر
+  for (const p of Array.isArray(cfg.pages) ? cfg.pages : []) if (p && typeof p.key === 'string' && typeof p.path === 'string' && /^[/#]/.test(p.path) && /^(tf_|ben_|pend|pay)/.test(p.key)) add(p.path, 'cfg', p.key);
+  // (2) روابط ظاهرة في الرئيسية
+  for (const l of await formLinks()) add(l.path, 'link', l.t);
+  // (3) مسارات بنك مصر المعروفة (من bank_balance: سجل التحويلات بحالاته) — قوايم الاعتماد والمقدّمة للتصريح
+  if (/^\/bmonlinebusiness\/$/i.test(root)) for (const s of ['pending-approval/outside-bm', 'submitted-for-approval/inside-bm', 'pending-approval/swift']) add(root + 'transfers/dashboard/' + s, 'known');
+  // (V4.921) صفحات الفورم الحقيقية من جلسة المالك (ENDPOINTS.md «خريطة التحويلات») — أول حاجة بعد مسارات الإعدادات
+  if (/^\/bmonlinebusiness\/$/i.test(root)) for (const s of ['beneficiary-management/new-beneficiary', 'beneficiary-management/dashboard', 'transfers/outside-bm/bank', 'transfers/outside-bm/card',
+    'transfers/transfers-inside-bm/bank', 'transfers/transfers-self/bank', 'transfers/dashboard/new-transfers', 'transfers/dashboard/submitted-for-approval/outside-bm',
+    'payments/dashboard/que/submitted-for-approval/ipn/ipn-bank-accounts', 'payments/dashboard/que/pending-approval/ipn/ipn-bank-accounts']) add(root + s, 'known');
+  // (4) مسارات من كود التطبيق نفسه (الراوتر) + أسماء القوايم (i18n)
+  // الأولوية: المستفيدين ⇒ إنشاء/إضافة ⇒ الأنواع ⇒ مسارات متعددة الأجزاء؛ السجلات (history) في الآخر (اتشافت في الاستكشاف العادي)
+  const score = (r) => (/beneficiar|payee/i.test(r) ? 4 : 0) + (/new|add|create|initiate/i.test(r) ? 3 : 0) + (/insta|ipn|swift|bulk|payroll|gov|own|outside|inside/i.test(r) ? 1 : 0) + (r.includes('/') ? 1 : 0) - (/history|log/i.test(r) ? 3 : 0);
+  const srcRoutes = [...new Set((R.source && Array.isArray(R.source.routes) ? R.source.routes : []).concat([...NAV_HINTS]))].filter((r) => /^[a-z][a-z0-9/_-]{1,60}$/i.test(r) && FORM_NAV.test(r)).sort((a, b) => score(b) - score(a));
+  for (const r of srcRoutes) add(r, 'source');
+  R.forms_meta.targets = targets.length;
+  const doOne = async (tg, navFn) => {
+    curPage = 'f:' + tg.key; R.forms_meta.tried++; FORMS.navs++;
+    let nav = ''; try { nav = await navFn(); } catch (e) { forms.push({ key: tg.key, label: tg.label, src: tg.src, path: L.maskPath(tg.path), st: 'nav-err' }); return null; }
+    // التطبيق حوّلنا لصفحة تانية (مسار مش موجود/مش مسموح) ⇒ ما نقراش الصفحة اللي وصلنا لها (ولا نفتح قوايمها)
+    if (tg.path && tg.path.startsWith('/')) {
+      let at = ''; try { at = new URL(page.url()).pathname.replace(/\/$/, ''); } catch { /* */ }
+      if (at && at !== tg.path.split(/[?#]/)[0].replace(/\/$/, '') && !(await isLoginPage())) {
+        if (tg.src === 'source') R.forms_meta.skipped.push(L.maskPath(tg.path).slice(0, 60) + ':redirect');
+        else forms.push({ key: tg.key, label: tg.label, src: tg.src, path: L.maskPath(tg.path), st: 'redirect', final: L.maskPath(at).slice(0, 80) });
+        return null;
+      }
+    }
+    const c = await captureHere(tg, t0, budgetMs, { nav });
+    if (c.lost) { await goHome(home); if (await isLoginPage()) throw new Stop('unexpected', 'session-lost:forms'); forms.push({ key: tg.key, label: tg.label, src: tg.src, path: L.maskPath(tg.path), st: 'no-access' }); return null; }
+    if (c.err) { forms.push({ key: tg.key, label: tg.label, src: tg.src, path: L.maskPath(tg.path), st: c.err }); return null; }
+    const o = c.out, empty = !o.fields.length && !o.dds.length && !o.tables.length && !o.apis.length;
+    if (tg.src === 'source' && empty) { R.forms_meta.skipped.push(L.maskPath(tg.path).slice(0, 60) + ':empty'); return null; }
+    if (forms.some((f) => f.st === 'ok' && f.path === o.path && JSON.stringify(f.fields) === JSON.stringify(o.fields) && JSON.stringify(f.tables) === JSON.stringify(o.tables))) { R.forms_meta.skipped.push(o.path.slice(0, 60) + ':dup'); return null; }
+    forms.push(o); log('form ' + tg.key + ' ' + o.st + ' (' + o.fields.length + ' fld · ' + o.dds.length + ' dd · ' + o.apis.length + ' api)');
+    return c;
+  };
+  // تبويبات أنواع التحويل في الصفحة الحالية: نضغط التبويب (مش زرار) ونقرا النموذج — لحد 6
+  const doTabs = async (base, raw) => {
+    const tabs = (raw && raw.tabs) || [];
+    for (const tb of tabs.slice(0, 8)) {
+      if (Date.now() - t0 > budgetMs || timedOut || FORMS.clicks.tab >= 14) break;
+      if (tb.sel || !tb.t || CLICK_NEVER.test(tb.t)) continue;
+      const loc = page.locator(TAB_SEL).nth(tb.i);
+      const ok = await loc.evaluate((e) => !(e.tagName === 'BUTTON' && (e.type || '').toLowerCase() === 'submit') && !e.closest('form button[type="submit"]')).catch(() => false);
+      if (!ok) continue;
+      const [key, label] = formKind(tb.t + ' ' + base.path);
+      const tg = { key: base.key + '>' + key, label: label + ' — ' + maskTxt(tb.t, 40), path: base.path, src: 'tab', t: tb.t };
+      curPage = 'f:' + tg.key; FORMS.clicks.tab++;
+      await loc.click({ timeout: 4000, noWaitAfter: true }).catch(() => {});
+      await page.waitForLoadState('networkidle', { timeout: 8000 }).catch(() => {}); await sleep(1500); await settle();
+      const c = await captureHere(tg, t0, budgetMs, { nav: 'tab' });
+      if (c.lost) { await goHome(home); if (await isLoginPage()) throw new Stop('unexpected', 'session-lost:forms'); break; }
+      if (c.out) { c.out.tab = keepSafe(maskTxt(tb.t, 40)); forms.push(c.out); log('form-tab ' + tg.key + ' (' + c.out.fields.length + ' fld)'); }
+      await calm(900, 600);
+    }
+  };
+  // (0) أيقونة «التحويلات» (تنقّل بس — بتفتح صفحة تحويل جديد في بنك مصر) لو موجودة
+  const icon = await vis('#transfers-icon');
+  if (icon && !CLICK_NEVER.test((await icon.innerText().catch(() => '')) || '')) {
+    const tg = { key: 'tf_new', label: 'تحويل جديد (أيقونة التحويلات)', path: '', src: 'icon' };
+    FORMS.clicks.icon++;
+    const c = await doOne(tg, async () => { await icon.click({ timeout: 5000, noWaitAfter: true }); await page.waitForLoadState('networkidle', { timeout: 12000 }).catch(() => {}); await sleep(2000); await settle(); return 'icon'; });
+    if (c && c.out) { try { const u = new URL(page.url()); seenPath.add((u.pathname + u.hash).replace(/\/$/, '')); c.out.path = L.maskUrlForLog(u.href); } catch { /* */ } await doTabs(c.out, c.raw); }
+    await calm(900, 600);
+  }
+  for (let i = 0; i < targets.length; i++) {
+    const tg = targets[i];
+    if (Date.now() - t0 > budgetMs || timedOut || R.forms_meta.tried >= 22) { R.forms_meta.cut = targets.length - i; break; }
+    const c = await doOne(tg, () => navigate(tg.path, tg.src === 'source'));
+    if (c && c.out) {
+      // صفحة لقيناها ⇒ روابطها (إضافة مستفيد/أنواع تحويل) تتضاف · ومسارات الكود الفرعية تتجرّب تحتها
+      for (const l of await formLinks()) add(l.path, 'link', l.t);
+      if (/^ben_list$/.test(tg.key)) for (const r of srcRoutes) if (/(add|new|create)/i.test(r) && !r.includes('/')) add(tg.path + '/' + r, 'source');
+      if (c.raw.tabs.length > 1 && /^(tf_|ben_add)/.test(tg.key)) await doTabs(c.out, c.raw);
+    }
+    await calm(900, 700);
+  }
+  await goHome(home);
+  const blocked1 = [...GUARD.values()].filter((g) => g.kind === 'blocked').reduce((s, g) => s + g.n, 0);
+  Object.assign(R.forms_meta, { ms: Date.now() - t0, blocked: blocked1 - blocked0, ok: forms.filter((f) => f.st === 'ok').length });
+  if (R.forms_meta.skipped.length > 30) R.forms_meta.skipped = R.forms_meta.skipped.slice(0, 30);
+}
+// حجم التقرير في وضع النماذج (≤ ~60KB): أول حاجة نصوص الاختيارات الطويلة ثم الملاحظات ثم الحقول الزيادة
+function trimForms(out, lim) {
+  const size = () => JSON.stringify(out).length;
+  if (!Array.isArray(out.forms) || size() <= lim) return;
+  const steps = [
+    (f) => { for (const x of [...(f.fields || []), ...(f.dds || [])]) if (x.opts && x.opts.length > 20) x.opts = x.opts.slice(0, 20).concat(['…']); },
+    (f) => { if (f.notes && f.notes.length > 6) f.notes = f.notes.slice(0, 6); if (f.buttons && f.buttons.length > 12) f.buttons = f.buttons.slice(0, 12); },
+    (f) => { if (f.fields && f.fields.length > 20) f.fields = f.fields.slice(0, 20); delete f.titles; },
+  ];
+  for (const s of steps) { if (size() <= lim) return; out.forms.forEach(s); out.trimmed = (out.trimmed || 0) + 1; }
+  if (size() > lim) { const byLen = out.apis.map((a, i) => [i, JSON.stringify(a.tree || '').length]).sort((x, y) => y[1] - x[1]); for (const [i] of byLen) { if (size() <= lim) break; out.apis[i].tree = { t: '…', cut: true }; out.trimmed = (out.trimmed || 0) + 1; } }
+  if (size() > lim) { out.forms = out.forms.slice(0, 20); out.trimmed = (out.trimmed || 0) + 1; }
+}
+
 async function explore(cfg, tmp) {
   curPage = 'home';
+  // (V4.921) وضع النماذج: خريطة الكود (للمسارات) ثم صفحات التحويل/المستفيدين بس — من غير الاستكشاف العادي ولا الكشف (علشان الوقت)
+  if (FORMS.on) {
+    if (env.BM_NO_SOURCE !== '1') { try { await harvestSource(60000, 'start'); } catch (e) { if (!R.source) R.source = { error: safeErr(e) }; } }
+    if (env.BM_TEST_THROW === 'explore') throw new Error('test-throw');
+    await formsPass(cfg, Number(env.BM_FORMS_MS) > 0 ? Math.min(Number(env.BM_FORMS_MS), 360000) : 360000);
+    return;
+  }
   // الأول: اقرا خريطة التطبيق من كوده — بتدينا أسماء مسارات وعناوين API مبدئية
   if (env.BM_NO_SOURCE !== '1') { try { await harvestSource(60000, 'start'); } catch (e) { if (!R.source) R.source = { error: safeErr(e) }; } }
   let links = await collectLinks();
@@ -680,16 +996,19 @@ function buildReport() {
   const bad = new Set([...SEEN, ...SECRETS]);
   for (const k of KEYS) bad.delete(k);
   for (const l of PAGE_LABELS) bad.delete(l);
+  // (V4.921) نصوص الواجهة اللي اتقرت من النماذج (عناوين/أزرار/خطوات/أسماء بنوك/عملات/حالات) — بعد فحص إنها مش شكل بيانات شخصية
+  if (FORMS.on) for (const x of FORMS.safe) bad.delete(x);
   for (const v of Object.values(AUTH_HDR)) { bad.add(v); bad.add(String(v).replace(/^Bearer\s+/i, '')); }
   // حقول ثابتة من السكربت نفسه (مش من البنك) بتتشال قبل الفحص وترجع زي ما هي — مثلاً «inquiry» اتشافت في جسم طلب الدخول
   const keep = { kind: R.kind, host: R.host, lst: R.login.st, lut: R.login.utype, lo: { ...R.logout }, sst: R.statement && { st: R.statement.st, format: R.statement.format, ext: R.statement.ext } };
   const tmp = { ...R, kind: '', host: '', login: { ...R.login, st: '', utype: '' }, logout: { err: R.logout.err, verify_err: R.logout.verify_err },
     statement: R.statement && { ...R.statement, st: '', format: '', ext: '' } };
   const { out, n } = L.scrubDeep(tmp, bad);
-  out.kind = keep.kind; out.host = keep.host; out.login.st = keep.lst; out.login.utype = keep.lut;
+  out.kind = keep.kind; out.host = keep.host; if (R.mode) out.mode = R.mode; out.login.st = keep.lst; out.login.utype = keep.lut;
   out.logout = { ...keep.lo, err: out.logout.err, verify_err: out.logout.verify_err };
   if (keep.sst) Object.assign(out.statement, keep.sst);
   out.leak_fixed = n; out.at = new Date(T0).toISOString();
+  if (FORMS.on) trimForms(out, 60000);
   // حد القاعدة ~200KB: لو أكبر ⇒ أكبر شجر الحقول بتتشال الأول (اسم الـAPI والصفحات بيفضلوا)
   const size = () => JSON.stringify(out).length;
   if (size() > 190000) {
@@ -703,7 +1022,9 @@ function summary(st, stop) {
   const ok = R.pages.filter((p) => p.st === 'ok').length, bl = R.guard.blocked.reduce((s, g) => s + g.n, 0);
   const lg = R.login.st === 'ok' ? 'دخل ✓' : 'الدخول: ' + (stop || R.login.st);
   const lo = R.logout.verified === 'yes' ? 'خرج ✓' : R.logout.verified === 'no' ? 'الخروج ما اتأكدش ✗' : 'خرج (' + (R.logout.http || 0) + ')';
-  return [lg, R.kind === 'explore' ? ok + ' صفحة · ' + R.apis.length + ' API' : '', R.statement ? 'الكشف: ' + R.statement.st : '', bl ? bl + ' طلب اتمنع' : '', lo, st !== 'ok' && stop ? 'وقف: ' + stop : ''].filter(Boolean).join(' · ');
+  const fm = R.forms ? R.forms.filter((f) => f.st === 'ok') : null;
+  const fl = fm ? 'نماذج التحويل/المستفيدين: ' + fm.length + ' صفحة · ' + fm.reduce((s, f) => s + (f.fields || []).length + (f.dds || []).length, 0) + ' خانة · ' + fm.filter((f) => (f.tables || []).length).length + ' قايمة' : '';
+  return [lg, R.kind === 'explore' && !fm ? ok + ' صفحة · ' + R.apis.length + ' API' : '', fl, fm ? R.apis.length + ' API' : '', R.statement ? 'الكشف: ' + R.statement.st : '', bl ? bl + ' طلب اتمنع' : '', lo, st !== 'ok' && stop ? 'وقف: ' + stop : ''].filter(Boolean).join(' · ');
 }
 
 async function main() {
@@ -711,6 +1032,8 @@ async function main() {
   const cl = await rpc('bm_job_claim', { p_id: JOB_ID, p_run: String(env.GITHUB_RUN_ID || 'local') });
   if (!cl.ok || !cl.data || cl.data.ok !== true) { log('claim refused: ' + String((cl.data && (cl.data.err || cl.data.code)) || cl.status).slice(0, 40)); return 0; }
   const cfg = cl.data; R.kind = cfg.kind;
+  FORMS.on = cfg.kind === 'explore' && (cfg.forms === true || env.BM_FORMS === '1');   // (V4.921) وضع النماذج — اختياري
+  if (FORMS.on) R.mode = 'forms';
   let base = null; try { base = new URL(cfg.base); } catch { /* */ }
   const local = base && DRY && ['127.0.0.1', 'localhost'].includes(base.hostname) && base.protocol === 'http:';
   if (!base || !(base.protocol === 'https:' || local)) { await rpc('bm_job_finish', { p_id: JOB_ID, p_st: 'failed', p_stop: 'bad-base', p_sum: 'رابط صفحة الدخول غير صالح', p_report: null }); return 1; }

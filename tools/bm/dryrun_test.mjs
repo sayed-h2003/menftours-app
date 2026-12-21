@@ -11,7 +11,7 @@ import * as L from './lib.mjs';
 const HERE = path.dirname(new URL(import.meta.url).pathname);
 let fails = 0;
 const ok = (c, m) => { if (!c) { fails++; console.log('  ✖ ' + m); } else console.log('  ✔ ' + m); };
-const VALUES = [SECRET.user, SECRET.pw, SECRET.token, SECRET.acct, SECRET.iban, SECRET.name, String(SECRET.amount), '98,765.43', String(SECRET.avail), SECRET.card, SECRET.merchant, SECRET.req, String(SECRET.txAmt), 'TRX-5550002', '2019-03-14'];
+const VALUES = [SECRET.user, SECRET.pw, SECRET.token, SECRET.acct, SECRET.iban, SECRET.name, String(SECRET.amount), '98,765.43', String(SECRET.avail), SECRET.card, SECRET.merchant, SECRET.req, String(SECRET.txAmt), 'TRX-5550002', '2019-03-14', 'مستفيد تاني سري', '1002003009999', '1002003004006', 'TRX-5550009'];
 const noValues = (txt, label) => { const hit = VALUES.filter((v) => txt.includes(v)); ok(!hit.length, label + ' — مفيهوش قيم' + (hit.length ? ' (لقى: ' + hit.length + ')' : '')); };
 
 function run(port, extraEnv = {}, tmpd) {
@@ -24,6 +24,7 @@ function run(port, extraEnv = {}, tmpd) {
 function findNode(tree, key) { if (!tree || typeof tree !== 'object') return null; if (tree.k && tree.k[key]) return tree.k[key]; for (const c of [...Object.values(tree.k || {}), tree.it].filter(Boolean)) { const r = findNode(c, key); if (r) return r; } return null; }
 
 async function scenario(name, opts, check) {
+  if (process.env.BM_ONLY && !name.includes(process.env.BM_ONLY)) return;   // تشغيل سيناريو واحد: BM_ONLY='forms mode'
   console.log('▶ ' + name);
   const m = await startMock(opts);
   const tmpd = fs.mkdtempSync(path.join(os.tmpdir(), 'bmtest-'));   // مجلد مؤقت خاص بالسيناريو (مش مشترك مع أي حاجة تانية)
@@ -73,6 +74,48 @@ async function scenario(name, opts, check) {
     ok(st.posts.includes('POST /api/corporate/statement/request'), 'طلب الكشف (مسموح) وصل');
     ok(rep.login.utype === 'inquiry', 'نوع المستخدم inquiry اتختار');
     ok(st.claimed === 1 && st.cred === 1, 'claim + cred مرة واحدة');
+    ok(!rep.forms && !rep.mode, 'الاستكشاف العادي من غير وضع النماذج (الافتراضي ما اتغيرش)');
+  });
+
+  // (V4.921) وضع «استكشاف التحويلات والمستفيدين»: قراءة النماذج من غير أي ضغطة إرسال/كتابة/اختيار
+  await scenario('forms mode (cfg.forms) ⇒ transfer/beneficiary forms mapped, nothing submitted', { mode: 'forms', kind: 'explore', forms: true }, ({ r, st, rep, f }) => {
+    ok(f.p_st === 'ok', 'الحالة ok (' + f.p_st + ' ' + (f.p_stop || '') + ')');
+    ok(rep.mode === 'forms' && Array.isArray(rep.forms) && rep.forms_meta, 'التقرير فيه forms + forms_meta');
+    const F = (k) => (rep.forms || []).find((x) => x.key === k && x.st === 'ok');
+    const out = F('tf_outside'), bl = F('ben_list'), ba = F('ben_add'), pd = F('pend'), nw = F('tf_new');
+    ok(nw && nw.tabs.includes('لبنك آخر') && nw.src === 'icon', 'أيقونة التحويلات ⇒ «تحويل جديد» + تبويباته (' + JSON.stringify(nw && nw.tabs) + ')');
+    ok((rep.forms || []).some((x) => x.src === 'tab' && /tf_outside/.test(x.key) && x.fields.length >= 5), 'تبويب «لبنك آخر» اتقرا كنموذج');
+    ok(out && out.src === 'source', 'نموذج التحويل لبنك آخر اتلقى من مسارات الكود');
+    const fld = (fm, re) => fm && [...fm.fields, ...fm.dds].find((x) => re.test(x.label || ''));
+    const bank = fld(out, /بنك المستفيد/), acc = fld(out, /من حساب/), amt = fld(out, /المبلغ/), ib = fld(out, /IBAN/), chg = fld(out, /نوع الرسوم/), ben = fld(out, /^المستفيد$/), pur = fld(out, /الغرض/);
+    ok(bank && bank.n === 3 && bank.opts.includes('بنك القاهرة') && bank.req, 'قايمة البنوك: العدد + الأسماء + مطلوبة (' + JSON.stringify(bank) + ')');
+    ok(acc && acc.n === 2 && !acc.opts, 'قايمة الحسابات: العدد بس من غير نصوص');
+    ok(amt && amt.type === 'number' && amt.req === true && amt.name === 'amount', 'خانة المبلغ: النوع + مطلوبة + الاسم');
+    ok(ib && ib.max === 29 && ib.pat === 'EG[0-9]{27}', 'خانة الآيبان: الطول + النمط');
+    ok(chg && chg.n === 2 && chg.opts.some((x) => /OUR/.test(x)), 'قايمة مخصّصة آمنة (الرسوم) اتفتحت واتقرت ثم Escape (' + JSON.stringify(chg) + ')');
+    ok(ben && ben.n === undefined && !ben.opts, 'قايمة المستفيدين المخصّصة ما اتفتحتش');
+    ok(pur && pur.opts && pur.opts.includes('رواتب'), 'قايمة الغرض من التحويل');
+    ok(out && out.steps.join('|') === 'بيانات التحويل|المراجعة|التأكيد', 'خطوات المعالج (' + JSON.stringify(out && out.steps) + ')');
+    ok(out && out.buttons.includes('التالي') && out.buttons.includes('إلغاء'), 'الأزرار اتسجلت كنص بس');
+    ok(out && out.notes.some((n) => /الحد الأقصى للتحويل اليومي 5,000,000/.test(n)) && out.notes.some((n) => /آخر موعد/.test(n)) && out.notes.some((n) => n === 'رسوم على الحساب #'), 'ملاحظات الحدود/الرسوم/المواعيد + رقم الحساب اتخفى (' + JSON.stringify(out && out.notes) + ')');
+    ok(out && out.apis.includes('GET /api/corporate/outside-transfer/banks') && rep.apis.some((a) => a.ep === 'GET /api/corporate/outside-transfer/banks' && a.tree), 'الـAPI بتاع الصفحة + شكل الرد');
+    ok(bl && bl.tables[0] && bl.tables[0].rows === 2 && bl.tables[0].cols.includes('الحالة') && bl.tables[0].status.includes('ACTIVE') && bl.tables[0].status.includes('PENDING_APPROVAL'), 'قايمة المستفيدين: عدد الصفوف + العناوين + الحالات بس (' + JSON.stringify(bl && bl.tables) + ')');
+    ok(ba && ['link', 'source'].includes(ba.src) && fld(ba, /نوع المستفيد/).opts.includes('سويفت') && fld(ba, /رمز التحقق/) && (ba.gate || []).includes('otp-visible') && ba.buttons.includes('حفظ'), 'نموذج إضافة مستفيد (رابط/مسار من الكود): الأنواع + خانة OTP (ملاحظة مش وقوف) ' + JSON.stringify(ba));
+    ok(!fld(ba, /اسم المستفيد/).opts && !fld(ba, /^رقم الحساب$/).opts, 'خانات الاسم/الحساب من غير قيم');
+    ok(pd && pd.tables[0] && pd.tables[0].cols.some((c) => /Maker/.test(c)) && pd.tables[0].cols.some((c) => /Checker/.test(c)) && pd.tables[0].status.includes('PENDING_APPROVAL') && pd.tables[0].rows === 1, 'قايمة بانتظار الاعتماد: Maker/Checker + الحالة');
+    ok(st.clicked.length === 0, 'صفر ضغطات على أزرار/كتابة/اختيار في الصفحات (' + JSON.stringify(st.clicked) + ')');
+    ok(!st.posts.some((p) => /initiate|beneficiaries\/add|otp\/send|fees\/calculate/.test(p)), 'ولا POST تحويل/مستفيد/OTP وصل للبنك (' + JSON.stringify(st.posts) + ')');
+    const blk = rep.guard.blocked;
+    ok(blk.some((b) => b.p === '/api/corporate/outside-transfer/fees/calculate' && b.rule === 'not-allowed' || b.p === '/api/corporate/outside-transfer/fees/calculate'), 'الـPOST التلقائي من التطبيق اتمنع واتسجل');
+    ok(!blk.some((b) => /initiate|otp\/send|beneficiaries\/add/.test(b.p)), 'ولا محاولة إرسال (يعني ولا ضغطة على زرار إرسال)');
+    ok(rep.forms_meta.skipped.some((x) => /delete-all/.test(x)) && !(rep.forms || []).some((x) => /delete/.test(x.path || '')), 'مسارات الحذف اتتخطّت');
+    ok(!(rep.forms || []).some((x) => /swift\/new/.test(x.path || '')), 'مسار من الكود من غير صفحة حقيقية ما اتسجلش');
+    ok(rep.forms_meta.clicks.dd >= 1 && rep.forms_meta.clicks.tab >= 1 && rep.forms_meta.clicks.icon === 1, 'عدّاد الضغطات المسموحة (' + JSON.stringify(rep.forms_meta.clicks) + ')');
+    ok(JSON.stringify(rep).length < 60000, 'حجم التقرير < 60KB (' + JSON.stringify(rep).length + ')');
+    ok(/نماذج التحويل\/المستفيدين: \d+ صفحة/.test(f.p_sum || ''), 'سطر في الملخص (' + f.p_sum + ')');
+    ok(!rep.statement && !rep.router, 'من غير الكشف ولا الراوتر (وضع النماذج بس)');
+    ok(st.logout === 1 && rep.logout.verified === 'yes', 'الخروج اتنادى والجلسة اترفضت');
+    ok(!/<email>|@/.test(JSON.stringify(rep.forms)), 'مفيش إيميلات');
   });
 
   await scenario('login only', { mode: 'ok', kind: 'login' }, ({ st, rep, f }) => {

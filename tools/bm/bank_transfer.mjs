@@ -1,0 +1,405 @@
+// بنك مصر — 💸 زر التحويل، المرحلة 1 (733). بيتشغّل من bank-transfer.yml (workflow_dispatch بـ job_id من دالة الحافة bm — kind 'transfer').
+//  مستخدم البنك هنا **Maker بس**: التقديم بيعمل تحويل «مقدَّم للتصريح» والأدمن بتاع البنك بيصرّح/يرفض على موقع البنك بالـOTP بتاعه.
+//  الخطوات: bm_tx_out_claim (بيانات Maker من الخزنة مرة واحدة) ⇒ Chromium headless ⇒ دخول ⇒ GET non-financial/beneficiaries/transfer/:cif ⇒ bm_benef_store
+//   ⇒ (مهمة «تحديث المستفيدين» بس ⇒ خلاص) ⇒ submitReady (مسار التقديم معروف + BM_TF_SUBMIT=1 + p2.bm_tf_submit) — غير كده بيقف **قبل** ما يطلب OTP
+//   ⇒ GET cutoff (ميعاد آخر تنفيذ — قراءة) ⇒ bm_tx_out_state(otp_wait) (القاعدة بتراجع المستفيد من تاني بعد التحديث) ⇒ bm_otp_take كل 2 ث لحد 90 ث
+//   ⇒ submitTransfer(kind, body, otp): الحارس بيتسلّح لطلب POST **واحد** لمسار التقديم بالظبط ⇒ طلب واحد (رأس otp) ⇒ بيتقفل في finally
+//   ⇒ bm_tx_out_state(submitted + مرجع البنك | failed | unknown) ⇒ **خروج من البنك دايماً (finally)** ⇒ bm_job_finish (تقرير من غير قيم).
+//  الأمان: الحارس (lib.guard) GET + الدخول/الخروج/التجديد بس — أي POST تاني (حتى تفاصيل الحساب/الكشف/البطاقات/رسوم السويفت) ممنوع ومتسجّل.
+//   الاستثناء الوحيد: lib.armOnce/armedOk لنداء التقديم المباشر (ctx.request) — مرة واحدة، مسار تحويل بس، 30 ث. صفحة البنك نفسها ما بتقدرش تستخدم التسليح.
+//   الـOTP بيتمسح من القاعدة لحظة ما يتسلّم، وبيتعمله addSecret (مش في أي مخرجات/تقرير)، وبيتبعت مرة واحدة بس. رسوم السويفت (calculateSwiftFees POST) مش بتتنادى.
+//  ⚠️ TODO (تسجيل المالك): مسار وجسم طلب التقديم الحقيقي لـIBM وACH + شكل الرد (رقم المرجع). لحد ما يتسجّلوا: SUBMIT_EP = null ⇒ submit-endpoint-unknown.
+//  اختبار محلي: tools/bm/transfer_dryrun.mjs (بنك + قاعدة وهميين — mock_bank.startTransferMock) — BM_DRY=1 بيسمح بـ http://127.0.0.1 بس.
+import { createRequire } from 'node:module';
+import * as L from './lib.mjs';
+
+const env = process.env;
+const require = createRequire(import.meta.url);
+const SB_URL = (env.SB_URL || '').replace(/\/+$/, ''), SB_KEY = env.SB_KEY || '';
+const DRY = env.BM_DRY === '1';
+const JOB = Number(env.JOB_ID || 0);
+const T0 = Date.now();
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const OTP_MS = DRY && Number(env.BM_TF_OTP_MS) > 0 ? Number(env.BM_TF_OTP_MS) : 90000;   // نافذة الـOTP (الاختبار بس بيقصّرها)
+
+// ===== حجب القيم من كل المخرجات =====
+const SECRETS = new Set();
+const rawOut = process.stdout.write.bind(process.stdout), rawErr = process.stderr.write.bind(process.stderr);
+const scrubOut = (s) => { let o = String(s); for (const x of SECRETS) if (x && o.includes(x)) o = o.split(x).join('***'); return o; };
+process.stdout.write = (s, ...a) => rawOut(scrubOut(s), ...a);
+process.stderr.write = (s, ...a) => rawErr(scrubOut(s), ...a);
+function addSecret(v) { const s = String(v == null ? '' : v).trim(); if (s.length >= 3 && !/^(true|false|null|EGP|USD|SAR|EUR|GBP|IBM|ACH|SWI|maker)$/i.test(s)) SECRETS.add(s); }
+const log = (s) => console.log('[bmtf] ' + s);
+const safeErr = (e) => scrubOut(String((e && (e.name + ': ' + e.message)) || e)).split('\n')[0].replace(/https?:\/\/\S+/g, '<url>').replace(/\d{4,}/g, '#').slice(0, 120);
+
+async function rpc(fn, body) {
+  const r = await fetch(`${SB_URL}/rest/v1/rpc/${fn}`, { method: 'POST', headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  let data = null; try { data = await r.json(); } catch { /* */ }
+  return { ok: r.ok, status: r.status, data };
+}
+
+// ===== الحالة =====
+let ORIGIN = '', API_PREFIX = '', CIF = '', curPage = 'start', BYPASS = '';
+let ctx = null, page = null, browser = null, timedOut = false, LOGGED_IN = false, AUTH_SENT = false;
+let ARM = null;               // التسليح الحالي (طلب التقديم بس)
+const AUTH_HDR = {}, PROTO = {};
+const GUARD = new Map();
+const R = { v: 1, kind: 'transfer', mode: '', host: '', login: { st: 'not-run' }, logout: { called: false }, guard: { blocked: [], allowed: [] }, benef: { st: 'not-run' }, tx: { st: 'not-run' }, stop: null };
+class Stop extends Error { constructor(reason, detail = '') { super(reason); this.reason = reason; this.detail = detail; } }
+const sameOrigin = (u) => { try { return new URL(u).origin === ORIGIN; } catch { return false; } };
+
+// ===== الحارس =====
+const NONGET_OK = new Set(['login', 'logout', 'refresh']);   // أضيق من lib.guard: مفيش تفاصيل حساب/كشف/بطاقات في سكربت التحويل
+function guardBump(kind, method, url, rule) {
+  const k = kind + ' ' + method + ' ' + L.maskUrlForLog(url) + ' ' + rule;
+  const g = GUARD.get(k) || { kind, m: method, p: L.maskUrlForLog(url), rule, n: 0 };
+  g.n++; GUARD.set(k, g); return g.n === 1;
+}
+async function guardRoute(route) {
+  const rq = route.request(), m = String(rq.method()).toUpperCase(), u = rq.url();
+  const g = L.guard(m, u, ORIGIN);
+  if (['GET', 'HEAD', 'OPTIONS'].includes(m) && g.ok) return route.continue();
+  if (g.ok && NONGET_OK.has(g.rule)) { guardBump('allowed', m, u, g.rule); return route.continue(); }
+  // صفحة البنك نفسها عمرها ما بتاخد التسليح (التسليح لنداءنا المباشر بس) ⇒ أي كتابة من الصفحة ممنوعة
+  if (guardBump('blocked', m, u, g.ok ? 'tf-strict:' + g.rule : g.rule)) log('BLOCK ' + m + ' ' + L.maskUrlForLog(u) + ' (' + (g.ok ? 'tf-strict' : g.rule) + ')');
+  return route.abort('blockedbyclient');
+}
+// نداءاتنا المباشرة: GET بالحارس العادي · POST بس لو متسلّح للمسار ده بالظبط (مرة واحدة)
+function assertDirect(method, url) {
+  const m = String(method).toUpperCase();
+  if (m === 'GET') { const g = L.guard(m, url, ORIGIN); if (!g.ok) throw new Stop('guard', m + ' ' + L.maskUrlForLog(url) + ' ' + g.rule); return 'read'; }
+  if (L.armedOk(ARM, m, url, ORIGIN)) { guardBump('allowed', m, url, 'armed-submit'); return 'armed'; }
+  guardBump('blocked', m, url, 'not-armed');
+  throw new Stop('guard', m + ' ' + L.maskUrlForLog(url) + ' not-armed');
+}
+
+// ===== التقاط الجلسة + الـcif =====
+const PROTO_KEEP = /^(authorization|x-form-id|x-form-r|x-locale|transactiontype|bm_queuable_header_key|queuable|channelid|x-channel|x-channel-id|x-app-version|accept)$/i;
+function onRequest(rq) {
+  const u = rq.url(); if (!sameOrigin(u)) return;
+  let p = ''; try { p = new URL(u).pathname; } catch { /* */ }
+  const h = rq.headers();
+  if (L.isLoginPath(p) && rq.method() === 'POST') { AUTH_SENT = true; API_PREFIX = L.loginPrefix(p); if (h['bypass-logout']) BYPASS = String(h['bypass-logout']).slice(0, 40); }
+  for (const k of Object.keys(h)) if (/^(authorization|x-[\w-]*(auth|token|session|csrf|xsrf)[\w-]*)$/i.test(k) && h[k]) { AUTH_HDR[k] = h[k]; addSecret(String(h[k]).replace(/^Bearer\s+/i, '')); }
+  if (!L.isLoginPath(p) && /\/api\/corporate\//.test(p) && h.authorization && !PROTO.authorization) for (const k of Object.keys(h)) if (PROTO_KEEP.test(k) && h[k]) PROTO[k.toLowerCase()] = h[k];
+}
+function findCif(v, d = 0) {
+  if (!v || typeof v !== 'object' || d > 5) return '';
+  for (const k of Object.keys(v)) { const x = v[k]; if (/^cif$|^cifnumber$|^customerid$|^corporatecif$/i.test(k) && (typeof x === 'string' || typeof x === 'number')) { const s = String(x).trim(); if (/^[0-9]{3,20}$/.test(s)) return s; } }
+  for (const k of Object.keys(v)) { const r = findCif(v[k], d + 1); if (r) return r; }
+  return '';
+}
+function findTokens(v, d = 0) { const o = []; if (!v || typeof v !== 'object' || d > 4) return o; for (const k of Object.keys(v)) { const x = v[k]; if (typeof x === 'string' && x.length >= 16 && /token|jwt|session|access|refresh|bearer/i.test(k)) o.push(x); else if (x && typeof x === 'object') o.push(...findTokens(x, d + 1)); } return o; }
+const YES = (x) => x === true || /^(true|y|yes|1|required)$/i.test(String(x));
+function otpFlag(v, d = 0) { if (!v || typeof v !== 'object' || d > 4) return false; for (const k of Object.keys(v)) { const x = v[k]; if (/^(otp|mfa|2fa|two[-_]?factor)[-_]?(is)?[-_]?(required|needed|pending)$|^(is|requires?)[-_]?(otp|mfa|2fa)([-_]?required)?$/i.test(k) && YES(x)) return true; if (x && typeof x === 'object' && otpFlag(x, d + 1)) return true; } return false; }
+function onResponse(resp) {
+  (async () => {
+    const u = resp.url(); if (!sameOrigin(u)) return;
+    let p = ''; try { p = new URL(u).pathname; } catch { return; }
+    if (!L.isLoginPath(p)) return;
+    let body = null; try { body = await resp.json(); } catch { return; }
+    if (!body || typeof body !== 'object') return;
+    R.login._otp = otpFlag(body);
+    for (const t of findTokens(body)) addSecret(t);
+    if (!CIF) { const c = findCif(body); if (c) { CIF = c; addSecret(c); } }
+  })().catch(() => {});
+}
+
+// ===== الدخول (نفس طريقة bank_balance.mjs — بنوع مستخدم Maker) =====
+async function vis(sel) { try { const l = page.locator(sel); const n = Math.min(await l.count(), 5); for (let i = 0; i < n; i++) if (await l.nth(i).isVisible()) return l.nth(i); } catch { /* */ } return null; }
+async function firstVisible(sels) { for (const s of sels) { const e = await vis(s); if (e) return e; } return null; }
+async function checkGate(where) {
+  if (await vis('iframe[src*="recaptcha/api2/bframe"], iframe[src*="recaptcha/enterprise/bframe"], iframe[src*="hcaptcha"], iframe[src*="challenges.cloudflare"]')) throw new Stop('captcha', where);
+  const anchor = await vis('iframe[src*="recaptcha/api2/anchor"], iframe[src*="recaptcha/enterprise/anchor"]');
+  if (anchor) { const src = (await anchor.getAttribute('src')) || ''; if (!/size=invisible/.test(src)) throw new Stop('captcha', where); }
+  if (await vis('input[autocomplete="one-time-code"], input[name*="otp" i], input[id*="otp" i], input[formcontrolname*="otp" i]')) throw new Stop('otp', where);
+}
+const USER_SELS = ['input[autocomplete="username"]', 'input[formcontrolname*="user" i]', 'input[name*="user" i]', 'input[id*="user" i]', 'input[type="email"]', 'input[name*="login" i]', 'input[type="text"]'];
+const PW_SEL = 'input[type="password"], input#password, input[id*="passw" i], input[name*="passw" i], input[formcontrolname*="passw" i], input[autocomplete="current-password"]';
+async function typeIn(el, v) { await el.click({ timeout: 5000 }).catch(() => {}); await el.fill(''); await el.pressSequentially(String(v), { delay: 60 }); }
+const isLoginPage = async () => !!(await vis(PW_SEL));
+async function pickMaker() {   // نوع المستخدم: Maker لو الصفحة بتسأل (من غير ما نختار أي نوع تاني)
+  const r = page.locator('input[type="radio"][value*="maker" i], label:has-text("Maker") input[type="radio"], label:has-text("منشئ") input[type="radio"]');
+  if (await r.count().catch(() => 0)) { await r.first().check({ timeout: 3000 }).catch(() => {}); return 'maker'; }
+  const sel = await vis('select[formcontrolname*="type" i], select[name*="type" i], select[id*="usertype" i]');
+  if (sel) { const opts = await sel.locator('option').evaluateAll((os) => os.map((o) => ({ t: o.textContent || '', v: o.value || '' }))).catch(() => []);
+    const i = opts.findIndex((o) => /maker|منشئ|منفذ|منفّذ/i.test(o.t + ' ' + o.v));
+    if (i >= 0) { await sel.selectOption(opts[i].v); return 'maker'; } }
+  return '';
+}
+async function doLogin(base, user, pw) {
+  curPage = 'login'; const t0 = Date.now();
+  const r = await page.goto(base.href, { waitUntil: 'domcontentloaded', timeout: 45000 });
+  R.login.http = r ? r.status() : 0;
+  await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
+  await checkGate('login-page');
+  let pwEl = await vis(PW_SEL);
+  if (!pwEl) { await page.waitForSelector(PW_SEL, { state: 'visible', timeout: 12000 }).catch(() => {}); pwEl = await vis(PW_SEL); }
+  if (!pwEl) {
+    const u1 = await firstVisible(USER_SELS), nx = await firstVisible(['button:has-text("Next")', 'button:has-text("التالي")', 'button:has-text("متابعة")']);
+    if (u1 && nx) { R.login.two_step = true; R.login.utype = await pickMaker(); await typeIn(u1, user); await sleep(500); await nx.click({ timeout: 5000 }).catch(() => {});
+      await page.waitForSelector(PW_SEL, { state: 'visible', timeout: 12000 }).catch(() => {}); pwEl = await vis(PW_SEL); }
+  }
+  if (!pwEl) throw new Stop('unexpected', 'no-password-field');
+  if (!R.login.two_step) {
+    R.login.utype = await pickMaker();
+    const uEl = await firstVisible(USER_SELS); if (!uEl) throw new Stop('unexpected', 'no-username-field');
+    await typeIn(uEl, user); await sleep(400);
+  }
+  await typeIn(pwEl, pw); await sleep(400);
+  const authWait = page.waitForResponse((rs) => { try { return L.isLoginPath(new URL(rs.url()).pathname) && rs.request().method() === 'POST'; } catch { return false; } }, { timeout: 35000 }).catch(() => null);
+  await pwEl.press('Enter');
+  await sleep(2500);
+  if (!AUTH_SENT) { const btn = await firstVisible(['form button[type="submit"]', 'button[type="submit"]', 'input[type="submit"]']); if (btn) await btn.click({ timeout: 5000 }).catch(() => {}); }
+  const ar = await authWait;
+  if (!ar) { await checkGate('after-submit'); throw new Stop('unexpected', 'no-auth-response'); }
+  R.login.auth_http = ar.status();
+  if (ar.status() >= 500 || ar.status() === 429) throw new Stop('unexpected', 'bank-http-' + ar.status());
+  if (ar.status() >= 400) { await checkGate('after-submit'); throw new Stop('login_failed', 'http-' + ar.status()); }
+  await sleep(300);
+  if (R.login._otp) throw new Stop('otp', 'auth-response');
+  LOGGED_IN = true; curPage = 'home';
+  await page.waitForLoadState('networkidle', { timeout: 20000 }).catch(() => {});
+  await sleep(1200);
+  await checkGate('after-login');
+  if (await isLoginPage()) throw new Stop('login_failed', 'still-on-login');
+  R.login.st = 'ok'; R.login.ms = Date.now() - t0; delete R.login._otp;
+  log('login ok');
+}
+
+// ===== نداءاتنا المباشرة (نفس كوكيز/رؤوس الجلسة) =====
+const apiUrl = (ep) => ORIGIN + API_PREFIX + '/api/corporate/' + String(ep).replace(/^\/+/, '');
+function reqHeaders(extra) { const h = { Accept: 'application/json', ...PROTO, ...AUTH_HDR, ...(extra || {}) }; delete h['x-request-id']; return h; }
+async function apiGet(ep) {
+  const url = apiUrl(ep); assertDirect('GET', url);
+  const rs = await ctx.request.get(url, { headers: reqHeaders(), timeout: 20000, failOnStatusCode: false, maxRedirects: 0 });
+  const st = rs.status(); let j = null; try { j = await rs.json(); } catch { /* */ } await rs.dispose();
+  return { st, j };
+}
+
+// ===== المستفيدين (GET — قراءة) ⇒ صفوف bm_benef_store =====
+const BEN_LISTS = [['wibBeneficiaries', 'ibm'], ['achBeneficiaries', 'ach'], ['swiBeneficiaries', 'swi']];
+const s_ = (v, n) => (v == null || typeof v === 'object' ? '' : String(v).trim().slice(0, n || 140));
+function mapBenef(x, kind) {
+  if (!x || typeof x !== 'object') return null;
+  const bd = x.bankDetail && typeof x.bankDetail === 'object' ? x.bankDetail : {};
+  const row = { kind, id: s_(x.id, 80), nick: s_(x.beneficiaryNickName, 80), name: s_(x.beneficiaryName), acct: s_(x.beneficiaryAccountNumber, 60).replace(/\s+/g, ''),
+    acct_type: s_(x.beneficiaryAccountType, 30), bank_code: s_(bd.bankCode || x.bnfBankIdentifier, 30), bank_ar: s_(bd.bankNameAr || bd.bankName, 120), bank_en: s_(bd.bankName || bd.bankNameEn, 120),
+    cur: s_(x.currency, 8).toUpperCase(), net: s_(x.beneficiaryNetworkType, 30), pay: s_(x.beneficiaryPaymentType, 30), access: s_(x.beneficiaryAccessType, 30) };
+  if (!row.id || !row.acct) return null;
+  for (const k of ['id', 'nick', 'name', 'acct']) addSecret(row[k]);
+  return row;
+}
+async function readBenef() {
+  if (!CIF) throw new Stop('unexpected', 'no-cif');
+  const r = await apiGet('non-financial/beneficiaries/transfer/' + encodeURIComponent(CIF));
+  R.benef.http = r.st;
+  if (r.st >= 400 || !r.j || typeof r.j !== 'object') throw new Stop('unexpected', 'benef-http-' + r.st);
+  const root = r.j.data && typeof r.j.data === 'object' && !Array.isArray(r.j.data) ? r.j.data : r.j;
+  const rows = []; R.benef.n = {};
+  for (const [key, kind] of BEN_LISTS) { const arr = Array.isArray(root[key]) ? root[key] : []; R.benef.n[kind] = arr.length; for (const x of arr.slice(0, 1000)) { const m = mapBenef(x, kind); if (m) rows.push(m); } }
+  R.benef.rows = rows.length; R.benef.keys = Object.keys(root).filter(L.safeKey).slice(0, 12);
+  return rows;
+}
+
+// ===== التقديم — ⚠️ TODO: المسارات والجسم الحقيقيين لسه محتاجين تسجيل المالك =====
+//  ep: المسار تحت /api/corporate/ (لازم يبدأ بـ inside-transfer/ أو outside-transfer/ — غير كده التسليح بيرفض)
+//  body(tx, cif): جسم الطلب (الشكل المعروف لـOWN: amount, beneficiaryType, cif, fromAccount, reason, toAccount, toCif — IBM/ACH غالباً قريب منه + معرّف المستفيد)
+//  ref(j): رقم مرجع البنك من الرد (OWN: transferId / transferDetails.id)
+const SUBMIT = {
+  ibm: { ep: DRY ? (env.BM_TF_DRY_EP_IBM || null) : null /* TODO(owner recording): مسار تقديم «داخل بنك مصر» */,
+    body: (t, cif) => ({ amount: Number(t.amount), cif, fromAccount: t.from, toAccount: t.benef.acct, beneficiaryId: t.benef.id, currency: t.cur, reason: t.reason || '' }) /* TODO: الجسم الحقيقي */ },
+  ach: { ep: DRY ? (env.BM_TF_DRY_EP_ACH || null) : null /* TODO(owner recording): مسار تقديم «بنك محلي» (ACH) */,
+    body: (t, cif) => ({ amount: Number(t.amount), cif, fromAccount: t.from, beneficiaryId: t.benef.id, bankCode: t.benef.bank_code, currency: t.cur, reason: t.reason || '' }) /* TODO: الجسم الحقيقي */ },
+};
+const refOf = (j) => { const c = [j && j.transferId, j && j.referenceId, j && j.transferDetails && j.transferDetails.id, j && j.transactionId, j && j.data && (j.data.transferId || j.data.referenceId)];
+  for (const v of c) { const s = v == null ? '' : String(v).trim(); if (/^[A-Za-z0-9_.-]{1,60}$/.test(s)) return s; } return ''; };
+// جاهز للتقديم؟ '' = تمام · وإلا سبب (بيتقال قبل ما نطلب OTP من المالك)
+function submitReady(kind, submitOn) {
+  const s = SUBMIT[kind];
+  if (!s) return 'kind';
+  if (env.BM_TF_SUBMIT !== '1') return 'submit-off-env';
+  if (submitOn !== true) return 'submit-off';
+  if (!s.ep) return 'submit-endpoint-unknown';
+  if (!L.armOnce(API_PREFIX + '/api/corporate/' + s.ep).valid) return 'submit-endpoint-bad';
+  return '';
+}
+// طلب POST واحد بس — تسليح ⇒ طلب ⇒ قفل. posted=true لو الطلب اتبعت فعلاً (علشان «مش معروف» بدل «فشل»)
+async function submitTransfer(kind, body, otp, submitOn) {
+  const why = submitReady(kind, submitOn);
+  if (why) { const e = new Error(why); e.posted = false; throw e; }
+  if (!/^[0-9]{6,8}$/.test(String(otp || ''))) { const e = new Error('otp-format'); e.posted = false; throw e; }
+  const url = apiUrl(SUBMIT[kind].ep), path = new URL(url).pathname;
+  ARM = L.armOnce(path);
+  let rs = null;
+  try {
+    assertDirect('POST', url);   // بيستهلك التسليح (مرة واحدة)
+    R.tx.posted = 1;
+    rs = await ctx.request.post(url, { headers: reqHeaders({ 'Content-Type': 'application/json', otp: String(otp) }), data: JSON.stringify(body), timeout: 45000, failOnStatusCode: false, maxRedirects: 0 });
+    const st = rs.status(); let j = null; try { j = await rs.json(); } catch { /* */ }
+    R.tx.http = st; R.tx.resp_keys = j && typeof j === 'object' ? Object.keys(j).filter(L.safeKey).slice(0, 15) : [];
+    return { st, ref: st < 400 ? refOf(j) : '', j };
+  } catch (e) { if (e && e.posted === undefined) e.posted = !!R.tx.posted; throw e; }
+  finally { ARM = null; if (rs) await rs.dispose().catch(() => {}); }
+}
+
+// ===== الخروج (زرار البوابة ⇒ النداء المباشر) — دايماً =====
+const LOGOUT_RX = /تسجيل الخروج|تسجيل خروج|^\s*خروج\s*$|log ?out|sign ?out/i;
+async function uiLogout() {
+  if (!page || page.isClosed() || !LOGGED_IN) return false;
+  const els = await page.$$('a, button, [role="menuitem"], [role="button"]');
+  let el = null;
+  for (const e of els) { try { if (!(await e.isVisible())) continue; const t = ((await e.innerText()) || '').replace(/\s+/g, ' ').trim(); if (t.length < 60 && LOGOUT_RX.test(t)) { el = e; break; } } catch { /* */ } }
+  if (!el) { R.logout.ui = 'no-button'; return false; }
+  const wait = page.waitForResponse((rs) => { try { return sameOrigin(rs.url()) && /logout|log-out|signout|sign-out/i.test(new URL(rs.url()).pathname); } catch { return false; } }, { timeout: 15000 }).catch(() => null);
+  await el.click({ timeout: 5000 }).catch(() => {});
+  const rs = await wait; R.logout.ui = 'btn:' + (rs ? rs.status() : 0);
+  await page.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {});
+  return !!(rs && rs.status() < 400);
+}
+async function doLogout() {
+  if (!ORIGIN) return;
+  R.logout.called = true; curPage = 'logout';
+  let uiOk = false;
+  try { uiOk = await uiLogout(); } catch (eU) { R.logout.ui = 'err:' + safeErr(eU).slice(0, 40); }
+  if (!uiOk && ctx) {
+    const hdr = { ...reqHeaders({ 'Content-Type': 'application/json' }), ...(BYPASS ? { 'bypass-logout': BYPASS } : {}) };
+    for (const u of [ORIGIN + API_PREFIX + L.LOGOUT_PATH, ORIGIN + API_PREFIX + '/api/corporate/authentication/logout']) {
+      if (!L.guard('POST', u, ORIGIN).ok) continue;
+      let st = 0; try { const r = await ctx.request.post(u, { headers: hdr, data: '{}', timeout: 15000, failOnStatusCode: false, maxRedirects: 0 }); st = r.status(); await r.dispose(); } catch (e) { R.logout.err = safeErr(e); }
+      R.logout.http = st; if (st > 0 && st < 400) break;
+    }
+  }
+  if (page && !page.isClosed()) {
+    let rej = false; const h = (rs) => { if (sameOrigin(rs.url()) && (rs.status() === 401 || rs.status() === 403)) rej = true; };
+    try { page.on('response', h); await page.reload({ waitUntil: 'domcontentloaded', timeout: 30000 }); await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {}); await sleep(800);
+      R.logout.verified = rej || (await isLoginPage()) ? 'yes' : 'unknown'; } catch (e) { R.logout.verified = 'unknown'; R.logout.verify_err = safeErr(e); } finally { page.off('response', h); }
+  } else R.logout.verified = LOGGED_IN ? 'unknown' : 'n/a';
+  log('logout verified=' + R.logout.verified);
+}
+
+// ===== التقرير (من غير قيم) =====
+function buildReport() {
+  for (const g of GUARD.values()) R.guard[g.kind === 'blocked' ? 'blocked' : 'allowed'].push({ m: g.m, p: g.p, rule: g.rule, n: g.n });
+  R.ms = Date.now() - T0;
+  const bad = new Set([...SECRETS]); for (const v of Object.values(AUTH_HDR)) { bad.add(v); bad.add(String(v).replace(/^Bearer\s+/i, '')); }
+  const keep = { kind: R.kind, mode: R.mode, host: R.host, lst: R.login.st, tst: R.tx.st, bst: R.benef.st };
+  const { out, n } = L.scrubDeep({ ...R, kind: '', mode: '', host: '', login: { ...R.login, st: '' }, tx: { ...R.tx, st: '' }, benef: { ...R.benef, st: '' } }, bad);
+  Object.assign(out, { kind: keep.kind, mode: keep.mode, host: keep.host }); out.login.st = keep.lst; out.tx.st = keep.tst; out.benef.st = keep.bst;
+  out.leak_fixed = n; out.at = new Date(T0).toISOString();
+  return out;
+}
+const TX_AR = { submitted: 'اتقدّم للبنك — مستني تصريح الأدمن', failed: 'ما اتقدّمش', unknown: 'مش معروف (اتبعت والرد مش واضح) — راجع موقع البنك', 'otp-timeout': 'ما وصلش OTP في 90 ث', cancelled: 'اتلغى' };
+function summary(st, stop) {
+  const lg = R.login.st === 'ok' ? 'دخل ✓' : 'الدخول: ' + (stop || R.login.st);
+  const bn = R.benef.st === 'ok' ? 'مستفيدين ' + (R.benef.rows || 0) + (R.benef.store ? ' (جديد ' + (R.benef.store.new || 0) + ')' : '') : 'المستفيدين: ' + R.benef.st;
+  const tx = R.mode === 'tx' ? '💸 ' + (TX_AR[R.tx.st] || R.tx.st) + (R.tx.why ? ' (' + R.tx.why + ')' : '') : '';
+  const lo = R.logout.verified === 'yes' ? 'خرج ✓' : 'خرج (' + (R.logout.verified || '?') + ')';
+  return [lg, bn, tx, lo, st !== 'ok' && stop ? 'وقف: ' + stop : ''].filter(Boolean).join(' · ');
+}
+
+// ===== التشغيل =====
+async function txState(st, ref, err, info) { const r = await rpc('bm_tx_out_state', { p_job: JOB, p_status: st, p_ref: ref || '', p_err: err || '', p_info: info || null }); return r.data || { ok: false, err: 'rpc-' + r.status }; }
+async function waitOtp() {
+  const t0 = Date.now(); R.otp = { polls: 0 };
+  while (Date.now() - t0 < OTP_MS + 3000 && !timedOut) {
+    const r = await rpc('bm_otp_take', { p_job: JOB }); R.otp.polls++;
+    const d = r.data || {};
+    if (d.ok && d.otp) { const v = String(d.otp); addSecret(v); R.otp.got = true; R.otp.s = Math.round((Date.now() - t0) / 1000); return v; }
+    if (d.ok === false) { R.otp.stop = String(d.err || 'err').slice(0, 20) + (d.st ? ':' + String(d.st).slice(0, 20) : ''); return null; }   // اتلغى / المفتاح اتقفل / الحالة اتغيّرت
+    await sleep(2000);
+  }
+  R.otp.got = false; R.otp.s = Math.round((Date.now() - t0) / 1000);
+  return null;
+}
+async function main() {
+  if (!SB_URL || !SB_KEY || !(JOB > 0)) { log('missing env'); return 2; }
+  const c = await rpc('bm_tx_out_claim', { p_job: JOB, p_run: 'gh:' + String(env.GITHUB_RUN_ID || 'local').slice(0, 40) });
+  if (!c.ok || !c.data || c.data.ok !== true) { log('skip: ' + String((c.data && c.data.err) || c.status).slice(0, 40)); return 1; }
+  const cfg = c.data; R.mode = cfg.mode === 'tx' ? 'tx' : 'benef';
+  let base = null; try { base = new URL(cfg.base); } catch { /* */ }
+  const local = base && DRY && ['127.0.0.1', 'localhost'].includes(base.hostname) && base.protocol === 'http:';
+  if (!base || !(base.protocol === 'https:' || local)) { if (R.mode === 'tx') await txState('failed', '', 'bad-base'); await rpc('bm_job_finish', { p_id: JOB, p_st: 'failed', p_stop: 'bad-base', p_sum: 'رابط صفحة الدخول غير صالح', p_report: null }); return 1; }
+  ORIGIN = base.origin; R.host = base.host;
+  const user = String(cfg.user || ''), pw = String(cfg.pw || ''); cfg.user = null; cfg.pw = null; addSecret(user); addSecret(pw);
+  const tx = cfg.tx || null;
+  if (tx) { addSecret(tx.from); addSecret(String(tx.amount)); addSecret(Number(tx.amount).toFixed(2)); if (tx.benef) for (const k of ['acct', 'id', 'nick', 'name']) addSecret(tx.benef[k]); if (tx.reason) addSecret(tx.reason); }
+  const LIMIT = 6 * 60e3;
+  const wd = setTimeout(() => { timedOut = true; log('timeout'); }, LIMIT);
+  const hard = setTimeout(() => { log('hard timeout'); process.exit(3); }, LIMIT + 120e3);
+  process.on('SIGTERM', () => { timedOut = true; }); process.on('SIGINT', () => { timedOut = true; });
+  let st = 'ok', stop = '', txFinal = '';
+  try {
+    const { chromium } = require(env.PW_MODULE || 'playwright');
+    browser = await chromium.launch({ headless: true });
+    ctx = await browser.newContext({ locale: 'ar-EG', viewport: { width: 1366, height: 900 }, serviceWorkers: 'block' });
+    ctx.setDefaultTimeout(30000);
+    await ctx.route('**/*', guardRoute);
+    page = await ctx.newPage();
+    page.on('request', onRequest); page.on('response', onResponse);
+    await doLogin(base, user, pw);
+    // ① المستفيدين من البنك ⇒ القاعدة (الجديد pending + تنبيه المدير)
+    curPage = 'benef';
+    const rows = await readBenef();
+    if (rows.length) {
+      const sr = await rpc('bm_benef_store', { p_job: JOB, p_login: Number(cfg.login_id || 0), p_rows: rows });
+      R.benef.store = sr.data && sr.data.ok ? { new: sr.data.new, chg: sr.data.chg, re: sr.data.re, gone: sr.data.gone } : { err: String((sr.data && (sr.data.err || sr.data.code)) || sr.status).slice(0, 30) };
+    }
+    R.benef.st = 'ok'; log('benef rows=' + rows.length);
+    // ② الطلب
+    if (R.mode === 'tx') {
+      curPage = 'tx';
+      const why0 = !tx || !tx.benef ? 'no-tx' : !rows.some((b) => b.kind === tx.benef.kind && b.id === tx.benef.id && b.acct === tx.benef.acct) ? 'benef-not-in-bank' : submitReady(tx.kind, cfg.submit_on === true);
+      if (why0) { R.tx.st = 'failed'; R.tx.why = why0; await txState('failed', '', why0); txFinal = 'failed'; log('tx not submitted: ' + why0); }
+      else {
+        let cut = null;
+        try { const cr = await apiGet('outside-transfer/general/cutoff?transferType=' + (tx.kind === 'ibm' ? 'IBM' : 'ACH')); if (cr.st < 400 && cr.j) cut = String(cr.j.message || cr.j.time || '').replace(/\s+/g, ' ').slice(0, 200); R.tx.cutoff_http = cr.st; } catch (eC) { if (eC instanceof Stop) throw eC; R.tx.cutoff_err = safeErr(eC); }
+        const s1 = await txState('otp_wait', '', '', cut ? { cutoff: cut } : null);
+        if (!s1.ok) { R.tx.st = 'failed'; R.tx.why = String(s1.err || 'state').slice(0, 30); txFinal = 'failed'; log('otp_wait refused: ' + R.tx.why); }
+        else {
+          log('waiting for OTP');
+          const otp = await waitOtp();
+          if (!otp) {
+            R.tx.st = R.otp.stop ? 'cancelled' : 'otp-timeout'; R.tx.why = R.otp.stop || '';
+            if (!R.otp.stop) await txState('failed', '', 'otp-timeout');
+            txFinal = R.tx.st;
+          } else {
+            try {
+              const sr = await submitTransfer(tx.kind, SUBMIT[tx.kind].body(tx, CIF), otp, cfg.submit_on === true);
+              if (sr.st < 400) { R.tx.st = 'submitted'; R.tx.has_ref = !!sr.ref; await txState('submitted', sr.ref, ''); }
+              else if (sr.st >= 500 || sr.st === 0) { R.tx.st = 'unknown'; await txState('unknown', '', 'bank-http-' + sr.st); }
+              else { R.tx.st = 'failed'; R.tx.why = 'bank-http-' + sr.st; await txState('failed', '', R.tx.why); }
+            } catch (eS) {
+              const posted = !!(eS && eS.posted);
+              R.tx.st = posted ? 'unknown' : 'failed'; R.tx.why = eS instanceof Stop ? eS.reason : safeErr(eS).slice(0, 60);
+              await txState(R.tx.st, '', R.tx.why);
+              if (eS instanceof Stop) throw eS;
+            }
+            txFinal = R.tx.st;
+          }
+        }
+      }
+      if (txFinal && txFinal !== 'submitted') { st = 'failed'; stop = R.tx.why || txFinal; }
+    }
+  } catch (e) {
+    if (e instanceof Stop) { st = 'stopped'; stop = e.reason; R.stop = { reason: e.reason, detail: String(e.detail || '').slice(0, 60), page: curPage }; if (R.login.st === 'not-run') R.login.st = e.reason; }
+    else { st = 'failed'; stop = timedOut ? 'timeout' : 'error'; R.stop = { reason: stop, detail: safeErr(e), page: curPage }; if (R.login.st === 'not-run') R.login.st = 'error'; }
+    if (R.benef.st === 'not-run') R.benef.st = 'skip';
+    // الطلب لسه ما اتقدّمش (أو اتقدّم والنتيجة مش معروفة) ⇒ حالته في القاعدة
+    if (R.mode === 'tx' && !txFinal) { const posted = !!R.tx.posted; R.tx.st = posted ? 'unknown' : 'failed'; await txState(R.tx.st, '', 'stop:' + stop).catch(() => {}); }
+    log('stop: ' + stop);
+  } finally {
+    ARM = null;
+    await doLogout().catch((eL) => { R.logout.err = safeErr(eL); });   // دايماً
+    try { if (browser) await browser.close(); } catch { /* */ }
+  }
+  clearTimeout(wd);
+  if (st === 'ok' && R.logout.verified === 'no') { st = 'failed'; stop = 'logout_unverified'; }
+  const rep = buildReport();
+  const f = await rpc('bm_job_finish', { p_id: JOB, p_st: st, p_stop: stop, p_sum: summary(st, stop), p_report: rep });
+  clearTimeout(hard);
+  log('finish ' + st + (stop ? ' (' + stop + ')' : '') + ' saved=' + !!(f.data && f.data.ok) + ' leak_fixed=' + rep.leak_fixed);
+  return st === 'ok' ? 0 : 1;
+}
+
+main().then((c) => process.exit(c), (e) => { log('fatal ' + safeErr(e)); process.exit(1); });

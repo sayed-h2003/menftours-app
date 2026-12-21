@@ -5,6 +5,7 @@
 //   المالك بيضيفه بنفسه (Supabase ← Edge Functions ← Secrets)؛ مش بيتطبع ولا بيرجع لأي حد. لو مش موجود ⇒ المهمة بتتقفل «no-token».
 //   اختياري: BM_GH_REPO (الافتراضي sayed-h2003/umrah-menftours) · BM_GH_REF (الافتراضي main).
 // • الإيقاف: p2.bm_probe = false ⇒ bm_job_req بترفض («off») — مفيش تشغيل.
+// • (733) kind 'transfer' ⇒ bank-transfer.yml (تقديم تحويل Maker أو تحديث المستفيدين) — نفس الفكرة: التسجيل برمز المستخدم + dispatch.
 // النشر: supabase functions deploy bm --no-verify-jwt (التحقق جوه الدالة) — ضمن deploy-gas.yml.
 const URL_ = Deno.env.get('SUPABASE_URL')!, KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, ANON = Deno.env.get('SUPABASE_ANON_KEY') || '';
 const GH_TOKEN = Deno.env.get('BM_GH_TOKEN') || '';
@@ -12,6 +13,7 @@ const GH_REPO = Deno.env.get('BM_GH_REPO') || 'sayed-h2003/umrah-menftours';
 const GH_REF = Deno.env.get('BM_GH_REF') || 'main';
 const WF = 'bank-probe.yml';
 const WF_BAL = 'bank-balance.yml';
+const WF_TF = 'bank-transfer.yml';   // (733 · V4.921) 💸 زر التحويل (Maker) / تحديث المستفيدين
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'content-type, apikey, authorization, x-client-info', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
 const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...cors, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
 
@@ -67,6 +69,23 @@ Deno.serve(async (req) => {
     const db = await dispatchWf(WF_BAL, {});
     return json({ ok: db.ok, kind: 'balance', n: qb.data.n, all: qb.data.all, err: db.err || undefined });
   }
+  // (733 · V4.921) 💸 التحويل: { kind:'transfer', tx:<رقم الطلب> } ⇒ bm_tx_out_submit · { kind:'transfer', benef:true, login } ⇒ bm_benef_sync_req (تحديث المستفيدين بس).
+  //  الصلاحية (bm.transfer/المدير) + المفاتيح (p2.bm_tf + p2.bm_tf_submit) + المستفيد المعتمد + القفل كلهم جوه القاعدة برمز المستخدم نفسه.
+  //  same=true (نفس الطلب اتبعت قبل كده ومهمته لسه شغّالة) ⇒ مفيش تشغيل تاني.
+  if (b.kind === 'transfer') {
+    const txId = Number(b.tx), byTx = b.benef !== true;
+    if (byTx && !(Number.isInteger(txId) && txId > 0 && txId < 1e12)) return json({ ok: false, err: 'bad-tx' }, 400);
+    const pl = Number(b.login ?? 0);
+    if (!byTx && !(Number.isInteger(pl) && pl >= 0 && pl < 1e12)) return json({ ok: false, err: 'bad-login' }, 400);
+    const qt = byTx ? await rpc('bm_tx_out_submit', { p_id: txId }, auth) : await rpc('bm_benef_sync_req', { p_login: pl }, auth);
+    if (!qt.ok) return json({ ok: false, err: qt.status === 403 || qt.data?.code === '42501' ? 'perm' : (qt.data?.code === 'PGRST202' ? 'no-733' : 'db') }, qt.status === 403 ? 403 : 200);
+    if (!qt.data?.ok) return json(qt.data || { ok: false, err: 'db' });
+    const jid = Number(qt.data.id);
+    if (qt.data.same) return json({ ok: true, id: jid, tx: qt.data.tx, same: true });
+    const dt = await dispatchWf(WF_TF, { job_id: String(jid) });
+    await rpc('bm_job_dispatched', { p_id: jid, p_ok: dt.ok, p_err: dt.err || '', p_ref: dt.ok ? 'gh:' + GH_REF : '' });
+    return json({ ok: dt.ok, id: jid, tx: byTx ? qt.data.tx : undefined, kind: 'transfer', err: dt.err || undefined });
+  }
   const kind = b.kind === 'explore' ? 'explore' : b.kind === 'login' ? 'login' : '';
   if (!kind) return json({ error: 'kind' }, 400);
   // التسجيل برمز المستخدم نفسه: app_has('admin') + القفل + سجل التتبع جوه القاعدة
@@ -74,7 +93,8 @@ Deno.serve(async (req) => {
   if (!q.ok) return json({ ok: false, err: q.status === 403 || q.data?.code === '42501' ? 'admin' : (q.data?.code === 'PGRST202' ? 'no-611' : 'db') }, q.status === 403 ? 403 : 200);
   if (!q.data?.ok) return json(q.data || { ok: false, err: 'db' });
   const id = Number(q.data.id);
-  const d = await dispatchWf(WF, { job_id: String(id) });
+  // (V4.921) «استكشاف التحويلات والمستفيدين»: نفس مهمة الاستكشاف + مدخل forms=1 للـworkflow (قراءة نماذج بس — الحارس زي ما هو). من غير تغيير في القاعدة.
+  const d = await dispatchWf(WF, kind === 'explore' && b.forms === true ? { job_id: String(id), forms: '1' } : { job_id: String(id) });
   await rpc('bm_job_dispatched', { p_id: id, p_ok: d.ok, p_err: d.err || '', p_ref: d.ok ? 'gh:' + GH_REF : '' });
   return json({ ok: d.ok, id, err: d.err || undefined });
 });

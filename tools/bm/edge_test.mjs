@@ -41,11 +41,44 @@ console.log('▶ edge bm');
   ok(!JSON.stringify(r.j).includes('SECRET123'), 'التوكن مش في الرد');
   const req = r.log.find((x) => x.u.endsWith('/bm_job_req'));
   ok(req && req.o.headers.Authorization === 'Bearer ' + 'u'.repeat(40) && JSON.parse(req.o.body).p_kind === 'explore', 'bm_job_req برمز المستخدم نفسه (المدير + القفل جوه القاعدة)'); }
+// (V4.921) forms: بس مع explore و forms === true ⇒ مدخل forms='1'؛ غير كده المدخلات زي ما هي (job_id بس)
+for (const [body, want, lbl] of [[{ action: 'run', kind: 'explore', forms: true }, '1', 'explore+forms ⇒ forms=1'], [{ action: 'run', kind: 'explore' }, undefined, 'explore من غير forms ⇒ job_id بس'],
+  [{ action: 'run', kind: 'login', forms: true }, undefined, 'login+forms ⇒ متجاهَل'], [{ action: 'run', kind: 'explore', forms: 'yes' }, undefined, 'forms مش true بالظبط ⇒ متجاهَل']]) {
+  const m = []; const r = await call({ ...ENV, BM_GH_TOKEN: 't' }, dbOk(m), 204, undefined, body);
+  const g = r.log.find((x) => x.u.includes('github')), inp = g ? JSON.parse(g.o.body).inputs : {};
+  ok(r.j.ok === true && inp.job_id === '41' && inp.forms === want && Object.keys(inp).length === (want ? 2 : 1), lbl + ' ' + JSON.stringify(inp));
+}
 { const m = []; const r = await call({ ...ENV, BM_GH_TOKEN: 't' }, dbOk(m), 403);
   ok(r.j.ok === false && r.j.err === 'gh-403' && m[0].p_ok === false && m[0].p_err === 'gh-403', 'GitHub رفض ⇒ gh-403 والمهمة اتقفلت'); }
 { const r = await call({ ...ENV, BM_GH_TOKEN: 't' }, () => ({ b: { ok: false, err: 'busy' } }), 204);
   ok(r.j.err === 'busy' && !r.log.some((x) => x.u.includes('github')), 'القاعدة رفضت (busy) ⇒ مفيش تشغيل'); }
 { const r = await call(ENV, () => ({ b: {} }), 204, 'Bearer short');
   ok(r.st === 401, 'من غير رمز ⇒ 401'); }
+// ── (733) 💸 التحويل ──
+console.log('▶ edge bm — transfer');
+const dbTf = (marks, resp) => (fn, b, a) => { marks.push({ fn, b, a }); if (fn === 'bm_tx_out_submit' || fn === 'bm_benef_sync_req') return a === 'Bearer svc' ? { st: 500, b: {} } : { b: resp }; if (fn === 'bm_job_dispatched') return { b: { ok: true } }; return { st: 404, b: {} }; };
+{ const m = []; const r = await call({ ...ENV, BM_GH_TOKEN: 't' }, (fn, b, a) => (m.push(fn), { st: 403, b: { code: '42501' } }), 204, undefined, { action: 'run', kind: 'transfer', tx: 5 });
+  ok(r.st === 403 && r.j.err === 'perm' && !r.log.some((x) => x.u.includes('github')), 'من غير صلاحية bm.transfer ⇒ 403 ومفيش تشغيل'); }
+{ const m = []; const r = await call({ ...ENV, BM_GH_TOKEN: 't' }, dbTf(m, { ok: false, err: 'submit-off' }), 204, undefined, { action: 'run', kind: 'transfer', tx: 5 });
+  ok(r.j.ok === false && r.j.err === 'submit-off' && !r.log.some((x) => x.u.includes('github')), 'التقديم مقفول (p2) ⇒ الرد زي ما هو ومفيش تشغيل'); }
+{ const m = []; const r = await call({ ...ENV, BM_GH_TOKEN: 't' }, dbTf(m, { ok: false, err: 'pending' }), 204, undefined, { action: 'run', kind: 'transfer', tx: 5 });
+  ok(r.j.err === 'pending' && !r.log.some((x) => x.u.includes('github')), 'مستفيد مستني موافقة ⇒ مفيش تشغيل'); }
+{ const r = await call({ ...ENV, BM_GH_TOKEN: 't' }, () => ({ b: {} }), 204, undefined, { action: 'run', kind: 'transfer', tx: 'x' });
+  ok(r.st === 400 && r.j.err === 'bad-tx', 'رقم طلب غلط ⇒ 400'); }
+{ const m = []; const r = await call({ ...ENV, BM_GH_TOKEN: 'github_pat_SECRET9' }, dbTf(m, { ok: true, id: 77, tx: 5 }), 204, undefined, { action: 'run', kind: 'transfer', tx: 5 });
+  const g = r.log.find((x) => x.u.includes('github')), sub = m.find((x) => x.fn === 'bm_tx_out_submit'), dp = m.find((x) => x.fn === 'bm_job_dispatched');
+  ok(r.j.ok === true && r.j.id === 77 && r.j.tx === 5, 'اتقدّم ⇒ ok + رقم المهمة');
+  ok(sub && sub.b.p_id === 5 && sub.a === 'Bearer ' + 'u'.repeat(40), 'bm_tx_out_submit برمز المستخدم نفسه');
+  ok(g && /\/workflows\/bank-transfer\.yml\/dispatches$/.test(g.u) && JSON.parse(g.o.body).inputs.job_id === '77', 'workflow_dispatch لـbank-transfer.yml بـjob_id');
+  ok(dp && dp.b.p_id === 77 && dp.b.p_ok === true && dp.a === 'Bearer svc', 'bm_job_dispatched بمفتاح الخدمة');
+  ok(!JSON.stringify(r.j).includes('SECRET9'), 'التوكن مش في الرد'); }
+{ const m = []; const r = await call({ ...ENV, BM_GH_TOKEN: 't' }, dbTf(m, { ok: true, id: 77, tx: 5, same: true }), 204, undefined, { action: 'run', kind: 'transfer', tx: 5 });
+  ok(r.j.ok === true && r.j.same === true && !r.log.some((x) => x.u.includes('github')) && !m.some((x) => x.fn === 'bm_job_dispatched'), 'نفس الطلب ومهمته شغّالة ⇒ مفيش تشغيل تاني'); }
+{ const m = []; const r = await call({ ...ENV, BM_GH_TOKEN: 't' }, dbTf(m, { ok: true, id: 78 }), 204, undefined, { action: 'run', kind: 'transfer', benef: true, login: 2 });
+  const sq = m.find((x) => x.fn === 'bm_benef_sync_req'), g = r.log.find((x) => x.u.includes('github'));
+  ok(r.j.ok === true && sq && sq.b.p_login === 2 && !m.some((x) => x.fn === 'bm_tx_out_submit') && g && /bank-transfer\.yml/.test(g.u) && JSON.parse(g.o.body).inputs.job_id === '78', 'تحديث المستفيدين ⇒ bm_benef_sync_req + نفس الـworkflow'); }
+{ const m = []; const r = await call(ENV, dbTf(m, { ok: true, id: 79, tx: 6 }), 204, undefined, { action: 'run', kind: 'transfer', tx: 6 });
+  const dp = m.find((x) => x.fn === 'bm_job_dispatched');
+  ok(r.j.ok === false && r.j.err === 'no-token' && dp && dp.b.p_ok === false, 'من غير توكن ⇒ المهمة اتقفلت no-token'); }
 console.log(fails ? '✖ ' + fails + ' failed' : '✔ all passed');
 process.exit(fails ? 1 : 0);

@@ -13,6 +13,11 @@ on:
         description: 'رقم المهمة (bm_jobs.id) — بيتبعت من دالة bm'
         required: true
         type: string
+      forms:
+        description: '(V4.921) 1 = استكشاف نماذج التحويلات والمستفيدين (قراءة بس) — بيتبعت من دالة bm'
+        required: false
+        default: '0'
+        type: string
 concurrency:
   group: bank-probe
   cancel-in-progress: false
@@ -24,6 +29,7 @@ jobs:
     timeout-minutes: 20
     env:
       JOB_ID: ${{ inputs.job_id }}
+      BM_FORMS: ${{ inputs.forms == '1' && '1' || '0' }}
     steps:
       - name: Validate job id
         run: '[[ "$JOB_ID" =~ ^[0-9]{1,12}$ ]] || { echo "bad job id"; exit 1; }'

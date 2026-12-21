@@ -1,0 +1,67 @@
+# بنك مصر — 💸 زر التحويل، المرحلة 1 (733 · V4.921): تقديم تحويل (Maker) على BM Online Business — أو تحديث قايمة المستفيدين بس.
+# بيتشغّل من زرار «تحويل جديد» / «تحديث المستفيدين» في شاشة البنوك ⇒ دالة الحافة bm (kind=transfer) ⇒ workflow_dispatch (job_id). مفيش تشغيل تلقائي.
+# • بيانات Maker: من خزنة القاعدة وقت التشغيل بس (bm_tx_out_claim بمفتاح الخدمة، مرة واحدة لكل مهمة) — مش في أسرار GitHub.
+# • التقديم الفعلي مقفول افتراضياً بـ3 أقفال: متغير المستودع BM_TF_SUBMIT=1 + app_config p2.bm_tf_submit=true + مسار التقديم معروف في السكربت
+#   (TODO لحد تسجيل المالك). أي قفل مقفول ⇒ السكربت بيحدّث المستفيدين ويقف **قبل** ما يطلب OTP.
+# • الـOTP: المالك بيكتبه في البرنامج ⇒ bm_otp_take (مرة واحدة، 90 ث) ⇒ رأس otp في طلب POST واحد بس (lib.armOnce). مش في السجل.
+# • مفيش artifacts ولا تقرير في السجل: التقرير (من غير قيم) في bm_jobs.report. مهلة داخلية 6 د + مهلة الـjob 15 د.
+name: Bank transfer (BM maker)
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: 'رقم المهمة (bm_jobs.id) — بيتبعت من دالة bm'
+        required: true
+        type: string
+concurrency:
+  group: bank-transfer
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  transfer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      JOB_ID: ${{ inputs.job_id }}
+    steps:
+      - name: Validate job id
+        run: '[[ "$JOB_ID" =~ ^[0-9]{1,12}$ ]] || { echo "bad job id"; exit 1; }'
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: tools/bm
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Install Playwright Chromium (headless, plain)
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw"
+          npm init -y > /dev/null
+          npm i --no-audit --no-fund --silent playwright@1.49.1 > /dev/null
+          npx --yes playwright install --with-deps chromium > /dev/null
+      - name: Supabase service key (masked)
+        env:
+          SRK: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+        run: |
+          set -euo pipefail
+          KEY="${SRK:-}"
+          if [ -z "$KEY" ]; then
+            KEY=$(curl -sf -m 20 -H "Authorization: Bearer ${SUPABASE_ACCESS_TOKEN}" "https://api.supabase.com/v1/projects/${REF}/api-keys?reveal=true" \
+              | jq -r '[.[] | select(.name == "service_role")][0].api_key // empty')
+          fi
+          [ -n "$KEY" ] || { echo "no service key"; exit 1; }
+          echo "::add-mask::$KEY"
+          { echo "SB_KEY=$KEY"; echo "SB_URL=https://${REF}.supabase.co"; } >> "$GITHUB_ENV"
+      - name: Transfer (maker submit — one armed POST at most)
+        env:
+          PW_MODULE: ${{ runner.temp }}/pw/node_modules/playwright/index.js
+          BM_TF_SUBMIT: ${{ vars.BM_TF_SUBMIT }}
+        run: node tools/bm/bank_transfer.mjs
+      - name: Mark job failed if the script crashed before writing its result
+        if: failure() || cancelled()
+        run: |
+          curl -s -m 20 -o /dev/null -X POST "$SB_URL/rest/v1/rpc/bm_job_finish" -H "apikey: $SB_KEY" -H "Authorization: Bearer $SB_KEY" -H "Content-Type: application/json" \
+            -d "{\"p_id\": $JOB_ID, \"p_st\": \"failed\", \"p_stop\": \"crash\", \"p_sum\": \"الـworkflow وقف قبل ما يكتب النتيجة\", \"p_report\": null}" || true
