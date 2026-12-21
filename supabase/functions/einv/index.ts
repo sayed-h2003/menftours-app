@@ -26,9 +26,11 @@
 //            (V912 · sglink) signer_link {url, ver, notes} — المدير بس: رابط جوجل درايف للتحميل (signer_dl بيرجّعه في link).
 //   (715 · einvcx913) cancel_check {co, uuid} — قراءة بس (تفاصيل المستند من البوابة ⇒ أهلية الإلغاء الحية) · cancel {co, uuid, rc, txt, confirm:'cancel:<co>:<uuid>'} ⇒
 //            PUT documents/state/{uuid}/state {status:'cancelled', reason} — einv_cancel_ok() برمز المستخدم (p2.einv_cancel **مقفول افتراضياً** + einv.cancel/المدير + الحد اليومي).
+//   (729 · V4.919 einvrej) reject_check {co, uuid} — قراءة بس ⇒ أهلية رفض مستند مستلم · reject {co, uuid, txt, cf, confirm:'reject:<co>:<uuid>'} ⇒
+//            PUT documents/state/{uuid}/state {status:'rejected', reason} — einv_reject_ok() برمز المستخدم (p2.einv_reject **مقفول افتراضياً** + einv.reject/المدير + الحد اليومي).
 import { runSignerDl } from './signer_dl.ts';
 import { runAtt } from './att.ts';
-import { runAccTest, runCancel, runDoc, runDraft, runDrafts, runDraftWrite, runSignCheck, runSignPrepare, runSubmit, runSync, runTaxpayer, runTest } from './core.ts';
+import { runAccTest, runCancel, runDoc, runReject, runDraft, runDrafts, runDraftWrite, runSignCheck, runSignPrepare, runSubmit, runSync, runTaxpayer, runTest } from './core.ts';
 
 const URL_ = Deno.env.get('SUPABASE_URL')!, KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, ANON = Deno.env.get('SUPABASE_ANON_KEY') || '';
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'content-type, apikey, authorization, x-client-info', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
@@ -63,7 +65,8 @@ Deno.serve(async (req) => {
     const SD: Record<string, 1> = { signer_dl: 1, signer_up: 1, signer_pub: 1, signer_link: 1 };   // (V909 · sgdl) + (V912 · sglink) signer_link للمدير بس
     const AT: Record<string, 1> = { att_up: 1, att_url: 1, att_gc: 1 };   // (q12 · 702)
     const CX: Record<string, 1> = { cancel: 1, cancel_check: 1 };   // (715)
-    const act = b.action === 'test' || b.action === 'acc_test' ? 'test' : b.action === 'sync' ? 'sync' : b.action === 'details' || b.action === 'pdf' || b.action === 'drafts' || b.action === 'draft' || b.action === 'taxpayer' || AT[b.action] || DW[b.action] || SG[b.action] || CX[b.action] || SD[b.action] ? 'view' : '';
+    const RJ: Record<string, 1> = { reject: 1, reject_check: 1 };   // (729 · V4.919 einvrej)
+    const act = b.action === 'test' || b.action === 'acc_test' ? 'test' : b.action === 'sync' ? 'sync' : b.action === 'details' || b.action === 'pdf' || b.action === 'drafts' || b.action === 'draft' || b.action === 'taxpayer' || AT[b.action] || DW[b.action] || SG[b.action] || CX[b.action] || RJ[b.action] || SD[b.action] ? 'view' : '';
     if (!act) return json({ error: 'action' }, 400);
     const auth = req.headers.get('authorization') || '';
     if (!/^Bearer .{20,}/.test(auth)) return json({ error: 'auth' }, 401);
@@ -105,6 +108,15 @@ Deno.serve(async (req) => {
       if (g?.err === 'cap' && b.action === 'cancel') return json({ ok: false, err: 'cap', cap: g.cap, msg: 'وصلت للحد اليومي لطلبات الإلغاء (' + g.cap + ')' }, 409);
       if (!g?.ok && g?.err !== 'cap') return json({ error: 'لا تملك صلاحية «🚫 إلغاء الفواتير الإلكترونية»' }, 403);
       const r = await runCancel(ctx, who, b, b.action === 'cancel_check');
+      return json(r.json, r.status);
+    }
+    if (RJ[b.action]) {   // (729 · V4.919 einvrej) رفض مستند مستلم: einv_reject_ok برمز المستخدم (fail-closed) — الفحص الحي (reject_check) ما بيعدّش في الحد اليومي
+      const g = await rpcAs('einv_reject_ok', {}, auth);
+      if (g?.code === 404 || /PGRST202|Could not find/.test(String(g?.err || ''))) return json({ ok: false, err: 'db', msg: 'ملف القاعدة 729 (رفض الفاتورة المستلمة) لسه ما اتطبقش' }, 409);
+      if (g?.off) return json({ ok: false, err: 'off', msg: 'رفض الفواتير المستلمة على بوابة الضرائب مقفول (einv_reject) — محتاج موافقة المالك الصريحة' }, 409);
+      if (g?.err === 'cap' && b.action === 'reject') return json({ ok: false, err: 'cap', cap: g.cap, msg: 'وصلت للحد اليومي لطلبات الرفض (' + g.cap + ')' }, 409);
+      if (!g?.ok && g?.err !== 'cap') return json({ error: 'لا تملك صلاحية «🚫 رفض الفواتير المستلمة»' }, 403);
+      const r = await runReject(ctx, who, b, b.action === 'reject_check');
       return json(r.json, r.status);
     }
     if (SD[b.action]) {   // (V909 · sgdl) برنامج التوقيع من الفولدر الخاص: التحميل لصلاحية التوقيع/التجهيز · الرفع والنشر للمدير بس (app_has برمز المستخدم — admin/all بتعدّي)

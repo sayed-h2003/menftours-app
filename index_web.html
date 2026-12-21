@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V4.918  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V4.919  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -10149,8 +10149,13 @@ var LF_ = (function () {
      الإيقاف: localStorage.v777_off_rdpolicy='1' (يرجع سلوك R1: رسالة دايماً) */
   var RPon = true; try { RPon = localStorage.getItem('v777_off_rdpolicy') !== '1'; } catch (eRP) {}
   var RP_ = { inf: {}, t: [] };
+  /* (V4.919 · الدفعة أ) مهام لاحقة للعرض بس (مالهاش أي كتابة ولها نسخة كاملة في القاعدة) ⇒ لو القاعدة ما ردّتش تتساب بهدوء — ما تروحش Apps Script أبداً.
+     الإيقاف: localStorage.v919_off_noas='1' */
+  var NOAS919_ = { mfAfterSaveBg: 1 };
+  function noAs919(fn) { if (!fn || !NOAS919_[fn]) return false; try { return localStorage.getItem('v919_off_noas') !== '1'; } catch (e) { return true; } }
   function rrGas(fn) {
-    if (SH_) return null;   // 🧯 (V4.893) SHED ②: قراءة خلصت مهلتها/القاعدة مشغولة ⇒ لا Apps Script أبداً (بيسأل نفس القاعدة المزحومة) ⇒ النسخة المحفوظة أو رسالة «أعد المحاولة»
+    if (SH_) return null;
+    if (noAs919(fn)) return null;   // (V4.919)   // 🧯 (V4.893) SHED ②: قراءة خلصت مهلتها/القاعدة مشغولة ⇒ لا Apps Script أبداً (بيسأل نفس القاعدة المزحومة) ⇒ النسخة المحفوظة أو رسالة «أعد المحاولة»
     if (!RPon || !fn || stormOn()) return null;
     var nw = now(); RP_.t = RP_.t.filter(function (t) { return nw - t < 60000; });
     if (RP_.inf[fn] || RP_.t.length >= 4) return null;
@@ -10205,7 +10210,7 @@ var LF_ = (function () {
   }
   function glRpc(rpc, body, cb, fn, need, _rt) {
     var rd = rrRead(rpc, fn);   // (V4.778) R1
-    if (!(rd ? rrReady(need) : glRpcReady(need)) || typeof fetch !== 'function') {
+    if (!(rd ? rrReady(need) : ((rpc === 'rw_call' && mf913On(fn)) ? mf913Ready(need) : glRpcReady(need))) || typeof fetch !== 'function') {   // (V4.913) mf913
       if (typeof fetch === 'function' && rpc !== 'rw_call' && spInitWait(need)) { spWaitRun(rpc, body, cb, fn, need, _rt); return true; }   // (V4.761) قراءات فقط
       return false;
     }
@@ -10282,7 +10287,9 @@ var LF_ = (function () {
      أي خطأ/رفض/انقطاع/مجموعة غير حيّة ⇒ النداء الأصلي لـ Apps Script كما كان. المفتاح: localStorage.lf_supa_off='1'. الكتابات لا تمر من هنا إطلاقاً. */
   var BKSTASH_ = new WeakMap();
   function _accMovedKick_(d, from, to) { try { if (d && d.success !== false && d.accJob && d.clients && d.clients.length) _RAWRUN_().withFailureHandler(function () {}).accAfterMovedBg(window.authToken, d.clients, from, to, d.accJob); } catch (e) {} }
-function _glKick_(d) { try { if (d && d.success !== false) _RAWRUN_().withFailureHandler(function () {}).glOutboxKick(window.authToken); } catch (e) {} }   /* (V4.395) ينفّذ صادر الحسابات العامة (مرآة الدفعة/تليجرام) بالخلفية */
+/* (V4.919 · الدفعة أ) صادر الحسابات (gl_outbox) بيتصرّف لوحده من القاعدة/الحافة خلال ≈30–50 ث (مقاس 7 أيام) ⇒ مفيش نداء Apps Script بعد كل دفعة.
+   الإيقاف: localStorage.v919_off_nokick='1' ⇒ النداء القديم */
+function _glKick_(d) { try { if (localStorage.getItem('v919_off_nokick') !== '1') return; } catch (eK) { return; } try { if (d && d.success !== false) _RAWRUN_().withFailureHandler(function () {}).glOutboxKick(window.authToken); } catch (e) {} }   /* (V4.395) ينفّذ صادر الحسابات العامة (مرآة الدفعة/تليجرام) بالخلفية */
   function _RAWRUN_() { return (typeof google !== 'undefined' && google.script && google.script.run) ? google.script.run : null; }
   function RB(fn, need) { return { need: need, rpc: 'rx_boot', body: function (a) { return { p_fn: fn, p_args: a }; } }; }
   /* 🗄️ (V4.815) 554: مسارات قراءة جديدة (الإعدادات · التسجيل من الشاشات). الإيقاف: localStorage.v815_off_rdroutes='1' ⇒ Apps Script زي الأول.
@@ -10486,7 +10493,10 @@ function _glKick_(d) { try { if (d && d.success !== false) _RAWRUN_().withFailur
   });
   /* (V4.444) مسودة الرحلة: التحقق من منطق التحركات بالمتصفح بنفس كود الخادم (وضع التساهل)؛ خطأ ⇒ نفس رسالة MVERR محلياً بلا Apps Script */
   STRPC.saveTripDraft.pre = function (a) {
-    try { if (!window.BKSRV_) return false; var e = BKSRV_.validate(JSON.parse(JSON.stringify(a[1] || {}))); return e ? new Error('MVERR::' + JSON.stringify(e)) : true; } catch (eV) { return false; }
+    try { if (!window.BKSRV_) return false; var e = BKSRV_.validate(JSON.parse(JSON.stringify(a[1] || {}))); return e ? new Error('MVERR::' + JSON.stringify(e)) : true; }
+    catch (eV) {   /* (V4.919 · الدفعة أ) شكل مسودة غريب كسر التحقق المحلي ⇒ القاعدة برضه (التحقق في المسودة استرشادي ووضع التساهل) بدل Apps Script — الإيقاف: v919_off_wrpg */
+      try { if (localStorage.getItem('v919_off_wrpg') === '1') return false; } catch (eL) {}
+      try { console.warn('[saveTripDraft] validate threw', eV); } catch (eC) {} return true; }
   };
   /* 🔗 (V913 · 716) حفظ مجموعات دمج الرحلات (saveClientMergeGroupV2) على القاعدة: rw_call كان بيرفض أي اسم فيه رقم ⇒ «V2» كانت بتروح Apps Script دايماً (716 صلّحه).
      0A000 (716 لسه ما اتطبّقش / p2.client_merge_pg = false) ⇒ Apps Script زي الأول (WFB legacy) · رفض شغل (صلاحية…) ⇒ رسالته. نفس الرد ونفس الرسائل.
@@ -11042,6 +11052,16 @@ function _glKick_(d) { try { if (d && d.success !== false) _RAWRUN_().withFailur
   }
   function wfbMsg826(why) { var m = /^(?:soft:|http \d+) +\S+ +([\s\S]+)$/.exec(String(why || '')); return (m && m[1].trim()) || 'رفض الخادم العملية'; }
   function wfbUnk826(why) { var e = new Error('تعذّر التأكد من إتمام الحفظ (' + String(why || '').replace(/\s+/g, ' ').trim().slice(0, 50) + ') — حدّث الشاشة وتأكد إن التعديل ظهر قبل ما تعيد المحاولة'); e.unconfirmed = true; return e; }
+  /* 🏛️ (V4.913) 717 — حفظ ملف مراجعة الوزارة (saveMinistryFile) بيتعمل في القاعدة من V4.379؛ نداءات Apps Script الباقية (23 في 12–17/12) كانت «رجوع» بعد عطل مؤقت:
+     (أ) الجلسة معطّلة مؤقتاً للقراءات (stOff بعد 4 أعطال قراءة، دقيقتين) ⇒ الكتابة كانت بتروح Apps Script من غير ما تجرّب القاعدة — دلوقتي بتجرّب القاعدة طالما الرمز سليم والمجموعات معلنة؛
+     (ب) رفض مؤقت من القاعدة (57014 مهلة · 55P03 انتظار قفل · 40P01/40001) ⇒ المعاملة اترجعت أكيد ⇒ إعادة على القاعدة بنفس رقم الطلب بعد ≈2 ث ثم ≈5 ث قبل Apps Script؛
+     (ج) الرمز بيتجدد ⇒ استنى لحد 10 ث بدل Apps Script فوراً. غير كده (0A000 = p2.mfile_pg مقفول · دالة مش موجودة · رفض شغل) زي ما كان بالظبط.
+     الإيقاف: localStorage.v913_off_mfilepg='1' ⇒ السلوك القديم. */
+  /* (V4.919 · الدفعة أ) نفس (أ)(ب)(ج) لحفظ معتمرين الرحلة والمسودة (saveTripPilgrims/saveTripDraft) — الإيقاف: localStorage.v919_off_wrpg='1' */
+  var MF913_ = { saveMinistryFile: 'v913_off_mfilepg', saveTripPilgrims: 'v919_off_wrpg', saveTripDraft: 'v919_off_wrpg' }, MF913_WAIT_ = [2000, 5000];
+  function mf913On(fn) { if (!fn || !MF913_[fn]) return false; try { return localStorage.getItem(MF913_[fn]) !== '1'; } catch (e) { return true; } }
+  function mf913Trans(why) { return /^http \d+ +(57014|55P03|40P01|40001)\b/.test(String(why || '')); }
+  function mf913Ready(need) { spInit(); spCooldown(); return spReady() && stHas(need); }   // زي glRpcReady من غير stOff (تعطيل القراءات المؤقت)
   function stRunner(getPrev, fn) {
     var s = null, f = null, uo, hasUo = false;
     var p = new Proxy({}, { get: function (t0, prop) {
@@ -11054,8 +11074,9 @@ function _glKick_(d) { try { if (d && d.success !== false) _RAWRUN_().withFailur
         if (RD815_SAVES_.test(prop)) { try { localStorage.setItem('v815_setdirty', String(Date.now())); } catch (eD) {} }   // (V4.815)
         var viaApps0 = function () { var n = getPrev(); if (s) n = n.withSuccessHandler(s); if (f) n = n.withFailureHandler(f); if (hasUo) n = n.withUserObject(uo); n[prop].apply(n, a); };
         /* ⚙️ (V4.445) Edge Function «gas»: دوال الحسابات العامة تُنفَّذ بنفس كود Apps Script داخل Supabase؛ غير المدعوم هناك فقط ⇒ Apps Script */
-        var viaApps = function () { if (edgeFileCall(prop, a, function (d) { if (s) s(d, uo); }, function (e) { if (f) f(e, uo); else console.error(prop, e); }, viaApps0)) return; if (edgeSafeCall(prop, a, function (d) { if (s) s(d, uo); }, function (e) { if (f) f(e, uo); else console.error(prop, e); }, viaApps0)) return; if (!gasCall(prop, a, function (d) { if (s) s(d, uo); }, function (e) { if (f) f(e, uo); else console.error(prop, e); }, viaApps0)) viaApps0(); };
-        var rid = wfbRid826(prop), amb = false;   // (V4.826) WFB
+        var viaApps = function () { if (noAs919(prop)) { try { (window.__SRC = window.__SRC || []).push([prop, 'drop', 0, 'V4.919: مهمة عرض بعد الحفظ — من غير Apps Script', now()]); } catch (eS9) {} var eN9 = new Error('تعذّر تحديث الملخص بعد الحفظ (الحفظ نفسه تم)'); if (f) f(eN9, uo); else console.warn(prop, eN9); return; }   // (V4.919)
+          if (edgeFileCall(prop, a, function (d) { if (s) s(d, uo); }, function (e) { if (f) f(e, uo); else console.error(prop, e); }, viaApps0)) return; if (edgeSafeCall(prop, a, function (d) { if (s) s(d, uo); }, function (e) { if (f) f(e, uo); else console.error(prop, e); }, viaApps0)) return; if (!gasCall(prop, a, function (d) { if (s) s(d, uo); }, function (e) { if (f) f(e, uo); else console.error(prop, e); }, viaApps0)) viaApps0(); };
+        var rid = wfbRid826(prop), amb = false, n913 = 0;   // (V4.826) WFB · (V4.913) n913 = إعادات mf913
         var wfbFail = function (e) { try { (window.__SRC = window.__SRC || []).push([prop, 'pg', 0, 'WFB: ' + String(e.message).slice(0, 120), now()]); } catch (eS) {} if (f) f(e, uo); else console.error(prop, e); };
         var stCb = function (k) { return function (x, why) {   // (P0) k = رقم محاولة rrBack
           if (!x) {
@@ -11064,6 +11085,11 @@ function _glKick_(d) { try { if (d && d.success !== false) _RAWRUN_().withFailur
             /* 🧱 (V4.826) WFB: الكتابة ترجع لـ Apps Script بس لو القاعدة أكيد ما نفّذتش (دالة مش منقولة/موقوفة/الرمز) — رفض شغل (P0001/42501/23xxx…) ⇒ رسالته
                (قبل كده كان بيتعاد على جوجل: تكرار أو تخطّي رفض القاعدة) · غامض (مهلة/شبكة/5xx) ⇒ إعادة مرة على القاعدة بنفس رقم الطلب (572: لو الأولى اتحفظت يرجع ناتجها)
                ثم رسالة «اتأكد» — مش جوجل. الإيقاف: localStorage.v826_off_wfb = '1' */
+            if (!amb && n913 < MF913_WAIT_.length && mf913On(prop) && mf913Trans(why)) {   // (V4.913) (ب) المعاملة اترجعت أكيد ⇒ إعادة على القاعدة بنفس رقم الطلب
+              var w913 = MF913_WAIT_[n913++]; w913 = Math.round(w913 * (0.75 + Math.random() * 0.5));
+              try { (window.__SRC = window.__SRC || []).push([prop, 'pg', 0, 'mf913: إعادة بعد ' + w913 + ' (' + String(why).slice(0, 60) + ')', now()]); } catch (eS9) {}
+              setTimeout(function () { if (ep0r !== S.epoch) return; if (!stRoute(prop, a, stCb(k), undefined, undefined, undefined, rid)) viaApps(); }, w913); return;
+            }
             if (rid) {
               var wk = amb ? 'unk' : wfbKind826(why);
               if (wk === 'biz') { wfbFail(new Error(wfbMsg826(why))); return; }
@@ -11116,7 +11142,14 @@ function _glKick_(d) { try { if (d && d.success !== false) _RAWRUN_().withFailur
           });
           return;
         }
-        if (!stRoute(prop, a, stCb(0), undefined, undefined, undefined, rid)) viaApps();
+        if (!stRoute(prop, a, stCb(0), undefined, undefined, undefined, rid)) {
+          if (mf913On(prop) && typeof fetch === 'function' && spInitWait(STRPC[prop].need)) {   // (V4.913) (ج) الرمز بيتجهز/بيتجدد ⇒ استنى لحد 10 ث بدل Apps Script فوراً
+            var t913 = now(), tk913 = function () { if (ep0r !== S.epoch) return; if (mf913Ready(STRPC[prop].need)) { if (!stRoute(prop, a, stCb(0), undefined, undefined, undefined, rid)) viaApps(); return; }
+              if (now() - t913 < 10000 && spInitWait(STRPC[prop].need)) { setTimeout(tk913, 250); return; } viaApps(); };
+            setTimeout(tk913, 250); return;
+          }
+          viaApps();
+        }
       };
     } });
     return p;
@@ -12645,8 +12678,8 @@ function _hbNewDb_(cb) {
     _HBNEW_.dbAt = Date.now();
     var lab = {}, dn = _HBNEW_.done || {}, now = Date.now(); HBNEW_TYPES_.forEach(function (t) { lab[t.v] = t.label; });
     cb({ success: true, on: true, db: true, types: HBNEW_TYPES_, rows: (res.rows || []).filter(function (r) { return !(dn[r.name] && now - dn[r.name] < 30 * 60000); }).map(function (r) {
-      return { key: r.key, name: r.name, asClient: +r.asClient || 0, asSup: +r.asSup || 0, pays: +r.pays || 0, bal: 0, src: r.src || '', role: r.role || '',
-        sugType: r.sugType, sugLabel: lab[r.sugType] || r.sugType, sugCode: '', sugName: HBNEW_PARENT_[r.sugType] ? 'حساب جديد تحت ' + HBNEW_PARENT_[r.sugType] : '' };
+      return { key: r.key, name: r.name, asClient: +r.asClient || 0, asSup: +r.asSup || 0, pays: +r.pays || 0, bal: +r.bal || 0, src: r.src || '', role: r.role || '', sugDb: !!r.sug,   // (V4.919 · 727) الاقتراح من القاعدة
+        sugType: r.sugType, sugLabel: lab[r.sugType] || r.sugType, sugCode: r.sugCode || '', sugName: r.sugCode ? (r.sugAcc || r.sugCode) : (HBNEW_PARENT_[r.sugType] ? 'حساب جديد تحت ' + HBNEW_PARENT_[r.sugType] : '') };
     }) });
   });
   if (!ok) {   // (V4.838) رمز القاعدة لسه ما جهزش وقت الفحص ⇒ نعيد المحاولة بعد 20 ث (لحد 6 مرات) بدل ما نسيبها لـ Apps Script وبس
@@ -12673,7 +12706,10 @@ function _hbNewAlert_(force) {
   if (_hbNewDbOn_()) {   // (V4.837) القاعدة أولاً — من غير كاش 15 د ومن غير «رفض 7 أيام» (الصلاحية بتتفحص في القاعدة)
     _hbNewDb_(function (r) {
       if (r) { _HBNEW_.db = r; _hbNewShow_(r); }
-      _hbNewAs_(force, !!r);
+      /* (V4.919 · الدفعة أ · 727) القاعدة بقت بتحسب «الحساب المقترح» بنفس قواعد Apps Script ⇒ مفيش نداء glHbNewParties كل 20 دقيقة.
+         لو 727 لسه ما اتطبقش أو p2.hb_newp_sug مقفول (الصفوف من غير sug) ⇒ Apps Script زي الأول. الإيقاف: localStorage.v919_off_hbnewas='1' */
+      var sk919 = false; try { sk919 = !!r && localStorage.getItem('v919_off_hbnewas') !== '1' && (!(r.rows || []).length || r.rows.every(function (x) { return x.sugDb; })); } catch (eSk) {}
+      if (!sk919) _hbNewAs_(force, !!r);
     });
     return;
   }
@@ -13403,7 +13439,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "4.918";
+var CLIENT_APP_VERSION = "4.919";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -13677,7 +13713,7 @@ function _buildPermMatrixHtml(prefix) {
   }).join('');   // (V4.703) صلاحيات الفنادق من زر 🏨 فقط
   // (V4.877) الصلاحيات الخاصة من مصدر واحد (PERM_EXTRAS_) — نفس القائمة في نموذج المستخدم ومصفوفة كل المستخدمين
   var xchk = function (x) {
-    var id = prefix + '-x-' + x[0].replace(/[^a-z0-9]/gi, '_'), mc = x[0] === 'msg.use', dg = x[0] === 'einv.cancel';   // (V4.913) الإلغاء بلون التحذير
+    var id = prefix + '-x-' + x[0].replace(/[^a-z0-9]/gi, '_'), mc = x[0] === 'msg.use', dg = x[0] === 'einv.cancel' || x[0] === 'einv.reject';   // (V4.913) الإلغاء بلون التحذير · (V4.919) والرفض
     return '<div class="form-check m-0"><input class="form-check-input perm-extra' + (mc ? ' mc-perm' : '') + '" type="checkbox"' + (mc ? ' checked' : '') + ' value="' + x[0] + '" id="' + id + '"' + (x[4] ? ' data-grp="' + x[4] + '"' : '') + '>' +
       '<label class="form-check-label small' + (dg ? ' text-danger fw-bold' : '') + '" for="' + id + '"' + (x[3] ? ' title="' + escapeHtml_(x[3]) + '"' : '') + '>' + (x[2] || x[1]) + '</label></div>';
   };
@@ -13812,6 +13848,7 @@ var PERM_EXTRAS_ = [
   ['einv.submit', '📤 توقيع وإرسال للضرائب', '📤 توقيع وإرسال الفواتير لبوابة الضرائب', '(684 · V899) «✍️ توقيع وإرسال المحدد» من تبويب «📝 المسودات» ببرنامج التوقيع (توكن Egypt Trust على جهاز المستخدم) — الإرسال نهائي. بيشتغل بس لما المدير يفتح «📤 الإرسال للضرايب» في إعدادات الفاتورة الإلكترونية (p2.einv_submit) وفي حدود الحد اليومي لو محدد · بيشمل «اختبار التوقيع» وربط البرنامج + ⬇️ تحميل برنامج التوقيع (V4.909) + تقديم/إلغاء «طلب إرسال متأخر» للشركة (707) (محتاج كمان «📝 مسودات الفاتورة الإلكترونية» علشان التبويب يظهر) — مش بتشمل «🚫 إلغاء الفواتير»', 'ei'],
   ['einv.remote', '📱 التوقيع عن بُعد', '📱 التوقيع عن بُعد (من الموبايل عن طريق كمبيوتر عليه التوكن)', '(689 · V902) «✍️ توقيع وإرسال عن طريق جهاز …»: لما برنامج التوقيع مش على الجهاز ده (موبايل مثلاً) الطلب بيروح لكمبيوتر مسجّل عليه التوكن وبرنامج التوقيع، والتوقيع بيحصل هناك (بتأكيد على الكمبيوتر إلا لو اتقفل هناك). محتاج كمان «📤 توقيع وإرسال للضرائب» للإرسال — وبيشتغل بس لما المدير يفتح «📱 التوقيع عن بُعد» في إعدادات الفاتورة الإلكترونية والجهاز نفسه سامح · + طلب «🪪 بيانات التوكن المتركّب» من الكمبيوتر (714)', 'ei'],
   ['einv.cancel', '🚫 إلغاء الفواتير الإلكترونية', '🚫 إلغاء فاتورة/إشعار صادر على بوابة الضرائب', '(715 · V913) زرار «🚫 إلغاء الفاتورة» في تفاصيل المستند الصادر وفي القائمة: طلب إلغاء على بوابة الضرائب بنفس قواعدها (المُصدر بس، صالح، جوه مدة الإلغاء، من غير إشعار صالح عليه، سبب إجباري وكتابة الرقم للتأكيد) — المستلم يقدر يعترض خلال المدة. بيشتغل بس لما المالك يفتح «einv_cancel» من مفاتيح الإيقاف، وفي حدود الحد اليومي اللي بيحدده المدير من إعدادات الإلغاء (حالياً 50 في اليوم — أقصى 50) · منفصلة عن «📤 توقيع وإرسال» علشان الإلغاء عملية عكسية حساسة ومش بتتمنح تلقائياً مع أي صلاحية تانية (لازم تتعلّم لوحدها) · محتاج كمان «🧾 الفاتورة الإلكترونية» علشان الشاشة تفتح — والمدير دايماً', 'ei'],
+  ['einv.reject', '🚫 رفض الفواتير المستلمة', '🚫 رفض فاتورة/إشعار مستلم على بوابة الضرائب', '(729 · V4.919) زرار «🚫 رفض الفاتورة» في تفاصيل المستند المستلم وفي قائمة المستلمة: طلب رفض على بوابة الضرائب بنفس قواعدها (المستلم بس، صالح، جوه مدة الرفض، سبب إجباري من 3 لـ 60 حرف وكتابة الرقم للتأكيد) — المورد يقدر يعترض مرة واحدة خلال المدة، وبعد المدة الحل إشعار دائن من المورد. بيشتغل بس لما المالك يفتح «einv_reject» من مفاتيح الإيقاف، وفي حدود حد يومي (einv_reject_cap — الافتراضي 5، أقصى 50) · منفصلة عن «🚫 إلغاء الفواتير» و«📤 توقيع وإرسال» (لازم تتعلّم لوحدها) · محتاج كمان «🧾 الفاتورة الإلكترونية» علشان الشاشة تفتح — والمدير دايماً', 'ei'],
   ['gl.approve', '✅ اعتماد تغييرات القيود', '✅ اعتماد تغييرات القيود', 'اعتماد التغييرات التي تحدث على القيود بعد تسجيلها (تعديل مصدرها بالشاشات) — المدير يملكها تلقائياً'],
   ['settings_basic', '⚙️ إعدادات أساسية', '⚙️ إعدادات أساسية', 'الشركات والوكلاء واللوجوهات + تنبيه البريد اليومي + تنبيه تيليجرام اليومي + الحقول الإلزامية في الإشعار'],
   ['trips.client_link', '🔗 رابط العميل', '🔗 رابط العميل', 'إنشاء/إلغاء روابط قراءة-فقط لعملاء الرحلة'],
@@ -60537,6 +60574,49 @@ function bmrcLoad_() {
   });
   if (!ok) { BMRC.busy = 0; var b = document.getElementById('bmrcBox'); if (b) b.innerHTML = '<div class="text-danger small">الاتصال بقاعدة البيانات غير متاح الآن</div>'; }
 }
+/* 📅 (V4.919) حقول تواريخ شاشة البنوك (كشوف الحساب · حركة البطاقات · طلب كشف · بداية القيود التلقائية): حقل التاريخ الأصلي (type=date)
+   كان بيظهر «يوم/شهر/سنة» ملخبطة في الاتجاه العربي ⇒ زي بوابة الفاتورة الإلكترونية (V4.885): حقل نصي dd/mm/yyyy بأرقام إنجليزي + زر 📅 (تقويم البرنامج).
+   الحقل الأصلي بيفضل موجود (مخفي) بنفس الـid والقيمة ISO ⇒ كل الشاشات اللي بتقراه وبتسمع لـ change زي ما هي. الإيقاف: localStorage.v919_off_bmdate='1' */
+function bmDateOn_() { try { return localStorage.getItem('v919_off_bmdate') !== '1'; } catch (e) { return true; } }
+function bmDateDmy_(iso) { var m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[3] + '/' + m[2] + '/' + m[1] : ''; }
+function bmDateIso_(s) {
+  s = String(s || '').replace(/[٠-٩]/g, function (d) { return String(d.charCodeAt(0) - 1632); }).replace(/[\s.\-]+/g, '/').trim();
+  var m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/); if (!m) return null;
+  var y = +m[3] < 100 ? 2000 + +m[3] : +m[3], mo = +m[2], d = +m[1], dt = new Date(Date.UTC(y, mo - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return null;
+  var p = function (n) { return (n < 10 ? '0' : '') + n; }; return y + '-' + p(mo) + '-' + p(d);
+}
+function bmDateFix_(root) {
+  if (!bmDateOn_() || !root || !root.querySelectorAll) return;
+  Array.prototype.forEach.call(root.querySelectorAll('input[type="date"][id^="bm"]'), function (o) {
+    if (o.dataset.bmd) return; o.dataset.bmd = '1';
+    var tx = document.createElement('input'), id = o.id + '__d', bt = document.createElement('button');
+    tx.type = 'text'; tx.id = id; tx.className = (o.className || 'form-control form-control-sm') + ' gl-latin'; tx.dir = 'ltr'; tx.setAttribute('inputmode', 'numeric'); tx.maxLength = 10;
+    tx.placeholder = 'dd/mm/yyyy'; tx.autocomplete = 'off'; tx.value = bmDateDmy_(o.value); tx.style.width = '118px'; if (o.title) tx.title = o.title;
+    var sync = function () {
+      var v = tx.value.trim(), iso = v ? bmDateIso_(v) : '';
+      if (iso === null) { tx.classList.add('is-invalid'); return; }
+      if (iso && o.max && iso > o.max) iso = o.max;
+      if (iso && o.min && iso < o.min) iso = o.min;
+      tx.classList.remove('is-invalid'); tx.value = bmDateDmy_(iso);
+      if (o.value !== iso) { o.value = iso; try { o.dispatchEvent(new Event('input', { bubbles: true })); o.dispatchEvent(new Event('change', { bubbles: true })); } catch (e) {} }
+    };
+    tx.addEventListener('change', sync);
+    tx.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); sync(); } });
+    bt.type = 'button'; bt.className = 'btn btn-sm btn-outline-secondary py-0'; bt.title = 'التقويم'; bt.textContent = '📅';
+    bt.onclick = function (ev) { mfPickDate(id, ev, function () { sync(); }, false); };
+    o.type = 'hidden'; o.after(tx, bt);
+  });
+}
+(function () {
+  if (typeof MutationObserver !== 'function') return;
+  var pend = false, mo = new MutationObserver(function () {
+    if (pend) return; pend = true;
+    setTimeout(function () { pend = false; try { if (document.querySelector('input[type="date"][id^="bm"]:not([data-bmd])')) bmDateFix_(document.body); } catch (e) {} }, 0);
+  });
+  var go = function () { try { mo.observe(document.body, { childList: true, subtree: true }); } catch (e) {} };
+  if (document.body) go(); else document.addEventListener('DOMContentLoaded', go);
+})();
 function bmrcDraw_() {
   var box = document.getElementById('bmrcBox'), d = BMRC.d; if (!box || !d) return;
   var E = vzEsc, N = bmNum_, S = d.s || [], L = d.l || [], M = d.m || [], ds = function (x) { return x ? String(x).slice(8, 10) + '/' + String(x).slice(5, 7) : ''; };
@@ -65929,9 +66009,9 @@ function einvDraw_() {
   var td = function (r) {
     return D.map(function (d) {
       if (d.nt && typeof einvNtTd_ === 'function') return einvNtTd_(einvNtK_(k, r));   // (V4.911) 📝 ملاحظات (عندنا بس)
-      if (d.t === 'x') return '<td class="text-nowrap"><button class="einv-btn sm" onclick="einvDet_(\'' + einvE_(r.u) + '\')" title="' + T('التفاصيل', 'Details') + '">👁️</button>' + (k !== 'rcpt' ? ' <button class="einv-btn sm" onclick="einvPdf_(\'' + einvE_(r.u) + '\', this)" title="' + T('PDF من البوابة', 'PDF from the portal') + '">📄</button>' : '') + (typeof einvCxRowBtn_ === 'function' ? einvCxRowBtn_(k, r) : '') + '</td>';   // (V913) 🚫
+      if (d.t === 'x') return '<td class="text-nowrap"><button class="einv-btn sm" onclick="einvDet_(\'' + einvE_(r.u) + '\')" title="' + T('التفاصيل', 'Details') + '">👁️</button>' + (k !== 'rcpt' ? ' <button class="einv-btn sm" onclick="einvPdf_(\'' + einvE_(r.u) + '\', this)" title="' + T('PDF من البوابة', 'PDF from the portal') + '">📄</button>' : '') + (typeof einvCxRowBtn_ === 'function' ? einvCxRowBtn_(k, r) : '') + (typeof einvRjRowBtn_ === 'function' ? einvRjRowBtn_(k, r) : '') + '</td>';   // (V913) 🚫 · (V4.919 einvrej) 🚫 رفض
       var x; try { x = d.v(r); } catch (e) { x = ''; }
-      if (d.k === 's' || (k === 'code' && d.k === 'st')) return '<td>' + einvSt_(k === 'code' ? r.st : r.s) + (k !== 'code' && typeof einvCxPill_ === 'function' ? einvCxPill_(k, r) : '') + '</td>';   // (V913) ⏳ مطلوب إلغاؤه / ✋ مطلوب رفضه
+      if (d.k === 's' || (k === 'code' && d.k === 'st')) return '<td>' + einvSt_(k === 'code' ? r.st : r.s) + (k !== 'code' && typeof einvCxPill_ === 'function' ? einvCxPill_(k, r) : '') + (k !== 'code' && typeof einvRjPill_ === 'function' ? einvRjPill_(k, r) : '') + '</td>';   // (V913) ⏳ مطلوب إلغاؤه / ✋ مطلوب رفضه · (V4.919 einvrej)
       if (d.k === 't' && (k === 'iss' || k === 'rec') && einvUi_()) return '<td>' + einvTyB_(r.t) + '</td>';   // (V4.885)
       if (d.t === 'dl') return '<td class="text-nowrap">' + einvDlBadge_(k, r) + '</td>';   // (V4.893)
       if (d.k === 'ok' && k === 'runs') return '<td>' + '<span class="einv-pill ' + (r.ok === true ? 'ok' : r.ok === false ? 'dg' : 'wr') + '">' + einvRunOk_(r.ok) + '</span>' + '</td>';
@@ -71002,6 +71082,163 @@ function einvCxGo_() {
     if (b) { b.textContent = '🚫 ' + T('طلب الإلغاء', 'Initiate cancellation'); } einvCxChk_();
     if (m) m.innerHTML = '<div class="alert alert-danger py-1 mb-0">' + E((j && (j.msg || j.error)) || einvErrTxt_(j)) + (j && j.code ? ' <span dir="ltr" class="einv-mut">' + E(j.code) + '</span>' : '') + '</div>';
     if (j && (j.st === 'rejected' || j.st === 'failed' || j.st === 'unknown')) delete EIV.dc[C.u];
+  });
+}
+/* ───── (V4.919 · einvrej · ملف 729) 🚫 رفض مستند مستلم على بوابة الضرائب «بنفس قواعد البوابة» — موافقة المالك 21/12 «موافق على تجهيز رفض الفاتورة المستلمة»:
+   القواعد (ETA SDK «Reject Document» + البوابة): المستلم بس (المُصدر مش إحنا) · المستند صالح (Valid) · من غير طلب رفض/إلغاء قبل كده · مش مجمّد ·
+   جوه مدة الرفض (canbeRejectedUntil — بعدها «اطلب من المورد إشعار دائن») · السبب نص حر 3–60 حرف · النتيجة «طلب رفض»: المُصدر يقدر يعترض مرة واحدة خلال مدة، وإلا يبقى مرفوض نهائي.
+   ① تفاصيل مستند مستلم ⇒ «🚫 رفض الفاتورة» (مؤهل محلياً + p2.einv_reject مفتوح + صلاحية einv.reject/المدير) — وفي قائمة المستلمة زرار 🚫 قدام الصف.
+   ② النافذة: فحص حي من البوابة (reject_check — قراءة بس) ⇒ السبب (إجباري) + تحذير + كتابة الرقم الداخلي للتأكيد ⇒ reject.
+   ③ في التفاصيل: آخر موعد للرفض + سجل محاولات البرنامج · في القائمة «✋ مطلوب رفضه» (لو علامات الإلغاء مقفولة).
+   الإيقاف: localStorage.v919_off_einvreject='1' · p2 einv_reject (مقفول افتراضياً — المالك يفتحه بعد الموافقة). ───── */
+function einvRjOn_() { try { return localStorage.getItem('v919_off_einvreject') !== '1' && einvUi_(); } catch (e) { return false; } }
+function einvRjCan_() { return typeof hasPermission === 'function' && (hasPermission('admin') || hasPermission('all') || hasPermission('einv.reject')); }
+var EIRJ = { cfg: null, info: {} };
+if (typeof EINV_ACT_ === 'object') { EINV_ACT_.reject = 'طلب رفض'; EINV_ACT_.reject_check = 'فحص الرفض'; }
+if (typeof EINV_ACT_EN_ === 'object') { EINV_ACT_EN_.reject = 'Reject request'; EINV_ACT_EN_.reject_check = 'Reject check'; }
+function einvRjCfg_(cb) {   // المفتاح + الصلاحية من القاعدة (مرة للجلسة) — 729 مش متطبّق/خطأ ⇒ مقفول
+  if (EIRJ.cfg && !(EIRJ.cfg.err && Date.now() - EIRJ.cfg.at > 60000)) { if (cb) cb(EIRJ.cfg); return; }
+  (EIRJ._w = EIRJ._w || []).push(cb); if (EIRJ._w.length > 1) return;
+  einvRpc_('einv_reject_info', { p: { cfg: true } }).then(function (j) {
+    EIRJ.cfg = j && j.ok && !j.off ? { on: !!j.on, can: !!j.can } : { on: false, can: false, err: 1, at: Date.now() };
+    var w = EIRJ._w; EIRJ._w = []; w.forEach(function (f) { if (f) try { f(EIRJ.cfg); } catch (e) { } });
+  });
+}
+function einvRjF_(r, d, k) {   // قيمة من التفاصيل (d أو d.full) أو من الصف (x)
+  var f = d && d.full && typeof d.full === 'object' ? d.full : null, v = d ? d[k] : null; if ((v == null || v === '') && f) v = f[k];
+  if ((v == null || v === '') && r && r.x) v = r.x[{ cancelRequestDate: 'cancelReq', rejectRequestDate: 'rejectReq', rejectRequestDelayedDate: 'rejectDelay' }[k] || '_'];
+  return v == null || v === '' ? null : v;
+}
+function einvRjRcv_(r, d) { var f = d && d.full && typeof d.full === 'object' ? d.full : {}; return String((r && r.ri) || (d && d.receiverId) || (f.receiver && f.receiver.id) || ''); }
+function einvRjRec_(r) { return !!r && (r.d === 'r' || r.dir === 'r' || (!r.d && !r.dir && EIV.tab === 'rec')); }
+function einvRjUntil_(r, d) { var v = d && d.canbeRejectedUntil != null ? d.canbeRejectedUntil : d && d.full && d.full.canbeRejectedUntil != null ? d.full.canbeRejectedUntil : r && r.ru; var ms = typeof einvDlMs_ === 'function' ? einvDlMs_(v) : einvMs_(v); return isFinite(ms) ? ms : NaN; }
+function einvRjFmt_(ms) { return typeof einvDlFmt_ === 'function' ? einvDlFmt_(ms) + einvT_(' (القاهرة)', ' (Cairo)') : einvDt_(new Date(ms).toISOString(), 1); }
+// الأهلية المحلية ⇒ {ok, why, until}
+function einvRjElig_(r, d) {
+  r = r || {}; if (r.k === 'rcpt' || (EIV.tab === 'rcpt' && !r.k)) return { ok: false, why: 'rcpt' };
+  if (!einvRjRec_(r)) return { ok: false, why: 'not_receiver' };
+  var rcv = einvRjRcv_(r, d), iss = typeof einvCdIss_ === 'function' ? einvCdIss_(r, d) : String(r.ii || '');
+  if (einvCos_().length ? (!einvCdOwn_(rcv) || einvCdOwn_(iss)) : false) return { ok: false, why: 'not_receiver' };
+  var st = String((d && (d.documentStatusEN || d.status)) || r.s || '');
+  if (!/^valid$/i.test(st)) return { ok: false, why: 'state', st: st };
+  if (einvRjF_(r, d, 'rejectRequestDate') || einvRjF_(r, d, 'declineRejectRequestDate')) return { ok: false, why: 'reject_req' };
+  if (einvRjF_(r, d, 'cancelRequestDate')) return { ok: false, why: 'cancel_req' };
+  var fz = d && (d.freezeStatus || (d.full && d.full.freezeStatus)); if ((fz && (fz.frozen === true || +fz.type === 1 || +fz.type === 2)) || (r.x && r.x.freeze && /^(1|2|true|frozen)/i.test(String(r.x.freeze)))) return { ok: false, why: 'frozen' };
+  var un = einvRjUntil_(r, d), now = typeof einvDlNow_ === 'function' ? einvDlNow_() : Date.now();
+  if (isFinite(un) && un <= now) return { ok: false, why: 'period', until: un };
+  return { ok: true, rin: rcv, until: un };
+}
+function einvRjBtns_(u, r, d) {
+  var bt = document.getElementById('einvDetBtns'); if (!bt) return; var old = document.getElementById('einvRjB'); if (old) old.remove();
+  if (!einvRjOn_() || !einvRjCan_() || !einvRjElig_(r, d).ok) return;
+  einvRjCfg_(function (c) {
+    if (!c.on || !c.can) return;
+    var b2 = document.getElementById('einvDetBtns'); if (!b2 || document.getElementById('einvRjB')) return;
+    var T = einvT_, E = einvE_, ty = (typeof einvTyC_ === 'function' ? einvTyC_((d && (d.documentType || (d.full && d.full.documentType))) || r.t) : String(r.t || '').toUpperCase()) || 'I';
+    b2.insertAdjacentHTML('beforeend', '<span id="einvRjB"><button class="einv-btn sm" style="color:#991b1b;border-color:#fecaca" onclick="einvRjOpen_(\'' + E(u) + '\')" title="' +
+      E(T('طلب رفض المستند المستلم على بوابة الضرائب — المورد (المُصدر) يقدر يعترض خلال المدة اللي البوابة بتحددها', 'Request rejecting this received document on the tax portal — the supplier may decline within the portal period')) + '">🚫 ' +
+      (ty === 'I' ? T('رفض الفاتورة', 'Reject invoice') : T('رفض الإشعار', 'Reject note')) + '</button> </span>');
+  });
+}
+function einvRjLogHtml_(log) {
+  var T = einvT_, E = einvE_; if (!log || !log.length) return '';
+  var L = { pending: [T('بيتبعت', 'Sending'), 'mu'], requested: [T('اتطلب', 'Requested'), 'wr'], rejected: [T('اترفض', 'Rejected'), 'dg'], refused: [T('البوابة رفضت الطلب', 'Refused by portal'), 'mu'], failed: [T('ما اتنفذش', 'Not done'), 'mu'], unknown: [T('مش معروف', 'Unknown'), 'wr'] };
+  return '<details class="einv-sec"' + (log.some(function (x) { return x.st === 'unknown' || x.st === 'pending'; }) ? ' open' : '') + '><summary class="einv-sech">🧾 ' + T('طلبات الرفض من البرنامج', 'Rejection requests from the app') + ' (' + log.length + ')</summary><table class="table table-sm mb-0"><tbody>' +
+    log.map(function (x) { var l = L[x.st] || [x.st, 'mu']; return '<tr><td class="text-nowrap">' + E(einvDt_(x.at, 1)) + '</td><td>' + E(x.by || '') + '</td><td><span class="einv-pill ' + l[1] + '">' + E(l[0]) + '</span></td><td>' + E(x.why || '') + '</td><td class="small">' + E(x.err || (x.until ? T('نهائي لو مفيش اعتراض: ', 'Final unless declined: ') + einvDt_(x.until, 1) : '')) + (x.code ? ' <span dir="ltr" class="einv-mut">' + E(x.code) + '</span>' : '') + '</td></tr>'; }).join('') + '</tbody></table></details>';
+}
+// في التفاصيل (مستلم): آخر موعد للرفض + سجل محاولات البرنامج
+function einvRjSt_(u, r, d) {
+  var old = document.getElementById('einvRjSt'); if (old) old.remove();
+  if (!einvRjOn_() || !einvRjRec_(r) || r.k === 'rcpt') return; var bd = document.getElementById('einvDetBd'); if (!bd) return;
+  var T = einvT_, E = einvE_, out = [], el = einvRjCan_() ? einvRjElig_(r, d) : null, at = function (ms) { return ' <b dir="ltr">' + E(einvRjFmt_(ms)) + '</b>'; };
+  var cxOn = typeof einvCxOn_ === 'function' && einvCxOn_(), rr = einvRjF_(r, d, 'rejectRequestDate'), rd = einvRjF_(r, d, 'rejectRequestDelayedDate'), st = String((d && (d.documentStatusEN || d.status)) || r.s || '');
+  if (!cxOn && rr && /^valid$/i.test(st)) out.push(['wr', '✋ ' + T('طلبت رفض المستند — مستني المورد (المُصدر)', 'You requested rejection — waiting for the supplier') + (rd ? ' <b dir="ltr">' + E(einvDt_(rd, 1)) + '</b>' : '')]);
+  if (/^rejected$/i.test(st)) out.push(['dg', '🚫 ' + T('المستند مرفوض على البوابة', 'Rejected on the portal')]);
+  if (el && el.why === 'period') out.push(['mu', '⌛ ' + T('مدة الرفض خلصت', 'The rejection period is over') + at(el.until) + T(' — اطلب من المورد «إشعار دائن»', ' — ask the supplier for a credit note')]);
+  else if (el && el.ok && isFinite(el.until)) out.push(['mu', '🕒 ' + T('الرفض مسموح على البوابة لحد', 'Rejection allowed on the portal until') + at(el.until)]);
+  var h = '<div id="einvRjSt">' + (out.length ? '<div class="einv-sec"><div class="einv-sech">🚫 ' + T('رفض المستند', 'Rejection') + '</div>' + out.map(function (x) { return '<div class="mb-1"><span class="einv-pill ' + x[0] + '" style="white-space:normal;font-weight:600">' + x[1] + '</span></div>'; }).join('') + '</div>' : '') + '<div id="einvRjLog"></div></div>';
+  var cx = document.getElementById('einvCxSt'), live = document.getElementById('einvDetLive');
+  if (cx) cx.insertAdjacentHTML('afterend', h); else if (live) live.insertAdjacentHTML('beforebegin', h); else bd.insertAdjacentHTML('beforeend', h);
+  var I = EIRJ.info[u]; if (I && I.log) { var lg = document.getElementById('einvRjLog'); if (lg) lg.innerHTML = einvRjLogHtml_(I.log); }
+  else if (!EIRJ['_i' + u]) { EIRJ['_i' + u] = 1; einvRpc_('einv_reject_info', { p: { u: u } }).then(function (j) { EIRJ['_i' + u] = 0; if (j && j.ok && !j.off) EIRJ.info[u] = j; var lg = document.getElementById('einvRjLog'); if (lg && j && j.log) lg.innerHTML = einvRjLogHtml_(j.log); }); }
+}
+(function () {
+  if (typeof einvDetPaint_ !== 'function') return;
+  var P0 = einvDetPaint_;
+  einvDetPaint_ = function (u, r, d) { var x = P0.apply(this, arguments); try { einvRjBtns_(u, r || {}, d); einvRjSt_(u, r || {}, d); } catch (e) { } return x; };
+})();
+// القائمة (المستلمة): «✋ مطلوب رفضه» لو علامات الإلغاء مقفولة + زرار 🚫 قدام الصف
+function einvRjPill_(k, r) {
+  if (k !== 'rec' || !einvRjOn_() || !r || !r.x || !r.x.rejectReq || !/^valid$/i.test(String(r.s || ''))) return '';
+  if (typeof einvCxOn_ === 'function' && einvCxOn_()) return '';   // einvCxPill_ بيعرضها
+  var T = einvT_, E = einvE_;
+  return ' <span class="einv-pill wr" data-rjp="1" title="' + E(T('طلب رفض — نهائي ', 'Rejection requested — final ') + (einvDt_(r.x.rejectDelay, 1) || '')) + '">✋ ' + T('مطلوب رفضه', 'Reject requested') + '</span>';
+}
+function einvRjRowBtn_(k, r) {
+  if (k !== 'rec' || !einvRjOn_() || !einvRjCan_() || !einvRjElig_(r, null).ok) return '';
+  if (!EIRJ.cfg) { einvRjCfg_(function (c) { if (c.on && c.can && typeof einvDraw_ === 'function') einvDraw_(); }); return ''; }
+  if (!EIRJ.cfg.on || !EIRJ.cfg.can) return '';
+  return ' <button class="einv-btn sm" data-rj="1" onclick="einvRjOpen_(\'' + einvE_(r.u) + '\')" title="' + einvE_(einvT_('🚫 رفض المستند على بوابة الضرائب', '🚫 Reject on the tax portal')) + '">🚫</button>';
+}
+// النافذة: فحص حي ⇒ السبب + التحذير + كتابة الرقم للتأكيد ⇒ الطلب
+function einvRjOpen_(u) {
+  if (!einvRjOn_()) return; var T = einvT_, E = einvE_;
+  var c = EIV.dc[u], d = c && c.d, r = Object.assign({}, einvDocRow_(u) || { u: u }, c && c.row ? c.row : {});
+  var co = einvRjRcv_(r, d) || (typeof einvCoOf_ === 'function' ? einvCoOf_(u) : ''), old = document.getElementById('einvRjOv'); if (old) old.remove();
+  var ov = document.createElement('div'); ov.className = 'einv-ov'; ov.id = 'einvRjOv'; ov.onclick = function (e) { if (e.target === ov && !EIRJ.busy) ov.remove(); };
+  ov.innerHTML = '<div class="einv-dlg" style="width:min(640px,96vw)"' + (einvEn_() ? ' dir="ltr"' : '') + '><div class="einv-hd" style="background:linear-gradient(135deg,#7f1d1d,#b91c1c)"><b>🚫 ' + T('رفض ', 'Reject ') + E(einvTy_(r.t) || T('مستند', 'document')) + ' ' + E(r.n || '') + (r.in ? ' — ' + E(r.in) : '') + '</b><span style="flex:1"></span>' +
+    '<button class="einv-btn sm" onclick="if(!EIRJ.busy)document.getElementById(\'einvRjOv\').remove()">✕</button></div><div class="einv-bd" id="einvRjBd"><div class="einv-mut p-2">' + T('⏳ بيتأكد من حالة المستند على البوابة…', '⏳ Checking the document on the portal…') + '</div></div></div>';
+  document.body.appendChild(ov);
+  EIRJ.cur = { u: u, co: co, r: r };
+  Promise.all([einvRpc_('einv_reject_info', { p: { u: u } }), einvEdge_({ action: 'reject_check', co: co, uuid: u })]).then(function (a) {
+    var I = a[0] || {}, K = a[1] || {}, bd = document.getElementById('einvRjBd'); if (!bd || !EIRJ.cur || EIRJ.cur.u !== u) return;
+    if (I.ok && !I.off) EIRJ.info[u] = I;
+    var stop = function (msg) { bd.innerHTML = '<div class="alert alert-warning py-2 small mb-2">' + msg + '</div>' + einvRjLogHtml_(I.log) + '<div class="text-end"><button class="einv-btn" onclick="document.getElementById(\'einvRjOv\').remove()">' + T('إغلاق', 'Close') + '</button></div>'; };
+    if (I.off || (I.ok && I.on === false) || K.err === 'off') return stop(E(K.msg || T('رفض الفواتير المستلمة على البوابة مقفول (einv_reject) — محتاج موافقة المالك', 'Rejecting received documents on the portal is switched off (einv_reject)')));
+    if (!K || !K.ok || !K.chk) return stop(E(K && (K.msg || K.error) ? (K.msg || K.error) : einvErrTxt_(K)));
+    var ck = K.chk;
+    if (!ck.ok) return stop(E(ck.msg || ck.why));
+    var live = (I.log || []).filter(function (x) { return /^(requested|rejected)$/.test(x.st) || (/^(pending|unknown)$/.test(x.st) && Date.now() - einvMs_(x.at) < 15 * 60000); })[0];   // الأقدم من 15 دقيقة ⇒ الحافة تقرر
+    if (live) return stop(T('عليه طلب رفض متسجّل من البرنامج قبل كده (', 'A rejection request was already recorded (') + E(live.st) + T(') — راجع حالته على البوابة', ') — check it on the portal'));
+    var iid = String(ck.iid || '').trim() || u.slice(-6), um = ck.until ? (typeof einvDlMs_ === 'function' ? einvDlMs_(ck.until) : einvMs_(ck.until)) : NaN;
+    bd.innerHTML = '<div class="alert alert-danger py-2 small mb-2" style="line-height:1.75"><b>⚠️ ' + T('قبل ما تطلب الرفض:', 'Before you request rejection:') + '</b><ul class="mb-0 ps-3">' +
+      '<li>' + T('الطلب بيروح لبوابة الضرائب على طول كـ«طلب رفض» <b>ومش بيترجع فيه</b> من البرنامج ولا من البوابة.', 'The request goes straight to the tax portal as a «rejection request» and <b>cannot be withdrawn</b>.') + '</li>' +
+      '<li>' + T('المورد (المُصدر) يقدر <b>يعترض</b> مرة واحدة خلال المدة اللي البوابة بتحددها — لو اعترض المستند بيرجع صالح ومش هتقدر ترفضه تاني، ولو ما اعترضش بيبقى <b>مرفوض نهائي</b>.', 'The supplier may <b>decline</b> once within the portal period — then it stays valid and cannot be rejected again; otherwise it becomes <b>finally rejected</b>.') + '</li>' +
+      '<li>' + T('الرفض مسموح لحد ', 'Rejection allowed until ') + (isFinite(um) ? '<b dir="ltr">' + E(einvRjFmt_(um)) + '</b>' : T('المدة اللي البوابة بتحددها', 'the portal limit')) + T(' — بعدها لازم تطلب من المورد «إشعار دائن».', ' — after that, ask the supplier for a credit note.') + '</li>' +
+      '<li>' + T('القيود وفواتير الشراء في البرنامج <b>مش بتتعدّل تلقائياً</b> — عدّلها بنفسك لو محتاج.', 'Ledger entries and purchase invoices in the app are <b>not changed automatically</b>.') + '</li></ul></div>' +
+      '<div class="mb-2"><b>' + T('سبب الرفض', 'Reason for rejection') + ' <span class="text-danger">*</span></b> <span class="einv-mut small" id="einvRjN">0/60</span>' +
+      '<textarea id="einvRjTxt" class="form-control form-control-sm mt-1" style="display:block;width:100%" rows="2" maxlength="60" placeholder="' + E(T('مثلاً: البضاعة/الخدمة مش مطابقة للفاتورة (من 3 لـ 60 حرف)', 'e.g. goods/services do not match the invoice (3–60 characters)')) + '" oninput="einvRjChk_()"></textarea></div>' +
+      '<div class="mb-2"><b>' + T('للتأكيد اكتب رقم المستند', 'To confirm, type the document number') + ' <span dir="ltr" class="einv-pill mu" style="user-select:none">' + E(iid) + '</span></b><input id="einvRjCf" class="form-control form-control-sm mt-1" style="display:block;width:100%" dir="ltr" autocomplete="off" oninput="einvRjChk_()"></div>' +
+      '<div id="einvRjMsg" class="small mb-2"></div><div class="d-flex gap-2 justify-content-end"><button class="einv-btn" onclick="document.getElementById(\'einvRjOv\').remove()">' + T('احتفظ بالمستند', 'Keep document') + '</button>' +
+      '<button class="einv-btn" id="einvRjGo" disabled style="background:#b91c1c;border-color:#b91c1c;color:#fff;opacity:.55" onclick="einvRjGo_()">🚫 ' + T('طلب الرفض', 'Request rejection') + '</button></div>' + einvRjLogHtml_(I.log);
+    EIRJ.cur.iid = iid; EIRJ.cur.chk = ck;
+  });
+}
+function einvRjVal_() {
+  var tx = document.getElementById('einvRjTxt'), cf = document.getElementById('einvRjCf'), n = document.getElementById('einvRjN');
+  var txt = tx ? tx.value.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim() : '', okR = txt.length >= 3 && txt.length <= 60;
+  if (n) n.textContent = txt.length + '/60';
+  var okC = !!cf && !!EIRJ.cur && cf.value.trim() === String(EIRJ.cur.iid);
+  return { txt: txt, ok: okR && okC, okR: okR, okC: okC };
+}
+function einvRjChk_() { var v = einvRjVal_(), b = document.getElementById('einvRjGo'); if (b) { b.disabled = !v.ok || !!EIRJ.busy; b.style.opacity = b.disabled ? '.55' : '1'; } return v; }
+function einvRjGo_() {
+  var v = einvRjChk_(), C = EIRJ.cur, T = einvT_, E = einvE_, m = document.getElementById('einvRjMsg'), b = document.getElementById('einvRjGo'); if (!v.ok || !C || EIRJ.busy) return;
+  EIRJ.busy = 1; if (b) { b.disabled = true; b.textContent = T('⏳ بيبعت الطلب…', '⏳ Sending…'); }
+  einvEdge_({ action: 'reject', co: C.co, uuid: C.u, txt: v.txt, cf: (document.getElementById('einvRjCf') || {}).value ? document.getElementById('einvRjCf').value.trim() : '', confirm: 'reject:' + C.co + ':' + C.u }).then(function (j) {
+    EIRJ.busy = 0; delete EIRJ.info[C.u];
+    if (j && j.ok) {
+      var row = einvDocRow_(C.u); [row, EIV.dc[C.u] && EIV.dc[C.u].row].forEach(function (x) { if (!x) return; x.x = Object.assign({}, x.x || {}, { rejectReq: j.rreq || new Date().toISOString() }, j.until ? { rejectDelay: j.until } : {}); if (j.st === 'rejected') x.s = 'Rejected'; });
+      delete EIV.dc[C.u];
+      if (typeof showToast === 'function') showToast((j.st === 'rejected' ? '🚫 ' : '⏳ ') + (j.msg || T('اتبعت طلب الرفض', 'Rejection requested')));
+      var ov = document.getElementById('einvRjOv'); if (ov) ov.remove();
+      if (document.getElementById('einvDetOv')) einvDet_(C.u);
+      if (typeof einvDraw_ === 'function') einvDraw_();
+      return;
+    }
+    if (b) { b.textContent = '🚫 ' + T('طلب الرفض', 'Request rejection'); } einvRjChk_();
+    if (m) m.innerHTML = '<div class="alert alert-danger py-1 mb-0">' + E((j && (j.msg || j.error)) || einvErrTxt_(j)) + (j && j.code ? ' <span dir="ltr" class="einv-mut">' + E(j.code) + '</span>' : '') + '</div>';
+    if (j && (j.st === 'refused' || j.st === 'failed' || j.st === 'unknown')) delete EIV.dc[C.u];
   });
 }
 // رقم مقترح: آخر إشعار من نفس النوع للشركة (+1) — وإلا «رقم الأصلي-C1»
@@ -80935,6 +81172,7 @@ var KSW_DB_ = [
   ['einv_codes_co', 'other', '649', 'الفاتورة الإلكترونية: أكواد الأصناف لكل شركة (رقم التسجيل مع كل كود)', 'موقوف ⇒ الأكواد بتتكتب من غير شركة زي الأول (نفس الكود لكذا شركة يبقى صف واحد)'],
   ['einv_draft_w', 'other', '675', 'الفاتورة الإلكترونية: إنشاء/تحديث/حذف مسودات على بوابة الضرائب من تجهيز فواتير العمرة (المرحلة 1 — من غير توقيع ولا إرسال)', 'موقوف ⇒ الزرار معاينة بس ومفيش أي كتابة على البوابة ولا ربط'],
   ['einv_cancel', 'other', '715', 'الفاتورة الإلكترونية: 🚫 إلغاء مستند صادر على بوابة الضرائب (طلب إلغاء — المستلم يقدر يعترض خلال المدة)', 'مقفول ⇒ الزرار مش ظاهر ومفيش أي طلب إلغاء للبوابة (fail-closed: لازم «شغال» صريح)', 'def0'],
+  ['einv_reject', 'other', '729', 'الفاتورة الإلكترونية: 🚫 رفض مستند مستلم على بوابة الضرائب (طلب رفض — المورد يقدر يعترض خلال المدة)', 'مقفول ⇒ الزرار مش ظاهر ومفيش أي طلب رفض للبوابة (fail-closed: لازم «شغال» صريح)', 'def0'],
   ['visa_st', 'masar', '677', 'مسار: تنبيه تجاوز مدة البرنامج / متأخر +90 يوم / الخروج من المملكة (الجرس + تليجرام) + شاشة التجاوزات', 'موقوف ⇒ مفيش رصد ولا تنبيه ولا شاشة'],
   ['visa_st_send', 'masar', '677', 'مسار: بوابة إرسال تنبيهات حالة المعتمرين (الجرس + تليجرام + زرار الملخص) — مقفولة أول تطبيق لحد نشر تحديث تليجرام', 'مقفول ⇒ الرصد والشاشة شغالين، والتحوّلات بتتعلّم «ما اتبعتش» من غير إرسال'],
   ['visa_st_res', 'masar', '685', 'مسار: تنبيه «🔄 تغيّرت حالة متجاوز — اتحلّت؟» (متجاوز/+90 اتحوّل لأي حالة تانية غير الخروج)', 'موقوف ⇒ مفيش تنبيه اتحلّت والمعلّق بيتعلّم «ما اتبعتش» · منع التكرار زي 677 بالظبط'],
