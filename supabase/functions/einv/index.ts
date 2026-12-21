@@ -28,9 +28,11 @@
 //            PUT documents/state/{uuid}/state {status:'cancelled', reason} — einv_cancel_ok() برمز المستخدم (p2.einv_cancel **مقفول افتراضياً** + einv.cancel/المدير + الحد اليومي).
 //   (729 · V4.919 einvrej) reject_check {co, uuid} — قراءة بس ⇒ أهلية رفض مستند مستلم · reject {co, uuid, txt, cf, confirm:'reject:<co>:<uuid>'} ⇒
 //            PUT documents/state/{uuid}/state {status:'rejected', reason} — einv_reject_ok() برمز المستخدم (p2.einv_reject **مقفول افتراضياً** + einv.reject/المدير + الحد اليومي).
+//   (743 · V4.924 late924) late_lookups {co} · late_list {co} · late_get {co, no} — قراءة طلبات الإرسال المتأخر من البوابة (الأسباب/الإعداد/القائمة/طلب واحد) + مزامنة لقاعدتنا ·
+//            late_create {co, reasonId | customReason, confirm:'late:<co>'} ⇒ POST latesubmissions/current/request — einv_late_portal_ok(p_w) برمز المستخدم (p2.einv_latereq + einv_latereq_w للكتابة، شغالين افتراضياً + einv.latesub/einv.submit/المدير).
 import { runSignerDl } from './signer_dl.ts';
 import { runAtt } from './att.ts';
-import { runAccTest, runCancel, runDoc, runReject, runDraft, runDrafts, runDraftWrite, runSignCheck, runSignPrepare, runSubmit, runSync, runTaxpayer, runTest } from './core.ts';
+import { runAccTest, runCancel, runDoc, runLate, runReject, runDraft, runDrafts, runDraftWrite, runSignCheck, runSignPrepare, runSubmit, runSync, runTaxpayer, runTest } from './core.ts';
 
 const URL_ = Deno.env.get('SUPABASE_URL')!, KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, ANON = Deno.env.get('SUPABASE_ANON_KEY') || '';
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'content-type, apikey, authorization, x-client-info', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
@@ -66,7 +68,8 @@ Deno.serve(async (req) => {
     const AT: Record<string, 1> = { att_up: 1, att_url: 1, att_gc: 1 };   // (q12 · 702)
     const CX: Record<string, 1> = { cancel: 1, cancel_check: 1 };   // (715)
     const RJ: Record<string, 1> = { reject: 1, reject_check: 1 };   // (729 · V4.919 einvrej)
-    const act = b.action === 'test' || b.action === 'acc_test' ? 'test' : b.action === 'sync' ? 'sync' : b.action === 'details' || b.action === 'pdf' || b.action === 'drafts' || b.action === 'draft' || b.action === 'taxpayer' || AT[b.action] || DW[b.action] || SG[b.action] || CX[b.action] || RJ[b.action] || SD[b.action] ? 'view' : '';
+    const LT: Record<string, 'lookups' | 'list' | 'get' | 'create'> = { late_lookups: 'lookups', late_list: 'list', late_get: 'get', late_create: 'create' };   // (743 · V4.924 late924)
+    const act = b.action === 'test' || b.action === 'acc_test' ? 'test' : b.action === 'sync' ? 'sync' : b.action === 'details' || b.action === 'pdf' || b.action === 'drafts' || b.action === 'draft' || b.action === 'taxpayer' || AT[b.action] || DW[b.action] || SG[b.action] || CX[b.action] || RJ[b.action] || LT[b.action] || SD[b.action] ? 'view' : '';
     if (!act) return json({ error: 'action' }, 400);
     const auth = req.headers.get('authorization') || '';
     if (!/^Bearer .{20,}/.test(auth)) return json({ error: 'auth' }, 401);
@@ -117,6 +120,14 @@ Deno.serve(async (req) => {
       if (g?.err === 'cap' && b.action === 'reject') return json({ ok: false, err: 'cap', cap: g.cap, msg: 'وصلت للحد اليومي لطلبات الرفض (' + g.cap + ')' }, 409);
       if (!g?.ok && g?.err !== 'cap') return json({ error: 'لا تملك صلاحية «🚫 رفض الفواتير المستلمة»' }, 403);
       const r = await runReject(ctx, who, b, b.action === 'reject_check');
+      return json(r.json, r.status);
+    }
+    if (LT[b.action]) {   // (743 · V4.924 late924) طلبات الإرسال المتأخر على البوابة: einv_late_portal_ok(p_w) برمز المستخدم — القراءة لأي حد عنده الفاتورة الإلكترونية + p2.einv_latereq · الكتابة einv.latesub/einv.submit/المدير + p2.einv_latereq_w
+      const g = await rpcAs('einv_late_portal_ok', { p_w: LT[b.action] === 'create' }, auth);
+      if (g?.code === 404 || /PGRST202|Could not find/.test(String(g?.err || ''))) return json({ ok: false, err: 'db', msg: 'ملف القاعدة 743 (طلب الإرسال المتأخر من البوابة) لسه ما اتطبقش' }, 409);
+      if (g?.off) return json({ ok: false, err: 'off', msg: LT[b.action] === 'create' ? 'إرسال طلب الإرسال المتأخر للبوابة موقوف من مفاتيح الإيقاف (einv_latereq_w)' : 'طلبات الإرسال المتأخر موقوفة من مفاتيح الإيقاف (einv_latereq)' }, 409);
+      if (!g?.ok) return json({ error: LT[b.action] === 'create' ? 'لا تملك صلاحية «⏰ الإرسال المتأخر» أو «📤 الإرسال»' : 'لا تملك صلاحية «الفاتورة الإلكترونية»' }, 403);
+      const r = await runLate(ctx, who, b, LT[b.action]);
       return json(r.json, r.status);
     }
     if (SD[b.action]) {   // (V909 · sgdl) برنامج التوقيع من الفولدر الخاص: التحميل لصلاحية التوقيع/التجهيز · الرفع والنشر للمدير بس (app_has برمز المستخدم — admin/all بتعدّي)

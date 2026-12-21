@@ -92,8 +92,8 @@ jobs:
           PW_MODULE: ${{ runner.temp }}/pw/node_modules/playwright/index.js
           XLSX_MODULE: ${{ runner.temp }}/pw/node_modules/xlsx
           BM_RUN_PREFIX: ${{ (github.event_name == 'workflow_dispatch' && inputs.auto != '1') && 'manual:' || '' }}
-          # (bmfix 22/12) فحص «داخل بنك مصر» بالنداء المباشر (transferType=OWN/IBM — GET بس، نداء/ثانية). افتراضياً 0؛ التشغيل بموافقة المالك: متغير المستودع BM_TXSCAN_IN=1 (أو غيّر '0' هنا لـ'1').
-          BM_TXSCAN_IN: ${{ vars.BM_TXSCAN_IN || '0' }}
+          # (bmfix 22/12 ب · طلب المالك) فحص «داخل بنك مصر» بالنداء المباشر (transferType=OWN/IBM — GET بس، نداء/ثانية) شغال افتراضياً عشان حالة التحويلات الداخلية تتحدث؛ الإيقاف: متغير المستودع BM_TXSCAN_IN=0.
+          BM_TXSCAN_IN: ${{ vars.BM_TXSCAN_IN || '1' }}
         # (621) دخول واحد لكل تشغيلة للسكربت (عملية نضيفة: دخول ⇒ قراءة ⇒ خروج) ولحد 6 دخولات ورا بعض لكل عامل.
         # 10/11 = مفيش دخول تاني مستحق/مطلوب (أو تعذّر السؤال، أو «⏹ إيقاف المزامنة» ⇒ stopped) ⇒ وقوف. فشل دخول واحد ما يوقفش الباقي؛ الـjob بيفشل في الآخر لو حصل.
         run: |

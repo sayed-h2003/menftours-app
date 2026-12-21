@@ -78,7 +78,7 @@ Deno.serve(async (req) => {
       return new Response('\uFEFF' + csv, { status: 200, headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Cache-Control': 'no-store' } });
     } catch { return new Response('forbidden', { status: 403 }); }
   }
-  if (req.method === 'GET') return json({ ok: true, fn: 'tg', v: 'V4.532' });   // فحص حياة (للتشخيص)
+  if (req.method === 'GET') return json({ ok: true, fn: 'tg', v: 'V4.924' });   // فحص حياة (للتشخيص)
   if (req.method !== 'POST') return json({ ok: false, error: 'method' }, 405);
 
   // 🏨 (V4.522) تنبيهات بوت الحجوزات من Supabase (130): ?hbq=<TG_RELAY_SECRET> ⇒ طابور hb_tg_queue: اقتناص ⇒ أرصدة من المحرك ⇒ صياغة ⇒ إرسال
@@ -140,11 +140,11 @@ Deno.serve(async (req) => {
         // 🛂 (677) حالة المعتمر في نسك · 🧭 (679) نسخة تليجرام من تنبيه جرس — البوت الرئيسي (أو بوت الحسابات لو التوجيه قال كده) لجهات محسوبة؛ مش مربوطة بإعداد بوت الحسابات
         if (x.kind === 'bot:visa_st' || x.kind === 'bot:nr') {
           const pl = x.payload || {}, rt = pl.route || {};
-          const tk = rt.bot === 'gl' ? (P.GLBOT_TOKEN || P.TELEGRAM_TOKEN) : P.TELEGRAM_TOKEN;
+          const tk = rt.bot === 'gl' ? (P.GLBOT_TOKEN || P.TELEGRAM_TOKEN) : P.TELEGRAM_BOT_TOKEN;   // (V4.924) «الرئيسي» = بوت العمرة TELEGRAM_BOT_TOKEN بس — من غير رجوع لـTELEGRAM_TOKEN (ده بوت الحجوزات ⇒ «chat not found» في جروب الشركة)
           const to = x.kind === 'bot:visa_st' ? visaTargets(P, pl) : (rt.chat ? [String(rt.chat)] : rt.bot === 'gl' && cfg.chatId ? [String(cfg.chatId).trim()] : P.TELEGRAM_CHAT_ID ? [String(P.TELEGRAM_CHAT_ID)] : []);
           const ms = x.kind === 'bot:visa_st' ? visaStMsgs(pl) : [nrText(pl)];
           if (!to.length || !ms.length) { skipped++; continue; }
-          if (!tk) { bad.push(x.id); lastErr = 'لا توكن بوت'; continue; }
+          if (!tk) { bad.push(x.id); lastErr = rt.bot === 'gl' ? 'لا توكن بوت الحسابات' : 'لا توكن بوت العمرة (TELEGRAM_BOT_TOKEN)'; continue; }
           // (مراجعة 677–679) كل رسالة ليها مفتاح «chat#رقم» — اللي وصل قبل كده (payload.sent) ما يتبعتش تاني · 429 بانتظار ≤ 5 ث ⇒ محاولة واحدة كمان
           //  كله وصل ⇒ الصف خلص · جزء وصل ⇒ tg_gl_part (يحفظ اللي وصل ويرجّع الصف للطابور بمحاولة زيادة — الحد 5) · ولا حاجة ⇒ tg_gl_fail
           const done = new Set<string>((Array.isArray(pl.sent) ? pl.sent : []).map(String)), now: string[] = []; let miss = 0;
@@ -159,7 +159,7 @@ Deno.serve(async (req) => {
           continue;
         }
         // 🧭 (679) توجيه تنبيهات بوت الحسابات: مقفول/جرس بس ⇒ مفيش تليجرام · جروب تاني ⇒ يتبعت هناك
-        const nr = (cfg.nr && cfg.nr[String(x.kind).replace(/^bot:/, '')]) || null;
+        const nr = (cfg.nr && cfg.nr[String((x.payload && x.payload.nrk) || String(x.kind).replace(/^bot:/, ''))]) || null;   // (744) nrk: نوع التوجيه لو غير نوع الحدث (einv_doc ⇒ einv_in/einv_out)
         if (nr && (nr.ch === 'off' || nr.ch === 'bell')) { skipped++; continue; }
         // 👜 (572 · V4.826) صفوف عهدة ناقصة: رسالة لكل صف بأزرار (= _glBotCsxAlert_)؛ فشل أول رسالة بس ⇒ إعادة الحدث (يمنع التكرار)
         const msgs: any[] | null = x.kind === 'bot:custody_err' ? glCsxMsgs(x.payload, cfg) : ((t) => t ? [{ text: t }] : null)(glAlertText(x.kind, x.payload, cfg));
@@ -169,12 +169,12 @@ Deno.serve(async (req) => {
           const m = msgs[mi], body: any = { chat_id: nr && nr.chat ? String(nr.chat) : String(cfg.chatId).trim(), text: String(m.text).slice(0, 4090), parse_mode: 'HTML' };   // (679) جروب من التوجيه
           if (m.reply_markup) { body.reply_markup = m.reply_markup; body.disable_web_page_preview = true; }
           try {
-            const r = await fetch('https://api.telegram.org/bot' + (nr && nr.bot === 'main' && P.TELEGRAM_TOKEN ? P.TELEGRAM_TOKEN : tok) + '/sendMessage', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+            const r = await fetch('https://api.telegram.org/bot' + (nr && nr.bot === 'main' && P.TELEGRAM_BOT_TOKEN ? P.TELEGRAM_BOT_TOKEN : tok) + '/sendMessage', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
             if (r.ok) sent++; else { lastErr = r.status + ' ' + (await r.text()).slice(0, 200); if (mi === 0) { bad.push(x.id); break; } console.log('glbot part fail', x.id, mi, lastErr); }
           } catch (e) { lastErr = String(e); if (mi === 0) { bad.push(x.id); break; } console.log('glbot part fail', x.id, mi, lastErr); }
         }
       }
-      if (bad.length) { failed += bad.length; await db('tg_gl_fail', { p_ids: bad, p_err: lastErr }); break; }
+      if (bad.length) { failed += bad.length; try { await db('tg_gl_fail', { p_ids: bad, p_err: lastErr }); } catch (e) { console.log('tg_gl_fail err', String(e)); } break; }   // (V4.924 مراجعة) فشل الرجوع للطابور ما يوقّعش الدالة
       if (partial) break;   // (677) صف رجع للطابور بعد إرسال جزئي ⇒ ما نعيدوش في نفس النداء (نبضة glb-retry كل دقيقتين)
     }
     console.log('glbot alerts', sent, skipped, failed);
@@ -226,7 +226,8 @@ Deno.serve(async (req) => {
     // ⌨️ (V4.500) إحساس فوري بالاستجابة: «يكتب…» يظهر بتليجرام خلال أجزاء من الثانية قبل أن ينتهي Apps Script (1–8 ث) من معالجة الأمر
     try {
       const u = JSON.parse(upd || '{}'), cid = u?.message?.chat?.id, isCmd = typeof u?.message?.text === 'string';
-      if (cid && isCmd && P.TELEGRAM_TOKEN && !/(^|&)bot=/.test(q)) fetch('https://api.telegram.org/bot' + P.TELEGRAM_TOKEN + '/sendChatAction', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chat_id: cid, action: 'typing' }) }).catch(() => {});
+      const typTok = /(^|&)bot=/.test(q) ? '' : /(^|&)tghook=/.test(q) ? P.TELEGRAM_TOKEN : /(^|&)glbot=/.test(q) ? (P.GLBOT_TOKEN || P.TELEGRAM_TOKEN) : P.TELEGRAM_BOT_TOKEN;   // (V4.924 مراجعة) «يكتب…» بتوكن نفس البوت (كان دايماً بوت الحجوزات)
+      if (cid && isCmd && typTok) fetch('https://api.telegram.org/bot' + typTok + '/sendChatAction', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chat_id: cid, action: 'typing' }) }).catch(() => {});
     } catch { /* لا يمنع التمرير */ }
     if (fastDone) return new Response('ok', { status: 200 });
     // 🤖 (V4.523) كل ما لم يُجبه المحرك السريع ⇒ معالجات البوتات الأصلية داخل دالة gas (?botrun) — بلا Apps Script.

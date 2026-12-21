@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V4.923  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V4.924  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -4659,7 +4659,7 @@ input[type="date"]:not(:focus):not(:valid) {
       <div class="d-flex gap-2 flex-wrap">
         <button class="btn btn-sm btn-primary fw-bold" onclick="openRegistryForm()">➕ تسجيل معتمر جديد</button>
         <button class="btn btn-sm btn-outline-danger" id="regNoTripBtn" onclick="toggleRegNoTripFilter()" title="إظهار المعتمرين غير المسجلين في أي رحلة فقط">🚷 بدون رحلة</button>
-        <button class="btn btn-sm btn-outline-dark" onclick="openRegColumnPrefsModal()" title="تخصيص الأعمدة الظاهرة">⚙️</button>
+        <button class="btn btn-sm btn-outline-dark" id="regColsBtn" onclick="openRegColumnPrefsModal()" title="تخصيص الأعمدة الظاهرة">⚙️</button>
         <button class="btn btn-sm btn-outline-secondary" onclick="loadGlobalRegistry()">🔄 تحديث</button>
         <button class="btn btn-sm btn-secondary" id="regPrintBtn" onclick="printGlobalRegistry()">🖨️ طباعة الكشف</button>
       </div>
@@ -13500,7 +13500,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "4.923";
+var CLIENT_APP_VERSION = "4.924";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -17424,15 +17424,23 @@ function _saveRegColumnPrefs(prefs) { try { localStorage.setItem('registryColumn
 function _applyRegColumnVisibility() {
   var prefs = _loadRegColumnPrefs();
   var rules = '';
-  REGISTRY_COLUMNS_.forEach(function(c) {
+  if (typeof rgoOn_ === 'function' && rgoOn_()) {   // (V4.924 regcols924) الترتيب متغيّر ⇒ nth-child من موضع العمود الحالي في REG_TBL_COLS_ (+2: مربع التحديد ثم «م» = 2)
+    REG_TBL_COLS_.forEach(function (c, p) {
+      var rc = REGISTRY_COLUMNS_.filter(function (x) { return x.key === c.k; })[0];
+      if ((c.k === 'masar' && !mdRgOn_()) || (rc && !_regColShown_(rc, prefs))) rules += '#registryTable th:nth-child(' + (p + 2) + '), #registryTable td:nth-child(' + (p + 2) + '){display:none;}';
+    });
+    prefs = null;
+  }
+  else REGISTRY_COLUMNS_.forEach(function(c) {
     if (!_regColShown_(c, prefs)) rules += '#registryTable th:nth-child(' + c.idx + '), #registryTable td:nth-child(' + c.idx + '){display:none;}';
   });
-  if (!mdRgOn_()) rules += '#registryTable th:nth-child(15), #registryTable td:nth-child(15){display:none;}';   // (V4.811) مفتاح الإيقاف
+  if (!mdRgOn_() && prefs) rules += '#registryTable th:nth-child(15), #registryTable td:nth-child(15){display:none;}';   // (V4.811) مفتاح الإيقاف
   var styleEl = document.getElementById('registryColumnStyle');
   if (!styleEl) { styleEl = document.createElement('style'); styleEl.id = 'registryColumnStyle'; document.head.appendChild(styleEl); }
   styleEl.textContent = rules;
 }
 function openRegColumnPrefsModal() {
+  if (typeof rgoOn_ === 'function' && rgoOn_()) return rgoPanel_();   // (V4.924 regcols924) لوحة الأعمدة الجديدة (إظهار/إخفاء + ترتيب بالسحب)
   var prefs = _loadRegColumnPrefs();
   var allChecked = REGISTRY_COLUMNS_.every(function(c) { return _regColShown_(c, prefs); });
   var items = '<div class="form-check border-bottom pb-2 mb-1"><input class="form-check-input" type="checkbox" id="regColAll"' + (allChecked ? ' checked' : '') +
@@ -17854,10 +17862,11 @@ function renderRegistryTable() {
   clearTimeout(_regFilterDebTimer_);   // لو استُدعيت مباشرة (تحديث/تبديل) نلغي أي كبح معلّق
   _tblRefresh_('regTable', renderRegistryTable);
   var headRow = document.getElementById('regTableHeadRow');
+  var rgo = typeof rgoOn_ === 'function' && rgoOn_(), nCols = REG_TBL_COLS_.length; if (rgo) rgoInit_();   // (V4.924 regcols924) الأعمدة بترتيب المستخدم (المخفية بـnth-child زي الأول)
   // ⚡ (V4.367) LF_.setHTML = innerHTML عادةً، وأثناء التحديث الحي يُعدِّل الأسطر المتغيّرة فقط (يبقى التمرير والتحديد)
   if (headRow) LF_.setHTML(headRow,
     '<th style="width:34px;"><input type="checkbox" class="form-check-input" id="regSelectAll" onchange="_toggleRegSelectAll(this.checked)" title="اختيار الكل"></th>' +
-    _tblHead_('regTable', REG_TBL_COLS_, 'mf-thic') +
+    (rgo ? _tblHead_('regTable', REG_TBL_COLS_, 'mf-thic', REG_TBL_COLS_, 'rgoSave_') : _tblHead_('regTable', REG_TBL_COLS_, 'mf-thic')) +
     '<th style="width:80px;">إجراءات</th>');
   _renderRegistryActiveFilters();
   _renderRegistryExpiryAlert();
@@ -17865,7 +17874,7 @@ function renderRegistryTable() {
   document.getElementById('regCountBadge').textContent = allRows.length;
 
   if (!allRows.length) {
-    LF_.setHTML(tbody, '<tr><td colspan="' + (REG_TBL_COLS_.length + 2) + '" class="text-muted p-3">لا توجد نتائج مطابقة للفلاتر الحالية</td></tr>');
+    LF_.setHTML(tbody, '<tr><td colspan="' + (nCols + 2) + '" class="text-muted p-3">لا توجد نتائج مطابقة للفلاتر الحالية</td></tr>');
     try { mdRgSearchBox_([]); } catch (eMd) {}
     try { rg9After_(allRows); } catch (eR9) {}
     return;
@@ -17882,6 +17891,7 @@ function renderRegistryTable() {
     var returns = (lastTrip && lastTrip.ret) || '—';
     html += '<tr onclick="_regSelectRow(this)"' + rg9TrAttr_(r) + '>' +
       '<td><input type="checkbox" class="form-check-input r-bulk" data-key="' + escapeHtml_(key).replace(/"/g, '&quot;') + '"' + (_regChk0[key] ? ' checked' : '') + ' onclick="event.stopPropagation();" onchange="_updateRegBulkBar()"></td>' +
+      (rgo ? rgoCells_(REG_TBL_COLS_, r, i, departs, returns) :   // (V4.924 regcols924) نفس الخلايا بترتيب المستخدم
       '<td class="text-muted">' + (i + 1) + '</td>' +
       '<td class="fw-bold" style="text-align:right;">' + escapeHtml_(r.name) + '</td>' +
       '<td dir="ltr">' + escapeHtml_(r.latinName || '') + '</td>' +
@@ -17895,7 +17905,7 @@ function renderRegistryTable() {
       '<td dir="ltr">' + escapeHtml_(departs) + '</td>' +
       '<td dir="ltr">' + escapeHtml_(returns) + '</td>' +
       '<td style="text-align:right;' + (_isWarnNote_(r.notes) ? 'color:#dc2626;font-weight:700;' : '') + '">' + escapeHtml_(r.notes || '') + '</td>' +
-      '<td>' + (mdRgOn_() ? mdRgCell_(r) : '') + '</td>' + rg9Cells_(r) +
+      '<td>' + (mdRgOn_() ? mdRgCell_(r) : '') + '</td>' + rg9Cells_(r)) +
       '<td class="text-nowrap">' +
         '<button class="btn btn-outline-dark btn-sm py-0 me-1" title="رحلاته وروابطها (إشعار / ملف وزارة)" onclick="event.stopPropagation(); _regPilgrimLinks_(\'' + escapeHtml_(key).replace(/'/g, "\\'") + '\')">🔗</button>' +
         '<button class="btn btn-outline-success btn-sm py-0 me-1" title="تخصيص لرحلة" onclick="event.stopPropagation(); _regAssignToTrip(\'' + escapeHtml_(key).replace(/'/g, "\\'") + '\')">🧳+</button>' +
@@ -17907,7 +17917,7 @@ function renderRegistryTable() {
   });
   // زر "تحميل المزيد / عرض الكل" عند وجود صفوف غير معروضة بعد
   if (allRows.length > rows.length) {
-    html += '<tr><td colspan="' + (REG_TBL_COLS_.length + 2) + '" class="p-2 text-center" style="background:#f8fafc;">' +
+    html += '<tr><td colspan="' + (nCols + 2) + '" class="p-2 text-center" style="background:#f8fafc;">' +
       '<span class="text-muted small me-2">معروض ' + rows.length + ' من ' + allRows.length + '</span>' +
       '<button class="btn btn-outline-primary btn-sm me-1" onclick="_regLoadMore(false)">⬇️ تحميل المزيد (+100)</button>' +
       '<button class="btn btn-outline-secondary btn-sm" onclick="_regLoadMore(true)">📜 عرض الكل (' + allRows.length + ')</button>' +
@@ -18194,8 +18204,9 @@ function rg9Bar_() {
   box.innerHTML = '<div class="row g-2 mb-2 p-2 pilgrims-toolbar mx-0 align-items-center rg9-bar">' +
     '<div class="col-auto"><select id="rg9Dk" class="form-select form-select-sm" onchange="rg9Set_()" title="التاريخ اللي هتصفّي بيه">' +
       dks.map(function (d) { return '<option value="' + d[0] + '"' + (d[0] === f.dk ? ' selected' : '') + '>' + d[1] + '</option>'; }).join('') + '</select></div>' +
+    (rg9DtOn_() ? '<div class="col-auto d-flex align-items-center gap-1"><span class="small text-muted">من</span>' + rg9DtIn_('rg9From', f.from) + '<span class="small text-muted">إلى</span>' + rg9DtIn_('rg9To', f.to) + '</div>' :   // (V4.924 dtfmt) خانة نصية يوم/شهر/سنة + زر 📅
     '<div class="col-auto d-flex align-items-center gap-1"><span class="small text-muted">من</span><input type="date" id="rg9From" class="form-control form-control-sm" style="width:140px" value="' + escapeHtml_(f.from) + '" onchange="rg9Set_()">' +
-      '<span class="small text-muted">إلى</span><input type="date" id="rg9To" class="form-control form-control-sm" style="width:140px" value="' + escapeHtml_(f.to) + '" onchange="rg9Set_()"></div>' +
+      '<span class="small text-muted">إلى</span><input type="date" id="rg9To" class="form-control form-control-sm" style="width:140px" value="' + escapeHtml_(f.to) + '" onchange="rg9Set_()"></div>') +
     (RG9_COLS_ON_ ? '<div class="col-auto"><select id="rg9St" class="form-select form-select-sm" onchange="rg9Set_()" title="حالة المعتمر في نسك مسار">' + rg9StOpts_() + '</select></div>' : '') +
     '<div class="col" style="min-width:200px"><input id="rg9Any" class="form-control form-control-sm" placeholder="🔎 بحث في أي بيان (كل الأعمدة + بيانات مسار)…" value="' + escapeHtml_(f.any) + '" oninput="rg9SetDeb_()"></div>' +
     '<div class="col-auto d-flex align-items-center gap-2"><span id="rg9Load" class="small text-muted"></span>' +
@@ -18216,7 +18227,8 @@ var _rg9Deb_ = null;
 function rg9SetDeb_() { clearTimeout(_rg9Deb_); _rg9Deb_ = setTimeout(rg9Set_, 250); }
 function rg9Set_() {
   var g = function (id) { var el = document.getElementById(id); return el ? String(el.value || '').trim() : ''; }, f = RG9_.f;
-  f.dk = g('rg9Dk') || f.dk; f.from = g('rg9From'); f.to = g('rg9To'); f.any = g('rg9Any');
+  f.dk = g('rg9Dk') || f.dk; f.any = g('rg9Any');
+  if (rg9DtOn_()) { f.from = rg9DtRead_('rg9From'); f.to = rg9DtRead_('rg9To'); } else { f.from = g('rg9From'); f.to = g('rg9To'); }   // (V4.924 dtfmt) يوم/شهر/سنة ⇒ ISO
   if (document.getElementById('rg9St')) f.st = g('rg9St');
   window._regRenderLimit = 100;
   renderRegistryTable();
@@ -18615,6 +18627,154 @@ function rg9Do_(kind, btn) {
     if (kind === 'pdf') return rg9Pdf_(rep, btn);
     if (kind === 'img') return rg9Img_(rep, btn);
   });
+}
+
+/* ═══ (V4.924 · regcols924) سجل المعتمرين — طلب المالك 22/12:
+   • ⚙️ الأعمدة: لوحة فيها كل أعمدة الجدول (إظهار/إخفاء بمربع + ترتيب بالسحب والإفلات أو ▲▼ أو باللمس) + «إعادة الافتراضي»، وسحب رؤوس الأعمدة من الجدول نفسه.
+     الإعداد محلي لكل جهاز (localStorage: registryColumnPrefs للإظهار زي الأول + registryColumnOrder للترتيب) وبيطبّق على الشاشة والطباعة/Excel/PDF/الصورة
+     (rg9VisCols_ بيقرأ REG_TBL_COLS_ اللي بيتعاد ترتيبها في مكانها). الإخفاء لسه بـnth-child زي الأول بس محسوب من موضع العمود الحالي.
+   • خانات «من / إلى» في شريط التصفية: كانت خانة تاريخ أصلية (type=date) ⇒ كروم بواجهة عربي بيرسم «يوم/شهر/سنة» جوّاها بالعكس «ةنس/رهش/موي» مع direction:ltr العام
+     (سطر ~1923). الحل زي البنوك (V4.919): خانة نصية يوم/شهر/سنة (تقبل 5/1/2026 · 05-01-2026 · 2026-01-05 · أرقام عربي) + زر 📅 بتقويم البرنامج الموحّد، والقيمة الداخلية ISO زي ما هي.
+   الإيقاف: localStorage.v924_off_regcols='1' (الأعمدة) · v924_off_dtfmt='1' (التاريخ) ⇒ السلوك القديم بالحرف. ═══ */
+function rgoOn_() { try { return localStorage.getItem('v924_off_regcols') !== '1'; } catch (e) { return true; } }
+var RGO_ = { init: false, def: REG_TBL_COLS_.map(function (c) { return c.k; }) };
+function rgoKeys_() { return REG_TBL_COLS_.map(function (c) { return c.k; }); }
+function rgoSetOrder_(keys) {   // إعادة ترتيب REG_TBL_COLS_ في مكانها (نفس المرجع اللي الرأس/التصفية/التقرير بيستخدموه)
+  var by = {}; REG_TBL_COLS_.forEach(function (c) { by[c.k] = c; });
+  var out = [], seen = {};
+  (keys || []).forEach(function (k) { if (by[k] && !seen[k]) { seen[k] = 1; out.push(by[k]); } });
+  REG_TBL_COLS_.forEach(function (c) { if (!seen[c.k]) out.push(c); });
+  REG_TBL_COLS_.length = 0; out.forEach(function (c) { REG_TBL_COLS_.push(c); });
+}
+function rgoInit_() {   // أول مرة: تطبيق الترتيب المحفوظ · بترجع الأعمدة الظاهرة بالترتيب
+  if (!RGO_.init) {
+    RGO_.init = true;
+    try { var raw = localStorage.getItem('registryColumnOrder'), ks = raw ? JSON.parse(raw) : null; if (Array.isArray(ks) && ks.length) { rgoSetOrder_(ks); _applyRegColumnVisibility(); } } catch (e) {}
+    var b = document.getElementById('regColsBtn'); if (b) { b.textContent = '⚙️ الأعمدة'; b.title = 'إظهار/إخفاء الأعمدة وترتيبها بالسحب — الإعداد محفوظ على الجهاز ده وبيطبّق على الطباعة والتصدير'; }
+  }
+  return rg9VisCols_();
+}
+function rgoSave_() {   // بعد أي تغيير ترتيب (اللوحة أو سحب الرأس): حفظ + إعادة حساب قواعد الإخفاء بالمواضع الجديدة
+  try { var ks = rgoKeys_(); if (ks.join() === RGO_.def.join()) localStorage.removeItem('registryColumnOrder'); else localStorage.setItem('registryColumnOrder', JSON.stringify(ks)); } catch (e) {}
+  _applyRegColumnVisibility();
+}
+function rgoCells_(cols, r, i, departs, returns) {   // نفس خلايا الجدول القديمة بس بترتيب المستخدم
+  var a = rg9A_(r), pend = a === null && MDRG_.c[mdPpN_(r.passport)] === undefined && mdPpN_(r.passport);
+  return cols.map(function (c) {
+    switch (c.k) {
+      case 'idx': return '<td class="text-muted">' + (i + 1) + '</td>';
+      case 'name': return '<td class="fw-bold" style="text-align:right;">' + escapeHtml_(r.name) + '</td>';
+      case 'latinName': return '<td dir="ltr">' + escapeHtml_(r.latinName || '') + '</td>';
+      case 'passport': return '<td dir="ltr">' + escapeHtml_(r.passport || '') + '</td>';
+      case 'type': return '<td>' + mdRgShow_(r, 'type') + '</td>';
+      case 'birthDate': case 'issueDate': case 'expiryDate': return '<td dir="ltr">' + mdRgShow_(r, c.k) + '</td>';
+      case 'client': return '<td>' + escapeHtml_(r.client || '') + '</td>';
+      case 'trips': return '<td style="text-align:right;">' + _registryTripChips(r) + '</td>';
+      case 'departDate': return '<td dir="ltr">' + escapeHtml_(departs) + '</td>';
+      case 'returnDate': return '<td dir="ltr">' + escapeHtml_(returns) + '</td>';
+      case 'notes': return '<td style="text-align:right;' + (_isWarnNote_(r.notes) ? 'color:#dc2626;font-weight:700;' : '') + '">' + escapeHtml_(r.notes || '') + '</td>';
+      case 'masar': return '<td>' + (mdRgOn_() ? mdRgCell_(r) : '') + '</td>';
+    }
+    var m = RG9_MAP_[c.k]; if (!m || !RG9_COLS_ON_) return '<td></td>';
+    if (!a) return '<td>' + (pend ? '<span class="md-vs-none">…</span>' : '') + '</td>';
+    var v = rg9Raw_(m[0], r);
+    if (m[0] === 'm_status') return '<td>' + rg9Badge_(v) + '</td>';
+    return '<td' + (m[4] || /Flight|No$|Id$|Time$|at$/.test(m[0]) ? ' dir="ltr"' : '') + '>' + escapeHtml_(v) + '</td>';
+  }).join('');
+}
+/* ── لوحة الأعمدة ── */
+function rgoLbl_(c) { return String(c.label || c.k).replace(/^[^\u0600-\u06FFA-Za-z0-9]+/, '') + (/^m_/.test(c.k) ? ' (مسار)' : ''); }
+function rgoCss_() {
+  if (document.getElementById('rgoCss')) return;
+  var st = document.createElement('style'); st.id = 'rgoCss';
+  st.textContent = '#rgoList{max-height:60vh;overflow:auto;border:1px solid #e2e8f0;border-radius:10px;padding:4px;background:#f8fafc}' +
+    '.rgo-it{display:flex;align-items:center;gap:8px;padding:5px 8px;margin:2px 0;background:#fff;border:1px solid #e5eaf2;border-radius:8px;font-size:13px;user-select:none;touch-action:none}' +
+    '.rgo-it.off{opacity:.55}.rgo-it.drag{opacity:.35}.rgo-it.over{box-shadow:0 -3px 0 #2563eb}.rgo-it .rgo-h{cursor:grab;color:#94a3b8;font-weight:900;letter-spacing:-2px;padding:0 2px}' +
+    '.rgo-it .rgo-mv{border:0;background:#f1f5f9;border-radius:6px;padding:0 6px;font-size:11px;line-height:20px;color:#334155}.rgo-it .rgo-mv:hover{background:#dbeafe}.rgo-it .lb{flex:1}.rgo-it .no{color:#94a3b8;font-size:11px;min-width:18px;text-align:center}';
+  document.head.appendChild(st);
+}
+function rgoPanel_() {
+  rgoCss_(); rgoInit_();
+  var prefs = _loadRegColumnPrefs() || {}, E = escapeHtml_;
+  var items = REG_TBL_COLS_.map(function (c, i) {
+    var fixed = c.k === 'idx' || c.k === 'name', rc = REGISTRY_COLUMNS_.filter(function (x) { return x.key === c.k; })[0];
+    var on = fixed || !rc || _regColShown_(rc, prefs);
+    return '<div class="rgo-it' + (on ? '' : ' off') + '" data-k="' + E(c.k) + '" draggable="true" ondragstart="rgoDs_(event)" ondragover="rgoDo_(event)" ondragleave="rgoDl_(event)" ondrop="rgoDrop_(event)" ondragend="rgoDe_(event)">' +
+      '<span class="rgo-h" title="اسحب لتغيير الترتيب" ontouchstart="rgoTs_(event)">⋮⋮</span><span class="no">' + (i + 1) + '</span>' +
+      '<input type="checkbox" class="form-check-input m-0 rgo-chk"' + (on ? ' checked' : '') + (fixed ? ' disabled' : '') + ' onchange="rgoApply_()" title="إظهار/إخفاء">' +
+      '<span class="lb">' + E(rgoLbl_(c)) + (fixed ? ' <small class="text-muted">(ثابت)</small>' : '') + '</span>' +
+      '<button type="button" class="rgo-mv" title="لفوق" onclick="rgoMv_(this,-1)">▲</button><button type="button" class="rgo-mv" title="لتحت" onclick="rgoMv_(this,1)">▼</button></div>';
+  }).join('');
+  var html = '<div dir="rtl" style="font-size:13px">' +
+    '<div class="small text-muted mb-2">علّم الأعمدة اللي عايزها تظهر، واسحب ⋮⋮ (أو ▲▼) لتغيير الترتيب — وينفع كمان تسحب رأس العمود في الجدول نفسه. الإعداد بيتحفظ على الجهاز ده وبيطبّق على الشاشة والطباعة وExcel وPDF والصورة.</div>' +
+    '<div class="d-flex flex-wrap gap-2 mb-2"><button type="button" class="btn btn-sm btn-outline-primary py-0" onclick="rgoAll_(true)">☑️ إظهار الكل</button><button type="button" class="btn btn-sm btn-outline-secondary py-0" onclick="rgoAll_(false)">⬜ إخفاء الكل</button>' +
+    '<button type="button" class="btn btn-sm btn-outline-danger py-0" onclick="rgoReset_()">↩️ إعادة الافتراضي</button><span class="ms-auto small text-muted" id="rgoCnt"></span></div>' +
+    '<div id="rgoList">' + items + '</div></div>';
+  glDlg('⚙️ أعمدة سجل المعتمرين — الإظهار والترتيب', html, 560);
+  rgoCnt_();
+}
+function rgoItems_() { return Array.prototype.slice.call(document.querySelectorAll('#rgoList .rgo-it')); }
+function rgoCnt_() { var el = document.getElementById('rgoCnt'); if (!el) return; var its = rgoItems_(); el.textContent = 'ظاهر ' + its.filter(function (x) { return x.querySelector('.rgo-chk').checked; }).length + ' من ' + its.length; its.forEach(function (x, i) { x.querySelector('.no').textContent = i + 1; x.classList.toggle('off', !x.querySelector('.rgo-chk').checked); }); }
+function rgoApply_() {   // قراءة اللوحة ⇒ حفظ الإظهار + الترتيب ⇒ إعادة الرسم
+  var its = rgoItems_(); if (!its.length) return;
+  var prefs = {}; REGISTRY_COLUMNS_.forEach(function (c) { prefs[c.key] = c.def !== false; });
+  its.forEach(function (x) { var k = x.getAttribute('data-k'); if (k !== 'idx' && k !== 'name' && REGISTRY_COLUMNS_.some(function (c) { return c.key === k; })) prefs[k] = x.querySelector('.rgo-chk').checked; });
+  _saveRegColumnPrefs(prefs);
+  rgoSetOrder_(its.map(function (x) { return x.getAttribute('data-k'); })); rgoSave_();
+  _applyRegColumnVisibility(); rgoCnt_();
+  try { renderRegistryTable(); } catch (e) { console.warn('rgo', e); }
+}
+function rgoAll_(on) { rgoItems_().forEach(function (x) { var c = x.querySelector('.rgo-chk'); if (!c.disabled) c.checked = !!on; }); rgoApply_(); }
+function rgoReset_() {
+  try { localStorage.removeItem('registryColumnPrefs'); localStorage.removeItem('registryColumnOrder'); } catch (e) {}
+  rgoSetOrder_(RGO_.def); _applyRegColumnVisibility();
+  try { renderRegistryTable(); } catch (e) {}
+  if (document.getElementById('rgoList')) { glDlgClose(); rgoPanel_(); }
+  try { showToast('↩️ رجعت الأعمدة للافتراضي'); } catch (e) {}
+}
+function rgoMv_(btn, d) {
+  var it = btn.closest('.rgo-it'), sib = d < 0 ? it.previousElementSibling : it.nextElementSibling; if (!sib) return;
+  if (d < 0) it.parentNode.insertBefore(it, sib); else it.parentNode.insertBefore(sib, it);
+  rgoApply_();
+}
+var _rgoDragEl_ = null;
+function rgoDs_(e) { _rgoDragEl_ = e.currentTarget; e.currentTarget.classList.add('drag'); try { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', e.currentTarget.getAttribute('data-k')); } catch (x) {} }
+function rgoDo_(e) { e.preventDefault(); e.currentTarget.classList.add('over'); }
+function rgoDl_(e) { e.currentTarget.classList.remove('over'); }
+function rgoDe_() { rgoItems_().forEach(function (x) { x.classList.remove('over', 'drag'); }); _rgoDragEl_ = null; }
+function rgoPlace_(src, tgt, clientY) {   // يحط src قبل/بعد tgt حسب موضع المؤشر
+  if (!src || !tgt || src === tgt) return false;
+  var r = tgt.getBoundingClientRect(), after = clientY > r.top + r.height / 2;
+  tgt.parentNode.insertBefore(src, after ? tgt.nextSibling : tgt); return true;
+}
+function rgoDrop_(e) { e.preventDefault(); e.stopPropagation(); var tgt = e.currentTarget; tgt.classList.remove('over'); if (rgoPlace_(_rgoDragEl_, tgt, e.clientY)) rgoApply_(); rgoDe_(); }
+function rgoTs_(e) {   // اللمس: سحب بالمقبض ⋮⋮
+  var it = e.currentTarget.closest('.rgo-it'); if (!it) return; e.preventDefault(); it.classList.add('drag');
+  var mv = function (ev) { var t = ev.touches[0], el = document.elementFromPoint(t.clientX, t.clientY), tgt = el && el.closest ? el.closest('.rgo-it') : null; if (tgt && tgt !== it) rgoPlace_(it, tgt, t.clientY); ev.preventDefault(); };
+  var end = function () { document.removeEventListener('touchmove', mv); document.removeEventListener('touchend', end); it.classList.remove('drag'); rgoApply_(); };
+  document.addEventListener('touchmove', mv, { passive: false }); document.addEventListener('touchend', end);
+}
+/* ── (V4.924 · dtfmt) خانات التاريخ يوم/شهر/سنة في شريط تصفية السجل ── */
+function rg9DtOn_() { try { return localStorage.getItem('v924_off_dtfmt') !== '1'; } catch (e) { return true; } }
+function rg9DtDmy_(iso) { var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || '')); return m ? m[3] + '/' + m[2] + '/' + m[1] : String(iso || ''); }
+function rg9DtIso_(s) {   // يوم/شهر/سنة (أو يوم-شهر-سنة · يوم.شهر.سنة · سنة من رقمين · أرقام عربي) أو ISO ⇒ 'YYYY-MM-DD' · '' فاضي · null غلط
+  s = _cfDig_(s).replace(/[\s.\-\\]+/g, '/').trim(); if (!s) return '';
+  var m = /^(\d{4})\/(\d{1,2})\/(\d{1,2})$/.exec(s), d, mo, y;
+  if (m) { y = +m[1]; mo = +m[2]; d = +m[3]; }
+  else { m = /^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/.exec(s); if (!m) return null; d = +m[1]; mo = +m[2]; y = m[3].length === 2 ? 2000 + +m[3] : +m[3]; }
+  var dt = new Date(Date.UTC(y, mo - 1, d)); if (y < 1900 || dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return null;
+  var p = function (n) { return (n < 10 ? '0' : '') + n; }; return y + '-' + p(mo) + '-' + p(d);
+}
+function rg9DtIn_(id, iso) {
+  return '<input type="text" id="' + id + '" class="form-control form-control-sm gl-latin" dir="ltr" inputmode="numeric" maxlength="10" autocomplete="off" placeholder="يوم/شهر/سنة" title="اكتب التاريخ يوم/شهر/سنة (مثال 5/1/2026) أو اختر من التقويم" style="width:112px" value="' + escapeHtml_(rg9DtDmy_(iso)) + '" onchange="rg9Set_()" onkeydown="if(event.key===\'Enter\'){event.preventDefault();this.blur();}">' +
+    '<button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1" title="التقويم" onclick="mfPickDate(\'' + id + '\',event,null,false)">📅</button>';
+}
+function rg9DtRead_(id) {   // تقرأ الخانة وتطبّعها لـ يوم/شهر/سنة · الغلط يتعلّم بأحمر وما يدخلش في التصفية
+  var el = document.getElementById(id); if (!el) return '';
+  var iso = rg9DtIso_(el.value);
+  if (iso === null) { el.classList.add('is-invalid'); el.title = 'تاريخ مش مفهوم — اكتبه يوم/شهر/سنة مثل 5/1/2026'; return ''; }
+  el.classList.remove('is-invalid'); if (el.value !== rg9DtDmy_(iso)) el.value = rg9DtDmy_(iso);
+  return iso;
 }
 
 /* ═══ (V4.922) بطاقة المعتمر + تصميم «سجل المعتمرين» الجديد — طلب المالك 21/12:
@@ -32912,6 +33072,7 @@ function switchPage(page) {
   if ((page === 'entry' || page === 'search') && window.currentUser && typeof _canEntry_ === 'function' && !_canEntry_()) { _showPopup('🔒 لا تملك صلاحية «الإشعارات» — تُمنح من شاشة المستخدمين', 'warning'); return; }   // (V4.703)
   if (page === 'hotels') { page = 'hbn'; try { _showPopup('أُغلقت شاشات الفنادق القديمة — وفُتحت شاشة «الحجوزات والفنادق» الجديدة', 'info'); } catch (eHm) {} }   // (V4.761) أي رابط/تبويب قديم ⇒ الشاشة الجديدة
   try { if (document.getElementById('liveFeedOv')) liveFeedClose_(); } catch (eLf) {}
+  try { if (typeof navBackNav_ === 'function') navBackNav_(page); } catch (eNb) {}   // ↩️ (V4.924) زر الرجوع العائم يختفي لو اتنقلت لشاشة غير الهدف
   // 🧹 (V4.58) إغلاق أي لوحة فلترة عائمة عند تبديل الشاشة — لأنها position:fixed فتظهر فوق كل شيء بما فيها شاشة الدخول
   document.querySelectorAll('.cc-filter-backdrop, .cc-filter-panel, .cc-cols-backdrop, .cc-edit-backdrop').forEach(function(p) { p.remove(); });
 
@@ -41177,6 +41338,12 @@ function caccDig_(s) { return String(s || '').replace(/[,٬\s]/g, ''); }
 function caccAmtTxt_(vE, vS) { return (vE ? caccF_(Math.abs(vE)) + ' جنيه' + (vE > 0 ? ' مدين' : ' دائن') : '') + (vS ? (vE ? ' | ' : '') + caccF_(Math.abs(vS)) + ' ريال' + (vS > 0 ? ' مدين' : ' دائن') : '') || 'مسدَّد ✓'; }
 function caccTone_(vE, vS) { return (vE > 0.004 || vS > 0.004) ? '#b91c1c' : (vE < -0.004 || vS < -0.004) ? '#15803d' : '#0f4c4c'; }
 function caccTwo_(e, s, hasSar) { return caccF_(e) + ' جنيه' + (hasSar && Math.abs(s) > 0.004 ? '<div class="cacc-sub">' + caccF_(s) + ' ريال</div>' : ''); }
+/* ⚡ (V4.924 · caccperf924) أداء الشاشة: نموذج محفوظ (memo) على نفس _accData · قائمة «مخصصة على» بتتملي وقت الفتح بس (كانت ~70 خيار × كل دفعة = 21 ألف عنصر) ·
+   كشف الدفعات ما بيترسمش تاني لو ما اتغيّرش · التحديد بيتحدّث في مكانه · بحث مؤجّل 180 م.ث · نداء «الدفعات المعلّقة» مش بيتكرر كل ضغطة وهو فاضي. الإيقاف: localStorage.v924_off_caccperf='1' ⇒ المسارات القديمة بالحرف. */
+function caccPerfOn_() { try { return localStorage.getItem('v924_off_caccperf') !== '1'; } catch (e) { return true; } }
+function caccDeb_(k, fn, ms) { if (!caccPerfOn_()) { fn(); return; } CACC._deb = CACC._deb || {}; clearTimeout(CACC._deb[k]); CACC._deb[k] = setTimeout(fn, ms || 180); }
+function caccQIn_(el) { CACC.q = el.value; caccDeb_('q', caccSugg_); }
+function caccPqIn_(el) { CACC.pq = el.value; caccDeb_('pq', function () { caccPays_(); }); }
 
 /* ---------- الإقلاع: القسم والرابط بيتعملوا من هنا (مفيش أي سطر في الشاشة القديمة اتغيّر) ---------- */
 function caccBoot_() {
@@ -41203,6 +41370,22 @@ function caccBoot_() {
   document.addEventListener('show.bs.modal', caccSkinOn_); document.addEventListener('hidden.bs.modal', caccSkinOff_);
   new MutationObserver(caccOvAdded_).observe(document.body, { childList: true });
   document.addEventListener('keydown', caccKey_);
+  caccPendWrap_();
+}
+/* (V4.924) الشاشة القديمة بتطلب «الدفعات المعلّقة» (acc_pending_list_u) مع كل رسم ليها — ومن الشاشة الجديدة ده بيحصل مع كل فتح تفاصيل/تبويب.
+   وإحنا في الشاشة الجديدة: لو آخر طلب لنفس العميل من أقل من دقيقة ورجع فاضي ⇒ ما نكرّرش (الصندوق فاضي في الحالتين). لو فيه صفوف معلّقة ⇒ زي الأول بالحرف. */
+function caccPendWrap_() {
+  if (typeof _accPendLoad_ !== 'function' || _accPendLoad_._cacc924) return;
+  var orig = _accPendLoad_;
+  var w = function () {
+    if (CACC.on && caccPerfOn_()) {
+      var inp = document.getElementById('accClientInput'), c = inp ? String(inp.value || '').trim() : '', last = CACC._pend;
+      if (last && last.c === c && Date.now() - last.at < 60000 && !((window._accPendRows || []).length)) return;
+      CACC._pend = { c: c, at: Date.now() }; window._accPendRows = [];
+    }
+    return orig.apply(this, arguments);
+  };
+  w._cacc924 = 1; window._accPendLoad_ = w;
 }
 function caccCss_() {
   if (document.getElementById('caccCss')) return;
@@ -41329,7 +41512,7 @@ function caccShell_() {
       '</div>' +
       '<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;flex:1 1 420px;justify-content:flex-end">' +
         '<div style="position:relative;flex:1 1 300px;max-width:460px"><label for="caccQ" class="visually-hidden">بحث في الرحلات والمجموعات والدفعات</label>' +
-          '<input id="caccQ" class="cacc-in" style="width:100%;height:44px" placeholder="🔎 ابحث برقم رحلة، اسمها، تاريخ، مبلغ أو رقم قيد…" autocomplete="off" oninput="CACC.q=this.value;caccSugg_()" onfocus="caccSugg_()" onblur="setTimeout(caccSuggHide_,200)">' +
+          '<input id="caccQ" class="cacc-in" style="width:100%;height:44px" placeholder="🔎 ابحث برقم رحلة، اسمها، تاريخ، مبلغ أو رقم قيد…" autocomplete="off" oninput="caccQIn_(this)" onfocus="caccSugg_()" onblur="setTimeout(caccSuggHide_,200)">' +
           '<div id="caccSugg" class="cacc-pop d-none"></div></div>' +
         '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">' +
           '<div role="group" aria-label="ترتيب الرحلات" class="cacc-ord" id="caccOrd"></div>' +
@@ -41352,7 +41535,7 @@ function caccShell_() {
       '<div id="caccStmtHead"></div><div id="caccStmtMem"></div>' +
       '<h3 style="font-size:15px">الدفعات</h3>' +
       '<div class="cacc-ptools">' +
-        '<div class="cacc-fld" style="flex:1 1 240px"><label for="caccPq" class="cacc-lbl" style="font-size:12px">بحث في الدفعات (مبلغ · رقم قيد · بيان · تاريخ)</label><input id="caccPq" class="cacc-in" placeholder="مثلاً: 15000 أو JE-009612 أو تحويل" oninput="CACC.pq=this.value;caccPays_()"></div>' +
+        '<div class="cacc-fld" style="flex:1 1 240px"><label for="caccPq" class="cacc-lbl" style="font-size:12px">بحث في الدفعات (مبلغ · رقم قيد · بيان · تاريخ)</label><input id="caccPq" class="cacc-in" placeholder="مثلاً: 15000 أو JE-009612 أو تحويل" oninput="caccPqIn_(this)"></div>' +
         '<div class="cacc-fld"><label for="caccPf" class="cacc-lbl" style="font-size:12px">من تاريخ</label><input id="caccPf" type="text" class="cacc-in num" style="width:140px" placeholder="dd/mm/yyyy" inputmode="numeric" autocomplete="off" onchange="caccPays_()"></div>' +
         '<div class="cacc-fld"><label for="caccPt" class="cacc-lbl" style="font-size:12px">إلى تاريخ</label><input id="caccPt" type="text" class="cacc-in num" style="width:140px" placeholder="dd/mm/yyyy" inputmode="numeric" autocomplete="off" onchange="caccPays_()"></div>' +
         '<button type="button" class="cacc-gbtn" style="height:40px" onclick="caccPayClear_()">مسح البحث</button>' +
@@ -41417,6 +41600,7 @@ function caccOnOld_() {
   if (!CACC.on || CACC._q) return; CACC._q = 1;
   setTimeout(function () {
     CACC._q = 0; if (!CACC.on) return;
+    CACC._mm = null;   // (V4.924) أي رسم قديم = البيانات ممكن تكون اتغيّرت ⇒ النموذج المحفوظ يتحسب تاني
     var d = window._accData, ab = document.getElementById('accBody');
     if (d && d.client === CACC.client) { CACC.loading = false; CACC.err = ''; }
     else if (CACC.loading && ab && ab.querySelector('.alert-danger')) { CACC.loading = false; CACC.err = ab.textContent.trim(); }
@@ -41426,7 +41610,14 @@ function caccOnOld_() {
 function caccData_() { var d = window._accData; return d && d.client && d.client === CACC.client && Array.isArray(d.trips) ? d : null; }
 
 /* ---------- النموذج: نفس حسابات _accRender_ (نفس _accCalc_ و_accSumEntries_ وFIFO المجموعات بتاريخ السفر) ---------- */
-function caccModel_() {
+function caccModel_() {   // (V4.924) memo: نفس الكائن طول ما _accData وأجزاؤه (items/payments/mergeGroups/alloc/alerts) هم نفسهم — بيتمسح مع أي رسم قديم (caccOnOld_)
+  if (!caccPerfOn_()) return caccModelCalc_();
+  var d = caccData_(); if (!d) { CACC._mm = null; return null; }
+  var m = CACC._mm;
+  if (m && m.d === d && m.i === d.items && m.p === d.payments && m.g === d.mergeGroups && m.a === d.alloc && m.al === d.alerts && m.c === CACC.client) return m.M;
+  var M = caccModelCalc_(); CACC._mm = M ? { d: d, i: d.items, p: d.payments, g: d.mergeGroups, a: d.alloc, al: d.alerts, c: CACC.client, M: M } : null; return M;
+}
+function caccModelCalc_() {
   var d = caccData_(); if (!d) return null;
   var entries = [], byKey = {}, items = d.items || [], pays = d.payments || [];
   d.trips.forEach(function (row) {
@@ -41590,7 +41781,15 @@ function caccRender_() {
     sh = caccSecHtml_(M, caccSortTitle_(), vis.length + ' رحلات', caccSort_(vis), null);
   }
   secs.innerHTML = sh;
-  caccPickBar_(M); caccStmt_(M); caccToast_();
+  caccPickBar_(M); caccStmtIf_(M); caccToast_();
+}
+/* (V4.924) كشف الدفعات تحت الجدول بيترسم بس لو حاجة بتأثر فيه اتغيّرت (النموذج/الاختيار/التظليل/بحث الدفعات/التواريخ) */
+function caccStmtSig_(M) { var s = CACC.sel || {}; return [s.k, s.id, CACC.hi, CACC.hiPay, CACC.pq, caccDateVal_('caccPf'), caccDateVal_('caccPt'), caccCan_('edit') ? 1 : 0, caccCan_('add') ? 1 : 0].join('\u0001'); }
+function caccStmtIf_(M) {
+  if (!caccPerfOn_()) { CACC._ss = null; caccStmt_(M); return; }
+  var sig = caccStmtSig_(M), head = document.getElementById('caccStmtHead');
+  if (CACC._ss && CACC._ss.M === M && CACC._ss.sig === sig && head && head.firstChild) return;
+  caccStmt_(M); CACC._ss = { M: M, sig: caccStmtSig_(M) };
 }
 function caccGrpOpts_(M, cur) {
   return M.groups.map(function (g) { return '<option value="' + caccE_(g.id) + '"' + (cur === g.id ? ' selected' : '') + '>🔗 ' + caccE_(g.name) + '</option>'; }).join('') +
@@ -41709,8 +41908,23 @@ function caccSuggGo_(k, id) {
 function caccPayJv_(p) { var g = window._accData && _accData.gl, x = p.glId || (g && g.__pay && g.__pay[p.id] && g.__pay[p.id].id) || ''; return String(x || p.glVch || ''); }
 
 /* ---------- التحديد المتعدد ---------- */
-function caccPick_(k, on) { if (on) CACC.picked[k] = 1; else delete CACC.picked[k]; caccRender_(); }
-function caccPickAll_(on, i) { (CACC._sk[i] || []).forEach(function (k) { if (on) CACC.picked[k] = 1; else delete CACC.picked[k]; }); caccRender_(); }
+function caccPick_(k, on) { if (on) CACC.picked[k] = 1; else delete CACC.picked[k]; caccPickSync_(); }
+function caccPickAll_(on, i) { (CACC._sk[i] || []).forEach(function (k) { if (on) CACC.picked[k] = 1; else delete CACC.picked[k]; }); caccPickSync_(); }
+/* (V4.924) التحديد بيتحدّث في مكانه (كلاس الصف + مربع «تحديد الكل» + شريط التحديد) بدل إعادة رسم الشاشة كلها — نفس الشكل بالحرف */
+function caccPickSync_() {
+  var M = caccPerfOn_() ? caccModel_() : null, secs = document.getElementById('caccSecs');
+  if (!M || !secs) { caccRender_(); return; }
+  Array.prototype.forEach.call(secs.querySelectorAll('section'), function (sec) {
+    var all = true, n = 0;
+    Array.prototype.forEach.call(sec.querySelectorAll('tbody tr[data-trip]'), function (tr) {
+      var k = tr.getAttribute('data-trip'), e = M.byKey[k], pk = !!CACC.picked[k]; n++; if (!pk) all = false;
+      tr.className = pk ? 'pk' : CACC.hi === k ? 'hi' : (e && e.unacc) ? 'ua' : '';
+      var cb = tr.querySelector('input.cacc-chk'); if (cb && cb.checked !== pk) cb.checked = pk;
+    });
+    var hc = sec.querySelector('thead input.cacc-chk'); if (hc) hc.checked = n > 0 && all;
+  });
+  caccPickBar_(M);
+}
 function caccPickIds_(M) { M = M || caccModel_(); return M ? Object.keys(CACC.picked).filter(function (k) { return !!M.byKey[k]; }) : []; }
 function caccPickBar_(M) {
   var bar = document.getElementById('caccPick'); if (!bar) return;
@@ -41897,11 +42111,12 @@ function caccPays_(M) {
   var sE = 0, sS = 0; list.forEach(function (p) { if (p.ptype === 'تحويل') return; if (p.currency === 'SAR') sS += +p.amount || 0; else sE += +p.amount || 0; });
   if (sum) sum.innerHTML = '<span class="num">' + list.length + '</span> دفعة · <b class="num">' + caccF_(sE) + '</b> جنيه' + (sS ? ' · <b class="num">' + caccF_(sS) + '</b> ريال' : '');
   if (!list.length) { box.innerHTML = '<div style="font-size:13px;color:#4b6461;background:#fff;border:1px dashed #c5dbd6;border-radius:10px;padding:14px">مفيش دفعات مطابقة</div>'; return; }
-  var alloc = M.d.alloc || {};
+  var alloc = M.d.alloc || {}, perf = caccPerfOn_();
+  var base = perf ? caccPayOptsBase_(M) : null;   // (V4.924) نفس القائمة لكل الدفعات — بتتحسب مرة وبتتحط في <select> وقت الفتح بس
   box.innerHTML = '<div style="overflow-x:auto"><table class="cacc-t" style="min-width:820px"><thead><tr><th scope="col" style="width:12%">التاريخ</th><th scope="col" style="width:14%">رقم القيد</th><th scope="col" style="width:28%">البيان</th><th scope="col" style="width:13%">المبلغ</th><th scope="col" style="width:33%">مخصصة على</th></tr></thead><tbody>' +
     list.map(function (p) {
       var a = alloc[p.id], cur = a && a.kind === 'G' ? 'G:' + a.target : a && a.kind === 'B' ? 'B:' + a.target : 'T:' + p.trip, fx = p.ptype === 'تحويل';
-      var opts = M.groups.map(function (g) { return { v: 'G:' + g.id, l: '🔗 المجموعة كلها: ' + g.name }; })
+      var opts = perf ? base.slice() : M.groups.map(function (g) { return { v: 'G:' + g.id, l: '🔗 المجموعة كلها: ' + g.name }; })
         .concat(caccSort_(M.entries).map(function (e) { return { v: 'T:' + e.key, l: '✈️ ' + (e.ref ? e.ref + ' · ' : '') + e.label }; }))
         .concat([{ v: 'T:عام', l: '📌 عام (غير مخصصة)' }]);
       if (a && a.kind === 'B') opts.unshift({ v: cur, l: '🏨 حجز: ' + (a.label || a.target) });
@@ -41909,9 +42124,28 @@ function caccPays_(M) {
       var curL = (opts.filter(function (o) { return o.v === cur; })[0] || {}).l || cur;
       return '<tr data-pay="' + caccE_(p.id) + '"' + (CACC.hiPay === p.id ? ' class="hi"' : fx ? ' style="background:#fefce8"' : '') + '><td class="num">' + caccE_(caccDmy_(p.date) || '—') + '</td><td class="num" style="font-weight:700">' + caccE_(caccPayJv_(p) || '—') + (p.glVch && p.glVch !== caccPayJv_(p) ? '<div class="cacc-sub">🧾 ' + caccE_(p.glVch) + '</div>' : '') + '</td>' +
         '<td>' + (fx ? '💱 ' : '') + caccE_(p.desc || '—') + (p.glCp ? '<div class="cacc-sub">↔ ' + caccE_(p.glCp) + '</div>' : '') + '</td><td class="num" style="font-weight:800">' + caccF_(p.amount) + ' ' + _accCur_(p.currency) + '</td>' +
-        '<td>' + (canEdit && !fx ? '<div style="display:flex;gap:6px;align-items:center"><span aria-hidden="true" style="width:10px;height:10px;border-radius:50%;background:' + chip[1] + ';flex-shrink:0"></span><select class="cacc-sel" style="background:' + chip[0] + ';color:' + chip[1] + '" aria-label="تخصيص الدفعة ' + caccE_(caccPayJv_(p) || caccF_(p.amount)) + '" onchange="caccPayAlloc_(\'' + caccJ_(p.id) + '\',this.value,this)">' +
-          opts.map(function (o) { return '<option value="' + caccE_(o.v) + '"' + (o.v === cur ? ' selected' : '') + '>' + caccE_(o.l) + '</option>'; }).join('') + '</select></div>' : '<span style="font-weight:700;color:' + chip[1] + '">' + caccE_(curL) + '</span>') + '</td></tr>';
+        '<td>' + (canEdit && !fx ? '<div style="display:flex;gap:6px;align-items:center"><span aria-hidden="true" style="width:10px;height:10px;border-radius:50%;background:' + chip[1] + ';flex-shrink:0"></span><select class="cacc-sel" style="background:' + chip[0] + ';color:' + chip[1] + '" aria-label="تخصيص الدفعة ' + caccE_(caccPayJv_(p) || caccF_(p.amount)) + '" onchange="caccPayAlloc_(\'' + caccJ_(p.id) + '\',this.value,this)"' +
+          (perf ? ' data-cur="' + caccE_(cur) + '"' + (a && a.kind === 'B' ? ' data-b="' + caccE_(opts[0].l) + '"' : '') + ' onmousedown="caccPayOptsFill_(this)" onfocus="caccPayOptsFill_(this)" onkeydown="caccPayOptsFill_(this)" ontouchstart="caccPayOptsFill_(this)">' +
+            '<option value="' + caccE_(cur) + '" selected>' + caccE_(curL) + '</option>'
+          : '>' + opts.map(function (o) { return '<option value="' + caccE_(o.v) + '"' + (o.v === cur ? ' selected' : '') + '>' + caccE_(o.l) + '</option>'; }).join('')) + '</select></div>' : '<span style="font-weight:700;color:' + chip[1] + '">' + caccE_(curL) + '</span>') + '</td></tr>';
     }).join('') + '</tbody></table></div>';
+}
+/* (V4.924) خيارات «مخصصة على» مرة واحدة لكل نموذج (نفس الترتيب والنصوص بالحرف) + ملء الـselect أول ما المستخدم يفتحه */
+function caccPayOptsBase_(M) {
+  var c = CACC._po; if (c && c.M === M && c.o === CACC.order && c.sc === CACC.sc && c.sd === CACC.sd) return c.list;
+  var list = M.groups.map(function (g) { return { v: 'G:' + g.id, l: '🔗 المجموعة كلها: ' + g.name }; })
+    .concat(caccSort_(M.entries).map(function (e) { return { v: 'T:' + e.key, l: '✈️ ' + (e.ref ? e.ref + ' · ' : '') + e.label }; }))
+    .concat([{ v: 'T:عام', l: '📌 عام (غير مخصصة)' }]);
+  var html = list.map(function (o) { return '<option value="' + caccE_(o.v) + '">' + caccE_(o.l) + '</option>'; }).join('');
+  CACC._po = { M: M, o: CACC.order, sc: CACC.sc, sd: CACC.sd, list: list, html: html };
+  return list;
+}
+function caccPayOptsFill_(sel) {
+  if (!sel || sel.dataset.full === '1') return; sel.dataset.full = '1';
+  var M = caccModel_(); if (!M) return; caccPayOptsBase_(M);
+  var cur = sel.dataset.cur || '', b = sel.dataset.b;
+  sel.innerHTML = (b ? '<option value="' + caccE_(cur) + '">' + caccE_(b) + '</option>' : '') + CACC._po.html;
+  sel.value = cur; if (sel.value !== cur) { sel.insertAdjacentHTML('afterbegin', '<option value="' + caccE_(cur) + '">' + caccE_(cur) + '</option>'); sel.value = cur; }
 }
 function caccPayClear_() {
   CACC.pq = ''; ['caccPq', 'caccPf', 'caccPt'].forEach(function (id) { var el = document.getElementById(id); if (!el) return; if (el._flatpickr) el._flatpickr.clear(); el.value = ''; });
@@ -41983,11 +42217,67 @@ function caccDetHead_() {
 function caccOpenIn_(where) {
   var k = CACC.det; if (!k || k === 'عام') return;
   var row = caccTripRow_(k), cl = CACC.client;
+  try { caccBackMark_(where, cl, k); } catch (eNb) {}   // ↩️ (V4.924) زر «رجوع لحساب العميل» على الشاشة الهدف
   if (where === 'trips') { caccDetClose_(true); switchPage('trips'); setTimeout(function () { try { openTripPilgrims(k); } catch (e) {} }, 300); return; }   // نفس _gsOpenTrip
   var fn = { hb: caccOpenHb_, vz: caccOpenVz_, mf: caccOpenMf_, eip: caccOpenEip_ }[where]; if (!fn) return;
   caccDetClose_(true);
   fn(k, cl, row && row.departDate, row && row.returnDate);
 }
+/* ↩️ (V4.924) الرجوع لحساب العميل من الشاشات اللي «افتح في» بتفتحها (الرحلات/كشف المعتمرين · الفنادق · التأشيرات · الوزارة · تجهيز الفواتير):
+   ذاكرة صغيرة {client, trip, scroll} + زر عائم على الشاشة الهدف (navBack_*) يرجّع نفس العميل ويفتح نفس لوحة الرحلة ونفس موضع التمرير.
+   مفتاح الإيقاف: localStorage.v924_off_cpback='1' ⇒ السلوك القديم من غير زر */
+function caccBackMark_(where, client, trip) {
+  var O = CACC_OPEN_.filter(function (o) { return o[0] === where; })[0], to = where === 'trips' ? 'trips' : (O ? O[2] : '');
+  if (!to || !client) return;
+  var sy = window.scrollY || 0;
+  navBackSet_({ to: to, label: '↩️ رجوع لحساب ' + client, title: 'رجوع لحساب «' + client + '» — نفس الرحلة ونفس الموضع', fn: function () { caccBackTo_(client, trip, sy); } });
+}
+function caccBackTo_(client, trip, sy) {
+  switchPage('cacc');
+  setTimeout(function () {   // caccInit_ (مراقب تفعيل الشاشة) بيصفّر العميل بعد switchPage ⇒ نختار بعده
+    if (CACC.client !== client || !caccData_()) caccPickClient_(client); else caccRender_();
+    caccWait_(function () { return caccActive_() && !!caccData_(); }, function () {
+      if (trip && trip !== 'عام' && caccTripRow_(trip)) caccDetOpen_(trip);
+      try { window.scrollTo(0, sy || 0); } catch (e) {}
+    });
+  }, 0);
+}
+/* ---------- ↩️ (V4.924) navBack_: زر رجوع عائم عام لأي شاشة — navBackSet_({to, label, title, fn}) قبل الانتقال ⇒ الزر يظهر لما section-<to> تتفعّل،
+   وضغطه بينادي fn ويمسح الذاكرة · أي switchPage لشاشة غير الهدف (من القائمة) بيمسحه · navBackClear_() يدوي · الإيقاف v924_off_cpback ---------- */
+var NAVBK = { st: null, t: null };
+function navBackOn_() { try { return localStorage.getItem('v924_off_cpback') !== '1'; } catch (e) { return true; } }
+function navBackSet_(o) {
+  navBackClear_(); if (!navBackOn_() || !o || !o.to || typeof o.fn !== 'function') return false;
+  NAVBK.st = o; navBackWait_(0); return true;
+}
+function navBackWait_(n) {   // الشاشة الهدف ممكن تتأخر (eip بتستنى روابط الوزارة) ⇒ لحد 15 ثانية
+  var s = NAVBK.st; if (!s) return;
+  var sec = document.getElementById('section-' + s.to);
+  if (sec && sec.classList.contains('active')) { navBackShow_(); return; }
+  if (n < 75) NAVBK.t = setTimeout(function () { navBackWait_(n + 1); }, 200); else navBackClear_();
+}
+function navBackShow_() {
+  var s = NAVBK.st; if (!s) return;
+  var el = document.getElementById('navBackPill');
+  if (!el) {
+    el = document.createElement('div'); el.id = 'navBackPill'; el.dir = 'rtl';
+    el.style.cssText = 'position:fixed;inset-inline-start:14px;bottom:60px;z-index:2147483400;display:flex;align-items:center;gap:2px;background:#0f4c4c;color:#fff;border-radius:999px;padding:4px 12px 4px 6px;box-shadow:0 6px 18px rgba(15,76,76,.4);font-size:13px;font-weight:700;direction:rtl;max-width:calc(100vw - 28px);';
+    document.body.appendChild(el);
+  }
+  el.innerHTML = '<button type="button" data-go="1" style="all:unset;cursor:pointer;padding:4px 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:70vw;"></button>' +
+    '<button type="button" data-x="1" style="all:unset;cursor:pointer;opacity:.75;padding:2px 8px;" title="إخفاء">✕</button>';
+  var go = el.querySelector('[data-go]'); go.textContent = s.label; go.title = s.title || s.label; go.onclick = navBackGo_;
+  el.querySelector('[data-x]').onclick = navBackClear_;
+  navBackPos_();
+}
+function navBackPos_() {   // فوق فوتر العلامة وشريط النوافذ المصغّرة (ملفات الوزارة) بدل ما يغطيهم
+  var el = document.getElementById('navBackPill'); if (!el) return;
+  var b = 12; try { var bf = document.getElementById('appBrandFooter'); if (bf && bf.offsetHeight) b += bf.offsetHeight; var tb = document.getElementById('mfTaskbar'); if (tb && tb.offsetHeight) b += tb.offsetHeight + 2; } catch (e) {}
+  el.style.bottom = b + 'px';
+}
+function navBackGo_() { var s = NAVBK.st; navBackClear_(); if (s) try { s.fn(); } catch (e) { console.error(e); } }
+function navBackClear_() { if (NAVBK.t) clearTimeout(NAVBK.t); NAVBK.t = null; NAVBK.st = null; var el = document.getElementById('navBackPill'); if (el) el.remove(); }
+function navBackNav_(page) { var s = NAVBK.st; if (s && page !== s.to) navBackClear_(); }
 /* ---------- 🔗 (V4.911) «افتح في» على رحلة معيّنة — كل شاشة بفلاترها الموجودة (من غير تغيير منطقها) + مفتاح إيقاف لكل واحدة v911_off_<x> ---------- */
 var CACC_OPEN_ = [['hb', '🏨 حجوزات الفنادق', 'hbn', 'hbtrip'], ['vz', '🛂 متابعة التأشيرات', 'visas', 'vztrip'], ['mf', '🏛️ ملفات الوزارة', 'ministry', 'mftrip'], ['eip', '🧾 تجهيز الفواتير', 'eip', 'eiptrip']];
 function caccOffK_(k) { try { return localStorage.getItem('v911_off_' + k) === '1'; } catch (e) { return false; } }
@@ -57606,7 +57896,7 @@ function nrSave_(btn) {
     _showPopup(j.same ? 'مفيش تغيير' : '✅ اتحفظ التوجيه', 'success'); NR_.d.routes = j.routes || {}; nrRender_();
   });
 }
-try { NOTIF_KIND_.visa_ovr = ['🚨 معتمر تجاوز مدة البرنامج', 'visas', 'التأشيرات']; NOTIF_KIND_.visa_l90 = ['🚨 معتمر متأخر عن المغادرة +90 يوم', 'visas', 'التأشيرات']; NOTIF_KIND_.visa_out = ['✅ معتمر خرج من المملكة', 'visas', 'التأشيرات']; NOTIF_KIND_.visa_res = ['🔄 تغيّرت حالة متجاوز (اتحلّت؟)', 'visas', 'التأشيرات']; } catch (eVk) {}   // (V4.897 · 677) · res (V4.899 · 685)
+try { NOTIF_KIND_.visa_ovr = ['🚨 معتمر تجاوز مدة البرنامج', 'visas', 'التأشيرات']; NOTIF_KIND_.visa_l90 = ['🚨 معتمر متأخر عن المغادرة +90 يوم', 'visas', 'التأشيرات']; NOTIF_KIND_.visa_out = ['✅ معتمر خرج من المملكة', 'visas', 'التأشيرات']; NOTIF_KIND_.visa_res = ['🔄 تغيّرت حالة متجاوز (اتحلّت؟)', 'visas', 'التأشيرات']; NOTIF_KIND_.einv_in = ['📥 فاتورة/إشعار إلكتروني وارد', 'einv', 'الفاتورة الإلكترونية']; NOTIF_KIND_.einv_out = ['📤 فاتورة/إشعار إلكتروني صادر', 'einv', 'الفاتورة الإلكترونية']; } catch (eVk) {}   // (V4.897 · 677) · res (V4.899 · 685) · einv (V4.924 · 744)
 function vzMasarOpen() {
   if (!hasPermission('masar.use')) { _showPopup('لا تملك صلاحية «مزامنة مسار»', 'error'); return; }
   var old = document.getElementById('vzMasarOv'); if (old) old.remove();
@@ -63620,7 +63910,9 @@ function eipDwHash_(doc) {   // بصمة قصيرة للمستند (FNV-1a) من
   return ('0000000' + h.toString(16)).slice(-8) + s.length.toString(16);
 }
 function eipDwIso_(d, nowMs) {   // تاريخ الإصدار UTC 'YYYY-MM-DDTHH:mm:00Z' — النهارده بوقت دلوقتي، يوم تاني ⇒ 10:00 (البوابة بتضيف AutoDateIssued)
-  var now = new Date(nowMs || Date.now()), today = now.toISOString().slice(0, 10), m = String(d || '').match(/^(\d{4})-(\d{2})-(\d{2})/), day = m ? m[1] + '-' + m[2] + '-' + m[3] : today;
+  var now = new Date(nowMs || Date.now()), today = now.toISOString().slice(0, 10), m = String(d || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (typeof einvCdDateOn_ === 'function' && einvCdDateOn_() && typeof einvLdCaiDay_ === 'function') { try { today = einvLdCaiDay_(now.getTime()); } catch (e) { } }   // (V924) «النهارده» بيوم القاهرة زي خانة التاريخ (من 12 لـ2 بالليل كان امبارح-القاهرة بيتحسب «النهارده» ⇒ وقت دلوقتي)
+  var day = m ? m[1] + '-' + m[2] + '-' + m[3] : today;
   if (day > today) day = today;
   return day === today ? now.toISOString().slice(0, 16) + ':00Z' : day + 'T10:00:00Z';
 }
@@ -68412,7 +68704,7 @@ function einvSetLoad_() {
   if (!b.innerHTML) b.innerHTML = '<div class="text-muted small">' + einvT_('⏳ جارٍ التحميل…', '⏳ Loading…') + '</div>';
   einvRpc_('einv_set_get', {}).then(function (j) {
     if (!j || j.ok !== true) { b.innerHTML = '<div class="small text-danger">' + einvT_('تعذّر التحميل: ', 'Could not load: ') + einvE_(/einv_set_get|PGRST202|Could not find/.test((j && j.err) || '') ? einvT_('ملف القاعدة 612 لسه ما اتطبقش', 'Database file 612 is not applied yet') : (j && j.err) || '') + '</div>'; return; }
-    EIVS.d = j; EIVS.cos = Array.isArray(j.cos) ? j.cos.map(function (c) { return { rin: c.rin, nm: c.nm, on: c.on !== false, acc: Number(c.acc) > 0 ? Number(c.acc) : 0 }; }) : null; einvSetRender_();   // (696) acc = الحساب
+    EIVS.d = j; EIVS.cos = Array.isArray(j.cos) ? j.cos.map(function (c) { return { rin: c.rin, nm: c.nm, on: c.on !== false, acc: Number(c.acc) > 0 ? Number(c.acc) : 0, notif: c.notif !== false }; }) : null; einvSetRender_();   // (696) acc = الحساب · (744) notif = التنبيهات
   });
 }
 function einvSetRender_() {
@@ -68450,19 +68742,22 @@ function einvCoBox_() {
       '<td><input class="form-control form-control-sm" dir="ltr" maxlength="9" inputmode="numeric" style="width:120px" value="' + E(c.rin) + '" placeholder="' + T('9 أرقام', '9 digits') + '" oninput="EIVS.cos[' + i + '].rin=this.value.trim()"></td>' +
       '<td class="text-center"><input type="checkbox" class="form-check-input"' + (c.on ? ' checked' : '') + ' onchange="EIVS.cos[' + i + '].on=this.checked"></td>' +
       (acc ? '<td>' + einvAccSel_(i, c.acc) + '</td>' : '') +   // (696)
+      (einvNotifOn_() ? '<td class="text-center"><input type="checkbox" class="form-check-input einv-co-notif" title="' + T('تنبيه جرس + تليجرام عند استلام أو إرسال فاتورة/إشعار للشركة دي (744)', 'Bell + Telegram alert when an invoice/note is received or sent for this company (744)') + '"' + (c.notif !== false ? ' checked' : '') + ' onchange="EIVS.cos[' + i + '].notif=this.checked"></td>' : '') +   // (744)
       '<td class="small">' + einvCoSt_(st[c.rin]) + '</td>' +
       '<td><button type="button" class="btn btn-sm btn-outline-danger py-0" title="' + T('شيل الشركة', 'Remove company') + '" onclick="EIVS.cos.splice(' + i + ',1);einvCoDraw_()">✕</button></td></tr>';
   }).join('');
   return '<fieldset class="border rounded p-2"><legend class="small fw-bold w-auto px-1 mb-0 float-none">' + T('🏢 الشركات تحت نفس المستخدم', '🏢 Companies under the same user') + ' <span class="text-muted fw-normal">' + T('(اختياري)', '(optional)') + '</span></legend>' +
     '<div class="small text-muted mb-1">' + T('لو المستخدم ده عليه كذا شركة والبوابة بتعرض «من فضلك اختر الممول»: سجّل كل شركة بالاسم زي ما هو ظاهر في القائمة بالظبط + رقم التسجيل الضريبي. المزامنة بتدخل لكل شركة مفعّلة لوحدها. القائمة فاضية = زي الأول (الشركة المختارة في صفحة البوابة).', 'If this user has several companies and the portal shows «Please select the taxpayer»: add each company with its name exactly as shown in the list + its tax registration number. Sync logs in for each enabled company separately. An empty list = as before (the company selected on the portal page).') + '</div>' +
-    (L.length ? '<div class="table-responsive"><table class="table table-sm align-middle mb-1"><thead><tr><th>' + T('الاسم في البوابة', 'Name on the portal') + '</th><th>' + T('رقم التسجيل', 'Registration no.') + '</th><th>' + T('مفعّلة', 'Enabled') + '</th>' + (acc ? '<th>' + T('الحساب', 'Account') + '</th>' : '') + '<th>' + T('آخر حالة', 'Last status') + '</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>' : '') +
+    (L.length ? '<div class="table-responsive"><table class="table table-sm align-middle mb-1"><thead><tr><th>' + T('الاسم في البوابة', 'Name on the portal') + '</th><th>' + T('رقم التسجيل', 'Registration no.') + '</th><th>' + T('مفعّلة', 'Enabled') + '</th>' + (acc ? '<th>' + T('الحساب', 'Account') + '</th>' : '') + (einvNotifOn_() ? '<th title="' + T('تنبيهات الفواتير الواردة/الصادرة (744)', 'Received/sent document alerts (744)') + '">' + T('🔔 تنبيهات', '🔔 Alerts') + '</th>' : '') + '<th>' + T('آخر حالة', 'Last status') + '</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>' : '') +
     '<button type="button" class="btn btn-sm btn-outline-primary py-0" onclick="einvCoAdd_()"' + (L.length >= 20 ? ' disabled' : '') + '>' + T('➕ إضافة شركة', '➕ Add company') + '</button> ' +
     (d.multi_on === false ? '<span class="small text-warning">' + T('مفتاح einv_multi موقوف — القائمة متسجلة بس مش بتستخدم. ', 'The einv_multi switch is off — the list is saved but not used. ') + '</span>' : '') + '<span class="small text-muted">' + T('التغيير بيتحفظ بزرار «💾 حفظ».', 'Changes are saved with the «💾 Save» button.') + '</span></fieldset>';
 }
 function einvCoDraw_() { var b = document.getElementById('einvCoBox'); if (b) b.innerHTML = einvCoBox_(); }
-function einvCoAdd_() { if (!EIVS.cos || EIVS.cos.length >= 20) return; EIVS.cos.push({ rin: '', nm: '', on: true, acc: 0 }); einvCoDraw_(); }
+function einvCoAdd_() { if (!EIVS.cos || EIVS.cos.length >= 20) return; EIVS.cos.push({ rin: '', nm: '', on: true, acc: 0, notif: true }); einvCoDraw_(); }
+// (744 · V4.924) تنبيه جرس + تليجرام عند استلام/إرسال فاتورة أو إشعار لكل شركة — الإيقاف المحلي: localStorage.v924_off_einvnotif='1' (بيخفي العمود بس؛ القيمة المحفوظة بتتبعت زي ما هي) · من القاعدة: p2.einv_notif / einv_notif_tg
+function einvNotifOn_() { try { return localStorage.getItem('v924_off_einvnotif') !== '1'; } catch (e) { return true; } }
 function einvCoVal_() {   // ⇒ {cos} أو {err}
-  var seen = {}, err = '', ac = einvAccShow_(), cos = (EIVS.cos || []).map(function (c) { var o = { rin: String(c.rin || '').trim(), nm: String(c.nm || '').replace(/\s+/g, ' ').trim(), on: !!c.on }; if (ac) o.acc = Number(c.acc) > 0 ? Number(c.acc) : 0; return o; })   // (696) من غير العمود ⇒ من غير acc (القاعدة بتحتفظ بالربط)
+  var seen = {}, err = '', ac = einvAccShow_(), cos = (EIVS.cos || []).map(function (c) { var o = { rin: String(c.rin || '').trim(), nm: String(c.nm || '').replace(/\s+/g, ' ').trim(), on: !!c.on, notif: c.notif !== false }; if (ac) o.acc = Number(c.acc) > 0 ? Number(c.acc) : 0; return o; })   // (696) · (744) notif دايماً (المفتاح المحلي بيخفي العمود بس) من غير العمود ⇒ من غير acc (القاعدة بتحتفظ بالربط)
     .filter(function (c) { return c.rin || c.nm; });
   cos.forEach(function (c) {
     if (err) return;
@@ -68576,7 +68871,7 @@ function einvAccAddCo_(id, k) {
   var x = ((EIVS.accFound || {})[id] || { list: [] }).list[k]; if (!x || !EIVS.cos) return;
   if (EIVS.cos.length >= 20) { _showPopup(einvT_('الحد 20 شركة', 'The limit is 20 companies'), 'warning'); return; }
   if (EIVS.cos.some(function (c) { return (x.rin && c.rin === x.rin) || String(c.nm || '').replace(/\s+/g, ' ').trim() === String(x.nm || '').replace(/\s+/g, ' ').trim(); })) return;
-  EIVS.cos.push({ rin: x.rin || '', nm: x.nm || '', on: true, acc: id }); einvCoDraw_(); einvAccDraw_();
+  EIVS.cos.push({ rin: x.rin || '', nm: x.nm || '', on: true, acc: id, notif: true }); einvCoDraw_(); einvAccDraw_();
   showToast(einvT_('➕ اتضافت للجدول — اضغط «💾 حفظ»', '➕ Added to the list — press «💾 Save»'));
 }
 function einvSetTest_(force) {
@@ -71742,7 +72037,14 @@ function einvNwInp_(S) {
     lines: S.lines.map(function (l) { var tx = [{ type: 'T1', sub: l.vat || 'V009', rate: einvNwNum_(l.vr) }]; if (l.wh) tx.push({ type: 'T4', sub: l.wh, rate: einvNwNum_(l.whr) });
       return { desc: l.desc, type: l.type, code: l.code, unit: l.unit, qty: einvNwNum_(l.qty), price: einvNwNum_(l.price), disc: einvNwNum_(l.disc) || 0, taxes: tx }; }) };
 }
-function einvNwBuild_() { var S = EINW.S, B = eipDwBuild_(einvNwInp_(S)); if (S.lines.length > 200) B.errs.push('أكتر من 200 بند'); return B; }
+function einvNwBuild_() { var S = EINW.S; einvNwDateSync_(S); var B = eipDwBuild_(einvNwInp_(S)); if (S.lines.length > 200) B.errs.push('أكتر من 200 بند'); return B; }
+// (V924 · cddate924) flatpickr (einvdate911) لما المستخدم يكتب التاريخ ويضغط برّه (زرار الحفظ مثلاً) بيحط القيمة في الخانة من غير حدث change ⇒ S.date كان بيفضل النهارده والمستند بيتبني بيه — نقرا الخانة قبل البناء
+function einvCdDateOn_() { try { return localStorage.getItem('v924_off_cddate') !== '1'; } catch (e) { return true; } }
+function einvNwDateSync_(S) {
+  if (!S || !einvCdDateOn_()) return; var el = document.querySelector('#einvNwOv [data-f="date"]'); if (!el) return;
+  var v = String(el.value || ''); if (v === String(el.getAttribute('value') || '')) return;   // الخانة زي ما اترسمت (value attribute) ⇒ مفيش تغيير من المستخدم — S.date اللي اتغيّر برمجياً يفضل
+  if (/^\d{4}-\d{2}-\d{2}$/.test(v) && v !== S.date) S.date = v;
+}
 function einvNwCodes_(co) { var c = EIV.c.code; return (c && c.rows || []).filter(function (r) { return r.ic && (!r.co || r.co === co); }); }
 function einvNwCss_() {
   if (document.getElementById('einvNwCss')) return;
@@ -72162,7 +72464,12 @@ function einvLdNwSave_() {
   einvRpc_('einv_ldraft_save', { p: { rin: S.co, id: lid ? lid[1] : null, docs: [{ key: '', iid: B.iid, hash: hash, doc: B.doc }] } }).then(function (j) {
     EINW.busy = false; S.loc = 0; var y = j && Array.isArray(j.res) ? j.res[0] : null;
     if (y && y.ok) { EINW.res = { ok: true, upd: !!lid, id: 'L' + y.id, iid: B.iid }; EINW.saved++; S.edit = { id: 'L' + y.id }; einvLdDirty_(); delete EIVD.dc[S.co + ':L' + y.id]; showToast(T('✅ اتحفظت مسودة محلية — وقّعها وابعتها من تبويب المسودات', '✅ Local draft saved — sign & submit it from the Drafts tab')); if (typeof einvDrLoad_ === 'function' && EIV.tab === 'draft') einvDrLoad_(false); return einvNwPaint_(); }
-    EINW.res = { msg: einvLdErr_(y || j || {}) }; einvNwResPaint_(); einvNwCalc_();
+    var bad = y || j || {}, msg = einvLdErr_(bad);
+    if (einvCdDateOn_() && /^(late_max|late_off|future|date)$/.test(String(bad.err || ''))) {   // (V924) التاريخ اترفض من الخادم ⇒ المسودة ما اتحفظتش والتاريخ اللي اختاره فاضل زي ما هو
+      msg = (bad.err === 'late_max' ? T('التاريخ أقدم من المسموح — محتاج طلب إرسال متأخر (⏰ الإرسال المتأخر) أو تاريخ أحدث', 'The date is older than allowed — needs a late-submission request (⏰) or a newer date') + (bad.days ? ' (' + bad.days + T(' يوم', ' days') + ')' : '') : msg) + T(' · المسودة ما اتحفظتش والتاريخ ', ' · the draft was not saved; date ') + String(S.date || '') + T(' لسه زي ما اخترته', ' is still as you chose');
+      showToast(msg, true);
+    }
+    EINW.res = { msg: msg }; einvNwResPaint_(); einvNwCalc_();
   });
 }
 function einvLdDelUi_(L) {
@@ -72938,6 +73245,130 @@ function einvLrCfg_() {
   if (typeof einvSgBar_ !== 'function') return;
   var B0 = einvSgBar_;
   einvSgBar_ = function () { var h = B0.apply(this, arguments); if (!einvLrOn_()) return h; return h.replace(/<\/span>$/, '<button class="einv-btn sm" id="einvLrBtn" onclick="einvLr_()" title="' + einvE_(einvT_('طلب إرسال متأخر للشركة (المستندات الأقدم من المسموح على البوابة) — التسجيل والمتابعة والحصة', 'Late submission request for the company — record, track and quota')) + '">⏰ ' + einvT_('طلبات الإرسال المتأخر', 'Late requests') + '</button></span>'); };
+})();
+/* ── (V924 · late924) ⏰ طلبات الإرسال المتأخر **من البوابة نفسها** (ملف 743 + دالة الحافة late_lookups/late_list/late_get/late_create) — طلب المالك 22/12:
+   «الطلب ما بيظهرش على البوابة… واجعل الأسباب والحالة وفترة النشاط زي البوابة بالظبط». 707 كان بيسجّل محلياً بس. الشاشة زي البوابة (ملف اللغة lateRequests.json):
+   «طلبات متبقية هذا العام X / Y» · «➕ طلب إرسال متأخر جديد» (سبب من قائمة البوابة أو «سبب آخر» 10–100 حرف من غير رموز خاصة/مسافات متتالية/مسافة في الطرفين + التحذير
+   + تأكيد صريح «موافق على إرسال الطلب للبوابة») · القائمة: رقم الطلب · الإرسال المتأخر من/إلى · الحالة (نشط/مغلق/معطل) · السبب · طلب بواسطة · «الفواتير المتأخرة المصدرة منذ».
+   بعد الإرسال: late_list ⇒ مزامنة لقاعدتنا (einv_late_req a:'sync') ⇒ التوقيع والإرسال بيعدّوا للفواتير القديمة جوه النافذة. الإيقاف: localStorage.v924_off_einvlatep='1' ⇒ الشكل القديم (707). */
+function einvLrPOn_() { try { return einvLrOn_() && localStorage.getItem('v924_off_einvlatep') !== '1'; } catch (e) { return true; } }
+ELR.p = { co: '', rows: null, cfg: null, reasons: null, used: null, left: null, dis: false, err: '', busy: false, lk: false, lkErr: '' };
+var ELR_PAR = { active: 'فيه طلب إرسال متأخر نشط دلوقتي — البوابة مش بتقبل طلب جديد قبل ما ينتهي', quota: 'خلّصت طلبات الإرسال المتأخر للسنة دي على البوابة', disabled: 'طلبات الإرسال المتأخرة للفواتير تم إيقافها بواسطة مصلحة الضرائب — تواصل مع المصلحة',
+  off: 'إرسال الطلب للبوابة موقوف من مفاتيح الإيقاف (einv_latereq_w)', db: 'ملف القاعدة 743 لسه ما اتطبقش', reason: 'السبب مش مطابق لشروط البوابة', rid: 'اختار سبباً أو اكتب سبباً آخر', confirm: 'التأكيد ناقص', login: 'الدخول للبوابة فشل', co: 'الشركة مش متسجّلة في إعدادات البوابة', bff: 'إعداد الدخول للبوابة (implicit) مش مفعّل — راجع الإعدادات' };
+function einvLrPErr_(j) { j = j || {}; var k = j.err; return j.msg || (ELR_PAR[k] ? einvT_(ELR_PAR[k], ELR_PAR[k]) : '') || j.error || (k ? String(k) : einvT_('خطأ', 'Error')); }
+// وقت البوابة (UTC) ⇒ يوم/ساعة بتوقيت القاهرة
+function einvLrPDay_(iso) { var t = Date.parse(iso || ''); return isNaN(t) ? '' : einvLrDay_(new Date(t).toISOString()); }
+function einvLrPTs_(iso) { var t = Date.parse(iso || ''); if (isNaN(t)) return '—'; var d = einvLrPDay_(iso), o = typeof einvLdTzOff_ === 'function' ? einvLdTzOff_(t) : 120, h = new Date(t + o * 60000).toISOString().slice(11, 16); return d + ' ' + h; }
+// «الفواتير المتأخرة المصدرة منذ» = بداية النشاط − نافذة البوابة (requestWindow يوم)
+function einvLrPSince_(q, cf) { var d = einvLrPDay_(q.from); if (!d) return ''; var w = Number(cf && cf.window) || Number((ELR.cfg || {}).back) || 0; return w ? new Date(Date.parse(d + 'T00:00:00Z') - w * 864e5).toISOString().slice(0, 10) : d; }
+var ELR_PST = { Active: ['نشط', 'Active', 'ok'], Closed: ['مغلق', 'Closed', 'mu'], Disabled: ['معطل', 'Disabled', 'dg'] };
+function einvLrPPill_(st) { var s = ELR_PST[st] || [st || '—', st || '—', 'mu']; return '<span class="einv-pill ' + s[2] + '">' + einvE_(einvT_(s[0], s[1])) + '</span>'; }
+// شروط نص «سبب آخر» زي البوابة ⇒ {ok, errs:[…], left}
+function einvLrReasonChk_(t) {
+  t = String(t || ''); var errs = [], T = einvT_;
+  if (t.length < 10) errs.push(T('يجب ألا يقل النص عن 10 أحرف', 'Text should be at least 10 characters'));
+  if (t.length > 100) errs.push(T('يجب أن يكون النص بحد أقصى 100 حرف', 'Text should be at most 100 characters'));
+  if (/[^\p{L}\p{N}\p{M} .,\-()\/؟،:]/u.test(t)) errs.push(T('لا تستخدم أحرفًا خاصة (! ؛ # % ^ & إلخ.)', 'Do not use special characters (! ; # % ^ & etc.)'));
+  if (/\s{2,}/.test(t)) errs.push(T('لا تستخدم مسافات متعددة على التوالي', 'Do not use multiple consecutive spaces'));
+  if (t !== t.trim()) errs.push(T('لا تبدأ أو تنتهي بمسافة', 'Do not start or end with a space'));
+  return { ok: !errs.length, errs: errs, left: 100 - t.length };
+}
+function einvLrPLoad_(co) {
+  co = co || ELR.co; if (!einvLrPOn_() || !co) return Promise.resolve(false); var P = ELR.p; if (P.busy && P.co === co) return Promise.resolve(false);
+  P.busy = true; P.co = co; P.err = '';
+  return einvEdge_({ action: 'late_list', co: co }).then(function (j) {
+    P.busy = false; if (P.co !== co) return false;
+    if (!j || (!j.ok && (j.err || j.error))) { P.err = einvLrPErr_(j); P.rows = P.rows || []; }
+    else { P.rows = j.rows || []; P.cfg = j.cfg || P.cfg; P.used = j.used; P.left = j.left; P.dis = !!j.dis; P.err = j.shape ? einvT_('رد البوابة بشكل مش متوقع — القائمة ممكن تكون ناقصة', 'Unexpected portal response — the list may be incomplete') : ''; }
+    if (document.getElementById('einvLrOv')) einvLrPaint_();
+    return einvLrLoad_(true).then(function () { if (document.getElementById('einvLrOv')) einvLrPaint_(); return true; });   // القاعدة اتزامنت ⇒ الصفوف المحلية/التغطية
+  }, function () { P.busy = false; P.err = einvT_('تعذّر الاتصال بدالة الفاتورة الإلكترونية', 'Could not reach the e-invoice function'); if (document.getElementById('einvLrOv')) einvLrPaint_(); return false; });
+}
+function einvLrPLookups_(co) {
+  var P = ELR.p; if (P.lk) return Promise.resolve(false); P.lk = true; P.lkErr = '';
+  return einvEdge_({ action: 'late_lookups', co: co }).then(function (j) { P.lk = false; if (!j || !j.ok) { P.lkErr = einvLrPErr_(j); P.reasons = P.reasons || []; } else { P.reasons = j.reasons || []; if (j.cfg && (j.cfg.quota != null || j.cfg.window != null)) P.cfg = j.cfg; if (j.dis) P.dis = true; } return true; }, function () { P.lk = false; P.lkErr = einvT_('تعذّر الاتصال', 'Connection failed'); return false; });
+}
+// الشاشة زي البوابة
+function einvLrPPaint_() {
+  einvLrCss_(); var T = einvT_, E = einvE_, old = document.getElementById('einvLrOv'); if (old) old.remove();
+  var ov = document.createElement('div'); ov.className = 'einv-ov'; ov.id = 'einvLrOv';
+  var cos = typeof einvNwCos_ === 'function' ? einvNwCos_() : einvCos_(), co = ELR.co, P = ELR.p, cf = P.cfg || {}, quota = cf.quota != null ? Number(cf.quota) : (Number((ELR.cfg || {}).quota) || null);
+  if (P.co !== co) { P.rows = null; P.err = ''; setTimeout(function () { einvLrPLoad_(co); }, 0); }
+  var rows = P.rows || [], act = rows.filter(function (q) { return q.status === 'Active'; })[0] || null, left = P.left != null ? P.left : (quota != null && P.used != null ? Math.max(quota - P.used, 0) : null);
+  var local = (ELR.rows || []).filter(function (q) { return q.rin === co && !q.no && q.st === 'requested'; });   // طلبات 707 اللي اتسجّلت محلياً وما اتبعتتش للبوابة
+  var canNew = ELR.w && !P.dis && !act && left !== 0;
+  var why = P.dis ? T(ELR_PAR.disabled, 'Late submission requests for invoices are disabled by the tax authority for this taxpayer') : act ? T(ELR_PAR.active, 'An active request exists — the portal does not accept a new one until it ends') : left === 0 ? T(ELR_PAR.quota, 'No remaining late requests this year') : !ELR.w ? T('ليس لديك إذن لإنشاء طلب جديد', 'You do not have permission to create a new request') : '';
+  var body = '<div class="einv-note">📌 ' + T('الطلب للشركة كلها (مش لفواتير معينة) وبيتقدّم هنا **للبوابة مباشرة** بنفس قواعدها: بيسمح بإرسال الفواتير المتأخرة المصدرة في آخر ', 'The request is company-wide (not per invoice) and is filed **directly on the portal** with its own rules: it allows late submission of invoices issued in the last ').replace(/\*\*(.*?)\*\*/g, '<b>$1</b>') + (cf.window != null ? E(cf.window) : '…') + T(' يوم، خلال فترة نشاط ', ' days, during an active period of ') + (cf.hours != null ? E(cf.hours) + T(' ساعة', ' hours') : '…') + T(' من إرسال الطلب. بمجرد الإرسال والموافقة بيستهلك من حصتك السنوية ولا يمكن إلغاؤه.', ' after filing. Once submitted and approved it consumes your yearly quota and cannot be cancelled.') + '</div>' +
+    '<div class="mt-2" style="display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center"><b>' + T('طلبات متبقية هذا العام: ', 'Remaining requests this year: ') + '<span id="einvLrPLeft" dir="ltr">' + (left != null ? E(left) : '…') + ' / ' + (quota != null ? E(quota) : '…') + '</span></b>' +
+    (left === 0 ? ' <span class="einv-pill dg">⛔ ' + T('الحصة خلصت', 'quota used up') + '</span>' : '') + (P.dis ? ' <span class="einv-pill dg">' + T('معطل', 'Disabled') + '</span>' : '') +
+    '<span style="flex:1"></span><button class="einv-btn sm" onclick="einvLrPLoad_()" ' + (P.busy ? 'disabled' : '') + '>🔄 ' + T('تحديث من البوابة', 'Refresh from the portal') + '</button>' +
+    (ELR.w ? '<button class="einv-btn sm pri" id="einvLrPNew" onclick="einvLrNew_()"' + (canNew ? '' : ' disabled title="' + E(why) + '"') + '>➕ ' + T('طلب إرسال متأخر جديد', 'New late submission request') + '</button>' : '') + '</div>' +
+    (P.err ? '<div class="nw-err mt-2">' + E(P.err) + '</div>' : '') + (why && ELR.w && !P.err ? '<div class="einv-mut small mt-1">' + E(why) + '</div>' : '') +
+    '<div class="einv-tbl mt-2"><table class="table table-sm mb-0"><thead><tr><th>' + T('رقم الطلب', 'Request no.') + '</th><th>' + T('الإرسال المتأخر من', 'Late submission from') + '</th><th>' + T('الإرسال المتأخر إلى', 'Late submission to') + '</th><th>' + T('الحالة', 'Status') + '</th><th>' + T('السبب', 'Reason') + '</th><th>' + T('طلب بواسطة', 'Requested by') + '</th><th>' + T('الفواتير المتأخرة المصدرة منذ', 'Late invoices issued since') + '</th></tr></thead><tbody>' +
+    (P.rows === null && !P.err ? '<tr><td colspan="7" class="einv-mut">⏳ ' + T('بيقرأ من البوابة…', 'Reading from the portal…') + '</td></tr>' : rows.length ? rows.map(function (q) {
+      return '<tr data-lrp="' + E(q.no) + '"><td dir="ltr"><b>' + E(q.no) + '</b></td><td dir="ltr">' + E(einvLrPTs_(q.from)) + '</td><td dir="ltr">' + E(einvLrPTs_(q.to)) + '</td><td>' + einvLrPPill_(q.status) + '</td><td style="max-width:260px">' + E(q.reason || '—') + '</td><td>' + E(q.by || '—') + '</td><td dir="ltr">' + E(einvLrPSince_(q, cf) || '—') + '</td></tr>'; }).join('')
+      : '<tr><td colspan="7" class="einv-mut">' + T('مفيش طلبات إرسال متأخر للشركة دي على البوابة', 'No late submission requests for this company on the portal') + '</td></tr>') + '</tbody></table></div>' +
+    (local.length ? '<details class="mt-2"><summary class="small">📝 ' + T('طلبات اتسجّلت محلياً قبل كده وما اتبعتتش للبوابة', 'Requests recorded locally before and never filed on the portal') + ' (' + local.length + ')</summary><div class="einv-mut small mt-1">' + T('لما تبعت طلب جديد للبوابة بيتربط بأحدثها تلقائياً. تقدر تلغي الباقي من الشكل القديم (localStorage.v924_off_einvlatep).', 'A new portal request is linked to the newest one automatically. The rest can be cancelled from the old form (localStorage.v924_off_einvlatep).') + '</div>' +
+      local.map(function (q) { return '<div class="small" dir="ltr">#' + E(q.id) + ' · ' + E(q.f) + ' ⇒ ' + E(q.t) + ' · ' + E(String(q.at || '').slice(0, 10)) + ' · ' + E(q.by || '') + '</div>'; }).join('') + '</details>' : '') +
+    '<div class="mt-2"><a class="einv-btn sm" target="_blank" rel="noopener" href="' + E(typeof einvHubPortal_ === 'function' ? einvHubPortal_('/') : 'https://invoicing.eta.gov.eg/') + '">🌐 ' + T('افتح بوابة الضرائب', 'Open the tax portal') + ' ↗</a></div>';
+  if (!ELR.db || ELR.lerr) body = '<div class="nw-err">' + E(ELR.lerr || einvLrErr_({ err: 'PGRST202' })) + '</div>' + body;
+  else if (ELR.off) body = '<div class="einv-note">' + T('طلبات الإرسال المتأخر موقوفة من مفاتيح الإيقاف (einv_latereq)', 'Late requests are switched off (einv_latereq)') + '</div>';
+  ov.innerHTML = '<div class="einv-dlg xl"' + (einvEn_() ? ' dir="ltr"' : '') + '><div class="einv-hd"><b>⏰ ' + T('طلبات الإرسال المتأخر', 'Late submission requests') + '</b> <select id="einvLrCo" class="form-select form-select-sm" style="width:auto" onchange="ELR.co=this.value;ELR.edit=null;einvLrPaint_()">' +
+    cos.map(function (c) { return '<option value="' + E(c.rin) + '"' + (String(c.rin) === co ? ' selected' : '') + '>' + E(einvCoNm_(c.rin)) + '</option>'; }).join('') + '</select><span class="einv-pill in">' + T('من البوابة', 'from the portal') + '</span><span style="flex:1"></span><button class="einv-btn sm" onclick="document.getElementById(\'einvLrOv\').remove()">✕</button></div><div class="einv-bd">' + body + '</div></div>';
+  document.body.appendChild(ov);
+}
+// ➕ طلب إرسال متأخر جديد — زي حوار البوابة
+function einvLrNew_() {
+  var T = einvT_, E = einvE_, co = ELR.co, P = ELR.p; if (!co || !ELR.w) return;
+  var old = document.getElementById('einvLrNewOv'); if (old) old.remove();
+  var ov = document.createElement('div'); ov.className = 'einv-ov'; ov.id = 'einvLrNewOv'; ov.style.zIndex = '2147483100';   // فوق نافذة القائمة (اللي بتتعاد رسمها بعد المزامنة)
+  var paint = function () {
+    var rs = P.reasons || [], en = einvEn_(), cf = P.cfg || {};
+    ov.innerHTML = '<div class="einv-dlg"' + (en ? ' dir="ltr"' : '') + ' style="max-width:640px"><div class="einv-hd"><b>➕ ' + T('طلب إرسال متأخر جديد', 'New late submission request') + '</b> <span class="einv-mut small">' + E(einvCoNm_(co)) + '</span><span style="flex:1"></span><button class="einv-btn sm" onclick="document.getElementById(\'einvLrNewOv\').remove()">✕</button></div><div class="einv-bd">' +
+      '<div class="einv-note small">' + T('سيسمح هذا لجميع الممثلين المعتمدين بإرسال أي فواتير متأخرة في آخر ', 'This will allow all authorized representatives to submit any late invoices issued in the last ') + (cf.window != null ? E(cf.window) : '…') + T(' يومًا، ولن يكون هذا ممكنًا إلا خلال فترة استثناء الإرسال المتأخرة التي تبدأ من إرسال طلبك وتستمر ', ' days, only during the late submission exception period starting from submitting your request and lasting ') + (cf.hours != null ? E(cf.hours) : '…') + T(' ساعة.', ' hours.') + '</div>' +
+      '<label class="mt-2" style="display:flex;flex-direction:column;font-size:12px"><span>' + T('السبب (لماذا تأخرت تلك الفواتير)', 'Reason (why are those invoices late)') + '</span><select id="einvLrPRid" class="form-select form-select-sm">' +
+      (P.lk ? '<option value="">⏳ ' + T('بيقرأ الأسباب من البوابة…', 'Reading reasons from the portal…') + '</option>' : '<option value="">' + T('— اختار —', '— choose —') + '</option>' + rs.map(function (r) { return '<option value="' + E(r.id) + '">' + E((en ? r.en || r.ar : r.ar || r.en) || r.code) + '</option>'; }).join('') + '<option value="other">✍️ ' + T('سبب آخر', 'Other reason') + '</option>') + '</select></label>' +
+      (P.lkErr ? '<div class="nw-err small mt-1">' + E(P.lkErr) + ' — ' + T('تقدر تكتب «سبب آخر»', 'You can still write another reason') + '</div>' : '') +
+      '<div id="einvLrPOther" class="mt-2" style="display:none"><label style="display:flex;flex-direction:column;font-size:12px"><span>' + T('اكتب السبب', 'Write the reason') + ' <span id="einvLrPCnt" class="einv-mut" dir="ltr">(100 ' + T('حرف متبقي', 'characters remaining') + ')</span></span><textarea id="einvLrPTxt" rows="3" maxlength="120" class="form-control form-control-sm"></textarea></label>' +
+      '<ul id="einvLrPRules" class="small mb-0 mt-1" style="padding-inline-start:18px;color:#64748b"><li data-r="min">' + T('يجب ألا يقل النص عن 10 أحرف', 'At least 10 characters') + '</li><li data-r="max">' + T('يجب أن يكون النص بحد أقصى 100 حرف', 'At most 100 characters') + '</li><li data-r="sp">' + T('لا تستخدم أحرفًا خاصة (! ؛ # % ^ & إلخ.)', 'No special characters (! ; # % ^ & etc.)') + '</li><li data-r="dbl">' + T('لا تستخدم مسافات متعددة على التوالي', 'No multiple consecutive spaces') + '</li><li data-r="trim">' + T('لا تبدأ أو تنتهي بمسافة', 'Do not start or end with a space') + '</li></ul></div>' +
+      '<div class="einv-drb mt-2 small">⚠️ ' + T('تحذير: يرجى التأكد من أن ممثليك على استعداد لإرسال أي فواتير متأخرة قبل إنشاء هذا الطلب. بمجرد الإرسال والموافقة، سيستهلك هذا من حصتك الحالية لطلبات الإرسال المتأخرة لهذا العام ولا يمكن إلغاؤه.', 'Warning: make sure your representatives are ready to submit any late invoices before creating this request. Once submitted and approved, it consumes your current yearly quota of late submission requests and cannot be cancelled.') + '</div>' +
+      '<label class="mt-2" style="display:flex;gap:8px;align-items:center;font-size:13px"><input type="checkbox" id="einvLrPOk"> <b>' + T('موافق على إرسال الطلب للبوابة', 'I agree to send the request to the portal') + '</b></label>' +
+      '<div class="nw-act mt-2"><button class="einv-btn pri" id="einvLrPSend" disabled onclick="einvLrPCreate_()">📤 ' + T('إرسال الطلب', 'Submit request') + '</button><button class="einv-btn" onclick="document.getElementById(\'einvLrNewOv\').remove()">' + T('إلغاء', 'Cancel') + '</button><span class="einv-mut small" id="einvLrPMsg"></span></div></div></div>';
+    var sel = document.getElementById('einvLrPRid'), oth = document.getElementById('einvLrPOther'), tx = document.getElementById('einvLrPTxt'), ok = document.getElementById('einvLrPOk'), btn = document.getElementById('einvLrPSend'), cnt = document.getElementById('einvLrPCnt'), rules = document.getElementById('einvLrPRules');
+    var upd = function () {
+      var other = sel.value === 'other', valid = false; oth.style.display = other ? '' : 'none';
+      if (other) { var c = einvLrReasonChk_(tx.value); valid = c.ok; cnt.textContent = '(' + c.left + ' ' + T('حرف متبقي', 'characters remaining') + ')'; cnt.style.color = c.left < 0 ? '#991b1b' : '';
+        var bad = { min: tx.value.length < 10, max: tx.value.length > 100, sp: /[^\p{L}\p{N}\p{M} .,\-()\/؟،:]/u.test(tx.value), dbl: /\s{2,}/.test(tx.value), trim: tx.value !== tx.value.trim() };
+        Array.prototype.forEach.call(rules.querySelectorAll('li'), function (li) { var b = bad[li.getAttribute('data-r')]; li.style.color = tx.value && b ? '#991b1b' : tx.value ? '#166534' : ''; li.textContent = (tx.value ? (b ? '✖ ' : '✔ ') : '• ') + li.textContent.replace(/^[•✖✔] /, ''); }); }
+      else valid = /^\d+$/.test(sel.value);
+      btn.disabled = !(valid && ok.checked);
+    };
+    sel.onchange = upd; tx.oninput = upd; ok.onchange = upd; upd();
+  };
+  document.body.appendChild(ov); paint();
+  if (!P.reasons) einvLrPLookups_(co).then(function () { if (document.getElementById('einvLrNewOv')) paint(); });
+}
+function einvLrPCreate_() {
+  var T = einvT_, co = ELR.co, sel = document.getElementById('einvLrPRid'), tx = document.getElementById('einvLrPTxt'), ok = document.getElementById('einvLrPOk'), m = document.getElementById('einvLrPMsg'), btn = document.getElementById('einvLrPSend');
+  if (!sel || !ok || !ok.checked) return;
+  var other = sel.value === 'other', body = { action: 'late_create', co: co, confirm: 'late:' + co };
+  if (other) { var c = einvLrReasonChk_(tx.value); if (!c.ok) { if (m) m.textContent = c.errs[0]; return; } body.customReason = tx.value; }
+  else { if (!/^\d+$/.test(sel.value)) return; body.reasonId = Number(sel.value); }
+  var rs = (ELR.p.reasons || []).filter(function (r) { return String(r.id) === sel.value; })[0];
+  if (!confirm(T('إرسال طلب إرسال متأخر للبوابة لـ ', 'Send a late submission request to the portal for ') + einvCoNm_(co) + '\n' + T('السبب: ', 'Reason: ') + (other ? tx.value : (rs ? (rs.ar || rs.en) : sel.value)) + '\n\n' + T('بمجرد الإرسال والموافقة بيستهلك من حصة السنة ولا يمكن إلغاؤه.', 'Once submitted and approved it consumes the yearly quota and cannot be cancelled.'))) return;
+  if (btn) btn.disabled = true; if (m) m.textContent = '⏳ ' + T('بيتبعت للبوابة…', 'Sending to the portal…');
+  einvEdge_(body).then(function (j) {
+    if (!j || !j.ok) { if (btn) btn.disabled = false; var e = einvLrPErr_(j); if (m) m.textContent = e; showToast(e, true); if (j && (j.err === 'active' || j.err === 'quota' || j.err === 'disabled')) { var o = document.getElementById('einvLrNewOv'); if (o) o.remove(); einvLrPLoad_(co); } return; }
+    var o2 = document.getElementById('einvLrNewOv'); if (o2) o2.remove();
+    showToast('✅ ' + (j.msg || T('اتبعت الطلب للبوابة', 'Request sent to the portal')) + (j.remaining != null ? T(' — متبقي ', ' — remaining ') + j.remaining : ''));
+    einvLrPLoad_(co);   // القائمة من البوابة ⇒ مزامنة القاعدة ⇒ التغطية
+  });
+}
+(function () {   // الشكل الجديد (البوابة) بدل القديم (707) إلا لو المفتاح مقفول
+  if (typeof einvLrPaint_ !== 'function' || typeof einvLr_ !== 'function') return;
+  var P0 = einvLrPaint_, O0 = einvLr_;
+  einvLrPaint_ = function () { if (einvLrPOn_()) return einvLrPPaint_(); return P0.apply(this, arguments); };
+  einvLr_ = function (co, from) { O0.apply(this, arguments); if (einvLrPOn_() && ELR.co) { if (ELR.p.co !== ELR.co) { ELR.p.rows = null; ELR.p.reasons = null; } einvLrPLoad_(ELR.co); } };
 })();
 /* ───── (V906 · rvgrid) 🔎 مراجعة الفواتير قبل الحفظ/الإرسال — طلب المالك 17/12 (أولوية):
    «لما أرسل مسودة مجموعة فواتير مع بعض يعرض تاريخ الإصدار بحيث اللي أختاره هنا يتطبق على الكل ويجيب لي بيانات كل الفواتير بحيث كل فاتورة في سطر … أقدر أراجع أو أعدل أي حاجة قبل الحفظ أو الإرسال»
@@ -75601,6 +76032,22 @@ function einvDtFooter_(inst) {
   f.querySelector('.fp-today-btn').addEventListener('click', function (e) { e.preventDefault(); inst.setDate(new Date(), true); inst.close(); });
   f.querySelector('.fp-clear-btn').addEventListener('click', function (e) { e.preventDefault(); inst.clear(); inst.close(); });
 }
+// (V924 · cddate924) allowInput: الكتابة في الخانة ثم الضغط برّه (زرار الحفظ) ⇒ flatpickr بيحط القيمة بـ setDate(…, false) من غير change/input ⇒ الكود اللي بيقرا الخانة بالأحداث (S.date في المحرر) ما كانش بيعرف
+//   نعلّم آخر قيمة اتبعتت (onReady/onChange) وعند القفل لو القيمة اتغيرت من غير حدث نبعت change + input بنفسنا. الإيقاف: v924_off_cddate
+function einvDtMark_(sd, ds, inst) { try { if (inst && inst.input) inst.input.setAttribute('data-dt924', String(inst.input.value || '')); } catch (e) { } }
+function einvDtEmit_(sd, ds, inst) {
+  try { var el = inst && inst.input; if (!el || typeof einvCdDateOn_ !== 'function' || !einvCdDateOn_()) return; var v = String(el.value || ''); if (v === String(el.getAttribute('data-dt924') || '')) return;
+    el.setAttribute('data-dt924', v); el.dispatchEvent(new Event('change', { bubbles: true })); el.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) { try { console.warn('cddate924', e); } catch (e2) { } }
+}
+// (V924) الخانة الظاهرة (d/m/Y) اتكتبت كاملة — بالكتابة أو من تقويم البرنامج الموحّد (mfDatePick بيمسك أي خانة placeholder dd/mm/yyyy وبيحط القيمة فيها بحدث input بس، من غير ما flatpickr ولا الخانة الأصلية يعرفوا)
+//   ⇒ ننقل القيمة للخانة الأصلية (yyyy-mm-dd) ونبعت change/input. تاريخ برّه min/max: flatpickr بيرفضه ⇒ نحطه زي ما هو والفحوصات (مستقبل/قبل الأصلي) هي اللي بتمنع الحفظ برسالة واضحة
+function einvDtAlt_(fp) {
+  try { var a = fp && fp.altInput, el = fp && fp.input; if (!a || !el || typeof einvCdDateOn_ !== 'function' || !einvCdDateOn_()) return;
+    var v = String(a.value || '').trim(), m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(v); if (!m) return;
+    var iso = m[3] + '-' + m[2] + '-' + m[1], d = new Date(iso + 'T00:00:00Z'); if (isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== iso || el.value === iso) return;
+    fp.setDate(iso, false, 'Y-m-d'); if (el.value !== iso) { el.value = iso; a.value = v; }
+    einvDtEmit_(null, null, fp); } catch (e) { try { console.warn('cddate924', e); } catch (e2) { } }
+}
 function einvDtUp1_(el) {
   if (!el || el.getAttribute('data-dt911') || !el.closest || !el.closest(EINV_DT_SCOPE_)) return false;
   var ty = String(el.getAttribute('type') || '').toLowerCase(); if (ty !== 'date' && ty !== 'time' && ty !== 'month') return false;
@@ -75616,13 +76063,14 @@ function einvDtUp1_(el) {
   if (typeof flatpickr !== 'function') { el.setAttribute('lang', 'en'); el.style.textAlign = 'left'; return true; }   // من غير التقويم: الأرقام ما بتتلخبطش على الأقل
   var mn = el.getAttribute('min') || null, mx = el.getAttribute('max') || null, val = el.value || el.getAttribute('value') || '';
   el.setAttribute('type', 'text'); el.value = val;
-  var cfg = ty === 'time' ? { enableTime: true, noCalendar: true, dateFormat: 'H:i', time_24hr: true, allowInput: true, disableMobile: true }
+  var cfg = ty === 'time' ? { enableTime: true, noCalendar: true, dateFormat: 'H:i', time_24hr: true, allowInput: true, disableMobile: true, onReady: einvDtMark_, onChange: einvDtMark_, onClose: einvDtEmit_ }
     : { locale: einvEn_() ? 'default' : 'ar', dateFormat: 'Y-m-d', altInput: true, altFormat: 'd/m/Y', allowInput: true, disableMobile: true, minDate: mn, maxDate: mx,
-        onReady: function (sd, ds, inst) { einvDtFooter_(inst); } };
+        onReady: function (sd, ds, inst) { einvDtFooter_(inst); einvDtMark_(sd, ds, inst); }, onChange: einvDtMark_, onClose: einvDtEmit_ };
   try {
     if (cfg.locale === 'ar' && !(flatpickr.l10ns && flatpickr.l10ns.ar)) delete cfg.locale;
     var fp = flatpickr(el, cfg), a = fp && fp.altInput;
-    if (a) { a.setAttribute('dir', 'ltr'); a.style.direction = 'ltr'; a.setAttribute('placeholder', 'dd/mm/yyyy'); a.setAttribute('inputmode', 'numeric'); a.setAttribute('data-dt911', 'alt'); if (el.style.cssText) a.style.cssText += ';' + el.style.cssText + ';direction:ltr'; }
+    if (a) { a.setAttribute('dir', 'ltr'); a.style.direction = 'ltr'; a.setAttribute('placeholder', 'dd/mm/yyyy'); a.setAttribute('inputmode', 'numeric'); a.setAttribute('data-dt911', 'alt'); if (el.style.cssText) a.style.cssText += ';' + el.style.cssText + ';direction:ltr';
+      ['input', 'change'].forEach(function (t) { a.addEventListener(t, function () { einvDtAlt_(fp); }); }); }   // (V924) تقويم البرنامج الموحّد (mfDatePick) بيكتب في الخانة الظاهرة بس
     if (fp && fp.calendarContainer) { fp.calendarContainer.style.zIndex = '2147483601'; if (fp.config && fp.config.locale && fp.config.locale.firstDayOfWeek == null && cfg.locale !== 'ar') fp.set('locale', Object.assign({}, fp.config.locale, { firstDayOfWeek: 6 })); }
   } catch (e) { el.setAttribute('type', ty); try { console.warn('einvdate911', e); } catch (e2) { } }
   return true;
@@ -82642,6 +83090,8 @@ var KSW_DB_ = [
   ['einv_draft_w', 'other', '675', 'الفاتورة الإلكترونية: إنشاء/تحديث/حذف مسودات على بوابة الضرائب من تجهيز فواتير العمرة (المرحلة 1 — من غير توقيع ولا إرسال)', 'موقوف ⇒ الزرار معاينة بس ومفيش أي كتابة على البوابة ولا ربط'],
   ['einv_cancel', 'other', '715', 'الفاتورة الإلكترونية: 🚫 إلغاء مستند صادر على بوابة الضرائب (طلب إلغاء — المستلم يقدر يعترض خلال المدة)', 'مقفول ⇒ الزرار مش ظاهر ومفيش أي طلب إلغاء للبوابة (fail-closed: لازم «شغال» صريح)', 'def0'],
   ['einv_reject', 'other', '729', 'الفاتورة الإلكترونية: 🚫 رفض مستند مستلم على بوابة الضرائب (طلب رفض — المورد يقدر يعترض خلال المدة)', 'مقفول ⇒ الزرار مش ظاهر ومفيش أي طلب رفض للبوابة (fail-closed: لازم «شغال» صريح)', 'def0'],
+  ['einv_notif', 'other', '744', 'الفاتورة الإلكترونية: 📨 تنبيه (جرس + تليجرام) عند استلام أو إرسال فاتورة/إشعار دائن/إشعار مدين', 'مقفول ⇒ ولا تنبيه ولا تسجيل في einv_notif_sent (المستندات اللي تظهر وقت القفل مش هتتنبّه بعدين)'],
+  ['einv_notif_tg', 'other', '744', 'الفاتورة الإلكترونية: تنبيهات الفواتير على تليجرام (bot:einv_doc — بوت الحسابات)', 'مقفول ⇒ الجرس بس'],
   ['visa_st', 'masar', '677', 'مسار: تنبيه تجاوز مدة البرنامج / متأخر +90 يوم / الخروج من المملكة (الجرس + تليجرام) + شاشة التجاوزات', 'موقوف ⇒ مفيش رصد ولا تنبيه ولا شاشة'],
   ['visa_st_send', 'masar', '677', 'مسار: بوابة إرسال تنبيهات حالة المعتمرين (الجرس + تليجرام + زرار الملخص) — مقفولة أول تطبيق لحد نشر تحديث تليجرام', 'مقفول ⇒ الرصد والشاشة شغالين، والتحوّلات بتتعلّم «ما اتبعتش» من غير إرسال'],
   ['visa_st_res', 'masar', '685', 'مسار: تنبيه «🔄 تغيّرت حالة متجاوز — اتحلّت؟» (متجاوز/+90 اتحوّل لأي حالة تانية غير الخروج)', 'موقوف ⇒ مفيش تنبيه اتحلّت والمعلّق بيتعلّم «ما اتبعتش» · منع التكرار زي 677 بالظبط'],
@@ -82711,7 +83161,7 @@ var KSW_DEV_ = [
   ['v777_off_rdretry', 'perf', '', 'انتظار القراءات بدري 20 ث'], ['v778_off_rxd', 'perf', '', 'القراءات بالفرق'], ['v851_off_rxdo', 'perf', '', 'الفرق جوه الـ objects الكبيرة'], ['v815_off_rdretry', 'perf', '', 'إعادة محاولة القراءة'],
   ['v738_off_a7', 'perm', '', 'تجديد الجلسة من Postgres أولاً'], ['v738_off_perm42501', 'perm', '', 'رفض الصلاحية من غير ارتداد'], ['v738_off_permrt', 'perm', '', 'ذاكرة رفض الصلاحية'],
   ['v749_off_noperm', 'perm', '', 'منع الدخول لحساب بلا صلاحيات'], ['v761_off_exp', 'perm', '', 'تجديد الجلسة بمفتاح الجهاز'],
-  ['v757_off_xcauto', 'other', '', 'تطبيق ملفات الوزارة تلقائياً'], ['v760_off_attui', 'other', '', 'عارض المرفقات الموحّد'], ['v856_off_einv', 'other', '', 'شاشة الفاتورة الإلكترونية + إعداداتها'], ['v880_off_einvco', 'other', '', 'الفاتورة الإلكترونية: محرر الشركات + فلتر الشركة (646)'], ['v907_off_einvacc', 'other', '', 'الفاتورة الإلكترونية: حسابات البوابة الإضافية + عمود «الحساب» في الشركات (696)'], ['v883_off_codesco', 'other', '', 'الفاتورة الإلكترونية: الأكواد لكل شركة (عمود + فلتر، 649)']
+  ['v757_off_xcauto', 'other', '', 'تطبيق ملفات الوزارة تلقائياً'], ['v760_off_attui', 'other', '', 'عارض المرفقات الموحّد'], ['v856_off_einv', 'other', '', 'شاشة الفاتورة الإلكترونية + إعداداتها'], ['v924_off_einvnotif', 'other', '', 'الفاتورة الإلكترونية: عمود «🔔 تنبيهات» لكل شركة (744)'], ['v880_off_einvco', 'other', '', 'الفاتورة الإلكترونية: محرر الشركات + فلتر الشركة (646)'], ['v907_off_einvacc', 'other', '', 'الفاتورة الإلكترونية: حسابات البوابة الإضافية + عمود «الحساب» في الشركات (696)'], ['v883_off_codesco', 'other', '', 'الفاتورة الإلكترونية: الأكواد لكل شركة (عمود + فلتر، 649)']
 ];
 var KSW_ = { d: null, err: '', busy: false, q: '', offOnly: false, reload: false };
 function kswShowCard_() { var c = document.getElementById('svcCard-ksw'); if (c) c.classList.toggle('d-none', !(typeof hasPermission === 'function' && hasPermission('admin'))); }

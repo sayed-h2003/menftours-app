@@ -56,7 +56,15 @@ export const READ_OK: RegExp[] = [
   /^\/api\/v1\/documents\/search$/, /^\/api\/v1\/documents\/[0-9A-Za-z]{10,64}\/(details|pdf)$/, /^\/api\/v1\/codetypes\/requests\/my$/,   // (V4.879) api-portal
   /^\/api\/v1\/taxpayers\/\d{9}\/light$/, /^\/api\/v1\/taxpayers\/core\/light\/\d{9}$/,   // (V4.910 · einvxl910) بيانات ممول برقم التسجيل (زي «مستند جديد» على البوابة) — قراءة بس، من غير باراميترات
   /^\/api\/v1\/documents\/drafts$/, /^\/api\/v1\/documents\/drafts\/[0-9A-Za-z][0-9A-Za-z\-]{0,63}$/,   // (V4.891) المسودات — قراءة بس (القائمة + مسودة واحدة) — والباراميترات تحت (DRAFT_Q)
+  /^\/api\/v1\/latesubmissions\/(lookups|config|current\/requests|current\/request\/[0-9A-Za-z][0-9A-Za-z\-]{0,63})$/,   // (743 · V4.924 late924) ⏰ طلبات الإرسال المتأخر من البوابة (الأسباب/الإعداد/القائمة/طلب واحد) — الباراميترات تحت (LATE_Q)
 ];
+// (743 · V4.924 late924) ⏰ الإرسال المتأخر — مسارات بوابة الممولين (من ملف JS العلني للبوابة R-1105.3.1 — **الأشكال مش مجرّبة حيّاً لحد أول تشغيل**):
+//   GET lookups ⇒ {requestReasons:[{id, code, namePrimaryLang, nameSecondaryLang}]} · GET config ⇒ {requestQuota, requestDurationInHours, requestWindow}
+//   GET current/requests?RequestType=Invoice&Pn&Ps ⇒ صفحة {…, [requestNumber, requestType, activeFrom, activeTo, requestedBy, reason]} · GET current/request/{no} ⇒ واحد
+//   POST current/request {requestType:'Invoice', reasonId, customReason} (Content-Type: application/json-patch+json · Accept: text/plain) ⇒ {requestNumber, consumedQuota, remainingQuota}
+export const LATE_LIST = /^\/api\/v1\/latesubmissions\/current\/requests$/, LATE_RO = /^\/api\/v1\/latesubmissions\/(lookups|config|current\/request\/[0-9A-Za-z][0-9A-Za-z\-]{0,63})$/;
+const LATE_Q: Record<string, RegExp> = { RequestType: /^(Invoice|Receipt)$/, Pn: /^\d{1,3}$/, Ps: /^\d{1,3}$/ };
+export const LATE_W_OK = /^\/api\/v1\/latesubmissions\/current\/request$/;   // POST بس تحت purpose 'latereq'
 // (V4.891) باراميترات المسودات المسموحة بالظبط: القائمة = OrderBy (+ Ps/Pn اختياري) · المسودة الواحدة = من غير باراميترات
 export const TP_RE = /^\/api\/v1\/taxpayers\/(\d{9}\/light|core\/light\/\d{9})$/;   // (V4.910 · einvxl910)
 export const DRAFT_LIST = /^\/api\/v1\/documents\/drafts$/, DRAFT_ONE = /^\/api\/v1\/documents\/drafts\/[0-9A-Za-z][0-9A-Za-z\-]{0,63}$/;
@@ -86,7 +94,7 @@ export class Blocked extends Error { constructor(m: string) { super('blocked: ' 
 export type Ctx = { fetch: typeof fetch; rpc: (fn: string, body: unknown) => Promise<any>; sleep: (ms: number) => Promise<void>; now: () => number; mac?: (s: string) => Promise<string>; E?: { id: string; api: string; portal: string } };
 
 // ── الحارس: كل طلب بيعدّي من هنا ──
-export type Purpose = 'read' | 'login' | 'draftw' | 'sign' | 'submit' | 'cancel' | 'reject';   // (729 · V4.919 einvrej) 'reject'
+export type Purpose = 'read' | 'login' | 'draftw' | 'sign' | 'submit' | 'cancel' | 'reject' | 'latereq';   // (729 · V4.919 einvrej) 'reject' · (743 · V4.924) 'latereq'
 export function guard(method: string, url: string, E: { id: string; api: string; portal: string }, purpose: Purpose = 'read'): 'api' | 'id' | 'portal' {
   let u: URL; try { u = new URL(url); } catch { throw new Blocked('url'); }
   const o = u.origin, m = method.toUpperCase();
@@ -96,11 +104,14 @@ export function guard(method: string, url: string, E: { id: string; api: string;
     if (purpose === 'submit' && !u.search && ((m === 'POST' && SUBMIT_OK.test(u.pathname)) || (m === 'DELETE' && DRAFT_ONE.test(u.pathname)))) return 'api';   // (684) الإرسال + حذف المسودة بعد القبول
     if (m === 'PUT' && purpose === 'cancel' && !u.search && CANCEL_OK.test(u.pathname)) return 'api';   // (715) طلب إلغاء مستند صادر بس
     if (m === 'PUT' && purpose === 'reject' && !u.search && CANCEL_OK.test(u.pathname)) return 'api';   // (729 · V4.919 einvrej) طلب رفض مستند مستلم بس (نفس المسار، جسم status:"rejected")
+    if (m === 'POST' && purpose === 'latereq' && !u.search && LATE_W_OK.test(u.pathname)) return 'api';   // (743 · V4.924 late924) طلب إرسال متأخر جديد بس
     if (m !== 'GET') throw new Blocked(m + ' ' + u.pathname);
     if (!READ_OK.some((r) => r.test(u.pathname))) throw new Blocked('GET ' + u.pathname);
     if (DRAFT_LIST.test(u.pathname)) { for (const [k, v] of u.searchParams) if (!DRAFT_Q[k] || !DRAFT_Q[k].test(v)) throw new Blocked('GET ' + u.pathname + ' ?' + k); if (!u.searchParams.has('OrderBy')) throw new Blocked('GET ' + u.pathname + ' OrderBy'); }   // (V4.891)
     if (DRAFT_ONE.test(u.pathname) && u.search) throw new Blocked('GET ' + u.pathname + ' ?');
     if (TP_RE.test(u.pathname) && u.search) throw new Blocked('GET ' + u.pathname + ' ?');   // (V4.910)
+    if (LATE_LIST.test(u.pathname)) { for (const [k, v] of u.searchParams) if (!LATE_Q[k] || !LATE_Q[k].test(v)) throw new Blocked('GET ' + u.pathname + ' ?' + k); if (!u.searchParams.has('RequestType')) throw new Blocked('GET ' + u.pathname + ' RequestType'); }   // (743 · V4.924)
+    if (LATE_RO.test(u.pathname) && u.search) throw new Blocked('GET ' + u.pathname + ' ?');   // (743 · V4.924)
     return 'api';
   }
   if (o === new URL(E.id).origin) {
@@ -439,14 +450,14 @@ export class Session {
     return { st: 401, loc: '', ct: '', text: '', j: null };
   }
   // (675) كتابة على البوابة — المسودات بس (WRITE_OK بـ purpose 'draftw')؛ نفس الهدوء PACE_MS والحد MAX_CALLS و401 ⇒ تجديد مرة واحدة. الجسم JSON (أو من غيره في DELETE).
-  async write(method: 'POST' | 'PUT' | 'DELETE', path: string, body?: any, purpose: 'draftw' | 'sign' | 'submit' | 'cancel' | 'reject' = 'draftw'): Promise<Res> {
+  async write(method: 'POST' | 'PUT' | 'DELETE', path: string, body?: any, purpose: 'draftw' | 'sign' | 'submit' | 'cancel' | 'reject' | 'latereq' = 'draftw', hdr: Record<string, string> = {}): Promise<Res> {   // (743 · V4.924) hdr = Content-Type/Accept مختلفين (زي متصفح البوابة في الإرسال المتأخر)
     if (++this.calls > MAX_CALLS) return { st: -1, loc: '', ct: '', text: '', j: null, err: 'max-calls' };
     const url = this.E.api + path;
     guard(method, url, this.E, purpose);   // قبل أي دخول — أي مسار برّه WRITE_OK/SIGN_OK/SUBMIT_OK (حسب الغرض) ⇒ Blocked هنا
     const txt = body === undefined ? undefined : JSON.stringify(body);
     for (let i = 0; i < 2; i++) {
       const at = await this.token(); if (!at) return { st: -2, loc: '', ct: '', text: '', j: null, err: 'login' };
-      const r = await http(this.ctx, this.E, method, url, { purpose, body: txt, hdr: { Authorization: 'Bearer ' + at, ...(txt !== undefined ? { 'Content-Type': 'application/json' } : {}) } });
+      const r = await http(this.ctx, this.E, method, url, { purpose, body: txt, hdr: { Authorization: 'Bearer ' + at, ...(txt !== undefined ? { 'Content-Type': 'application/json' } : {}), ...hdr } });
       await this.ctx.sleep(PACE_MS);
       if (r.st === 401 && i === 0) { if (this.s) this.s.exp = 0; continue; }
       if (r.st === 429) await this.ctx.sleep(5000);
@@ -1772,4 +1783,125 @@ export async function runReject(ctx: Ctx, who: string, body: any, check = false)
   } else msg = 'رد البوابة مش واضح (' + r.st + ') — راجع حالة المستند بالمزامنة قبل أي محاولة تانية';
   await ctx.rpc('einv_reject_rec', { p: { id: bg.id, rin: co, st, http: r.st, code, err: st === 'requested' || st === 'rejected' ? '' : msg.slice(0, 300), pst, rreq, until } });
   return done(A, { st, http: r.st, code, pst, why: reason }, { status: 200, json: { ok: st === 'requested' || st === 'rejected', st, code: code || undefined, msg, pst: pst || undefined, rreq: rreq || undefined, until: until || undefined } });
+}
+
+// ══════════ (743 · V4.924 late924) ⏰ طلب الإرسال المتأخر — من البوابة نفسها (طلب المالك 22/12: «الطلب ما بيظهرش على البوابة… اجعل الأسباب والحالة والفترة زي البوابة بالظبط») ══════════
+// المصدر: ملف JS العلني لبوابة الممولين (R-1105.3.1) + ملف اللغة /locales/ar/lateRequests.json — **أشكال الردود مش مجرّبة حيّاً** (بنقراها بتسامح: result/items/data).
+//   • القواعد زي البوابة: سبب من القائمة (lookups) أو «سبب آخر» 10–100 حرف من غير رموز خاصة (! ؛ # % ^ & …) ولا مسافات متتالية ولا مسافة في الأول/الآخر.
+//   • الحالة مشتقة: Active (دلوقتي بين activeFrom وactiveTo) / Closed (activeTo عدّى) / Disabled (المصلحة موقفة الطلبات للممول) · طلب جديد ممنوع وفيه طلب نشط · الحصة سنوية (requestQuota).
+//   • late_lookups {co} ⇒ الأسباب + الإعداد · late_list {co} ⇒ القائمة (بصفحات ≤ LATE_PAGES) + الإعداد ⇒ مزامنة لقاعدتنا (einv_late_req a:'sync' بمفتاح الخدمة) · late_get {co, no} ⇒ طلب واحد
+//   • late_create {co, reasonId | customReason, confirm:'late:<co>'} ⇒ فحص حي (نشط؟ الحصة؟) ⇒ POST ⇒ قراءة الطلب الجديد ⇒ مزامنة ⇒ تسجيل. الرد من غير أسرار، والتوكن ما بيتسجّلش أبداً.
+export const LATE_PAGES = 5, LATE_PS = 20, LATE_TYPE = 'Invoice';
+export const LATE_AR: Record<string, string> = {
+  reason: 'اكتب السبب: 10–100 حرف، من غير رموز خاصة (! ؛ # % ^ & …) ولا مسافات متتالية ولا مسافة في الأول أو الآخر', rid: 'اختار سبباً من قائمة البوابة أو اكتب سبباً آخر', confirm: 'التأكيد ناقص',
+  active: 'فيه طلب إرسال متأخر نشط دلوقتي — البوابة مش بتقبل طلب جديد قبل ما ينتهي', quota: 'خلّصت طلبات الإرسال المتأخر للسنة دي على البوابة', disabled: 'طلبات الإرسال المتأخرة للفواتير متوقفة بواسطة مصلحة الضرائب لهذا الممول — تواصل مع المصلحة',
+  off: 'إرسال طلب الإرسال المتأخر للبوابة موقوف من مفاتيح الإيقاف (einv_latereq_w)', login: 'الدخول للبوابة فشل', shape: 'رد البوابة بشكل مش متوقع — راجع الطلب على البوابة', Forbidden: 'البوابة رفضت (403): ليس لديك إذن لإنشاء طلب جديد أو الطلبات متوقفة للممول',
+};
+// نص «سبب آخر» زي شروط البوابة (reasonText rules) ⇒ النص المقبول أو '' · الرموز الخاصة = أي حاجة مش حرف/رقم (بأي لغة) أو مسافة أو . , - ( ) / ؟ ،
+const LATE_BAD_RE = /[^\p{L}\p{N}\p{M} .,\-()\/؟،:]/u;
+export function lateReasonText(txt: any): string {
+  const t = String(txt ?? '');
+  if (t !== t.trim() || /\s{2,}/.test(t) || /[\u0000-\u001f\u007f]/.test(t) || LATE_BAD_RE.test(t)) return '';
+  return t.length >= 10 && t.length <= 100 ? t : '';
+}
+export type LateRow = { no: string; from: string; to: string; by: string; reason: string; rid: number | null; status: 'Active' | 'Closed' | 'Disabled' | '' };
+export function lateStatus(_from: string, to: string, nowMs: number): LateRow['status'] { const t = msOf(to); if (!isFinite(t)) return ''; return t <= nowMs ? 'Closed' : 'Active'; }   // البوابة: نشط لحد activeTo، وبعدها مغلق (اللي لسه ما بدأش نادر — بيتعرض نشط)
+export function lateRowOf(x: any, nowMs: number): LateRow | null {
+  if (!x || typeof x !== 'object') return null;
+  const no = str(pk1(x, 'requestNumber', 'requestNo', 'number', 'id'), 64) || '';
+  if (!/^[0-9A-Za-z][0-9A-Za-z\-]{0,63}$/.test(no)) return null;
+  const from = str(pk1(x, 'activeFrom', 'startDate', 'from'), 40) || '', to = str(pk1(x, 'activeTo', 'endDate', 'to'), 40) || '';
+  const rid = num(pk1(x, 'reasonId', 'reason.id'));
+  return { no, from, to, by: str(pk1(x, 'requestedBy', 'createdBy', 'requester'), 120) || '', reason: str(pk1(x, 'reasonText', 'reason.namePrimaryLang', 'reason.name', 'customReason', 'reason'), 200) || '', rid: rid != null ? Math.trunc(rid) : null,
+    status: String(pk1(x, 'status') || '').toLowerCase() === 'disabled' ? 'Disabled' : lateStatus(from, to, nowMs) };
+}
+export function lateCfgPortal(j: any): { quota: number | null; hours: number | null; window: number | null } {
+  const r = j && typeof j === 'object' && j.result && typeof j.result === 'object' ? j.result : j;
+  return { quota: num(pk1(r, 'requestQuota', 'quota')), hours: num(pk1(r, 'requestDurationInHours', 'durationInHours', 'hours')), window: num(pk1(r, 'requestWindow', 'windowDays', 'window')) };
+}
+export function lateReasonsOf(j: any): { id: number; code: string; ar: string; en: string }[] {
+  const r = j && typeof j === 'object' && j.result && typeof j.result === 'object' && !Array.isArray(j.result) ? j.result : j;
+  const a: any[] = Array.isArray(r?.requestReasons) ? r.requestReasons : Array.isArray(r?.reasons) ? r.reasons : rowsOf(r);
+  return a.slice(0, 50).map((x) => ({ id: Math.trunc(num(x?.id) ?? -1), code: str(x?.code, 40) || '', ar: str(pk1(x, 'namePrimaryLang', 'nameAr', 'name'), 200) || '', en: str(pk1(x, 'nameSecondaryLang', 'nameEn'), 200) || '' })).filter((x) => x.id >= 0 && (x.ar || x.en));
+}
+// العدد الإجمالي من غلاف الصفحة (metadata.totalCount / totalCount) — لو مش موجود ⇒ null
+const lateTotalOf = (j: any): number | null => num(pk1(j, 'metadata.totalCount', 'result.metadata.totalCount', 'totalCount', 'total', 'metadata.total'));
+const lateIsDisabled = (r: Res) => r.st === 403 || (r.st === 200 && r.j && typeof r.j === 'object' && (r.j.isDisabled === true || r.j.disabled === true || String(r.j.status || '').toLowerCase() === 'disabled'));
+export type LateOp = 'lookups' | 'list' | 'get' | 'create';
+export async function runLate(ctx: Ctx, who: string, body: any, op: LateOp): Promise<{ status: number; json: any }> {
+  const co = String(body?.co || ''); if (!/^\d{9}$/.test(co)) return { status: 400, json: { ok: false, err: 'co' } };
+  let rid: number | null = null, txt = '';
+  if (op === 'create') {   // التحقق قبل أي نداء للبوابة
+    rid = /^\d{1,9}$/.test(String(body?.reasonId ?? '')) ? Number(body.reasonId) : null; txt = lateReasonText(body?.customReason);
+    if (rid == null && body?.customReason != null && String(body.customReason) !== '' && !txt) return { status: 400, json: { ok: false, err: 'reason', msg: LATE_AR.reason } };
+    if (rid == null && !txt) return { status: 400, json: { ok: false, err: 'rid', msg: LATE_AR.rid } };
+    if (String(body?.confirm || '') !== 'late:' + co) return { status: 400, json: { ok: false, err: 'confirm', msg: LATE_AR.confirm } };
+  }
+  const no = op === 'get' ? String(body?.no || '') : ''; if (op === 'get' && !/^[0-9A-Za-z][0-9A-Za-z\-]{0,63}$/.test(no)) return { status: 400, json: { ok: false, err: 'no' } };
+  const z = await signSess(ctx, co); if ('err' in z) return z.err as any;
+  const env = z.env, A = 'late_' + op, nowMs = ctx.now();
+  const done = async (info: any, out: { status: number; json: any }) => { await signDone(ctx, z, who); await ctx.rpc('einv_audit_add', { p_who: who, p_act: A, p_info: { co, env, ...info } }); return out; };
+  const loginErr = () => ({ status: 409, json: { ok: false, err: z.S.failed?.co ? 'co' : z.S.failed?.stop || 'login', msg: z.S.failed?.why || (z.S.failed?.stop ? STOP_MSG[z.S.failed.stop] : LATE_AR.login) } });
+  // الإعداد (الحصة/المدة/النافذة) — بيتقرا في كل العمليات
+  const cf = await z.S.get('/api/v1/latesubmissions/config');
+  if (cf.st === -2) return done({ st: 'login' }, loginErr());
+  const cfg = cf.st === 200 ? lateCfgPortal(cf.j) : { quota: null, hours: null, window: null }, dis = lateIsDisabled(cf);
+  if (cf.st === 200 && cfg.quota == null && cfg.window == null) console.log('einv late: unexpected config shape', keysOf(cf.j));
+  if (op === 'lookups') {
+    const lk = await z.S.get('/api/v1/latesubmissions/lookups');
+    if (lk.st === -2) return done({ st: 'login' }, loginErr());
+    const reasons = lk.st === 200 ? lateReasonsOf(lk.j) : [];
+    if (lk.st === 200 && !reasons.length) console.log('einv late: unexpected lookups shape', keysOf(lk.j));
+    return done({ st: lk.st, n: reasons.length, cst: cf.st }, { status: 200, json: { ok: lk.st === 200 && cf.st === 200, reasons, cfg, dis: dis || undefined, st: lk.st === 200 ? undefined : 'lookups ' + lk.st } });
+  }
+  if (op === 'get') {
+    const g = await z.S.get('/api/v1/latesubmissions/current/request/' + no);
+    if (g.st === -2) return done({ st: 'login' }, loginErr());
+    const x = g.st === 200 ? (g.j && typeof g.j === 'object' && g.j.result && typeof g.j.result === 'object' ? g.j.result : g.j) : null, r = lateRowOf(x, nowMs);
+    if (g.st === 200 && !r) console.log('einv late: unexpected request shape', keysOf(g.j));
+    return done({ st: g.st, no, ok: !!r }, { status: g.st === 404 ? 404 : 200, json: { ok: !!r, r: r ? { ...r, tpAr: str(pk1(x, 'taxpayerNamePrimaryLang'), 200) || undefined, tpEn: str(pk1(x, 'taxpayerNameSecondaryLang'), 200) || undefined, type: str(pk1(x, 'requestType'), 20) || undefined } : undefined, cfg, err: r ? undefined : g.st === 404 ? 'nf' : g.st === 200 ? 'shape' : 'st ' + g.st } });
+  }
+  // القائمة (بصفحات — الطلب الأحدث الأول زي البوابة)
+  const rows: LateRow[] = []; let bad = '', total: number | null = null, lst = 0;
+  for (let pn = 1; pn <= LATE_PAGES; pn++) {
+    const r = await z.S.get('/api/v1/latesubmissions/current/requests', { RequestType: LATE_TYPE, Pn: pn, Ps: LATE_PS });
+    lst = r.st; if (r.st === -2) return done({ st: 'login' }, loginErr());
+    if (r.st !== 200) { if (!lateIsDisabled(r)) bad = 'st ' + r.st; break; }
+    const rs = rowsOf(r.j); if (!rs.length && r.j && typeof r.j === 'object' && !Array.isArray(r.j) && !['result', 'data', 'items', 'value'].some((k) => k in r.j)) bad = 'top:' + keysOf(r.j);
+    for (const x of rs) { const w = lateRowOf(x, nowMs); if (w) rows.push(w); else if (!bad) bad = 'row:' + keysOf(x); }
+    if (total == null) total = lateTotalOf(r.j);
+    if (rs.length < LATE_PS || (total != null && rows.length >= total)) break;
+  }
+  if (bad) console.log('einv late: unexpected list shape', bad.slice(0, 300));   // أسماء المفاتيح بس
+  const disAll = dis || lateIsDisabled({ st: lst, loc: '', ct: '', text: '', j: null });
+  if (disAll) for (const w of rows) w.status = 'Disabled';
+  const yr = cairoDay(nowMs).slice(0, 4), used = rows.filter((w) => w.from.slice(0, 4) === yr).length, left = cfg.quota != null ? Math.max(cfg.quota - used, 0) : null;   // الحصة سنوية (افتراض: السنة الميلادية لـactiveFrom)
+  const active = rows.find((w) => w.status === 'Active') || null;
+  const sync = async (list: LateRow[]) => { try { const s = await ctx.rpc('einv_late_req', { p: { a: 'sync', rin: co, env, cfg: { quota: cfg.quota, hours: cfg.hours, window: cfg.window }, rows: list.slice(0, 100) } }); return s && typeof s === 'object' && s.ok ? { ins: s.ins, upd: s.upd } : { err: String(s?.err || s?.message || 'rpc').slice(0, 80) }; } catch (e) { return { err: String((e as Error)?.message || e).slice(0, 80) }; } };
+  if (op === 'list') {
+    const sy = lst === 200 ? await sync(rows) : undefined;
+    return done({ st: lst, n: rows.length, used, left, act: !!active, ...(bad ? { shape: bad.slice(0, 120) } : {}) }, { status: 200, json: { ok: lst === 200 || disAll, rows, cfg, used, left, dis: disAll || undefined, active: active?.no, sync: sy, st: lst === 200 ? undefined : 'list ' + lst, shape: bad ? bad.slice(0, 120) : undefined } });
+  }
+  // late_create — فحص حي قبل الكتابة
+  if (disAll) return done({ st: 'refused', why: 'disabled' }, { status: 409, json: { ok: false, err: 'disabled', msg: LATE_AR.disabled, rows, cfg } });
+  if (lst !== 200) return done({ st: 'refused', why: 'list ' + lst }, { status: 502, json: { ok: false, err: 'st ' + lst, msg: 'البوابة ما ردّتش بقائمة الطلبات (' + lst + ') — ما اتبعتش طلب جديد', cfg } });
+  if (active) return done({ st: 'refused', why: 'active', no: active.no }, { status: 409, json: { ok: false, err: 'active', msg: LATE_AR.active, active: active.no, rows, cfg } });
+  if (left === 0) return done({ st: 'refused', why: 'quota', used }, { status: 409, json: { ok: false, err: 'quota', msg: LATE_AR.quota + ' (' + used + '/' + cfg.quota + ')', rows, cfg, used, left } });
+  const payload = { requestType: LATE_TYPE, reasonId: rid ?? 0, customReason: txt };
+  const w = await z.S.write('POST', '/api/v1/latesubmissions/current/request', payload, 'latereq', { 'Content-Type': 'application/json-patch+json', Accept: 'text/plain' });
+  let st = 'unknown', msg = '', newNo = '', consumed: number | null = null, remaining: number | null = null, row: LateRow | null = null, code = '';
+  if (w.st >= 200 && w.st < 300) {
+    const j = w.j && typeof w.j === 'object' ? (w.j.result && typeof w.j.result === 'object' ? w.j.result : w.j) : null;
+    newNo = str(pk1(j, 'requestNumber', 'requestNo', 'number'), 64) || (typeof w.j === 'string' || typeof w.j === 'number' ? String(w.j).slice(0, 64) : '') || (w.text && /^[0-9A-Za-z\-]{1,64}$/.test(w.text.trim()) ? w.text.trim() : '');
+    consumed = num(pk1(j, 'consumedQuota')); remaining = num(pk1(j, 'remainingQuota'));
+    st = 'created'; msg = 'اتبعت طلب الإرسال المتأخر للبوابة' + (newNo ? ' — رقم الطلب ' + newNo : '');
+    if (newNo && /^[0-9A-Za-z][0-9A-Za-z\-]{0,63}$/.test(newNo) && z.S.calls < MAX_CALLS - 1) { const g = await z.S.get('/api/v1/latesubmissions/current/request/' + newNo); if (g.st === 200) row = lateRowOf(g.j && typeof g.j === 'object' && g.j.result && typeof g.j.result === 'object' ? g.j.result : g.j, ctx.now()); }
+    if (!row && newNo) row = { no: newNo, from: new Date(ctx.now()).toISOString(), to: cfg.hours != null ? new Date(ctx.now() + cfg.hours * 3600e3).toISOString() : '', by: who, reason: txt, rid, status: 'Active' };
+  } else if (w.st === 429 || w.st === 503 || w.st === -2 || w.st === -1) {
+    st = 'failed'; msg = w.st === -2 ? 'الدخول للبوابة فشل — ما اتبعتش' : w.st === -1 ? 'وصل لحد النداءات — ما اتبعتش' : 'البوابة مشغولة (' + w.st + ') — ما اتنفذش، جرّب بعد شوية';
+  } else if (w.st >= 400 && w.st < 500 && w.st !== 408) {
+    st = 'rejected'; const pe = portalErr(w); code = w.st === 403 ? 'Forbidden' : String((w.j && (w.j.error?.code || w.j.code)) || '').slice(0, 60); msg = LATE_AR[code] || pe.msg;
+  } else msg = 'رد البوابة مش واضح (' + w.st + ') — افتح «⏰ طلبات الإرسال المتأخر» تاني وشوف القائمة قبل أي محاولة تانية';
+  const sy = row ? await sync([row, ...rows]) : undefined;
+  return done({ st, http: w.st, code, no: newNo, rid, why: txt ? 'custom' : 'list', consumed, remaining }, { status: 200, json: { ok: st === 'created', st, no: newNo || undefined, consumed, remaining, code: code || undefined, msg, row: row || undefined, sync: sy } });
 }

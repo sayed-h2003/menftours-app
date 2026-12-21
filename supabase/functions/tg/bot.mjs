@@ -916,7 +916,7 @@ function chunks(chat, text) {
 }
 
 // ===== تنبيهات بوت الحسابات (125) — نقل _glBotFmt_ / _glBotHead_ / _glBotLinesTxt_ / _glBotGroups_ / _glBotBase_ / _glAmtTxt_ =====
-const GLB_EVENTS_DEF = { vch_new: true, entry_edit: true, entry_void: true, cd_new: true, stmt: false, cs_fix_daily: true, custody_err: true, eu_pkg: true, eu_req: true, eu_daily: true, bm_alert: true, bm_bal: true, cs_row: true, cs_orphan: true, cs_recon: true };
+const GLB_EVENTS_DEF = { vch_new: true, entry_edit: true, entry_void: true, cd_new: true, stmt: false, cs_fix_daily: true, custody_err: true, eu_pkg: true, eu_req: true, eu_daily: true, bm_alert: true, bm_bal: true, cs_row: true, cs_orphan: true, cs_recon: true, einv_doc: true };   // (744) einv_doc: فاتورة/إشعار إلكتروني وارد أو صادر
 function glbGroups(p) {
   const by = {}, order = [];
   (p.ls || []).forEach((l) => { const k = String(l[1]); if (!by[k]) { by[k] = { name: k, parts: [], tag: '', dr: 0, cr: 0, ok: true }; order.push(k); }
@@ -992,6 +992,19 @@ export function glAlertText(kind, p, cfg) {
   if (t === 'custody_err') return '👜 <b>عهدة تحتاج مراجعة</b> — ' + esc(p.name) + '\n' + p.n + ' صف بالشيت لم يُقيَّد (حساب غير معروف أو بيانات ناقصة) — راجعها من شاشة العهد.';
   // 🕋 (593 · V4.844) بوابة العمرة: تغيّر حالة رحلة / طلب إضافة رصيد / ملخص الصبح
   if (t === 'eu_pkg' || t === 'eu_req' || t === 'eu_daily') return euAlertText(t, p);
+  // 📨 (744 · V4.924) فاتورة إلكترونية / إشعار دائن / إشعار مدين — 📥 واردة (شركتنا المستلم) أو 📤 صادرة (إرسالنا اتقبل / بقت صالحة في المزامنة) — نفس نص الجرس
+  //   التوجيه (679): payload.nrk = einv_in | einv_out ⇒ index.ts بيقرأ cfg.nr[nrk] (مقفول/جرس بس ⇒ مفيش تليجرام · جروب تاني ⇒ هناك)
+  if (t === 'einv_doc') {
+    const TY = { I: 'فاتورة', C: 'إشعار دائن', D: 'إشعار مدين' }, ty = String(p.ty || '').toUpperCase(), tyn = TY[ty] || (p.ty ? String(p.ty) : 'مستند'), fem = tyn === 'فاتورة', inn = p.dir === 'in';
+    const ST = { valid: 'صالحة ✅', invalid: 'غير صالحة ❌', submitted: 'مُرسلة (قيد التحقق)', cancelled: 'ملغاة', rejected: 'مرفوضة', accepted: 'مقبولة على البوابة (قيد التحقق)' }, stn = ST[String(p.st || '').toLowerCase()] || esc(p.st || '—');
+    const who = (o, d) => o && (o.nm || o.rin) ? '<b>' + esc(o.nm || d || 'غير محدد') + '</b>' + (o.rin ? ' (<code>' + esc(o.rin) + '</code>)' : '') : '';
+    const dt = (d) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || '')); return m ? m[3] + '/' + m[2] + '/' + m[1] : ''; };
+    const amt = p.total != null && p.total !== '' && !isNaN(+p.total) ? glFmt(+p.total) + ' ' + esc(p.cur || 'EGP') : '';
+    const head = (inn ? '📥 ' : '📤 ') + '<b>' + tyn + (fem ? ' إلكترونية' : ' إلكتروني') + (inn ? (fem ? ' واردة' : ' وارد') : (fem ? ' صادرة' : ' صادر')) + '</b>' + (p.env === 'preprod' ? ' <i>(بيئة تجريبية)</i>' : '') + ' — ' + (who(p.co, 'شركتنا') || 'شركتنا');
+    const L = [p.iid ? '🔢 رقم <b>' + esc(p.iid) + '</b>' : '', amt ? '💰 ' + amt : '', dt(p.issued) ? '📅 ' + dt(p.issued) : '', '🚦 ' + stn].filter(Boolean).join(' · ');
+    return head + (who(p.cp) ? '\n' + (inn ? '👤 من: ' : '👤 إلى: ') + who(p.cp) : '') + '\n' + L +
+      '\n<i>الفاتورة الإلكترونية ← ' + (inn ? 'المستلمة' : 'المصدرة') + (p.uuid ? ' · <code>' + esc(String(p.uuid).slice(0, 12)) + '…</code>' : '') + '</i>';
+  }
   // 🧾 (740 · V4.922) شيت الخزينة/البنك: صفوف اتمسحت · تعديل في مبلغ/تاريخ · دفعة ناقصة (mass) · دفعة كبيرة (big — أكتر من حد السجل) — رسالة واحدة للدفعة
   if (t === 'cs_row') {
     const R = Array.isArray(p.rows) ? p.rows : [], Mo = Array.isArray(p.mods) ? p.mods : [], nm = esc(p.name || p.code || '—'), cd = ' (' + esc(p.code) + ')';

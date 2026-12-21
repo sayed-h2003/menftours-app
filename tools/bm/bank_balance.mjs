@@ -154,12 +154,15 @@ function onResponse(resp) {
     let body = null; try { body = await resp.json(); } catch { return; }
     if (!body || typeof body !== 'object') return;
     R.login._authBody = otpFlag(body) ? 'otp' : 'plain';
+    { const am = authMsg(body); if (am) R.login.auth_msg = am; R.login.auth_keys = Object.keys(body).filter((k) => /^[A-Za-z_][A-Za-z0-9_]{0,30}$/.test(k) && !/token|secret|pass|cif|session/i.test(k)).slice(0, 12); }   // (bmfix 22/12 ب) رسالة الرد + أسماء الحقول بس
     for (const t of findTokens(body)) addSecret(t);
     if (!CIF) { const c = findCif(body); if (c) { CIF = c; addSecret(c); } }
   })().catch(() => {});
 }
 function findTokens(v, d = 0) { const o = []; if (!v || typeof v !== 'object' || d > 4) return o; for (const k of Object.keys(v)) { const x = v[k]; if (typeof x === 'string' && x.length >= 16 && /token|jwt|session|access|refresh|bearer/i.test(k)) o.push(x); else if (x && typeof x === 'object') o.push(...findTokens(x, d + 1)); } return o; }
 const YES = (x) => x === true || /^(true|y|yes|1|required)$/i.test(String(x));
+// (bmfix 22/12 ب) رسالة/حالة رد الدخول (نص قصير من غير أرقام طويلة) — زي bank_transfer.mjs
+function authMsg(b) { for (const k of ['message', 'status', 'statusMessage', 'errorMessage', 'error', 'description', 'msg']) { const v = b && b[k]; if (typeof v === 'string' && v.trim() && v.length <= 160 && !/\d{4,}/.test(v)) return v.replace(/\s+/g, ' ').trim().slice(0, 100); } return ''; }
 function otpFlag(v, d = 0) { if (!v || typeof v !== 'object' || d > 4) return false; for (const k of Object.keys(v)) { const x = v[k]; if (/^(otp|mfa|2fa|two[-_]?factor|sms)[-_]?(is)?[-_]?(required|needed|pending)$|^(is|requires?)[-_]?(otp|mfa|2fa|two[-_]?factor)([-_]?required)?$|challenge[-_]?(required|type|id|name)?$/i.test(k) && (YES(x) || (/challenge/i.test(k) && typeof x === 'string' && x.length > 0 && !/^(none|false|n|no)$/i.test(x)))) return true; if (x && typeof x === 'object' && otpFlag(x, d + 1)) return true; } return false; }
 
 // ===== أدوات الصفحة =====
@@ -249,7 +252,9 @@ async function doLogin(base, user, pw, utype) {
   await page.waitForLoadState('networkidle', { timeout: 20000 }).catch(() => {});
   await calm(1000, 600);   // (bmfix 22/12) كان calm(1500, 1000)
   await checkGate('after-login');
-  if (await isLoginPage()) throw new Stop('login_failed', 'still-on-login');
+  // (bmfix 22/12 ب) الصفحة ممكن تفضل على نموذج الدخول لحظات بعد رد 200 ⇒ استنى لحد 8 ث قبل ما نحكم «still-on-login»، وسجّل رسالة البنك (من غير أرقام)
+  for (let w = 0; w < 16 && (await isLoginPage()); w++) await sleep(500);
+  if (await isLoginPage()) { R.login.page_msg = await pageMsg(); throw new Stop('login_failed', 'still-on-login'); }
   R.login.st = 'ok'; R.login.ms = Date.now() - t0;
   log('login ok');
 }
@@ -1038,7 +1043,7 @@ async function txScan() {
   // (V4.873 · تسريع) «داخل بنك مصر» بالنداء المباشر بيرجع 400 دايماً ⇒ بنجيبه من صفحات البنك (txNav) بس
   // (bmfix 22/12) «داخل بنك مصر» بالنداء المباشر محتاج param transferType (OWN = بين حساباتي · IBM = لمستفيد داخل البنك) — ENDPOINTS.md §3 — GET بس، نداء واحد كل ثانية.
   //  افتراضياً مقفول (BM_TXSCAN_IN مش '1' ⇒ 0) لحد ما المالك يوافق — التشغيل سطر واحد في bank-balance.yml (BM_TXSCAN_IN) أو متغير المستودع BM_TXSCAN_IN=1.
-  const TXIN = env.BM_TXSCAN_IN === '1', TX_IN_TYPES = ['OWN', 'IBM'];
+  const TXIN = env.BM_TXSCAN_IN !== '0', TX_IN_TYPES = ['OWN', 'IBM'];   // (bmfix 22/12 ب · طلب المالك) شغال افتراضياً — من غيره التحويلات داخل بنك مصر بتفضل «مقدَّم للتصريح» للأبد؛ الإيقاف BM_TXSCAN_IN=0
   for (const [k, base] of TX_EPS) {
     if (k === 'inside') { if (!TXIN) continue; for (const s of TX_ST) for (const tt of TX_IN_TYPES) { await one(k, s, base.replace('{cif}', CIF) + s + '?transferType=' + tt, tt); await sleep(750); } }
     else for (const s of TX_ST) await one(k, s, base.replace('{cif}', CIF) + s);
