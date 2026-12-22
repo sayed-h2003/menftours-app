@@ -732,9 +732,49 @@ async function subClick(list, why) {
   const info = await loc.evaluate(D.elemInfo).catch(() => null);
   if (SUB_DENY_CLICK.test(JSON.stringify(info || ''))) { R.tx.refused = why; throw new DryRefuse(why, 'sub-deny'); }
   SUB.clicks[why] = 1;
-  try { await loc.click({ timeout: 8000 }); } catch (e) { if (e instanceof Stop) throw e; return { st: 'click-fail' }; }
-  return { st: 'ok' };
+  // (931 · #522) «استمر» ما اتداسش (click-fail) ⇒ تشخيص الزرار (النص/مقفول/pointer-events/مكانه/مين فوقه) + حلول آمنة:
+  //  حاجة تانية فوقه (درج/خلفية ⇒ Escape ثم ضغطة · ودجت/شريط ثابت ⇒ Enter على الزرار نفسه) — بس لو الزرار نفسه شغّال (مش مقفول بأي شكل)
+  await loc.scrollIntoViewIfNeeded({ timeout: 3000 }).catch(() => {});
+  const dg0 = await loc.evaluate(BTN_DIAG).catch(() => null);
+  let err = '';
+  try { await loc.click({ timeout: 8000 }); R.tx.clicks = { ...(R.tx.clicks || {}), [why]: 'click' }; return { st: 'ok' }; }
+  catch (e) { if (e instanceof Stop) throw e; err = safeErr(e).split('\n')[0].replace(/\d{4,}/g, '#').slice(0, 160); }
+  const dg = await loc.evaluate(BTN_DIAG).catch(() => null);
+  const diag = { before: dg0, after: dg, err, drawer_stuck: R.dry && R.dry.drawer_stuck || 0 };
+  R.tx.click_diag = { ...(R.tx.click_diag || {}), [why]: diag };
+  const live = dg && dg.btn && !dg.dis && dg.aria_dis !== 'true' && !dg.cls.length && dg.pe !== 'none' && dg.vis !== 'hidden' && Number(dg.op) > 0.3;
+  if (!live || !dg.covered) { log('sub click-fail ' + why + ' (' + (live ? 'not-covered' : 'button-not-live') + ')'); return { st: 'click-fail' }; }
+  if (dg.cover_ovl) {   // درج/خلفية فاضلة ⇒ Escape ⇒ ضغطة عادية تاني
+    await page.keyboard.press('Escape').catch(() => {}); await sleep(800);
+    try { await loc.click({ timeout: 5000 }); diag.fix = 'escape+click'; R.tx.clicks = { ...(R.tx.clicks || {}), [why]: 'escape+click' }; return { st: 'ok' }; } catch (e) { if (e instanceof Stop) throw e; }
+    const dg2 = await loc.evaluate(BTN_DIAG).catch(() => null); diag.after2 = dg2;
+    if (!dg2 || !dg2.covered) { diag.fix = 'none'; return { st: 'click-fail' }; }
+  }
+  // حاجة ثابتة فوق الزرار (ودجت/شريط) ⇒ التركيز على الزرار نفسه + Enter (نفس اللي المستخدم بيعمله بالكيبورد — الزرار المقفول ما بياخدش تركيز)
+  try {
+    await loc.focus({ timeout: 3000 });
+    const foc = await loc.evaluate((el) => document.activeElement === el).catch(() => false);
+    if (!foc) { diag.fix = 'no-focus'; return { st: 'click-fail' }; }
+    await page.keyboard.press('Enter');
+    diag.fix = 'enter'; R.tx.clicks = { ...(R.tx.clicks || {}), [why]: 'enter' }; log('sub ' + why + ' via Enter (covered by ' + dg.top + ')');
+    return { st: 'ok' };
+  } catch (e) { if (e instanceof Stop) throw e; diag.fix = 'enter-err'; return { st: 'click-fail' }; }
 }
+// تشخيص زرار (من غير قيم): الوسم/النص (≤30)/disabled/aria/كلاسات «مقفول»/pointer-events/الشفافية/المكان/مين فوق نصّه
+const BTN_DIAG = (el) => {
+  const r = el.getBoundingClientRect(), cs = getComputedStyle(el), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+  const top = (cx >= 0 && cy >= 0 && cx <= innerWidth && cy <= innerHeight) ? document.elementFromPoint(cx, cy) : null;
+  const d = (e) => e ? (e.tagName.toLowerCase() + (e.id ? '#' + String(e.id).slice(0, 30) : '') + (typeof e.className === 'string' && e.className.trim() ? '.' + e.className.trim().split(/\s+/).slice(0, 3).join('.') : '')).replace(/\d{4,}/g, '#').slice(0, 80) : '';
+  const vis = (e) => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length);
+  const nT = (t) => String(t || '').replace(/[\u200f\u200e]/g, '').replace(/\s+/g, ' ').trim(), me = nT(el.innerText);
+  return { tag: el.tagName.toLowerCase(), btn: el.tagName === 'BUTTON' || el.getAttribute('role') === 'button' || (el.tagName === 'INPUT' && /button|submit/i.test(el.type)), text: me.slice(0, 30),
+    dis: !!el.disabled, aria_dis: el.getAttribute('aria-disabled'), cls: (typeof el.className === 'string' ? el.className : '').split(/\s+/).filter((c) => /disab|inactive|invalid|loading|pending/i.test(c)).slice(0, 5),
+    pe: cs.pointerEvents, op: cs.opacity, vis: cs.visibility, rect: [r.left, r.top, r.width, r.height].map(Math.round), vw: [innerWidth, innerHeight], in_view: r.top >= 0 && r.bottom <= innerHeight,
+    top: d(top), covered: !!top && top !== el && !el.contains(top), cover_ovl: !!(top && top !== el && !el.contains(top) && top.closest('[role="dialog"], .cdk-overlay-container, .cdk-overlay-backdrop, [class*="backdrop"], [class*="drawer"], [class*="sidenav"], [class*="modal"], [class*="overlay"]')),
+    same_text: [...document.querySelectorAll('button, [role="button"], a')].filter((e) => vis(e) && nT(e.innerText) === me).length,
+    invalid: [...document.querySelectorAll('.ng-invalid[formcontrolname], .ng-invalid [formcontrolname]')].map((e) => String(e.getAttribute('formcontrolname') || '').slice(0, 30)).filter(Boolean).slice(0, 8),
+    errors: [...document.querySelectorAll('mat-error, .mat-mdc-form-field-error, .invalid-feedback, .error-message, [role="alert"]')].filter(vis).map((e) => nT(e.innerText).replace(/\d+/g, '#').slice(0, 60)).filter(Boolean).slice(0, 5) };
+};
 async function pageText() {
   const t = await page.evaluate(() => String(document.body.innerText || '')).catch(() => '');
   return t.replace(/[٠-٩]/g, (c) => String(c.charCodeAt(0) - 0x660)).replace(/[۰-۹]/g, (c) => String(c.charCodeAt(0) - 0x6f0)).replace(/[٬،]/g, ',').replace(/٫/g, '.');

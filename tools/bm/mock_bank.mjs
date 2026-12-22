@@ -393,6 +393,11 @@ function renderFormV2(app) {
   H('nx').onclick = () => { trace('cont'); api('POST', '/api/corporate/inside-transfer/validate', { amount: 1 }).then((j) => { if (window.__sub && window.__sub.on) review(j); }); };
   // (930 · bmsub) شاشة المراجعة ⇒ «تأكيد» ⇒ خانة رمز التوكين ⇒ «تأكيد» ⇒ النتيجة (مرجع + في انتظار موافقة الأدمن) — الرمز الغلط ⇒ رسالة البنك والخانة فاضلة
   const SB = window.__sub || {};
+  // (931 · #522) cover: ودجت ثابت شفاف فوق «استمر» (زي شات/شريط البنك) ⇒ الضغطة العادية بتفشل · cssOff: «استمر» شكله مفعّل بس pointer-events:none (مقفول بالـCSS)
+  if (SB.cover) { const cv = document.createElement('div'); cv.id = 'chatw'; cv.className = 'chat-widget'; cv.style.cssText = 'position:fixed;z-index:70;background:transparent';
+    document.body.appendChild(cv); const pos = () => { const r = H('nx').getBoundingClientRect(); Object.assign(cv.style, { left: (r.left - 6) + 'px', top: (r.top - 6) + 'px', width: (r.width + 12) + 'px', height: (r.height + 12) + 'px', display: H('tf').style.display === 'none' ? 'none' : 'block' }); };
+    pos(); setInterval(pos, 100); }
+  if (SB.cssOff) { H('nx').style.pointerEvents = 'none'; H('nx').classList.add('btn-primary'); }
   const money = (v) => Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   function review(j) {
     const amt = Number(H('am').value) + (SB.amtOff || 0), fees = Number(j.fees || 0);

@@ -128,6 +128,17 @@ async function scenario(name, sc, env, check) {
     ok(/ok1/.test(tr(st)) && /final/.test(tr(st)) && !/newbenef|back|cancel/.test(tr(st)), 'الضغطات: استمر + تأكيد + تأكيد أخير بس (' + tr(st) + ')');
     ok(rep.tx.result && rep.tx.result.has_ref && rep.tx.result.pending && /من الشاشة/.test(f.p_sum || ''), 'النتيجة: ' + (f.p_sum || ''));
   });
+  // ═══ (931 · #522) «استمر» ما اتداسش: ودجت ثابت فوقه ⇒ Enter على الزرار نفسه · مقفول بالـCSS ⇒ وقوف بتشخيص (من غير تحايل) ═══
+  await scenario('🚀 من الشاشة (931): حاجة ثابتة فوق «استمر» ⇒ تشخيص + Enter على الزرار ⇒ تقديم عادي', { mode: 'tx', kind: 'ibm', otp: T.otp, sub: { on: true, cover: true } }, SUBENV, ({ st, f, rep }) => {
+    const dg = (rep.tx.click_diag || {}).continue || {};
+    ok(f.p_st === 'ok' && rep.tx.st === 'submitted' && st.uiSubmits === 1 && rep.tx.clicks.continue === 'enter', 'submitted عن طريق Enter (' + f.p_stop + ' ' + JSON.stringify(rep.tx.clicks) + ')');
+    ok(dg.after && dg.after.covered && /chat-widget/.test(dg.after.top) && dg.after.text === 'استمر' && dg.after.dis === false && dg.fix === 'enter' && /intercepts pointer events|Timeout/i.test(dg.err), 'التشخيص اتسجّل (' + JSON.stringify(dg).slice(0, 400) + ')');
+  });
+  await scenario('🚀 من الشاشة (931): «استمر» مقفول بالـCSS ⇒ continue-click-fail + تشخيص ومن غير Enter', { mode: 'tx', kind: 'ibm', otp: T.otp, sub: { on: true, cssOff: true } }, SUBENV, ({ st, f, rep, states }) => {
+    const dg = (rep.tx.click_diag || {}).continue || {};
+    ok(f.p_st === 'failed' && f.p_stop === 'continue-click-fail' && JSON.stringify(states) === '["failed"]' && !/cont/.test(st.traces.join(',')) && !st.ui, 'وقف من غير ضغطة (' + f.p_stop + ' ' + st.traces.join(',') + ')');
+    ok(dg.after && dg.after.pe === 'none' && !dg.fix, 'التشخيص: pointer-events none (' + JSON.stringify(dg).slice(0, 300) + ')');
+  });
   await scenario('🚀 من الشاشة: المبلغ في المراجعة مختلف ⇒ رجوع من غير تأكيد ولا OTP', { mode: 'tx', kind: 'ibm', otp: T.otp, sub: { on: true, amtOff: 1 } }, SUBENV, ({ st, f, rep, states }) => {
     ok(f.p_st === 'failed' && /^review-mismatch:amount/.test(f.p_stop) && JSON.stringify(states) === '["failed"]' && st.takes === 0, 'review-mismatch:amount (' + f.p_stop + ')');
     ok(/back/.test(tr(st)) && !/ok1|final/.test(tr(st)) && !st.uiSubmits && !(st.ui || []).includes('initiate'), 'رجوع بس (' + tr(st) + ')');
