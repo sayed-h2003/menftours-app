@@ -1,0 +1,572 @@
+// (V4.926 · vat926 · 747) ⬆ «جهّز الإقرار على الموقع» — نموذج 10 ض.ق.م على «موقع الإقرارات الضريبية» (SAP UI5 · ZETA_MCFAPP). قرار المالك 22/12 (الخطوة 4).
+//  بيتشغّل من vat-return.yml (workflow_dispatch بـ job_id من دالة الحافة bm — kind 'vat'). على نمط tools/bm/bank_transfer.mjs.
+//  الخطوات: vat_job_claim (الفترة + الملفين) ⇒ vat_cred(p_job) (مرة واحدة) ⇒ Chromium headless + **الحارس على كل طلب** (guard.mjs — fail-closed)
+//   ⇒ الدخول (التحويل لـKeycloak auth.eta.gov.eg — الخانات من الصفحة) ⇒ #/filing_obligations ⇒ صف «نموذج 10» للفترة (مقدّم قبل كده ⇒ وقوف من غير أي حاجة)
+//   ⇒ #/Form/VTF1 (مسودة موجودة ⇒ التعديل على نفس FormBundleID بس) ⇒ «تحميل» المشتريات ثم المبيعات (FileUploader + «رفع») ⇒ «التحقق» (RuleID 01)
+//   ⇒ «حفظ» = **مسودة بس** (الحارس بيمنع أي StatusID غير DRAFT) ⇒ الخانات (FormData من رد التحقق، والموديلات احتياطي) + رسائل التحقق ⇒ الخروج (دايماً) ⇒ vat_job_done.
+//  ممنوع: «تقديم» · تبويب المرفقات (إضافة مرفق بتحفظ مسودة لوحدها) · أي DELETE/كيان تاني. التقديم خطوة المالك بنفسه على الموقع.
+//  تقوية المتصفح (المراجعة الأمنية): G.launchCtx (preload مقفول + DNS للموقع/الدخول بس) · G.hardenCtx (beacon/keepalive/fetchLater + WebSocket) · الكتابة بـroute.fetch
+//   من غير تحويلات (3xx ⇒ منع إلا تحويل الدخول لـGET مسموح) · طلب محوَّل مش GET / كتابة من غير route ⇒ وقف · رسالة تأكيد فيها «تقديم» ⇒ وقف confirm_danger.
+//  الأمان: مفيش أي سر/رقم تسجيل كامل/رقم حساب في السجل أو التقرير (آخر 4 بس) · أسماء/أرقام العملاء من الملفين بتتشال من نصوص الرسائل · التقرير بأسماء selectors/requests من غير قيم.
+//  اختبار محلي: tools/vat/dryrun_test.mjs (موقع + قاعدة وهميين — mock_site.mjs) — VAT_DRY=1 بيسمح بـ http://127.0.0.1 / localhost بس.
+import { createRequire } from 'node:module';
+import fs from 'node:fs';
+import * as G from './guard.mjs';
+
+const env = process.env;
+const require = createRequire(import.meta.url);
+const SB_URL = (env.SB_URL || '').replace(/\/+$/, ''), SB_KEY = env.SB_KEY || '';
+const DRY = env.VAT_DRY === '1';
+const JOB = Number(env.JOB_ID || 0);
+const T0 = Date.now();
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const APP_PATH = '/sap/bc/ui5_ui5/sap/ZETA_MCFAPP/index.html';
+const SITE_URL = DRY && env.VAT_DRY_SITE ? env.VAT_DRY_SITE : 'https://fpascs.eta.gov.eg:44300' + APP_PATH;
+const GCFG = { ...(DRY ? { dry: true, site: ['127.0.0.1'], auth: ['localhost'] } : { site: G.SITE_HOSTS, auth: G.AUTH_HOSTS }), requireAcct: true, acct: '', period: '' };   // acct/period بيتثبتوا على المهمة
+const MS = DRY ? 0.4 : 1;   // الاختبار بيقصّر الانتظار
+
+// ===== حجب القيم من كل المخرجات =====
+const SECRETS = new Set();
+const rawOut = process.stdout.write.bind(process.stdout), rawErr = process.stderr.write.bind(process.stderr);
+const scrubOut = (s) => { let o = String(s); for (const x of SECRETS) if (x && o.includes(x)) o = o.split(x).join('***'); return o; };
+process.stdout.write = (s, ...a) => rawOut(scrubOut(s), ...a);
+process.stderr.write = (s, ...a) => rawErr(scrubOut(s), ...a);
+function addSecret(v, min = 4) { const s = String(v == null ? '' : v).trim(); if (s.length >= min && !/^(true|false|null|DRAFT|EG|EA|EGP)$/i.test(s)) SECRETS.add(s); }
+const log = (s) => console.log('[vat] ' + s);
+const safeErr = (e) => scrubOut(String((e && (e.name + ': ' + e.message)) || e)).split('\n')[0].replace(/https?:\/\/\S+/g, '<url>').replace(/\d{4,}/g, '#').slice(0, 140);
+const tail4 = (s) => { const d = String(s || ''); return d ? '…' + d.slice(-4) : ''; };
+
+async function rpc(fn, body) {
+  const r = await fetch(`${SB_URL}/rest/v1/rpc/${fn}`, { method: 'POST', headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  let data = null; try { data = await r.json(); } catch { /* */ }
+  return { ok: r.ok, status: r.status, data };
+}
+async function rpcR(fn, body, tries = 3) {   // النتيجة: 3 محاولات لو 5xx/انقطاع (زي bmfix)
+  let last = null;
+  for (let i = 0; i < tries; i++) {
+    try { last = await rpc(fn, body); if (last.status < 500) return last; log('rpc ' + fn + ' http ' + last.status + ' (try ' + (i + 1) + ')'); }
+    catch (e) { last = { ok: false, status: 0, data: null }; log('rpc ' + fn + ' net-error (try ' + (i + 1) + ')'); }
+    if (i < tries - 1) await sleep(2000 * (i + 1));
+  }
+  return last;
+}
+
+// ===== الحالة + التقرير =====
+let ctx = null, page = null, timedOut = false, LOGGED_IN = false, curPage = 'start';
+let JOBD = null, PID = '', ACCT = '';
+const R = { v: 1, kind: 'vat', job: JOB, period_id: '', ym: '', rin: '', acct: '', host: '', steps: [], login: { st: 'not-run' }, obl: {}, bundle: {}, upload: {}, validate: {}, save: {},
+  site: null, msgs: [], guard: { blocked: [], allowed: {}, blocked_names: {}, redirects: [], unrouted: [], ws: 0, fi: {}, apis: {} }, reqs: {}, ui: {}, logout: { called: false }, result: '', stop: null };
+class Stop extends Error { constructor(reason, detail = '') { super(reason); this.reason = reason; this.detail = detail; } }
+const step = (s, ok, extra) => { R.steps.push({ s, ok: !!ok, t: Math.round((Date.now() - T0) / 1000), ...(extra || {}) }); };
+const bump = (o, k) => { o[k] = (o[k] || 0) + 1; };
+
+// ===== الحارس =====
+let WRITE_BLOCKED = 0, TRIP = '';
+const SAVE_WAIT = { on: false };
+const ROUTED = new WeakSet();
+function noteBlock(b) {
+  const k = JSON.stringify(b), have = R.guard.blocked.find((x) => x.k === k);
+  if (have) have.n++; else if (R.guard.blocked.length < 40) R.guard.blocked.push({ ...b, n: 1, k });
+}
+function trip(why) { if (!TRIP) { TRIP = String(why).slice(0, 60); log('TRIP ' + TRIP); } WRITE_BLOCKED++; }   // وقف فوري (بيتشيك في كل خطوة)
+function pinDraft(id) {   // المسودة بتتثبت مرة واحدة — أي معرّف تاني بعد كده ⇒ وقف
+  const v = String(id || ''); if (!v) return;
+  if (!GCFG.draftId) { GCFG.draftId = v; R.bundle.draft_id = v; } else if (GCFG.draftId !== v) trip('draft-changed');
+}
+async function guardRoute(route) {
+  const rq = route.request(); ROUTED.add(rq);
+  let body = null; try { body = rq.postDataBuffer(); } catch { body = null; }
+  const res = G.check({ method: rq.method(), url: rq.url(), headers: rq.headers(), body }, GCFG);
+  for (const o of res.ops) bump(R.reqs, G.opBrief(o));
+  if (!res.ok) {
+    noteBlock({ m: res.m, p: res.p, rule: res.rule, ops: res.ops.filter((o) => !o.ok).map(G.opBrief).slice(0, 5) });
+    for (const nm of res.names || []) bump(R.guard.blocked_names, nm);
+    if (res.kind === 'site' && res.m !== 'GET' && res.m !== 'HEAD') WRITE_BLOCKED++;
+    log('BLOCK ' + res.m + ' ' + res.p + ' (' + res.rule + ')');
+    return route.abort('blockedbyclient');
+  }
+  bump(R.guard.allowed, res.kind + ':' + res.rule);
+  if (res.ops.some((o) => o.ok && o.rule === 'draft-create')) GCFG.created = true;   // إنشاء مسودة مرة واحدة بس في التشغيل
+  if (res.kind === 'local') return route.continue();
+  // كل طلب (GET كمان) بيتبعت من هنا من غير متابعة تحويلات (Playwright ما بيعملش route للطلب المحوَّل):
+  //  3xx ⇒ لو navigation والوجهة مسموحة عند الحارس (GET بأي تحويل · كتابة: POST الدخول بس و301/302/303) ⇒ صفحة 200 فيها location.replace(<الوجهة>)
+  //  فالخطوة الجاية طلب جديد بيعدّي على الحارس (والكوكيز بتتحفظ من route.fetch + هيدر Set-Cookie). أي تحويل تاني ⇒ منع.
+  const m = rq.method(), isRead = m === 'GET' || m === 'HEAD';
+  let resp;
+  try { resp = await route.fetch({ maxRedirects: 0 }); } catch (e) { return route.abort('failed').catch(() => {}); }
+  const st = resp.status();
+  if ([301, 302, 303, 307, 308].includes(st)) {
+    let to = ''; try { to = new URL(resp.headers().location || '', rq.url()).href; } catch { /* */ }
+    const tc = to ? G.check({ method: 'GET', url: to, headers: {}, body: null }, GCFG) : { ok: false, rule: 'no-location', p: '' };
+    let nav = false; try { nav = rq.isNavigationRequest(); } catch { /* */ }
+    const login = ['saml-acs', 'kc-login', 'logoff'].includes(res.rule);
+    const ok = nav && tc.ok && (isRead || (login && [301, 302, 303].includes(st)));
+    if (R.guard.redirects.length < 30) R.guard.redirects.push({ m, p: res.p, st, to: tc.p || '', nav, ok });
+    if (ok) {
+      const sc = resp.headersArray().filter((x) => x.name.toLowerCase() === 'set-cookie').map((x) => x.value);
+      const headers = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }; if (sc.length) headers['set-cookie'] = sc.join('\n');
+      return route.fulfill({ status: 200, headers, body: '<!doctype html><meta charset="utf-8"><script>location.replace(' + JSON.stringify(to).replace(/</g, '\\u003c') + ')</script>' });
+    }
+    noteBlock({ m, p: res.p, rule: 'redirect-' + st + (nav ? '' : '-sub') + (tc.ok ? '' : ':' + tc.rule), ops: [] });
+    for (const nm of tc.names || []) bump(R.guard.blocked_names, nm);
+    if (res.kind === 'site' && !isRead) WRITE_BLOCKED++;
+    log('BLOCK redirect ' + st + ' after ' + m + ' ' + res.p);
+    return route.abort('blockedbyclient');
+  }
+  return route.fulfill({ response: resp });
+}
+// طلبات ما عدّتش على route: التحويلات (Playwright ما بيعملش route للطلب المحوَّل) وأي preload — بتتسجّل، والكتابة/OData الممنوع ⇒ وقف
+function onRequest(rq) {
+  try {
+    if (!rq.redirectedFrom()) return;
+    const m = rq.method(), c = G.check({ method: m, url: rq.url(), headers: {}, body: null }, GCFG);
+    if (R.guard.redirects.length < 30) R.guard.redirects.push({ m, p: c.p, st: 'follow', ok: false });
+    // المفروض ما يحصلش خالص (كل التحويلات بتتعمل location.replace) ⇒ أي تحويل native = حاجة عدّت من غير الحارس
+    if (m !== 'GET') return trip('redirect-' + m);
+    if (!c.ok) trip('redirect-get:' + c.rule);
+  } catch { /* */ }
+}
+function onSettled(rq) {
+  try {
+    if (ROUTED.has(rq) || rq.redirectedFrom()) return;
+    const kind = G.hostKind(rq.url(), GCFG); if (kind === 'local') return;
+    if (R.guard.unrouted.length < 20) R.guard.unrouted.push({ m: rq.method(), p: G.maskUrl(rq.url()), kind });
+    if (rq.method() !== 'GET' || (kind === 'site' && !G.check({ method: 'GET', url: rq.url(), headers: {}, body: null }, GCFG).ok)) trip('unrouted-' + rq.method());
+  } catch { /* */ }
+}
+
+// ===== التقاط ردود OData (من غير قيم في السجل) =====
+const NET = { obl: null, bundles: null, rule01: null, save: null, saveErr: null, acctSeen: false };
+function odataD(txt) { try { const j = JSON.parse(txt); return j && j.d !== undefined ? j.d : j; } catch { return null; } }
+function onAcct(path, okResp) {   // رقم الحساب بيتثبت بس من قراءة ناجحة لـERP_FMCA_MC_SRV/Accounts('…')/FilingObligations|FormBundles ⇒ الحارس (AccountID + Accounts('…') في الكتابة)
+  const a = G.acctPinFrom(path);   //  قبل التثبيت أي كتابة ممنوعة (no-acct) · بعده أي Accounts('…') تاني في OData ⇒ وقف
+  if (a && !ACCT && okResp) { ACCT = a; GCFG.acct = ACCT; addSecret(ACCT); R.acct = tail4(ACCT); return; }
+  const o = /\/sap\/opu\/odata\/.*Accounts\('([^']{1,40})'\)/.exec(path); if (ACCT && o && o[1] !== ACCT) trip('acct-changed');
+}
+function takeOp(op, resp, base = '') {   // base = مسار الخدمة لعمليات الـ$batch (مساراتها نسبية)
+  const path = (() => { try { return new URL(op.url, 'http://x' + (base || '/')).pathname; } catch { return String(op.url); } })();
+  const m0 = String(op.method || '').toUpperCase(); onAcct(path, m0 === 'GET' && resp && resp.status >= 200 && resp.status < 300);
+  const ent = G.entityOf(path), ov = Object.entries(op.headers || {}).find(([k]) => k.toLowerCase() === 'x-http-method');
+  const m = String((ov && ov[1]) || op.method).toUpperCase();
+  let rb = {}; try { rb = JSON.parse(op.body || '{}'); } catch { /* */ } const rd = (rb && rb.d) || rb || {};
+  const d = resp ? odataD(resp.body) : null;
+  if (ent === 'FilingObligations' && m === 'GET' && d) NET.obl = Array.isArray(d.results) ? d.results : Array.isArray(d) ? d : [];
+  else if (ent === 'FormBundles' && m === 'GET' && d) NET.bundles = Array.isArray(d.results) ? d.results : d.FormBundleID !== undefined ? [d] : [];
+  else if (ent === 'FormBundleRules' && rd.RuleID === '01') NET.rule01 = { st: resp ? resp.status : 0, d };
+  else if (ent === 'FormBundles' && m !== 'GET' && SAVE_WAIT.on) NET.save = { st: resp ? resp.status : 0, m, key: (/\('([^']*)'\)$/.exec(path) || [])[1] || '', d, sent: rd.StatusID };
+  if (ent === 'FormBundles' && m === 'POST' && resp && resp.status >= 200 && resp.status < 300 && d && d.FormBundleID) pinDraft(d.FormBundleID);   // أول إنشاء ناجح ⇒ المعرّف بيتثبت
+}
+function onResponse(resp) {
+  (async () => {
+    const rq = resp.request(); if (G.hostKind(rq.url(), GCFG) !== 'site') return;
+    let p = ''; try { p = new URL(rq.url()).pathname; } catch { return; }
+    if (!/\/sap\/opu\/odata\//i.test(p)) return;
+    const m = rq.method().toUpperCase();
+    if (m === 'GET' && /\/\$metadata$/.test(p)) { let t = ''; try { t = await resp.text(); } catch { return; } const srv = (/\/sap\/([A-Za-z0-9_]+)\/\$metadata$/.exec(p) || [])[1] || '?'; R.guard.fi[srv] = G.functionImports(t); return; }   // أسماء FunctionImport (للمراجعة — كلها ممنوعة غير UnlockObjects)
+    if (m === 'GET' && !/\$batch$/.test(p)) { let t = ''; try { t = await resp.text(); } catch { return; } return takeOp({ method: 'GET', url: p, headers: {}, body: '' }, { status: resp.status(), body: t }); }
+    if (m !== 'POST') return;
+    let t = ''; try { t = await resp.text(); } catch { return; }
+    if (G.entityOf(p) !== '$batch') return takeOp({ method: m, url: p, headers: rq.headers(), body: rq.postData() || '' }, { status: resp.status(), body: t });
+    const ops = G.parseBatch(rq.postData() || '', rq.headers()['content-type']) || [];
+    const rs = G.parseBatchResponse(t, resp.headers()['content-type']) || [];
+    const base = p.replace(/\$batch$/, '');
+    ops.forEach((o, i) => takeOp(o, rs[i] || null, base));
+  })().catch(() => {});
+}
+function onFailed(rq) {   // طلب حفظ اتمنع/وقع ⇒ نعرف فوراً
+  try { if (SAVE_WAIT.on && rq.method() === 'POST' && G.hostKind(rq.url(), GCFG) === 'site' && /\/sap\/opu\/odata\//i.test(rq.url())) NET.saveErr = (rq.failure() && rq.failure().errorText) || 'failed'; } catch { /* */ }
+}
+
+// ===== أدوات الصفحة =====
+async function vis(sel, root) { try { const l = (root || page).locator(sel); const n = Math.min(await l.count(), 8); for (let i = 0; i < n; i++) if (await l.nth(i).isVisible()) return l.nth(i); } catch { /* */ } return null; }
+async function firstVisible(sels, root) { for (const s of sels) { const e = await vis(s, root); if (e) return { el: e, sel: s }; } return null; }
+// زرار/تبويب بالنص — DANGER بيتشال دايماً (تقديم/إرسال/حذف/مرفقات…) إلا لو اتطلب صراحة
+const DANGER = /تقديم|ارسال|إرسال|submit|send|اعتماد|approve|حذف|delete|remove|مرفق|attach|إلغاء الإقرار/i;
+const CLICKABLE = 'button, [role="button"], [role="tab"], [role="menuitem"], a, .sapMBtn, .sapMITBFilter, .sapMLnk';
+async function findText(rx, { scope = null, danger = DANGER, sel = CLICKABLE } = {}) {
+  const root = scope || page;
+  const els = root.locator(sel); const n = Math.min(await els.count().catch(() => 0), 300);
+  for (let i = 0; i < n; i++) {
+    const e = els.nth(i);
+    try { if (!(await e.isVisible())) continue; const t = ((await e.innerText({ timeout: 1000 })) || '').replace(/\s+/g, ' ').trim();
+      const tn = G.normText(t);   // تطويل/تشكيل/حروف خفية/ی ک ما بيعدّوش الفلتر
+      if (!t || t.length > 60 || !(rx.test(t) || rx.test(tn)) || (danger && (danger.test(t) || danger.test(tn)))) continue;
+      return { el: e, text: t.slice(0, 40) }; } catch { /* */ }
+  }
+  return null;
+}
+async function clickText(key, rx, opts = {}) {
+  const t0 = Date.now(), wait = (opts.wait || 15000) * MS;
+  while (Date.now() - t0 < wait && !timedOut) {
+    const f = await findText(rx, opts); if (f) { await f.el.click({ timeout: 8000 }); R.ui[key] = f.text; return true; }
+    await sleep(500);
+  }
+  R.ui[key] = null; return false;
+}
+async function lastDialog() { const l = page.locator('[role="dialog"], [role="alertdialog"], .sapMDialog'); const n = await l.count().catch(() => 0); for (let i = n - 1; i >= 0; i--) if (await l.nth(i).isVisible().catch(() => false)) return l.nth(i); return null; }
+async function waitFor(fn, ms) { const t0 = Date.now(); while (Date.now() - t0 < ms * MS && !timedOut) { const v = await fn(); if (v) return v; await sleep(300); } return null; }
+const normDigits = (s) => String(s || '').replace(/[٠-٩]/g, (c) => String(c.charCodeAt(0) - 0x660)).replace(/[۰-۹]/g, (c) => String(c.charCodeAt(0) - 0x6f0));
+
+// ===== الدخول (Keycloak) =====
+const USER_SELS = ['input#username', 'input[name="username"]', 'input[autocomplete="username"]', 'input[name*="user" i]', 'input[id*="user" i]', 'input[type="email"]', 'input[type="text"]'];
+const PW_SELS = ['input#password', 'input[name="password"]', 'input[type="password"]'];
+const SUBMIT_SELS = ['input#kc-login', '#kc-login', 'button#kc-login', 'form#kc-form-login [type="submit"]', 'form [type="submit"]', 'button[type="submit"]', 'input[type="submit"]'];
+async function kcMsg() { return page.evaluate(() => { const e = [...document.querySelectorAll('#input-error, .kc-feedback-text, .alert-error, .alert-warning, #input-error-username, #input-error-password, .pf-c-alert__title, [role="alert"]')].find((x) => x.offsetWidth || x.offsetHeight); return e ? e.innerText.replace(/\s+/g, ' ').trim().slice(0, 120) : ''; }).catch(() => ''); }
+async function doLogin(user, pw) {
+  curPage = 'login'; const t0 = Date.now();
+  const r = await page.goto(SITE_URL, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  R.login.http = r ? r.status() : 0;
+  await page.waitForLoadState('networkidle', { timeout: 15000 * MS }).catch(() => {});
+  R.login.at_host = G.hostKind(page.url(), GCFG);   // 'auth' = اتحوّل لـKeycloak زي المتوقع
+  if (R.login.at_host === 'site' && !(await firstVisible(PW_SELS))) { R.login.st = 'already'; LOGGED_IN = true; return; }
+  const pwF = await waitFor(() => firstVisible(PW_SELS), 20000);
+  if (!pwF) throw new Stop('unexpected', 'no-password-field');
+  const uF = await firstVisible(USER_SELS);
+  if (!uF) throw new Stop('unexpected', 'no-username-field');
+  // أسماء الخانات من الصفحة نفسها (من غير قيم) — للتأكيد في أول تشغيل
+  R.login.form = await page.evaluate(() => { const f = document.querySelector('form#kc-form-login') || (document.querySelector('input[type=password]') || {}).form; if (!f) return null;
+    let act = ''; try { const u = new URL(f.action, location.href); act = u.pathname.replace(/[0-9a-f-]{16,}/gi, ':id'); } catch (e) { /* */ }
+    return { id: f.id || '', action: act, method: (f.method || '').toUpperCase(), names: [...f.querySelectorAll('input, select, button')].map((x) => (x.name || x.id || x.type || '').slice(0, 30)).filter(Boolean).slice(0, 15) }; }).catch(() => null);
+  R.login.sel = { user: uF.sel, pw: pwF.sel };
+  await uF.el.fill(''); await uF.el.pressSequentially(String(user), { delay: 40 * MS });
+  await pwF.el.fill(''); await pwF.el.pressSequentially(String(pw), { delay: 40 * MS });
+  const sb = await firstVisible(SUBMIT_SELS);
+  R.login.sel.submit = sb ? sb.sel : 'Enter';
+  const nav = page.waitForURL((u) => G.hostKind(u.toString(), GCFG) === 'site', { timeout: 45000 * MS }).catch(() => null);
+  if (sb) await sb.el.click({ timeout: 8000 }); else await pwF.el.press('Enter');
+  await nav;
+  await page.waitForLoadState('networkidle', { timeout: 20000 * MS }).catch(() => {});
+  if (G.hostKind(page.url(), GCFG) !== 'site' || (await firstVisible(PW_SELS))) {
+    R.login.msg = (await kcMsg()).replace(/\d{4,}/g, '#');
+    if (await vis('input[name="password-new"], input#password-new, input[name="totp"], input#otp')) throw new Stop('login_action', 'required-action');   // تغيير كلمة المرور/OTP مطلوب
+    throw new Stop('login_failed', R.login.msg || 'still-on-login');
+  }
+  LOGGED_IN = true; R.login.st = 'ok'; R.login.ms = Date.now() - t0;
+  log('login ok');
+}
+
+// ===== التطبيق جاهز (UI5) =====
+async function appReady() {
+  const ok = await waitFor(() => page.evaluate(() => !!(window.sap && sap.ui && sap.ui.getCore) && document.body && document.body.innerText.trim().length > 0).catch(() => false), 40000);
+  R.ui.ui5 = !!ok;
+  await page.waitForLoadState('networkidle', { timeout: 15000 * MS }).catch(() => {});
+}
+const setHash = (h) => page.evaluate((x) => { location.hash = x; }, h);
+
+// ===== الفترة =====
+const AR_M = ['', 'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+const EN_M = ['', 'jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+function periodRx(ym, pid) {
+  const y = ym.slice(0, 4), mm = ym.slice(5, 7), m = String(+mm);
+  const alts = [mm + '/' + y, m + '/' + y, y + '/' + mm, mm + '-' + y, y + '-' + mm, mm + '.' + y, AR_M[+mm] + '\\s*' + y, EN_M[+mm] + '[a-z]*\\.?\\s*' + y, '\\b' + pid + '\\b'];
+  return new RegExp('(?:^|[^0-9])(?:' + alts.join('|') + ')(?:[^0-9]|$)', 'i');
+}
+const FORM10_RX = /نموذج\s*(?:رقم\s*)?10\b|نموذج\s*١٠|VTF1|Form\s*10\b|القيمة المضافة|VAT/i;
+const FILED_RX = /تم التقديم|مقدم|مقدّم|معتمد|مقبول|submitted|filed|approved|amended|معدل/i;
+const FILED_ST = /SUBMIT|APPROV|FILED|AMEND|COMPLET|CLOSED|REJECT/i;
+function statusOf(o) {   // أي حقل اسمه فيه status وقيمته نص قصير
+  for (const k of Object.keys(o || {})) { const v = o[k]; if (/status/i.test(k) && typeof v === 'string' && v.length <= 30) return { k, v }; }
+  return null;
+}
+async function openPeriod() {
+  curPage = 'obligations';
+  await setHash('#/filing_obligations');
+  const rx = periodRx(R.ym, PID);
+  const rowSel = 'tr, [role="row"], .sapMLIB, li';
+  const rowsOf = async () => page.locator(rowSel).evaluateAll((els) => els.filter((e) => e.offsetWidth || e.offsetHeight).map((e) => e.innerText.replace(/\s+/g, ' ').trim()).filter((t) => t && t.length < 400)).catch(() => []);
+  let texts = [];
+  const found = await waitFor(async () => { texts = await rowsOf(); return NET.obl || texts.some((t) => FORM10_RX.test(normDigits(t))) ? true : null; }, 30000);
+  await sleep(1200 * MS); texts = await rowsOf();
+  // من الداتا (OData): الفترات المتاحة + حالة الفترة المطلوبة (أسماء الحقول بس للتقرير)
+  if (NET.obl) {
+    R.obl.n = NET.obl.length; R.obl.keys = [...new Set(NET.obl.flatMap((o) => Object.keys(o || {})))].filter((k) => k !== '__metadata').slice(0, 30);
+    R.obl.periods = [...new Set(NET.obl.map((o) => String(o.PeriodID || o.PeriodId || o.Period || '')).filter((x) => /^\d{4}$/.test(x)))].slice(0, 24);
+    const mine = NET.obl.filter((o) => String(o.PeriodID || o.PeriodId || o.Period || '') === PID);
+    R.obl.in_data = mine.length;
+    for (const o of mine) { const s = statusOf(o); if (s) { R.obl.status = { k: s.k, v: s.v.slice(0, 20) }; if (FILED_ST.test(s.v)) throw new Stop('already_filed', 'obligation:' + s.v.slice(0, 20)); } }
+  }
+  R.obl.rows = texts.length; R.obl.form10_rows = texts.filter((t) => FORM10_RX.test(normDigits(t))).length;
+  if (!found && !texts.length) throw new Stop('unexpected', 'no-obligations-page');
+  // الصف: نموذج 10 + الفترة
+  const loc = page.locator(rowSel);
+  const n = Math.min(await loc.count(), 400); let row = null, rowTxt = '';
+  for (let i = 0; i < n; i++) {
+    const e = loc.nth(i); if (!(await e.isVisible().catch(() => false))) continue;
+    const t = normDigits(((await e.innerText().catch(() => '')) || '').replace(/\s+/g, ' ').trim()); if (!t || t.length > 400) continue;
+    if (FORM10_RX.test(t) && rx.test(t)) { row = e; rowTxt = t; if (/^(tr|li)$/i.test(await e.evaluate((x) => x.tagName).catch(() => ''))) break; }
+  }
+  if (!row) { R.obl.match = 'none'; throw new Stop('period_not_found', PID); }
+  R.obl.match = 'text';
+  if (FILED_RX.test(rowTxt.replace(FORM10_RX, ''))) { R.obl.row_status = (rowTxt.match(FILED_RX) || [''])[0]; throw new Stop('already_filed', 'row'); }
+  // فتح النموذج: الصف نفسه ⇒ رابط جواه ⇒ زرار جواه (مش خطر)
+  const toForm = () => page.evaluate(() => /#\/Form\//i.test(location.hash)).catch(() => false);
+  await row.click({ timeout: 8000 }).catch(() => {}); R.ui.open = 'row';
+  if (!(await waitFor(toForm, 8000))) {
+    const a = await firstVisible(['a', '.sapMLnk'], row); if (a) { await a.el.click({ timeout: 5000 }).catch(() => {}); R.ui.open = 'link'; }
+    if (!(await waitFor(toForm, 8000))) { const b = await findText(/فتح|عرض|إنشاء|ملء|الإقرار|open|display|create|edit|تعديل/i, { scope: row, danger: /حذف|delete|إلغاء|cancel/i }); if (b) { await b.el.click({ timeout: 5000 }).catch(() => {}); R.ui.open = 'btn:' + b.text; } }
+  }
+  if (!(await waitFor(toForm, 20000))) throw new Stop('unexpected', 'form-not-opened');
+  R.ui.form_hash = await page.evaluate(() => location.hash.split('?')[0].slice(0, 30)).catch(() => '');
+  step('form', true);
+}
+
+// ===== حالة الإقرار للفترة (قبل أي رفع) =====
+async function checkBundle() {
+  curPage = 'form';
+  await waitFor(() => NET.bundles !== null, 15000);
+  await page.waitForLoadState('networkidle', { timeout: 15000 * MS }).catch(() => {});
+  const L = (NET.bundles || []).filter((b) => !b.PeriodID || String(b.PeriodID) === PID);
+  R.bundle.seen = L.length; R.bundle.keys = [...new Set(L.flatMap((o) => Object.keys(o || {})))].filter((k) => k !== '__metadata').slice(0, 20);
+  R.bundle.list = L.slice(0, 10).map((b) => ({ st: String(b.StatusID || '').slice(0, 16), id: String(b.FormBundleID || '').slice(0, 30) }));
+  const filed = L.find((b) => b.StatusID && String(b.StatusID).toUpperCase() !== 'DRAFT');
+  if (filed) throw new Stop('already_filed', 'bundle:' + String(filed.StatusID).slice(0, 16));
+  const dr = L.find((b) => String(b.StatusID || '').toUpperCase() === 'DRAFT' && b.FormBundleID);
+  if (dr) { pinDraft(dr.FormBundleID); R.bundle.mode = 'update'; } else R.bundle.mode = 'create';
+  if (TRIP) throw new Stop('guard_blocked', TRIP);
+  step('bundle', true, { mode: R.bundle.mode });
+}
+
+// ===== الموديلات (احتياطي) =====
+async function readModel(name) {
+  return page.evaluate((n) => {
+    try {
+      const core = sap.ui.getCore(); let m = core.getModel && core.getModel(n);
+      const E = sap.ui.core && sap.ui.core.Element; const reg = E && E.registry && E.registry.all ? E.registry.all() : (core.mElements || {});
+      if (!m) for (const id of Object.keys(reg || {})) { const el = reg[id]; const mm = el && el.getModel && el.getModel(n); if (mm) { m = mm; break; } }
+      const C = sap.ui.core && sap.ui.core.Component; const creg = C && C.registry && C.registry.all ? C.registry.all() : {};
+      if (!m) for (const id of Object.keys(creg || {})) { const mm = creg[id].getModel && creg[id].getModel(n); if (mm) { m = mm; break; } }
+      return m && m.getData ? JSON.stringify(m.getData()) : null;
+    } catch (e) { return null; }
+  }, name).then((t) => { try { return t ? JSON.parse(t) : null; } catch { return null; } }).catch(() => null);
+}
+const countOf = (d) => (Array.isArray(d) ? d.length : d && typeof d === 'object' ? (Object.values(d).find(Array.isArray) || []).length : 0);
+
+// ===== الرفع =====
+async function upload(k) {   // k: 'p' (المشتريات) | 's' (المبيعات)
+  curPage = 'upload-' + k; const U = R.upload[k] = {};
+  const csv = k === 'p' ? JOBD.csv_p : JOBD.csv_s, model = k === 'p' ? 'ZVTF1_PURCHASESModel' : 'ZVTF1_SALESModel';
+  U.rows = Math.max(0, String(csv || '').replace(/^\ufeff/, '').split(/\r?\n/).filter((x) => x.length).length - 2);
+  U.tab = await clickText('tab_' + k, k === 'p' ? /^(?:\S+\s)?(المشتريات|Purchases?)(?:\s\S+)?$/i : /^(?:\S+\s)?(المبيعات|Sales)(?:\s\S+)?$/i, { sel: '[role="tab"], .sapMITBFilter, .sapMITBItem, button, a', wait: 15000 });
+  if (!U.tab) throw new Stop('no_tab', k);
+  await sleep(800 * MS);
+  const before = countOf(await readModel(model));
+  U.btn = await clickText('up_' + k, /^(تحميل|Upload|استيراد|Import)$/i, { wait: 10000 });
+  if (!U.btn) throw new Stop('no_upload_btn', k);
+  const dlg = await waitFor(lastDialog, 10000);
+  U.dialog = !!dlg;
+  const scope = dlg || page;
+  const inp = await waitFor(async () => { const l = scope.locator('input[type="file"]'); return (await l.count()) ? l.last() : null; }, 10000);
+  if (!inp) throw new Stop('no_file_input', k);
+  U.input = await inp.getAttribute('name').catch(() => '') || 'file';
+  await inp.setInputFiles({ name: (k === 'p' ? 'purchases' : 'sales') + '.csv', mimeType: 'text/csv', buffer: Buffer.from(String(csv || ''), 'utf8') });
+  await sleep(500 * MS);
+  U.rise = await clickText('rise_' + k, /^(رفع|Upload|تحميل الملف|موافق|OK)$/i, { scope: dlg || null, wait: 8000 });
+  if (!U.rise) throw new Stop('no_rise_btn', k);
+  const closed = await waitFor(async () => !(dlg && (await dlg.isVisible().catch(() => false))), 20000);
+  U.closed = !!closed;
+  const after = await waitFor(async () => { const c = countOf(await readModel(model)); return c !== before || c === U.rows ? { c } : null; }, 8000);
+  U.model_n = after ? after.c : null;   // null = الموديل مش متاح بالاسم ده (التأكيد في أول تشغيل)
+  if (U.model_n !== null && U.model_n !== U.rows) U.warn = 'count-mismatch';
+  step('upload_' + k, true, { n: U.rows, m: U.model_n });
+}
+
+// ===== التحقق + الحفظ =====
+async function validate() {
+  curPage = 'validate'; NET.rule01 = null;
+  const ok = await clickText('validate', /^(التحقق|تحقق|التحقق من البيانات|Validate|Check)$/i, { wait: 10000 });
+  if (!ok) throw new Stop('no_validate_btn');
+  const r = await waitFor(() => NET.rule01, 60000);
+  if (!r) throw new Stop(WRITE_BLOCKED ? 'guard_blocked' : 'validate_timeout');
+  R.validate = { http: r.st, has_fd: !!(r.d && r.d.FormData), has_msgs: !!(r.d && r.d.MessageData) };
+  if (r.st >= 400) throw new Stop('validate_failed', 'http-' + r.st);
+  await sleep(800 * MS);
+  step('validate', true);
+}
+async function dialogGate(d, key) {   // نص الرسالة بعد التطبيع: لازم فيه «حفظ»/«مسودة» ومفيهوش تقديم/إرسال/اعتماد/نهائي… ⇒ وإلا وقف من غير ضغط
+  const txt = ((await d.innerText({ timeout: 2000 }).catch(() => '')) || '');
+  const v = G.dialogVerdict(txt); R.ui[key + '_len'] = txt.length;
+  if (!v.ok) { R.ui.confirm_danger = v.why; R.ui.confirm_at = key; throw new Stop('confirm_danger', key + ':' + v.why); }
+}
+async function confirmIfAsked() {   // تأكيد الحفظ (MessageBox) — مرة واحدة · نعم/موافق بس، وبعد قراءة نص الرسالة
+  const d = await waitFor(lastDialog, 3000); if (!d) return false;
+  await dialogGate(d, 'confirm');
+  const y = await findText(/^(نعم|موافق|OK|Yes|حفظ)$/i, { scope: d }); if (!y) return false;
+  await y.el.click({ timeout: 5000 }).catch(() => {}); R.ui.confirm = y.text; return true;
+}
+async function saveDraft() {
+  curPage = 'save'; NET.save = null; NET.saveErr = null; const wb0 = WRITE_BLOCKED; SAVE_WAIT.on = true;
+  try {
+    const ok = await clickText('save', /^(حفظ|حفظ كمسودة|حفظ مسودة|حفظ المسودة|Save|Save as draft|Save draft)$/i, { wait: 10000 });
+    if (!ok) throw new Stop('no_save_btn');
+    if (!(await waitFor(() => NET.save || NET.saveErr || WRITE_BLOCKED > wb0, 2500))) await confirmIfAsked();
+    const r = await waitFor(() => NET.save || NET.saveErr || (WRITE_BLOCKED > wb0 ? 'blocked' : null), 60000);
+    if (WRITE_BLOCKED > wb0 || r === 'blocked') throw new Stop('guard_blocked', 'save');
+    if (!r) throw new Stop('save_timeout');
+    if (NET.saveErr && !NET.save) throw new Stop('save_failed', String(NET.saveErr).slice(0, 40));
+    const s = NET.save, d = s.d && typeof s.d === 'object' ? s.d : {};
+    R.save = { http: s.st, verb: s.m, mode: s.key ? 'update' : 'create', sent: s.sent, st: String(d.StatusID || s.sent || '').slice(0, 16), id: String(d.FormBundleID || s.key || '').slice(0, 30) };
+    if (s.st >= 400) throw new Stop('save_failed', 'http-' + s.st);
+    if (String(R.save.st).toUpperCase() !== 'DRAFT') throw new Stop('save_status', R.save.st);
+    step('save', true, { mode: R.save.mode });
+    await sleep(600 * MS);
+    const d2 = await lastDialog(); if (d2) { await dialogGate(d2, 'd2'); const y = await findText(/^(موافق|OK|إغلاق|Close)$/i, { scope: d2 }); if (y) await y.el.click({ timeout: 4000 }).catch(() => {}); }
+  } finally { SAVE_WAIT.on = false; }
+}
+
+// ===== القراءة: الخانات + الرسائل (من غير بيانات شخصية) =====
+const NUM_RX = /^-?[\d,]+(\.\d+)?$/;
+const lc = (o) => { const x = {}; for (const k of Object.keys(o || {})) x[k.toUpperCase()] = o[k]; return x; };
+function fieldVal(v) { const s = String(v == null ? '' : v).trim(); if (NUM_RX.test(s) && s.replace(/[,\-.]/g, '').length <= 15) return Number(s.replace(/,/g, '')); return { filled: s !== '' }; }
+function parseFD(arr) {
+  const out = { main: {}, tables: {} }; let n = 0;
+  for (const it0 of Array.isArray(arr) ? arr.slice(0, 5000) : []) {
+    const it = lc(it0), g = String(it.TABLEFORM || it.FORMID || '').slice(0, 40); if (!/^VTF3/i.test(g)) continue;   // سطور ZVTF1_* (فيها بيانات العملاء) ما بتتقريش
+    const data = Array.isArray(it.DATA) ? it.DATA : [];
+    const f = {}; for (const d0 of data.slice(0, 200)) { const d = lc(d0); const k = String(d.FIELDNAME || '').slice(0, 40); if (!/^[\w.-]+$/.test(k)) continue; f[k] = fieldVal(d.FIELDVALUE); n++; }
+    if (!it.TABLEFORM || g === String(it.FORMID || '')) Object.assign(out.main, f);
+    else (out.tables[g] = out.tables[g] || []).push({ i: String(it.FIELDINDEX || '').slice(0, 6), f });
+  }
+  out.n = n; return out;
+}
+function fromModels(models) {
+  const out = { main: {}, tables: {} }; let n = 0;
+  const conv = (o) => { const f = {}; for (const k of Object.keys(o || {}).slice(0, 200)) { if (!/^[\w.-]+$/.test(k) || (o[k] && typeof o[k] === 'object')) continue; f[k] = fieldVal(o[k]); n++; } return f; };
+  for (const [name, d] of Object.entries(models)) {
+    if (!d) continue;
+    if (name === 'VTF3Model') Object.assign(out.main, conv(Array.isArray(d) ? d[0] : d));
+    else { const arr = Array.isArray(d) ? d : (Object.values(d).find(Array.isArray) || [d]); out.tables[name] = arr.slice(0, 200).map((o, i) => ({ i: String((o && (o.FieldIndex || o.FIELDINDEX)) || i + 1), f: conv(o) })); }
+  }
+  out.n = n; return out;
+}
+const MODEL_TABLES = ['VTF3Model', 'VTF3T_FORM10_SALES', 'VTF3T_FORM10_INPUT', 'VTF3T_FORM10_TSUM1', 'VTF3T_FORM10_TTADDVAL', 'VTF3T_FORM10_VAT', 'VTF3T_FORM10_VIN', 'VTF3T_FORM10_TSUM2', 'VTF3T_FORM10_DOC'];
+function scrubText(s) {
+  let o = normDigits(String(s == null ? '' : s)).replace(/\s+/g, ' ').trim();
+  for (const x of [...SECRETS].sort((a, b) => b.length - a.length)) if (x.length >= 4 && o.includes(x)) o = o.split(x).join('«محذوف»');
+  return o.replace(/\d{8,}/g, (m) => '…' + m.slice(-4)).replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '<email>').slice(0, 200);
+}
+async function readSite() {
+  curPage = 'read';
+  const d = NET.rule01 && NET.rule01.d ? NET.rule01.d : {};
+  let fd = null; try { fd = d.FormData ? JSON.parse(d.FormData) : null; } catch { fd = null; }
+  let site = fd ? parseFD(fd) : null;
+  if (site && site.n) site.src = 'rule01';
+  else { const models = {}; for (const n of MODEL_TABLES) models[n] = await readModel(n); site = fromModels(models); site.src = site.n ? 'model' : 'none'; site.models = Object.keys(models).filter((k) => models[k]); }
+  R.site = site;
+  let ms = []; try { ms = d.MessageData ? JSON.parse(d.MessageData) : []; } catch { ms = []; }
+  R.msgs = (Array.isArray(ms) ? ms : []).slice(0, 400).map((m0) => { const m = lc(m0);
+    return { t: scrubText(m.MESSAGETEXT || m.MESSAGE || m.TEXT), f: String(m.FIELDNAME || '').slice(0, 40), ty: String(m.MESSAGETYPE || m.TYPE || '').slice(0, 4), form: String(m.FORMID || '').slice(0, 30), no: String(m.FORMNO || '').slice(0, 6), line: String(m.LINE_NO || m.LINENO || '').slice(0, 8) }; });
+  step('read', true, { src: site.src, n: site.n, msgs: R.msgs.length });
+}
+
+// ===== الخروج (دايماً) =====
+async function doLogout() {
+  if (!page || !LOGGED_IN) { R.logout.verified = LOGGED_IN ? 'unknown' : 'n/a'; return; }
+  R.logout.called = true; curPage = 'logout';
+  let origin = ''; try { origin = new URL(SITE_URL).origin; } catch { /* */ }
+  try {
+    if (!page.isClosed() && G.hostKind(page.url(), GCFG) === 'site') {
+      const b = await findText(/^(خروج|تسجيل الخروج|تسجيل خروج|Log ?off|Log ?out|Sign ?out)$/i, { danger: null });
+      if (b) { await Promise.all([page.waitForNavigation({ timeout: 15000 * MS }).catch(() => null), b.el.click({ timeout: 5000 }).catch(() => {})]); R.logout.ui = 'btn'; }
+    }
+  } catch (e) { R.logout.ui = 'err'; }
+  if (R.logout.ui !== 'btn' && origin) {
+    try { if (page.isClosed()) page = await ctx.newPage(); await page.goto(origin + '/sap/public/bc/icf/logoff?redirectURL=' + encodeURIComponent(APP_PATH), { waitUntil: 'domcontentloaded', timeout: 20000 }); R.logout.ui = 'logoff-url'; } catch (e) { R.logout.err = safeErr(e); }
+  }
+  // التأكيد من غير ما نفتح جلسة جديدة: GET على OData من غير متابعة التحويلات ⇒ 401/302 = خرج
+  try { const r = await ctx.request.get(origin + '/sap/opu/odata/sap/ERP_FMCA_MC_SRV/$metadata', { maxRedirects: 0, failOnStatusCode: false, timeout: 15000 }); R.logout.http = r.status(); await r.dispose();
+    R.logout.verified = [401, 403, 302, 303, 307].includes(R.logout.http) ? 'yes' : R.logout.http === 200 ? 'no' : 'unknown'; } catch (e) { R.logout.verified = 'unknown'; }
+  log('logout verified=' + R.logout.verified);
+}
+
+// ===== التقرير =====
+function scrubDeep(obj) {
+  let n = 0; const list = [...SECRETS].filter((x) => x && x.length >= 4).sort((a, b) => b.length - a.length);
+  const fix = (s) => { let out = s; for (const b of list) if (out.includes(b)) { out = out.split(b).join('«محذوف»'); n++; } return out; };
+  const walk = (v) => (typeof v === 'string' ? fix(v) : Array.isArray(v) ? v.map(walk) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [fix(k), walk(x)])) : v);
+  return { out: walk(obj), n };
+}
+function buildReport() {
+  R.guard.blocked = R.guard.blocked.map(({ k, ...x }) => x);
+  R.guard.trip = TRIP || null; R.guard.redirects = R.guard.redirects.slice(0, 20);
+  R.ms = Date.now() - T0;
+  const keep = { rin: R.rin, acct: R.acct };
+  const { out, n } = scrubDeep({ ...R, rin: '', acct: '' });
+  out.rin = keep.rin; out.acct = keep.acct; out.leak_fixed = n; out.at = new Date(T0).toISOString();
+  return out;
+}
+const STOP_AR = { login_failed: 'الدخول فشل', login_action: 'الموقع طالب إجراء على الحساب (تغيير كلمة المرور/رمز)', period_not_found: 'الفترة مش موجودة في الالتزامات', already_filed: 'الإقرار متقدّم قبل كده للفترة دي — ما اتعملش حاجة',
+  guard_blocked: 'الحارس منع طلب كتابة مش مسموح — وقف', confirm_danger: 'رسالة على الموقع مش رسالة حفظ مسودة (أو فيها تقديم/إرسال/اعتماد) — ما اتداسش عليها ووقف', no_tab: 'تبويب المبيعات/المشتريات مش ظاهر', no_upload_btn: 'زرار «تحميل» مش ظاهر', no_file_input: 'خانة اختيار الملف مش ظاهرة', no_rise_btn: 'زرار «رفع» مش ظاهر',
+  no_validate_btn: 'زرار «التحقق» مش ظاهر', validate_timeout: 'رد «التحقق» ما وصلش', validate_failed: '«التحقق» رجع خطأ', no_save_btn: 'زرار «حفظ» مش ظاهر', save_timeout: 'رد الحفظ ما وصلش', save_failed: 'الحفظ فشل', save_status: 'الحفظ رجع حالة غير المسودة',
+  unexpected: 'شكل الموقع مختلف عن المتوقع', timeout: 'المهلة خلصت', error: 'خطأ غير متوقع' };
+function summary(st, stop) {
+  const lo = R.logout.verified === 'yes' ? 'خرج ✓' : 'خرج (' + (R.logout.verified || '?') + ')';
+  if (st === 'done') return ['دخل ✓', 'رفع المشتريات ' + (R.upload.p ? R.upload.p.rows : 0) + ' + المبيعات ' + (R.upload.s ? R.upload.s.rows : 0), '«التحقق» ✓ (' + R.msgs.length + ' رسالة)',
+    'اتحفظت مسودة ✓' + (R.save.mode === 'update' ? ' (تعديل المسودة الموجودة)' : ''), lo, 'التقديم خطوتك على الموقع'].join(' · ');
+  return [(STOP_AR[stop] || stop) + (R.stop && R.stop.detail && stop !== 'already_filed' ? ' (' + String(R.stop.detail).slice(0, 40) + ')' : ''), R.login.st === 'ok' ? 'دخل ✓' : '', lo].filter(Boolean).join(' · ');
+}
+
+// ===== التشغيل =====
+async function main() {
+  if (!SB_URL || !SB_KEY || !(JOB > 0)) { log('missing env'); return 2; }
+  const c = await rpc('vat_job_claim', { p_id: JOB, p_run: 'gh:' + String(env.GITHUB_RUN_ID || 'local').slice(0, 40) });
+  if (!c.ok || !c.data || c.data.ok !== true) { log('skip: ' + String((c.data && c.data.err) || c.status).slice(0, 40)); return 1; }
+  JOBD = c.data; PID = String(JOBD.period_id || ''); GCFG.period = PID; R.period_id = PID; R.ym = String(JOBD.ym || ''); R.rin = tail4(JOBD.rin); addSecret(JOBD.rin);
+  // قيم العملاء/الموردين من الملفين ⇒ بتتشال من أي نص (اسم · تسجيل · ملف · عنوان · هوية · موبيل)
+  for (const csv of [JOBD.csv_s, JOBD.csv_p]) String(csv || '').split(/\r?\n/).slice(2).forEach((ln) => { const v = ln.split(','); [4, 5, 6, 7, 8, 9].forEach((i) => addSecret((v[i] || '').replace(/^"|"$/g, ''), 5)); });
+  let st = 'done', stop = '';
+  const LIMIT = 10 * 60e3;
+  const wd = setTimeout(() => { timedOut = true; log('timeout'); }, LIMIT);
+  const hard = setTimeout(() => { log('hard timeout'); process.exit(3); }, LIMIT + 120e3);
+  process.on('SIGTERM', () => { timedOut = true; }); process.on('SIGINT', () => { timedOut = true; });
+  try {
+    if (!/^\d{4}$/.test(PID) || !/^\d{4}-\d{2}$/.test(R.ym)) throw new Stop('unexpected', 'bad-period');
+    const cr = await rpc('vat_cred', { p_job: JOB });
+    if (!cr.data || cr.data.ok !== true) throw new Stop('no_cred', String((cr.data && cr.data.err) || cr.status).slice(0, 20));
+    const user = String(cr.data.user || ''), pw = String(cr.data.pw || ''); cr.data.user = null; cr.data.pw = null; addSecret(user, 3); addSecret(pw, 3);
+    R.host = new URL(SITE_URL).host;
+    const { chromium } = require(env.PW_MODULE || 'playwright');
+    ctx = await G.launchCtx(chromium, { dry: DRY });   // ملف مؤقت + preload مقفول + DNS للموقع/الدخول بس (guard.mjs)
+    ctx.setDefaultTimeout(30000);
+    await G.hardenCtx(ctx, { onWs: () => { R.guard.ws++; } });   // beacon/keepalive/fetchLater + WebSocket مقفولين
+    await ctx.route('**/*', guardRoute);
+    ctx.on('request', onRequest); ctx.on('requestfinished', onSettled);
+    ctx.on('console', (msg) => { try { const t = msg.text(); if (t.startsWith(G.API_TAG) && Object.keys(R.guard.apis).length < 10) bump(R.guard.apis, t.slice(G.API_TAG.length, G.API_TAG.length + 30)); } catch { /* */ } });   // Worker/WebRTC اتطلب ⇒ يبان في التقرير
+    ctx.on('response', onResponse); ctx.on('requestfailed', (rq) => { onSettled(rq); onFailed(rq); });
+    for (const p0 of ctx.pages()) await p0.close().catch(() => {});
+    page = await ctx.newPage();
+    page.on('dialog', (d) => { R.ui.js_dialog = String(d.type()); d.dismiss().catch(() => {}); });   // confirm()/alert() من الصفحة ⇒ رفض (مفيش موافقة تلقائية)
+    const gate = () => { if (WRITE_BLOCKED) throw new Stop('guard_blocked', TRIP || curPage); };   // أي كتابة اتمنعت ⇒ وقف قبل الخطوة الجاية
+    await doLogin(user, pw); step('login', true);
+    await appReady(); gate();
+    await openPeriod(); gate();
+    await checkBundle(); gate();
+    await upload('p'); gate();
+    await upload('s'); gate();
+    await validate(); gate();
+    await saveDraft();
+    await readSite();
+    R.result = 'draft_saved';
+    if (WRITE_BLOCKED) throw new Stop('guard_blocked', TRIP || 'after');
+  } catch (e) {
+    st = 'failed';
+    if (e instanceof Stop) { stop = e.reason; R.stop = { reason: e.reason, detail: scrubText(e.detail).slice(0, 60), page: curPage }; }
+    else { stop = timedOut ? 'timeout' : 'error'; R.stop = { reason: stop, detail: safeErr(e), page: curPage }; }
+    if (R.login.st === 'not-run') R.login.st = stop;
+    R.result = stop;
+    // رسائل/خانات «التحقق» لو وصلت قبل الوقوف (مفيدة للمقارنة)
+    if (NET.rule01 && !R.site) await readSite().catch(() => {});
+    log('stop: ' + stop + (R.stop.detail ? ' (' + R.stop.detail + ')' : ''));
+  } finally {
+    await doLogout().catch((eL) => { R.logout.err = safeErr(eL); });   // دايماً
+    try { if (ctx) await ctx.close(); } catch { /* */ }
+    try { if (ctx && ctx.__dir) fs.rmSync(ctx.__dir, { recursive: true, force: true }); } catch { /* */ }
+  }
+  clearTimeout(wd);
+  const rep = buildReport();
+  const f = await rpcR('vat_job_done', { p_id: JOB, p_st: st, p_stop: stop, p_sum: summary(st, stop), p_report: rep });
+  clearTimeout(hard);
+  log('finish ' + st + (stop ? ' (' + stop + ')' : '') + ' saved=' + !!(f && f.data && f.data.ok) + ' leak_fixed=' + rep.leak_fixed);
+  return st === 'done' ? 0 : 1;
+}
+
+main().then((c) => process.exit(c), (e) => { log('fatal ' + safeErr(e)); process.exit(1); });

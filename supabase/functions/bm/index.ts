@@ -6,6 +6,8 @@
 //   اختياري: BM_GH_REPO (الافتراضي sayed-h2003/umrah-menftours) · BM_GH_REF (الافتراضي main).
 // • الإيقاف: p2.bm_probe = false ⇒ bm_job_req بترفض («off») — مفيش تشغيل.
 // • (733) kind 'transfer' ⇒ bank-transfer.yml (تقديم تحويل Maker أو تحديث المستفيدين) — نفس الفكرة: التسجيل برمز المستخدم + dispatch.
+// • (747) kind 'vat' ⇒ vat-return.yml: المهمة بتتسجّل من الواجهة (vat_job_req برمز المستخدم — المدير/einv.vat + الملفين) وهنا بس بنتأكد برمز المستخدم نفسه
+//   (vat_job_get ⇒ الصلاحية + queued ولسه ما اتبعتتش) وبعدين dispatch + vat_job_dispatched. الملفين ما بيعدّوش من هنا.
 // النشر: supabase functions deploy bm --no-verify-jwt (التحقق جوه الدالة) — ضمن deploy-gas.yml.
 const URL_ = Deno.env.get('SUPABASE_URL')!, KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, ANON = Deno.env.get('SUPABASE_ANON_KEY') || '';
 const GH_TOKEN = Deno.env.get('BM_GH_TOKEN') || '';
@@ -14,6 +16,7 @@ const GH_REF = Deno.env.get('BM_GH_REF') || 'main';
 const WF = 'bank-probe.yml';
 const WF_BAL = 'bank-balance.yml';
 const WF_TF = 'bank-transfer.yml';   // (733 · V4.921) 💸 زر التحويل (Maker) / تحديث المستفيدين
+const WF_VAT = 'vat-return.yml';     // (747 · V4.926) 🧾 «جهّز الإقرار على الموقع» (نموذج 10 — مسودة بس)
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'content-type, apikey, authorization, x-client-info', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
 const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...cors, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
 
@@ -85,6 +88,19 @@ Deno.serve(async (req) => {
     const dt = await dispatchWf(WF_TF, { job_id: String(jid) });
     await rpc('bm_job_dispatched', { p_id: jid, p_ok: dt.ok, p_err: dt.err || '', p_ref: dt.ok ? 'gh:' + GH_REF : '' });
     return json({ ok: dt.ok, id: jid, tx: byTx ? qt.data.tx : undefined, kind: 'transfer', err: dt.err || undefined });
+  }
+  // (747 · V4.926) 🧾 إقرار ق.م: { kind:'vat', job:<vat_jobs.id> }
+  if (b.kind === 'vat') {
+    const jid = Number(b.job);
+    if (!(Number.isInteger(jid) && jid > 0 && jid < 1e12)) return json({ ok: false, err: 'bad-job' }, 400);
+    const qv = await rpc('vat_job_get', { p_id: jid }, auth);
+    if (!qv.ok) return json({ ok: false, err: qv.status === 403 || qv.data?.code === '42501' ? 'perm' : (qv.data?.code === 'PGRST202' ? 'no-747' : 'db') }, qv.status === 403 ? 403 : 200);
+    if (!qv.data?.ok || qv.data.none) return json({ ok: false, err: 'not-found' });
+    if (qv.data.status !== 'queued') return json({ ok: false, err: 'state:' + String(qv.data.status).slice(0, 12) });
+    if (qv.data.dispatched_at) return json({ ok: true, id: jid, same: true });
+    const dv = await dispatchWf(WF_VAT, { job_id: String(jid) });
+    await rpc('vat_job_dispatched', { p_id: jid, p_ok: dv.ok, p_err: dv.err || '', p_ref: dv.ok ? 'gh:' + GH_REF : '' });
+    return json({ ok: dv.ok, id: jid, kind: 'vat', err: dv.err || undefined });
   }
   const kind = b.kind === 'explore' ? 'explore' : b.kind === 'login' ? 'login' : '';
   if (!kind) return json({ error: 'kind' }, 400);

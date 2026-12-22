@@ -80,5 +80,26 @@ const dbTf = (marks, resp) => (fn, b, a) => { marks.push({ fn, b, a }); if (fn =
 { const m = []; const r = await call(ENV, dbTf(m, { ok: true, id: 79, tx: 6 }), 204, undefined, { action: 'run', kind: 'transfer', tx: 6 });
   const dp = m.find((x) => x.fn === 'bm_job_dispatched');
   ok(r.j.ok === false && r.j.err === 'no-token' && dp && dp.b.p_ok === false, 'من غير توكن ⇒ المهمة اتقفلت no-token'); }
+// ── (747 · V4.926) 🧾 إقرار ق.م ──
+console.log('▶ edge bm — vat');
+const dbVat = (marks, get) => (fn, b, a) => { marks.push({ fn, b, a }); if (fn === 'vat_job_get') return a === 'Bearer svc' ? { st: 500, b: {} } : get; if (fn === 'vat_job_dispatched') return { b: { ok: true } }; return { st: 404, b: {} }; };
+{ const m = []; const r = await call({ ...ENV, BM_GH_TOKEN: 't' }, dbVat(m, { st: 403, b: { code: '42501' } }), 204, undefined, { action: 'run', kind: 'vat', job: 9 });
+  ok(r.st === 403 && r.j.err === 'perm' && !r.log.some((x) => x.u.includes('github')), 'من غير صلاحية einv.vat ⇒ 403 ومفيش تشغيل'); }
+{ const r = await call({ ...ENV, BM_GH_TOKEN: 't' }, () => ({ b: {} }), 204, undefined, { action: 'run', kind: 'vat', job: 'x' });
+  ok(r.st === 400 && r.j.err === 'bad-job', 'رقم مهمة غلط ⇒ 400'); }
+{ const m = []; const r = await call({ ...ENV, BM_GH_TOKEN: 'github_pat_SECRET747' }, dbVat(m, { b: { ok: true, id: 9, status: 'queued', dispatched_at: null } }), 204, undefined, { action: 'run', kind: 'vat', job: 9 });
+  const g = r.log.find((x) => x.u.includes('github')), gt = m.find((x) => x.fn === 'vat_job_get'), dp = m.find((x) => x.fn === 'vat_job_dispatched');
+  ok(r.j.ok === true && r.j.id === 9 && r.j.kind === 'vat', 'مهمة queued ⇒ اتبعتت');
+  ok(gt && gt.b.p_id === 9 && gt.a === 'Bearer ' + 'u'.repeat(40), 'vat_job_get برمز المستخدم نفسه (الصلاحية جوه القاعدة)');
+  ok(g && /\/workflows\/vat-return\.yml\/dispatches$/.test(g.u) && JSON.parse(g.o.body).inputs.job_id === '9' && Object.keys(JSON.parse(g.o.body).inputs).length === 1, 'workflow_dispatch لـvat-return.yml بـjob_id بس');
+  ok(dp && dp.b.p_id === 9 && dp.b.p_ok === true && dp.a === 'Bearer svc', 'vat_job_dispatched بمفتاح الخدمة');
+  ok(!JSON.stringify(r.j).includes('SECRET747'), 'التوكن مش في الرد'); }
+{ const m = []; const r = await call({ ...ENV, BM_GH_TOKEN: 't' }, dbVat(m, { b: { ok: true, id: 9, status: 'running' } }), 204, undefined, { action: 'run', kind: 'vat', job: 9 });
+  ok(r.j.ok === false && r.j.err === 'state:running' && !r.log.some((x) => x.u.includes('github')), 'مهمة شغّالة ⇒ مفيش تشغيل تاني'); }
+{ const m = []; const r = await call({ ...ENV, BM_GH_TOKEN: 't' }, dbVat(m, { b: { ok: true, id: 9, status: 'queued', dispatched_at: '2026-12-22T10:00:00Z' } }), 204, undefined, { action: 'run', kind: 'vat', job: 9 });
+  ok(r.j.ok === true && r.j.same === true && !r.log.some((x) => x.u.includes('github')), 'اتبعتت قبل كده ⇒ same ومفيش تشغيل تاني'); }
+{ const m = []; const r = await call(ENV, dbVat(m, { b: { ok: true, id: 9, status: 'queued' } }), 204, undefined, { action: 'run', kind: 'vat', job: 9 });
+  const dp = m.find((x) => x.fn === 'vat_job_dispatched');
+  ok(r.j.ok === false && r.j.err === 'no-token' && dp && dp.b.p_ok === false, 'من غير توكن ⇒ المهمة اتقفلت no-token'); }
 console.log(fails ? '✖ ' + fails + ' failed' : '✔ all passed');
 process.exit(fails ? 1 : 0);

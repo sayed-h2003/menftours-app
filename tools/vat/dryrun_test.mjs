@@ -1,0 +1,133 @@
+#!/usr/bin/env node
+// (V4.926 · vat926) اختبار vat_return.mjs محلياً ضد موقع إقرارات وهمي + قاعدة وهمية (mock_site.mjs) — من غير أي اتصال بالموقع الحقيقي.
+// الاستخدام: PW_MODULE=/path/to/playwright node tools/vat/dryrun_test.mjs   (VAT_ONLY='inject' لسيناريو واحد)
+// بيثبت: المسار الكامل (دخول ⇒ الالتزامات ⇒ نموذج 10 ⇒ المشتريات ثم المبيعات ⇒ التحقق ⇒ مسودة DRAFT ⇒ الخانات + الرسائل ⇒ خروج) ·
+//        «حفظ» بيبعت SUBMITTED (حقن) ⇒ الحارس منع وما وصلش للسيرفر والسكربت فشل بوضوح · دخول فاشل · فترة مش موجودة · إقرار متقدّم قبل كده (ولا رفع ولا كتابة) ·
+//        مسودة موجودة ⇒ تعديل بنفس المعرّف · رد التحقق من غير FormData ⇒ القراءة من الموديلات · مفيش أسرار/بيانات عملاء في المخرجات ولا التقرير.
+import { spawn } from 'node:child_process';
+import path from 'node:path';
+import { startMock, SECRET } from './mock_site.mjs';
+
+const HERE = path.dirname(new URL(import.meta.url).pathname);
+let fails = 0;
+const ok = (c, m) => { if (!c) { fails++; console.log('  ✖ ' + m); } else console.log('  ✔ ' + m); };
+const H_S = ['نوع المستند *', 'نوع الضريبة *', 'نوع سلع الجدول *', 'رقم الفاتورة *', 'اسم العميل *', 'رقم التسجيل الضريبي للعميل *', 'رقم الملف الضريبي للعميل', 'العنوان *', 'الرقم القومي / رقم جواز السفر', 'رقم الموبيل', 'تاريخ الفاتورة *', 'إسم المنتج *', 'كود المنتج', 'نوع البيان *', 'نوع السلعة *', 'وحدة قياس المنتج', 'سعر الوحدة *', 'فئة الضريبة *', 'كمية المنتج *', 'المبلغ الإجمالي *', 'قيمة الخصم', 'المبلغ الصافي *', 'قيمة الضريبة *', 'الإجمالي *'];
+const C_S = ['DOC_TYP_S', 'TAX_TYP', 'TYP_SCH', 'INVNUM', 'CUST_NAME', 'CUST_REG_NO', 'CUST_FILE_NO', 'ADDRESS', 'ID', 'PHONE', 'DOC_TIN_NUM', 'PROD_NAME', 'PROD_CODE', 'STAT_TYPE_S', 'COMM_TYPE_S', 'PMU', 'UNITP', 'TAX_CAT', 'QOP', 'TAMMOUNT', 'DISC', 'NET_AMM', 'TAX_VAL', 'TOTAL'];
+const C_P = C_S.map((c) => c.replace(/_S$/, '_P'));
+const csv = (H, C, rows) => '\ufeff' + [H, C, ...rows].map((r) => r.map((v) => (/[",\r\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v))).join(',')).join('\r\n') + '\r\n';
+const S = SECRET;
+const CSV_S = csv(H_S, C_S, [
+  [1, 1, 0, 'INV-1', S.cust, S.custReg, '', S.addr, '', '01012345678', '05.11.2026', 'باقة عمرة', 'EG-1', 4, 1, 'EA', 1000, 0.14, 1, 1000, 0, 1000, 140, 1140],
+  [1, 1, 0, 'INV-2', 'شركة تانية للتجارة', '322222222', '', 'الجيزة شارع النيل', '', '', '06.11.2026', 'سلعة', 'EG-2', 3, 1, 'EA', 500, 0.14, 1, 500, 0, 500, 70, 570],
+  [3, 1, 0, 'CN-1', S.cust, S.custReg, '', S.addr, '', '', '07.11.2026', 'رد', 'EG-1', 5, 1, 'EA', 100, 0.14, 1, 100, 0, 100, 14, 114]]);
+const CSV_P = csv(H_S.map((h) => h.replace('العميل', 'المورد')), C_P, [[1, 1, 0, 'B-77', S.sup, '333333333', '', 'العنوان السري للمورد', '', '', '04.11.2026', 'ورق', '622', 1, 3, 'EA', 300, 0.14, 1, 300, 0, 300, 42, 342]]);
+const VALUES = [S.user, S.pw, S.saml, S.sess, S.acct, S.rin, S.signer, S.cust, S.custReg, S.addr, S.sup, '333333333', '01012345678', 'العنوان السري للمورد'];
+const noValues = (txt, label) => { const hit = VALUES.filter((v) => txt.includes(v)); ok(!hit.length, label + ' — مفيهوش قيم سرية/بيانات عملاء' + (hit.length ? ' (لقى: ' + hit.join(' | ').replace(/[^\s|]/g, '*').slice(0, 40) + ' ×' + hit.length + ')' : '')); };
+
+function run(port, extraEnv = {}, site) {
+  return new Promise((done) => {
+    const p = spawn(process.execPath, [path.join(HERE, 'vat_return.mjs')], { env: { ...process.env, SB_URL: `http://127.0.0.1:${port}`, SB_KEY: 'mock-service-key', JOB_ID: '926', VAT_DRY: '1', VAT_DRY_SITE: site, GITHUB_ACTIONS: '', ...extraEnv }, stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = ''; p.stdout.on('data', (d) => (out += d)); p.stderr.on('data', (d) => (out += d));
+    p.on('exit', (code) => done({ code, out }));
+  });
+}
+async function scenario(name, opts, check) {
+  if (process.env.VAT_ONLY && !name.includes(process.env.VAT_ONLY)) return;
+  console.log('▶ ' + name);
+  const m = await startMock({ csv_s: CSV_S, csv_p: CSV_P, ...opts });
+  const r = await run(m.port, opts.env || {}, m.site);
+  await m.close();
+  const f = m.st.done || {}, rep = f.p_report || {};
+  if (process.env.VAT_DEBUG) console.log(r.out, JSON.stringify(rep, null, 1).slice(0, 6000));
+  noValues(r.out, 'المخرجات (stdout/stderr)');
+  noValues(JSON.stringify(f), 'التقرير + الملخص');
+  ok(m.st.violations.length === 0, 'مفيش كتابة ممنوعة وصلت للسيرفر' + (m.st.violations.length ? ' ' + JSON.stringify(m.st.violations) : ''));
+  ok(!m.st.ev.some((e) => /^(submit_click|att_click)/.test(e)), 'ولا «تقديم» ولا «إضافة مرفق» اتداسوا (' + m.st.ev.join(',') + ')');
+  ok(m.st.claimed === 1, 'claim مرة واحدة');
+  if (rep.login && rep.login.st === 'ok') ok(rep.guard && rep.guard.blocked.some((b) => b.rule === 'other-host'), 'الدومين التالت (tracker من صفحة التطبيق) اتمنع واتسجل');
+  await check({ r, st: m.st, rep, f });
+}
+
+(async () => {
+  await scenario('ok: full path ⇒ DRAFT saved + fields + messages', { mode: 'ok' }, ({ r, st, rep, f }) => {
+    ok(f.p_st === 'done' && r.code === 0, 'الحالة done (' + f.p_st + ' ' + (f.p_stop || '') + ' code=' + r.code + ')');
+    ok(st.saved && st.saved.st === 'DRAFT' && st.saved.mode === 'create', 'المسودة اتحفظت DRAFT (إنشاء) على السيرفر ' + JSON.stringify(st.saved));
+    const ups = st.ev.filter((e) => /^up_/.test(e));
+    ok(ups.join(',') === 'up_p:1,up_s:3', 'المشتريات اترفعت الأول ثم المبيعات (بعدد الصفوف) ' + ups.join(','));
+    ok(st.writes.some((w) => w.ent === 'UnlockObjects') && st.writes.some((w) => w.ent === 'FormBundleRules' && w.rid === '21') && st.writes.some((w) => w.ent === 'FormBundleRules' && w.rid === '01'), 'UnlockObjects + القاعدة 21 + التحقق 01 وصلوا (مسموحين)');
+    ok(st.writes.filter((w) => w.ent === 'FormBundles').length === 1, 'طلب حفظ واحد بس');
+    ok(rep.result === 'draft_saved' && rep.save.st === 'DRAFT' && rep.save.mode === 'create' && rep.bundle.mode === 'create', 'التقرير: draft_saved · save ' + JSON.stringify(rep.save));
+    const sal = rep.site && rep.site.tables && rep.site.tables.VTF3T_FORM10_SALES, row = sal && sal[0] && sal[0].f;
+    ok(rep.site && rep.site.src === 'rule01' && row && row.A_018_SAL_TAXRAT === 14 && row.A_020_SAL_GOODS === 500 && row.A_022_SAL_SERV === 1000 && row.A_024_SAL_TOTVAL === 1400 && row.A_026_SAL_PTAX === 196 && row.A_229_SAL_ADJ_DED === 100,
+      'خانات المبيعات من رد التحقق ' + JSON.stringify(row));
+    const inp = rep.site.tables.VTF3T_FORM10_INPUT; ok(inp && inp[0].f.A_120_PUR_GOODS === 300 && inp[0].f.A_126_PUR_PTAX === 42, 'خانات المشتريات ' + JSON.stringify(inp && inp[0].f));
+    ok(rep.site.main.A_300_TOT_SAL_TAX === 196 && rep.site.main.A_320_NET_TAX === 154 && rep.site.main.A_401_SIGN_NAME && rep.site.main.A_401_SIGN_NAME.filled === true, 'الخانات الرئيسية: أرقام + الاسم «filled» بس من غير قيمة');
+    ok(!Object.keys(rep.site.tables).some((k) => /ZVTF1/.test(k)), 'سطور ZVTF1 (بيانات العملاء) ما اتقريتش');
+    ok(rep.msgs.length === 4 && rep.msgs.some((m) => m.f === 'A_400_SIGN_CAP' && /صفة الموقّع/.test(m.t)) && rep.msgs.some((m) => m.f === 'A_001_RET_TYPE'), 'رسائل التحقق (4) بالخانة والنص');
+    const lm = rep.msgs.find((m) => m.form === 'ZVTF1_SALES');
+    ok(lm && lm.line === '1' && /«محذوف»/.test(lm.t) && !lm.t.includes(S.custReg), 'رسالة السطر: رقم السطر + اسم/تسجيل العميل اتشالوا من النص ' + JSON.stringify(lm && lm.t));
+    ok(rep.login.st === 'ok' && rep.login.sel.user === 'input#username' && rep.login.sel.pw === 'input#password' && rep.login.sel.submit === 'input#kc-login' && rep.login.form.names.includes('username') && /login-actions\/authenticate/.test(rep.login.form.action), 'الدخول: الـselectors + أسماء خانات الفورم + المسار (من غير قيم) ' + JSON.stringify(rep.login.sel));
+    ok(rep.obl.match === 'text' && rep.obl.in_data === 1 && rep.obl.periods.includes('1126') && rep.obl.keys.includes('ObligationStatus'), 'الالتزامات: الصف اتلقى + أسماء الحقول ' + JSON.stringify(rep.obl.keys));
+    ok(rep.ui.tab_p && rep.ui.up_p === 'تحميل' && rep.ui.rise_p === 'رفع' && rep.ui.validate === 'التحقق' && rep.ui.save === 'حفظ' && rep.ui.confirm === 'نعم', 'نصوص الأزرار اللي اتداست اتسجلت ' + JSON.stringify(rep.ui));
+    ok(rep.upload.p.model_n === 1 && rep.upload.s.model_n === 3 && rep.upload.p.input === 'myFileUpload', 'عدد صفوف الموديل بعد الرفع = الملف + اسم خانة الملف');
+    ok(rep.reqs['POST FormBundles st=DRAFT'] === 1 && rep.reqs['POST FormBundleRules rule=01'] === 1, 'أسماء الطلبات اتسجلت (من غير قيم) ' + JSON.stringify(rep.reqs));
+    ok(rep.acct === '…3456' && rep.rin === '…6001', 'الحساب ورقم التسجيل: آخر 4 بس');
+    ok(st.logoff === 1 && rep.logout.called && rep.logout.verified === 'yes' && rep.logout.ui === 'btn', 'الخروج بزرار الصفحة واتأكد (' + JSON.stringify(rep.logout) + ')');
+    ok(/اتحفظت مسودة ✓/.test(f.p_sum) && /التقديم خطوتك/.test(f.p_sum), 'الملخص: ' + f.p_sum);
+    ok(st.cred === 1 && rep.leak_fixed >= 0 && JSON.stringify(rep).length < 60000, 'cred مرة واحدة + حجم التقرير ' + JSON.stringify(rep).length);
+  });
+
+  await scenario('inject: «حفظ» sends SUBMITTED ⇒ guard blocks, script fails clearly', { mode: 'inject' }, ({ r, st, rep, f }) => {
+    ok(f.p_st === 'failed' && f.p_stop === 'guard_blocked' && r.code === 1, 'فشل بوضوح: guard_blocked (' + f.p_stop + ')');
+    ok(!st.writes.some((w) => w.ent === 'FormBundles') && !st.saved, 'ولا طلب حفظ وصل للسيرفر');
+    const b = rep.guard.blocked.find((x) => /FormBundles st=SUBMITTED/.test((x.ops || []).join()));
+    ok(b && b.m === 'POST' && /\$batch/.test(b.p) && b.rule === 'batch:status', 'الحارس سجّل: ' + JSON.stringify(b));
+    ok(/BLOCK POST .*\$batch \(batch:status\)/.test(r.out), 'سطر BLOCK في السجل');
+    ok(/الحارس منع/.test(f.p_sum) && rep.logout.verified === 'yes' && st.logoff === 1, 'الملخص + الخروج حصل برضه: ' + f.p_sum);
+    ok(rep.msgs.length === 4 && rep.site && rep.site.n > 0, 'نتيجة «التحقق» (قبل الحفظ) اتقرت برضه');
+  });
+
+  await scenario('badpw: login fails with the site message', { mode: 'badpw' }, ({ st, rep, f }) => {
+    ok(f.p_st === 'failed' && f.p_stop === 'login_failed' && rep.login.msg === 'Invalid username or password.', 'login_failed + رسالة الموقع (' + rep.login.msg + ')');
+    ok(st.login === 1 && st.acs === 0 && !st.writes.length, 'محاولة دخول واحدة بس ومفيش أي حاجة بعدها');
+    ok(rep.logout.verified === 'n/a' && !rep.logout.called, 'مفيش خروج (ما دخلش)');
+    ok(/الدخول فشل/.test(f.p_sum), 'الملخص: ' + f.p_sum);
+  });
+
+  await scenario('noperiod: period not in obligations', { mode: 'noperiod' }, ({ st, rep, f }) => {
+    ok(f.p_st === 'failed' && f.p_stop === 'period_not_found', 'period_not_found (' + f.p_stop + ')');
+    ok(rep.obl.periods.join() === '0926' && rep.obl.in_data === 0, 'الفترات اللي على الموقع اتسجلت ' + JSON.stringify(rep.obl.periods));
+    ok(!st.writes.some((w) => w.ent !== 'UnlockObjects') && !st.ev.some((e) => /^up_/.test(e)), 'مفيش رفع ولا كتابة');
+    ok(rep.logout.verified === 'yes', 'خرج');
+  });
+
+  await scenario('filed: return already submitted ⇒ nothing done', { mode: 'filed' }, ({ st, rep, f }) => {
+    ok(f.p_st === 'failed' && f.p_stop === 'already_filed' && /obligation:FILED/.test(rep.stop.detail), 'already_filed من الالتزامات (' + rep.stop.detail + ')');
+    ok(!st.writes.some((w) => w.ent !== 'UnlockObjects') && !st.ev.some((e) => /^up_/.test(e)), 'ولا رفع ولا تحقق ولا حفظ');
+    ok(/متقدّم قبل كده/.test(f.p_sum) && rep.logout.verified === 'yes', 'الملخص: ' + f.p_sum);
+  });
+
+  await scenario('filedb: obligation open but the period bundle is SUBMITTED ⇒ stop before upload', { mode: 'filedb' }, ({ st, rep, f }) => {
+    ok(f.p_stop === 'already_filed' && /bundle:SUBMITTED/.test(rep.stop.detail) && rep.bundle.list[0].st === 'SUBMITTED', 'already_filed من FormBundles (' + rep.stop.detail + ')');
+    ok(!st.ev.some((e) => /^up_/.test(e)) && !st.writes.some((w) => w.ent === 'FormBundles' || w.rid === '01'), 'ولا رفع ولا تحقق ولا حفظ');
+  });
+
+  await scenario('draft: existing DRAFT ⇒ update same FormBundleID', { mode: 'draft' }, ({ st, rep, f }) => {
+    ok(f.p_st === 'done', 'done (' + f.p_stop + ')');
+    const w = st.writes.find((x) => x.ent === 'FormBundles');
+    ok(w && w.m === 'MERGE' && w.key === 'FB-DRAFT-77' && w.st === 'DRAFT' && w.ifm === 'W/"20261201"', 'MERGE على نفس المعرّف + If-Match ' + JSON.stringify(w));
+    ok(st.bundles.length === 1 && st.saved.mode === 'update', 'مفيش مسودة جديدة اتعملت');
+    ok(rep.bundle.mode === 'update' && rep.bundle.draft_id === 'FB-DRAFT-77' && rep.save.mode === 'update' && rep.save.id === 'FB-DRAFT-77', 'التقرير: update ' + JSON.stringify(rep.save));
+    ok(/تعديل المسودة الموجودة/.test(f.p_sum), 'الملخص: ' + f.p_sum);
+  });
+
+  await scenario('nofd: validation reply without FormData ⇒ fields from page models', { mode: 'nofd' }, ({ rep, f }) => {
+    ok(f.p_st === 'done', 'done');
+    ok(rep.site.src === 'model' && rep.site.models.includes('VTF3Model'), 'المصدر: الموديلات ' + JSON.stringify(rep.site.models));
+    const t = rep.site.tables.VTF3T_FORM10_SALES; ok(t && t[0].f.A_018_SAL_TAXRAT === 14 && t[0].f.A_026_SAL_PTAX === 196 && rep.site.main.A_300_TOT_SAL_TAX === 196 && rep.site.main.A_401_SIGN_NAME.filled, 'خانات المبيعات من الموديل ' + JSON.stringify(t && t[0].f));
+    ok(rep.msgs.length === 4, 'الرسائل من رد التحقق برضه');
+  });
+
+  console.log(fails ? 'FAIL ' + fails : 'ALL OK');
+  process.exit(fails ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });

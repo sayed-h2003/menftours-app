@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V4.925  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V4.926  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -13500,7 +13500,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "4.925";
+var CLIENT_APP_VERSION = "4.926";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -71874,6 +71874,259 @@ function einvVcrDel_(rin) {
   einvSetRender_ = function () {   // كل فتح/حفظ للإعدادات ⇒ القائمة من جديد (صغيرة: rin/اسم/علامات بس)
     var r = oR.apply(this, arguments); if (!einvVcrOn_()) return r;
     try { var b = einvSetEl_(); if (b && !document.getElementById('einvVcrBox')) { var t = document.getElementById('einvTestOut'); var h = '<div class="mt-2" id="einvVcrBox">' + einvVcrHtml_() + '</div>'; if (t) t.insertAdjacentHTML('beforebegin', h); else b.insertAdjacentHTML('beforeend', h); einvVcrLoad_(true); } } catch (e) { try { console.warn('einvVcr', e); } catch (e2) { } }
+    return r;
+  };
+})();
+/* ───── (V4.926 · vat926) ⬆ «جهّز الإقرار على الموقع» — نموذج 10 ض.ق.م على «موقع الإقرارات الضريبية» — قرار المالك 22/12 (الخطوة 6):
+   إضافة بس (لفّ einvVtOut_ من غير تعديل جسمها). لوحة في تبويب «🧾 إقرار ق.م» للشهر والشركة:
+   · الزرار مقفول لو: فيه أخطاء فحص في المبيعات أو المشتريات · مفيش بيانات دخول للشركة (746) · لسه بيحسب · مفيش صفوف خالص · مهمة شغّالة · المفتاح مقفول.
+   · الضغط ⇒ تأكيد (بيقول إنه هيحفظ **مسودة بس** وإن التقديم خطوة المالك) ⇒ vat_job_req {rin, ym, csv_s, csv_p} (نفس ملفين CSV التصدير بالحرف: einvVtCsvTxt_(einvVtAoa_()) لكل اتجاه)
+     ⇒ دالة الحافة bm {kind:'vat', job} ⇒ workflow vat-return.yml ⇒ متابعة vat_job_get كل 8 ث لحد 16 د.
+   · بعد ما تخلص: الملخص + **شاشة مقارنة** لكل خانة (أرقامنا من صفوف الملف · أرقام الموقع من التقرير · الفرق — أخضر لو ±0.01، أحمر غير كده) + رسائل «التحقق» في جدول
+     (بيانات الموقّع ونوع الإقرار = «خطوتك على الموقع» مش أخطاء · رسالة سطر ⇒ رقم فاتورتنا) + خطوات المالك على الموقع (نوع الإقرار، الموقّع، المراجعة، «تقديم» بنفسه).
+   الإيقاف: localStorage.v926_off_vatjob='1' ⇒ اللوحة تختفي ومفيش أي نداء · من القاعدة: p2 'vat_job' (747). ───── */
+function einvVjOn_() { try { return einvVtOn_() && localStorage.getItem('v926_off_vatjob') !== '1' && einvVtCan_(); } catch (e) { return false; } }
+var EIVJ = { d: {}, ld: {}, busy: false, poll: null, open: {}, rep: {}, rf: {} };   // d: «ym|co» ⇒ {j: رد vat_job_get, at} · ld: تحميل الاتجاه التاني · rep: id ⇒ التقرير الكامل (p_full مرة واحدة)
+var EINV_VJ_SITE_ = 'https://fpascs.eta.gov.eg:44300/sap/bc/ui5_ui5/sap/ZETA_MCFAPP/index.html#/filing_obligations';
+(function () {
+  var st = document.createElement('style'); st.id = 'einvVjCss';
+  st.textContent = '#einvVjBox{ border:1px solid var(--ivB, #e2e8f0); border-inline-start:5px solid #2563eb; background:#f8fafc; border-radius:12px; padding:10px 12px; margin-bottom:8px; font-size:13px; }' +
+    '#einvVjBox .vj-h{ font-weight:800; font-size:14px; color:#1e3a8a; } #einvVjBox .vj-d{ display:flex; flex-wrap:wrap; gap:4px 14px; margin:4px 0; } #einvVjBox .vj-ok{ color:#166534; } #einvVjBox .vj-bad{ color:#991b1b; }' +
+    '#einvVjBox .vj-why{ font-size:12.5px; color:#7c2d12; } #einvVjBox .vj-st{ margin-top:6px; padding:6px 8px; border-radius:8px; background:#eff6ff; } #einvVjBox .vj-st.done{ background:#f0fdf4; } #einvVjBox .vj-st.failed{ background:#fef2f2; }' +
+    '#einvVjBox table{ font-size:12.5px; width:100%; margin-top:6px; } #einvVjBox td, #einvVjBox th{ padding:3px 6px; } #einvVjBox td.n{ text-align:end; direction:ltr; font-variant-numeric:tabular-nums; }' +
+    '#einvVjBox tr.vj-eq td{ background:#dcfce7; } #einvVjBox tr.vj-ne td{ background:#fee2e2; color:#7f1d1d; font-weight:700; } #einvVjBox tr.vj-na td{ color:#64748b; }' +
+    '#einvVjBox tr.vj-you td{ background:#eff6ff; } #einvVjBox tr.vj-err td{ background:#fef2f2; } #einvVjBox .vj-tag{ display:inline-block; border-radius:999px; padding:0 8px; font-size:11.5px; font-weight:700; }' +
+    '#einvVjBox .vj-tag.you{ background:#dbeafe; color:#1e40af; } #einvVjBox .vj-tag.err{ background:#fee2e2; color:#991b1b; } #einvVjBox ol{ margin:4px 0 0; padding-inline-start:20px; }';
+  document.head.appendChild(st);
+})();
+function einvVjKey_() { return EIVV.ym + '|' + EIVV.co; }
+// اتجاه واحد (i مبيعات / r مشتريات) بنفس مسار التصدير بالظبط (الأغلفة 664/908/925) ⇒ {R, rows, csv, err, wr, n} أو {miss}
+function einvVjBuild_(dir) {
+  var o = { dir: EIVV.dir, R: EIVV._R };
+  try {
+    EIVV.dir = dir; var key = einvVtKey_(), c = EIVV.d[key];
+    if (!c) return { miss: 'load' };
+    if (c.err || c.off) return { miss: 'err', msg: c.msg || c.err || '' };
+    if (typeof einvVoOn_ === 'function' && einvVoOn_() && !EIVO.d[key]) return { miss: 'load' };
+    var R = einvVtBuild_(c, dir, EIVV.iq[key] || {}); EIVV._R = R;
+    var aoa = einvVtAoa_();   // صفوف الملف بالظبط (بعد التعديلات اليدوية وتصحيح المشتريات والقص) ⇒ المقارنة وأرقام السطور = اللي اترفع
+    return { R: R, rows: aoa.slice(2), csv: einvVtCsvTxt_(aoa), err: R.err || 0, wr: R.wr || 0, n: R.rows.length };
+  } catch (e) { try { console.warn('einvVj', e); } catch (e2) { } return { miss: 'err', msg: String(e && e.message || e) }; }
+  finally { EIVV.dir = o.dir; EIVV._R = o.R; }
+}
+function einvVjEnsure_(dir) {   // الاتجاه التاني مش محسوب ⇒ نفس محمّل «📋 نموذج الإقرار» (908: einv_vat + التعديلات اليدوية، قراءة بس ومن غير تكرار) ثم إعادة رسم اللوحة
+  var key = EIVV.ym + '|' + EIVV.co + '|' + dir; if (EIVJ.ld[key]) return; EIVJ.ld[key] = 1;
+  einvVfLoad_(key);
+  var n = 0, w = function () { var c = EIVV.d[key]; if ((c && (c.err || c.off || !(einvVoOn_() && !EIVO.d[key]))) || ++n > 75) { delete EIVJ.ld[key]; einvVjDraw_(); return; } setTimeout(w, 400); }; setTimeout(w, 150);
+}
+function einvVjCurYm_() {   // الشهر الحالي بتوقيت القاهرة — الإقرار لشهر خلص بس (الخادم بيرفض الحالي برضه)
+  try { var x = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit' }).format(new Date()); if (/^\d{4}-\d{2}$/.test(x)) return x; } catch (e) { }
+  var d = new Date(Date.now() + 2 * 3600000); return d.getUTCFullYear() + '-' + ('0' + (d.getUTCMonth() + 1)).slice(-2);
+}
+function einvVjFull_(key, j) {   // التقرير الكامل (p_full) مرة واحدة لكل مهمة خلصت — المتابعة والفتح خفاف (has_report بس)
+  if (!j || !j.ok || j.none || !j.has_report || j.report || (j.status !== 'done' && j.status !== 'failed')) return;
+  if (EIVJ.rep[j.id]) { j.report = EIVJ.rep[j.id]; return; }
+  if (EIVJ.rf[j.id]) return; EIVJ.rf[j.id] = 1;
+  einvRpc_('vat_job_get', { p_id: j.id, p_full: true }).then(function (r) {
+    delete EIVJ.rf[j.id]; if (!r || !r.ok || !r.report) return;
+    EIVJ.rep[j.id] = r.report; var x = EIVJ.d[key]; if (x && x.j && x.j.id === j.id) { x.j.report = r.report; einvVjDraw_(); }
+  });
+}
+function einvVjLoad_(force) {   // آخر مهمة للشركة والشهر + هل فيه بيانات دخول (vat_job_get)
+  var key = einvVjKey_(), x = EIVJ.d[key]; if (!force && x && (x.busy || Date.now() - x.at < 60000)) return;
+  var a = key.split('|'); EIVJ.d[key] = { j: x && x.j, at: Date.now(), busy: true };
+  einvRpc_('vat_job_get', { p_id: null, p_rin: a[1], p_ym: a[0] }).then(function (j) {
+    j = j || { err: 'x' };
+    if (j.err) j.msg = /vat_job_get|PGRST202|Could not find/.test(j.err) ? einvT_('ملف القاعدة 747 لسه ما اتطبقش — «جهّز الإقرار على الموقع» مش متاح', 'Database file 747 is not applied yet — «Prepare on the site» is not available') : einvErrTxt_(j);
+    EIVJ.d[key] = { j: j, at: Date.now() }; einvVjFull_(key, j);
+    if (j.ok && !j.none && (j.status === 'queued' || j.status === 'running')) einvVjPollStart_(j.id, key);
+    einvVjDraw_();
+  });
+}
+function einvVjPrep_() {   // الاتجاهين + سبب القفل
+  var T = einvT_, P = { i: einvVjBuild_('i'), r: einvVjBuild_('r') }, x = EIVJ.d[einvVjKey_()], j = x && x.j, why = '';
+  ['i', 'r'].forEach(function (d) { if (P[d].miss === 'load') einvVjEnsure_(d); });
+  var nm = { i: T('المبيعات', 'Sales'), r: T('المشتريات', 'Purchases') };
+  if (!j || x.busy && !j) why = T('⏳ بيتأكد من حالة الشركة…', '⏳ Checking the company status…');
+  else if (j.err) why = j.msg;
+  else if (j.on === false) why = T('موقوف مؤقتاً من مفتاح الإيقاف (vat_job)', 'Paused by the kill switch (vat_job)');
+  else if (!j.cred) why = T('مفيش بيانات دخول لموقع الإقرارات للشركة دي — المدير يضيفها من ⚙️ إعدادات الفاتورة الإلكترونية ⇒ 🔐 دخول موقع الإقرارات', 'No returns-site login for this company — an admin adds it in ⚙️ e-invoice settings ⇒ 🔐 returns site login');
+  else if (!j.none && (j.status === 'queued' || j.status === 'running')) why = T('المهمة #', 'Job #') + j.id + T(' شغّالة — استنى لما تخلص', ' is running — wait for it to finish');
+  else if (String(EIVV.ym) >= einvVjCurYm_()) why = T('الشهر ده لسه ما خلصش — الإقرار بيتجهّز لشهر خلص بس', 'This month has not ended yet — the return is prepared for a finished month only');
+  else if (j.locked && !j.admin) why = einvVjErr_('locked');
+  else if (Number(j.n24) >= Number(j.max24 || 6)) why = einvVjErr_('limit');
+  else if (P.i.miss || P.r.miss) why = P.i.miss === 'err' || P.r.miss === 'err' ? T('تعذّر حساب ', 'Could not calculate ') + (P.i.miss === 'err' ? nm.i : nm.r) + ': ' + ((P.i.miss === 'err' ? P.i.msg : P.r.msg) || '') : T('⏳ بيحسب المبيعات والمشتريات…', '⏳ Calculating sales and purchases…');
+  else if (P.i.err || P.r.err) why = T('فيه أخطاء فحص لازم تتصلّح الأول: ', 'There are check errors to fix first: ') + [P.i.err ? nm.i + ' ' + P.i.err : '', P.r.err ? nm.r + ' ' + P.r.err : ''].filter(Boolean).join(' · ') + T(' («أصدّر رغم الأخطاء» ما بيفتحش الزرار ده)', ' («Export despite errors» does not unlock this button)');
+  else if (!P.i.n && !P.r.n) why = T('مفيش صفوف مبيعات ولا مشتريات في الشهر ده', 'No sales or purchase rows this month');
+  else if (P.i.csv.length > 1500000 || P.r.csv.length > 1500000) why = T('الملف أكبر من المسموح (1.5MB)', 'The file is larger than allowed (1.5MB)');
+  P.why = why; P.j = j; return P;
+}
+// ── المقارنة ──
+var EINV_VJ_MET_ = [['rate', /TAXRAT|TAX_RATE|_RATE$/i, ['فئة الضريبة %', 'Tax rate %']], ['goods', /GOODS/i, ['قيمة السلع', 'Goods value']], ['serv', /SERV/i, ['قيمة الخدمات', 'Services value']],
+  ['tot', /TOTVAL|TOT_VAL|TOTAL_VAL/i, ['إجمالي القيمة', 'Total value']], ['tax', /PTAX|TAX_VAL|TAXVAL|_TAX$|VAT_AMT/i, ['الضريبة', 'Tax']], ['add', /ADJ_ADD/i, ['تسويات بالإضافة (مدين)', 'Adjustments added (debit)']], ['ded', /ADJ_DED/i, ['تسويات بالخصم (دائن)', 'Adjustments deducted (credit)']]];
+function einvVjMet_(f) { for (var i = 0; i < EINV_VJ_MET_.length; i++) if (EINV_VJ_MET_[i][1].test(f) && !(EINV_VJ_MET_[i][0] === 'tax' && /TAXRAT/i.test(f))) return EINV_VJ_MET_[i][0]; return ''; }
+function einvVjOurs_(rows, dir) {   // صفوف الملف ⇒ {فئة %: {goods, serv, add, ded, tot, tax}} — نفس معادلة «📋 نموذج الإقرار» (908): المدين بيتضاف والدائن بيتطرح
+  var o = {}, r2 = einvVtR2_;
+  (rows || []).forEach(function (r) {
+    var rk = String(Math.round((Number(r[17]) || 0) * 10000) / 100), g = o[rk] || (o[rk] = { goods: 0, serv: 0, add: 0, ded: 0, tot: 0, tax: 0 }), dt = Number(r[0]), net = Number(r[21]) || 0, tx = Number(r[22]) || 0;
+    if (dt === 2) g.add += net; else if (dt === 3) g.ded += net; else if (dir === 'r' ? Number(r[14]) === 4 : Number(r[13]) === 4) g.serv += net; else g.goods += net;
+    g.tot += dt === 3 ? -net : net; g.tax += dt === 3 ? -tx : tx;
+  });
+  Object.keys(o).forEach(function (k) { Object.keys(o[k]).forEach(function (m) { o[k][m] = r2(o[k][m]); }); });
+  return o;
+}
+var EINV_VJ_MAIN_ = [['vat', /TOT_?SAL_?TAX|SAL_TOT_TAX|OUTPUT_TAX/i, ['إجمالي ضريبة المبيعات', 'Total sales tax']], ['inp', /TOT_?PUR_?TAX|PUR_TOT_TAX|INPUT_TAX/i, ['إجمالي ضريبة المدخلات', 'Total input tax']], ['due', /NET_?TAX|TAX_DUE|NET_DUE/i, ['صافي الضريبة', 'Net tax']]];
+function einvVjCmp_(rep, P) {   // ⇒ {rows: [{sec, rate, met, f, ours, site, diff, cls}], other: [[field, value]]}
+  var out = { rows: [], other: [] }, site = rep && rep.site; if (!site) return out;
+  var ours = { sal: P.i.rows ? einvVjOurs_(P.i.rows, 'i') : null, pur: P.r.rows ? einvVjOurs_(P.r.rows, 'r') : null }, seen = {}, r2 = einvVtR2_;
+  var row = function (sec, rate, met, f, oo, v) { var d = oo == null || v == null ? null : r2(v - oo); out.rows.push({ sec: sec, rate: rate, met: met, f: f, ours: oo, site: v, diff: d, cls: d == null ? (oo == null ? 'na' : 'ne') : Math.abs(d) <= 0.01 ? 'eq' : 'ne' }); };
+  Object.keys(site.tables || {}).forEach(function (tn) {
+    (site.tables[tn] || []).forEach(function (rw) {
+      var f = rw.f || {}, ks = Object.keys(f), sec = '', rate = null;
+      ks.forEach(function (k) { if (/_SAL_|SALES/i.test(k)) sec = sec || 'sal'; else if (/_PUR_|PURCH|_INP_|INPUT/i.test(k)) sec = sec || 'pur'; });
+      if (!sec) sec = /SALES/i.test(tn) ? 'sal' : /INPUT|PURCH/i.test(tn) ? 'pur' : '';
+      ks.forEach(function (k) { if (einvVjMet_(k) === 'rate' && typeof f[k] === 'number') rate = f[k] > 0 && f[k] < 1 ? Math.round(f[k] * 10000) / 100 : f[k]; });
+      ks.forEach(function (k) {
+        var v = f[k], m = einvVjMet_(k); if (typeof v !== 'number' || m === 'rate') return;
+        if (!m || !sec || rate == null) { if (v) out.other.push([tn + ' · ' + k, v]); return; }
+        var rk = String(rate), oo = ours[sec] ? (ours[sec][rk] ? ours[sec][rk][m] : 0) : null;
+        seen[sec + '|' + rk + '|' + m] = 1; row(sec, rk, m, k, oo, v);
+      });
+    });
+  });
+  // فئات عندنا ومش على الموقع ⇒ أحمر (الموقع = —) — بس لو الموقع رجّع جدول للقسم ده أصلاً
+  ['sal', 'pur'].forEach(function (sec) { var o = ours[sec]; if (!o || !out.rows.some(function (r) { return r.sec === sec; })) return;
+    Object.keys(o).forEach(function (rk) { ['goods', 'serv', 'add', 'ded', 'tot', 'tax'].forEach(function (m) { if (!seen[sec + '|' + rk + '|' + m] && o[rk][m] && out.rows.some(function (r) { return r.sec === sec && r.met === m; })) row(sec, rk, m, '', o[rk][m], null); }); }); });
+  // الخانات الرئيسية: إجمالي ضريبة المبيعات/المدخلات/الصافي (نفس einvVfCalc_ — 908)
+  var C = null; try { C = typeof einvVfCalc_ === 'function' && P.i.R && P.r.R ? einvVfCalc_({ rows: P.i.rows }, { rows: P.r.rows }) : null; } catch (e) { C = null; }
+  Object.keys(site.main || {}).forEach(function (k) {
+    var v = site.main[k]; if (typeof v !== 'number') return;
+    var mm = EINV_VJ_MAIN_.filter(function (x) { return x[1].test(k); })[0];
+    if (mm) row('main', '', mm[0], k, C ? C[mm[0]] : null, v); else if (v) out.other.push(['VTF3 · ' + k, v]);
+  });
+  return out;
+}
+var EINV_VJ_YOU_ = /موق[ّ]?ع|الموقّع|صفة|الهوية|هوية|التوقيع|توقيع|نوع الإقرار|أصلي|معدل|معدّل|signer|signature|return type|original|amended/i;
+function einvVjYou_(m) { return EINV_VJ_YOU_.test(m.t || '') || /SIGN|RET_TYPE|RETTYPE|ID_TYPE|IDTYPE|SIGNAT|DECL/i.test(m.f || ''); }
+function einvVjMsgs_(rep, P) {
+  return ((rep && rep.msgs) || []).map(function (m) {
+    var you = einvVjYou_(m), ln = Number(m.line) || 0, dir = /PURCH/i.test(m.form || '') ? 'r' : /SALES/i.test(m.form || '') ? 'i' : '', inv = '';
+    if (dir && ln > 0 && P[dir].rows && P[dir].rows[ln - 1]) inv = String(P[dir].rows[ln - 1][3] || '');
+    return { m: m, you: you, dir: dir, ln: ln, inv: inv };
+  }).sort(function (a, b) { return (a.you ? 1 : 0) - (b.you ? 1 : 0); });
+}
+// ── الرسم ──
+var EINV_VJ_ST_ = { queued: ['⏳ في الطابور (GitHub)…', '⏳ Queued (GitHub)…'], running: ['⏳ شغّال على الموقع…', '⏳ Running on the site…'], done: ['✓ اتحفظت مسودة على الموقع', '✓ Draft saved on the site'], failed: ['✖ ما كملش', '✖ Did not finish'] };
+var EINV_VJ_STOP_ = { login_failed: ['الدخول فشل — راجع اسم المستخدم/كلمة المرور في 🔐', 'Login failed — check the username/password in 🔐'], login_action: ['الموقع طالب إجراء على حساب الشركة (تغيير كلمة المرور/رمز) — اعمله على الموقع وحدّث 🔐', 'The site requires an action on the company account (password change/code) — do it on the site and update 🔐'], already_filed: ['الإقرار متقدّم قبل كده للفترة دي — ما اتعملش أي حاجة', 'The return was already filed for this period — nothing was done'],
+  period_not_found: ['الفترة مش موجودة في الالتزامات على الموقع', 'The period is not in the site obligations'], guard_blocked: ['الحارس منع طلب كتابة مش مسموح (غير المسودة) — وقف من غير ما يقدّم', 'The guard blocked a disallowed write (not a draft) — stopped without filing'], confirm_danger: ['رسالة على الموقع مش رسالة «حفظ/مسودة» أو فيها «تقديم/إرسال/اعتماد» — ما اتداسش عليها ووقف (خطوة الحفظ في التفاصيل)', 'A site dialog was not a save/draft message or mentioned submit/send/approve — not pressed, stopped (see the save step)'],
+  stale: ['المهمة ما خلصتش في وقتها', 'The job did not finish in time'], dispatch: ['تعذّر تشغيل المهمة على GitHub', 'Could not start the job on GitHub'], crash: ['الـworkflow وقف قبل ما يكتب النتيجة', 'The workflow stopped before writing the result'] };
+function einvVjHtml_() {
+  var T = einvT_, E = einvE_, N = einvN_, nn = function (x) { return Number(x || 0).toLocaleString('en-US'); }, P = einvVjPrep_(), j = P.j, my = String(EIVV.ym).slice(5, 7) + '/' + String(EIVV.ym).slice(0, 4);
+  var dl = function (d, lbl) { var x = P[d]; return '<span id="einvVjD' + d + '">' + lbl + ': ' + (x.miss ? (x.miss === 'load' ? '⏳' : '<span class="vj-bad">✖</span>') : nn(x.n) + T(' صف', ' rows') + ' · ' + (x.err ? '<span class="vj-bad">✖ ' + nn(x.err) + T(' خطأ', ' errors') + '</span>' : '<span class="vj-ok">✔</span>')) + '</span>'; };
+  var h = '<div id="einvVjBox"><div class="vj-h">⬆ ' + T('جهّز الإقرار على موقع الإقرارات الضريبية (نموذج 10)', 'Prepare the return on the tax returns site (form 10)') + ' <small class="einv-mut fw-normal" dir="ltr">' + E(my) + '</small></div>' +
+    '<div class="vj-d">' + dl('i', T('📤 المبيعات', '📤 Sales')) + dl('r', T('📥 المشتريات', '📥 Purchases')) + '</div>' +
+    '<div class="d-flex flex-wrap gap-2 align-items-center"><button type="button" class="einv-btn pri" id="einvVjGo" onclick="einvVjGo_()"' + (P.why || EIVJ.busy ? ' disabled' : '') + '>⬆ ' + T('جهّز الإقرار على الموقع', 'Prepare the return on the site') + '</button>' +
+    '<span class="einv-mut small">' + T('بيرفع المشتريات ثم المبيعات ويدوس «التحقق» ويحفظ <b>مسودة بس</b> — التقديم خطوتك أنت.', 'Uploads purchases then sales, runs «Validate» and saves <b>a draft only</b> — filing is your step.') + '</span></div>' +
+    (P.why ? '<div class="vj-why" id="einvVjWhy">' + E(P.why) + '</div>' : '') +
+    (!P.why && j && j.locked && j.admin ? '<div class="vj-why" id="einvVjLock">' + E(einvVjErr_('locked')) + T(' — كمدير تقدر تجرّب تاني بتأكيد إضافي.', ' — as an admin you can retry after an extra confirmation.') + '</div>' : '') +
+    (j && j.ok && Number(j.n24) > 0 ? '<div class="einv-mut small" id="einvVjN24">' + T('المحاولات للشركة في آخر 24 ساعة: ', 'Runs for this company in the last 24 hours: ') + '<b dir="ltr">' + nn(j.n24) + '/' + nn(j.max24 || 6) + '</b></div>' : '');
+  if (j && j.ok && !j.none) {
+    var stt = EINV_VJ_ST_[j.status] || [j.status, j.status], so = EINV_VJ_STOP_[j.stop];
+    h += '<div class="vj-st ' + E(j.status) + '" id="einvVjSt"><b>' + T('المهمة #', 'Job #') + E(j.id) + ' — ' + E(T(stt[0], stt[1])) + '</b>' + (j.requested_by ? ' <small class="einv-mut">' + E(j.requested_by) + ' · ' + einvAgo_(j.created_at) + '</small>' : '') +
+      (j.status === 'failed' && so ? '<div class="vj-bad" id="einvVjStop">' + E(T(so[0], so[1])) + '</div>' : '') + (j.summary ? '<div class="small" id="einvVjSum">' + E(j.summary) + '</div>' : '') + '</div>';
+    if (j.report && (j.report.site || (j.report.msgs || []).length)) h += einvVjCmpHtml_(j.report, P);
+  }
+  return h + '</div>';
+}
+function einvVjCmpHtml_(rep, P) {
+  var T = einvT_, E = einvE_, N = einvN_, C = einvVjCmp_(rep, P), ms = einvVjMsgs_(rep, P), sec = { sal: T('المبيعات', 'Sales'), pur: T('المشتريات', 'Purchases'), main: T('الملخص', 'Summary') }, ml = {};
+  EINV_VJ_MET_.concat(EINV_VJ_MAIN_).forEach(function (x) { ml[x[0]] = T(x[2][0], x[2][1]); });
+  var ne = C.rows.filter(function (r) { return r.cls === 'ne'; }).length, eq = C.rows.filter(function (r) { return r.cls === 'eq'; }).length, you = ms.filter(function (x) { return x.you; }).length;
+  var h = '<details class="mt-2" id="einvVjCmpD" open><summary><b>📊 ' + T('مقارنة أرقامنا بأرقام الموقع', 'Our figures vs the site') + '</b> <span class="vj-ok">' + eq + T(' متطابق', ' match') + '</span> · <span class="' + (ne ? 'vj-bad' : 'vj-ok') + '">' + ne + T(' مختلف', ' differ') + '</span>' +
+    (rep.site && rep.site.src === 'model' ? ' <small class="einv-mut">' + T('(من موديلات الصفحة)', '(from the page models)') + '</small>' : '') + '</summary>';
+  h += C.rows.length ? '<table class="table table-sm mb-1" id="einvVjCmp"><thead><tr><th>' + T('القسم', 'Section') + '</th><th>' + T('الفئة', 'Rate') + '</th><th>' + T('الخانة', 'Field') + '</th><th class="n">' + T('أرقامنا', 'Ours') + '</th><th class="n">' + T('الموقع', 'Site') + '</th><th class="n">' + T('الفرق', 'Diff') + '</th></tr></thead><tbody>' +
+    C.rows.map(function (r) { return '<tr class="vj-' + r.cls + '" data-k="' + E(r.sec + '|' + r.rate + '|' + r.met) + '"><td>' + E(sec[r.sec] || r.sec) + '</td><td dir="ltr">' + (r.rate === '' ? '' : E(r.rate) + '%') + '</td><td>' + E(ml[r.met] || r.met) + (r.f ? ' <small class="einv-mut" dir="ltr">' + E(r.f) + '</small>' : '') + '</td><td class="n">' + (r.ours == null ? '—' : N(r.ours)) + '</td><td class="n">' + (r.site == null ? '—' : N(r.site)) + '</td><td class="n">' + (r.diff == null ? (r.cls === 'ne' ? '≠' : '—') : (r.cls === 'eq' ? '✓ ' : '') + N(r.diff)) + '</td></tr>'; }).join('') + '</tbody></table>'
+    : '<div class="einv-mut small">' + T('الموقع ما رجّعش خانات معروفة للمقارنة — راجعها على الموقع.', 'The site returned no known fields to compare — review them on the site.') + '</div>';
+  if (C.other.length) h += '<details><summary class="small">' + T('خانات تانية من الموقع', 'Other fields from the site') + ' (' + C.other.length + ')</summary><table class="table table-sm mb-1" id="einvVjOther"><tbody>' + C.other.slice(0, 120).map(function (x) { return '<tr><td dir="ltr">' + E(x[0]) + '</td><td class="n">' + N(x[1]) + '</td></tr>'; }).join('') + '</tbody></table></details>';
+  h += '</details>';
+  if (ms.length) h += '<details class="mt-1" id="einvVjMsgD" open><summary><b>🧪 ' + T('رسائل «التحقق» على الموقع', 'Site «Validate» messages') + '</b> (' + ms.length + ') — <span class="vj-tag you">' + you + T(' خطوتك على الموقع', ' your step on the site') + '</span> <span class="vj-tag err">' + (ms.length - you) + T(' خطأ', ' errors') + '</span></summary>' +
+    '<table class="table table-sm mb-1" id="einvVjMsgs"><thead><tr><th></th><th>' + T('الرسالة', 'Message') + '</th><th>' + T('الخانة / السطر', 'Field / line') + '</th></tr></thead><tbody>' +
+    ms.map(function (x) { var m = x.m; return '<tr class="' + (x.you ? 'vj-you' : 'vj-err') + '" data-you="' + (x.you ? 1 : 0) + '"><td><span class="vj-tag ' + (x.you ? 'you">' + T('خطوتك', 'Your step') : 'err">' + T('خطأ', 'Error')) + '</span></td><td>' + E(m.t) + '</td><td><small dir="ltr">' + E(m.f || '') + '</small>' +
+      (x.ln ? ' · ' + (x.dir === 'r' ? T('المشتريات', 'Purchases') : T('المبيعات', 'Sales')) + T(' سطر ', ' line ') + x.ln + (x.inv ? ' — <b dir="ltr">' + E(x.inv) + '</b>' : '') : '') + '</td></tr>'; }).join('') + '</tbody></table></details>';
+  if (rep.result === 'draft_saved') h += '<div class="mt-1" id="einvVjYou"><b>👤 ' + T('خطوتك على الموقع (البرنامج ما بيقدّمش):', 'Your step on the site (the app never files):') + '</b><ol>' +
+    '<li>' + T('افتح موقع الإقرارات ⇒ الالتزامات ⇒ نموذج 10 للشهر (المسودة المحفوظة).', 'Open the returns site ⇒ obligations ⇒ form 10 for the month (the saved draft).') + '</li>' +
+    '<li>' + T('اختار نوع الإقرار (أصلي / معدّل).', 'Choose the return type (original / amended).') + '</li>' +
+    '<li>' + T('كمّل بيانات الموقّع (الاسم، الصفة، نوع الهوية، التوقيع).', 'Complete the signer data (name, capacity, ID type, signature).') + '</li>' +
+    '<li>' + T('راجع الخانات (الجدول فوق) والرسائل.', 'Review the fields (the table above) and the messages.') + '</li>' +
+    '<li>' + T('اضغط «تقديم» بنفسك.', 'Press «Submit» yourself.') + '</li></ol>' +
+    '<button type="button" class="einv-btn" id="einvVjSite" onclick="einvVjSite_()">🔗 ' + T('افتح موقع الإقرارات', 'Open the returns site') + '</button></div>';
+  return h;
+}
+function einvVjDraw_() {
+  if (!einvVjOn_() || EIV.tab !== 'vat' || !/^\d{9}$/.test(String(EIVV.co || ''))) return;
+  var b = document.getElementById('einvVjBox'); if (!b) return;
+  try { var d = document.createElement('div'); d.innerHTML = einvVjHtml_(); var n = d.firstChild; ['einvVjCmpD', 'einvVjMsgD'].forEach(function (id) { var o = document.getElementById(id), x = n.querySelector('#' + id); if (o && x && !o.open) x.removeAttribute('open'); }); b.parentNode.replaceChild(n, b); } catch (e) { try { console.warn('einvVj', e); } catch (e2) { } }
+}
+function einvVjSite_() { try { window.open(EINV_VJ_SITE_, '_blank', 'noopener'); } catch (e) { } }
+// ── التشغيل ──
+function einvVjEdge_(body, cb) {   // دالة الحافة bm (نفس طريقة البنك)
+  var c = (window.__hbSupaCfg && window.__hbSupaCfg()) || null;
+  if (!c || !c.url || !c.token) { cb({ ok: false, err: einvT_('الاتصال بقاعدة البيانات غير متاح الآن', 'The database connection is not available now') }); return; }
+  fetch(c.url + '/functions/v1/bm', { method: 'POST', headers: { apikey: c.anon, Authorization: 'Bearer ' + c.token, 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ action: 'run', kind: 'vat' }, body)) })
+    .then(function (r) { return r.json().catch(function () { return { ok: false, err: 'HTTP ' + r.status }; }); })
+    .then(cb, function () { cb({ ok: false, err: einvT_('تعذّر الاتصال بدالة bm', 'Could not reach the bm function') }); });
+}
+var EINV_VJ_ERR_ = { 'no-cred': ['مفيش بيانات دخول للشركة دي', 'No login saved for this company'], busy: ['فيه مهمة شغّالة للشركة دي', 'A job is already running for this company'], 'bad-csv': ['الملف مش بشكل ملف المنظومة', 'The file is not in the tax system format'],
+  'too-big': ['الملف أكبر من المسموح', 'The file is too large'],
+  locked: ['🔒 آخر محاولة دخول للشركة دي فشلت بنفس بيانات الدخول — محاولة تانية ممكن تقفل حساب الشركة على الموقع. المدير يحدّث اسم المستخدم/كلمة المرور من ⚙️ ⇒ 🔐 دخول موقع الإقرارات الأول',
+    '🔒 The last login for this company failed with the same credentials — another try could lock the company account on the site. An admin updates the username/password in ⚙️ ⇒ 🔐 first'],
+  limit: ['⏱ وصلت للحد: 6 مرات للشركة في 24 ساعة (حماية لحساب الشركة على الموقع) — جرّب بكرة', '⏱ Limit reached: 6 runs per company in 24 hours (to protect the company account on the site) — try again tomorrow'], off: ['موقوف من مفتاح الإيقاف', 'Paused by the kill switch'], 'no-token': ['توكن GitHub (BM_GH_TOKEN) مش متضاف لدالة bm', 'The GitHub token (BM_GH_TOKEN) is not set for the bm function'], perm: ['مالكش صلاحية', 'No permission'] };
+function einvVjErr_(e) { var k = String(e || ''), x = EINV_VJ_ERR_[k] || (/^gh-/.test(k) ? ['GitHub رفض التشغيل (' + k + ')', 'GitHub refused (' + k + ')'] : null); return x ? einvT_(x[0], x[1]) : k; }
+function einvVjGo_() {
+  if (!einvVjOn_() || EIVJ.busy) return; var T = einvT_, P = einvVjPrep_(); if (P.why) { _showPopup(P.why, 'warning'); return; }
+  var co = einvVtCo_() || {}, my = String(EIVV.ym).slice(5, 7) + '/' + String(EIVV.ym).slice(0, 4);
+  if (!confirm(T('⬆ تجهيز إقرار القيمة المضافة (نموذج 10) على موقع الإقرارات الضريبية\n\nالشركة: ', '⬆ Prepare the VAT return (form 10) on the tax returns site\n\nCompany: ') + (co.nm || EIVV.co) + ' (' + EIVV.co + ')\n' + T('الشهر: ', 'Month: ') + my +
+    T('\n\nهيدخل الموقع بحساب الشركة ويرفع ملف المشتريات (', '\n\nIt logs in with the company account and uploads the purchases file (') + P.r.n + T(' صف) ثم المبيعات (', ' rows) then sales (') + P.i.n + T(' صف)، ويدوس «التحقق»، وبعدين يحفظ مسودة بس.', ' rows), runs «Validate», then saves a draft only.') +
+    T('\n\n⚠️ مش هيقدّم الإقرار. التقديم خطوتك أنت على الموقع (نوع الإقرار، بيانات الموقّع، المراجعة، ثم «تقديم»).\n\nتكمل؟', '\n\n⚠️ It will NOT file the return. Filing is your step on the site (return type, signer data, review, then «Submit»).\n\nContinue?'))) return;
+  // (المدير بس) آخر دخول فشل بنفس البيانات ⇒ تأكيد تاني صريح قبل force
+  var force = !!(P.j && P.j.locked && P.j.admin);
+  if (force && !confirm(einvVjErr_('locked') + T('\n\nأنت مدير — متأكد إن بيانات الدخول صح وعايز تجرّب تاني رغم كده؟', '\n\nYou are an admin — are you sure the login is correct and you want to try again anyway?'))) return;
+  EIVJ.busy = true; einvVjDraw_();
+  var key = einvVjKey_(), a = key.split('|'), body = { rin: a[1], ym: a[0], csv_s: P.i.csv, csv_p: P.r.csv }; if (force) body.force = true;
+  einvRpc_('vat_job_req', { p: body }).then(function (r) {
+    if (!r || !r.ok) { EIVJ.busy = false; einvVjDraw_(); _showPopup(T('تعذّر طلب المهمة: ', 'Could not request the job: ') + (r && (r.off ? einvVjErr_('off') : r.msg || einvVjErr_(r.err))) + (r && r.id ? ' #' + r.id : ''), 'error'); if (r && /^(busy|locked|limit)$/.test(r.err)) einvVjLoad_(true); return; }
+    einvVjEdge_({ job: r.id }, function (e) {
+      EIVJ.busy = false;
+      if (!e || !e.ok) _showPopup(T('المهمة #', 'Job #') + r.id + T(' اتسجلت بس التشغيل فشل: ', ' was saved but starting it failed: ') + einvVjErr_(e && (e.err || e.error)), 'error');
+      else showToast(T('✓ المهمة #', '✓ Job #') + r.id + T(' اتبعتت — المتابعة هنا (دقيقتين–خمسة)', ' sent — follow it here (2–5 min)'));
+      EIVJ.d[key] = { j: { ok: true, on: true, cred: true, id: r.id, status: e && e.ok ? 'queued' : 'failed', stop: e && e.ok ? '' : 'dispatch', created_at: new Date().toISOString(), requested_by: (window.currentUser && currentUser.username) || '' }, at: Date.now() };
+      if (e && e.ok) einvVjPollStart_(r.id, key); else einvVjLoad_(true);
+      einvVjDraw_();
+    });
+  });
+}
+function einvVjPollStart_(id, key) { if (EIVJ.poll && EIVJ.poll.id === id) return; clearTimeout(EIVJ.poll && EIVJ.poll.t); EIVJ.poll = { id: id, key: key, t0: Date.now(), t: setTimeout(einvVjPoll_, EIVJ.pollMs || 8000) }; }
+function einvVjPoll_() {
+  var p = EIVJ.poll; if (!p) return;
+  // 8 ث أول 16 د ثم كل دقيقة لحد 40 د (المهمة المعلّقة — زي run اتلغى وهو مستني — بتتقفل stale من الخادم بعد 30 د وبتظهر هنا)
+  var el = Date.now() - p.t0; if (!einvVjOn_() || el > 40 * 60000) { EIVJ.poll = null; return; }
+  einvRpc_('vat_job_get', { p_id: p.id }).then(function (j) {
+    if (EIVJ.poll !== p) return;
+    if (j && j.ok && !j.none) { var x = EIVJ.d[p.key]; if (x && x.j && x.j.id === j.id && x.j.report && !j.report) j.report = x.j.report; EIVJ.d[p.key] = { j: j, at: Date.now() }; einvVjFull_(p.key, j); einvVjDraw_();
+      if (j.status === 'done' || j.status === 'failed') { EIVJ.poll = null; if (j.status === 'done') showToast(einvT_('✓ الإقرار جاهز كمسودة على الموقع — راجع المقارنة', '✓ The return is ready as a draft on the site — review the comparison')); return; } }
+    p.t = setTimeout(einvVjPoll_, el > 16 * 60000 ? (EIVJ.pollSlowMs || 60000) : (EIVJ.pollMs || 8000));
+  });
+}
+(function () {
+  var oO = einvVtOut_;
+  einvVtOut_ = function () {
+    var r = oO.apply(this, arguments); if (!einvVjOn_() || !/^\d{9}$/.test(String(EIVV.co || ''))) return r;
+    try {
+      var o = document.getElementById('einvVtOut'), c = EIVV.d[einvVtKey_()]; if (!o || !c || c.err || c.off || document.getElementById('einvVjBox')) return r;
+      var at = document.getElementById('einvVcSum') || o.querySelector('.einv-sum');
+      var h = einvVjHtml_(); if (at) at.insertAdjacentHTML('afterend', h); else o.insertAdjacentHTML('afterbegin', h);
+      einvVjLoad_(false);
+    } catch (e) { try { console.warn('einvVj', e); } catch (e2) { } }
     return r;
   };
 })();

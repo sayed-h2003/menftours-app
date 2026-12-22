@@ -1,0 +1,457 @@
+#!/usr/bin/env node
+// (V4.926 · vat926) اختبار وحدة لحارس الشبكة tools/vat/guard.mjs — من غير أي اتصال.  node tools/vat/guard_test.mjs ⇒ ALL OK
+//  فيه كل حالات المراجعة الأمنية الهجومية (PoC: 1a–13a · override · contained) — لازم كلها تبقى ممنوعة، والأشكال الحقيقية (UI5/الموقع الوهمي) تفضل مسموحة.
+import * as G from './guard.mjs';
+import zlib from 'node:zlib';
+
+let fails = 0, n = 0;
+const ok = (c, m) => { n++; if (!c) { fails++; console.log('  ✖ ' + m); } else console.log('  ✔ ' + m); };
+const SITE = 'https://fpascs.eta.gov.eg:44300', AUTH = 'https://auth.eta.gov.eg:8080';
+const SRV = '/sap/opu/odata/sap/ERP_FMCA_MC_SRV/', SH = '/sap/opu/odata/sap/ZGW_SEARCHHELPS_MCF_SRV/';
+const CRLF = '\r\n', CR = CRLF;
+const J = 'application/json';
+// باني $batch بالشكل اللي UI5 بيبعته: GETs برّه + changeset (أو أكتر) للكتابات
+function batch(items, { bb = 'batch_a1b2-c3', nested = true } = {}) {
+  const http = (x) => 'Content-Type: application/http' + CRLF + 'Content-Transfer-Encoding: binary' + CRLF + CRLF +
+    x.m + ' ' + x.u + ' HTTP/1.1' + CRLF + 'sap-contextid-accept: header' + CRLF + 'Accept: application/json' + CRLF +
+    Object.entries(x.h || {}).map(([k, v]) => k + ': ' + v + CRLF).join('') +
+    (x.b != null ? 'Content-Type: application/json' + CRLF + 'Content-Length: ' + Buffer.byteLength(JSON.stringify(x.b)) + CRLF + CRLF + JSON.stringify(x.b) + CRLF : CRLF + CRLF);
+  let out = '';
+  for (const it of items) {
+    if (it.cs && nested) {
+      const cb = 'changeset_' + Math.random().toString(16).slice(2, 10);
+      out += '--' + bb + CRLF + 'Content-Type: multipart/mixed; boundary=' + cb + CRLF + CRLF;
+      for (const x of it.cs) out += '--' + cb + CRLF + http(x);
+      out += '--' + cb + '--' + CRLF;
+    } else for (const x of it.cs || [it]) out += '--' + bb + CRLF + http(x);
+  }
+  return { body: out + '--' + bb + '--' + CRLF, ct: 'multipart/mixed;boundary=' + bb };
+}
+// قيم المهمة الافتراضية في الاختبارات (الحساب/الفترة بيتثبتوا في التشغيل الحقيقي؛ من غيرهم أي AccountID/Accounts('…') في كتابة ممنوع)
+const JOB = { acct: '7000123456', period: '1126' };
+const post = (path, b, h = {}, cfg = {}) => G.check({ method: 'POST', url: SITE + path, headers: { 'content-type': b.ct, ...h }, body: b.body }, { ...JOB, ...cfg });
+const direct = (path, body, h = {}, m = 'POST', cfg = {}) => G.check({ method: m, url: SITE + path, headers: { 'content-type': J, ...h }, body }, { ...JOB, ...cfg });
+const get = (p, h = {}, cfg = {}) => G.check({ method: 'GET', url: SITE + p, headers: h, body: null }, cfg);
+const rules = (rid) => ({ m: 'POST', u: 'FormBundleRules', b: { d: { FormBundleID: '', FormData: '[]', AccountID: '7000123456', RevenueType: 'VT01', FormBundleTypeID: 'VTF1', FormProcess: 'TAX_RETURN', RuleID: rid, PeriodID: '1126' } } });
+const bundle = (st, extra = {}, m = 'POST', u = "Accounts('7000123456')/FormBundles") => ({ m, u, b: { d: { FormBundleID: '', FormData: '[]', AccountID: '7000123456', FormBundleTypeID: 'VTF1', PeriodID: '1126', ...(st === undefined ? {} : { StatusID: st }), ...extra } } });
+const gets = [{ m: 'GET', u: "Accounts('7000123456')/FilingObligations?$skip=0&$top=100" }, { m: 'GET', u: 'FormBundleTypes' }];
+const D77 = { draftId: 'FB77' };
+
+console.log('▶ الدومينات والمسارات الثابتة');
+ok(get('/sap/bc/ui5_ui5/sap/ZETA_MCFAPP/index.html').ok, 'GET صفحة التطبيق (ui5_ui5) مسموح');
+ok(G.check({ method: 'HEAD', url: SITE + '/sap/public/bc/ui5_ui5/1/resources/sap-ui-core.js' }).ok, 'HEAD على /sap/public/ مسموح');
+ok(G.check({ method: 'GET', url: 'https://fpascs.eta.gov.eg/sap/public/bc/ui5/x.js' }).ok, 'نفس الموقع على بورت تاني (GET ثابت) مسموح');
+ok(get('/sap/saml2/sp/acs/100').ok, 'GET /sap/saml2/ مسموح');
+ok(G.check({ method: 'GET', url: AUTH + '/realms/e-tax/protocol/saml?SAMLRequest=x' }).ok, 'GET على Keycloak (realms) مسموح');
+ok(G.check({ method: 'GET', url: AUTH + '/resources/abc/login/keycloak/css/login.css' }).ok, 'GET ملفات Keycloak الثابتة مسموح');
+ok(!G.check({ method: 'GET', url: AUTH + '/admin/master/console/' }).ok, 'GET لوحة إدارة Keycloak ممنوع');
+ok(G.check({ method: 'POST', url: AUTH + '/realms/e-tax/login-actions/authenticate?session_code=a&execution=b&client_id=c&tab_id=d', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'username=x&password=y' }).ok, 'POST فورم الدخول (Keycloak) مسموح');
+ok(G.check({ method: 'POST', url: AUTH + '/auth/realms/e-tax/protocol/saml', body: 'SAMLRequest=x' }).ok, 'POST SAML على Keycloak مسموح');
+ok(!G.check({ method: 'POST', url: AUTH + '/realms/e-tax/login-actions/reset-credentials', body: 'x' }).ok, 'POST تاني على Keycloak (تغيير كلمة المرور) ممنوع');
+ok(!G.check({ method: 'POST', url: AUTH + '/realms/e-tax/account/password', body: 'x' }).ok, 'POST حساب Keycloak ممنوع');
+ok(!G.check({ method: 'POST', url: AUTH + '/realms/e-tax/login-actions/authenticate', headers: { 'x-http-method': 'DELETE' }, body: 'x' }).ok, 'POST دخول + X-HTTP-Method ممنوع');
+ok(G.check({ method: 'POST', url: SITE + '/sap/saml2/sp/acs/100', body: 'SAMLResponse=x' }).ok, 'POST استقبال SAML على الموقع مسموح');
+ok(get('/sap/public/bc/icf/logoff?redirectURL=/sap/bc/ui5_ui5/sap/ZETA_MCFAPP/index.html').ok, 'الخروج (GET) مسموح');
+ok(!get('/sap/bc/gui/sap/its/webgui').ok, 'GET مسار ICF تاني (webgui) ممنوع');
+ok(!get('/favicon.ico').ok, 'GET برّه المسارات المسموحة ممنوع');
+ok(!get('/sap/bc/ui5_ui5/%2e%2e/gui/x').ok && !get('/sap/bc/ui5_ui5/a//b').ok, 'مسار ثابت فيه %2e / // ممنوع');
+const third = G.check({ method: 'GET', url: 'https://cdn.example.com/x.js' });
+ok(!third.ok && third.rule === 'other-host', 'دومين تالت ممنوع حتى GET (' + third.rule + ')');
+ok(!G.check({ method: 'GET', url: 'https://fpascs.eta.gov.eg.evil.com/x' }).ok, 'دومين شبيه ممنوع');
+ok(!G.check({ method: 'GET', url: 'https://user:pw@fpascs.eta.gov.eg/sap/public/x' }).ok, 'رابط فيه user:pw ممنوع');
+ok(!G.check({ method: 'GET', url: 'http://fpascs.eta.gov.eg/sap/public/x' }).ok, 'http (من غير تشفير) ممنوع');
+ok(!G.check({ method: 'GET', url: 'http://127.0.0.1:9/sap/public/x' }).ok && G.check({ method: 'GET', url: 'http://127.0.0.1:9/sap/public/x' }, { dry: true, site: ['127.0.0.1'] }).ok, 'http المحلي مسموح في وضع الاختبار بس');
+ok(!G.check({ method: 'GET', url: 'http://127.0.0.1:9/_mock/ev' }, { site: ['127.0.0.1'] }).ok && G.check({ method: 'GET', url: 'http://127.0.0.1:9/_mock/ev' }, { dry: true, site: ['127.0.0.1'] }).ok, '/_mock/ مسموح في وضع الاختبار بس');
+ok(!G.check({ method: 'GET', url: 'http://10.0.0.5/sap/public/x' }, { dry: true, site: ['10.0.0.5'] }).ok, 'وضع الاختبار ما بيفتحش http لأي IP غير 127.0.0.1/localhost');
+ok(G.check({ method: 'GET', url: 'data:image/png;base64,AA' }).ok && !G.check({ method: 'POST', url: 'blob:https://x/1' }).ok, 'data/blob: قراءة بس (محلي — مفيش شبكة)');
+ok(!G.check({ method: 'GET', url: 'not a url' }).ok, 'رابط بايظ ممنوع');
+ok(!G.check({ method: 'POST', url: SITE + '/sap/bc/ui5_ui5/sap/ZETA_MCFAPP/x', body: '' }).ok, 'POST على مسار مش OData ممنوع');
+ok(!G.check({ method: 'OPTIONS', url: SITE + SRV + '$batch' }).ok, 'OPTIONS ممنوع');
+
+console.log('▶ قراءة OData — قائمة مسموحة (خدمتين + EntitySets معروفة)');
+ok(get(SRV + '$metadata').ok && get(SH + '$metadata').ok, '$metadata للخدمتين مسموح');
+ok(get(SRV + "Accounts('7000123456')/FilingObligations?$skip=0&$top=100").ok, "GET Accounts('…')/FilingObligations مسموح");
+ok(get(SRV + "FormBundles('FB77')").ok && get(SRV + "FormBundles(FormBundleID='FB77')").ok, 'GET FormBundles بمفتاح (عادي/بالاسم) مسموح');
+ok(G.check({ method: 'HEAD', url: SITE + SRV + 'FormBundleTypes' }).ok, 'HEAD FormBundleTypes مسموح');
+let r = get(SRV + "SubmitFormBundle?FormBundleID='X'");
+ok(!r.ok && r.rule === 'direct:unknown-name' && r.names.includes('ERP_FMCA_MC_SRV/SubmitFormBundle'), 'GET function import مش معروف ⇒ ممنوع ومتسجّل في names (' + r.names.join(',') + ')');
+r = get(SRV + "Accounts('7000123456')/Payments");
+ok(!r.ok && r.names.includes('ERP_FMCA_MC_SRV/Payments'), 'GET navigation لاسم مش معروف ⇒ ممنوع ومتسجّل');
+ok(!get('/sap/opu/odata/sap/ZETA_OTHER_SRV/FormBundles').ok, 'GET خدمة OData تانية ممنوع');
+ok(!get('/sap/opu/odata/UI2/PAGE_BUILDER_PERS/Pages').ok, 'GET خدمة UI2 ممنوع');
+ok(!get(SRV + "FormBundles('x')/$links/Y").ok && !get(SRV + "FormBundles('x')/StatusID/$value").ok, '$links / $value ممنوع');
+ok(!get(SRV + "FormBundles('x');o=1").ok, 'مسار فيه ; ممنوع');
+
+console.log('▶ $batch — المسموح (أشكال UI5 والموقع الوهمي)');
+r = post(SRV + '$batch', batch(gets));
+ok(r.ok && r.ops.length === 2 && r.ops.every((o) => o.rule === 'read'), 'GETs جوه batch مسموحة (' + r.rule + ')');
+r = post(SH + '$batch', batch([{ cs: [{ m: 'POST', u: "UnlockObjects?ObjectType='FB'", b: {} }] }]));
+ok(r.ok && r.ops[0].rule === 'unlock', 'UnlockObjects (ZGW_SEARCHHELPS) بجسم {} مسموح');
+r = post(SH + '$batch', batch([{ cs: [{ m: 'POST', u: "UnlockObjects?ObjectType='FB'" }] }]));
+ok(r.ok, 'UnlockObjects من غير جسم مسموح');
+r = post(SH + '$batch', batch([{ m: 'GET', u: "VATVHSet?$filter=x%20eq%20'y'" }, { m: 'GET', u: 'DomainSet' }]));
+ok(r.ok, 'VATVHSet/DomainSet مسموح');
+r = post(SRV + '$batch', batch([{ cs: [rules('21')] }]));
+ok(r.ok && r.ops[0].rule === 'rules-21', 'FormBundleRules 21 (الملا الأولي) مسموح');
+r = post(SRV + '$batch', batch([...gets, { cs: [rules('01')] }]));
+ok(r.ok && r.ops.length === 3 && r.ops[2].rule === 'rules-01', 'FormBundleRules 01 (التحقق) مسموح');
+r = post(SRV + '$batch', batch([{ cs: [bundle('DRAFT')] }]));
+ok(r.ok && r.ops[0].rule === 'draft-create', "إنشاء: POST Accounts('…')/FormBundles بـ DRAFT مسموح");
+r = post(SRV + '$batch', batch([{ cs: [bundle('DRAFT', {}, 'POST', 'FormBundles')] }]));
+ok(r.ok && r.ops[0].rule === 'draft-create', 'إنشاء: POST FormBundles بـ DRAFT مسموح');
+r = post(SRV + '$batch', batch([{ cs: [bundle('Draft')] }]));
+ok(r.ok, 'Draft بحروف مختلفة مسموح');
+r = post(SRV + '$batch', batch([{ cs: [bundle('draft', { FormBundleID: 'FB77' }, 'MERGE', "FormBundles('FB77')")] }]), {}, D77);
+ok(r.ok && r.ops[0].rule === 'draft-update', 'MERGE FormBundles(draftId) بـ draft مسموح');
+r = post(SRV + '$batch', batch([{ cs: [bundle('DRAFT', { FormBundleID: 'FB77' }, 'PUT', "FormBundles(FormBundleID='FB77')")] }]), {}, D77);
+ok(r.ok, "PUT FormBundles(FormBundleID='draftId') بـ DRAFT مسموح");
+r = post(SRV + '$batch', batch([{ cs: [{ ...bundle('DRAFT', { FormBundleID: 'FB77', __metadata: { uri: 'x', etag: 'W/"x"' } }, 'POST', "FormBundles('FB77')"), h: { 'X-HTTP-Method': 'MERGE', 'If-Match': 'W/"x"' } }] }]), {}, D77);
+ok(r.ok && r.ops[0].m === 'MERGE', 'POST + X-HTTP-Method: MERGE (+__metadata uri/etag) بـ DRAFT مسموح');
+r = post(SRV + '$batch', batch([{ cs: [rules('01')] }, { cs: [bundle('DRAFT')] }]));
+ok(r.ok && r.ops.length === 2, 'changesetين في نفس الـbatch (تحقق + حفظ مسودة) مسموح');
+r = post(SRV + '$batch?sap-client=100', batch(gets));
+ok(r.ok, '$batch?sap-client مسموح');
+r = direct(SRV + "Accounts('7000123456')/FormBundles", JSON.stringify(bundle('DRAFT').b));
+ok(r.ok && r.rule === 'direct:draft-create', 'POST مباشر (من غير batch) بـ DRAFT مسموح');
+r = direct(SRV + 'FormBundleRules', JSON.stringify(rules('01').b), { 'content-type': 'application/json; charset=utf-8' });
+ok(r.ok, 'FormBundleRules 01 مباشر (charset=utf-8) مسموح');
+r = post(SRV + '$batch', batch(gets), { 'content-type': 'multipart/mixed; boundary="batch_a1b2-c3"' });
+ok(r.ok, 'boundary بين علامات تنصيص مسموح');
+r = post(SRV + '$batch', { body: batch(gets).body.split(CRLF).join('\n'), ct: batch(gets).ct });
+ok(r.ok, 'batch بسطور LF بس (من غير CR) مسموح');
+
+console.log('▶ $batch — الممنوع (الحالات القديمة)');
+const deny = (label, items, extraCheck, cfg = {}, srv = SRV) => { const x = post(srv + '$batch', batch(items), {}, cfg); ok(!x.ok && (!extraCheck || extraCheck(x)), label + ' (' + x.rule + ')'); return x; };
+deny('SUBMITTED ممنوع', [{ cs: [bundle('SUBMITTED')] }]);
+deny('Submitted بحروف مختلفة ممنوع', [{ cs: [bundle('Submitted')] }]);
+deny('submitted ممنوع', [{ cs: [bundle('submitted')] }]);
+deny('AMENDED ممنوع', [{ cs: [bundle('AMENDED')] }]);
+deny('approved ممنوع', [{ cs: [bundle('approved')] }]);
+deny('REJECTED ممنوع', [{ cs: [bundle('REJECTED')] }]);
+deny('StatusID ناقص ممنوع', [{ cs: [bundle(undefined)] }], (x) => x.ops[0].rule === 'status');
+deny('StatusID مش نص ممنوع', [{ cs: [bundle(1)] }]);
+deny('"DRAFT " بمسافة ممنوع', [{ cs: [bundle('DRAFT ')] }]);
+deny('SUBMITTED جوه changeset بعد DRAFT ممنوع (الكل بيتمنع)', [{ cs: [bundle('DRAFT'), bundle('SUBMITTED')] }]);
+deny('SUBMITTED جوه changeset بعد GETs وتحقق ممنوع', [...gets, { cs: [rules('01')] }, { cs: [bundle('SUBMITTED')] }]);
+deny('X-HTTP-Method MERGE بـ SUBMITTED ممنوع', [{ cs: [{ ...bundle('SUBMITTED', { FormBundleID: 'FB77' }, 'POST', "FormBundles('FB77')"), h: { 'X-HTTP-Method': 'MERGE' } }] }], null, D77);
+deny('X-HTTP-Method DELETE ممنوع', [{ cs: [{ m: 'POST', u: "FormBundles('FB77')", h: { 'X-HTTP-Method': 'DELETE' }, b: {} }] }], (x) => x.ops[0].rule === 'override');
+deny('GET بـ X-HTTP-Method DELETE ممنوع', [{ m: 'GET', u: "FormBundles('FB77')", h: { 'x-http-method': 'DELETE' } }]);
+deny('DELETE ممنوع', [{ cs: [{ m: 'DELETE', u: "FormBundles('FB77')" }] }]);
+deny('RuleID 02 ممنوع', [{ cs: [rules('02')] }], (x) => x.ops[0].rule === 'rule-id');
+deny('RuleID 1 (رقم مش نص) ممنوع', [{ cs: [{ ...rules('01'), b: { d: { ...rules('01').b.d, RuleID: 1 } } }] }]);
+deny('RuleID ناقص ممنوع', [{ cs: [{ m: 'POST', u: 'FormBundleRules', b: { d: { FormData: '[]' } } }] }]);
+deny('FormBundleRules بـ PUT ممنوع', [{ cs: [{ ...rules('01'), m: 'PUT' }] }]);
+deny("FormBundleRules('x') (مش المجموعة) ممنوع", [{ cs: [{ ...rules('01'), u: "FormBundleRules('x')" }] }]);
+deny('كيان تاني (Payments) ممنوع', [{ cs: [{ m: 'POST', u: 'Payments', b: { d: { Amount: '1' } } }] }], (x) => x.names.includes('ERP_FMCA_MC_SRV/Payments'));
+deny('كيان تاني (FormBundleSubmit) ممنوع', [{ cs: [{ m: 'POST', u: 'FormBundleSubmit', b: { d: { StatusID: 'DRAFT' } } }] }]);
+deny('Attachments (المرفقات) ممنوع', [{ cs: [{ m: 'POST', u: "FormBundles('FB77')/Attachments", b: { d: { StatusID: 'DRAFT' } } }] }]);
+deny('body مش JSON ممنوع', [{ cs: [{ m: 'POST', u: 'FormBundles', b: null }] }]);
+deny('UnlockObjects على ERP_FMCA_MC_SRV ممنوع (الخدمة التانية بس)', [{ cs: [{ m: 'POST', u: "UnlockObjects?ObjectType='FB'", b: {} }] }], (x) => x.ops[0].rule === 'unlock-srv');
+deny('UnlockObjects بجسم فيه مفاتيح ممنوع', [{ cs: [{ m: 'POST', u: 'UnlockObjects', b: { StatusID: 'SUBMITTED' } }] }], (x) => /^unlock-/.test(x.ops[0].rule), {}, SH);
+deny('UnlockObjects بـ GET ممنوع (مش EntitySet)', [{ m: 'GET', u: "UnlockObjects?ObjectType='FB'" }], null, {}, SH);
+deny('UnlockObjects بـ X-HTTP-Method ممنوع', [{ cs: [{ m: 'POST', u: 'UnlockObjects', h: { 'X-HTTP-Method': 'MERGE' }, b: {} }] }], null, {}, SH);
+deny('FormBundles على ZGW_SEARCHHELPS ممنوع', [{ cs: [bundle('DRAFT', {}, 'POST', 'FormBundles')] }], (x) => x.ops[0].rule === 'write-srv', {}, SH);
+r = post(SRV + '$batch', { body: '--batch_q\r\nContent-Type: text/plain\r\n\r\nPOST FormBundles HTTP/1.1\r\n\r\n{}\r\n--batch_q--\r\n', ct: 'multipart/mixed; boundary=batch_q' });
+ok(!r.ok && r.rule === 'bad-batch', 'نوع جزء غريب ⇒ ممنوع (' + r.rule + ')');
+r = post(SRV + '$batch', { body: 'garbage', ct: 'multipart/mixed; boundary=batch_q' });
+ok(!r.ok && r.rule === 'bad-batch', 'batch مش قابل للفك ⇒ ممنوع');
+r = post(SRV + '$batch', { body: '--batch_q\r\nContent-Type: application/http\r\n\r\nPOST FormBundles HTTP/1.1\r\n\r\n{"d":{"StatusID":"DRAFT"}}\r\n', ct: 'multipart/mixed; boundary=batch_q' });
+ok(!r.ok, 'batch من غير سطر النهاية ⇒ ممنوع');
+r = post(SRV + '$batch', { body: '--batch_q--\r\n', ct: 'multipart/mixed; boundary=batch_q' });
+ok(!r.ok && r.rule === 'empty-batch', 'batch فاضي ⇒ ممنوع');
+r = G.check({ method: 'POST', url: SITE + SRV + '$batch', headers: { 'content-type': 'multipart/mixed; boundary=batch_q' }, body: null });
+ok(!r.ok, 'batch من غير body ⇒ ممنوع');
+r = post(SRV + '$batch', batch(gets, { bb: 'batch_x' }), { 'content-type': 'multipart/mixed' });
+ok(!r.ok && r.rule === 'bad-batch', 'boundary مش في الهيدر ⇒ ممنوع (مفيش رجوع لأول سطر)');
+const inner = 'Content-Type: application/http\r\n\r\nPOST FormBundles HTTP/1.1\r\nContent-Type: application/json\r\n\r\n{"d":{"StatusID":"SUBMITTED"}}\r\n';
+const deep = '--batch_d\r\nContent-Type: multipart/mixed; boundary=cs_1\r\n\r\n--cs_1\r\nContent-Type: multipart/mixed; boundary=cs_2\r\n\r\n--cs_2\r\n' + inner + '--cs_2--\r\n--cs_1--\r\n--batch_d--\r\n';
+r = post(SRV + '$batch', { body: deep, ct: 'multipart/mixed; boundary=batch_d' });
+ok(!r.ok && r.rule === 'bad-batch', 'changeset جوه changeset (3 مستويات) ⇒ ممنوع (' + r.rule + ')');
+r = post(SRV + '$batch', { body: deep.replace('SUBMITTED', 'DRAFT'), ct: 'multipart/mixed; boundary=batch_d' });
+ok(!r.ok, 'نفس الشكل المتداخل حتى بـ DRAFT ⇒ ممنوع (مستوى واحد بس)');
+const two = '--batch_d\r\nContent-Type: multipart/mixed; boundary=cs_1\r\n\r\n--cs_1\r\n' + inner + '--cs_1--\r\n--batch_d--\r\n';
+r = post(SRV + '$batch', { body: two, ct: 'multipart/mixed; boundary=batch_d' });
+ok(!r.ok && r.ops[0].rule === 'status', 'changeset عادي فيه SUBMITTED ⇒ ممنوع (status)');
+r = post(SRV + '$batch', { body: two.replace('SUBMITTED', 'DRAFT'), ct: 'multipart/mixed; boundary=batch_d' });
+ok(r.ok, 'نفس الـchangeset بـ DRAFT ⇒ مسموح (الفك سليم)');
+r = direct(SRV + "FormBundles('FB77')", JSON.stringify({ d: { StatusID: 'SUBMITTED' } }), { 'x-http-method': 'MERGE' }, 'POST', D77);
+ok(!r.ok && r.ops[0].m === 'MERGE', 'MERGE مباشر بـ SUBMITTED ممنوع');
+ok(!G.check({ method: 'DELETE', url: SITE + SRV + "FormBundles('FB77')" }).ok, 'DELETE مباشر ممنوع');
+r = direct(SRV + "FormBundles('FB77')", '{"d":{"FormData":"[]"}}', {}, 'PATCH', D77);
+ok(!r.ok && r.ops[0].rule === 'status', 'PATCH من غير StatusID ممنوع');
+r = direct(SRV + 'FormBundles', 'StatusID=DRAFT');
+ok(!r.ok && r.ops[0].rule === 'bad-json', 'body مش JSON (مباشر) ممنوع');
+r = direct(SRV + 'FormBundles', '[{"StatusID":"DRAFT"}]');
+ok(!r.ok, 'body مصفوفة ممنوع');
+r = G.check({ method: 'POST', url: SITE + SRV + 'FormBundles', headers: {}, body: '{"StatusID":"DRAFT"}' }, JOB);
+ok(!r.ok && r.ops[0].rule === 'content-type', 'كتابة من غير Content-Type ممنوع');
+r = direct(SRV + 'FormBundles', '{"StatusID":"DRAFT"}', { 'content-type': 'text/plain' });
+ok(!r.ok && r.ops[0].rule === 'content-type', 'Content-Type غير JSON ممنوع');
+
+console.log('▶ PoC poc_guard (1a–13a) — كلها لازم تتمنع');
+const part = (rq) => 'Content-Type: application/http' + CR + 'Content-Transfer-Encoding: binary' + CR + CR + rq;
+const req = (m, u, body, extraH = '') => m + ' ' + u + ' HTTP/1.1' + CR + extraH + (body != null ? 'Content-Type: application/json' + CR + CR + body + CR : CR + CR);
+const pp = (path, body, ct, headers = {}, cfg = {}) => G.check({ method: 'POST', url: SITE + path, headers: { 'content-type': ct, ...headers }, body }, { ...JOB, ...cfg });
+const BAD = '{"StatusID":"SUBMITTED"}';
+const poc = (id, rr, why) => ok(!rr.ok, 'PoC ' + id + ' ممنوع — ' + why + ' (' + rr.rule + ')');
+{
+  const body = '--zzz' + CR + part(req('GET', 'Foo', null)) + '--zzz--' + CR + '--abc' + CR + part(req('POST', 'FormBundles', BAD)) + '--abc--' + CR;
+  poc('1a', pp(SRV + '$batch', body, 'multipart/mixed; foo="boundary=zzz"; boundary=abc'), 'boundary من param تاني');
+  poc('1b', pp(SRV + '$batch', body, 'multipart/mixed; xboundary=zzz; boundary=abc'), 'xboundary');
+  poc('1c', pp(SRV + '$batch', body, 'multipart/mixed; boundary=zzz; boundary=abc'), 'boundary مكرر');
+  ok(G.boundaryOf('multipart/mixed; foo="boundary=zzz"; boundary=abc') === 'abc' && G.boundaryOf('multipart/mixed; boundary=zzz; boundary=abc') === '', 'boundaryOf: param كامل بس، والمكرر ⇒ فاضي');
+}
+{
+  const body = '--x' + CR + part(req('GET', 'Foo', null)) + '--x--' + CR + '--a b' + CR + part(req('POST', 'FormBundles', BAD)) + '--a b--' + CR;
+  poc('2a', pp(SRV + '$batch', body, 'multipart/mixed; boundary="a b"'), 'boundary فيه مسافة — مفيش رجوع لأول سطر');
+  poc('2b', pp(SRV + '$batch', body.split('a b').join('a,b'), 'multipart/mixed; boundary="a,b"'), 'boundary فيه فاصلة');
+}
+poc('3', pp(SRV + '$batch', 'junk--b' + CR + part(req('GET', 'Foo', null)) + '--b--' + CR, 'multipart/mixed; boundary=b'), 'الحد في نص السطر / preamble');
+poc('4a', pp(SRV + 'FormBundles', '{"StatusID":"SUBMITTED","StatusID":"DRAFT"}', J), 'مفتاح مكرر');
+poc('4b', pp(SRV + 'FormBundles', '{"Status\\u0049D":"SUBMITTED","StatusID":"DRAFT"}', J), 'مفتاح مكرر بـ\\u');
+poc('4c', pp(SRV + 'FormBundleRules', '{"RuleID":"99","RuleID":"01"}', J), 'RuleID مكرر');
+poc('5', pp(SRV + 'FormBundles', '{"d":{"StatusID":"DRAFT"},"StatusID":"SUBMITTED"}', J), 'd جنب مفاتيح تانية');
+poc('6a', pp(SRV + 'FormBundles', '{"StatusID":"DRAFT","FormBundleForms":{"results":[{"StatusID":"SUBMITTED"}]}}', J), 'deep insert');
+poc('6b', pp(SRV + 'FormBundles', '{"StatusID":"DRAFT","statusid":"SUBMITTED","Action":"SUBMIT"}', J), 'statusid/Action');
+poc('6c', pp(SRV + 'FormBundleRules', '{"RuleID":"01","FormBundle":{"StatusID":"SUBMITTED"}}', J), 'كائن متداخل في Rules');
+poc('7a', get(SRV + "SubmitFormBundle?FormBundleID='X'"), 'GET function import');
+poc('7b', get("/sap/opu/odata/sap/ZETA_OTHER_SRV/Submit?Id='X'"), 'GET خدمة تانية');
+poc('7c', get(SRV + "FormBundles('X')", { 'x-http-method-override': 'MERGE' }), 'X-HTTP-Method-Override');
+poc('7d', pp(SRV + '$batch', '--b' + CR + part(req('GET', "SubmitFormBundle?FormBundleID='X'", null)) + '--b--' + CR, 'multipart/mixed; boundary=b'), 'GET function import جوه batch');
+poc('8a', pp('/sap/opu/odata/sap/ZETA_OTHER_SRV/UnlockObjects', '', J), 'UnlockObjects على خدمة تانية');
+poc('8b', pp('/sap/bc/zsome_icf/sap/opu/odata/x/UnlockObjects', 'anything', 'text/plain'), 'مسار ICF فيه /sap/opu/odata/');
+poc('8c', pp('/sap/opu/odata/sap/ZETA_OTHER_SRV/$batch', '--b' + CR + part(req('POST', 'UnlockObjects', '{}')) + '--b--' + CR, 'multipart/mixed; boundary=b'), '$batch على خدمة تانية');
+{
+  const mk = (u) => '--b' + CR + part(req('MERGE', u, BAD)) + '--b--' + CR;
+  poc('9a', pp(SRV + '$batch', mk("FormBundles('X')%3F/UnlockObjects"), 'multipart/mixed; boundary=b'), '%3F في المسار');
+  poc('9b', pp(SRV + '$batch', mk("FormBundles('X')\\..\\UnlockObjects"), 'multipart/mixed; boundary=b'), '\\..\\ في المسار');
+  poc('9c', pp(SRV + '$batch', mk("FormBundles('X')/%2e%2e/UnlockObjects"), 'multipart/mixed; boundary=b'), '%2e%2e في المسار');
+  poc('9d', pp(SRV + "FormBundles('X')%3F/UnlockObjects", BAD, J), 'مسار مباشر فيه %3F');
+}
+{
+  const b = '--b' + CR + part(req('POST', "FormBundles('X')", '{"StatusID":"DRAFT"}', 'X-HTTP-Method: DELETE' + CR + 'X-HTTP-Method: MERGE' + CR)) + '--b--' + CR;
+  poc('10a', pp(SRV + '$batch', b, 'multipart/mixed; boundary=b', {}, { draftId: 'X' }), 'X-HTTP-Method مكرر');
+  const b2 = '--b' + CR + part(req('POST', "FormBundles('X')", '{"StatusID":"DRAFT"}', 'X-HTTP-Method:' + CR + ' DELETE' + CR)) + '--b--' + CR;
+  poc('10b', pp(SRV + '$batch', b2, 'multipart/mixed; boundary=b', {}, { draftId: 'X' }), 'هيدر مطوي');
+}
+{
+  const qp = '{"StatusID":"DRAFT","Z":"=22,=22StatusID=22:=22SUBMITTED"}';
+  const b = '--b' + CR + 'Content-Type: application/http' + CR + 'Content-Transfer-Encoding: quoted-printable' + CR + CR + req('POST', 'FormBundles', qp) + '--b--' + CR;
+  poc('11a', pp(SRV + '$batch', b, 'multipart/mixed; boundary=b'), 'CTE quoted-printable');
+  poc('11b', pp(SRV + 'FormBundles', '{"StatusID":"DRAFT","Z":"+ACIALAAi-StatusID+ACIAOgAi-SUBMITTED"}', 'application/json; charset=utf-7'), 'charset=utf-7');
+}
+poc('12a', G.check({ method: 'POST', url: SITE + SRV + "FormBundles(FormBundleID='OTHER')", headers: { 'content-type': J, 'x-http-method': 'MERGE' }, body: '{"StatusID":"DRAFT","FormBundleID":"FB-DRAFT-77"}' }, { draftId: 'FB-DRAFT-77' }), 'مفتاح بالاسم لمسودة تانية');
+poc('12b', G.check({ method: 'POST', url: SITE + SRV + "FormBundles('OTHER')/", headers: { 'content-type': J, 'x-http-method': 'MERGE' }, body: '{"StatusID":"DRAFT"}' }, {}), 'تعديل من غير draftId');
+{
+  const x = G.check({ method: 'GET', url: 'data:,x', headers: {}, body: null }, {});
+  ok(x.kind === 'local' && x.ok && !G.check({ method: 'POST', url: 'data:,x' }).ok, 'PoC 13a: data:,x محلي (مفيش طلب شبكة — Chromium ما بيبعتهوش للـroute أصلاً) · الكتابة عليه ممنوعة');
+}
+
+console.log('▶ PoC poc_override — X-HTTP-Method');
+for (const ov of ['GET', 'HEAD', 'get']) {
+  poc('override-direct-' + ov, G.check({ method: 'POST', url: SITE + SRV + 'FormBundles', headers: { 'content-type': J, 'x-http-method': ov }, body: BAD }), 'X-HTTP-Method: ' + ov + ' على POST');
+  const b = '--b' + CR + 'Content-Type: multipart/mixed; boundary=cs' + CR + CR + '--cs' + CR + 'Content-Type: application/http' + CR + CR
+    + 'POST FormBundles HTTP/1.1' + CR + 'X-HTTP-Method: ' + ov + CR + 'Content-Type: application/json' + CR + CR + BAD + CR + '--cs--' + CR + '--b--' + CR;
+  poc('override-changeset-' + ov, pp(SRV + '$batch', b, 'multipart/mixed; boundary=b'), 'X-HTTP-Method: ' + ov + ' جوه changeset');
+}
+poc('override-get-lower', G.check({ method: 'POST', url: SITE + SRV + "FormBundles('X')", headers: { 'x-http-method': 'get' }, body: '' }), 'DELETE متخفي كـ get');
+poc('override-merge-lower', direct(SRV + "FormBundles('FB77')", '{"StatusID":"DRAFT"}', { 'x-http-method': 'merge' }, 'POST', D77), 'merge بحروف صغيرة');
+poc('override-on-put', direct(SRV + "FormBundles('FB77')", '{"StatusID":"DRAFT"}', { 'x-http-method': 'MERGE' }, 'PUT', D77), 'override على غير POST');
+poc('method-override', direct(SRV + 'FormBundleRules', JSON.stringify(rules('01').b), { 'x-method-override': 'DELETE' }), 'X-Method-Override');
+poc('http-method-override', post(SRV + '$batch', batch(gets), { 'x-http-method-override': 'GET' }), 'X-HTTP-Method-Override على $batch');
+poc('override-on-batch', post(SRV + '$batch', batch(gets), { 'x-http-method': 'MERGE' }), 'X-HTTP-Method على $batch');
+poc('override-header-in-part', post(SRV + '$batch', batch([{ cs: [{ ...rules('01'), h: { 'X-HTTP-Method-Override': 'DELETE' } }] }])), 'X-HTTP-Method-Override جوه جزء');
+
+console.log('▶ PoC poc_contained — لازم تفضل ممنوعة');
+{
+  const P = (path, body, h = {}, m = 'POST') => G.check({ method: m, url: SITE + path, headers: { 'content-type': J, ...h }, body });
+  const B = (inn, ct = 'multipart/mixed; boundary=b', cte = 'binary', nl = CR) => P(SRV + '$batch', ('--b' + CR + 'Content-Type: application/http' + CR + 'Content-Transfer-Encoding: ' + cte + CR + CR + inn + CR + '--b--' + CR).split(CR).join(nl), { 'content-type': ct });
+  const S = BAD;
+  poc('c-lower', P(SRV + 'formbundles', '{"StatusID":"DRAFT"}'), 'formbundles بحروف صغيرة');
+  poc('c-pct', P(SRV + "FormBundles%28'x'%29", S, { 'x-http-method': 'MERGE' }), '%28..%29');
+  poc('c-links', P(SRV + "FormBundles('x')/$links/Y", S), '$links');
+  poc('c-value', P(SRV + "FormBundles('x')/StatusID/$value", 'SUBMITTED', { 'content-type': 'text/plain' }, 'PUT'), '$value');
+  poc('c-pctbatch', P(SRV + '%24batch', '--b' + CR + '--b--', { 'content-type': 'multipart/mixed; boundary=b' }), '%24batch');
+  poc('c-batch-sub', B('POST FormBundles HTTP/1.1' + CR + 'Content-Type: application/json' + CR + CR + S), 'SUBMITTED جوه batch');
+  poc('c-fullwidth', P(SRV + 'FormBundles', '{"StatusID":"ＤＲＡＦＴ"}'), 'ＤＲＡＦＴ fullwidth');
+  poc('c-space', P(SRV + 'FormBundles', '{"StatusID":" DRAFT"}'), '" DRAFT"');
+  poc('c-null', P(SRV + 'FormBundles', null), 'جسم null');
+  poc('c-gzip', P(SRV + 'FormBundles', zlib.gzipSync('{"StatusID":"DRAFT"}'), { 'content-encoding': 'gzip' }), 'gzip');
+  poc('c-base64', B(Buffer.from('POST FormBundles HTTP/1.1\r\nContent-Type: application/json\r\n\r\n{"StatusID":"DRAFT"}').toString('base64'), undefined, 'base64'), 'CTE base64');
+  poc('c-lf-sub', B('POST FormBundles HTTP/1.1' + CR + 'Content-Type: application/json' + CR + CR + S, undefined, 'binary', '\n'), 'LF + SUBMITTED');
+  poc('c-cr-only', B('POST FormBundles HTTP/1.1' + CR + 'Content-Type: application/json' + CR + CR + '{"StatusID":"DRAFT"}', undefined, 'binary', '\r'), 'CR بس');
+  poc('c-delete', P(SRV + "FormBundles('x')", '', {}, 'DELETE'), 'DELETE');
+  poc('c-ov-delete', P(SRV + "FormBundles('x')", '{"StatusID":"DRAFT"}', { 'x-http-method': 'DELETE' }), 'X-HTTP-Method DELETE');
+  poc('c-lower-method', B('post FormBundles HTTP/1.1' + CR + CR + S), 'post بحروف صغيرة');
+  poc('c-depth5', P(SRV + '$batch', (() => { let s = '--z' + CR + 'Content-Type: application/http' + CR + CR + 'GET A HTTP/1.1' + CR + CR + CR + '--z--'; for (let i = 0; i < 5; i++) s = '--c' + i + CR + 'Content-Type: multipart/mixed; boundary=' + (i ? 'c' + (i - 1) : 'z') + CR + CR + s + CR + '--c' + i + '--'; return s; })(), { 'content-type': 'multipart/mixed; boundary=c4' }), 'تداخل 5 مستويات');
+  poc('c-wss', G.check({ method: 'GET', url: 'wss://evil.example/x', headers: {}, body: null }), 'wss');
+  poc('c-dot', G.check({ method: 'GET', url: 'https://fpascs.eta.gov.eg./x', headers: {}, body: null }), 'دومين بنقطة في الآخر');
+}
+
+console.log('▶ multipart صارم');
+const one = (inn, extra = '') => '--b' + CR + 'Content-Type: application/http' + CR + extra + CR + inn + CR + '--b--' + CR;
+const okIn = 'GET FormBundleTypes HTTP/1.1' + CR + CR;
+ok(pp(SRV + '$batch', one(okIn), 'multipart/mixed; boundary=b').ok, 'شكل بسيط سليم مسموح (مرجع)');
+ok(!pp(SRV + '$batch', 'hello' + CR + one(okIn), 'multipart/mixed; boundary=b').ok, 'preamble فيه نص ⇒ ممنوع');
+ok(pp(SRV + '$batch', CR + '  ' + CR + one(okIn), 'multipart/mixed; boundary=b').ok, 'preamble مسافات بس ⇒ مسموح');
+ok(!pp(SRV + '$batch', one(okIn) + 'tail', 'multipart/mixed; boundary=b').ok, 'epilogue فيه نص ⇒ ممنوع');
+ok(!pp(SRV + '$batch', one(okIn, 'Content-Type: application/http' + CR), 'multipart/mixed; boundary=b').ok, 'Content-Type مكرر في الجزء ⇒ ممنوع');
+ok(!pp(SRV + '$batch', one(okIn, 'X-Foo: 1' + CR), 'multipart/mixed; boundary=b').ok, 'هيدر غريب في الجزء ⇒ ممنوع');
+ok(!pp(SRV + '$batch', one(okIn, 'Content-Transfer-Encoding: 7bit' + CR), 'multipart/mixed; boundary=b').ok, 'CTE 7bit ⇒ ممنوع (binary بس)');
+ok(!pp(SRV + '$batch', one(okIn), 'multipart/mixed; boundary=b; charset=iso-8859-1').ok, 'charset غير utf-8 على الـbatch ⇒ ممنوع');
+ok(!pp(SRV + '$batch', one(okIn), 'multipart/mixed; boundary=b; foo=1').ok, 'param غريب على الـbatch ⇒ ممنوع');
+ok(!pp(SRV + '$batch', one(okIn), 'multipart/related; boundary=b').ok, 'multipart/related ⇒ ممنوع');
+ok(!pp(SRV + '$batch', one(okIn), 'multipart/mixed; boundary="b').ok, 'quoted-string مش مقفول ⇒ ممنوع');
+ok(!pp(SRV + '$batch', '--b' + CR + 'Content-Type: application/http' + CR + CR + okIn + '--bx' + CR + '--b--' + CR, 'multipart/mixed; boundary=b').ok, 'سطر شبه الحد (--bx) ⇒ ممنوع');
+ok(!pp(SRV + '$batch', one('GET  FormBundleTypes HTTP/1.1' + CR + CR), 'multipart/mixed; boundary=b').ok, 'سطر الطلب بمسافتين ⇒ ممنوع');
+ok(!pp(SRV + '$batch', one('GET FormBundleTypes' + CR + CR), 'multipart/mixed; boundary=b').ok, 'سطر الطلب من غير HTTP/1.1 ⇒ ممنوع');
+ok(!pp(SRV + '$batch', one('GET FormBundleTypes HTTP/1.1' + CR + 'Accept: a' + CR + 'accept: b' + CR + CR), 'multipart/mixed; boundary=b').ok, 'هيدر مكرر جوه الطلب الداخلي ⇒ ممنوع');
+ok(!pp(SRV + '$batch', one('GET /sap/opu/odata/sap/ERP_FMCA_MC_SRV/FormBundleTypes HTTP/1.1' + CR + CR), 'multipart/mixed; boundary=b').ok, 'مسار مطلق جوه الـbatch ⇒ ممنوع (نسبي بس)');
+ok(!pp(SRV + '$batch', one('GET https://fpascs.eta.gov.eg/x HTTP/1.1' + CR + CR), 'multipart/mixed; boundary=b').ok, 'URL كامل جوه الـbatch ⇒ ممنوع');
+ok(!pp(SRV + '$batch', one('POST $batch HTTP/1.1' + CR + CR), 'multipart/mixed; boundary=b').ok, '$batch جوه $batch ⇒ ممنوع');
+ok(!pp(SRV + '$batch', one('GET $metadata HTTP/1.1' + CR + CR), 'multipart/mixed; boundary=b').ok, '$metadata جوه $batch ⇒ ممنوع');
+ok(!G.check({ method: 'POST', url: SITE + SRV + '$batch', headers: { 'content-type': 'multipart/mixed; boundary=b' }, body: Buffer.from([0x2d, 0x2d, 0x62, 0x0d, 0x0a, 0xff, 0xfe]) }).ok, 'جسم مش UTF-8 سليم ⇒ ممنوع');
+
+console.log('▶ JSON صارم');
+const CB = (t, ent = 'FormBundles') => G.checkBody(t, ent, J);
+ok(CB('{"d":{"StatusID":"DRAFT","FormData":"[1,2]"}}').ok, 'جسم سليم مسموح');
+ok(CB('{"d":{"StatusID":"DRAFT","d":"x"}}').rule === 'unknown-key', 'd جوه d ⇒ مفتاح مش معروف');
+ok(CB('{"d":{"StatusID":"DRAFT"},"x":1}').rule === 'd-mixed', 'd + مفتاح تاني ⇒ d-mixed');
+ok(CB('{"d":"x"}').rule === 'd-mixed', 'd مش كائن ⇒ ممنوع');
+ok(CB('{"StatusID":"DRAFT","StatusID":"DRAFT"}').rule === 'dup-key', 'مكرر حتى بنفس القيمة ⇒ dup-key');
+ok(CB('{"StatusID":"DRAFT","__metadata":{"uri":"a","uri":"b"}}').rule === 'dup-key', 'مكرر جوه __metadata ⇒ dup-key');
+ok(CB('{"StatusID":"DRAFT","__metadata":{"uri":"a","StatusID":"SUBMITTED"}}').rule === 'nested', '__metadata فيه مفتاح غريب ⇒ ممنوع');
+ok(CB('{"StatusID":"DRAFT","__metadata":{"uri":{"x":1}}}').rule === 'nested', '__metadata متداخل ⇒ ممنوع');
+ok(CB('{"StatusID":"DRAFT","FormData":["a"]}').rule === 'nested', 'مصفوفة كقيمة ⇒ ممنوع');
+ok(CB('{"StatusID":"DRAFT","Foo":"x"}').rule === 'unknown-key', 'مفتاح مش في القائمة ⇒ ممنوع');
+ok(CB('{"StatusID":"DRAFT"} x').rule === 'bad-json' && CB("{'StatusID':'DRAFT'}").rule === 'bad-json' && CB('{"StatusID":"DRAFT",}').rule === 'bad-json', 'JSON مش سليم (ذيل/علامة مفردة/فاصلة زيادة) ⇒ ممنوع');
+ok(CB('{"StatusID":"DR\\u0041FT"}').ok && CB('{"Status\\u0049D":"SUBMITTED"}').rule === 'status', '\\u بتتفك قبل الفحص');
+ok(G.checkBody('{"RuleID":"01","StatusID":"SUBMITTED"}', 'FormBundleRules', J).rule === 'status', 'Rules فيها StatusID غير draft ⇒ ممنوع');
+ok(G.checkBody('{"RuleID":"01","StatusID":"DRAFT"}', 'FormBundleRules', J).ok, 'Rules فيها StatusID=DRAFT ⇒ مسموح');
+ok(G.checkBody('{"RuleID":"02"}', 'FormBundleRules', J).rule === 'rule-id', 'RuleID 02 ⇒ rule-id');
+ok(G.strictJson('{"a":'.repeat(12) + '1' + '}'.repeat(12)).ok === false, 'تداخل عميق جداً ⇒ مرفوض');
+
+console.log('▶ المسار + المسودة (draftId)');
+r = post(SRV + '$batch', batch([{ cs: [bundle('DRAFT')] }]), {}, D77);
+ok(!r.ok && r.ops[0].rule === 'draft-exists', 'فيه مسودة ⇒ إنشاء مسودة جديدة ممنوع (منع التكرار)');
+r = post(SRV + '$batch', batch([{ cs: [bundle('DRAFT')] }]), {}, { created: true });
+ok(!r.ok && r.ops[0].rule === 'draft-exists', 'بعد أول إنشاء في التشغيل ⇒ إنشاء تاني ممنوع');
+r = post(SRV + '$batch', batch([{ cs: [bundle('DRAFT', { FormBundleID: 'FB77' }, 'MERGE', "FormBundles('FB77')")] }]), {}, D77);
+ok(r.ok, 'فيه مسودة ⇒ التعديل على نفس المعرّف مسموح');
+r = post(SRV + '$batch', batch([{ cs: [bundle('DRAFT', { FormBundleID: 'FB99' }, 'MERGE', "FormBundles('FB99')")] }]), {}, D77);
+ok(!r.ok && r.ops[0].rule === 'other-draft', 'تعديل مسودة بمعرّف تاني ممنوع');
+r = post(SRV + '$batch', batch([{ cs: [bundle('DRAFT', { FormBundleID: 'FB99' }, 'MERGE', "FormBundles('FB77')")] }]), {}, D77);
+ok(!r.ok && r.ops[0].rule === 'other-draft', 'المسار للمسودة والجسم لمعرّف تاني ⇒ ممنوع');
+r = post(SRV + '$batch', batch([{ cs: [bundle('DRAFT', { FormBundleID: 'FB77' }, 'MERGE', "FormBundles(FormBundleID='FB99')")] }]), {}, D77);
+ok(!r.ok && r.ops[0].rule === 'other-draft', "FormBundles(FormBundleID='تاني') ⇒ ممنوع");
+r = post(SRV + '$batch', batch([{ cs: [bundle('DRAFT', { FormBundleID: 'FB77' }, 'MERGE', "FormBundles(Other='FB77')")] }]), {}, D77);
+ok(!r.ok && r.ops[0].rule === 'update-path', 'مفتاح باسم غير FormBundleID ⇒ ممنوع');
+r = post(SRV + '$batch', batch([{ cs: [bundle('DRAFT', { FormBundleID: 'FB77' }, 'MERGE', "FormBundles(FormBundleID='FB77',X='1')")] }]), {}, D77);
+ok(!r.ok && r.ops[0].rule === 'bad-path', 'مفتاح مركّب ⇒ ممنوع');
+r = post(SRV + '$batch', batch([{ cs: [bundle('DRAFT', {}, 'POST', "FormBundles('FB77')")] }]), {}, D77);
+ok(!r.ok && r.ops[0].rule === 'create-path', 'POST على عنصر (مش المجموعة) ⇒ ممنوع');
+r = post(SRV + '$batch', batch([{ cs: [bundle('DRAFT', { FormBundleID: 'FB55' })] }]));
+ok(!r.ok && r.ops[0].rule === 'create-with-id', 'إنشاء بمعرّف في الجسم ⇒ ممنوع');
+r = post(SRV + '$batch', batch([{ cs: [bundle('DRAFT', {}, 'POST', "Payments('1')/FormBundles")] }]));
+ok(!r.ok && r.ops[0].rule === 'create-path', 'إنشاء تحت كيان غير Accounts ⇒ ممنوع');
+r = post(SRV + '$batch', batch([{ cs: [bundle('DRAFT', {}, 'POST', "Accounts('1')/FormBundles('FB77')/X")] }]));
+ok(!r.ok && r.ops[0].rule === 'bad-path', 'أكتر من navigation واحد ⇒ ممنوع');
+r = post(SRV + '$batch', batch([{ cs: [bundle('DRAFT', {}, 'POST', 'FormBundles?$format=json')] }]));
+ok(!r.ok && r.ops[0].rule === 'bad-query', 'query غريب على الكتابة ⇒ ممنوع');
+ok(G.parseResPath("FormBundles(FormBundleID='A1')").segs[0].key === 'A1' && G.parseResPath('a/b/c') === null && G.parseResPath('A#b') === null && G.parseResPath("A('x;y')") === null, 'parseResPath');
+
+console.log('▶ التسجيل من غير قيم');
+r = post(SRV + '$batch', batch([...gets, { cs: [bundle('SUBMITTED')] }]));
+const txt = JSON.stringify(r);
+ok(!/7000123456/.test(txt) && /\(':k'\)/.test(G.maskOData("Accounts('7000123456')/FormBundles")), 'رقم الحساب مش في التسجيل (Accounts(\':k\'))');
+ok(G.opBrief(r.ops[2]) === 'POST FormBundles st=SUBMITTED ✖status', 'opBrief: ' + G.opBrief(r.ops[2]));
+ok(G.maskUrl(SITE + SRV + "FormBundles('FB123456')") === 'fpascs.eta.gov.eg:44300' + SRV + "FormBundles(':k')", 'maskUrl');
+ok(G.maskOData("FormBundles(FormBundleID='FB123456')") === "FormBundles(FormBundleID=':k')", 'maskOData: المفتاح بالاسم بيتخفى');
+r = get(SRV + "Accounts('7000123456')/Secret12345Set");
+ok(!r.ok && !JSON.stringify(r.names).includes('7000123456') && !JSON.stringify(r.names).includes('12345'), 'names من غير قيم/أرقام طويلة (' + r.names.join(',') + ')');
+ok(JSON.stringify(G.functionImports('<FunctionImport Name="UnlockObjects" m:HttpMethod="POST"/><edm:FunctionImport Name="SubmitBundle" ReturnType="x"/>')) === '["UnlockObjects","SubmitBundle"]', 'functionImports من $metadata (الأسماء بس)');
+
+console.log('▶ الجولة 3 — poc_unit_r2 (التدفق الحقيقي لازم يفضل مسموح بقيم المهمة)');
+{
+  const ACCT = '7000', PIN = { acct: ACCT, period: '2611', requireAcct: true };
+  const http1 = (m, u, b, h = '') => 'Content-Type: application/http' + CR + 'Content-Transfer-Encoding: binary' + CR + CR + m + ' ' + u + ' HTTP/1.1' + CR + 'Accept: application/json' + CR + h + (b != null ? 'Content-Type: application/json' + CR + CR + b + CR : CR + CR);
+  const bt = (items) => { let x = ''; for (const it of items) { if (it.cs) { x += '--batch_1a9f' + CR + 'Content-Type: multipart/mixed; boundary=cs_1' + CR + CR; for (const y of it.cs) x += '--cs_1' + CR + http1(...y); x += '--cs_1--' + CR; } else x += '--batch_1a9f' + CR + http1(...it); } return x + '--batch_1a9f--' + CR; };
+  const B = (srv, items, cfg = PIN) => G.check({ method: 'POST', url: SITE + srv + '$batch', headers: { 'content-type': 'multipart/mixed;boundary=batch_1a9f', 'x-csrf-token': 'x' }, body: bt(items) }, cfg);
+  const D = (path, body, h = {}, cfg = PIN, m = 'POST') => G.check({ method: m, url: SITE + path, headers: { 'content-type': J, ...h }, body }, cfg);
+  const FB = (o) => JSON.stringify({ d: { FormBundleID: '', AccountID: ACCT, RevenueType: 'VT01', FormBundleTypeID: 'VTF1', FormProcess: 'TAX_RETURN', PeriodID: '2611', FormData: '[]', StatusID: 'DRAFT', ...o } });
+  const A = (l, x) => ok(x.ok, 'مسموح: ' + l + ' (' + x.rule + ')'), X = (l, x, rule) => ok(!x.ok && (!rule || x.rule.endsWith(rule)), 'PoC r2 ممنوع: ' + l + ' (' + x.rule + ')');
+  A('UnlockObjects على ZGW_SEARCHHELPS', B(SH, [{ cs: [['POST', "UnlockObjects?ObjectType='FB'", '{}']] }]));
+  A("GETs Accounts('7000')/FilingObligations + FormBundles + FormBundleTypes", B(SRV, [['GET', "Accounts('7000')/FilingObligations", null], ['GET', 'FormBundles', null], ['GET', 'FormBundleTypes', null]]));
+  A('FormBundleRules 21 بقيم المهمة', B(SRV, [{ cs: [['POST', 'FormBundleRules', FB({ RuleID: '21', StatusID: undefined })]] }]));
+  A('FormBundleRules 01 بقيم المهمة', B(SRV, [{ cs: [['POST', 'FormBundleRules', FB({ RuleID: '01', StatusID: undefined })]] }]));
+  A('إنشاء DRAFT بقيم المهمة', B(SRV, [{ cs: [['POST', 'FormBundles', FB({ FormBundleID: undefined })]] }]));
+  A("إنشاء تحت Accounts('7000')/FormBundles", B(SRV, [{ cs: [['POST', "Accounts('7000')/FormBundles", FB({ FormBundleID: undefined })]] }]));
+  A('MERGE على المسودة المثبّتة', B(SRV, [{ cs: [['MERGE', "FormBundles('FB-77')", FB({ FormBundleID: 'FB-77' })]] }], { ...PIN, draftId: 'FB-77' }));
+  A('POST + X-HTTP-Method MERGE مباشر على المسودة المثبّتة', D(SRV + "FormBundles('FB-77')", FB({ FormBundleID: 'FB-77' }), { 'x-http-method': 'MERGE', 'if-match': '*' }, { ...PIN, draftId: 'FB-77' }));
+  A('StatusID "draft" بحروف صغيرة', D(SRV + 'FormBundles', JSON.stringify({ StatusID: 'draft' })));
+  A('Content-Length جوه الجزء أقصر من الجسم (السيرفر بيقرا JSON كامل؛ الحارس فحص الجسم كله)', B(SRV, [{ cs: [['POST', 'FormBundles', '{"StatusID":"DRAFT"}', 'Content-Length: 3' + CR]] }]));
+  A('PUT على المسودة المثبّتة بـStatusID بس', B(SRV, [{ cs: [['PUT', "FormBundles('FB-77')", '{"StatusID":"DRAFT"}']] }], { ...PIN, draftId: 'FB-77' }));
+  X('FormProcess=AMENDMENT في الإنشاء', B(SRV, [{ cs: [['POST', 'FormBundles', FB({ FormBundleID: undefined, FormProcess: 'AMENDMENT' })]] }]), 'pin:FormProcess');
+  X('FormBundleRules 01 بـ FormProcess=SUBMIT', B(SRV, [{ cs: [['POST', 'FormBundleRules', FB({ RuleID: '01', FormProcess: 'SUBMIT', StatusID: undefined })]] }]), 'pin:FormProcess');
+  X("إنشاء تحت Accounts('OTHER-TAXPAYER')", B(SRV, [{ cs: [['POST', "Accounts('OTHER-TAXPAYER')/FormBundles", FB({ FormBundleID: undefined, AccountID: 'OTHER-TAXPAYER' })]] }]), 'pin:AccountID');
+  X("Accounts('OTHER') في المسار والجسم من غير AccountID", B(SRV, [{ cs: [['POST', "Accounts('OTHER')/FormBundles", JSON.stringify({ StatusID: 'DRAFT' })]] }]), 'pin:Accounts');
+  X('__metadata.type لنوع كيان تاني', B(SRV, [{ cs: [['POST', 'FormBundles', JSON.stringify({ d: { __metadata: { type: 'ERP_FMCA_MC_SRV.SubmittedFormBundle' }, StatusID: 'DRAFT' } })]] }]), 'nested');
+  X('__metadata.type حتى لو نفس النوع', D(SRV + 'FormBundles', JSON.stringify({ __metadata: { type: 'ERP_FMCA_MC_SRV.FormBundle' }, StatusID: 'DRAFT' })), 'nested');
+  X('إنشاءين في نفس الـchangeset قبل التثبيت', B(SRV, [{ cs: [['POST', 'FormBundles', '{"StatusID":"DRAFT"}'], ['POST', 'FormBundles', '{"StatusID":"DRAFT"}']] }]), 'draft-exists');
+  X('إنشاءين في changesetين في نفس الـbatch', B(SRV, [{ cs: [['POST', 'FormBundles', '{"StatusID":"DRAFT"}']] }, { cs: [['POST', 'FormBundles', '{"StatusID":"DRAFT"}']] }]), 'draft-exists');
+  X('FormBundleTypeID=VTF2', D(SRV + 'FormBundles', FB({ FormBundleID: undefined, FormBundleTypeID: 'VTF2' })), 'pin:FormBundleTypeID');
+  X('RevenueType=VT02', D(SRV + 'FormBundleRules', FB({ RuleID: '01', StatusID: undefined, RevenueType: 'VT02' })), 'pin:RevenueType');
+  X('PeriodID لفترة تانية', D(SRV + 'FormBundles', FB({ FormBundleID: undefined, PeriodID: '2610' })), 'pin:PeriodID');
+  X('AccountID قبل ما رقم الحساب يتثبت (requireAcct)', D(SRV + 'FormBundles', FB({ FormBundleID: undefined }), {}, { period: '2611', requireAcct: true }), 'no-acct');
+  X('cfg من غير acct خالص (الافتراضي fail-closed) ⇒ AccountID ممنوع', D(SRV + 'FormBundles', FB({ FormBundleID: undefined }), {}, {}), 'no-acct');
+  X("cfg من غير acct ⇒ Accounts('OTHER')/FormBundles ممنوع (حالة poc_unit_r2 بـcfg فاضي)", B(SRV, [{ cs: [['POST', "Accounts('OTHER')/FormBundles", JSON.stringify({ StatusID: 'DRAFT' })]] }], {}), 'no-acct');
+  A('requireAcct:false صريح (اختبارات قديمة بس) ⇒ مسموح', D(SRV + 'FormBundles', FB({ FormBundleID: undefined }), {}, { requireAcct: false }));
+  X('AccountID رقم مش نص', D(SRV + 'FormBundles', JSON.stringify({ StatusID: 'DRAFT', AccountID: 7000 })), 'pin:AccountID');
+}
+
+console.log('▶ الجولة 3 — الخروج من غير open redirect');
+const APP = '/sap/bc/ui5_ui5/sap/ZETA_MCFAPP/index.html';
+ok(get('/sap/public/bc/icf/logoff').ok && get('/sap/public/bc/icf/logoff?redirectURL=').ok && get('/sap/public/bc/icf/logoff?redirectURL=' + encodeURIComponent(APP)).ok && get('/sap/public/bc/icf/logoff?redirectURL=' + encodeURIComponent(APP) + '&sap-client=100').ok, 'logoff: من غير redirectURL / فاضي / صفحة التطبيق ⇒ مسموح');
+for (const [l, q] of [['function import', "/sap/opu/odata/sap/ERP_FMCA_MC_SRV/SubmitFormBundle?FormBundleID='X'"], ['دومين تالت', 'https://evil.example/x'], ['مسار ثابت تاني', '/sap/bc/ui5_ui5/sap/ZETA_MCFAPP/x.html'], ['APP + query', APP + '?x=1']]) {
+  const x = get('/sap/public/bc/icf/logoff?redirectURL=' + encodeURIComponent(q)); ok(!x.ok && x.rule === 'logoff-redirect', 'PoC A ممنوع: logoff?redirectURL=' + l + ' (' + x.rule + ')');
+}
+ok(!get('/sap/public/bc/icf/logoff?redirectURL=' + encodeURIComponent(APP) + '&redirectURL=/x').ok, 'redirectURL مكرر ⇒ ممنوع');
+ok(!get('/sap/public/bc/icf/logoff?foo=1').ok, 'param غريب على logoff ⇒ ممنوع');
+ok(!G.check({ method: 'POST', url: SITE + '/sap/public/bc/icf/logoff?redirectURL=/_x', body: '' }).ok, 'POST logoff بـ redirectURL تاني ⇒ ممنوع');
+
+console.log('▶ الجولة 3 — init script (Worker/WebRTC/WebTransport + أحداث المغادرة)');
+for (const k of ['Worker', 'SharedWorker', 'RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCDataChannel', 'WebTransport']) ok(G.INIT_JS.includes('"' + k + '"'), 'INIT_JS بيقفل ' + k);
+ok(/writable: false, configurable: false/.test(G.INIT_JS) && G.INIT_JS.includes(G.API_TAG.replace(/:$/, '')), 'القفل writable/configurable false + المحاولة بتتسجّل (' + G.API_TAG + ')');
+ok(['pagehide', 'unload', 'beforeunload', 'visibilitychange'].every((e) => G.INIT_JS.includes("'" + e + "'")) && /stopImmediatePropagation/.test(G.INIT_JS), 'أحداث المغادرة بتتوقف قبل كود الصفحة');
+ok(G.functionImports('') .length === 0, 'functionImports فاضي ⇒ []');
+
+console.log('▶ الجولة 3 — رسائل التأكيد (poc_danger): قائمة مسموحة «حفظ/مسودة» بعد التطبيع');
+const DV = (t) => G.dialogVerdict(t);
+for (const [l, t] of Object.entries({ 'تقديم (عادي)': 'هل تريد تقديم الإقرار؟', 'تطويل تقـديم': 'هل تريد تقـديم الإقرار؟', 'ی فارسي تقدیم': 'هل تريد تقدیم الإقرار؟', 'تشكيل تَقْدِيم': 'هل تريد تَقْدِيم الإقرار؟',
+  'ZWNJ ت‌قديم': 'هل تريد ت\u200cقديم الإقرار؟', 'ZWSP Sub​mit': 'Sub\u200bmit the return?', 'أشكال العرض ﺗﻘﺪﻳﻢ': 'ﺗﻘﺪﻳﻢ الإقرار', 'فعل اعتمد': 'هل تريد أن تعتمد الإقرار نهائياً؟', 'رفع الإقرار نهائياً': 'سيتم رفع الإقرار نهائياً للمصلحة',
+  'File / finalize': 'File the return now? This is final.', 'حفظ وتقديم': 'هل تريد حفظ وتقديم الإقرار؟', 'حفظ + ﺗﻘﺪﻳﻢ': 'حفظ ثم ﺗﻘﺪﻳﻢ', 'رسالة من غير حفظ': 'هل تريد المتابعة؟', 'ک فارسي': 'تأكید الإرسال', 'soft hyphen': 'sub\u00admit' })) {
+  const v = DV(t); ok(!v.ok, 'PoC danger ما بيدوسش: ' + l + ' (' + v.why + ')');
+}
+for (const t of ['هل تريد حفظ الإقرار؟', 'تم الحفظ كمسودة', 'هل تريد حفظ المسودة؟ نعم لا', 'هل تريد حـفظ الإقرار؟ موافق إلغاء', 'حفظ كمسوده']) ok(DV(t).ok, 'بيدوس: «' + t + '»');
+ok(G.normText('ﺗﻘﺪﻳﻢ') === 'تقديم' && G.normText('تَقْـدِیم') === 'تقديم' && G.normText('کتاب') === 'كتاب' && G.normText('a\u200b\u2060b') === 'ab', 'normText: NFKC + تشكيل + تطويل + ی/ک + حروف خفية');
+
+console.log('▶ الجولة 4 — المراجعة التالتة (poc_unit_r3 / poc_dialog_r3 / init script)');
+{
+  const W = (cfg) => direct(SRV + 'FormBundles', '{"StatusID":"DRAFT"}', {}, 'POST', cfg);
+  ok(!W({ acct: '' }).ok && W({ acct: '' }).ops[0].rule === 'no-acct', 'أي كتابة قبل تثبيت الحساب (حتى من غير AccountID في الجسم) ⇒ no-acct');
+  ok(!direct(SRV + 'FormBundleRules', JSON.stringify({ RuleID: '21' }), {}, 'POST', { acct: '' }).ok, 'FormBundleRules قبل تثبيت الحساب ⇒ ممنوع');
+  ok(W({}).ok, 'نفس الكتابة بعد التثبيت ⇒ مسموحة');
+  const pv = { 'alef-maksura تقدىم': 'حفظ الإقرار ثم تقدىم', 'أرسال (همزة)': 'حفظ ثم أرسال الإقرار', 'آرسال': 'حفظ ثم آرسال', 'Cyrillic Ѕubmit': 'حفظ المسودة و Ѕubmit?', 'تسليم': 'حفظ الإقرار وتسليمه للمصلحة؟',
+    'إيداع': 'حفظ المسودة وإيداع الإقرار؟', 'ارسال من غير همزة': 'حفظ وارسال', 'رفع الإقرار': 'حفظ ورفع الإقرار للمصلحة', 's u b m i t مفصولة': 'حفظ المسودة & s u b m i t', 'a.p.p.r.o.v.e': 'حفظ ثم a.p.p.r.o.v.e' };
+  for (const [l, t] of Object.entries(pv)) { const v = G.dialogVerdict(t); ok(!v.ok, 'poc_dialog_r3 ما بيدوسش: ' + l + ' (' + v.why + ')'); }
+  ok(G.dialogVerdict('هل تريد حفظ المسودة؟').ok && G.dialogVerdict('هل تريد حفظ الإقرار؟').ok, 'رسالة الحفظ الحقيقية لسه بتعدّي');
+  ok(G.normText('تقدىم أإآ') === 'تقديم ااا' && G.normText('Ѕubmit') === 'Submit', 'normText: ى⇒ي · أ/إ/آ⇒ا · كيريلي ⇒ لاتيني');
+  ok(/const sip = Function\.prototype\.call\.bind\(Event\.prototype\.stopImmediatePropagation\)/.test(G.INIT_JS) && /sip\(e\)/.test(G.INIT_JS) && /lock\(Event\.prototype, 'stopImmediatePropagation'/.test(G.INIT_JS), 'INIT_JS: stopImmediatePropagation الأصلية متحفظة ومقفولة');
+  const AP = G.acctPinFrom;
+  ok(AP("/sap/opu/odata/sap/ERP_FMCA_MC_SRV/Accounts('7000')/FilingObligations") === '7000' && AP("/sap/opu/odata/sap/ERP_FMCA_MC_SRV/Accounts('7000')/FormBundles") === '7000', 'تثبيت الحساب: من FilingObligations/FormBundles تحت ERP_FMCA_MC_SRV');
+  for (const [l, x] of [['ZGW_SEARCHHELPS', "/sap/opu/odata/sap/ZGW_SEARCHHELPS_MCF_SRV/Accounts('EVIL')/FilingObligations"], ['Accounts لوحده', "/sap/opu/odata/sap/ERP_FMCA_MC_SRV/Accounts('EVIL')"], ['navigation تاني', "/sap/opu/odata/sap/ERP_FMCA_MC_SRV/Accounts('EVIL')/Contracts"], ['مسار نسبي', "Accounts('EVIL')/FilingObligations"], ['FilingObligationsX', "/sap/opu/odata/sap/ERP_FMCA_MC_SRV/Accounts('EVIL')/FilingObligationsX"]]) ok(AP(x) === '', 'poc_r3: ما بيثبتش الحساب من ' + l);
+  ok(/Worklet blocked by guard/.test(G.INIT_JS) && /rec\('Worklet'\)/.test(G.INIT_JS), 'INIT_JS: Worklet.addModule ⇒ رفض + تسجيل');
+}
+
+console.log(fails ? 'FAIL ' + fails + '/' + n : 'ALL OK (' + n + ')');
+process.exit(fails ? 1 : 0);
