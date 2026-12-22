@@ -1,0 +1,24 @@
+# V4.925 · vat925 — فحص وصول من سيرفر GitHub لموقع الإقرارات الضريبية (نموذج 10). GET بس، من غير أي دخول أو أسرار.
+name: VAT portal reachability probe
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['ops/vatprobe/run.txt']
+permissions: { contents: read }
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: probe
+        shell: bash
+        run: |
+          set +e
+          for u in "https://fpascs.eta.gov.eg:44300/sap/bc/ui5_ui5/sap/ZETA_MCFAPP/index.html" "https://auth.eta.gov.eg/" "https://auth.eta.gov.eg:8080/"; do
+            echo "== $u"
+            curl -sS -o /dev/null --max-time 25 -L --max-redirs 6 \
+              -w 'code=%{http_code} redirects=%{num_redirects} final_host=%{url_effective} t_connect=%{time_connect}s t_total=%{time_total}s\n' "$u" 2>&1 \
+              | sed -E 's#(final_host=https?://[^/]+)[^ ]*#\1#'
+          done
+          echo "== runner ip country"; curl -sS --max-time 10 https://ipinfo.io/country || true
