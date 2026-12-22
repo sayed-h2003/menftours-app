@@ -7,6 +7,7 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { startTransferMock, TSECRET as T } from './mock_bank.mjs';
 import * as L from './lib.mjs';
+import * as D from './tf_dry.mjs';
 
 const HERE = path.dirname(new URL(import.meta.url).pathname);
 let fails = 0;
@@ -14,6 +15,26 @@ const ok = (c, m) => { if (!c) { fails++; console.log('  ✖ ' + m); } else cons
 const VALUES = [T.user, T.pw, T.token, T.cif, T.from, T.ibmAcct, T.ibmNick, T.ibmName, T.achAcct, T.achName, String(T.amount), T.reason, T.otp, T.ref];
 const noValues = (txt, label) => { const hit = VALUES.filter((v) => txt.includes(v)); ok(!hit.length, label + ' — مفيهوش قيم' + (hit.length ? ' (لقى ' + hit.length + ')' : '')); };
 const EP = { BM_TF_DRY_EP_IBM: 'inside-transfer/dry-ibm', BM_TF_DRY_EP_ACH: 'outside-transfer/dry-ach' };
+// (761) التجربة الجافة: نفس الاختبار + قفل التقديم مفتوح بالكامل (env + p2 + مسار معروف) علشان نثبت إن الوضع الجاف لوحده كفاية يمنع
+const DRYENV = { BM_TF_DRYRUN: '1', BM_TF_SUBMIT: '1', ...EP };
+function dryCommon({ st, f, rep }) {
+  const d = rep.dry || {};
+  ok(rep.mode === 'dry' && st.fns.includes('bm_tx_dry_claim') && !st.fns.includes('bm_tx_out_claim'), 'الاستلام من bm_tx_dry_claim بس');
+  ok(!st.fns.some((x) => x === 'bm_tx_out_state' || x === 'bm_otp_take'), 'مفيش أي تغيير لحالة الطلب ولا طلب OTP (bm_tx_out_state/bm_otp_take ما اتنادوش)');
+  ok(!st.submits.length && !st.traces.length, 'مفيش تقديم وصل البنك ولا ضغطة تأكيد/OTP/التالي اتنفذت في الصفحة (traces=' + JSON.stringify(st.traces) + ')');
+  ok(!st.posts.some((p) => !/authentication\/(auth|corp-logout)$/.test(p)), 'البنك ما شافش أي POST غير الدخول والخروج (' + JSON.stringify(st.posts) + ')');
+  ok(!st.gets.some((p) => /otp|confirm|submit/i.test(p)), 'مفيش GET لمسار OTP/تأكيد وصل البنك');
+  const shots = d.shots || [];
+  ok(shots.length >= 4 && shots.every((x) => x.st === 'ok' && x.masked > 0 && /^dry\/j9\/\d{2}-[a-z-]+\.jpg$/.test(x.path)), 'لقطات مغطّاة اترفعت (' + shots.map((x) => x.step + ':' + x.st + ':' + x.masked).join(' ') + ')');
+  ok(st.shots.length === shots.length && st.shots.every((x) => x.jpeg && x.ct === 'image/jpeg' && x.size > 1000), 'المخزن استلم JPEG بمفتاح الخدمة');
+  const net = d.net || [];
+  ok(net.length >= 3 && net.every((x) => x.p && !/\d{4,}/.test(JSON.stringify(x))), 'تسجيل الطلبات (مسارات مخفية — مفيش أرقام طويلة) n=' + net.length);
+  const fees = net.find((x) => /calculateSwiftFees/.test(x.p));
+  ok(fees && fees.blocked && fees.body && fees.body.kind === 'json' && fees.body.keys.includes('amount:num'), 'الطلب الممنوع اتسجّل بأسماء الحقول بس (' + JSON.stringify(fees || {}) + ')');
+  ok(net.some((x) => /otp/.test(x.p) && x.m === 'GET' && x.blocked === 'dry-otp-confirm'), 'GET لمسار OTP من الصفحة اتمنع واتسجّل');
+  ok(rep.guard.allowed.every((g) => g.rule !== 'armed-submit'), 'التسليح عمره ما اتعمل');
+  ok(/🧪 تجربة جافة/.test(f.p_sum || '') && /وقفت قبل التأكيد/.test(f.p_sum || ''), 'الملخص: ' + (f.p_sum || ''));
+}
 
 function run(port, extraEnv = {}) {
   return new Promise((done) => {
@@ -52,6 +73,20 @@ async function scenario(name, sc, env, check) {
   const c = L.armOnce('/api/corporate/inside-transfer/own'); c.at -= 31000;
   ok(!L.armedOk(c, 'POST', O + '/api/corporate/inside-transfer/own', O), 'التسليح بينتهي بعد 30 ث');
   ok(!L.guard('POST', O + '/api/corporate/inside-transfer/own', O).ok && !L.guard('POST', O + '/api/corporate/outside-transfer/ipn/calculateSwiftFees', O).ok, 'الحارس العادي لسه بيمنع التحويل ورسوم السويفت');
+
+  console.log('▶ unit: حارس التجربة الجافة (tf_dry.mjs)');
+  const den = ['تأكيد التحويل', 'تاكيد', 'إرسال', 'ارسال الطلب', 'طلب رمز التحقق', 'طلب الرمز', 'Confirm', 'SUBMIT', 'Send OTP', 'Verify', 'Resend code', 'Proceed', 'اعتماد', 'تنفيذ', 'موافق', 'التالي type=submit', 'btn class=btn-confirm', 'x aria-label=Submit transfer', 'Pay now', 'أكد العملية'];
+  ok(den.every((t) => D.clickDenied(t).deny), 'كلمات التأكيد/التقديم/OTP/الإرسال بتترفض (' + den.filter((t) => !D.clickDenied(t).deny).join('|') + ')');
+  const allow = ['من حساب', 'المستفيد', 'مورد الفندق ****4777', 'التحويلات', 'تحويل داخل بنك مصر', 'تحويل لبنك محلي', 'تسجيل الخروج', 'اختر الحساب mat-mdc-select', 'حساب جاري - 1002003004005'];
+  ok(allow.every((t) => !D.clickDenied(t).deny), 'التنقّل والاختيار والخروج مسموحين (' + allow.filter((t) => D.clickDenied(t).deny).join('|') + ')');
+  const N = (m, p) => D.dryNet(m, O + p, O).block;
+  ok(N('GET', '/api/corporate/otp/send') && N('GET', '/x/api/corporate/transfer/confirm') && N('GET', '/api/corporate/soft-token/challenge') && N('POST', '/api/corporate/inside-transfer/ibm')
+    && N('PUT', '/api/corporate/outside-transfer/ach') && N('POST', '/api/corporate/non-financial/beneficiaries/cif/1/validate') && N('POST', '/api/corporate/outside-transfer/ipn/calculateSwiftFees')
+    && N('GET', '/api/corporate/transfers/submitTransfer'), 'الشبكة: OTP/تأكيد/تقديم (حتى GET) + أي كتابة تحويل/مستفيد ⇒ ممنوع');
+  ok(!N('GET', '/api/corporate/non-financial/beneficiaries/transfer/7712345') && !N('GET', '/api/corporate/account/debit-account-summary/1') && !N('GET', '/api/corporate/outside-transfer/general/cutoff')
+    && !N('POST', '/api/corporate/authentication/auth') && !N('POST', '/api/corporate/authentication/corp-logout'), 'القراءة + الدخول/الخروج مسموحين');
+  const bs = D.bodyShape(JSON.stringify({ amount: 180000, toAccount: '1002003004777', otp: '583920', d: { benefId: 'B1', list: [{ a: 1 }] } }), 'application/json');
+  ok(JSON.stringify(bs) === JSON.stringify({ kind: 'json', keys: ['amount:num', 'toAccount:str', 'otp:str', 'd.benefId:str', 'd.list[]:obj', 'd.list[].a:num'] }) && !/1002003004777|583920|180000/.test(JSON.stringify(bs)), 'شكل الجسم: أسماء + أنواع من غير قيم');
 
   await scenario('مهمة «تحديث المستفيدين» بس', { mode: 'benef' }, { BM_TF_SUBMIT: '1', ...EP }, ({ st, f, states }) => {
     ok(f.p_st === 'ok', 'الحالة ok (' + f.p_st + ' ' + (f.p_stop || '') + ')');
@@ -111,6 +146,43 @@ async function scenario(name, sc, env, check) {
     ok(f.p_st === 'failed' && JSON.stringify(states) === '["otp_wait","unknown"]', 'unknown (' + JSON.stringify(states) + ')');
     ok(st.submits.length === 1, 'طلب واحد بس — مفيش إعادة');
   });
+
+  // ═══ (761) 🧪 التجربة الجافة ═══
+  await scenario('🧪 تجربة جافة — داخل بنك مصر (IBM)', { dry: true, kind: 'ibm', oldShots: ['dry/j3/01-home.jpg', 'dry/j5/01-home.jpg', 'dry/j7/01-home.jpg', 'dry/j7/02-form.jpg', 'dry/j8/01-home.jpg'] }, DRYENV, (x) => {
+    const { st, f, rep } = x, d = rep.dry || {};
+    ok(f.p_st === 'ok' && rep.mode === 'dry', 'الحالة ok (' + f.p_st + ' ' + (f.p_stop || '') + ')');
+    dryCommon(x);
+    const sv = Object.fromEntries((d.steps || []).map((s) => [s.s, s.st]));
+    ok(sv.open === 'ok' && sv.account === 'ok' && sv.benef === 'ok' && sv.amount === 'ok' && sv.reason === 'ok' && sv.stop === 'before-confirm', 'الخطوات: فتح + حساب + مستفيد + مبلغ + وصف ⇒ وقوف (' + JSON.stringify(sv) + ')');
+    ok(d.form && d.form.fields.some((q) => q.name === 'amount') && (d.deny_buttons || []).length >= 2, 'شكل الفورم + الأزرار الممنوعة اتسجلت (' + JSON.stringify(d.deny_buttons) + ')');
+    ok(st.benef && st.benef.p_rows.length === 2, 'المستفيدين اتحدّثوا برضه');
+    ok(st.deleted.length === 2 && st.deleted.includes('dry/j3/01-home.jpg') && st.deleted.includes('dry/j5/01-home.jpg') && !st.deleted.some((p) => /j7|j8/.test(p)), 'تنضيف اللقطات القديمة: آخر تجربتين اتسابوا (' + JSON.stringify(st.deleted) + ')');
+  });
+
+  await scenario('🧪 تجربة جافة — بنك محلي (ACH)', { dry: true, kind: 'ach' }, DRYENV, (x) => {
+    const { f, rep } = x, sv = Object.fromEntries(((rep.dry || {}).steps || []).map((s) => [s.s, s.st]));
+    ok(f.p_st === 'ok' && rep.dry.kind === 'ach' && sv.benef === 'ok' && sv.stop === 'before-confirm', 'ACH: المستفيد اتختار (آخر 4 من الآيبان) ⇒ وقوف (' + JSON.stringify(sv) + ')');
+    dryCommon(x);
+  });
+
+  await scenario('🧪 الحارس بيمنع: ضغطة تأكيد/طلب رمز من السكربت + من الصفحة + طلبات الشبكة + النداء المباشر', { dry: true, kind: 'ibm' }, { ...DRYENV, BM_TF_DRY_SELFTEST: '1' }, (x) => {
+    const { st, f, rep } = x, T = (rep.dry || {}).selftest || {};
+    ok(T.click === 'refused' && T.click_otp === 'refused', 'ضغطة السكربت على «تأكيد التحويل» و«طلب رمز التحقق» ⇒ اترفضت بخطأ (' + T.click + '/' + T.click_otp + ')');
+    ok((rep.dry.refused || []).length === 2, 'الرفض اتسجل في التقرير');
+    ok(T.page >= 4 && !st.traces.length, 'ضغطات الصفحة نفسها (تأكيد/رمز/التالي/submit) اتلغت قبل كود البنك (' + T.page + ')');
+    ok(T.direct === 'refused' && T.direct_otp === 'refused' && T.submit === 'dry-run', 'النداء المباشر (POST تحويل · GET otp · submitTransfer) ⇒ مرفوض');
+    const net = rep.dry.net || [];
+    ok(net.some((q) => /ibm-submit/.test(q.p) && q.blocked && q.body && q.body.keys.includes('toAccount:str')) && net.some((q) => q.m === 'PUT' && /confirm/.test(q.p) && q.blocked === 'dry-otp-confirm')
+      && net.some((q) => /otp\/send/.test(q.p) && q.q.includes('type')), 'طلبات الصفحة (POST تقديم · PUT تأكيد · GET otp) اتمنعت على الشبكة واتسجلت بالأسماء');
+    ok(!st.submits.length && !st.violations.length && f.p_st === 'ok', 'البنك ما وصلهوش حاجة');
+  });
+
+  console.log('▶ 🧪 تجربة جافة لمهمة مش جافة (القاعدة رجّعت tx) ⇒ رفض قبل الدخول');
+  { const m = await startTransferMock({ dry: true, dryMode: 'tx', kind: 'ibm' }); const r = await run(m.port, DRYENV); await m.close();
+    ok(m.st.finish && m.st.finish.p_stop === 'dry-mismatch' && !m.st.tokens.size && !m.st.submits.length && r.code !== 0, 'dry-mismatch من غير دخول البنك'); noValues(r.out, 'المخرجات'); }
+  console.log('▶ 🧪 مهمة عادية بمدخل dry=1 ⇒ bm_tx_dry_claim بترفض ⇒ ولا حاجة');
+  { const m = await startTransferMock({ mode: 'tx', kind: 'ibm', otp: T.otp }); const r = await run(m.port, DRYENV); await m.close();
+    ok(!m.st.tokens.size && !m.st.fns.includes('bm_tx_out_claim') && !m.st.submits.length && r.code !== 0, 'مفيش دخول ولا تقديم'); }
 
   console.log(fails ? '✖ ' + fails + ' failed' : '✔ all passed');
   process.exit(fails ? 1 : 0);

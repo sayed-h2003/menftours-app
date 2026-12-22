@@ -43,6 +43,13 @@ async function rpcAs(fn: string, body: unknown, auth?: string) {
   const t = await r.text(); let d: any = null; try { d = JSON.parse(t); } catch { /* */ }
   return r.ok ? d : { code: r.status, err: (d && (d.message || d.code)) || 'rpc ' + r.status };
 }
+// 🔐 (V4.927 · 751) _pm927(key, old=true) برمز المستخدم: p2.perm927 مقفول ⇒ true (زي الأول) · 751 لسه ما اتطبقش (404/PGRST202) ⇒ true (زي الأول)
+async function pm927(key: string, auth: string) {
+  const r = await rpcAs('_pm927', { p_key: key, p_old: true }, auth);
+  if (r === true) return true;
+  if (r && typeof r === 'object' && (r.code === 404 || /PGRST202|Could not find/.test(String(r.err || '')))) return true;
+  return false;
+}
 // (684) mac للتحضير (sign_prepare ⇒ sign_check/submit): HMAC-SHA256 بمفتاح مشتق من مفتاح الخدمة (مش بيطلع من السيرفر) — من غير تخزين في القاعدة
 let macKey: CryptoKey | null = null;
 async function mac(s: string) {
@@ -91,6 +98,10 @@ Deno.serve(async (req) => {
       if (g?.code === 404 || /PGRST202|Could not find/.test(String(g?.err || ''))) return json({ ok: false, err: 'db', msg: 'ملف القاعدة 675 (مسودات البوابة) لسه ما اتطبقش' }, 409);
       if (g?.off) return json({ ok: false, err: 'off', msg: 'إنشاء المسودات موقوف من مفاتيح الإيقاف (einv_draft_w)' }, 409);
       if (!g?.ok) return json({ error: 'لا تملك صلاحية «إنشاء مسودات على بوابة الضرائب»' }, 403);
+      // 🔐 (V4.927 · 751) قرارات حساسة بصلاحية لوحدها: حذف مسودة على البوابة ⇒ einv.del · مسودة إشعار دائن/مدين (C/D) ⇒ einv.cdn
+      const docs927 = [b.doc, ...(Array.isArray(b.docs) ? b.docs.map((x: any) => x?.doc) : [])].filter(Boolean);
+      const need927 = DW[b.action] === 'delete' ? 'einv.del' : (DW[b.action] === 'create' || DW[b.action] === 'update') && docs927.some((d: any) => /^[CD]$/.test(String(d?.documentType || ''))) ? 'einv.cdn' : '';
+      if (need927) { const p = await pm927(need927, auth); if (p !== true) return json({ error: need927 === 'einv.del' ? 'لا تملك صلاحية «🗑️ حذف مسودات الفاتورة الإلكترونية»' : 'لا تملك صلاحية «📝 إشعارات دائن/مدين»' }, 403); }
       const r = await runDraftWrite(ctx, DW[b.action], who, b);
       return json(r.json, r.status);
     }

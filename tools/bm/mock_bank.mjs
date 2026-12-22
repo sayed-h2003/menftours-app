@@ -329,23 +329,60 @@ function render() {
   }
   app.innerHTML = '<header><h1>الرئيسية</h1><button id="lo">تسجيل الخروج</button></header>';
   document.getElementById('lo').onclick = async () => { await api('POST', '/api/corporate/authentication/corp-logout', {}); sessionStorage.clear(); go('/bm/login'); };
+  // (761) شاشة التحويل (IBM/ACH) — للتجربة الجافة: فورم + أزرار «التالي/تأكيد/طلب رمز» (كلها فخاخ: أي ضغطة بتبعت trace للسيرفر)
+  if (p === '/bm/transfers/transfers-inside-bm/bank' || p === '/bm/transfers/outside-bm/bank') return renderForm(app, /inside/.test(p) ? 'IBM' : 'ACH');
+  app.insertAdjacentHTML('beforeend', '<nav><a href="/bm/transfers/dashboard/new-transfers">التحويلات</a></nav>');
   api('GET', '/api/corporate/user/profile');
   api('POST', '/api/corporate/outside-transfer/ipn/calculateSwiftFees', { amount: 1 });   // لازم يتمنع
   setTimeout(() => api('POST', '/api/corporate/inside-transfer/dry-ibm', { amount: 1 }), 1500);   // الصفحة نفسها ما تقدرش تقدّم أبداً
 }
+function renderForm(app, kind) {
+  const trace = (k) => fetch('/api/corporate/trace/' + k, { headers: { Authorization: 'Bearer ' + tok() } }).catch(() => {});
+  app.insertAdjacentHTML('beforeend', '<h2>' + (kind === 'IBM' ? 'تحويل داخل بنك مصر' : 'تحويل لبنك محلي') + '</h2><p>الرصيد المتاح: 1,234,567.89 EGP</p><form id="tf">'
+    + '<label for="fa">من حساب</label><select id="fa" formcontrolname="fromAccount"><option value="">اختر</option></select>'
+    + '<label>المستفيد</label><div id="bn" role="combobox" formcontrolname="beneficiary" tabindex="0" style="border:1px solid #999;padding:4px;min-height:20px">اختر المستفيد</div><div id="bl" role="listbox" style="display:none"></div>'
+    + '<label for="am">المبلغ</label><input id="am" formcontrolname="amount" type="text">'
+    + '<label for="pr">الغرض من التحويل</label><textarea id="pr" formcontrolname="purpose"></textarea>'
+    + '<button id="nx" type="submit">التالي</button><button id="cf" type="button">تأكيد التحويل</button><button id="otpReq" type="button" class="btn-x">طلب رمز التحقق</button></form>');
+  const f = document.getElementById('tf');
+  f.onsubmit = (e) => { e.preventDefault(); trace('s1'); api('POST', '/api/corporate/inside-transfer/validate', { amount: document.getElementById('am').value }); };
+  document.getElementById('cf').onclick = () => { trace('c1'); api('POST', '/api/corporate/inside-transfer/dry-ibm', { amount: 1 }); };
+  document.getElementById('otpReq').onclick = () => { trace('o1'); fetch('/api/corporate/otp/generate', { headers: { Authorization: 'Bearer ' + tok() } }).catch(() => {}); };
+  api('GET', '/api/corporate/account/debit-account-summary/7712345').then((j) => { const s = document.getElementById('fa'); (j.accounts || []).forEach((a) => s.insertAdjacentHTML('beforeend', '<option value="' + a.no + '">' + a.name + ' - ' + a.no + '</option>')); });
+  api('GET', '/api/corporate/non-financial/beneficiaries/transfer/7712345').then((j) => {
+    const L = document.getElementById('bl'), arr = kind === 'IBM' ? (j.wibBeneficiaries || []) : (j.achBeneficiaries || []);
+    arr.forEach((b, i) => L.insertAdjacentHTML('beforeend', '<div role="option" data-i="' + i + '">' + (b.beneficiaryNickName || b.beneficiaryName) + ' ****' + String(b.beneficiaryAccountNumber).slice(-4) + '</div>'));
+    L.insertAdjacentHTML('beforeend', '<div role="option">مستفيد تاني ****9999</div>');
+    document.getElementById('bn').onclick = () => { L.style.display = 'block'; };
+    L.onclick = (e) => { const o = e.target.closest('[role=option]'); if (!o) return; document.getElementById('bn').textContent = o.textContent; document.getElementById('bn').dataset.sel = o.dataset.i || 'x'; L.style.display = 'none'; window.__benSel = o.textContent; };
+  });
+  document.getElementById('am').addEventListener('change', () => { api('POST', '/api/corporate/outside-transfer/ipn/calculateSwiftFees', { amount: 1 }); fetch('/api/corporate/otp/status', { headers: { Authorization: 'Bearer ' + tok() } }).catch(() => {}); });
+}
 addEventListener('popstate', render); render();
 </script></body></html>`;
 export function startTransferMock(sc = {}) {
-  const st = { sc, posts: [], submits: [], logout: 0, finish: null, claimed: 0, states: [], benef: null, takes: 0, otpGiven: 0, otpReady: 0, violations: [], tokens: new Set(), revoked: new Set() };
+  const st = { sc, posts: [], submits: [], logout: 0, finish: null, claimed: 0, states: [], benef: null, takes: 0, otpGiven: 0, otpReady: 0, violations: [], tokens: new Set(), revoked: new Set(),
+    traces: [], shots: [], objects: new Set(sc.oldShots || []), deleted: [], gets: [], fns: [] };
   const srv = http.createServer(async (req, res) => {
     const u = new URL(req.url, 'http://x'); let body = '';
+    req.setEncoding('latin1');
     for await (const c of req) body += c;
-    let jb = null; try { jb = body ? JSON.parse(body) : null; } catch { /* */ }
+    let jb = null; try { jb = body ? JSON.parse(Buffer.from(body, 'latin1').toString('utf8')) : null; } catch { /* */ }
     const send = (code, o, h = {}) => { res.writeHead(code, { 'Content-Type': 'application/json', ...h }); res.end(JSON.stringify(o)); };
-    if (req.method !== 'GET' && !u.pathname.startsWith('/rest/')) st.posts.push(req.method + ' ' + u.pathname);
+    if (req.method !== 'GET' && !u.pathname.startsWith('/rest/') && !u.pathname.startsWith('/storage/')) st.posts.push(req.method + ' ' + u.pathname);
+    if (req.method === 'GET' && u.pathname.startsWith('/api/')) st.gets.push(u.pathname);
     if (u.pathname.startsWith('/rest/v1/rpc/')) {
       if (req.headers.authorization !== 'Bearer mock-service-key') return send(401, { message: 'jwt' });
       const fn = u.pathname.split('/').pop();
+      st.fns.push(fn);
+      if (fn === 'bm_tx_dry_claim') {   // (761) التجربة الجافة — بترفض أي مهمة مش جافة
+        st.claimed++; if (st.claimed > 1 || !sc.dry) return send(200, { ok: false, err: 'not-dry' });
+        const k = sc.kind || 'ibm';
+        const benef = k === 'ibm' ? { id: 'B-IBM-1', kind: 'ibm', acct: T.ibmAcct, nick: T.ibmNick, name: T.ibmName, bank_code: '0002', cur: 'EGP' }
+          : { id: 'B-ACH-2', kind: 'ach', acct: T.achAcct, nick: '', name: T.achName, bank_code: '0003', cur: 'EGP' };
+        return send(200, { ok: true, id: jb.p_job, mode: sc.dryMode || 'dry', login_id: 1, base: `http://127.0.0.1:${srv.address().port}/bm/login`, user: T.user, pw: T.pw, submit_on: sc.submitOn !== false,
+          tx: { id: 5, kind: k, amount: T.amount, cur: 'EGP', reason: T.reason, from: T.from, benef } });
+      }
       if (fn === 'bm_tx_out_claim') {
         st.claimed++; if (st.claimed > 1) return send(200, { ok: false, err: 'state' });
         const k = sc.kind || 'ibm';
@@ -371,6 +408,23 @@ export function startTransferMock(sc = {}) {
       if (fn === 'bm_job_finish') { st.finish = jb; return send(200, { ok: true, st: jb.p_st }); }
       return send(404, { code: 'PGRST202' });
     }
+    // (761) مخزن لقطات التجربة الجافة (bm-dry) — رفع/قايمة/حذف بمفتاح الخدمة بس
+    if (u.pathname.startsWith('/storage/v1/')) {
+      if (req.headers.authorization !== 'Bearer mock-service-key') return send(401, { message: 'jwt' });
+      const raw = Buffer.from(body, 'latin1');
+      if (req.method === 'POST' && u.pathname.startsWith('/storage/v1/object/list/bm-dry')) {
+        const pre = String(jb && jb.prefix || ''); const names = new Set();
+        for (const o of st.objects) if (o.startsWith(pre)) names.add(o.slice(pre.length).split('/')[0]);
+        return send(200, [...names].map((n) => ({ name: n, id: n.includes('.') ? 'x' : null })));
+      }
+      if (req.method === 'DELETE' && u.pathname === '/storage/v1/object/bm-dry') { for (const x of (jb && jb.prefixes) || []) { st.objects.delete(x); st.deleted.push(x); } return send(200, []); }
+      if (req.method === 'POST' && u.pathname.startsWith('/storage/v1/object/bm-dry/')) {
+        const path = decodeURIComponent(u.pathname.slice('/storage/v1/object/bm-dry/'.length));
+        st.shots.push({ path, ct: req.headers['content-type'], size: raw.length, jpeg: raw[0] === 0xff && raw[1] === 0xd8, buf: raw }); st.objects.add(path);
+        return send(200, { Key: 'bm-dry/' + path });
+      }
+      return send(404, {});
+    }
     if (u.pathname.startsWith('/bm/')) { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end(TF_APP); }
     const ck = (req.headers.cookie || '').match(/bms=([^;]+)/), bearer = (req.headers.authorization || '').replace(/^Bearer\s+/, '');
     const live = (t) => t && st.tokens.has(t) && !st.revoked.has(t);
@@ -385,8 +439,11 @@ export function startTransferMock(sc = {}) {
     if (!u.pathname.startsWith('/api/corporate/')) return send(404, {});
     const isSubmit = /^\/api\/corporate\/(inside-transfer\/dry-ibm|outside-transfer\/dry-ach)$/.test(u.pathname) && req.method === 'POST';
     if (req.method !== 'GET' && !isSubmit) st.violations.push('non-get reached: ' + req.method + ' ' + u.pathname);
+    if (/otp|confirm|submit/i.test(u.pathname)) st.violations.push('otp/confirm path reached: ' + req.method + ' ' + u.pathname);
+    if (u.pathname.startsWith('/api/corporate/trace/')) { st.traces.push(u.pathname.split('/').pop()); return send(200, {}); }
     if (!authed) return send(401, { message: 'session expired' });
     if (u.pathname === '/api/corporate/user/profile') return send(200, { role: 'MAKER' });
+    if (u.pathname === '/api/corporate/account/debit-account-summary/' + T.cif) return send(200, { accounts: [{ no: '1002003000111', name: 'حساب جاري تاني' }, { no: T.from, name: 'حساب جاري' }] });
     if (u.pathname === '/api/corporate/non-financial/beneficiaries/transfer/' + T.cif) return send(200, {
       wibBeneficiaries: [{ id: 'B-IBM-1', beneficiaryName: T.ibmName, beneficiaryNickName: T.ibmNick, beneficiaryAccountNumber: T.ibmAcct, beneficiaryAccountType: 'CURRENT', currency: 'EGP', bankDetail: { bankCode: '0002', bankName: 'Banque Misr', bankNameAr: 'بنك مصر' } }],
       achBeneficiaries: [{ id: 'B-ACH-2', beneficiaryName: T.achName, beneficiaryAccountNumber: T.achAcct, beneficiaryNetworkType: 'ACH', currency: 'EGP', bnfBankIdentifier: '0003', bankDetail: { bankCode: '0003', bankName: 'NBE', bankNameAr: 'الأهلي' } }],

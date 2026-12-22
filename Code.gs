@@ -33,7 +33,7 @@ var __PERF_T0__ = (typeof __PERF_T0__ === 'number') ? __PERF_T0__ : Date.now();
 // 🏷️ رقم إصدار الخادم — يُطبع في سجل Executions مع كل طلب، وارفعه مع كل نشر
 // جنباً إلى جنب مع شارة الإصدار في index_web.html (سطر الـ badge بالشريط العلوي)
 // حتى تتأكد من مطابقة الاثنين بعد أي Deploy.
-var APP_VERSION = "4.927";
+var APP_VERSION = "4.928";
 
 // يستدعيها العميل (index_web.html) لمقارنة إصدار الخادم الفعلي المنشور بإصدار الواجهة الظاهر بالشريط العلوي
 function getAppVersion() {
@@ -27794,8 +27794,25 @@ function setVisaFileEntryNo(authToken, id, entryNo) {
   _vzClearCache_();
   return { success: true };
 }
+// 🔐 (V4.927 · 751) مفتاح الإيقاف p2.perm927 من app_config بالقاعدة (مرة لكل تشغيل — نفس قراءة p2.hb_trip_acc في Accounts.gs):
+//   مش موجود/true ⇒ شغال · false ⇒ الفحص القديم بالظبط · تعذّرت القراءة ⇒ الفحص القديم (زي ما 751 مش متطبّق).
+var _PM927_ON_ = null;
+function _pm927On_() {
+  if (_PM927_ON_ !== null) return _PM927_ON_;
+  var on = false;
+  try {
+    var r0 = _supaReq_('get', 'app_config?key=eq.p2&select=value');
+    if (r0.code >= 200 && r0.code < 300) {
+      var j = JSON.parse(r0.text || '[]'), v = j && j[0] && j[0].value ? j[0].value.perm927 : undefined;
+      on = v === undefined ? true : (typeof v === 'boolean' ? v : !/^(false|0|off|no)$/i.test(String(v)));
+    }
+  } catch (eP) { on = false; }
+  _PM927_ON_ = on;
+  return on;
+}
 function deleteVisaFile(authToken, id) {
   var session = _vzPerm_(authToken, 'delete');
+  if (_pm927On_() && !_sessionHasPerm_(session, 'visas.grp_del')) throw new Error('لا تملك صلاحية «🗑️ حذف مجموعات التأشيرات» — اطلب من المدير منحها');   // 🔐 (V4.927 · perm927) قرار حساس بصلاحية لوحده (نفس 751 في القاعدة)
   var sh = _accSheet_(VZ_FILES_SHEET, VZ_FILES_HEADERS);
   // 🔒 ⚡ (V4.367) حذف صف بموضعه المحسوب ⇒ تحت قفل المورد (كان بلا قفل: إضافة/حذف متزامن يحذف مجموعة أخرى)
   var lock = _resTry_('vz', 30000);
@@ -27816,6 +27833,7 @@ function deleteVisaFile(authToken, id) {
 // كي لا يختل ترقيم الصفوف الباقية أثناء الحذف المتتابع
 function deleteVisaFilesBatch(authToken, ids) {
   var session = _vzPerm_(authToken, 'delete');
+  if (_pm927On_() && !_sessionHasPerm_(session, 'visas.grp_del')) throw new Error('لا تملك صلاحية «🗑️ حذف مجموعات التأشيرات» — اطلب من المدير منحها');   // 🔐 (V4.927 · perm927) قرار حساس بصلاحية لوحده (نفس 751 في القاعدة)
   ids = (Array.isArray(ids) ? ids : []).map(_mfStr_).filter(Boolean);
   if (!ids.length) return { success: false, error: 'لم تُحدَّد أي مجموعة' };
   var sh = _accSheet_(VZ_FILES_SHEET, VZ_FILES_HEADERS);
@@ -28274,6 +28292,7 @@ function setAgentPaymentEntryNo(authToken, id, entryNo) {
 }
 function deleteAgentAccItem(authToken, id) {
   var session = _vzFinancePerm_(authToken);   // 🔒 (V4.133) مالي
+  if (_pm927On_() && !_sessionHasPerm_(session, 'visas.fin_del')) throw new Error('لا تملك صلاحية «🗑️ حذف دفعات/بنود الوكلاء» — اطلب من المدير منحها');   // 🔐 (V4.927 · perm927) نفس 751
   var hit = _vzReadItems_('').filter(function (x) { return x.id === _mfStr_(id); })[0];
   if (!hit) return { success: false, error: 'البند غير موجود' };
   if (_vzGlSrc_(hit.notes)) return { success: false, error: _vzGlLockMsg_(_vzGlSrc_(hit.notes)) };
@@ -28286,6 +28305,7 @@ function deleteAgentAccItem(authToken, id) {
 // 🗑️ (V4.149) حذف جماعي لعدة بنود دفعة واحدة
 function deleteAgentAccItemsBatch(authToken, ids) {
   var session = _vzFinancePerm_(authToken);   // 🔒 مالي
+  if (_pm927On_() && !_sessionHasPerm_(session, 'visas.fin_del')) throw new Error('لا تملك صلاحية «🗑️ حذف دفعات/بنود الوكلاء» — اطلب من المدير منحها');   // 🔐 (V4.927 · perm927) نفس 751
   ids = (Array.isArray(ids) ? ids : []).map(_mfStr_).filter(Boolean);
   if (!ids.length) return { success: false, error: 'لم تُحدَّد أي بنود' };
   var sh = _accSheet_(VZ_ITEMS_SHEET, VZ_ITEMS_HEADERS);
@@ -28330,6 +28350,7 @@ function saveAgentPayment(authToken, pay) {
 }
 function deleteAgentPayment(authToken, id) {
   var session = _vzFinancePerm_(authToken);   // 🔒 (V4.133) مالي
+  if (_pm927On_() && !_sessionHasPerm_(session, 'visas.fin_del')) throw new Error('لا تملك صلاحية «🗑️ حذف دفعات/بنود الوكلاء» — اطلب من المدير منحها');   // 🔐 (V4.927 · perm927) نفس 751
   var hit = _vzReadPays_('').filter(function (x) { return x.id === _mfStr_(id); })[0];
   if (!hit) return { success: false, error: 'الدفعة غير موجودة' };
   if (_vzGlSrc_(hit.notes)) return { success: false, error: _vzGlLockMsg_(_vzGlSrc_(hit.notes)) };
@@ -28342,6 +28363,7 @@ function deleteAgentPayment(authToken, id) {
 // 🗑️ (V4.149) حذف جماعي لعدة دفعات دفعة واحدة
 function deleteAgentPaymentsBatch(authToken, ids) {
   var session = _vzFinancePerm_(authToken);   // 🔒 مالي
+  if (_pm927On_() && !_sessionHasPerm_(session, 'visas.fin_del')) throw new Error('لا تملك صلاحية «🗑️ حذف دفعات/بنود الوكلاء» — اطلب من المدير منحها');   // 🔐 (V4.927 · perm927) نفس 751
   ids = (Array.isArray(ids) ? ids : []).map(_mfStr_).filter(Boolean);
   if (!ids.length) return { success: false, error: 'لم تُحدَّد أي دفعات' };
   var sh = _accSheet_(VZ_PAY_SHEET, VZ_PAY_HEADERS);
@@ -29904,6 +29926,18 @@ function _apiCnt_(fn) {
     _supaReq_('post', 'rpc/diag_kv_put', { p_k: 'api_' + day, p_v: m });
   } catch (e) {}
 }
+/* 💱 (V4.927 · batchC · ج4) سعر بنك مصر بيتجاب من Supabase (606: pg_cron fx-daily ⇒ glEdgeFxJob 11:02/16:02 + إعادة 12/17 لو فشل)، وكتلة FX في _wakeHook_
+   كانت بتجيبه تاني من جوجل بعد أول إيقاظ (UrlFetch للبنك + قراءة السجل + kvset) — القياس 22/12: wake:fx 3 + banquemisr 1 في ساعتين.
+   لو سعر النهارده متسجّل في الفترة دي (الصباح ≥ 11 · الإغلاق ≥ 16) ومن غير خطأ جلب ⇒ الفترة اتعلّمت خلصانة من غير جلب. غير كده ⇒ Apps Script احتياطي زي الأول
+   (مثلاً موقع البنك رفض Supabase). الإيقاف: خاصية السكربت V927_OFF_FXAS = 1 */
+function _fxEdgeDone927_(slot) {
+  try {
+    if (PropertiesService.getScriptProperties().getProperty('V927_OFF_FXAS') === '1' || _glSettings_().fx_daily_err) return false;
+    var cur = _glFxDailyMap_()[_glDKey_(_glToday_())]; if (!cur || !cur.SAR) return false;
+    var m = String(cur.at || '').match(/^(\d{2})\/(\d{2})\/(\d{4}) (\d{2}):/); if (!m || (m[3] + m[2] + m[1]) !== _glDKey_(_glToday_())) return false;
+    return +m[4] >= (slot === 'c' ? 16 : 11);
+  } catch (e) { return false; }
+}
 function _wakeHook_(e) {
   var out = {}, P = PropertiesService.getScriptProperties(), b = {};
   try { b = JSON.parse((e.postData && e.postData.contents) || '{}'); } catch (e0) {}
@@ -29938,7 +29972,7 @@ function _wakeHook_(e) {
   try { if (typeof _audDbState_ === 'function' && _audDbState_() !== '1' && ufT < 15000) { _UF_CTX_ = 'wake:audmig'; out.audmig = _audMigStep_(25000); } } catch (eAm) { out.audmig = 'err: ' + eAm.message; }
   // 💱 (V4.590) أسعار بنك مصر اليومية من الإيقاظ (المشغّل الزمني توقف منذ 12/11): الصباح بعد 11 والإغلاق بعد 16 بتوقيت التطبيق — مرة لكل يوم، وعند الفشل إعادة بعد ساعة
   try { if (typeof glFxDailyCron === 'function' && _glSSId_() && _glSettings_().fx_daily_cron === 'نعم') { var _P = PropertiesService.getScriptProperties(), _d = Utilities.formatDate(new Date(), _tz_(), 'yyyyMMdd'), _h = +Utilities.formatDate(new Date(), _tz_(), 'H'), _fx = _P.getProperty('FX_WAKE') || '', _fxAt = +(_P.getProperty('FX_WAKE_AT') || 0);
-    var _slot = _h >= 16 ? 'c' : (_h >= 11 ? 'm' : ''); if (_slot && _fx !== _d + _slot && Date.now() - _fxAt > 3600000) { _P.setProperty('FX_WAKE_AT', String(Date.now())); _UF_CTX_ = 'wake:fx'; if (_slot === 'c') glFxDailyCronClose(); else glFxDailyCron(); if (!_glSettings_().fx_daily_err) _P.setProperty('FX_WAKE', _d + _slot); out.fx = _slot + ':' + (_glSettings_().fx_daily_err ? 'err' : 'ok'); } } } catch (eFx) { out.fx = 'err: ' + eFx.message; }
+    var _slot = _h >= 16 ? 'c' : (_h >= 11 ? 'm' : ''); if (_slot && _fx !== _d + _slot && Date.now() - _fxAt > 3600000 && _fxEdgeDone927_(_slot)) { _P.setProperty('FX_WAKE', _d + _slot); out.fx = _slot + ':edge'; } else if (_slot && _fx !== _d + _slot && Date.now() - _fxAt > 3600000) { _P.setProperty('FX_WAKE_AT', String(Date.now())); _UF_CTX_ = 'wake:fx'; if (_slot === 'c') glFxDailyCronClose(); else glFxDailyCron(); if (!_glSettings_().fx_daily_err) _P.setProperty('FX_WAKE', _d + _slot); out.fx = _slot + ':' + (_glSettings_().fx_daily_err ? 'err' : 'ok'); } } } catch (eFx) { out.fx = 'err: ' + eFx.message; }
   try { if (typeof supaPropsSync_ === 'function') out.props = supaPropsSync_(false); } catch (ePs) { out.props = 'err: ' + ePs.message; }   // (V4.625) STORE_INFO وبقية الخصائص إلى gas_props (ببصمة ⇒ بلا شبكة إن لم تتغير)
   try { if (typeof _tripSnapMig_ === 'function' && !PropertiesService.getScriptProperties().getProperty('TRIPSNAP_PG') && ufT < 15000) { _UF_CTX_ = 'wake:tripsnap'; out.tripsnap = _tripSnapMig_(18000); } } catch (eTs) { out.tripsnap = 'err: ' + eTs.message; }   // (V4.622)
   try { if (typeof _accRemMig_ === 'function' && !PropertiesService.getScriptProperties().getProperty('ACC_REM_PG')) { _UF_CTX_ = 'wake:accrem'; out.accrem = _accRemMig_(); } } catch (eAr) { out.accrem = 'err: ' + eAr.message; }   // (V4.605)

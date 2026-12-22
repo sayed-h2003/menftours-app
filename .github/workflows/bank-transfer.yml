@@ -5,6 +5,8 @@
 #   (TODO لحد تسجيل المالك). أي قفل مقفول ⇒ السكربت بيحدّث المستفيدين ويقف **قبل** ما يطلب OTP.
 # • الـOTP: المالك بيكتبه في البرنامج ⇒ bm_otp_take (مرة واحدة، 90 ث) ⇒ رأس otp في طلب POST واحد بس (lib.armOnce). مش في السجل.
 # • مفيش artifacts ولا تقرير في السجل: التقرير (من غير قيم) في bm_jobs.report. مهلة داخلية 6 د + مهلة الـjob 15 د.
+# • (761 · V4.928) dry=1 = «🧪 تجربة جافة» (زرار المدير ⇒ bm_tx_out_dry): دخول Maker ⇒ تعبئة شاشة التحويل ⇒ وقوف قبل التأكيد/طلب الرمز (حارس في الكود)
+#   ⇒ لقطات مغطّاة في مخزن Supabase الخاص bm-dry (مش artifacts — الريبو عام) + تسجيل الطلبات (أسماء بس) في التقرير. BM_TF_SUBMIT بيتصفّر في الوضع ده.
 name: Bank transfer (BM maker)
 on:
   workflow_dispatch:
@@ -12,6 +14,11 @@ on:
       job_id:
         description: 'رقم المهمة (bm_jobs.id) — بيتبعت من دالة bm'
         required: true
+        type: string
+      dry:
+        description: '(761) 1 = تجربة جافة (تعبئة ووقوف قبل التأكيد — من غير تقديم ولا OTP) — بيتبعت من دالة bm'
+        required: false
+        default: '0'
         type: string
 concurrency:
   group: bank-transfer
@@ -24,6 +31,7 @@ jobs:
     timeout-minutes: 15
     env:
       JOB_ID: ${{ inputs.job_id }}
+      BM_TF_DRYRUN: ${{ inputs.dry == '1' && '1' || '0' }}
     steps:
       - name: Validate job id
         run: '[[ "$JOB_ID" =~ ^[0-9]{1,12}$ ]] || { echo "bad job id"; exit 1; }'
@@ -63,7 +71,7 @@ jobs:
       - name: Transfer (maker submit — one armed POST at most)
         env:
           PW_MODULE: ${{ runner.temp }}/pw/node_modules/playwright/index.js
-          BM_TF_SUBMIT: ${{ vars.BM_TF_SUBMIT }}
+          BM_TF_SUBMIT: ${{ inputs.dry != '1' && vars.BM_TF_SUBMIT || '' }}
         run: node tools/bm/bank_transfer.mjs
       - name: Mark job failed if the script crashed before writing its result
         if: failure() || cancelled()

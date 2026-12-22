@@ -269,7 +269,7 @@ async function sync(id: number, hint: any) {
 
   // 1) الشركة + الرصيد + إحصائيات الرحلات
   const co = await g('/api/companies/loggd-comp-data'), bal = await g('/api/companies/get-balance'), stt = await g('/api/packages/statistics-status'), ksa = await g('/api/packages/ksa-capacity');
-  await ing('co', [{ rid: 'me', d: { name: co?.names?.ar || co?.names?.en || '', name_en: co?.names?.en || '', licence: co?.licens ?? '', balance: (bal?.data ?? bal)?.balance ?? null, stats: stt || null, ksa: ksa?.data ? { ...pick(ksa.data, ['as_of_date', 'pilgrims_currently_in_ksa', 'packages_currently_in_ksa', 'first_return_date_ever', 'returned_pax', 'returned_percentage', 'first_available_entry_date', 'available_capacity_on_first_date']), quota: ksa.data.quota || null, calc_at: ksa.data.meta?.calculated_at || null } : null } }]);   // (V4.839) المؤشرات التشغيلية كاملة
+  const coD: any = { name: co?.names?.ar || co?.names?.en || '', name_en: co?.names?.en || '', licence: co?.licens ?? '', balance: (bal?.data ?? bal)?.balance ?? null, stats: stt || null, ksa: ksa?.data ? { ...pick(ksa.data, ['as_of_date', 'pilgrims_currently_in_ksa', 'packages_currently_in_ksa', 'first_return_date_ever', 'returned_pax', 'returned_percentage', 'first_available_entry_date', 'available_capacity_on_first_date']), quota: ksa.data.quota || null, calc_at: ksa.data.meta?.calculated_at || null } : null };   // (V4.839) المؤشرات التشغيلية كاملة — (V4.928) بتتسجّل بعد الرحلات (علشان pend) = كتابة واحدة زي الأول
   // 2) ملفات الوزارة
   cut = false; const files = await pages('/api/files');
   await ing('file', files.filter((f) => f?.file_code).map((f) => ({ rid: String(f.file_code), d: pick(f, ['id', 'file_code', 'departure_date', 'trans_type', 'direct_ministry', 'packages_number', 'status']) })));
@@ -280,6 +280,19 @@ async function sync(id: number, hint: any) {
   await ing('pkg', pk.filter((x) => x?.id).map((x) => ({ rid: String(x.id), d: { ...pick(x, ['id', 'name', 'type', 'transport_type', 'file_code', 'stars', 'departure_date', 'return_date', 'status', 'has_reservation', 'flight_booking', 'transporter_company', 'user_management_name', 'is_vip', 'is_hotel_modified', 'brn_hotel', 'brn_transportation', 'pnrs_air']), logs: (x.redirectionLogs || []).map((l: any) => pick(l, ['order', 'count', 'date', 'done_by_name', 'status', 'type'])) } })));
   await prune('pkg', pk.filter((x) => x?.id).map((x) => String(x.id)));
   const pkCut = cut;
+  // (V4.928 · eupend) الرحلات اللي لسه ما اتعمدتش (لم يتم التوجيه / قيد المراجعة / مرفوضة): «status=notSend» مش بيرجّع حاجة من البوابة
+  //   (فلتر البوابة الصح status[]=not_send — نفس draft_create) ⇒ الرحلة زي 70145 ما كانتش بتظهر. بتتحفظ «للعرض بس» في co.pend
+  //   (مش في kind pkg) ⇒ ولا عدّاد ولا فاتورة ولا ربط ملفات الوزارة ولا رسوم/مخالصة بيشوفوها. تفاصيلها (pkgd: الفحوصات/السبب) بتتسحب من غير معتمرين.
+  //   الإيقاف: p2.eu_pend = false ⇒ السلوك القديم بالظبط (co من غير pend، ومفيش طلبات زيادة).
+  let pend: any[] | null = null;
+  if ((await rpc('_p2_on', { k: 'eu_pend' })).data !== false) {
+    const c0 = cut, seen = new Set<string>(pk.filter((x) => x?.id).map((x) => String(x.id))); pend = [];
+    for (const st of ['not_send', 'pending', 'rejected']) { cut = false; const r = await pages('/api/packages?status%5B%5D=' + st);
+      for (const x of r) { if (!x?.id || seen.has(String(x.id)) || /^approved$/i.test(String(x.status || '').trim())) continue; seen.add(String(x.id));
+        pend.push({ ...pick(x, ['id', 'name', 'type', 'transport_type', 'file_code', 'departure_date', 'return_date', 'status', 'is_vip']), _p: 1 }); } }
+    cut = c0; if (pend.length > 300) pend = pend.slice(0, 300);
+  }
+  await ing('co', [{ rid: 'me', d: pend ? { ...coD, pend } : coD }]);
   // 4) السجل المالي (الأحدث أولاً — نقف لما الصفحة كلها معروفة، إلا لو full)
   const kt = new Set<string>((await known('tx')).map((r: any) => String(r.rid)));
   const tx = await pages('/api/transactions', (rows) => !hint?.full && kt.size > 0 && rows.length > 0 && rows.every((r: any) => kt.has(String(r.id))));
@@ -371,12 +384,12 @@ async function sync(id: number, hint: any) {
   const kd = new Map<string, number>((await known('pkgd', 'rid,at:d->>_at')).map((r: any) => [String(r.rid), Number(r.at || 0)]));
   const today = new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10), now = Date.now();
   // (V4.906) _at ≤ 0 = قائمة المعتمرين اتقرت ناقصة في المرة اللي فاتت ⇒ تتعامل زي اللي ما اتجابتش خالص (أولوية أولى)
-  const ids = pk.filter((x) => x?.id).map((x) => { const a0 = kd.get(String(x.id)); return { id: String(x.id), dep: String(x.departure_date || ''), at: a0 == null || !(a0 > 0) ? -1 : a0 }; })
+  const ids = pk.concat(pend || []).filter((x) => x?.id).map((x) => { const a0 = kd.get(String(x.id)); return { id: String(x.id), dep: String(x.departure_date || ''), at: a0 == null || !(a0 > 0) ? -1 : a0, p: x._p ? 1 : 0 }; })   // (V4.928) p = رحلة لسه ما اتعمدتش ⇒ تفاصيل وفحوصات بس
     .filter((x) => hint?.full || x.at < 0 || (x.dep >= today && now - x.at > 6 * 3600000) || now - x.at > 7 * 86400000)
     .sort((a, b) => (a.at < 0 ? 0 : 1) - (b.at < 0 ? 0 : 1) || (hint?.full ? a.at - b.at : 0) || (a.dep >= today ? 0 : 1) - (b.dep >= today ? 0 : 1) || a.dep.localeCompare(b.dep));   // (V4.839) full: الأقدم تحديثاً الأول ⇒ كل جولة بتكمّل الباقي
   let done = 0, nInc = 0; const dRows: any[] = [], pRows: any[] = [], pruneL: { pre: string; keep: string[] }[] = [];
   // (V4.838) 3 رحلات في نفس الوقت (كل رحلة 3 طلبات متوازية) — كان رحلة رحلة ⇒ 11 رحلة بس في الدقيقتين
-  const one = async (x: any) => { const [d, hm, pl, ck] = await Promise.all([g('/api/packages/' + x.id), g('/api/hotel-modification/' + x.id), g('/api/pilgrims/list-package-pilgrims?package_id=' + x.id + '&per_page=500'), g('/api/packages/' + x.id + '/checks')]);
+  const one = async (x: any) => { const [d, hm, pl, ck] = await Promise.all([g('/api/packages/' + x.id), x.p ? null : g('/api/hotel-modification/' + x.id), x.p ? { data: [], meta: { last_page: 1 }, _nf: true } : g('/api/pilgrims/list-package-pilgrims?package_id=' + x.id + '&per_page=500'), g('/api/packages/' + x.id + '/checks')]);   // (V4.928) الرحلة اللي ما اتعمدتش: من غير معتمرين (pil) ولا تعديل السكن
     // (V4.839) المعتمرين بييجوا 10 في الصفحة (per_page مش بيتطبق) ⇒ نكمّل باقي الصفحات علشان العدد والجوازات تبقى كاملة
     const lp0 = Number(pl?.meta?.last_page || 1), lp = Math.min(lp0, 30);
     if (pl && !pl._nf && Array.isArray(pl.data) && lp > 1) { for (let k = 2; k <= lp; k++) { if (left() < 16000) { pl.meta = { ...(pl.meta || {}), last_page: 99 }; break; } const pk2 = await g('/api/pilgrims/list-package-pilgrims?package_id=' + x.id + '&per_page=500&page=' + k); if (!Array.isArray(pk2?.data)) { pl.meta = { ...(pl.meta || {}), last_page: 99 }; break; } pl.data = pl.data.concat(pk2.data); } if (Number(pl.meta?.last_page) !== 99) pl.meta = { ...(pl.meta || {}), last_page: lp0 > 30 ? 99 : 1 }; }

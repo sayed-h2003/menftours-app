@@ -5,6 +5,7 @@
 //                            + أول بايتات الملف لازم تطابق النوع (صور/PDF — من غير SVG/HTML) ⇒ رفع بنوع الملف الموحّد.
 //   GET  /msgf/get?id=<att>  ⇒ msg_att_get_ok(id): صاحب الرفع أو طرف في الرسالة ⇒ الملف (تنزيل؛ الواجهة بتعرض جوه المتصفح الأنواع الآمنة بس).
 //   GET  /msgf/bmr?id=<تحويل> ⇒ (632) bm_rcpt_get_ok(id): المدير بس ⇒ الإيصال الرسمي PDF من مخزن «bm-rcpt» (بنك مصر).
+//   GET  /msgf/bmd?id=<مهمة>&n=<رقم اللقطة> ⇒ (761) bm_dry_shot_ok(id, n): المدير بس ⇒ لقطة «التجربة الجافة» المغطّاة (JPEG) من مخزن «bm-dry».
 // مفيش أسرار بتطلع للمتصفح. النشر: supabase functions deploy msgf --no-verify-jwt (التحقق جوه الدالة نفسها).
 const URL_ = Deno.env.get('SUPABASE_URL')!, KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, ANON = Deno.env.get('SUPABASE_ANON_KEY') || '';
 const MAX = 10485760;
@@ -75,6 +76,16 @@ Deno.serve(async (req) => {
       const r = await fetch(`${URL_}/storage/v1/object/bm-rcpt/${enc(String(g.data.path))}`, { headers: { apikey: KEY, Authorization: 'Bearer ' + KEY } });
       if (!r.ok) { await r.body?.cancel(); return json({ ok: false, error: 'storage ' + r.status }, r.status === 400 || r.status === 404 ? 404 : 502); }
       return new Response(r.body, { headers: { ...cors, 'Content-Type': 'application/octet-stream', 'Content-Disposition': "attachment; filename*=UTF-8''receipt.pdf",
+        'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "sandbox; default-src 'none'", 'Cache-Control': 'private, no-store' } });
+    }
+    if (op === 'bmd' && req.method === 'GET') {   // (761) لقطة التجربة الجافة — نفس نمط bmr بمخزن تاني
+      const n = Number(u.searchParams.get('n') ?? -1);
+      if (!Number.isInteger(n) || n < 0 || n > 20) return json({ ok: false, error: 'n' }, 400);
+      const g = await asUser('bm_dry_shot_ok', { p_job: id, p_n: n }, auth);
+      if (!g.ok || !g.data || !g.data.path) return json({ ok: false, error: (g.data && g.data.message) || 'غير موجود' }, g.status === 401 ? 401 : 404);
+      const r = await fetch(`${URL_}/storage/v1/object/bm-dry/${enc(String(g.data.path))}`, { headers: { apikey: KEY, Authorization: 'Bearer ' + KEY } });
+      if (!r.ok) { await r.body?.cancel(); return json({ ok: false, error: 'storage ' + r.status }, r.status === 400 || r.status === 404 ? 404 : 502); }
+      return new Response(r.body, { headers: { ...cors, 'Content-Type': 'application/octet-stream', 'Content-Disposition': "attachment; filename*=UTF-8''dry.jpg",
         'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "sandbox; default-src 'none'", 'Cache-Control': 'private, no-store' } });
     }
     return json({ ok: false, error: 'not found' }, 404);

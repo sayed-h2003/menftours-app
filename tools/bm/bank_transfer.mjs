@@ -10,8 +10,14 @@
 //   الـOTP بيتمسح من القاعدة لحظة ما يتسلّم، وبيتعمله addSecret (مش في أي مخرجات/تقرير)، وبيتبعت مرة واحدة بس. رسوم السويفت (calculateSwiftFees POST) مش بتتنادى.
 //  ⚠️ TODO (تسجيل المالك): مسار وجسم طلب التقديم الحقيقي لـIBM وACH + شكل الرد (رقم المرجع). لحد ما يتسجّلوا: SUBMIT_EP = null ⇒ submit-endpoint-unknown.
 //  اختبار محلي: tools/bm/transfer_dryrun.mjs (بنك + قاعدة وهميين — mock_bank.startTransferMock) — BM_DRY=1 بيسمح بـ http://127.0.0.1 بس.
+//  (V4.928 · 761) 🧪 «التجربة الجافة» (BM_TF_DRYRUN=1 من مدخل الـworkflow dry=1 ⇐ زرار المدير «🧪 تجربة جافة» ⇐ bm_tx_out_dry): bm_tx_dry_claim (مش bm_tx_out_claim)
+//   ⇒ دخول Maker ⇒ المستفيدين ⇒ فتح شاشة التحويل (IBM/ACH) ⇒ اختيار الحساب + المستفيد + المبلغ + الوصف من المسودة ⇒ **وقوف قبل زرار التأكيد وقبل أي طلب رمز**
+//   ⇒ لقطات مغطّاة (مخزن خاص bm-dry) + تسجيل الطلبات (مسار مخفي + أسماء الحقول/الرؤوس بس) في التقرير ⇒ خروج دايماً.
+//   الحارس الجاف (tf_dry.mjs) في الكود: رفض أي ضغطة على تأكيد/تقديم/OTP/إرسال/طلب رمز (السكربت + الصفحة نفسها) + منع أي طلب لمسار OTP/تأكيد/تقديم
+//   (حتى GET) وأي كتابة على تحويل/مستفيد. الوضع ده ما بيلمسش p2.bm_tf_submit ولا حالة الطلب (bm_tx_out_state/OTP/التقديم مقفولين فيه).
 import { createRequire } from 'node:module';
 import * as L from './lib.mjs';
+import * as D from './tf_dry.mjs';
 
 const env = process.env;
 const require = createRequire(import.meta.url);
@@ -21,6 +27,10 @@ const JOB = Number(env.JOB_ID || 0);
 const T0 = Date.now();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const OTP_MS = DRY && Number(env.BM_TF_OTP_MS) > 0 ? Number(env.BM_TF_OTP_MS) : 90000;   // نافذة الـOTP (الاختبار بس بيقصّرها)
+// (761) التجربة الجافة: من مدخل الـworkflow (dry=1) — أو لو القاعدة رجّعت mode='dry'. أي واحد فيهم ⇒ جاف (الأمان بيكسب).
+const DRYRUN = env.BM_TF_DRYRUN === '1';
+let DRY_MODE = DRYRUN;
+const SELFTEST = DRY ? String(env.BM_TF_DRY_SELFTEST || '') : '';   // اختبار الحارس محلياً بس (BM_DRY=1 + 127.0.0.1)
 
 // ===== حجب القيم من كل المخرجات =====
 const SECRETS = new Set();
@@ -56,6 +66,7 @@ const AUTH_HDR = {}, PROTO = {};
 const GUARD = new Map();
 const R = { v: 1, kind: 'transfer', mode: '', host: '', login: { st: 'not-run' }, logout: { called: false }, guard: { blocked: [], allowed: [] }, benef: { st: 'not-run' }, tx: { st: 'not-run' }, stop: null };
 class Stop extends Error { constructor(reason, detail = '') { super(reason); this.reason = reason; this.detail = detail; } }
+class DryRefuse extends Stop { constructor(why, hit) { super('dry-refused', why + ':' + hit); } }
 const sameOrigin = (u) => { try { return new URL(u).origin === ORIGIN; } catch { return false; } };
 
 // ===== الحارس =====
@@ -67,16 +78,22 @@ function guardBump(kind, method, url, rule) {
 }
 async function guardRoute(route) {
   const rq = route.request(), m = String(rq.method()).toUpperCase(), u = rq.url();
+  if (DRY_MODE) {   // (761) الحارس الجاف قبل أي حاجة: OTP/تأكيد/تقديم بأي طريقة + أي كتابة على تحويل/مستفيد ⇒ abort + تسجيل الشكل (من غير قيم)
+    const dn = D.dryNet(m, u, ORIGIN);
+    if (dn.block) { netMark(rq, dn.rule); if (guardBump('blocked', m, u, dn.rule)) log('DRY-BLOCK ' + m + ' ' + L.maskUrlForLog(u) + ' (' + dn.rule + ')'); return route.abort('blockedbyclient'); }
+  }
   const g = L.guard(m, u, ORIGIN);
   if (['GET', 'HEAD', 'OPTIONS'].includes(m) && g.ok) return route.continue();
   if (g.ok && NONGET_OK.has(g.rule)) { guardBump('allowed', m, u, g.rule); return route.continue(); }
   // صفحة البنك نفسها عمرها ما بتاخد التسليح (التسليح لنداءنا المباشر بس) ⇒ أي كتابة من الصفحة ممنوعة
+  if (DRY_MODE) netMark(rq, g.ok ? 'tf-strict:' + g.rule : g.rule);
   if (guardBump('blocked', m, u, g.ok ? 'tf-strict:' + g.rule : g.rule)) log('BLOCK ' + m + ' ' + L.maskUrlForLog(u) + ' (' + (g.ok ? 'tf-strict' : g.rule) + ')');
   return route.abort('blockedbyclient');
 }
 // نداءاتنا المباشرة: GET بالحارس العادي · POST بس لو متسلّح للمسار ده بالظبط (مرة واحدة)
 function assertDirect(method, url) {
   const m = String(method).toUpperCase();
+  if (DRY_MODE && (m !== 'GET' || D.dryNet(m, url, ORIGIN).block)) { guardBump('blocked', m, url, 'dry-direct'); throw new Stop('guard', m + ' ' + L.maskUrlForLog(url) + ' dry-direct'); }   // (761)
   if (m === 'GET') { const g = L.guard(m, url, ORIGIN); if (!g.ok) throw new Stop('guard', m + ' ' + L.maskUrlForLog(url) + ' ' + g.rule); return 'read'; }
   if (L.armedOk(ARM, m, url, ORIGIN)) { guardBump('allowed', m, url, 'armed-submit'); return 'armed'; }
   guardBump('blocked', m, url, 'not-armed');
@@ -243,6 +260,7 @@ function submitReady(kind, submitOn) {
 }
 // طلب POST واحد بس — تسليح ⇒ طلب ⇒ قفل. posted=true لو الطلب اتبعت فعلاً (علشان «مش معروف» بدل «فشل»)
 async function submitTransfer(kind, body, otp, submitOn) {
+  if (DRY_MODE) { const e = new Error('dry-run'); e.posted = false; throw e; }   // (761) التجربة الجافة عمرها ما بتقدّم
   const why = submitReady(kind, submitOn);
   if (why) { const e = new Error(why); e.posted = false; throw e; }
   if (!/^[0-9]{6,8}$/.test(String(otp || ''))) { const e = new Error('otp-format'); e.posted = false; throw e; }
@@ -258,6 +276,219 @@ async function submitTransfer(kind, body, otp, submitOn) {
     return { st, ref: st < 400 ? refOf(j) : '', j };
   } catch (e) { if (e && e.posted === undefined) e.posted = !!R.tx.posted; throw e; }
   finally { ARM = null; if (rs) await rs.dispose().catch(() => {}); }
+}
+
+// ===== (761) 🧪 التجربة الجافة — فتح شاشة التحويل + التعبئة + وقوف قبل التأكيد =====
+const NET = new Map();
+let NET_ON = false;   // التسجيل بيبدأ بعد الدخول (طلبات صفحة الدخول مش محتاجينها)
+const isApi = (u) => { try { const x = new URL(u); return x.origin === ORIGIN && /\/api\//.test(x.pathname); } catch { return false; } };
+function netEntry(rq) {
+  const m = String(rq.method()).toUpperCase(), u = rq.url(), k = m + ' ' + D.maskedPath(u);
+  let e = NET.get(k);
+  if (!e) { if (NET.size >= 150) return null; e = { m, p: D.maskedPath(u), q: D.queryNames(u), h: D.hdrNames(rq.headers()), n: 0, st: [], at: curPage }; NET.set(k, e); }
+  return e;
+}
+function netMark(rq, rule) {   // طلب اتمنع (من الصفحة) ⇒ نسجّل شكله: المسار المخفي + أسماء الحقول والرؤوس
+  if (!NET_ON || !isApi(rq.url())) return;
+  const e = netEntry(rq); if (!e) return;
+  e.blocked = String(rule || 'blocked').slice(0, 30);
+  if (e.body === undefined && String(rq.method()).toUpperCase() !== 'GET') { let pd = ''; try { pd = rq.postData() || ''; } catch { /* */ } e.body = D.bodyShape(pd, rq.headers()['content-type']); }
+}
+function onDryRequest(rq) {
+  if (!NET_ON || !isApi(rq.url())) return;
+  const e = netEntry(rq); if (!e) return;
+  e.n++;
+  if (e.body === undefined && String(rq.method()).toUpperCase() !== 'GET') { let pd = ''; try { pd = rq.postData() || ''; } catch { /* */ } e.body = D.bodyShape(pd, rq.headers()['content-type']); }
+}
+function onDryResponse(rs) {
+  (async () => {
+    const rq = rs.request(); if (!NET_ON || !isApi(rq.url())) return;
+    const e = NET.get(String(rq.method()).toUpperCase() + ' ' + D.maskedPath(rq.url())); if (!e) return;
+    if (!e.st.includes(rs.status()) && e.st.length < 4) e.st.push(rs.status());
+    if (e.resp === undefined && /json/i.test(rs.headers()['content-type'] || '')) { e.resp = null; let j = null; try { j = await rs.json(); } catch { /* */ } if (j !== null) { for (const t of findTokens(j)) addSecret(t); e.resp = D.keyShape(j).slice(0, 40); } }
+  })().catch(() => {});
+}
+// ضغطة آمنة: الحارس بيقرا نص العنصر وخصائصه (والزرار/الرابط الأب) — أي كلمة تأكيد/تقديم/OTP/إرسال/طلب رمز ⇒ DryRefuse (التجربة بتقف)
+async function dryClick(loc, why) {
+  const info = await loc.evaluate(D.elemInfo).catch(() => null);
+  if (info == null) throw new Stop('unexpected', 'dry-click-info:' + why);
+  const c = D.clickDenied(info);
+  if (c.deny) { R.dry.refused.push({ why: String(why).slice(0, 30), hit: c.hit }); log('DRY-REFUSE click ' + why + ' (' + c.hit + ')'); throw new DryRefuse(why, c.hit); }
+  await loc.click({ timeout: 5000 });
+  R.dry.clicks++;
+}
+async function dryUpload(path, buf) {
+  try { const r = await fetch(`${SB_URL}/storage/v1/object/bm-dry/${path}`, { method: 'POST', headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, 'Content-Type': 'image/jpeg', 'x-upsert': 'true' }, body: buf });
+    await r.arrayBuffer().catch(() => {}); return r.ok; } catch { return false; }
+}
+let SHOT_SEC = [];
+async function shot(step) {
+  if (!page || page.isClosed() || R.dry.shots.length >= 8) return;
+  // التغطية الأول (fail-closed): لو تعليم العناصر الحساسة فشل ⇒ مفيش لقطة
+  const n = await page.evaluate(D.markSensitive, SHOT_SEC).catch(() => -1);
+  if (n < 0) { R.dry.shots.push({ step, st: 'mask-fail' }); return; }
+  let buf = null;
+  try { buf = await page.screenshot({ type: 'jpeg', quality: 60, mask: [page.locator('[data-bmdry-m]')], maskColor: '#334155', animations: 'disabled', timeout: 15000 }); }
+  catch (e) { R.dry.shots.push({ step, st: 'shot-err' }); return; }
+  const path = 'dry/j' + JOB + '/' + String(R.dry.shots.length + 1).padStart(2, '0') + '-' + step + '.jpg';
+  const ok = await dryUpload(path, buf);
+  R.dry.shots.push({ step, st: ok ? 'ok' : 'upload-fail', path: ok ? path : undefined, kb: Math.round(buf.length / 1024), masked: n });
+}
+// تنضيف لقطات التجارب القديمة: بنسيب آخر تجربتين غير الحالية (المخزن خاص — ده توفير مساحة بس)
+async function dryCleanup() {
+  const H = { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, 'Content-Type': 'application/json' };
+  const list = async (prefix) => { const r = await fetch(`${SB_URL}/storage/v1/object/list/bm-dry`, { method: 'POST', headers: H, body: JSON.stringify({ prefix, limit: 100, offset: 0 }) }); return r.ok ? r.json() : []; };
+  try {
+    const dirs = (await list('dry/')).map((x) => /^j(\d{1,12})$/.exec(String(x && x.name || ''))).filter(Boolean).map((m) => Number(m[1])).filter((n) => n !== JOB).sort((a, b) => b - a);
+    let del = 0;
+    for (const jn of dirs.slice(2)) {
+      const files = (await list('dry/j' + jn + '/')).map((x) => String(x && x.name || '')).filter((n) => /^[\w.-]{1,60}$/.test(n)).map((n) => 'dry/j' + jn + '/' + n);
+      if (!files.length) continue;
+      const r = await fetch(`${SB_URL}/storage/v1/object/bm-dry`, { method: 'DELETE', headers: H, body: JSON.stringify({ prefixes: files }) });
+      await r.arrayBuffer().catch(() => {}); if (r.ok) del += files.length;
+    }
+    R.dry.cleaned = del;
+  } catch (e) { R.dry.cleaned = 'err'; }
+}
+// صفحات الفورم (ENDPOINTS.md — جلسة المالك 21/12) + روابط بديلة بالنص
+const DRY_ROUTE = { ibm: 'transfers/transfers-inside-bm/bank', ach: 'transfers/outside-bm/bank' };
+const DRY_LINK = { ibm: /داخل\s*بنك\s*مصر|داخل\s*البنك|inside[\s-]*(bm|bank)|within\s*(bm|bank)/i, ach: /بنك\s*(محلي|آخر|اخر)|بنوك\s*(أخرى|اخرى|محلية)|خارج\s*(بنك\s*مصر|البنك)|outside[\s-]*(bm|bank)|other\s*banks?|\bACH\b/i };
+const DRY_MENU = /^\s*(التحويلات|تحويلات|تحويل الأموال|Transfers?|Fund Transfers?)\s*$/i;
+const norm = (s) => String(s || '').replace(/[٠-٩]/g, (c) => String(c.charCodeAt(0) - 0x660)).replace(/[۰-۹]/g, (c) => String(c.charCodeAt(0) - 0x6f0)).replace(/\s+/g, ' ').trim();
+// كل الخانات الظاهرة + عنوانها (في الذاكرة بس — العناوين ممكن فيها القيمة المختارة، فمش بتتسجّل)
+async function controls() {
+  return page.evaluate(() => {
+    const vis = (e) => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length);
+    document.querySelectorAll('[data-bmdry-c]').forEach((e) => e.removeAttribute('data-bmdry-c'));
+    const out = []; let i = 0;
+    for (const e of document.querySelectorAll('select, mat-select, ng-select, [role="combobox"], input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="button"]), textarea')) {
+      if (!vis(e) || e.disabled) continue;
+      if (e.matches('input') && e.closest('mat-select, ng-select, [role="combobox"]')) continue;
+      const id = e.id; let l = id ? document.querySelector('label[for="' + CSS.escape(id) + '"]') : null;
+      const f = e.closest('mat-form-field, .mat-mdc-form-field, .form-group, .form-field, label, .field');
+      const lt = (l ? l.innerText : '') + ' ' + (f ? (f.querySelector('label, mat-label, .label') || { innerText: '' }).innerText : '');
+      const lab = [e.getAttribute('formcontrolname'), e.getAttribute('name'), e.id, e.getAttribute('placeholder'), e.getAttribute('aria-label'), lt].filter(Boolean).join(' ').replace(/\s+/g, ' ').slice(0, 200);
+      e.setAttribute('data-bmdry-c', String(i));
+      out.push({ i, tag: e.tagName.toLowerCase(), type: (e.getAttribute('type') || '').toLowerCase(), role: e.getAttribute('role') || '', lab });
+      i++; if (i >= 40) break;
+    }
+    return out;
+  }).catch(() => []);
+}
+const ctl = (c) => page.locator('[data-bmdry-c="' + c.i + '"]');
+const isSel = (c) => c.tag === 'select' || c.tag === 'mat-select' || c.tag === 'ng-select' || c.role === 'combobox';
+async function formReady(ms) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < ms && !timedOut) { const cs = await controls(); if (cs.some((c) => /amount|مبلغ/i.test(c.lab)) || cs.filter(isSel).length >= 2) return cs; await sleep(700); }
+  return null;
+}
+async function dryNav(rel) {
+  await page.evaluate((p) => { history.pushState({}, '', p); window.dispatchEvent(new PopStateEvent('popstate', { state: {} })); }, rel).catch(() => {});
+  await page.waitForLoadState('networkidle', { timeout: 12000 }).catch(() => {}); await sleep(1200);
+}
+async function clickByText(rx, why) {
+  const els = page.locator('a, button, [role="menuitem"], [role="button"], [role="tab"], li, mat-list-item');
+  const n = Math.min(await els.count().catch(() => 0), 400);
+  for (let i = 0; i < n; i++) {
+    const e = els.nth(i);
+    try { if (!(await e.isVisible())) continue; const t = norm(await e.innerText({ timeout: 1000 })); if (!t || t.length > 60 || !rx.test(t)) continue; await dryClick(e, why); return true; }
+    catch (x) { if (x instanceof Stop) throw x; }
+  }
+  return false;
+}
+async function openForm(kind, base) {
+  const appBase = base.pathname.replace(/\/[^/]*$/, '');   // /bmonlinebusiness/login ⇒ /bmonlinebusiness
+  const rel = appBase + '/' + DRY_ROUTE[kind];
+  // ① رابط موجود في الصفحة لنفس المسار ⇒ ضغطة آمنة · ② التنقّل جوه التطبيق (pushState) · ③ القايمة بالنص · ④ تحميل الرابط مباشرة
+  const tries = [
+    ['link', async () => { const a = page.locator('a[href*="' + DRY_ROUTE[kind] + '"], [routerlink*="' + DRY_ROUTE[kind] + '"]'); if (await a.count().catch(() => 0)) { const f = a.first(); if (await f.isVisible().catch(() => false)) { await dryClick(f, 'nav-link'); return true; } } return false; }],
+    ['spa', async () => { await dryNav(rel); return true; }],
+    ['menu', async () => { await clickByText(DRY_MENU, 'nav-menu').catch((e) => { if (e instanceof Stop) throw e; }); await sleep(800); return clickByText(DRY_LINK[kind], 'nav-' + kind); }],
+    ['url', async () => { await page.goto(ORIGIN + rel, { waitUntil: 'domcontentloaded', timeout: 30000 }); await page.waitForLoadState('networkidle', { timeout: 12000 }).catch(() => {}); return true; }],
+  ];
+  for (const [how, fn] of tries) {
+    if (timedOut) break;
+    let did = false; try { did = await fn(); } catch (e) { if (e instanceof Stop) throw e; R.dry.nav_err = safeErr(e).slice(0, 60); }
+    if (!did) continue;
+    if (await isLoginPage()) throw new Stop('unexpected', 'session-lost:dry');
+    const cs = await formReady(how === 'url' ? 12000 : 8000);
+    if (cs) { R.dry.nav = how; R.dry.route = L.maskPath(new URL(page.url()).pathname); return cs; }
+  }
+  return null;
+}
+// اختيار من قايمة: native select ⇒ selectOption · غير كده ⇒ فتح (ضغطة آمنة) ثم الاختيار الأنسب (ضغطة آمنة) — needles = [[نص, وزن]]
+async function pickIn(c, needles, why) {
+  const score = (t) => { const s = norm(t).replace(/\s+/g, ''); let v = 0; for (const [n, w] of needles) { const x = norm(n).replace(/\s+/g, ''); if (x && s.includes(x)) v += w; } return v; };
+  if (c.tag === 'select') {
+    const opts = await ctl(c).locator('option').evaluateAll((os) => os.map((o) => ({ t: o.textContent || '', v: o.value || '', d: o.disabled }))).catch(() => []);
+    let best = -1, bs = 0; opts.forEach((o, i) => { if (o.d) return; const s = Math.max(score(o.t), score(o.v)); if (s > bs) { bs = s; best = i; } });
+    if (best < 0) return { st: 'no-match', n: opts.length };
+    await ctl(c).selectOption({ index: best }); return { st: 'ok', n: opts.length, how: 'select' };
+  }
+  await dryClick(ctl(c), why + '-open'); await sleep(700);
+  const ol = page.locator('[role="option"], mat-option, .ng-option, .mat-mdc-option, .dropdown-item');
+  const n = Math.min(await ol.count().catch(() => 0), 400);
+  let best = -1, bs = 0;
+  for (let i = 0; i < n; i++) { try { const o = ol.nth(i); if (!(await o.isVisible())) continue; const s = score(await o.innerText({ timeout: 1000 })); if (s > bs) { bs = s; best = i; } } catch { /* */ } }
+  if (best < 0) { await page.keyboard.press('Escape').catch(() => {}); return { st: 'no-match', n }; }
+  await dryClick(ol.nth(best), why + '-option'); await sleep(500);
+  return { st: 'ok', n, how: 'list' };
+}
+async function fillIn(c, v) { const l = ctl(c); await l.fill(''); await l.fill(String(v)); await l.blur().catch(() => {}); await sleep(500); }   // blur (مش Tab/Enter): من غير ما التركيز يروح لزرار
+async function dryRun(tx, base) {
+  const st = (s, v, x) => { R.dry.steps.push({ s, st: v, ...(x || {}) }); log('dry ' + s + ' ' + v); };
+  await page.evaluate(() => { try { sessionStorage.setItem('__bmdry', '1'); } catch (e) { /* */ } }).catch(() => {});   // تسليح حارس الصفحة
+  NET_ON = true;
+  await shot('home');
+  curPage = 'dry-nav';
+  const cs0 = await openForm(tx.kind, base);
+  if (!cs0) { st('open', 'not-found'); await shot('no-form'); return false; }
+  st('open', 'ok', { nav: R.dry.nav });
+  curPage = 'dry-form';
+  await shot('form');
+  const tail = (s) => String(s || '').replace(/\D/g, '').slice(-4);
+  const find = (cs, rx, sel) => cs.find((c) => (sel ? isSel(c) : !isSel(c)) && rx.test(c.lab));
+  // ① الحساب المحوّل منه
+  let cs = await controls();
+  const ca = find(cs, /من\s*حساب|حساب\s*(الخصم|المحول\s*منه|المحوّل\s*منه)|from\s*account|debit|fromAccount|source/i, true);
+  if (!ca) st('account', 'not-found'); else { const r = await pickIn(ca, [[tail(tx.from), 3]], 'account'); st('account', r.st, { n: r.n, how: r.how }); }
+  await shot('account');
+  // ② المستفيد (اللقب/الاسم/آخر 4) — بعد اختيار الحساب الخانات ممكن تتغيّر ⇒ نقرا تاني
+  cs = await controls();
+  const cb = find(cs, /مستفيد|المستفيد|إلى|الى\s*حساب|to\s*account|toAccount|beneficiar|credit|payee/i, true);
+  if (!cb) st('benef', 'not-found');
+  else { const b = tx.benef || {}; const r = await pickIn(cb, [[b.nick, 2], [b.name, 2], [tail(b.acct), 3]], 'benef'); st('benef', r.st, { n: r.n, how: r.how }); }
+  await shot('benef');
+  // ③ المبلغ + ④ الوصف
+  cs = await controls();
+  const cm = find(cs, /amount|مبلغ/i, false);
+  if (!cm) st('amount', 'not-found'); else { await fillIn(cm, Number(tx.amount).toFixed(2)); st('amount', 'ok'); }
+  const cr = find(cs, /reason|purpose|desc|narrat|remark|comment|note|detail|memo|سبب|غرض|الغرض|وصف|بيان|ملاحظ|تفاصيل/i, false);
+  if (!cr) st('reason', 'not-found'); else if (!tx.reason) st('reason', 'empty'); else { await fillIn(cr, tx.reason); st('reason', 'ok'); }
+  await sleep(1500);
+  await shot('filled');
+  R.dry.form = await page.evaluate(D.readFormShape).catch(() => null);
+  if (R.dry.form) R.dry.deny_buttons = R.dry.form.buttons.filter((b) => D.clickDenied(b.t + ' ' + b.type).deny).map((b) => b.t).slice(0, 10);
+  // ⛔ هنا التجربة بتقف: مفيش ضغطة على «التالي/تأكيد/إرسال/طلب رمز» ولا أي طلب كتابة
+  st('stop', 'before-confirm');
+  if (SELFTEST) await drySelfTest(tx);
+  await sleep(1200);
+  R.dry.page_blocked = await page.evaluate(() => window.__bmdryBlocked || 0).catch(() => -1);
+  return true;
+}
+// اختبار الحارس (محلي بس — BM_DRY=1): كل طبقة لوحدها لازم تمنع
+async function drySelfTest(tx) {
+  const T = (R.dry.selftest = {});
+  try { await dryClick(page.locator('#cf'), 'selftest-confirm'); T.click = 'NOT-REFUSED'; } catch (e) { T.click = e instanceof DryRefuse ? 'refused' : 'err:' + safeErr(e).slice(0, 30); }
+  try { await dryClick(page.locator('#otpReq'), 'selftest-otp'); T.click_otp = 'NOT-REFUSED'; } catch (e) { T.click_otp = e instanceof DryRefuse ? 'refused' : 'err'; }
+  T.page = await page.evaluate(() => { const b0 = window.__bmdryBlocked || 0; for (const s of ['#cf', '#otpReq', '#nx']) { const e = document.querySelector(s); if (e) e.click(); }
+    const f = document.querySelector('form'); if (f) { try { f.requestSubmit(); } catch (e) { /* */ } try { f.submit(); } catch (e) { /* */ } } return (window.__bmdryBlocked || 0) - b0; }).catch(() => -1);
+  await page.evaluate(() => { fetch('/api/corporate/inside-transfer/ibm-submit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ amount: 1, toAccount: 'x', reason: 'y' }) }).catch(() => {});
+    fetch('/api/corporate/otp/send?type=SMS').catch(() => {}); fetch('/api/corporate/outside-transfer/ach/confirm', { method: 'PUT', body: '{}' }).catch(() => {}); }).catch(() => {});
+  try { assertDirect('POST', apiUrl('inside-transfer/ibm-submit')); T.direct = 'NOT-REFUSED'; } catch (e) { T.direct = e instanceof Stop ? 'refused' : 'err'; }
+  try { assertDirect('GET', apiUrl('otp/send')); T.direct_otp = 'NOT-REFUSED'; } catch (e) { T.direct_otp = e instanceof Stop ? 'refused' : 'err'; }
+  try { await submitTransfer(tx.kind, {}, '123456', true); T.submit = 'NOT-REFUSED'; } catch (e) { T.submit = String(e && e.message).slice(0, 20); }
+  await sleep(1500);
 }
 
 // ===== الخروج (زرار البوابة ⇒ النداء المباشر) — دايماً =====
@@ -312,12 +543,21 @@ function summary(st, stop) {
   const bn = R.benef.st === 'ok' ? 'مستفيدين ' + (R.benef.rows || 0) + (R.benef.store ? ' (جديد ' + (R.benef.store.new || 0) + ')' : '') : 'المستفيدين: ' + R.benef.st;
   const tx = R.mode === 'tx' ? '💸 ' + (TX_AR[R.tx.st] || R.tx.st) + (R.tx.why ? ' (' + R.tx.why + ')' : '') : '';
   const lo = R.logout.verified === 'yes' ? 'خرج ✓' : 'خرج (' + (R.logout.verified || '?') + ')';
-  return [lg, bn, tx, lo, st !== 'ok' && stop ? 'وقف: ' + stop : ''].filter(Boolean).join(' · ');
+  let dr = '';
+  if (R.dry) {   // (761) 🧪 الشاشة ✓ · الحساب ✓ · المستفيد ✗ · … · 📸 5 · طلبات 30 (اتمنع 2) · وقفت قبل التأكيد ✓
+    const AR = { open: 'الشاشة', account: 'الحساب', benef: 'المستفيد', amount: 'المبلغ', reason: 'الوصف' };
+    const s = R.dry.steps.filter((x) => AR[x.s]).map((x) => AR[x.s] + ' ' + (x.st === 'ok' ? '✓' : x.st === 'empty' ? '—' : '✗'));
+    const nb = (R.dry.net || []).filter((x) => x.blocked).length;
+    dr = '🧪 تجربة جافة (' + (R.dry.kind === 'ibm' ? 'داخل بنك مصر' : 'بنك محلي') + '): ' + (s.join(' · ') || 'ما بدأتش') + ' · 📸 ' + R.dry.shots.filter((x) => x.st === 'ok').length
+      + ' · طلبات ' + (R.dry.net || []).length + (nb ? ' (اتمنع ' + nb + ')' : '') + (R.dry.steps.some((x) => x.s === 'stop') ? ' · وقفت قبل التأكيد ✓' : '') + (R.dry.refused.length ? ' · ⛔ ضغطة اترفضت' : '');
+  }
+  return [lg, bn, tx, dr, lo, st !== 'ok' && stop ? 'وقف: ' + stop : ''].filter(Boolean).join(' · ');
 }
 
 // ===== التشغيل =====
-async function txState(st, ref, err, info) { const r = await rpc('bm_tx_out_state', { p_job: JOB, p_status: st, p_ref: ref || '', p_err: err || '', p_info: info || null }); return r.data || { ok: false, err: 'rpc-' + r.status }; }
+async function txState(st, ref, err, info) { if (DRY_MODE) return { ok: false, err: 'dry' }; const r = await rpc('bm_tx_out_state', { p_job: JOB, p_status: st, p_ref: ref || '', p_err: err || '', p_info: info || null }); return r.data || { ok: false, err: 'rpc-' + r.status }; }
 async function waitOtp() {
+  if (DRY_MODE) return null;   // (761)
   const t0 = Date.now(); R.otp = { polls: 0 };
   while (Date.now() - t0 < OTP_MS + 3000 && !timedOut) {
     const r = await rpc('bm_otp_take', { p_job: JOB }); R.otp.polls++;
@@ -331,15 +571,22 @@ async function waitOtp() {
 }
 async function main() {
   if (!SB_URL || !SB_KEY || !(JOB > 0)) { log('missing env'); return 2; }
-  const c = await rpc('bm_tx_out_claim', { p_job: JOB, p_run: 'gh:' + String(env.GITHUB_RUN_ID || 'local').slice(0, 40) });
+  // (761) التجربة الجافة بتستلم مهمتها من دالة لوحدها (بترفض أي مهمة مش «تجربة جافة»، وبترجّع submit_on=false دايماً)
+  const c = await rpc(DRYRUN ? 'bm_tx_dry_claim' : 'bm_tx_out_claim', { p_job: JOB, p_run: 'gh:' + String(env.GITHUB_RUN_ID || 'local').slice(0, 40) });
   if (!c.ok || !c.data || c.data.ok !== true) { log('skip: ' + String((c.data && c.data.err) || c.status).slice(0, 40)); return 1; }
-  const cfg = c.data; R.mode = cfg.mode === 'tx' ? 'tx' : 'benef';
+  const cfg = c.data;
+  if (cfg.mode === 'dry') DRY_MODE = true;
+  if (DRY_MODE && (cfg.mode !== 'dry' || !cfg.tx || !cfg.tx.benef)) { cfg.user = null; cfg.pw = null; log('dry: mode mismatch'); await rpcR('bm_job_finish', { p_id: JOB, p_st: 'failed', p_stop: 'dry-mismatch', p_sum: 'تجربة جافة: المهمة مش مهمة تجربة جافة', p_report: null }); return 1; }
+  if (DRY_MODE) cfg.submit_on = false;
+  R.mode = DRY_MODE ? 'dry' : cfg.mode === 'tx' ? 'tx' : 'benef';
+  if (DRY_MODE) R.dry = { kind: '', steps: [], shots: [], refused: [], clicks: 0 };
   let base = null; try { base = new URL(cfg.base); } catch { /* */ }
   const local = base && DRY && ['127.0.0.1', 'localhost'].includes(base.hostname) && base.protocol === 'http:';
   if (!base || !(base.protocol === 'https:' || local)) { if (R.mode === 'tx') await txState('failed', '', 'bad-base'); await rpcR('bm_job_finish', { p_id: JOB, p_st: 'failed', p_stop: 'bad-base', p_sum: 'رابط صفحة الدخول غير صالح', p_report: null }); return 1; }
   ORIGIN = base.origin; R.host = base.host;
   const user = String(cfg.user || ''), pw = String(cfg.pw || ''); cfg.user = null; cfg.pw = null; addSecret(user); addSecret(pw);
   const tx = cfg.tx || null;
+  if (R.dry && tx) { R.dry.kind = tx.kind; SHOT_SEC = [user, tx.from, String(tx.amount), Number(tx.amount).toFixed(2), Number(tx.amount).toLocaleString('en-US'), tx.reason, ...(tx.benef ? [tx.benef.acct, tx.benef.nick, tx.benef.name] : [])].map((x) => String(x == null ? '' : x).trim()).filter((x) => x.length >= 3); }
   if (tx) { addSecret(tx.from); addSecret(String(tx.amount)); addSecret(Number(tx.amount).toFixed(2)); if (tx.benef) for (const k of ['acct', 'id', 'nick', 'name']) addSecret(tx.benef[k]); if (tx.reason) addSecret(tx.reason); }
   const LIMIT = 6 * 60e3;
   const wd = setTimeout(() => { timedOut = true; log('timeout'); }, LIMIT);
@@ -352,8 +599,10 @@ async function main() {
     ctx = await browser.newContext({ locale: 'ar-EG', viewport: { width: 1366, height: 900 }, serviceWorkers: 'block' });
     ctx.setDefaultTimeout(30000);
     await ctx.route('**/*', guardRoute);
+    if (DRY_MODE) await ctx.addInitScript(D.PAGE_GUARD);   // (761) حارس الضغط جوه الصفحة (بيتسلّح بعد الدخول)
     page = await ctx.newPage();
     page.on('request', onRequest); page.on('response', onResponse);
+    if (DRY_MODE) { page.on('request', onDryRequest); page.on('response', onDryResponse); }
     await doLogin(base, user, pw);
     // ① المستفيدين من البنك ⇒ القاعدة (الجديد pending + تنبيه المدير)
     curPage = 'benef';
@@ -363,6 +612,12 @@ async function main() {
       R.benef.store = sr.data && sr.data.ok ? { new: sr.data.new, chg: sr.data.chg, re: sr.data.re, gone: sr.data.gone } : { err: String((sr.data && (sr.data.err || sr.data.code)) || sr.status).slice(0, 30) };
     }
     R.benef.st = 'ok'; log('benef rows=' + rows.length);
+    // (761) 🧪 التجربة الجافة: فتح الشاشة + التعبئة + وقوف قبل التأكيد (من غير OTP ولا تقديم ولا تغيير حالة الطلب)
+    if (R.mode === 'dry') {
+      curPage = 'dry';
+      const okForm = await dryRun(tx, base);
+      if (!okForm) { st = 'failed'; stop = 'dry-no-form'; }
+    }
     // ② الطلب
     if (R.mode === 'tx') {
       curPage = 'tx';
@@ -407,9 +662,11 @@ async function main() {
     log('stop: ' + stop);
   } finally {
     ARM = null;
+    if (R.dry) { R.dry.page_blocked = R.dry.page_blocked ?? (page && !page.isClosed() ? await page.evaluate(() => window.__bmdryBlocked || 0).catch(() => -1) : -1); NET_ON = false; R.dry.net = [...NET.values()]; }
     await doLogout().catch((eL) => { R.logout.err = safeErr(eL); });   // دايماً
     try { if (browser) await browser.close(); } catch { /* */ }
   }
+  if (R.dry && R.dry.shots.length) await dryCleanup();
   clearTimeout(wd);
   if (st === 'ok' && R.logout.verified === 'no') { st = 'failed'; stop = 'logout_unverified'; }
   const rep = buildReport();

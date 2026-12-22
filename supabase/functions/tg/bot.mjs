@@ -1053,8 +1053,11 @@ export function glAlertText(kind, p, cfg) {
   }
   // 🏦 (611) بنك مصر — استكشاف قراءة فقط اتوقف (reCAPTCHA / OTP / صفحة مش متوقعة / كلمة مرور) أو فشل. من غير أي قيمة.
   if (t === 'bm_alert') {
-    const W = { captcha: 'ظهر reCAPTCHA', otp: 'البنك طلب رمز OTP', login_failed: 'الدخول اترفض', unexpected: 'صفحة مش متوقعة', timeout: 'المهلة خلصت', error: 'خطأ في السكربت', crash: 'الـworkflow وقف', logout_unverified: 'الخروج ما اتأكدش', 'no-cred': 'بيانات الدخول مش متاحة', 'bad-base': 'رابط صفحة الدخول', read_failed: 'قراءة الأرصدة فشلت', store_failed: 'تخزين الأرصدة فشل', 'no-rows': 'مفيش حسابات اتقرت', 'no-cif': 'رقم العميل (cif) مش ظاهر', guard: 'الحارس منع نداء' };
-    const K = { login: 'اختبار الدخول', explore: 'الاستكشاف', balance: 'قراءة الأرصدة' };
+    const W = { captcha: 'ظهر reCAPTCHA', otp: 'البنك طلب رمز OTP', login_failed: 'الدخول اترفض', unexpected: 'صفحة مش متوقعة', timeout: 'المهلة خلصت', error: 'خطأ في السكربت', crash: 'الـworkflow وقف', logout_unverified: 'الخروج ما اتأكدش', 'no-cred': 'بيانات الدخول مش متاحة', 'bad-base': 'رابط صفحة الدخول', read_failed: 'قراءة الأرصدة فشلت', store_failed: 'تخزين الأرصدة فشل', 'no-rows': 'مفيش حسابات اتقرت', 'no-cif': 'رقم العميل (cif) مش ظاهر', guard: 'الحارس منع نداء',
+      // (761 · مراجعة 733) أسباب مهمة التحويل
+      'submit-off': 'التقديم الفعلي مقفول (p2)', 'submit-off-env': 'التقديم مقفول من إعداد GitHub', 'submit-endpoint-unknown': 'مسار التقديم في البنك لسه مش متسجّل', 'submit-endpoint-bad': 'مسار التقديم مش مقبول',
+      'otp-timeout': 'رمز OTP ما وصلش في المهلة', 'otp-format': 'رمز OTP شكله غلط', 'benef-not-in-bank': 'المستفيد مش موجود في البنك', 'no-maker': 'بيانات مستخدم Maker مش متاحة', 'leak-guard': 'حارس التسريب منع التقرير', unknown: 'التقديم اتبعت ومش معروف اتنفذ ولا لأ — راجع البنك قبل أي إعادة' };
+    const K = { login: 'اختبار الدخول', explore: 'الاستكشاف', balance: 'قراءة الأرصدة', transfer: 'التحويل / تحديث المستفيدين' };   // (761) transfer كانت بتطلع «الاستكشاف»
     return '🏦 <b>بنك مصر — ' + (K[p.kind] || 'الاستكشاف') + ' ' + (p.st === 'stopped' ? 'اتوقف' : 'فشل') + '</b> · مهمة #' + esc(p.job) +
       '\n❓ ' + esc(W[p.stop] || W[p.err] || p.stop || p.err || '—') + (p.sum ? '\n📝 ' + esc(p.sum) : '') +
       '\n<i>مفيش إعادة محاولة تلقائية. التفاصيل: الإعدادات ← بنك مصر</i>';

@@ -5687,6 +5687,12 @@ function glCsConnectorSetup(authToken, code) {
     var it = { code: x.code, key: key, tab: x.cfg.tab || '' };
     // 🔒 (V4.922 · 740) شيت خزينة/بنك (110…): أول صف بيانات + عمود التاريخ لـ«حماية الصفوف القديمة» (csProtectOld) — مش بيأثر على المزامنة
     if (/^110/.test(x.code)) { it.sr = Math.max(2, parseInt(x.cfg.startRow, 10) || 2); var _dc = _glStr_((x.cfg.cols || {}).date).toUpperCase(); if (/^[A-Z]{1,2}$/.test(_dc)) it.dc = _dc; }
+    // 🔒 (V4.927) cs-15: الحماية بالتاريخ (عمود التاريخ = إعداد الشيت أو افتراضي المحرك D) + عمود 🔓 والمسموح لهم بفك الحماية (cfg.prot) — الإيقاف V927_OFF_SHPROT
+    if (/^110/.test(x.code) && _glCsProt927On_()) {
+      it.pv = 927; if (!it.dc) it.dc = 'D';
+      var _pr = x.cfg.prot || {}; if (/^[A-Z]{1,2}$/.test(_glStr_(_pr.lk))) it.lk = _glStr_(_pr.lk).toUpperCase();
+      if (_pr.ul && _pr.ul.length) it.ul = _pr.ul.slice(0, 20);
+    }
     list.push(it);
     logChange_(session.username, 'إنشاء موصل شيت عهدة', 'GL:' + x.code, 'شيت العهدة', '-', x.cfg.title || x.cfg.id);
   });
@@ -5755,6 +5761,9 @@ function _glCsProtOld_(silent) {
   CS.sheets.forEach(function (S) {
     if (!/^110/.test(String(S.code))) return;
     var sh = S.tab ? ss.getSheetByName(S.tab) : ss.getSheets()[0]; if (!sh) { out.push(S.code + ': الورقة مش موجودة'); return; }
+    // 🔒 (V4.927) cs-15: الحماية بالتاريخ + عمود 🔓 (csProtNew_) — الإيقاف cs_prot_v927_off=1 ⇒ الحماية القديمة بالظبط (وحمايات النطاقات الجديدة بتتشال)
+    if (S.pv === 927 && P.getProperty('cs_prot_v927_off') !== '1') { try { out.push(csProtNew_(ss, sh, S, O, allow, P)); } catch (eN) { out.push(S.code + ': ❌ ' + eN.message); } return; }
+    if (P.getProperty('cs_prot_sig_' + S.code)) { sh.getProtections(SpreadsheetApp.ProtectionType.RANGE).forEach(function (p) { var d = p.getDescription(); if (d.indexOf('cs-prot:' + S.code + '#') === 0 || d === 'cs-prot-lk:' + S.code) p.remove(); }); ['cs_prot_sig_', 'cs_prot_cb_'].forEach(function (k) { P.deleteProperty(k + S.code); }); }
     var sr = Math.max(2, +S.sr || 2), last = sh.getLastRow(), desc = 'cs-prot:' + S.code, end = last;
     if (last >= sr) {
       var lc = Math.max(1, Math.min(26, sh.getLastColumn())), vals = sh.getRange(sr, 1, last - sr + 1, lc).getValues(), rx = csTotRx_('');
@@ -5787,14 +5796,15 @@ function _glCsProtOld_(silent) {
 function _glCsProtSetup_() {
   var ss = SpreadsheetApp.getActive(), O = csProtOwner_(ss);
   if (!O.ok) throw new Error('حماية الصفوف لمالك الملف بس (' + (O.ow || '—') + ') — افتح الملف بحساب المالك وشغّلها');
-  ScriptApp.getProjectTriggers().forEach(function (t) { if (/^csProtect(Tick|Menu)$/.test(t.getHandlerFunction())) ScriptApp.deleteTrigger(t); });
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (/^csProtect(Tick|Menu|Edit)$/.test(t.getHandlerFunction())) ScriptApp.deleteTrigger(t); });
   ScriptApp.newTrigger('csProtectTick').timeBased().everyDays(1).atHour(3).inTimezone('Africa/Cairo').create();
   ScriptApp.newTrigger('csProtectMenu').forSpreadsheet(ss).onOpen().create();
+  if (CS.sheets.some(function (S) { return S.pv === 927 && S.lk; })) ScriptApp.newTrigger('csProtectEdit').forSpreadsheet(ss).onEdit().create();   // (V4.927) عمود 🔓 (من حساب المالك)
   csProtectMenu();
   return csProtectOld();
 }
 function _glCsProtMenu_() {
-  try { SpreadsheetApp.getUi().createMenu('🔒 حماية الخزينة').addItem('حماية الصفوف القديمة الآن', 'csProtectOld').addItem('إلغاء الحماية', 'csProtectOff').addToUi(); } catch (e) { console.log(e); }
+  try { SpreadsheetApp.getUi().createMenu('🔒 حماية الخزينة').addItem('حماية الصفوف القديمة الآن', 'csProtectOld').addItem('إلغاء الحماية', 'csProtectOff').addItem('📜 سجل فتح/قفل الصفوف', 'csProtectLog').addToUi(); } catch (e) { console.log(e); }
 }
 function _glCsProtTick_() { try { csProtectOld(true); } catch (x) { console.log(x); } }
 function _glCsProtOff_() {
@@ -5802,12 +5812,149 @@ function _glCsProtOff_() {
   if (!O.ok) throw new Error('لمالك الملف بس');
   CS.sheets.forEach(function (S) {
     var sh = S.tab ? ss.getSheetByName(S.tab) : ss.getSheets()[0]; if (!sh) return;
-    sh.getProtections(SpreadsheetApp.ProtectionType.RANGE).forEach(function (p) { if (p.getDescription() === 'cs-prot:' + S.code) { p.remove(); n++; } });
+    sh.getProtections(SpreadsheetApp.ProtectionType.RANGE).forEach(function (p) { var d = p.getDescription(); if (d === 'cs-prot:' + S.code || d.indexOf('cs-prot:' + S.code + '#') === 0 || d === 'cs-prot-lk:' + S.code) { p.remove(); n++; } });   // (V4.927) + نطاقات cs-15 وعمود 🔓
+    ['cs_prot_sig_', 'cs_prot_cb_'].forEach(function (k) { try { PropertiesService.getDocumentProperties().deleteProperty(k + S.code); } catch (eD) {} });
   });
-  ScriptApp.getProjectTriggers().forEach(function (t) { if (/^csProtect(Tick|Menu)$/.test(t.getHandlerFunction())) ScriptApp.deleteTrigger(t); });
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (/^csProtect(Tick|Menu|Edit)$/.test(t.getHandlerFunction())) ScriptApp.deleteTrigger(t); });
   try { ss.toast('اتشالت ' + n + ' حماية والتحديث اليومي اتوقف', '🔒 حماية الصفوف', 8); } catch (e) {}
   return n;
 }
+/* 🔒 (V4.927 · طلب المالك 22/12) حماية الشيت بالتاريخ + عمود «🔓» لفتح صف — بتتنسخ في الموصل (cs-15) بأسمائها هناك (csProtPlan_ / csProtNew_ / csProtectEdit …):
+   ① المحمي = صفوف البيانات (من أول صف لحد قبل الإجمالي) اللي تاريخها قبل النهارده (القاهرة) بس — صف تاريخه النهارده أو بعده أو من غير تاريخ بيفضل متاح
+      (موظف الخزينة يعدّل حركات اليوم) · صفوف فاضية خالص بين صفين محميين بتتضم لنفس النطاق (عشان عدد الحمايات يفضل قليل) · أقل عدد نطاقات (حماية جوجل لكل نطاق متصل).
+   ② عمود الفتح (S.lk — عمود فاضي بيختاره الأدمن من البرنامج): مربع اختيار جنب كل صف؛ ✔ ⇒ الصف ده يطلع من الحماية · شيل ✔ ⇒ يرجع محمي (مشغّل onEdit من حساب المالك).
+      العمود نفسه محمي: المحرّرين = مالك الملف + إيميلات «المسموح لهم بفك الحماية» (S.ul من إعداد الشيت في البرنامج + خاصية المستند cs_prot_unlock) بس.
+   ③ كل فتح/قفل بيتسجل في ورقة مخفية محمية «cs_prot_log» (الوقت · الكود · الصف · الإجراء · بواسطة).
+   ④ تحديث يومي (3 الصبح — نفس مشغّل csProtectTick) + بعد أي ✔ — ولو مفيش تغيير (نفس النطاقات والمحرّرين) ما فيش ولا نداء حماية.
+   الإيقاف: خاصية المستند cs_prot_v927_off=1 (الموصل يرجع للحماية القديمة بالظبط) · خاصية السكربت V927_OFF_SHPROT=1 في البرنامج (الموصل الجديد بيتولّد زي cs-14). */
+// دالة نقية (من غير جوجل) — vals: قيم الورقة من أول صف بيانات (vals[0] = صف sr) · o: {sr, dc عمود التاريخ (رقم من 1), lk عمود الفتح (رقم من 1 أو 0),
+//   today 'yyyyMMdd', tot RegExp صف الإجمالي, dkey(v) ⇒ 'yyyyMMdd' أو '' (الموصل: تاريخ جوجل بمنطقة الشيت), max نطاقات (30), hard حد أقصى (60)}
+//   ⇒ {end آخر صف بيانات, runs [[من, لحد]…] النطاقات المحمية, n {o محمي, u مفتوح بالعلامة, t النهارده+, d من غير تاريخ, e فاضي}, unl [صفوف مفتوحة], lost [مفتوحة اتقفلت لتجاوز الحد], mg عدد الدمج}
+function _glCsProtPlan_(vals, o) {
+  var sr = +o.sr || 2, lk = +o.lk || 0, dc = +o.dc || 4, max = +o.max || 30, hard = Math.max(max, +o.hard || 60), i, j;
+  var E = function (v) { return v === '' || v === null || v === undefined || v === false || (typeof v === 'string' && v.trim() === ''); };
+  var p2 = function (n) { return (n < 10 ? '0' : '') + n; };
+  var dk = function (v) {
+    if (E(v)) return '';
+    if (o.dkey) { var z = o.dkey(v); if (z) return z; }
+    var m, y, d, x;
+    if (Object.prototype.toString.call(v) === '[object Date]') return isNaN(v.getTime()) ? '' : v.getFullYear() + p2(v.getMonth() + 1) + p2(v.getDate());
+    if (v && typeof v === 'object' && v.$d !== undefined) { x = new Date(+v.$d + 7200000); return x.getUTCFullYear() + p2(x.getUTCMonth() + 1) + p2(x.getUTCDate()); }
+    if (typeof v === 'number') { if (v < 20000 || v > 80000) return ''; x = new Date(Date.UTC(1899, 11, 30) + Math.round(v) * 86400000); return x.getUTCFullYear() + p2(x.getUTCMonth() + 1) + p2(x.getUTCDate()); }
+    m = String(v).trim().match(/^(\d{1,4})[\/\-.](\d{1,2})[\/\-.](\d{1,4})$/); if (!m) return '';
+    y = +m[1] > 31 ? +m[1] : +m[3]; d = +m[1] > 31 ? +m[3] : +m[1]; if (y < 100) y += 2000;
+    if (+m[2] < 1 || +m[2] > 12 || d < 1 || d > 31 || y < 1900) return '';
+    return y + p2(+m[2]) + p2(d);
+  };
+  var end = sr + vals.length - 1;
+  if (o.tot) for (i = 0; i < vals.length; i++) if ((vals[i] || []).some(function (v) { return typeof v === 'string' && o.tot.test(v); })) { end = sr + i - 1; break; }
+  var cls = [], n = { o: 0, u: 0, t: 0, d: 0, e: 0 }, unl = [];
+  for (i = 0; i <= end - sr; i++) {
+    var r = vals[i] || [], has = r.some(function (v, c) { return c !== lk - 1 && !E(v); }), dd = has ? dk(r[dc - 1]) : '';
+    var k = !has ? 'e' : !dd ? 'd' : dd >= String(o.today) ? 't' : lk && r[lk - 1] === true ? 'u' : 'o';
+    cls.push(k); n[k]++; if (k === 'u') unl.push(sr + i);
+  }
+  var runs = []; i = 0;
+  while (i < cls.length) {
+    if (cls[i] !== 'o') { i++; continue; }
+    var a = i, b = i; j = i + 1;
+    while (j < cls.length && (cls[j] === 'o' || cls[j] === 'e')) { if (cls[j] === 'o') b = j; j++; }
+    runs.push([sr + a, sr + b]); i = b + 1;
+  }
+  // فوق الحد ⇒ دمج أقدم فجوة (صفوف من غير تاريخ) — فجوة فيها صف مفتوح بالعلامة ما بتتدمجش إلا فوق الحد الأقصى (وبتتسجل في lost)
+  var lost = [], mg = 0, gapU = function (k) { for (var q = runs[k][1] + 1; q < runs[k + 1][0]; q++) if (cls[q - sr] === 'u') return true; return false; };
+  while (runs.length > max) {
+    var k0 = -1; for (j = 0; j < runs.length - 1; j++) if (!gapU(j)) { k0 = j; break; }
+    if (k0 < 0) { if (runs.length <= hard) break; k0 = 0; for (j = runs[0][1] + 1; j < runs[1][0]; j++) if (cls[j - sr] === 'u') lost.push(j); }
+    runs.splice(k0, 2, [runs[k0][0], runs[k0 + 1][1]]); mg++;
+  }
+  return { end: end, runs: runs, n: n, unl: unl.filter(function (x) { return lost.indexOf(x) < 0; }), lost: lost, mg: mg };
+}
+function _glCsProtList_(a, s) {   // إيميلات: مصفوفة + نص (خاصية مستند) ⇒ lower بدون تكرار
+  var out = []; (a || []).concat(String(s || '').split(/[\s,;]+/)).forEach(function (x) { x = String(x || '').trim().toLowerCase(); if (/^[^@\s]+@[^@\s]+$/.test(x) && out.indexOf(x) < 0) out.push(x); });
+  return out;
+}
+function _glCsProtEd_(p, ed) {   // المحرّرين على حماية = ed بالظبط (المالك بيفضل دايماً)
+  p.setWarningOnly(false);
+  try { p.addEditors(ed); } catch (eA) { console.log('cs_prot editors: ' + eA.message); }
+  var rm = p.getEditors().filter(function (u) { return ed.indexOf(String(u.getEmail() || '').toLowerCase()) < 0; });
+  if (rm.length) try { p.removeEditors(rm); } catch (eR) { console.log(eR); }
+  if (p.canDomainEdit()) p.setDomainEdit(false);
+}
+function _glCsProtNew_(ss, sh, S, O, allow, P) {
+  var tz = 'Africa/Cairo', stz = ss.getSpreadsheetTimeZone() || tz, today = Utilities.formatDate(new Date(), tz, 'yyyyMMdd');
+  var sr = Math.max(2, +S.sr || 2), last = sh.getLastRow(), lk = S.lk ? csColN_(S.lk) : 0, dc = csColN_(S.dc || 'D'), desc = 'cs-prot:' + S.code, dl = 'cs-prot-lk:' + S.code;
+  var ul = csProtList_(S.ul, P.getProperty('cs_prot_unlock')), ed = csProtList_([O.me].concat(allow, ul)), edL = csProtList_([O.me].concat(ul));
+  var lc = Math.max(Math.min(26, Math.max(1, sh.getLastColumn())), dc, lk);
+  var vals = last >= sr ? sh.getRange(sr, 1, last - sr + 1, lc).getValues() : [];
+  var pl = csProtPlan_(vals, { sr: sr, dc: dc, lk: lk, today: today, tot: csTotRx_(''), dkey: function (v) { return Object.prototype.toString.call(v) === '[object Date]' && !isNaN(v.getTime()) ? Utilities.formatDate(v, stz, 'yyyyMMdd') : ''; } });
+  var mc = sh.getMaxColumns(), mr = sh.getMaxRows(), sig = JSON.stringify([pl.runs, lk, ed, edL, mc, mr]), sk = 'cs_prot_sig_' + S.code, prev = null;
+  try { prev = JSON.parse(P.getProperty(sk) || 'null'); } catch (eP) { prev = null; }
+  var all = sh.getProtections(SpreadsheetApp.ProtectionType.RANGE), ix = function (p) { var d = p.getDescription(); return d === desc ? 0 : d.indexOf(desc + '#') === 0 ? +d.slice(desc.length + 1) || 999 : -1; };
+  var mine = all.filter(function (p) { return ix(p) >= 0; }).sort(function (a, b) { return ix(a) - ix(b); }), lkp = all.filter(function (p) { return p.getDescription() === dl; });
+  var txt = S.code + ': محمي ' + pl.runs.reduce(function (s, x) { return s + x[1] - x[0] + 1; }, 0) + ' صف (' + pl.runs.length + ' نطاق) · متاح: النهارده ' + pl.n.t + ' / من غير تاريخ ' + pl.n.d +
+    (lk ? ' · مفتوح بالعلامة ' + pl.unl.length : '') + (pl.lost.length ? ' · ⚠ ' + pl.lost.length + ' صف مفتوح اتقفل (نطاقات كتير)' : '');
+  var ck = sr + '-' + pl.end + '-' + lk, cbk = 'cs_prot_cb_' + S.code, cbOk = !lk || pl.end < sr || P.getProperty(cbk) === ck;
+  if (prev && sig === P.getProperty(sk) && mine.length === pl.runs.length && lkp.length === (lk ? 1 : 0) && cbOk) return txt + ' · بلا تغيير';
+  var edCh = !prev || JSON.stringify(prev[2]) !== JSON.stringify(ed) || JSON.stringify(prev[3]) !== JSON.stringify(edL);
+  pl.runs.forEach(function (rn, k) {
+    var p = mine[k], d = k ? desc + '#' + k : desc, h = rn[1] - rn[0] + 1, fresh = !p;
+    if (p) { var g = p.getRange(); if (g.getRow() !== rn[0] || g.getNumRows() !== h || g.getColumn() !== 1 || g.getNumColumns() !== mc) p.setRange(sh.getRange(rn[0], 1, h, mc)); if (ix(p) !== k) p.setDescription(d); }
+    else p = sh.getRange(rn[0], 1, h, mc).protect().setDescription(d);
+    if (fresh || edCh) csProtEd_(p, ed);
+  });
+  mine.slice(pl.runs.length).forEach(function (p) { p.remove(); });
+  if (lk) {
+    var lp = lkp[0], lfresh = !lp; lkp.slice(1).forEach(function (p) { p.remove(); });
+    if (lp) { var g2 = lp.getRange(); if (g2.getRow() !== sr || g2.getLastRow() !== mr || g2.getColumn() !== lk || g2.getNumColumns() !== 1) lp.setRange(sh.getRange(sr, lk, mr - sr + 1, 1)); }
+    else lp = sh.getRange(sr, lk, mr - sr + 1, 1).protect().setDescription(dl);
+    if (lfresh || edCh) csProtEd_(lp, edL);
+    if (!cbOk) {   // مربعات الاختيار لصفوف البيانات بس (تحقق من غير قيم ⇒ آخر صف في الورقة ما بيتغيرش)
+      sh.getRange(sr, lk, pl.end - sr + 1, 1).setDataValidation(SpreadsheetApp.newDataValidation().requireCheckbox().setAllowInvalid(false).build());
+      try { var hc = sh.getRange(sr - 1, lk); if (hc.isBlank()) hc.setValue('🔓'); } catch (eH) {}
+      P.setProperty(cbk, ck);
+    }
+  } else lkp.forEach(function (p) { p.remove(); });
+  P.setProperty(sk, sig);
+  return txt;
+}
+function _glCsProtLog_(ss, rows) {   // ورقة مخفية محمية (المالك بس) — آخر 5000 سطر
+  try {
+    var sh = ss.getSheetByName('cs_prot_log');
+    if (!sh) {
+      sh = ss.insertSheet('cs_prot_log', ss.getSheets().length); sh.getRange(1, 1, 1, 7).setValues([['الوقت', 'الكود', 'الورقة', 'الصف', 'الإجراء', 'بواسطة', 'ملاحظة']]); sh.hideSheet();
+      try { var p = sh.protect().setDescription('cs-prot-log'); p.setWarningOnly(false); var o = p.getEditors(); if (o.length) p.removeEditors(o); if (p.canDomainEdit()) p.setDomainEdit(false); } catch (eP) { console.log(eP); }
+    }
+    if (rows.length) sh.getRange(sh.getLastRow() + 1, 1, rows.length, 7).setValues(rows);
+    if (sh.getLastRow() > 5200) sh.deleteRows(2, sh.getLastRow() - 5001);
+  } catch (x) { console.log('cs_prot_log: ' + x); }
+}
+function _glCsProtEdit_(e) {
+  try {
+    if (!e || !e.range) return;
+    var sh = e.range.getSheet(), c0 = e.range.getColumn(), c1 = e.range.getLastColumn(), nm = sh.getName(), ss = e.source || SpreadsheetApp.getActive(), S = null;
+    CS.sheets.forEach(function (x) { if (!S && x.pv === 927 && x.lk && /^110/.test(String(x.code)) && csColN_(x.lk) >= c0 && csColN_(x.lk) <= c1 && (x.tab ? x.tab === nm : ss.getSheets()[0].getSheetId() === sh.getSheetId())) S = x; });
+    if (!S) return;   // أي تعديل تاني ⇒ خروج فوري (من غير أي نداء)
+    var P = PropertiesService.getDocumentProperties(); if (P.getProperty('cs_prot_v927_off') === '1') return;
+    var lk = csColN_(S.lk), sr = Math.max(2, +S.sr || 2), r0 = Math.max(e.range.getRow(), sr), r1 = e.range.getLastRow(); if (r1 < r0) return;
+    var O = csProtOwner_(ss), who = '', tz = 'Africa/Cairo', at = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd HH:mm:ss');
+    try { who = String((e.user && e.user.getEmail && e.user.getEmail()) || '').toLowerCase(); } catch (eU) {}
+    var ul = csProtList_([O.me].concat(S.ul || []), P.getProperty('cs_prot_unlock'));
+    if (who && ul.indexOf(who) < 0) {   // احتياط (العمود محمي أصلاً): واحد مش مسموح له ⇒ رجوع للقيمة القديمة لو خلية واحدة
+      if (r0 === r1 && c0 === c1) try { sh.getRange(r0, lk).setValue(e.oldValue === 'TRUE' ? true : e.oldValue === 'FALSE' || e.oldValue === undefined ? false : e.oldValue); } catch (eV) {}
+      csProtLog_(ss, [[at, S.code, nm, r0 + (r1 > r0 ? '–' + r1 : ''), 'مرفوض (مش مسموح له)', who, '']]); return;
+    }
+    var lock = LockService.getScriptLock(); if (!lock.tryLock(20000)) { csProtLog_(ss, [[at, S.code, nm, r0, 'تأجيل (مشغول)', who || '—', 'التحديث اليومي هيطبّقها']]); return; }
+    var msg = '', v = sh.getRange(r0, lk, Math.min(r1 - r0 + 1, 200), 1).getValues();
+    try {
+      var allow = String(P.getProperty('cs_prot_allow') || '').toLowerCase().split(/[\s,;]+/).filter(function (x) { return /@/.test(x); });
+      msg = csProtNew_(ss, sh, S, O, allow, P);
+    } catch (eN) { msg = '❌ ' + eN.message; } finally { lock.releaseLock(); }
+    csProtLog_(ss, v.slice(0, 50).map(function (x, i) { return [at, S.code, nm, r0 + i, x[0] === true ? 'فتح 🔓' : 'قفل 🔒', who || '—', i ? '' : msg.slice(0, 300)]; }));
+    try { ss.toast(msg, '🔒 حماية الصفوف', 6); } catch (eT) {}
+  } catch (x) { console.log(x); }
+}
+function _glCsProtLogShow_() { var ss = SpreadsheetApp.getActive(), sh = ss.getSheetByName('cs_prot_log'); if (!sh) { ss.toast('لسه مفيش فتح/قفل متسجل', '🔒 حماية الصفوف', 6); return; } sh.showSheet(); sh.activate(); }
 function _glBkRow_(vals, fms, o) {
   var E = function (v) { return v === '' || v === null || v === undefined || (typeof v === 'string' && v.trim() === ''); };
   var V = function (r, c) { var x = vals[r - 1]; return x ? x[c - 1] : ''; };
@@ -5879,7 +6026,7 @@ function _glBkRow_(vals, fms, o) {
 }
 // (V4.452) عام: لكل ورقة cols (عدد الأعمدة، افتراضي 26) · txt=false (لا يحوّل الخلية لنص) · sc (عمود مفتاح الصف لتحديده بدل بصمة الصف كاملة)
 function _glCsConnScript_(list, cfg, label, pull) {
-  var C = { url: _supaP_('SUPA_URL').replace(/\/+$/, ''), anon: _supaP_('SUPA_ANON_KEY'), sheets: list, ver: 'cs-14', label: label || 'موصل العهدة' };
+  var C = { url: _supaP_('SUPA_URL').replace(/\/+$/, ''), anon: _supaP_('SUPA_ANON_KEY'), sheets: list, ver: list.some(function (x) { return x && x.pv === 927; }) ? 'cs-15' : 'cs-14', label: label || 'موصل العهدة' };
   if (pull) C.pull = 1;   // (V4.748) csPull (صفوف صفحة العهدة) بس لموصل شيت عهدة فيه مكتب وضعه مش off — موصل الحجوزات ما بيبعتهاش
   // (V4.571) cs-5: نداء شبكة واحد لكل أوراق الملف (cs_push_many) بدل نداء لكل ورقة · لا نداء إطلاقاً عند تعديل لم يغيّر محتوى الورقة ·
   //   onChange لتغييرات البنية فقط (التعديل العادي يلتقطه onEdit) · أقل فحص دوري 5 دقائق — كان ملف بسبع أوراق يستهلك ≈10,000 نداء يومياً من حصة الحساب
@@ -6037,6 +6184,11 @@ function _glCsConnScript_(list, cfg, label, pull) {
     '//   الموصل نفسه ما اتغيرش (المزامنة زي ما هي). التشغيل: اختر csProtectSetup ثم ▶ تشغيل (من حساب مالك الملف).',
     _glCsProtSrc_(_glCsProtOld_, 'csProtectOld'), _glCsProtSrc_(_glCsProtSetup_, 'csProtectSetup'), _glCsProtSrc_(_glCsProtMenu_, 'csProtectMenu'),
     _glCsProtSrc_(_glCsProtTick_, 'csProtectTick'), _glCsProtSrc_(_glCsProtOff_, 'csProtectOff'), _glCsProtSrc_(_glCsProtOwner_, 'csProtOwner_'),
+    // 🔒 (V4.927) cs-15: الحماية بالتاريخ + عمود 🔓 (_glCsProtPlan_ دالة نقية بتتنسخ حرفياً — tools/shprot927_test.mjs)
+    '// 🔒 (cs-15) الصفوف المحمية = تاريخها قبل النهارده بس (النهارده/من غير تاريخ متاحة) · عمود 🔓: ✔ يفتح الصف (الأدمن/المسموح لهم بس) · السجل في ورقة cs_prot_log المخفية.',
+    'var csProtPlan_ = ' + _glCsProtPlan_.toString() + ';',
+    _glCsProtSrc_(_glCsProtList_, 'csProtList_'), _glCsProtSrc_(_glCsProtEd_, 'csProtEd_'), _glCsProtSrc_(_glCsProtNew_, 'csProtNew_'),
+    _glCsProtSrc_(_glCsProtLog_, 'csProtLog_'), _glCsProtSrc_(_glCsProtEdit_, 'csProtectEdit'), _glCsProtSrc_(_glCsProtLogShow_, 'csProtectLog'),
     'function csColL_(n) { var s = \'\'; while (n > 0) { var m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; }',
     'function csBkSum_(sh, tot, row, cols, okEnd) {   // okEnd: مدى آخره السطر ده مسموح (هيتمد بعد الإضافة — csBkIns_)',
     '  var f = sh.getRange(tot, 1, 1, Math.max.apply(null, cols)).getFormulasR1C1()[0], rx = /R(\\[-?\\d+\\]|\\d+)?C(?:\\[-?\\d+\\]|\\d+)?\\s*:\\s*R(\\[-?\\d+\\]|\\d+)?C(?:\\[-?\\d+\\]|\\d+)?/g;',
@@ -6623,9 +6775,40 @@ function _glCcyPendQueueMany_(items) {
   } catch (eQ) { Logger.log('_glCcyPendQueueMany_: ' + eQ.message); }
 }
 function glCustSheetGet(authToken, code) {
-  _glPerm_(authToken, 'view', 'sheets');
+  var _s = _glPerm_(authToken, 'view', 'sheets');
   var a = _glAccounts_().map[_glStr_(code)]; if (!a || a.isGroup) throw new Error('اختر عهدة');
-  return { success: true, cfg: _glCsCfg_(a.code), account: { code: a.code, name: a.name, currency: a.currency || '' } };
+  var _c = _glCsCfg_(a.code);
+  if (_c.prot && _c.prot.ul && !_glIsAdmin_(_s)) _c.prot.ul = _c.prot.ul.map(_glMaskMail_);   // 🔒 (V4.927) الإيميلات متخفية لغير الأدمن
+  return { success: true, cfg: _c, account: { code: a.code, name: a.name, currency: a.currency || '' } };
+}
+// 🔒 (V4.927 · طلب المالك 22/12) حماية شيت الخزينة/البنك: عمود 🔓 + «المسموح لهم بفك الحماية» (إيميلات جوجل — الحماية في جوجل شيت بالإيميل) — الأدمن بس.
+//   بيتحفظ في custsheet:<code>.prot = {lk, ul[], by, at} وبيتبني منه محرّرين عمود 🔓 في الموصل (cs-15) ⇒ لازم «🔁 تجديد الموصل» ولصق السكربت بعد التغيير.
+//   الإيقاف: خاصية السكربت V927_OFF_SHPROT=1 ⇒ الموصل بيتولّد زي cs-14 (الحماية القديمة) · الواجهة localStorage.v927_off_shprot='1'
+function _glCsProt927On_() { try { return PropertiesService.getScriptProperties().getProperty('V927_OFF_SHPROT') !== '1'; } catch (e) { return true; } }
+function _glMaskMail_(m) { m = String(m || ''); var i = m.indexOf('@'); if (i < 1) return '•••'; var d = m.slice(i + 1), j = d.lastIndexOf('.'); return m.charAt(0) + '•••@' + d.charAt(0) + '•••' + (j > 0 ? d.slice(j) : ''); }
+function glCsProtSave(authToken, code, p) {
+  var session = _glAdminPerm_(authToken); code = _glStr_(code); p = p || {};
+  if (!/^110/.test(code)) throw new Error('حماية الصفوف لشيتات الخزينة/البنك (110…) بس');
+  var cfg = _glCsCfg_(code); if (!cfg.id) throw new Error('اربط الشيت أولاً');
+  var lk = _glStr_(p.lk).toUpperCase();
+  if (lk && !/^[A-Z]{1,2}$/.test(lk)) throw new Error('حرف عمود غير صالح: ' + lk);
+  if (lk) {
+    var L = _glCsCols_(cfg).letters, used = Object.keys(L).filter(function (k) { return _glStr_(L[k]).toUpperCase() === lk; });
+    if (used.length) throw new Error('العمود ' + lk + ' مستخدم في إعداد الشيت (' + used.join('، ') + ') — اختر عمود فاضي');
+  }
+  var ul = [];
+  String(Array.isArray(p.ul) ? p.ul.join(',') : p.ul || '').toLowerCase().split(/[\s,;]+/).forEach(function (e) {
+    if (!e) return;
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) throw new Error('إيميل غير صالح: ' + _glMaskMail_(e));
+    if (ul.indexOf(e) < 0) ul.push(e);
+  });
+  if (ul.length > 20) throw new Error('الحد 20 إيميل');
+  var old = cfg.prot || {};
+  if (lk || ul.length) cfg.prot = { lk: lk, ul: ul, by: session.username, at: _glNow_() }; else delete cfg.prot;
+  _glSetSetting_('custsheet:' + code, JSON.stringify(cfg)); _GL_SET_MEMO_ = null;
+  var mm = function (x) { return (x || []).map(_glMaskMail_).join('، ') || '—'; };
+  logChange_(session.username, 'حماية شيت الخزينة/البنك (V4.927)', 'GL:' + code, 'عمود 🔓 / المسموح لهم بفك الحماية', (old.lk || '—') + ' · ' + mm(old.ul), (lk || '—') + ' · ' + mm(ul));
+  return { success: true, prot: cfg.prot || {}, conn: !!cfg.conn };
 }
 function glCustSheetSave(authToken, code, cfg) {
   var session = _glAdminPerm_(authToken);
@@ -6651,6 +6834,7 @@ function glCustSheetSave(authToken, code, cfg) {
     o.cols = cc;
   }
   var _oldC = _glCsCfg_(a.code); if (_oldC.conn && _oldC.id === o.id) o.conn = _oldC.conn;   // 🔌 (V4.438) الموصل يبقى مع نفس الشيت
+  if (_oldC.prot && _oldC.id === o.id) o.prot = _oldC.prot;   // 🔒 (V4.927) عمود 🔓 والمسموح لهم بيفضلوا مع نفس الشيت
   var S = _glCsOpen_(o);
   o.tab = S.sh.getName(); o.title = S.ss.getName(); o.cur = _glCur_(a.currency || cfg.cur || 'SAR'); o.auto = !!cfg.auto;   // (V4.249) الافتراضي ريال ويمكن تغييره
   o.dupAutoLink = cfg.dupAutoLink !== false;   // (V4.284) ربط تلقائي صامت للصف المطابق لقيد قائم بنفس الطرف (افتراضي مُفعّل) — يقلّل زحمة الاعتمادات

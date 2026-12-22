@@ -6,6 +6,7 @@
 //   اختياري: BM_GH_REPO (الافتراضي sayed-h2003/umrah-menftours) · BM_GH_REF (الافتراضي main).
 // • الإيقاف: p2.bm_probe = false ⇒ bm_job_req بترفض («off») — مفيش تشغيل.
 // • (733) kind 'transfer' ⇒ bank-transfer.yml (تقديم تحويل Maker أو تحديث المستفيدين) — نفس الفكرة: التسجيل برمز المستخدم + dispatch.
+//   (761 · V4.928) { kind:'transfer', tx, dry:true } ⇒ bm_tx_out_dry (المدير بس) ⇒ نفس الـworkflow بمدخل dry=1 (تجربة جافة: تعبئة ووقوف قبل التأكيد — من غير تقديم).
 // • (747) kind 'vat' ⇒ vat-return.yml: المهمة بتتسجّل من الواجهة (vat_job_req برمز المستخدم — المدير/einv.vat + الملفين) وهنا بس بنتأكد برمز المستخدم نفسه
 //   (vat_job_get ⇒ الصلاحية + queued ولسه ما اتبعتتش) وبعدين dispatch + vat_job_dispatched. الملفين ما بيعدّوش من هنا.
 // النشر: supabase functions deploy bm --no-verify-jwt (التحقق جوه الدالة) — ضمن deploy-gas.yml.
@@ -76,18 +77,18 @@ Deno.serve(async (req) => {
   //  الصلاحية (bm.transfer/المدير) + المفاتيح (p2.bm_tf + p2.bm_tf_submit) + المستفيد المعتمد + القفل كلهم جوه القاعدة برمز المستخدم نفسه.
   //  same=true (نفس الطلب اتبعت قبل كده ومهمته لسه شغّالة) ⇒ مفيش تشغيل تاني.
   if (b.kind === 'transfer') {
-    const txId = Number(b.tx), byTx = b.benef !== true;
+    const txId = Number(b.tx), byTx = b.benef !== true, dry = byTx && b.dry === true;   // (761) dry لازم true صريح
     if (byTx && !(Number.isInteger(txId) && txId > 0 && txId < 1e12)) return json({ ok: false, err: 'bad-tx' }, 400);
     const pl = Number(b.login ?? 0);
     if (!byTx && !(Number.isInteger(pl) && pl >= 0 && pl < 1e12)) return json({ ok: false, err: 'bad-login' }, 400);
-    const qt = byTx ? await rpc('bm_tx_out_submit', { p_id: txId }, auth) : await rpc('bm_benef_sync_req', { p_login: pl }, auth);
-    if (!qt.ok) return json({ ok: false, err: qt.status === 403 || qt.data?.code === '42501' ? 'perm' : (qt.data?.code === 'PGRST202' ? 'no-733' : 'db') }, qt.status === 403 ? 403 : 200);
+    const qt = dry ? await rpc('bm_tx_out_dry', { p_id: txId }, auth) : byTx ? await rpc('bm_tx_out_submit', { p_id: txId }, auth) : await rpc('bm_benef_sync_req', { p_login: pl }, auth);
+    if (!qt.ok) return json({ ok: false, err: qt.status === 403 || qt.data?.code === '42501' ? 'perm' : (qt.data?.code === 'PGRST202' ? (dry ? 'no-761' : 'no-733') : 'db') }, qt.status === 403 ? 403 : 200);
     if (!qt.data?.ok) return json(qt.data || { ok: false, err: 'db' });
     const jid = Number(qt.data.id);
-    if (qt.data.same) return json({ ok: true, id: jid, tx: qt.data.tx, same: true });
-    const dt = await dispatchWf(WF_TF, { job_id: String(jid) });
+    if (qt.data.same) return json({ ok: true, id: jid, tx: qt.data.tx, same: true, dry: dry || undefined });
+    const dt = await dispatchWf(WF_TF, dry ? { job_id: String(jid), dry: '1' } : { job_id: String(jid) });
     await rpc('bm_job_dispatched', { p_id: jid, p_ok: dt.ok, p_err: dt.err || '', p_ref: dt.ok ? 'gh:' + GH_REF : '' });
-    return json({ ok: dt.ok, id: jid, tx: byTx ? qt.data.tx : undefined, kind: 'transfer', err: dt.err || undefined });
+    return json({ ok: dt.ok, id: jid, tx: byTx ? qt.data.tx : undefined, kind: 'transfer', dry: dry || undefined, err: dt.err || undefined });
   }
   // (747 · V4.926) 🧾 إقرار ق.م: { kind:'vat', job:<vat_jobs.id> }
   if (b.kind === 'vat') {

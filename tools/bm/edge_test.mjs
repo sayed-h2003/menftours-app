@@ -80,6 +80,22 @@ const dbTf = (marks, resp) => (fn, b, a) => { marks.push({ fn, b, a }); if (fn =
 { const m = []; const r = await call(ENV, dbTf(m, { ok: true, id: 79, tx: 6 }), 204, undefined, { action: 'run', kind: 'transfer', tx: 6 });
   const dp = m.find((x) => x.fn === 'bm_job_dispatched');
   ok(r.j.ok === false && r.j.err === 'no-token' && dp && dp.b.p_ok === false, 'من غير توكن ⇒ المهمة اتقفلت no-token'); }
+// ── (761 · V4.928) 🧪 التجربة الجافة: dry:true ⇒ bm_tx_out_dry (مش bm_tx_out_submit) + مدخل dry='1' ──
+console.log('▶ edge bm — transfer dry');
+const dbDry = (marks, resp) => (fn, b, a) => { marks.push({ fn, b, a }); if (fn === 'bm_tx_out_dry' || fn === 'bm_tx_out_submit') return a === 'Bearer svc' ? { st: 500, b: {} } : { b: resp }; if (fn === 'bm_job_dispatched') return { b: { ok: true } }; return { st: 404, b: {} }; };
+{ const m = []; const r = await call({ ...ENV, BM_GH_TOKEN: 't' }, dbDry(m, { ok: true, id: 90, tx: 5 }), 204, undefined, { action: 'run', kind: 'transfer', tx: 5, dry: true });
+  const g = r.log.find((x) => x.u.includes('github')), inp = g ? JSON.parse(g.o.body).inputs : {}, dq = m.find((x) => x.fn === 'bm_tx_out_dry');
+  ok(r.j.ok === true && r.j.dry === true && r.j.id === 90 && dq && dq.b.p_id === 5 && dq.a === 'Bearer ' + 'u'.repeat(40) && !m.some((x) => x.fn === 'bm_tx_out_submit'), 'dry ⇒ bm_tx_out_dry برمز المستخدم (مش التقديم)');
+  ok(g && /bank-transfer\.yml/.test(g.u) && inp.job_id === '90' && inp.dry === '1' && Object.keys(inp).length === 2, 'workflow_dispatch بـjob_id + dry=1 ' + JSON.stringify(inp)); }
+{ const m = []; const r = await call({ ...ENV, BM_GH_TOKEN: 't' }, dbDry(m, { ok: true, id: 91, tx: 5 }), 204, undefined, { action: 'run', kind: 'transfer', tx: 5, dry: 'yes' });
+  const g = r.log.find((x) => x.u.includes('github')), inp = g ? JSON.parse(g.o.body).inputs : {};
+  ok(m.some((x) => x.fn === 'bm_tx_out_submit') && !m.some((x) => x.fn === 'bm_tx_out_dry') && inp.dry === undefined, 'dry مش true بالظبط ⇒ المسار العادي (التقديم بأقفاله) ومن غير dry'); }
+{ const m = []; const r = await call({ ...ENV, BM_GH_TOKEN: 't' }, (fn) => (m.push(fn), { st: 404, b: { code: 'PGRST202' } }), 204, undefined, { action: 'run', kind: 'transfer', tx: 5, dry: true });
+  ok(r.j.err === 'no-761' && !r.log.some((x) => x.u.includes('github')), '761 مش متطبق ⇒ no-761 ومفيش تشغيل'); }
+{ const m = []; const r = await call({ ...ENV, BM_GH_TOKEN: 't' }, (fn) => (m.push(fn), { st: 403, b: { code: '42501' } }), 204, undefined, { action: 'run', kind: 'transfer', tx: 5, dry: true });
+  ok(r.st === 403 && r.j.err === 'perm' && !r.log.some((x) => x.u.includes('github')), 'مش مدير ⇒ 403 ومفيش تشغيل'); }
+{ const m = []; const r = await call({ ...ENV, BM_GH_TOKEN: 't' }, dbDry(m, { ok: true, id: 90, tx: 5, same: true }), 204, undefined, { action: 'run', kind: 'transfer', tx: 5, dry: true });
+  ok(r.j.same === true && !r.log.some((x) => x.u.includes('github')), 'نفس التجربة لسه شغّالة ⇒ مفيش تشغيل تاني'); }
 // ── (747 · V4.926) 🧾 إقرار ق.م ──
 console.log('▶ edge bm — vat');
 const dbVat = (marks, get) => (fn, b, a) => { marks.push({ fn, b, a }); if (fn === 'vat_job_get') return a === 'Bearer svc' ? { st: 500, b: {} } : get; if (fn === 'vat_job_dispatched') return { b: { ok: true } }; return { st: 404, b: {} }; };
