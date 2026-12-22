@@ -44,6 +44,7 @@ function run(port, extraEnv = {}) {
   });
 }
 async function scenario(name, sc, env, check) {
+  if (process.env.TF_ONLY && !new RegExp(process.env.TF_ONLY).test(name)) return;   // تشغيل جزئي وقت التطوير
   console.log('▶ ' + name);
   const m = await startTransferMock(sc);
   const r = await run(m.port, env);
@@ -110,10 +111,46 @@ async function scenario(name, sc, env, check) {
     ok(f.p_stop === 'submit-off' && st.takes === 0 && !st.submits.length, 'submit-off من غير OTP ولا تقديم');
   });
 
-  await scenario('مسار التقديم مش معروف (الإنتاج لحد التسجيل) ⇒ وقوف', { mode: 'tx', kind: 'ach', otp: T.otp }, { BM_TF_SUBMIT: '1' }, ({ st, f }) => {
-    ok(f.p_stop === 'submit-endpoint-unknown' && st.takes === 0 && !st.submits.length, 'submit-endpoint-unknown من غير OTP ولا تقديم');
+  await scenario('(930) من الشاشة: شاشة محلي (ACH) من غير مراجعة/خانة رمز ⇒ وقوف من غير OTP ولا تقديم', { mode: 'tx', kind: 'ach', otp: T.otp }, { BM_TF_SUBMIT: '1' }, ({ st, f, rep }) => {
+    ok(f.p_st === 'failed' && st.takes === 0 && !st.submits.length && !st.uiSubmits && rep.tx.ui === true, 'failed (' + f.p_stop + ') من غير OTP ولا تقديم');
     ok(st.benef && st.benef.p_rows.length === 2, 'المستفيدين اتحدّثوا برضه');
   });
+
+  // ═══ (930 · bmsub) 🚀 التقديم من الشاشة ═══
+  const SUBENV = { BM_TF_SUBMIT: '1' };
+  const tr = (st) => st.traces.join(',');
+  await scenario('🚀 من الشاشة: مراجعة ⇒ تأكيد ⇒ رمز التوكين ⇒ تأكيد ⇒ مرجع + في انتظار الأدمن', { mode: 'tx', kind: 'ibm', otp: T.otp, sub: { on: true } }, SUBENV, ({ st, f, rep, states }) => {
+    ok(f.p_st === 'ok' && rep.tx.st === 'submitted' && rep.tx.ui === true, 'submitted (' + f.p_st + '/' + f.p_stop + ' ' + rep.tx.why + ')');
+    ok(JSON.stringify(states) === '["otp_wait","submitted"]' && st.states[1].ref === T.ref, 'otp_wait ⇒ submitted + المرجع (' + JSON.stringify(states) + ')');
+    ok(st.uiSubmits === 1 && st.uiOtp === T.otp && st.otpGiven === 1, 'تقديم واحد بالرمز الصح');
+    ok(rep.tx.review && rep.tx.review.ok && rep.tx.review.fees === 5 && rep.tx.review.benef === 'tail' && st.states[0].info && st.states[0].info.fees === '5', 'المراجعة اتطابقت + الرسوم (' + JSON.stringify(rep.tx.review) + ')');
+    ok(rep.tx.req && /inside-transfer\/transfer$/.test(rep.tx.req.p) && rep.tx.req.body.keys.includes('otp:str') && rep.tx.req.hdr.includes('otp'), 'شكل طلب التقديم اتسجّل (أسماء بس) ' + JSON.stringify(rep.tx.req));
+    ok(/ok1/.test(tr(st)) && /final/.test(tr(st)) && !/newbenef|back|cancel/.test(tr(st)), 'الضغطات: استمر + تأكيد + تأكيد أخير بس (' + tr(st) + ')');
+    ok(rep.tx.result && rep.tx.result.has_ref && rep.tx.result.pending && /من الشاشة/.test(f.p_sum || ''), 'النتيجة: ' + (f.p_sum || ''));
+  });
+  await scenario('🚀 من الشاشة: المبلغ في المراجعة مختلف ⇒ رجوع من غير تأكيد ولا OTP', { mode: 'tx', kind: 'ibm', otp: T.otp, sub: { on: true, amtOff: 1 } }, SUBENV, ({ st, f, rep, states }) => {
+    ok(f.p_st === 'failed' && /^review-mismatch:amount/.test(f.p_stop) && JSON.stringify(states) === '["failed"]' && st.takes === 0, 'review-mismatch:amount (' + f.p_stop + ')');
+    ok(/back/.test(tr(st)) && !/ok1|final/.test(tr(st)) && !st.uiSubmits && !(st.ui || []).includes('initiate'), 'رجوع بس (' + tr(st) + ')');
+  });
+  await scenario('🚀 من الشاشة: الرمز ما وصلش في المهلة ⇒ إلغاء من غير تقديم', { mode: 'tx', kind: 'ibm', otp: null, sub: { on: true } }, { ...SUBENV, BM_TF_OTP_MS: '4000' }, ({ st, f, states }) => {
+    ok(f.p_st === 'failed' && f.p_stop === 'otp-timeout' && JSON.stringify(states) === '["otp_wait","failed"]', 'otp-timeout (' + f.p_stop + ' ' + JSON.stringify(states) + ')');
+    ok(/cancel/.test(tr(st)) && !/final/.test(tr(st)) && !st.uiSubmits, 'إلغاء من غير تقديم (' + tr(st) + ')');
+  });
+  await scenario('🚀 من الشاشة: رمز غلط ⇒ رسالة البنك ⇒ وقوف من غير إعادة', { mode: 'tx', kind: 'ibm', otp: '111111', sub: { on: true } }, SUBENV, ({ st, f, rep, states }) => {
+    ok(f.p_st === 'failed' && /^bank-reject/.test(f.p_stop) && JSON.stringify(states) === '["otp_wait","failed"]' && /bank-reject/.test(st.states[1].err), 'bank-reject (' + f.p_stop + ')');
+    ok(st.uiSubmits === 1 && st.otpGiven === 1 && /رمز التحقق غير صحيح/.test(rep.tx.result.msg), 'محاولة واحدة بس + رسالة البنك اتسجّلت');
+  });
+  await scenario('🚀 من الشاشة: الصفحة بتبعت التقديم مرتين ⇒ التانية اتمنعت', { mode: 'tx', kind: 'ibm', otp: T.otp, sub: { on: true, double: true } }, SUBENV, ({ st, f, rep }) => {
+    ok(f.p_st === 'ok' && st.uiSubmits === 1, 'تقديم واحد بس وصل (' + st.uiSubmits + ')');
+    ok(rep.tx.writes.some((w) => w.stage === 'done' && !w.ok && /transfer$/.test(w.p)), 'التاني اتمنع واتسجّل (' + JSON.stringify(rep.tx.writes.map((w) => w.stage + ':' + w.ok)) + ')');
+  });
+  await scenario('🚀 من الشاشة: المبلغ فوق الحد (bm_tf_cap) ⇒ وقوف قبل فتح الشاشة', { mode: 'tx', kind: 'ibm', otp: T.otp, sub: { on: true }, cap: 1000 }, SUBENV, ({ st, f, states }) => {
+    ok(f.p_stop === 'cap' && JSON.stringify(states) === '["failed"]' && !/cont/.test(tr(st)) && !st.ui, 'cap من غير ما يفتح الشاشة (' + f.p_stop + ')');
+  });
+  await scenario('🚀 من الشاشة: BM_TF_SUBMIT مش 1 ⇒ وقوف', { mode: 'tx', kind: 'ibm', otp: T.otp, sub: { on: true } }, {}, ({ st, f }) => {
+    ok(f.p_stop === 'submit-off-env' && !st.ui && st.takes === 0, 'submit-off-env');
+  });
+
 
   await scenario('المستفيد مش موجود في البنك ⇒ وقوف', { mode: 'tx', kind: 'ibm', otp: T.otp, benefMissing: true }, { BM_TF_SUBMIT: '1', ...EP }, ({ st, f }) => {
     ok(f.p_stop === 'benef-not-in-bank' && st.takes === 0 && !st.submits.length, 'benef-not-in-bank من غير OTP ولا تقديم');
@@ -205,6 +242,25 @@ async function scenario(name, sc, env, check) {
     ok(!st.submits.length && !st.violations.length && f.p_st === 'ok', 'البنك ما وصلهوش حاجة');
   });
 
+  // ═══ (930 · #517) تغطية نصوص الأدراج/الكروت في اللقطات ═══
+  console.log('▶ (930) markSensitive على درج بكروت أسماء: القديم بيسيب الأسماء · الجديد مفيش نص مقري برا الغطا');
+  { const pw = await import(process.env.PW_MODULE); const chromium = pw.chromium || (pw.default && pw.default.chromium);
+    const br = await chromium.launch(); const pg = await br.newPage();
+    await pg.setContent('<html dir="rtl"><body><p>تحويل</p><button>استمر</button><aside class="side-drawer" style="position:fixed;left:0;top:0;width:400px;height:100%;background:#fff"><button aria-label="إغلاق">×</button><h3>المستفيدين</h3><span class="chip">مسح</span>'
+      + '<div class="ben-card"><div>شركة النقل السريع</div><div>**** 5678</div><span>EGP</span></div><div class="ben-card"><div>مورد تاني</div><div>حساب جاري</div><small>بنك القاهرة</small></div><button>اختار من المستفيدين</button></aside></body></html>');
+    const OS = '[role="dialog"], [class*="drawer"]';
+    const old = await pg.evaluate(D.markSensitive, []); const before = await pg.evaluate(D.shotCover, OS);
+    const nw = await pg.evaluate(D.markSensitive, { sec: [], extra: '', ovl: OS }); const after = await pg.evaluate(D.shotCover, OS); const aud = await pg.evaluate(D.shotAudit, OS);
+    const keep = await pg.evaluate(() => ['استمر', 'المستفيدين', 'مسح', 'اختار من المستفيدين', '×'].filter((t) => [...document.querySelectorAll('button, h3, .chip')].some((e) => e.innerText.trim() === t && !e.closest('[data-bmdry-m]'))).length);
+    await br.close();
+    ok(old >= 0 && before >= 3, 'القديم كان بيسيب أسماء الكروت مقرية (' + before + ')');
+    ok(nw > old && after === 0 && aud === 0, 'الجديد: مفيش نص مقري برا الغطا جوه الدرج (' + after + '/' + aud + ')');
+    ok(keep === 5, 'عناوين/أزرار الدرج القصيرة فضلت مقرية (' + keep + '/5)'); }
+  await scenario('🧪 درج المستفيدين فضل ظاهر بعد الاختيار ⇒ كل اللقطات متغطّية (مفيش أسماء مقرية)', { dry: true, kind: 'ibm', stickyDrawer: true }, DRYENV, ({ f, rep }) => {
+    const sh = rep.dry.shots || [];
+    ok(f.p_st === 'ok' && sh.length >= 6 && sh.every((x) => x.st === 'ok') && !rep.dry.mask_leak, 'كل اللقطات ok والفحص الهندسي 0 (' + JSON.stringify(sh.map((x) => x.step + ':' + x.st + (x.uncov ? '/' + x.uncov : ''))) + ')');
+    ok((rep.dry.drawer_stuck || 0) >= 1, 'الدرج فضل مفتوح فعلاً (drawer_stuck=' + rep.dry.drawer_stuck + ')');
+  });
   // ═══ (929b · #515) درج «من» بكروت ═══
   const sv0 = (rep) => Object.fromEntries(((rep.dry || {}).steps || []).map((q) => [q.s, q]));
   await scenario('🧪 درج الحسابات: الأرقام متغطّية كلها ⇒ الترتيب من رد الـAPI (data[])', { dry: true, kind: 'ibm', maskAll: true }, DRYENV, ({ f, rep }) => {

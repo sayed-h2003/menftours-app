@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V4.929  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V4.930  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -14060,7 +14060,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "4.929";
+var CLIENT_APP_VERSION = "4.930";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -60554,9 +60554,13 @@ var BMTF_ERR_ = { off: 'زر التحويل مقفول (bm_tf)', 'dry-off': 'ا�
   gone: 'المستفيد اتشال من البنك', 'benef-gone': 'المستفيد اتشال من البنك', 'benef-missing': 'المستفيد مش موجود', benef: 'اختار مستفيد صح', 'benef-not-in-bank': 'المستفيد مش في قايمة البنك',
   login: 'المستفيد تبع شركة تانية', kind: 'نوع المستفيد مش مدعوم (داخل بنك مصر أو بنك محلي بس)', acct: 'الحساب مش تبع الشركة', cur: 'عملة الحساب غير عملة المستفيد', amount: 'المبلغ غير صحيح', input: 'بيانات ناقصة', idem: 'جرّب تاني',
   'no-maker': 'بيانات مستخدم Maker مش متسجلة (المدير ← 🔑 مستخدم Maker)', 'no-base': 'رابط دخول البنك مش متسجل', busy: 'فيه مهمة بنك تانية شغّالة — جرّب بعد دقيقة', state: 'حالة الطلب اتغيّرت',
-  expired: 'مهلة الرمز (90 ث) خلصت', 'otp-format': 'الرمز لازم 6 لـ 8 أرقام', tries: 'محاولات كتير للرمز', 'not-yours': 'الطلب ده مش بتاعك', 'not-found': 'الطلب مش موجود',
-  'otp-timeout': 'ما وصلش رمز OTP في 90 ثانية — الطلب ما اتقدّمش', perm: 'مالكش صلاحية التحويل', 'no-token': 'توكن GitHub مش متسجّل في دالة bm', 'bad-tx': 'رقم طلب غلط', 'no-733': 'ملف القاعدة 733 لسه ما اتطبقش', db: 'خطأ في القاعدة' };
-function bmtfErr_(e) { e = String(e || ''); var k = e.replace(/^(stop:|job:)/, '').split(':')[0]; return BMTF_ERR_[e] || BMTF_ERR_[k] || e || 'خطأ'; }
+  expired: 'مهلة الرمز (3 دقايق) خلصت', 'otp-format': 'الرمز لازم 6 لـ 8 أرقام', tries: 'محاولات كتير للرمز', 'not-yours': 'الطلب ده مش بتاعك', 'not-found': 'الطلب مش موجود',
+  'otp-timeout': 'ما وصلش الرمز في 3 دقايق — اتلغى من شاشة البنك والطلب ما اتقدّمش',
+  // (930 · bmsub) التقديم من الشاشة
+  'admin-only': 'التقديم للبنك للمدير بس', cap: 'المبلغ أكبر من الحد المسموح للتقديم من البرنامج', 'review-mismatch': 'شاشة المراجعة في البنك مختلفة عن الطلب — رجع من غير تأكيد',
+  'review-not-found': 'شاشة المراجعة ما ظهرتش بعد «استمر» — ما اتقدّمش', 'no-otp-field': 'خانة الرمز ما ظهرتش بعد «تأكيد» — ما اتقدّمش', 'bank-reject': 'البنك رفض (غالباً الرمز غلط) — ما اتقدّمش',
+  'no-final-request': 'ضغطة التأكيد الأخيرة ما بعتتش طلب — ما اتقدّمش', 'continue-not-found': 'زرار «استمر» مش موجود', 'continue-disabled': 'زرار «استمر» مقفول (بيانات ناقصة)', 'no-form': 'مالقاش شاشة التحويل في البنك', perm: 'مالكش صلاحية التحويل', 'no-token': 'توكن GitHub مش متسجّل في دالة bm', 'bad-tx': 'رقم طلب غلط', 'no-733': 'ملف القاعدة 733 لسه ما اتطبقش', db: 'خطأ في القاعدة' };
+function bmtfErr_(e) { e = String(e || ''); var k = e.replace(/^(stop:|job:)/, '').split(':')[0]; if (k === 'bank-reject' && e.indexOf(':') > 0) return BMTF_ERR_[k] + ' — رسالة البنك: ' + e.slice(e.indexOf(':') + 1); if (k === 'review-mismatch' && e.indexOf(':') > 0) return BMTF_ERR_[k] + ' (' + e.slice(e.indexOf(':') + 1).replace(/amount/, 'المبلغ').replace(/acct/, 'الحساب').replace(/benef/, 'المستفيد').replace(/total/, 'الإجمالي') + ')'; return BMTF_ERR_[e] || BMTF_ERR_[k] || e || 'خطأ'; }
 function bmtfMoney_(n, c) { var v = Number(n); return (isFinite(v) ? v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—') + ' ' + (c || ''); }
 function bmtfT4_(s) { s = String(s || '').replace(/\s+/g, ''); return s ? '••••' + s.slice(-4) : ''; }
 function bmtfLoad_(cb) {
@@ -60597,7 +60601,7 @@ function bmtfHtml_() {
     + rows.map(function (r) {
       var s = BMTF_ST_[r.st] || [r.st, '#64748b'], act = '';
       if (r.st === 'draft' && r.mine) act = '<button class="btn btn-sm btn-success py-0" onclick="bmtfConfirm_(' + Number(r.id) + ')">🚀 تقديم</button> <button class="btn btn-sm btn-outline-danger py-0" onclick="bmtfCancel_(' + Number(r.id) + ')">إلغاء</button>';
-      else if (/^(queued|otp_wait|submitting)$/.test(r.st)) act = '<button class="btn btn-sm ' + (r.st === 'otp_wait' && r.otp_mine ? 'btn-warning fw-bold' : 'btn-outline-primary') + ' py-0" onclick="bmtfPanel_(' + Number(r.id) + ')">' + (r.st === 'otp_wait' && r.otp_mine ? '🔐 اكتب OTP' : 'متابعة') + '</button>';
+      else if (/^(queued|otp_wait|submitting)$/.test(r.st)) act = '<button class="btn btn-sm ' + (r.st === 'otp_wait' && r.otp_mine ? 'btn-warning fw-bold' : 'btn-outline-primary') + ' py-0" onclick="bmtfPanel_(' + Number(r.id) + ')">' + (r.st === 'otp_wait' && r.otp_mine ? '🔐 اكتب الرمز' : 'متابعة') + '</button>';
       else act = '<button class="btn btn-sm btn-outline-secondary py-0" onclick="bmtfPanel_(' + Number(r.id) + ')">تفاصيل</button>';
       if (adm && bmdryOn_() && /^(draft|failed)$/.test(r.st)) act += ' <button class="btn btn-sm btn-outline-info py-0" onclick="bmdryGo_(' + Number(r.id) + ')" title="يفتح شاشة التحويل في البنك بمستخدم Maker ويملا البيانات ويقف قبل زرار التأكيد — من غير تقديم ولا OTP">🧪 تجربة جافة</button>';
       return '<tr><td>' + Number(r.id) + '</td><td><b>' + E(r.nick || '') + '</b> <span dir="ltr">••••' + E(r.b_tail || '') + '</span><div class="text-muted">' + E(r.kind === 'ibm' ? 'داخل بنك مصر' : 'بنك محلي') + ' · ' + E(r.bank || '') + (r.benef_ok === false && r.st === 'draft' ? ' · <span class="text-danger">' + E('المستفيد مش جاهز') + '</span>' : '') + '</div></td>'
@@ -60784,7 +60788,7 @@ function bmtfConfirm_(id) {
     + '<table class="table table-sm small mb-2"><tr><th>إلى</th><td><b>' + E(r.nick || '') + '</b> <span dir="ltr">••••' + E(r.b_tail || '') + '</span> · ' + E(r.bank || '') + '</td></tr>'
     + '<tr><th>النوع</th><td>' + E(r.kind === 'ibm' ? 'تحويل داخل بنك مصر' : 'تحويل لبنك محلي (ACH)') + '</td></tr><tr><th>من</th><td dir="ltr">••••' + E(r.from_tail || '') + '</td></tr>'
     + '<tr><th>المبلغ</th><td class="fw-bold fs-6" dir="ltr">' + E(bmtfMoney_(r.amount, r.cur)) + '</td></tr>' + (r.reason ? '<tr><th>السبب</th><td>' + E(r.reason) + '</td></tr>' : '') + '</table>'
-    + '<div class="alert alert-info py-1 small mb-2">بعد التأكيد البرنامج هيفتح البنك بمستخدم Maker، وهيطلب منك <b>رمز OTP من أبلكيشن البنك</b> (عندك 90 ثانية). التحويل بيتقدّم «مستني موافقة» والأدمن بيصرّح عليه من موقع البنك.</div>'
+    + '<div class="alert alert-info py-1 small mb-2">بعد التأكيد البرنامج هيفتح البنك بمستخدم Maker، ويملا شاشة التحويل ويراجعها (المبلغ والمستفيد والحساب)، وبعدين هيطلب منك <b>الرمز من تطبيق التوكين</b> على موبايلك (عندك 3 دقايق). التحويل بيتقدّم «مستني موافقة» والأدمن بيصرّح عليه من موقع البنك.</div>'
     + (BMTF.d && BMTF.d.submit_on === false ? '<div class="alert alert-warning py-1 small mb-2">🔒 التقديم الفعلي مقفول دلوقتي — الطلب هيفضل مسودة.</div>' : '')
     + '<div class="d-flex gap-2"><button class="btn btn-success fw-bold" id="bmtfGo" onclick="bmtfSubmit_(' + Number(r.id) + ')"' + (BMTF.d && BMTF.d.submit_on === false ? ' disabled' : '') + '>✅ تأكيد وتقديم للبنك</button><button class="btn btn-outline-secondary" onclick="bmtfClose_();bmxRender_()">لسه — خليه مسودة</button></div><div id="bmtfCMsg" class="small mt-2"></div></div></div></div>';
 }
@@ -60837,14 +60841,14 @@ function bmtfPanelHtml_(r) {
   if (r.st === 'otp_wait' && r.otp_mine && !r.otp_sent) {
     if (BMTF.left < 0 || Math.abs((BMTF.left - Math.floor((Date.now() - BMTF.leftAt) / 1000)) - Number(r.otp_left || 0)) > 3) { BMTF.left = Number(r.otp_left || 0); BMTF.leftAt = Date.now(); }
     if (document.getElementById('bmtfOtp')) return;   // المربع ظاهر ⇒ ما نعيدش الرسم (ما نمسحش اللي بيكتبه)
-    body = '<div class="bx-card" style="border:2px solid #d97706"><label class="fw-bold mb-1" for="bmtfOtp">اكتب رمز OTP من أبلكيشن البنك</label>'
+    body = '<div class="bx-card" style="border:2px solid #d97706"><label class="fw-bold mb-1" for="bmtfOtp">اكتب الرمز من تطبيق التوكين</label>'
       + '<div class="d-flex gap-2 align-items-center"><input class="form-control form-control-lg text-center" style="max-width:200px;letter-spacing:4px" id="bmtfOtp" dir="ltr" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="••••••" onkeydown="if(event.key===\'Enter\')bmtfOtpSend_(' + Number(r.id) + ')">'
       + '<button class="btn btn-warning fw-bold" id="bmtfOtpBtn" onclick="bmtfOtpSend_(' + Number(r.id) + ')">إرسال</button></div>'
       + '<div class="small mt-1">⏱ باقي <b id="bmtfLeft">' + Math.max(0, BMTF.left) + '</b> ثانية · الرمز بيتبعت للبنك مرة واحدة وبيتمسح فوراً.</div><div id="bmtfOMsg" class="small mt-1"></div></div>'
       + (r.cutoff ? '<div class="small text-muted mt-2">🕑 ' + E(r.cutoff) + '</div>' : '');
   } else if (r.st === 'otp_wait' && r.otp_sent) body = '<div class="text-muted"><span class="spinner-border spinner-border-sm"></span> الرمز وصل — بيتقدّم للبنك…</div>';
   else if (r.st === 'otp_wait') body = '<div class="text-muted">مستني رمز OTP من ' + E(r.sub_by || 'اللي قدّم الطلب') + '.</div>';
-  else if (r.st === 'queued') body = '<div class="text-muted">بيفتح البنك بمستخدم Maker ويتأكد من المستفيد… (أقل من دقيقة غالباً) — خلّي أبلكيشن البنك قريب منك.</div>';
+  else if (r.st === 'queued') body = '<div class="text-muted">بيفتح البنك بمستخدم Maker ويملا شاشة التحويل ويراجعها… (دقيقة لـ دقيقتين) — خلّي تطبيق التوكين قريب منك.</div>';
   else if (r.st === 'submitted' || r.st === 'approved') body = '<div class="alert alert-success py-2 mb-0">✅ اتقدّم للبنك — مستني موافقة الأدمن على موقع البنك.' + (r.ref ? '<div class="small">مرجع البنك: <span dir="ltr">' + E(r.ref) + '</span></div>' : '') + (r.bank_st ? '<div class="small">حالته في البنك: ' + E(r.bank_st) + '</div>' : '') + '</div>';
   else if (r.st === 'unknown') body = '<div class="alert alert-danger py-2 mb-0">⚠️ الطلب اتبعت للبنك والرد ما كانش واضح. <b>افتح موقع البنك وشوف «مستني الموافقة» قبل ما تعمل التحويل تاني</b> — عشان ما يتكررش.</div>';
   else if (r.st === 'failed') body = '<div class="alert alert-warning py-2 mb-0">' + E(bmtfErr_(r.err)) + '<div class="small">التحويل ما اتقدّمش للبنك.</div></div>';

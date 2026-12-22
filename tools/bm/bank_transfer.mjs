@@ -15,6 +15,8 @@
 //   ⇒ لقطات مغطّاة (مخزن خاص bm-dry) + تسجيل الطلبات (مسار مخفي + أسماء الحقول/الرؤوس بس) في التقرير ⇒ خروج دايماً.
 //   الحارس الجاف (tf_dry.mjs) في الكود: رفض أي ضغطة على تأكيد/تقديم/OTP/إرسال/طلب رمز (السكربت + الصفحة نفسها) + منع أي طلب لمسار OTP/تأكيد/تقديم
 //   (حتى GET) وأي كتابة على تحويل/مستفيد. الوضع ده ما بيلمسش p2.bm_tf_submit ولا حالة الطلب (bm_tx_out_state/OTP/التقديم مقفولين فيه).
+//  (930 · bmsub · 765) 🚀 لو مفيش مسار API متسجّل (الإنتاج) ⇒ التقديم **من شاشة البنك** (uiSubmit): تعبئة زي الجاف ⇒ «استمر» ⇒ مراجعة/مطابقة ⇒ «تأكيد» ⇒ رمز تطبيق التوكين ⇒ تأكيد واحد.
+//   الحارس بالمراحل (SUB): كتابة واحدة بس في المرحلة الأخيرة · الأقفال: BM_TF_SUBMIT=1 + p2.bm_tf_submit + المدير (765) + المبلغ ≤ p2.bm_tf_cap.
 import { createRequire } from 'node:module';
 import * as L from './lib.mjs';
 import * as D from './tf_dry.mjs';
@@ -26,7 +28,7 @@ const DRY = env.BM_DRY === '1';
 const JOB = Number(env.JOB_ID || 0);
 const T0 = Date.now();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const OTP_MS = DRY && Number(env.BM_TF_OTP_MS) > 0 ? Number(env.BM_TF_OTP_MS) : 90000;   // نافذة الـOTP (الاختبار بس بيقصّرها)
+const OTP_MS = DRY && Number(env.BM_TF_OTP_MS) > 0 ? Number(env.BM_TF_OTP_MS) : 180000;   // (930) 3 د (القاعدة 765 بقت 180 ث)   // نافذة الـOTP (الاختبار بس بيقصّرها)
 // (761) التجربة الجافة: من مدخل الـworkflow (dry=1) — أو لو القاعدة رجّعت mode='dry'. أي واحد فيهم ⇒ جاف (الأمان بيكسب).
 const DRYRUN = env.BM_TF_DRYRUN === '1';
 let DRY_MODE = DRYRUN;
@@ -78,7 +80,15 @@ function guardBump(kind, method, url, rule) {
 }
 async function guardRoute(route) {
   const rq = route.request(), m = String(rq.method()).toUpperCase(), u = rq.url();
-  if (DRY_MODE) {   // (761) الحارس الجاف قبل أي حاجة: OTP/تأكيد/تقديم بأي طريقة + أي كتابة على تحويل/مستفيد ⇒ abort + تسجيل الشكل (من غير قيم)
+  if (SUB.on && sameOrigin(u) && !['GET', 'HEAD', 'OPTIONS'].includes(m)) {   // (930) وضع التقديم من الشاشة: كتابة الصفحة بالمرحلة (الدخول/الخروج زي ما هم)
+    const g0 = L.guard(m, u, ORIGIN);
+    if (!(g0.ok && NONGET_OK.has(g0.rule))) {
+      if (subGuard(rq, m, u)) { guardBump('allowed', m, u, 'sub-' + (SUB.final && SUB.final.rq === rq ? 'final' : SUB.stage)); log('SUB-ALLOW ' + m + ' ' + L.maskUrlForLog(u)); return route.continue(); }
+      if (guardBump('blocked', m, u, 'sub-' + SUB.stage)) log('SUB-BLOCK ' + m + ' ' + L.maskUrlForLog(u) + ' (' + SUB.stage + ')');
+      return route.abort('blockedbyclient');
+    }
+  }
+  if (DRY_MODE || (SUB.on && SUB.stage === 'fill')) {   // (761) الحارس الجاف قبل أي حاجة: OTP/تأكيد/تقديم بأي طريقة + أي كتابة على تحويل/مستفيد ⇒ abort + تسجيل الشكل (من غير قيم)
     const dn = D.dryNet(m, u, ORIGIN);
     if (dn.block) { netMark(rq, dn.rule); if (guardBump('blocked', m, u, dn.rule)) log('DRY-BLOCK ' + m + ' ' + L.maskUrlForLog(u) + ' (' + dn.rule + ')'); return route.abort('blockedbyclient'); }
   }
@@ -328,14 +338,19 @@ let SHOT_SEC = [];
 async function shot(step, extra) {
   if (!page || page.isClosed() || R.dry.shots.length >= 10) return;
   // التغطية الأول (fail-closed): لو تعليم العناصر الحساسة فشل ⇒ مفيش لقطة · extra = صفوف القايمة المفتوحة (تتغطّى كلها)
-  const n = await page.evaluate(D.markSensitive, extra ? { sec: SHOT_SEC, extra } : SHOT_SEC).catch(() => -1);
+  const n = await page.evaluate(D.markSensitive, { sec: SHOT_SEC, extra: extra || '', ovl: OVL_SEL }).catch(() => -1);
   if (n < 0) { R.dry.shots.push({ step, st: 'mask-fail' }); return; }
+  const leak = await page.evaluate(D.shotAudit, OVL_SEL).catch(() => -1);   // (930) لازم 0 — لو لقى حاجة بيغطّيها ويسجّلها
+  if (leak < 0) { R.dry.shots.push({ step, st: 'mask-fail' }); return; }
+  if (leak > 0) R.dry.mask_leak = (R.dry.mask_leak || 0) + leak;
+  const uncov = await page.evaluate(D.shotCover, OVL_SEL).catch(() => -1);   // فحص هندسي: نص مقري في درج/كارت برا الغطا ⇒ مفيش لقطة
+  if (uncov !== 0) { R.dry.shots.push({ step, st: 'mask-fail', uncov }); return; }
   let buf = null;
   try { buf = await page.screenshot({ type: 'jpeg', quality: 60, mask: [page.locator('[data-bmdry-m]')], maskColor: '#334155', animations: 'disabled', timeout: 15000 }); }
   catch (e) { R.dry.shots.push({ step, st: 'shot-err' }); return; }
   const path = 'dry/j' + JOB + '/' + String(R.dry.shots.length + 1).padStart(2, '0') + '-' + step + '.jpg';
   const ok = await dryUpload(path, buf);
-  R.dry.shots.push({ step, st: ok ? 'ok' : 'upload-fail', path: ok ? path : undefined, kb: Math.round(buf.length / 1024), masked: n });
+  R.dry.shots.push({ step, st: ok ? 'ok' : 'upload-fail', path: ok ? path : undefined, kb: Math.round(buf.length / 1024), masked: n, ...(leak ? { leak } : {}) });
 }
 // تنضيف لقطات التجارب القديمة: بنسيب آخر تجربتين غير الحالية (المخزن خاص — ده توفير مساحة بس)
 async function dryCleanup() {
@@ -677,10 +692,150 @@ async function dryRun(tx, base) {
   if (R.dry.form) R.dry.deny_buttons = R.dry.form.buttons.filter((b) => D.clickDenied(b.t + ' ' + b.type).deny).map((b) => b.t).slice(0, 10);
   // ⛔ هنا التجربة بتقف: مفيش ضغطة على «التالي/تأكيد/إرسال/طلب رمز» ولا أي طلب كتابة
   st('stop', 'before-confirm');
-  if (SELFTEST) await drySelfTest(tx);
+  if (SELFTEST && DRY_MODE) await drySelfTest(tx);
   await sleep(1200);
   R.dry.page_blocked = await page.evaluate(() => window.__bmdryBlocked || 0).catch(() => -1);
   return true;
+}
+// ===== (930 · bmsub) 🚀 التقديم من الشاشة (موافقة المالك: «موافق على بناء التقديم من الشاشة») =====
+//  نفس خطوات التجربة الجافة (الحساب/المستفيد/المبلغ/الوصف) ⇒ «استمر» (مرة) ⇒ قراءة شاشة المراجعة ومطابقتها بالمسودة (أي اختلاف ⇒ رجوع من غير تأكيد)
+//   ⇒ «تأكيد» (مرة · قايمة نصوص مظبوطة) ⇒ خانة الرمز ظهرت ⇒ otp_wait ⇒ الرمز من تطبيق التوكين (bm_otp_take — بيتمسح فوراً) ⇒ كتابته ⇒ ضغطة تأكيد أخيرة (مرة)
+//   ⇒ النتيجة (مرجع/«في انتظار موافقة الأدمن») ⇒ submitted | failed | unknown ⇒ خروج.
+//  الحارس بالمراحل: fill = زي الجاف (مفيش كتابة) · continue ≤4 كتابات · confirm ≤3 · final = **كتابة واحدة بس** · بعدها مفيش أي كتابة
+//   (أي مرحلة: مفيش طلب «إعادة إرسال/SMS») · شكل كل كتابة (المسار المخفي + أسماء الحقول/الرؤوس، من غير قيم) في report.tx.writes
+const SUB = { on: false, stage: 'fill', writes: [], final: null, clicks: {} };
+const SUB_CONFIRM = ['تأكيد', 'تأكيد التحويل', 'تأكيد العملية', 'تأكيد الطلب', 'تنفيذ', 'تنفيذ التحويل', 'Confirm', 'Submit'];
+const SUB_FINAL = [...SUB_CONFIRM, 'تحقق', 'متابعة', 'إرسال', 'ارسال', 'Verify'];
+const SUB_BACK = ['رجوع', 'الرجوع', 'إلغاء', 'الغاء', 'إلغاء العملية', 'تعديل', 'Back', 'Cancel'];
+const SUB_MAX = { continue: 4, confirm: 3, final: 1 };
+const SUB_NEVER = /(^|[/_.-])(resend|re-send|send-?(code|otp|sms)|sms)([/_.?-]|$)|beneficiar[\w-]*\/(add|create|new)/i;
+const SUB_DENY_CLICK = /مستفيد\s*جديد|(إضافة|اضافة|أضف|اضف)\s*مستفيد|new[\s_-]*benef|add[\s_-]*benef|resend|إعادة\s*(إرسال|ارسال)|اعادة\s*(إرسال|ارسال)/i;
+const OTP_SEL = 'input[autocomplete="one-time-code"], input[name*="otp" i], input[id*="otp" i], input[formcontrolname*="otp" i], input[placeholder*="otp" i], input[placeholder*="رمز"], input[aria-label*="رمز"], input[aria-label*="otp" i], input[formcontrolname*="token" i], input[name*="token" i]';
+const REF_RX = /(رقم\s*المرجع|الرقم\s*المرجعي|المرجع|رقم\s*العملية|رقم\s*الطلب|reference(\s*(no|number))?|ref\.?)\s*[:#\-]?\s*([A-Za-z0-9][A-Za-z0-9\-_.]{3,39})/i;
+const PEND_RX = /في\s*انتظار|بانتظار|قيد\s*(الموافقة|المراجعة)|pending|تم\s*(إرسال|ارسال|تقديم|تسجيل)|بنجاح/i;
+function subGuard(rq, m, u) {   // كتابة لنفس الموقع (غير الدخول/الخروج) في وضع التقديم ⇒ true = عدّيها
+  let p = ''; try { p = new URL(u).pathname; } catch { /* */ }
+  const lim = SUB_MAX[SUB.stage] || 0, n = SUB.writes.filter((w) => w.stage === SUB.stage && w.ok).length;
+  const ok = lim > 0 && n < lim && /\/api\//.test(p) && !SUB_NEVER.test(p);
+  let body = null; try { body = D.bodyShape(rq.postData() || '', rq.headers()['content-type']); } catch { /* */ }
+  const rec = { stage: SUB.stage, m, p: D.maskedPath(u), body, hdr: Object.keys(rq.headers()).filter((k) => L.safeKey(k) && !/^(cookie|authorization|user-agent|accept|accept-language|content-length|referer|origin|sec-)/i.test(k)).slice(0, 20), ok };
+  if (SUB.writes.length < 24) SUB.writes.push(rec);
+  if (ok && SUB.stage === 'final') { SUB.final = { rq, rec }; SUB.stage = 'done'; }   // كتابة واحدة بس في المرحلة الأخيرة ⇒ بعدها مفيش
+  return ok;
+}
+async function subClick(list, why) {
+  if (SUB.clicks[why]) throw new Stop('guard', 'sub-click-twice:' + why);
+  const b = await findExact(list);
+  if (!b) return { st: 'not-found' };
+  if (b.dis) return { st: 'disabled' };
+  const loc = page.locator('[data-bmdry-b="1"]').first();
+  const info = await loc.evaluate(D.elemInfo).catch(() => null);
+  if (SUB_DENY_CLICK.test(JSON.stringify(info || ''))) { R.tx.refused = why; throw new DryRefuse(why, 'sub-deny'); }
+  SUB.clicks[why] = 1;
+  try { await loc.click({ timeout: 8000 }); } catch (e) { if (e instanceof Stop) throw e; return { st: 'click-fail' }; }
+  return { st: 'ok' };
+}
+async function pageText() {
+  const t = await page.evaluate(() => String(document.body.innerText || '')).catch(() => '');
+  return t.replace(/[٠-٩]/g, (c) => String(c.charCodeAt(0) - 0x660)).replace(/[۰-۹]/g, (c) => String(c.charCodeAt(0) - 0x6f0)).replace(/[٬،]/g, ',').replace(/٫/g, '.');
+}
+const t4of = (s) => String(s || '').replace(/\W/g, '').slice(-4);
+const tailIn = (t, x) => !!x && new RegExp('(^|\\D)' + x + '(?!\\d)').test(t);
+function amtIn(t, amt) {
+  const s = t.replace(/,/g, ''), a = Number(amt); if (!(a > 0)) return false;
+  const vs = [a.toFixed(2)]; if (Number.isInteger(a)) vs.push(String(a)); else if (a.toFixed(2) !== String(a)) vs.push(String(a));
+  return vs.some((v) => new RegExp('(^|[^\\d.])' + v.replace('.', '\\.') + '(?![\\d])').test(s));
+}
+const numAfter = (t, rx) => { const m = rx.exec(t.replace(/,/g, '')); if (!m) return null; const v = Number(m[m.length - 2] || m[m.length - 1]); return isFinite(v) ? v : null; };
+async function readReview(tx) {
+  const t = await pageText(), b = tx.benef || {}, norm = (s) => String(s || '').replace(/\s+/g, '').toLowerCase(), tn = norm(t);
+  const r = { amount: amtIn(t, tx.amount), acct: tailIn(t, t4of(tx.from)),
+    benef: tailIn(t, t4of(b.acct)) ? 'tail' : [b.nick, b.name].some((x) => norm(x).length >= 3 && tn.includes(norm(x))) ? 'name' : '' };
+  r.fees = numAfter(t, /(رسوم|الرسوم|مصاريف|المصاريف|العمولة|fees?|charges?)[^\d\n]{0,30}(\d+(\.\d+)?)/i);
+  const tot = numAfter(t, /(الإجمالي|الاجمالي|إجمالي|اجمالي|total)[^\d\n]{0,30}(\d+(\.\d+)?)/i);
+  r.total_ok = tot == null ? null : Math.abs(tot - Number(tx.amount) - (r.fees || 0)) < 0.01 || Math.abs(tot - Number(tx.amount)) < 0.01;
+  r.ok = r.amount && r.acct && !!r.benef && r.total_ok !== false;
+  return r;
+}
+async function otpInputs() {   // خانة واحدة أو خانات رقم-رقم (≥4 · maxlength=1)
+  const one = page.locator(OTP_SEL).filter({ visible: true });
+  const boxes = page.locator('input[maxlength="1"]').filter({ visible: true });
+  const nb = await boxes.count().catch(() => 0);
+  if (nb >= 4 && nb <= 8) return { kind: 'boxes', loc: boxes, n: nb };
+  if (await one.count().catch(() => 0)) return { kind: 'one', loc: one.first(), n: 1 };
+  return null;
+}
+async function subBack(why) {   // رجوع/إلغاء من غير تأكيد (الكتابة مقفولة في المرحلة دي)
+  SUB.stage = 'done';
+  const r = await subClick(SUB_BACK, 'back').catch((e) => { if (e instanceof DryRefuse) throw e; return { st: 'err' }; });
+  R.tx.back = why + ':' + r.st; log('sub back (' + why + ') ' + r.st);
+  await page.waitForLoadState('networkidle', { timeout: 6000 }).catch(() => {});
+}
+// ⇒ { st: 'submitted'|'failed'|'unknown'|'cancelled'|'otp-timeout', why, ref }
+async function uiSubmit(tx, base, cut) {
+  R.dry = { kind: tx.kind, steps: [], shots: [], refused: [], clicks: 0, allowed_clicks: [], sub: true };
+  SUB.on = true; SUB.stage = 'fill';
+  const okForm = await dryRun(tx, base);   // نفس التعبئة (مفيش كتابة في المرحلة دي)
+  const stp = Object.fromEntries(R.dry.steps.map((x) => [x.s, x.st]));
+  if (!okForm) return { st: 'failed', why: 'no-form' };
+  if (R.dry.halt) return { st: 'failed', why: R.dry.halt };
+  for (const k of ['account', 'benef', 'amount']) if (stp[k] !== 'ok') return { st: 'failed', why: 'fill-' + k + ':' + stp[k] };
+  if (!['ok', 'skipped-optional'].includes(stp.reason)) return { st: 'failed', why: 'reason-' + stp.reason };
+  // ① «استمر» (مرة)
+  SUB.stage = 'continue'; curPage = 'sub-continue';
+  const c1 = await subClick(D.DRY_CONTINUE, 'continue');
+  if (c1.st !== 'ok') return { st: 'failed', why: 'continue-' + c1.st };
+  await page.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {});
+  let cf = null; for (let w = 0; w < 30 && !(cf = await findExact(SUB_CONFIRM)); w++) await sleep(500);
+  await shot('review');
+  if (!cf) { R.tx.review = { found: false, form: await page.evaluate(D.readFormShape).catch(() => null) }; await subBack('no-review'); return { st: 'failed', why: 'review-not-found' }; }
+  const rv = await readReview(tx); R.tx.review = rv;
+  if (!rv.ok) { await subBack('mismatch'); return { st: 'failed', why: 'review-mismatch:' + ['amount', 'acct', 'benef'].filter((k) => !rv[k]).concat(rv.total_ok === false ? ['total'] : []).join('+') }; }
+  // ② «تأكيد» (مرة) ⇒ خانة الرمز
+  SUB.stage = 'confirm'; curPage = 'sub-confirm';
+  const c2 = await subClick(SUB_CONFIRM, 'confirm');
+  if (c2.st !== 'ok') { await subBack('confirm-' + c2.st); return { st: 'failed', why: 'confirm-' + c2.st }; }
+  let oi = null; for (let w = 0; w < 50 && !(oi = await otpInputs()); w++) await sleep(500);
+  SUB.stage = 'otp';   // مفيش كتابة لحد ما الرمز يتكتب
+  await shot('otp');
+  if (!oi) { R.tx.otp_field = false; R.tx.page_msg = await pageMsg(); await subBack('no-otp-field'); return { st: 'failed', why: 'no-otp-field' }; }
+  R.tx.otp_field = oi.kind + ':' + oi.n;
+  // ③ الرمز من صاحب الطلب (تطبيق التوكين) ⇒ bm_otp_take (بيتمسح من القاعدة لحظة الاستلام)
+  const s1 = await txState('otp_wait', '', '', { ...(cut ? { cutoff: cut } : {}), ...(rv.fees != null ? { fees: String(rv.fees) } : {}) });
+  if (!s1.ok) { await subBack('otp-wait-refused'); return { st: 'failed', why: String(s1.err || 'state').slice(0, 30), noState: true }; }
+  log('waiting for OTP (soft token)');
+  const otp = await waitOtp();
+  if (!otp) { await subBack('no-otp'); return R.otp.stop ? { st: 'cancelled', why: R.otp.stop, noState: true } : { st: 'otp-timeout', why: 'otp-timeout' }; }
+  if (!/^[0-9]{6,8}$/.test(otp)) { await subBack('otp-format'); return { st: 'failed', why: 'otp-format' }; }
+  curPage = 'sub-otp';
+  try {
+    if (oi.kind === 'boxes') { for (let i = 0; i < Math.min(oi.n, otp.length); i++) await oi.loc.nth(i).fill(otp[i]); }
+    else { await oi.loc.fill(''); await oi.loc.pressSequentially(otp, { delay: 40 }); }
+  } catch (e) { await subBack('otp-type'); return { st: 'failed', why: 'otp-type' }; }
+  await sleep(600);
+  // ④ ضغطة التأكيد الأخيرة (مرة) ⇒ كتابة واحدة بس
+  SUB.stage = 'final'; curPage = 'sub-final';
+  const c3 = await subClick(SUB_FINAL, 'final');
+  if (c3.st !== 'ok') { SUB.stage = 'done'; return { st: 'failed', why: 'final-' + c3.st }; }
+  for (let w = 0; w < 30 && !SUB.final; w++) await sleep(500);
+  if (SUB.stage === 'final') SUB.stage = 'done';
+  if (!SUB.final) { R.tx.page_msg = await pageMsg(); return { st: 'failed', why: 'no-final-request' }; }
+  R.tx.posted = 1; R.tx.req = SUB.final.rec;
+  let rs = null; try { rs = await SUB.final.rq.response(); } catch { /* */ }
+  let j = null; const http = rs ? rs.status() : 0;
+  if (rs) { try { j = await rs.json(); } catch { /* */ } }
+  R.tx.http = http; R.tx.resp_keys = j && typeof j === 'object' ? D.keyShape(j).slice(0, 30) : [];
+  await page.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {}); await sleep(1500);
+  const t = await pageText(), msg = await pageMsg();
+  const m = REF_RX.exec(t); const ref = refOf(j) || (m ? m[m.length - 1] : '');
+  const pend = PEND_RX.test(t) || /pending/i.test(JSON.stringify(j || ''));
+  R.tx.result = { has_ref: !!ref, pending: pend, msg: msg ? String(msg).replace(/\d{4,}/g, '#').slice(0, 120) : '' };
+  await shot('result');
+  if (!rs || http === 0 || http >= 500) return { st: 'unknown', why: 'bank-http-' + http };
+  if (http >= 400) return { st: 'failed', why: 'bank-reject' + (R.tx.result.msg ? ':' + R.tx.result.msg.slice(0, 80) : '') };
+  if (ref || pend) return { st: 'submitted', ref };
+  if (await otpInputs()) return { st: 'failed', why: 'bank-reject' + (R.tx.result.msg ? ':' + R.tx.result.msg.slice(0, 80) : '') };   // الرمز غلط والخانة لسه ظاهرة
+  return { st: 'unknown', why: 'no-result' };
 }
 // اختبار الحارس (محلي بس — BM_DRY=1): كل طبقة لوحدها لازم تمنع
 async function drySelfTest(tx) {
@@ -759,8 +914,8 @@ function summary(st, stop) {
     const AR = { open: 'الشاشة', account: 'الحساب', benef: 'المستفيد', amount: 'المبلغ', reason: 'الوصف' };
     const s = R.dry.steps.filter((x) => AR[x.s]).map((x) => AR[x.s] + ' ' + (x.st === 'ok' ? '✓' : x.st === 'empty' || x.st === 'skipped-optional' ? '—' : x.st === 'needs-input' ? '⚠ محتاج اختيار' : '✗'));
     const nb = (R.dry.net || []).filter((x) => x.blocked).length;
-    dr = '🧪 تجربة جافة (' + (R.dry.kind === 'ibm' ? 'داخل بنك مصر' : 'بنك محلي') + '): ' + (s.join(' · ') || 'ما بدأتش') + ' · 📸 ' + R.dry.shots.filter((x) => x.st === 'ok').length
-      + ' · طلبات ' + (R.dry.net || []).length + (nb ? ' (اتمنع ' + nb + ')' : '') + (R.dry.continue && R.dry.continue.found ? ' · «استمر» ' + (R.dry.continue.enabled ? 'مفعّل' : 'مقفول') : '') + (R.dry.steps.some((x) => x.s === 'stop' && x.st === 'before-confirm') ? ' · وقفت قبل التأكيد ✓' : R.dry.halt ? ' · وقفت: ' + (R.dry.halt === 'account-no-match' ? 'مالقاش الحساب في القايمة' : R.dry.halt) : '') + (R.dry.refused.length ? ' · ⛔ ضغطة اترفضت' : '');
+    dr = (R.dry.sub ? '🚀 من الشاشة (' : '🧪 تجربة جافة (') + (R.dry.kind === 'ibm' ? 'داخل بنك مصر' : 'بنك محلي') + '): ' + (s.join(' · ') || 'ما بدأتش') + ' · 📸 ' + R.dry.shots.filter((x) => x.st === 'ok').length
+      + ' · طلبات ' + (R.dry.net || []).length + (nb ? ' (اتمنع ' + nb + ')' : '') + (R.dry.continue && R.dry.continue.found ? ' · «استمر» ' + (R.dry.continue.enabled ? 'مفعّل' : 'مقفول') : '') + (!R.dry.sub && R.dry.steps.some((x) => x.s === 'stop' && x.st === 'before-confirm') ? ' · وقفت قبل التأكيد ✓' : R.dry.halt ? ' · وقفت: ' + (R.dry.halt === 'account-no-match' ? 'مالقاش الحساب في القايمة' : R.dry.halt) : '') + (R.dry.refused.length ? ' · ⛔ ضغطة اترفضت' : '');
   }
   return [lg, bn, tx, dr, lo, st !== 'ok' && stop ? 'وقف: ' + stop : ''].filter(Boolean).join(' · ');
 }
@@ -797,9 +952,9 @@ async function main() {
   ORIGIN = base.origin; R.host = base.host;
   const user = String(cfg.user || ''), pw = String(cfg.pw || ''); cfg.user = null; cfg.pw = null; addSecret(user); addSecret(pw);
   const tx = cfg.tx || null;
-  if (R.dry && tx) { R.dry.kind = tx.kind; SHOT_SEC = [user, tx.from, String(tx.amount), Number(tx.amount).toFixed(2), Number(tx.amount).toLocaleString('en-US'), tx.reason, ...(tx.benef ? [tx.benef.acct, tx.benef.nick, tx.benef.name] : [])].map((x) => String(x == null ? '' : x).trim()).filter((x) => x.length >= 3); }
+  if (tx) { if (R.dry) R.dry.kind = tx.kind; SHOT_SEC = [user, tx.from, String(tx.amount), Number(tx.amount).toFixed(2), Number(tx.amount).toLocaleString('en-US'), tx.reason, ...(tx.benef ? [tx.benef.acct, tx.benef.nick, tx.benef.name] : [])].map((x) => String(x == null ? '' : x).trim()).filter((x) => x.length >= 3); }
   if (tx) { addSecret(tx.from); addSecret(String(tx.amount)); addSecret(Number(tx.amount).toFixed(2)); if (tx.benef) for (const k of ['acct', 'id', 'nick', 'name']) addSecret(tx.benef[k]); if (tx.reason) addSecret(tx.reason); }
-  const LIMIT = 6 * 60e3;
+  const LIMIT = (R.mode === 'tx' ? 10 : 6) * 60e3;   // (930) التقديم من الشاشة: تعبئة + مراجعة + 3 د للرمز
   const wd = setTimeout(() => { timedOut = true; log('timeout'); }, LIMIT);
   const hard = setTimeout(() => { log('hard timeout'); process.exit(3); }, LIMIT + 120e3);
   process.on('SIGTERM', () => { timedOut = true; }); process.on('SIGINT', () => { timedOut = true; });
@@ -813,7 +968,7 @@ async function main() {
     if (DRY_MODE) await ctx.addInitScript(D.PAGE_GUARD);   // (761) حارس الضغط جوه الصفحة (بيتسلّح بعد الدخول)
     page = await ctx.newPage();
     page.on('request', onRequest); page.on('response', onResponse);
-    if (DRY_MODE) { page.on('request', onDryRequest); page.on('response', onDryResponse); }
+    if (DRY_MODE || R.mode === 'tx') { page.on('request', onDryRequest); page.on('response', onDryResponse); }   // (930) + التقديم من الشاشة (كروت الحسابات من data[])
     try { await doLogin(base, user, pw); }
     catch (eL) {
       // (929b) البنك رد «success» بس الصفحة فضلت على الدخول (#470/#513 — عارض من البنك) ⇒ خروج + صفحة جديدة + 15 ث ⇒ محاولة دخول تانية **واحدة بس**
@@ -829,7 +984,7 @@ async function main() {
       await sleep(Number(env.BM_TF_RETRY_MS) >= 0 && DRY ? Number(env.BM_TF_RETRY_MS) : 15000);
       page = await ctx.newPage();
       page.on('request', onRequest); page.on('response', onResponse);
-      if (DRY_MODE) { page.on('request', onDryRequest); page.on('response', onDryResponse); }
+      if (DRY_MODE || R.mode === 'tx') { page.on('request', onDryRequest); page.on('response', onDryResponse); }
       R.login = { st: 'not-run', retry: first };
       await doLogin(base, user, pw);
     }
@@ -851,11 +1006,23 @@ async function main() {
     // ② الطلب
     if (R.mode === 'tx') {
       curPage = 'tx';
-      const why0 = !tx || !tx.benef ? 'no-tx' : !rows.some((b) => b.kind === tx.benef.kind && b.id === tx.benef.id && b.acct === tx.benef.acct) ? 'benef-not-in-bank' : submitReady(tx.kind, cfg.submit_on === true);
+      const UI = !!(tx && SUBMIT[tx.kind] && !SUBMIT[tx.kind].ep);   // (930) مفيش مسار API متسجّل ⇒ التقديم من الشاشة (الاختبارات القديمة بمسار وهمي بتفضل على الـAPI)
+      const cap = Number(cfg.cap) > 0 ? Number(cfg.cap) : 200000;
+      const why0 = !tx || !tx.benef ? 'no-tx' : !rows.some((b) => b.kind === tx.benef.kind && b.id === tx.benef.id && b.acct === tx.benef.acct) ? 'benef-not-in-bank'
+        : UI ? (!SUBMIT[tx.kind] ? 'kind' : env.BM_TF_SUBMIT !== '1' ? 'submit-off-env' : cfg.submit_on !== true ? 'submit-off' : !(Number(tx.amount) > 0 && Number(tx.amount) <= cap) ? 'cap' : '')
+        : submitReady(tx.kind, cfg.submit_on === true);
+      R.tx.ui = UI;
       if (why0) { R.tx.st = 'failed'; R.tx.why = why0; await txState('failed', '', why0); txFinal = 'failed'; log('tx not submitted: ' + why0); }
       else {
         let cut = null;
         try { const cr = await apiGet('outside-transfer/general/cutoff?transferType=' + (tx.kind === 'ibm' ? 'IBM' : 'ACH')); if (cr.st < 400 && cr.j) cut = String(cr.j.message || cr.j.time || '').replace(/\s+/g, ' ').slice(0, 200); R.tx.cutoff_http = cr.st; } catch (eC) { if (eC instanceof Stop) throw eC; R.tx.cutoff_err = safeErr(eC); }
+        if (UI) {
+          const r = await uiSubmit(tx, base, cut);
+          R.tx.st = r.st === 'otp-timeout' ? 'otp-timeout' : r.st; R.tx.why = r.why || ''; R.tx.writes = SUB.writes;
+          if (r.st === 'submitted') { R.tx.has_ref = !!r.ref; const s2 = await txState('submitted', r.ref || '', ''); if (!s2.ok) R.tx.state_err = String(s2.err || '').slice(0, 30); }
+          else if (!r.noState) await txState(r.st === 'unknown' ? 'unknown' : 'failed', '', r.why || r.st);
+          txFinal = R.tx.st;
+        } else {
         const s1 = await txState('otp_wait', '', '', cut ? { cutoff: cut } : null);
         if (!s1.ok) { R.tx.st = 'failed'; R.tx.why = String(s1.err || 'state').slice(0, 30); txFinal = 'failed'; log('otp_wait refused: ' + R.tx.why); }
         else {
@@ -880,6 +1047,7 @@ async function main() {
             txFinal = R.tx.st;
           }
         }
+        }   // (930) !UI
       }
       if (txFinal && txFinal !== 'submitted') { st = 'failed'; stop = R.tx.why || txFinal; }
     }
@@ -888,7 +1056,7 @@ async function main() {
     else { st = 'failed'; stop = timedOut ? 'timeout' : 'error'; R.stop = { reason: stop, detail: safeErr(e), page: curPage }; if (R.login.st === 'not-run') R.login.st = 'error'; }
     if (R.benef.st === 'not-run') R.benef.st = 'skip';
     // الطلب لسه ما اتقدّمش (أو اتقدّم والنتيجة مش معروفة) ⇒ حالته في القاعدة
-    if (R.mode === 'tx' && !txFinal) { const posted = !!R.tx.posted; R.tx.st = posted ? 'unknown' : 'failed'; await txState(R.tx.st, '', 'stop:' + stop).catch(() => {}); }
+    if (R.mode === 'tx' && !txFinal) { const posted = !!R.tx.posted || !!SUB.final; R.tx.writes = SUB.writes; R.tx.st = posted ? 'unknown' : 'failed'; await txState(R.tx.st, '', 'stop:' + stop).catch(() => {}); }
     log('stop: ' + stop);
   } finally {
     ARM = null;

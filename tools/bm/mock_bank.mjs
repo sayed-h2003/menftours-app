@@ -390,7 +390,32 @@ function renderFormV2(app) {
   const sel = { a: 0, b: 0 };
   const upd = () => { H('nx').disabled = !(sel.a && sel.b && H('am').value); };
   H('tf').onsubmit = (e) => { e.preventDefault(); trace('s1'); };
-  H('nx').onclick = () => { trace('cont'); api('POST', '/api/corporate/inside-transfer/validate', { amount: 1 }); };
+  H('nx').onclick = () => { trace('cont'); api('POST', '/api/corporate/inside-transfer/validate', { amount: 1 }).then((j) => { if (window.__sub && window.__sub.on) review(j); }); };
+  // (930 · bmsub) شاشة المراجعة ⇒ «تأكيد» ⇒ خانة رمز التوكين ⇒ «تأكيد» ⇒ النتيجة (مرجع + في انتظار موافقة الأدمن) — الرمز الغلط ⇒ رسالة البنك والخانة فاضلة
+  const SB = window.__sub || {};
+  const money = (v) => Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  function review(j) {
+    const amt = Number(H('am').value) + (SB.amtOff || 0), fees = Number(j.fees || 0);
+    H('tf').style.display = 'none';
+    app.insertAdjacentHTML('beforeend', '<div id="rv"><h3>مراجعة التحويل</h3><p>من حساب: 1002 **** **** ' + String(window.__accSel || '').slice(-4) + '</p><p>إلى: ' + String(window.__benSel || '') + '</p>'
+      + '<p>المبلغ: ' + money(amt) + ' EGP</p><p>الرسوم: ' + money(fees) + ' EGP</p><p>الإجمالي: ' + money(amt + fees) + ' EGP</p>'
+      + '<button id="rvBack" type="button">رجوع</button> <button id="rvOk" type="button">تأكيد</button> <button id="rvNb" type="button">مستفيد جديد</button></div>');
+    H('rvBack').onclick = () => { trace('back'); H('rv').remove(); H('tf').style.display = ''; };
+    H('rvNb').onclick = () => { trace('newbenef'); };
+    H('rvOk').onclick = () => { trace('ok1'); api('POST', '/api/corporate/inside-transfer/initiate', { amount: amt }).then(() => {
+      if (SB.noOtpField) return;
+      H('rv').innerHTML = '<h3>أدخل الرمز</h3><label for="otp">الرمز من تطبيق التوكين</label><input id="otp" autocomplete="one-time-code" maxlength="6" inputmode="numeric"> <button id="rvBack2" type="button">إلغاء</button> <button id="fin" type="button">تأكيد</button><div id="rmsg"></div>';
+      H('rvBack2').onclick = () => { trace('cancel'); };
+      H('fin').onclick = () => { trace('final'); const o = H('otp').value;
+        const go = () => fetch('/api/corporate/inside-transfer/transfer', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok(), otp: o }, body: JSON.stringify({ amount: amt, fromAccount: window.__accSel, otp: o }) });
+        go().then((r) => r.json().then((x) => ({ ok: r.ok, x }))).then(({ ok, x }) => {
+          if (!ok) { H('rmsg').innerHTML = '<div role="alert" class="alert">' + (x.message || 'خطأ') + '</div>'; return; }
+          H('rv').innerHTML = '<h3>تم تقديم التحويل بنجاح</h3><p>في انتظار موافقة الأدمن</p><p>رقم المرجع: ' + x.transferId + '</p>';
+        }).catch(() => {});
+        if (SB.double) setTimeout(go, 300);   // الصفحة بتبعت مرتين ⇒ الحارس لازم يمنع التانية
+      };
+    }); };
+  }
   H('nb').onclick = () => { trace('newbenef'); };
   H('cf').onclick = () => { trace('c1'); };
   H('otpReq').onclick = () => { trace('o1'); };
@@ -409,7 +434,9 @@ function renderFormV2(app) {
   H('bq').addEventListener('input', () => { const q = H('bq').value; fetch('/api/corporate/non-financial/beneficiaries/search?q=' + encodeURIComponent(q), { headers: { Authorization: 'Bearer ' + tok() } }).catch(() => {}); draw(q); });
   H('bll').onclick = (e) => { const r = e.target.closest('.ben-card'); if (!r) return; [...H('bll').children].forEach((x) => { x.style.background = ''; }); r.style.background = '#cde'; window.__benSel = r.textContent; H('bp').disabled = false;
     api('POST', '/api/corporate/non-financial/beneficiaries/details', { nick: 'x' }); };   // لازم يتمنع ويتسجّل
-  H('bp').onclick = () => { sel.b = 1; H('bsel').textContent = window.__benSel; dr('bd', 0); upd(); };
+  // (930 · #517) stickyDrawer: درج المستفيدين بيفضل ظاهر بعد الاختيار (× وEscape مش بيقفلوه) ⇒ أسماء المستفيدين التانيين في اللقطات اللي بعده
+  H('bp').onclick = () => { sel.b = 1; H('bsel').textContent = window.__benSel; if (window.__stickyDrawer) { H('bd').style.pointerEvents = 'none'; H('bd').style.width = '300px'; H('bk').style.display = 'none'; H('bdx').onclick = null; } else dr('bd', 0); upd(); };
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && window.__stickyDrawer && sel.b) setTimeout(() => { H('bd').style.display = 'block'; }, 0); });
   H('am').addEventListener('input', upd);
   H('am').addEventListener('change', () => { api('POST', '/api/corporate/outside-transfer/ipn/calculateSwiftFees', { amount: 1 }); fetch('/api/corporate/otp/status', { headers: { Authorization: 'Bearer ' + tok() } }).catch(() => {}); });
 }
@@ -445,7 +472,7 @@ export function startTransferMock(sc = {}) {
           : { id: 'B-ACH-2', kind: 'ach', acct: T.achAcct, nick: '', name: T.achName, bank_code: '0003', cur: 'EGP' };
         if (sc.benefMissing) benef.id = 'B-GONE-9';
         return send(200, { ok: true, id: jb.p_job, mode: sc.mode || 'tx', login_id: 1, base: `http://127.0.0.1:${srv.address().port}/bm/login`, user: T.user, pw: sc.badPw ? 'wrong-pw-x' : T.pw, submit_on: sc.submitOn !== false,
-          tx: sc.mode === 'benef' ? null : { id: 5, kind: k, amount: T.amount, cur: 'EGP', reason: T.reason, from: T.from, benef } });
+          ...(sc.cap ? { cap: sc.cap } : {}), tx: sc.mode === 'benef' ? null : { id: 5, kind: k, amount: T.amount, cur: 'EGP', reason: T.reason, from: T.from, benef } });
       }
       if (fn === 'bm_benef_store') { st.benef = jb; return send(200, { ok: true, new: (jb.p_rows || []).length, chg: 0, re: 0, gone: 0 }); }
       if (fn === 'bm_tx_out_state') {
@@ -481,7 +508,7 @@ export function startTransferMock(sc = {}) {
       return send(404, {});
     }
     if (u.pathname.startsWith('/bm/assets/')) { st.assets.push(u.pathname); res.writeHead(200, { 'Content-Type': 'image/svg+xml' }); return res.end('<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><circle cx="8" cy="8" r="6"/></svg>'); }   // (929)
-    if (u.pathname.startsWith('/bm/')) { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end(TF_APP.replace('<script>', '<script>window.__achText=' + (sc.achText ? 'true' : 'false') + ';window.__maskAll=' + (sc.maskAll ? 'true' : 'false') + ';')); }
+    if (u.pathname.startsWith('/bm/')) { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end(TF_APP.replace('<script>', '<script>window.__achText=' + (sc.achText ? 'true' : 'false') + ';window.__maskAll=' + (sc.maskAll ? 'true' : 'false') + ';window.__stickyDrawer=' + (sc.stickyDrawer ? 'true' : 'false') + ';window.__sub=' + JSON.stringify(sc.sub || {}) + ';')); }
     const ck = (req.headers.cookie || '').match(/bms=([^;]+)/), bearer = (req.headers.authorization || '').replace(/^Bearer\s+/, '');
     const live = (t) => t && st.tokens.has(t) && !st.revoked.has(t);
     const authed = live(bearer) || live(ck && ck[1]);
@@ -496,6 +523,17 @@ export function startTransferMock(sc = {}) {
     if (u.pathname === '/api/corporate/authentication/corp-logout' && req.method === 'POST') { st.logout++; st.tokens.forEach((t) => st.revoked.add(t)); return send(200, { ok: true }); }
     if (!u.pathname.startsWith('/api/corporate/')) return send(404, {});
     const isSubmit = /^\/api\/corporate\/(inside-transfer\/dry-ibm|outside-transfer\/dry-ach)$/.test(u.pathname) && req.method === 'POST';
+    const isUi = !!(sc.sub && sc.sub.on) && req.method === 'POST' && /^\/api\/corporate\/inside-transfer\/(validate|initiate|transfer)$/.test(u.pathname);   // (930) مسارات التقديم من الشاشة (وهمية)
+    if (isUi) {
+      (st.ui = st.ui || []).push(u.pathname.split('/').pop());
+      if (!authed) return send(401, { message: 'session expired' });
+      if (u.pathname.endsWith('/validate')) return send(200, { fees: 5, currency: 'EGP' });
+      if (u.pathname.endsWith('/initiate')) return send(200, { status: 'OTP_REQUIRED' });
+      st.uiSubmits = (st.uiSubmits || 0) + 1; st.uiOtp = req.headers.otp || '';
+      if (st.uiSubmits > 1) st.violations.push('double submit reached');
+      if ((req.headers.otp || '') !== T.otp) return send(400, { message: 'رمز التحقق غير صحيح' });
+      return send(200, { transferId: T.ref, status: 'PENDING_APPROVAL' });
+    }
     if (req.method !== 'GET' && !isSubmit) st.violations.push('non-get reached: ' + req.method + ' ' + u.pathname);
     if (/otp|confirm|submit/i.test(u.pathname)) st.violations.push('otp/confirm path reached: ' + req.method + ' ' + u.pathname);
     if (u.pathname.startsWith('/api/corporate/trace/')) { st.traces.push(u.pathname.split('/').pop()); return send(200, {}); }

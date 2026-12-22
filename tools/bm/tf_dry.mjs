@@ -105,7 +105,7 @@ export const maskedPath = (url) => { try { return maskPath(new URL(url).pathname
 //  + أي نص فيه قيمة من القيم السرية (اسم/لقب المستفيد، الوصف…). اللقطة بعد كده بـ mask على [data-bmdry-m].
 //  (929) arg ممكن يبقى { sec, extra }: extra = selector إضافي يتغطّى كله (صفوف قوايم الحسابات/المستفيدين في لقطة القايمة)
 export function markSensitive(arg) {
-  const secrets = Array.isArray(arg) ? arg : (arg && arg.sec) || [], extra = arg && !Array.isArray(arg) ? arg.extra : '';
+  const secrets = Array.isArray(arg) ? arg : (arg && arg.sec) || [], extra = arg && !Array.isArray(arg) ? arg.extra : '', ovl = arg && !Array.isArray(arg) ? arg.ovl : '';
   document.querySelectorAll('[data-bmdry-m]').forEach((e) => e.removeAttribute('data-bmdry-m'));
   const norm = (s) => String(s || '').replace(/[٠-٩]/g, (c) => String(c.charCodeAt(0) - 0x660)).replace(/[۰-۹]/g, (c) => String(c.charCodeAt(0) - 0x6f0));
   const sec = (secrets || []).map(norm).filter((x) => x && x.length >= 3);
@@ -118,6 +118,58 @@ export function markSensitive(arg) {
   }
   document.querySelectorAll('input, textarea, select, mat-select, ng-select, [role="combobox"], [role="listbox"], [role="option"], mat-option, .ng-value, [contenteditable="true"], iframe, canvas').forEach(tag);
   if (extra) { try { document.querySelectorAll(extra).forEach(tag); } catch (e) { return -1; } }
+  // (930 · #517) أي نص جوه درج/نافذة/كارت (أسماء المستفيدين/الحسابات التانية) يتغطّى — حتى لو مفيهوش أرقام ومش من القيم السرية
+  //  المسموح يفضل مقري: نص أزرار/عناوين قصير من غير أرقام (×، «من»، «مسح»، «اختار من المستفيدين»…)
+  const ui = 'button, [role="button"], h1, h2, h3, h4, h5, mat-chip, [class*="chip"], label';
+  if (ovl !== undefined) {
+    let roots = []; try { roots = [...document.querySelectorAll((ovl ? ovl + ', ' : '') + '[data-bmdry-card], [data-bmdry-root]')]; } catch (e) { return -1; }
+    for (const r of roots) {
+      const w2 = document.createTreeWalker(r, NodeFilter.SHOW_TEXT);
+      while (w2.nextNode()) {
+        const node = w2.currentNode, t = norm(node.nodeValue).trim(), el = node.parentElement; if (!t || !el) continue;
+        if (el.closest('[data-bmdry-m]')) continue;
+        const keep = !/\d/.test(t) && t.length <= 30 && el.closest(ui) && !el.closest('[data-bmdry-card]');
+        if (!keep) tag(el);
+      }
+    }
+  }
+  return n;
+}
+// (930) فحص هندسي مستقل (بيتنفّذ قبل اللقطة): كل نص مقري ظاهر جوه درج/كارت لازم مركزه يقع جوه مستطيل عنصر متغطّي ⇒ يرجّع عدد اللي برا الغطا
+export function shotCover(ovl) {
+  const vis = (e) => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length);
+  const masks = [...document.querySelectorAll('[data-bmdry-m]')].map((e) => e.getBoundingClientRect()).filter((r) => r.width && r.height);
+  const ui = 'button, [role="button"], h1, h2, h3, h4, h5, mat-chip, [class*="chip"], label';
+  let roots = []; try { roots = [...document.querySelectorAll((ovl ? ovl + ', ' : '') + '[data-bmdry-card], [data-bmdry-root]')].filter(vis); } catch (e) { return -1; }
+  let n = 0;
+  for (const r of roots) {
+    const w = document.createTreeWalker(r, NodeFilter.SHOW_TEXT);
+    while (w.nextNode()) {
+      const t = String(w.currentNode.nodeValue || '').trim(), el = w.currentNode.parentElement;
+      if (!t || !el || !/[\p{L}\p{N}]/u.test(t) || !vis(el)) continue;
+      if (!/\d/.test(t) && t.length <= 30 && el.closest(ui) && !el.closest('[data-bmdry-card]')) continue;
+      const rg = document.createRange(); rg.selectNodeContents(w.currentNode);
+      for (const b of rg.getClientRects()) { if (!b.width || !b.height) continue; const x = b.left + b.width / 2, y = b.top + b.height / 2;
+        if (!masks.some((m) => x >= m.left && x <= m.right && y >= m.top && y <= m.bottom)) { n++; break; } }
+    }
+  }
+  return n;
+}
+// (930) فحص قبل اللقطة: عدد النصوص المقرية (حروف/أرقام) جوه الأدراج/الكروت اللي مش تحت غطا ⇒ لازم 0 (وبتتغطّى لو لقيناها — fail-closed)
+export function shotAudit(ovl) {
+  const vis = (e) => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length);
+  const ui = 'button, [role="button"], h1, h2, h3, h4, h5, mat-chip, [class*="chip"], label';
+  let roots = []; try { roots = [...document.querySelectorAll((ovl ? ovl + ', ' : '') + '[data-bmdry-card], [data-bmdry-root]')].filter(vis); } catch (e) { return -1; }
+  let n = 0;
+  for (const r of roots) {
+    const w = document.createTreeWalker(r, NodeFilter.SHOW_TEXT);
+    while (w.nextNode()) {
+      const t = String(w.currentNode.nodeValue || '').trim(), el = w.currentNode.parentElement;
+      if (!t || !el || !/[\p{L}\p{N}]/u.test(t) || el.closest('[data-bmdry-m]') || !vis(el)) continue;
+      if (!/\d/.test(t) && t.length <= 30 && el.closest(ui) && !el.closest('[data-bmdry-card]')) continue;
+      el.setAttribute('data-bmdry-m', '1'); n++;
+    }
+  }
   return n;
 }
 
