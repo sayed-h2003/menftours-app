@@ -196,6 +196,8 @@ async function doLogin(base, user, pw) {
   await sleep(1200);
   await checkGate('after-login');
   // (bmfix 22/12) الدخول رجع 200 بس الصفحة لسه صفحة الدخول (مهمة #470): غالباً نفس اليوزر مفتوح في متصفح تاني ⇒ نسجّل رسالة الصفحة/الرد عشان الشاشة تشرح السبب
+  // (929b · مهمة #513) زي bank_balance.mjs (bmfix ب): الصفحة ممكن تفضل على نموذج الدخول ثواني بعد رد 200 ⇒ استنى لحد 10 ث قبل الحكم
+  for (let w = 0; w < 20 && (await isLoginPage()); w++) await sleep(500);
   if (await isLoginPage()) { R.login.page_msg = await pageMsg(); throw new Stop('login_failed', 'still-on-login'); }
   R.login.st = 'ok'; R.login.ms = Date.now() - t0; delete R.login._otp;
   log('login ok');
@@ -306,7 +308,7 @@ function onDryResponse(rs) {
     const rq = rs.request(); if (!NET_ON || !isApi(rq.url())) return;
     const e = NET.get(String(rq.method()).toUpperCase() + ' ' + D.maskedPath(rq.url())); if (!e) return;
     if (!e.st.includes(rs.status()) && e.st.length < 4) e.st.push(rs.status());
-    if (e.resp === undefined && /json/i.test(rs.headers()['content-type'] || '')) { e.resp = null; let j = null; try { j = await rs.json(); } catch { /* */ } if (j !== null) { for (const t of findTokens(j)) addSecret(t); e.resp = D.keyShape(j).slice(0, 40); } }
+    if (e.resp === undefined && /json/i.test(rs.headers()['content-type'] || '')) { e.resp = null; let j = null; try { j = await rs.json(); } catch { /* */ } if (j !== null) { for (const t of findTokens(j)) addSecret(t); e.resp = D.keyShape(j).slice(0, 40); try { dryCapture(new URL(rq.url()).pathname, j); } catch { /* */ } } }
   })().catch(() => {});
 }
 // ضغطة آمنة: الحارس بيقرا نص العنصر وخصائصه (والزرار/الرابط الأب) — أي كلمة تأكيد/تقديم/OTP/إرسال/طلب رمز ⇒ DryRefuse (التجربة بتقف)
@@ -437,7 +439,7 @@ async function pickIn(c, needles, why) {
 }
 // ═══ (929) الشاشة الحقيقية (تجربة #511): «حدد حساب المرسل منه» ⇒ قايمة الحسابات · «المستفيدين المسجلين» ⇒ بحث ⇒ صف ⇒ «اختار من المستفيدين» ═══
 const ROWS_SEL = 'tr, li, [role="row"], [role="option"], [role="radio"], mat-list-item, mat-option, mat-radio-button, mat-card, .card, [class*="account-item"], [class*="beneficiar"], [class*="list-item"], [class*="row-item"]';
-const OVL_SEL = '[role="dialog"], mat-dialog-container, .cdk-overlay-pane, .modal.show, .modal[style*="block"], mat-bottom-sheet-container, [class*="drawer"], [class*="side-panel"], [class*="popup"]';
+const OVL_SEL = '[role="dialog"], mat-dialog-container, .cdk-overlay-pane, .modal.show, .modal[style*="block"], mat-bottom-sheet-container, mat-drawer, mat-sidenav, .mat-drawer, .mat-sidenav, [class*="drawer"], [class*="sidenav"], [class*="side-panel"], [class*="offcanvas"], [class*="side-sheet"], [class*="popup"]';
 // زرار بنص مظبوط من قايمة السماح (أصغر عنصر ظاهر نصه = النص) ⇒ { i, dis } — العلامة data-bmdry-b
 async function findExact(list) {
   return page.evaluate((L) => {
@@ -460,26 +462,84 @@ async function allowClick(list, why) {
   const b = await findExact(list);
   if (!b) return { st: 'not-found' };
   if (b.dis) return { st: 'disabled' };
-  await dryClick(page.locator('[data-bmdry-b="1"]').first(), why);   // النص اتطابق بالظبط جوه findExact + clickDenied على الزرار كله
+  try { await dryClick(page.locator('[data-bmdry-b="1"]').first(), why); }   // النص اتطابق بالظبط جوه findExact + clickDenied على الزرار كله
+  catch (e) { if (e instanceof Stop) throw e; return { st: 'click-fail', err: safeErr(e).slice(0, 40) }; }   // (929b · #515) حاجة مغطّية الزرار ⇒ مش تايم آوت للمهمة كلها
   R.dry.allowed_clicks.push(why);
   return { st: 'ok' };
 }
-// صفوف القايمة المفتوحة اللي فيها الإبرة (آخر 4/اسم) ⇒ أنسب صف ⇒ العلامة data-bmdry-r · مفيش نصوص بترجع (الأعداد بس)
-async function markRow(needles) {
-  return page.evaluate(([N, RS, OS]) => {
-    const nd = (t) => String(t || '').replace(/[٠-٩]/g, (c) => String(c.charCodeAt(0) - 0x660)).replace(/[۰-۹]/g, (c) => String(c.charCodeAt(0) - 0x6f0)).replace(/[\s\-]/g, '');
-    const vis = (e) => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length);
-    document.querySelectorAll('[data-bmdry-r]').forEach((e) => e.removeAttribute('data-bmdry-r'));
-    const ovs = [...document.querySelectorAll(OS)].filter(vis), root = ovs.length ? ovs[ovs.length - 1] : document.body;
-    const score = (t) => { const s = nd(t); let v = 0; for (const [n, w, d] of N) { const x = nd(n); if (!x) continue; if (d ? new RegExp(x + '(?!\\d)').test(s) : s.toLowerCase().includes(x.toLowerCase())) v += w; } return v; };
-    const rows = [...root.querySelectorAll(RS)].filter(vis);
-    let best = null, bs = 0, bl = 1e9, n = 0;
-    for (const r of rows) { const t = r.innerText || ''; if (t.length > 600) continue; n++; const v = score(t); if (v > bs || (v === bs && v > 0 && t.length < bl)) { bs = v; best = r; bl = t.length; } }
-    if (!best) return { n, hit: 0, ovl: ovs.length > 0 };
-    const c = best.querySelector('input[type="radio"], input[type="checkbox"], mat-radio-button, [role="radio"]') || best;
-    c.setAttribute('data-bmdry-r', '1');
-    return { n, hit: bs, ovl: ovs.length > 0 };
-  }, [needles, ROWS_SEL, OVL_SEL]).catch(() => ({ n: 0, hit: 0 }));
+// (929b · #515) القوايم الحقيقية = درج جانبي («من» للحساب) فيه بحث + «العملة» + «مسح» + كروت (مش جدول) ⇒ الكروت بتتعرف بشكلها:
+//  عناصر ظاهرة نصها فيه رقم شكله رقم حساب (حتى لو متغطّي ****)، وإخواتها كروت زيها ⇒ أكبر مجموعة إخوات = الكروت · العلامة data-bmdry-card=i
+const CARD_FIND = ([OS]) => {
+  const vis = (e) => { if (!(e.offsetWidth || e.offsetHeight || e.getClientRects().length)) return false; const s = getComputedStyle(e); return s.visibility !== 'hidden' && s.display !== 'none'; };
+  document.querySelectorAll('[data-bmdry-card]').forEach((e) => e.removeAttribute('data-bmdry-card'));
+  const ACC = /\d[\d\s*•xX\u2022\-]{2,}\d|[*•xX\u2022]{2,}[\s-]*\d{2,}|\b[A-Z]{3}\b/;
+  // الدرج اللي اتعلّم قبل كده (لو لسه ظاهر) بيفضل هو — حتى لو البحث فضّاه
+  let root = [...document.querySelectorAll('[data-bmdry-root]')].find(vis) || null;
+  if (!root) {
+    document.querySelectorAll('[data-bmdry-root]').forEach((e) => e.removeAttribute('data-bmdry-root'));
+    const ovs = [...document.querySelectorAll(OS)].filter(vis).filter((o) => ACC.test(o.innerText || ''));
+    root = ovs.length ? ovs[ovs.length - 1] : document.body;
+    if (root !== document.body) root.setAttribute('data-bmdry-root', '1');
+  }
+  const cand = [...root.querySelectorAll('*')].filter((e) => { if (!vis(e) || e.matches('input, textarea, select, button, svg, path, img, script, style')) return false; const t = e.innerText || ''; return t.length >= 4 && t.length <= 400 && ACC.test(t) && !e.querySelector('input, textarea, select'); });
+  const set = new Set(cand); const by = new Map();
+  for (const e of cand) { const p = e.parentElement; if (!p) continue; by.set(p, (by.get(p) || 0) + 1); }
+  let bp = null, bn = 0;
+  for (const [p, n] of by) { if (n > bn || (n === bn && bp && p.contains(bp))) { bp = p; bn = n; } }   // أكتر كروت إخوات · التعادل ⇒ الأعلى (مش أجزاء الكارت الواحد)
+  const cards = bp ? [...bp.children].filter((c) => set.has(c)) : [];
+  cards.forEach((c, i) => c.setAttribute('data-bmdry-card', String(i)));
+  return { n: cards.length, ovl: root !== document.body };
+};
+// نص الكارت ⇒ أرقام بس (من غير مسافات/شرط/تغطية) + عملات · مفيش أسماء بترجع
+async function cardsInfo() {
+  return page.evaluate(() => [...document.querySelectorAll('[data-bmdry-card]')].map((c) => {
+    const t = String(c.innerText || '').replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660));
+    return { d: t.replace(/[\s\-*•xX\u2022]/g, '').replace(/[^\d]+/g, ' ').trim(), cur: [...new Set((t.match(/\b(EGP|USD|EUR|SAR|GBP|AED)\b/g) || []))], txt: t.replace(/\s+/g, '').toLowerCase() };
+  })).catch(() => []);
+}
+// للتقرير: آخر 4 من كل رقم + العملة بس (من غير أسماء)
+const cardsMasked = (cs) => cs.map((c) => ({ tails: [...new Set(c.d.split(' ').filter((x) => x.length >= 4).map((x) => '••••' + x.slice(-4)))].slice(0, 3), cur: c.cur }));
+async function drawerSearch(q) {   // خانة البحث جوه الدرج (مش المبلغ/الوصف) ⇒ كتابة من غير Enter
+  const si = page.locator('[data-bmdry-root] input[type="search"], [data-bmdry-root] input[type="text"], [data-bmdry-root] input:not([type]), input[type="search"], input[placeholder*="بحث"], input[placeholder*="ابحث"], input[placeholder*="earch" i]').filter({ visible: true }).first();
+  if (!q || !(await si.count().catch(() => 0))) return false;
+  const name = String(await si.getAttribute('formcontrolname').catch(() => '') || '');
+  if (/amount|reason|purpose/i.test(name)) return false;
+  await si.fill('').catch(() => {}); await si.fill(String(q)).catch(() => {}); await sleep(1500);
+  return true;
+}
+async function drawerSearchClear() { const si = page.locator('[data-bmdry-root] input[type="search"], [data-bmdry-root] input[type="text"], [data-bmdry-root] input:not([type])').filter({ visible: true }).first(); if (await si.count().catch(() => 0)) { await si.fill('').catch(() => {}); await sleep(1000); } }
+async function drawerClose() {   // × / إغلاق / Escape ⇒ لازم الدرج يختفي قبل أي خطوة تانية
+  const open = async () => !!(await page.locator('[data-bmdry-root]').filter({ visible: true }).count().catch(() => 0))
+    || (await page.evaluate((OS) => { const e = document.elementFromPoint(innerWidth / 2, innerHeight / 2); return !!(e && e.closest(OS + ', [class*="backdrop"]')); }, OVL_SEL).catch(() => false));
+  for (let i = 0; i < 3 && (await open()); i++) {
+    const x = page.locator('[data-bmdry-root] [aria-label*="close" i], [data-bmdry-root] [aria-label*="إغلاق"], [data-bmdry-root] .close, [data-bmdry-root] button:has-text("×"), [data-bmdry-root] button:has-text("✕"), [data-bmdry-root] mat-icon:has-text("close")').filter({ visible: true }).first();
+    if (i === 0 && (await x.count().catch(() => 0))) { try { await dryClick(x, 'drawer-close'); } catch (e) { if (e instanceof DryRefuse) throw e; } }
+    else await page.keyboard.press('Escape').catch(() => {});
+    await sleep(800);
+  }
+  const still = await open(); if (still) R.dry.drawer_stuck = (R.dry.drawer_stuck || 0) + 1;
+  return !still;
+}
+// اختيار كارت: آخر 4 في نص الكارت ⇒ أو ترتيب الكروت = ترتيب data[] من رد الـAPI (لو العدد مطابق) ⇒ أو كارت واحد بعملة الطلب (مع ملاحظة)
+async function pickCard({ t4, words, api, cur, why }) {
+  let info = await cardsInfo(), how = '';
+  const rx = t4 ? new RegExp(t4 + '(?!\\d)') : null;
+  let idx = rx ? info.findIndex((c) => c.d.split(' ').some((x) => rx.test(x))) : -1; if (idx >= 0) how = 'tail';
+  if (idx < 0 && words && words.length) { const ws = words.map((w) => String(w || '').replace(/\s+/g, '').toLowerCase()).filter((w) => w.length >= 3); idx = info.findIndex((c) => ws.some((w) => c.txt.includes(w))); if (idx >= 0) how = 'name'; }
+  if (idx < 0 && api && api.length === info.length && t4) { const k = api.findIndex((a) => String(a.no || '').replace(/\D/g, '').endsWith(t4)); if (k >= 0) { idx = k; how = 'api-order'; } }
+  if (idx < 0 && cur) { const m = info.map((c, i) => [c, i]).filter(([c]) => c.cur.length === 1 && c.cur[0] === cur); if (m.length === 1) { idx = m[0][1]; how = 'single-cur'; } }
+  if (idx < 0 && cur && api && api.length === info.length) { const m = api.map((a, i) => [a, i]).filter(([a]) => a.cur === cur); if (m.length === 1) { idx = m[0][1]; how = 'single-cur-api'; } }
+  if (idx < 0) return { st: 'no-match', n: info.length, cards: cardsMasked(info) };
+  const card = page.locator('[data-bmdry-card="' + idx + '"]').first();
+  const radio = card.locator('input[type="radio"], mat-radio-button, [role="radio"]').first();
+  const tgt = (await radio.count().catch(() => 0)) ? radio : card;
+  try { await dryClick(tgt, why); } catch (e) { if (e instanceof Stop) throw e; return { st: 'click-fail', n: info.length, how, err: safeErr(e).slice(0, 40) }; }
+  await sleep(900);
+  return { st: 'ok', n: info.length, how };
+}
+let DRY_ACCTS = null, DRY_BENS = null;   // من ردود الـAPI (في الذاكرة بس — مش في التقرير): [{ no, cur }]
+function dryCapture(path, j) {
+  if (/debit-account-summary/i.test(path)) { const arr = Array.isArray(j && j.data) ? j.data : Array.isArray(j && j.accounts) ? j.accounts : null; if (arr) DRY_ACCTS = arr.slice(0, 60).map((a) => ({ no: String(a.accountNumber || a.no || ''), cur: String(a.currency || a.cur || '') })); }
 }
 const pageHas = (needles) => page.evaluate((N) => { const s = (document.body.innerText || '').replace(/[٠-٩]/g, (c) => String(c.charCodeAt(0) - 0x660)).replace(/[\s\-]/g, ''); return N.some((x) => x && s.includes(String(x).replace(/[\s\-]/g, ''))); }, needles).catch(() => false);
 async function pickAccountV2(tx) {
@@ -488,12 +548,19 @@ async function pickAccountV2(tx) {
   const o = await allowClick(D.DRY_ALLOW.acct, 'acct-picker');
   if (o.st !== 'ok') return { st: o.st, via: 'picker' };
   await page.waitForLoadState('networkidle', { timeout: 6000 }).catch(() => {}); await sleep(1200);
-  await shot('acct-picker', ROWS_SEL);
-  const m = await markRow([[t4, 5, 1]]);
-  if (!m.hit) { await page.keyboard.press('Escape').catch(() => {}); curPage = 'dry-form'; return { st: 'no-match', via: 'picker', n: m.n }; }
-  await dryClick(page.locator('[data-bmdry-r="1"]').first(), 'acct-row'); await sleep(1200);
+  let f = await page.evaluate(CARD_FIND, [OVL_SEL]).catch(() => ({ n: 0 }));
+  await shot('acct-picker', ROWS_SEL + ', [data-bmdry-card]');
+  let r = await pickCard({ t4, api: DRY_ACCTS, cur: tx.cur || 'EGP', why: 'acct-card' });
+  let searched = false;
+  if (r.st === 'no-match' && (await drawerSearch(t4))) {   // بحث بآخر 4 (من غير Enter) ⇒ لو فضّى القايمة نرجّعها ونسجّل الكروت الأصلية
+    searched = true; const r0 = r;
+    await page.evaluate(CARD_FIND, [OVL_SEL]).catch(() => ({ n: 0 })); r = await pickCard({ t4, why: 'acct-card' });
+    if (r.st === 'no-match') { r = r0; await drawerSearchClear(); }
+  }
+  const closed = await drawerClose();
   curPage = 'dry-form';
-  return { st: 'ok', via: 'picker', n: m.n };
+  if (r.st !== 'ok') { R.dry.acct_cards = { cards_n: r.n, cards: r.cards, api_n: DRY_ACCTS ? DRY_ACCTS.length : null, searched, drawer: f.ovl, closed }; return { st: r.st, via: 'picker', n: r.n }; }
+  return { st: 'ok', via: 'picker', n: r.n, how: r.how, searched, closed };
 }
 async function pickBenefV2(tx) {
   const b = tx.benef || {}, t4 = String(b.acct || '').replace(/\W/g, '').slice(-4);
@@ -501,26 +568,22 @@ async function pickBenefV2(tx) {
   const o = await allowClick(D.DRY_ALLOW.benefList, 'benef-list');
   if (o.st !== 'ok') return { st: o.st, via: 'picker' };
   await page.waitForLoadState('networkidle', { timeout: 6000 }).catch(() => {}); await sleep(1200);
-  await shot('benef-picker', ROWS_SEL);
-  const needles = [[t4, 5, 1], [b.nick, 3, 0], [b.name, 3, 0]];
-  let m = await markRow(needles), searched = '';
-  if (!m.hit || m.n > 1) {   // بحث: خانة بحث ظاهرة (مش المبلغ/الوصف) ⇒ آخر 4 ثم اللقب/الاسم
-    const si = page.locator('input[type="search"], input[placeholder*="بحث"], input[placeholder*="ابحث"], input[placeholder*="earch" i], input[aria-label*="بحث"], input[formcontrolname*="search" i], input[name*="search" i]').filter({ visible: true }).first();
-    if (await si.count().catch(() => 0)) {
-      for (const [q, k] of [[t4, 'tail'], [b.nick, 'nick'], [b.name, 'name']]) {
-        if (!q) continue;
-        await si.fill(''); await si.fill(String(q)); await sleep(1500);   // كتابة بس (مفيش Enter)
-        const m2 = await markRow(needles);
-        if (m2.hit) { m = m2; searched = k; if (m2.n <= 3) break; }
-      }
-    }
+  let f = await page.evaluate(CARD_FIND, [OVL_SEL]).catch(() => ({ n: 0 }));
+  await shot('benef-picker', ROWS_SEL + ', [data-bmdry-card]');
+  let search = 'list';
+  if (f.n !== 1) for (const [q, k] of [[t4, 'tail'], [b.nick, 'nick'], [b.name, 'name']]) {   // بحث جوه الدرج: آخر 4 ⇒ اللقب ⇒ الاسم
+    if (!q || !(await drawerSearch(q))) continue;
+    f = await page.evaluate(CARD_FIND, [OVL_SEL]).catch(() => ({ n: 0 })); search = k;
+    const tmp = await cardsInfo(); if (tmp.length && tmp.length <= 3) break;
+    await drawerSearchClear(); await page.evaluate(CARD_FIND, [OVL_SEL]).catch(() => ({ n: 0 })); search = 'list';
   }
-  if (!m.hit) { curPage = 'dry-form'; return { st: 'no-match', via: 'picker', n: m.n, search: searched || (m.n ? 'none' : 'no-rows') }; }
-  await dryClick(page.locator('[data-bmdry-r="1"]').first(), 'benef-row'); await sleep(900);
+  const r = await pickCard({ t4, words: [b.nick, b.name], why: 'benef-card' });
+  if (r.st !== 'ok') { const closed = await drawerClose(); curPage = 'dry-form'; R.dry.benef_cards = { cards_n: r.n, cards: r.cards, search, drawer: f.ovl, closed }; return { st: r.st, via: 'picker', n: r.n, search }; }
   const p2 = await allowClick(D.DRY_ALLOW.benefPick, 'benef-pick');
   await page.waitForLoadState('networkidle', { timeout: 6000 }).catch(() => {}); await sleep(1000);
+  const closed = await drawerClose();
   curPage = 'dry-form';
-  return { st: p2.st === 'ok' ? 'ok' : 'pick-' + p2.st, via: 'picker', n: m.n, search: searched || 'list' };
+  return { st: p2.st === 'ok' || (p2.st === 'not-found' && closed) ? 'ok' : 'pick-' + p2.st, via: 'picker', n: r.n, how: r.how, search, pick: p2.st, closed };
 }
 async function fillIn(c, v) { const l = ctl(c); await l.fill(''); await l.fill(String(v)); await l.blur().catch(() => {}); await sleep(500); }   // blur (مش Tab/Enter): من غير ما التركيز يروح لزرار
 // (929) شروط خانة السبب (المحلي): النوع (قايمة/نص) + الاختيارات + maxlength/minlength/pattern + required + نص المساعدة/التحقق جنبها — من غير قيم مكتوبة ومن غير أي طلب
@@ -573,7 +636,16 @@ async function dryRun(tx, base) {
   let cs = await controls();
   const ca = find(cs, /من\s*حساب|حساب\s*(الخصم|المحول\s*منه|المحوّل\s*منه)|from\s*account|debit|fromAccount|source/i, true);
   if (ca) { const r = await pickIn(ca, [[tail(tx.from), 3]], 'account'); st('account', r.st, { n: r.n, how: r.how }); }
-  else { const r = await pickAccountV2(tx); st('account', r.st, { n: r.n, how: r.via, shown: r.st === 'ok' ? await pageHas([tail(tx.from)]) : undefined }); }   // (929) زرار القايمة
+  else {
+    const r = await pickAccountV2(tx); st('account', r.st, { n: r.n, how: r.via, by: r.how, searched: r.searched || undefined, shown: r.st === 'ok' ? await pageHas([tail(tx.from)]) : undefined });   // (929) زرار القايمة
+    if (r.st !== 'ok' && r.via === 'picker') {   // (929b) مالقاش الحساب ⇒ الدرج اتقفل + الكروت اتسجّلت ⇒ وقوف نضيف (من غير ما نكمّل على صفحة متغطّية)
+      await shot('account');
+      R.dry.form = await page.evaluate(D.readFormShape).catch(() => null);
+      st('stop', 'account-' + r.st); R.dry.halt = 'account-' + r.st;
+      R.dry.page_blocked = await page.evaluate(() => window.__bmdryBlocked || 0).catch(() => -1);
+      return true;
+    }
+  }
   await shot('account');
   // ② المستفيد (اللقب/الاسم/آخر 4) — بعد اختيار الحساب الخانات ممكن تتغيّر ⇒ نقرا تاني
   cs = await controls();
@@ -678,7 +750,7 @@ function buildReport() {
 }
 const TX_AR = { submitted: 'اتقدّم للبنك — مستني تصريح الأدمن', failed: 'ما اتقدّمش', unknown: 'مش معروف (اتبعت والرد مش واضح) — راجع موقع البنك', 'otp-timeout': 'ما وصلش OTP في 90 ث', cancelled: 'اتلغى' };
 function summary(st, stop) {
-  const lg = R.login.st === 'ok' ? 'دخل ✓' : 'الدخول: ' + (stop || R.login.st);
+  const lg = (R.login.st === 'ok' ? 'دخل ✓' : 'الدخول: ' + (stop || R.login.st)) + (R.login.retry ? ' (بعد محاولة تانية)' : '');
   const bn = R.benef.st === 'ok' ? 'مستفيدين ' + (R.benef.rows || 0) + (R.benef.store ? ' (جديد ' + (R.benef.store.new || 0) + ')' : '') : 'المستفيدين: ' + R.benef.st;
   const tx = R.mode === 'tx' ? '💸 ' + (TX_AR[R.tx.st] || R.tx.st) + (R.tx.why ? ' (' + R.tx.why + ')' : '') : '';
   const lo = R.logout.verified === 'yes' ? 'خرج ✓' : 'خرج (' + (R.logout.verified || '?') + ')';
@@ -688,7 +760,7 @@ function summary(st, stop) {
     const s = R.dry.steps.filter((x) => AR[x.s]).map((x) => AR[x.s] + ' ' + (x.st === 'ok' ? '✓' : x.st === 'empty' || x.st === 'skipped-optional' ? '—' : x.st === 'needs-input' ? '⚠ محتاج اختيار' : '✗'));
     const nb = (R.dry.net || []).filter((x) => x.blocked).length;
     dr = '🧪 تجربة جافة (' + (R.dry.kind === 'ibm' ? 'داخل بنك مصر' : 'بنك محلي') + '): ' + (s.join(' · ') || 'ما بدأتش') + ' · 📸 ' + R.dry.shots.filter((x) => x.st === 'ok').length
-      + ' · طلبات ' + (R.dry.net || []).length + (nb ? ' (اتمنع ' + nb + ')' : '') + (R.dry.continue && R.dry.continue.found ? ' · «استمر» ' + (R.dry.continue.enabled ? 'مفعّل' : 'مقفول') : '') + (R.dry.steps.some((x) => x.s === 'stop') ? ' · وقفت قبل التأكيد ✓' : '') + (R.dry.refused.length ? ' · ⛔ ضغطة اترفضت' : '');
+      + ' · طلبات ' + (R.dry.net || []).length + (nb ? ' (اتمنع ' + nb + ')' : '') + (R.dry.continue && R.dry.continue.found ? ' · «استمر» ' + (R.dry.continue.enabled ? 'مفعّل' : 'مقفول') : '') + (R.dry.steps.some((x) => x.s === 'stop' && x.st === 'before-confirm') ? ' · وقفت قبل التأكيد ✓' : R.dry.halt ? ' · وقفت: ' + (R.dry.halt === 'account-no-match' ? 'مالقاش الحساب في القايمة' : R.dry.halt) : '') + (R.dry.refused.length ? ' · ⛔ ضغطة اترفضت' : '');
   }
   return [lg, bn, tx, dr, lo, st !== 'ok' && stop ? 'وقف: ' + stop : ''].filter(Boolean).join(' · ');
 }
@@ -742,7 +814,25 @@ async function main() {
     page = await ctx.newPage();
     page.on('request', onRequest); page.on('response', onResponse);
     if (DRY_MODE) { page.on('request', onDryRequest); page.on('response', onDryResponse); }
-    await doLogin(base, user, pw);
+    try { await doLogin(base, user, pw); }
+    catch (eL) {
+      // (929b) البنك رد «success» بس الصفحة فضلت على الدخول (#470/#513 — عارض من البنك) ⇒ خروج + صفحة جديدة + 15 ث ⇒ محاولة دخول تانية **واحدة بس**
+      if (!(eL instanceof Stop && eL.reason === 'login_failed' && eL.detail === 'still-on-login' && R.login.auth_http === 200 && /^success$/i.test(String(R.login.auth_msg || '').trim())) || timedOut) throw eL;
+      const first = { detail: eL.detail, page_msg: R.login.page_msg || '', ms: Date.now() - T0 };
+      log('login retry (still-on-login after auth success)');
+      await doLogout();
+      R.logout = { called: false };
+      LOGGED_IN = false; AUTH_SENT = false; curPage = 'login-retry';
+      for (const k of Object.keys(PROTO)) delete PROTO[k]; for (const k of Object.keys(AUTH_HDR)) delete AUTH_HDR[k];   // رؤوس الجلسة الأولى (التوكن القديم) ⇒ تتجاب من الجلسة الجديدة · الأسرار القديمة لسه في SECRETS للتنضيف
+      try { await page.close(); } catch { /* */ }
+      await ctx.clearCookies().catch(() => {});
+      await sleep(Number(env.BM_TF_RETRY_MS) >= 0 && DRY ? Number(env.BM_TF_RETRY_MS) : 15000);
+      page = await ctx.newPage();
+      page.on('request', onRequest); page.on('response', onResponse);
+      if (DRY_MODE) { page.on('request', onDryRequest); page.on('response', onDryResponse); }
+      R.login = { st: 'not-run', retry: first };
+      await doLogin(base, user, pw);
+    }
     // ① المستفيدين من البنك ⇒ القاعدة (الجديد pending + تنبيه المدير)
     curPage = 'benef';
     const rows = await readBenef();
@@ -756,6 +846,7 @@ async function main() {
       curPage = 'dry';
       const okForm = await dryRun(tx, base);
       if (!okForm) { st = 'failed'; stop = 'dry-no-form'; }
+      else if (R.dry.halt) { st = 'stopped'; stop = 'dry-' + R.dry.halt; }   // (929b) مثلاً dry-account-no-match
     }
     // ② الطلب
     if (R.mode === 'tx') {

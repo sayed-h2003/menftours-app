@@ -324,6 +324,8 @@ function render() {
     document.getElementById('f').onsubmit = async (e) => { e.preventDefault(); const fd = new FormData(e.target);
       const r = await fetch('/api/corporate/authentication/auth', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: fd.get('username'), password: fd.get('password'), userType: fd.get('userType') }) });
       const j = await r.json().catch(() => ({})); if (!r.ok) { app.insertAdjacentHTML('beforeend', '<p>خطأ</p>'); return; }
+      if (j.stay) return;   // (929b) البنك رد success والصفحة فضلت على الدخول (#513)
+      if (j.delay) await new Promise((ok) => setTimeout(ok, j.delay));   // (929b) التطبيق بيتأخر ثواني قبل ما يسيب صفحة الدخول
       sessionStorage.setItem('t', j.accessToken); go('/bm/home'); };
     return;
   }
@@ -372,9 +374,19 @@ function renderFormV2(app) {
     + '<label for="rs">سبب التحويل</label><input id="rs" formcontrolname="reasonOfTransfer" type="text">'
     + '<label><input type="radio" name="isSchedule" formcontrolname="isSchedule" checked> الان</label>'
     + '<button id="nx" type="button" disabled>استمر</button><button id="cf" type="button" style="display:none">تأكيد التحويل</button><button id="otpReq" type="button" style="display:none">طلب رمز التحقق</button></form>'
-    + '<div id="ad" role="dialog" style="display:none;border:2px solid #333;padding:6px"><h3>الحسابات</h3><div id="al"></div></div>'
-    + '<div id="bd" role="dialog" style="display:none;border:2px solid #333;padding:6px"><input id="bq" type="search" placeholder="بحث بالاسم أو رقم الحساب"><div id="bll"></div>'
-    + '<button id="bp" type="button" disabled>اختار من المستفيدين</button></div>');
+    // (929b · #515) درج جانبي زي الحقيقي: خلفية بتغطّي الصفحة كلها (أي ضغطة برا الدرج بتفشل لحد ما يتقفل) + عنوان «من» + بحث + «العملة» + «مسح» + كروت
+    + '<div id="bk" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:50"></div>'
+    + '<aside id="ad" class="side-drawer" style="display:none;position:fixed;left:0;top:0;bottom:0;width:420px;background:#fff;z-index:60;padding:8px;overflow:auto"><button type="button" aria-label="إغلاق" id="adx">×</button><h3>من</h3>'
+    + '<input id="aq" type="text" placeholder="بحث"> <span class="chip">العملة</span> <span class="chip">مسح</span><div id="al" class="cards"></div></aside>'
+    + '<aside id="bd" class="side-drawer" style="display:none;position:fixed;left:0;top:0;bottom:0;width:420px;background:#fff;z-index:60;padding:8px;overflow:auto"><button type="button" aria-label="إغلاق" id="bdx">×</button><h3>المستفيدين</h3>'
+    + '<input id="bq" type="search" placeholder="بحث بالاسم أو رقم الحساب"><div id="bll" class="cards"></div><button id="bp" type="button" disabled>اختار من المستفيدين</button></aside>');
+  const dr = (id, on) => { H(id).style.display = on ? 'block' : 'none'; H('bk').style.display = (H('ad').style.display === 'block' || H('bd').style.display === 'block') ? 'block' : 'none'; };
+  H('adx').onclick = () => dr('ad', 0); H('bdx').onclick = () => dr('bd', 0);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { dr('ad', 0); dr('bd', 0); } });
+  const mask = (no) => window.__maskAll ? '•••• •••• ••••' : String(no).slice(0, 4) + ' **** **** ' + String(no).slice(-4);
+  let accs = [];
+  const drawA = (q) => { const qq = String(q || '').trim(); H('al').innerHTML = accs.filter((a) => !qq || String(a.accountNumber).indexOf(qq) >= 0).map((a) => '<div class="acc-card" data-k="' + accs.indexOf(a) + '" style="border:1px solid #ccc;margin:6px 0;padding:6px"><span style="color:red">حساب جاري</span><div style="font-size:20px">' + mask(a.accountNumber) + '</div><div>' + a.accountNickName + '</div><span>' + a.currency + '</span></div>').join(''); };
+  H('aq').addEventListener('input', () => drawA(H('aq').value));
   const sel = { a: 0, b: 0 };
   const upd = () => { H('nx').disabled = !(sel.a && sel.b && H('am').value); };
   H('tf').onsubmit = (e) => { e.preventDefault(); trace('s1'); };
@@ -383,21 +395,21 @@ function renderFormV2(app) {
   H('cf').onclick = () => { trace('c1'); };
   H('otpReq').onclick = () => { trace('o1'); };
   H('ap').onclick = () => {
-    H('ad').style.display = 'block';
-    api('GET', '/api/corporate/account/debit-account-summary/7712345').then((j) => { H('al').innerHTML = (j.accounts || []).map((a) => '<div class="account-item" style="padding:4px;border-bottom:1px solid #ccc">' + a.name + ' - ' + a.no + ' · الرصيد 99,000.00</div>').join(''); });
+    dr('ad', 1);
+    api('GET', '/api/corporate/account/debit-account-summary/7712345').then((j) => { accs = j.data || []; drawA(''); });
   };
-  H('al').onclick = (e) => { const r = e.target.closest('.account-item'); if (!r) return; sel.a = 1; H('asel').textContent = r.textContent; H('ad').style.display = 'none'; upd(); };
+  H('al').onclick = (e) => { const r = e.target.closest('.acc-card'); if (!r) return; sel.a = 1; window.__accSel = accs[+r.dataset.k].accountNumber; H('asel').textContent = r.textContent; dr('ad', 0); upd(); };
   let rows = [];
-  const draw = (q) => { const qq = String(q || '').trim(); H('bll').innerHTML = rows.filter((r) => !qq || r.indexOf(qq) >= 0).map((r) => '<div class="list-item" style="padding:4px">' + r + '</div>').join(''); };
+  const draw = (q) => { const qq = String(q || '').trim(); H('bll').innerHTML = rows.filter((r) => !qq || r.indexOf(qq) >= 0).map((r) => '<div class="ben-card" style="border:1px solid #ccc;margin:6px 0;padding:6px"><div>' + r.split(' ****')[0] + '</div><div>**** ' + r.split('****')[1] + '</div><span>EGP</span></div>').join(''); };
   H('bl').onclick = () => {
-    H('bd').style.display = 'block';
+    dr('bd', 1);
     api('GET', '/api/corporate/non-financial/beneficiaries/transfer/7712345').then((j) => {
       rows = (j.wibBeneficiaries || []).map((b) => (b.beneficiaryNickName || b.beneficiaryName) + ' ****' + String(b.beneficiaryAccountNumber).slice(-4)).concat(['مورد تاني ****1234', 'شركة النقل ****5678']); draw(''); });
   };
   H('bq').addEventListener('input', () => { const q = H('bq').value; fetch('/api/corporate/non-financial/beneficiaries/search?q=' + encodeURIComponent(q), { headers: { Authorization: 'Bearer ' + tok() } }).catch(() => {}); draw(q); });
-  H('bll').onclick = (e) => { const r = e.target.closest('.list-item'); if (!r) return; [...H('bll').children].forEach((x) => { x.style.background = ''; }); r.style.background = '#cde'; window.__benSel = r.textContent; H('bp').disabled = false;
+  H('bll').onclick = (e) => { const r = e.target.closest('.ben-card'); if (!r) return; [...H('bll').children].forEach((x) => { x.style.background = ''; }); r.style.background = '#cde'; window.__benSel = r.textContent; H('bp').disabled = false;
     api('POST', '/api/corporate/non-financial/beneficiaries/details', { nick: 'x' }); };   // لازم يتمنع ويتسجّل
-  H('bp').onclick = () => { sel.b = 1; H('bsel').textContent = window.__benSel; H('bd').style.display = 'none'; upd(); };
+  H('bp').onclick = () => { sel.b = 1; H('bsel').textContent = window.__benSel; dr('bd', 0); upd(); };
   H('am').addEventListener('input', upd);
   H('am').addEventListener('change', () => { api('POST', '/api/corporate/outside-transfer/ipn/calculateSwiftFees', { amount: 1 }); fetch('/api/corporate/otp/status', { headers: { Authorization: 'Bearer ' + tok() } }).catch(() => {}); });
 }
@@ -424,7 +436,7 @@ export function startTransferMock(sc = {}) {
         const benef = k === 'ibm' ? { id: 'B-IBM-1', kind: 'ibm', acct: T.ibmAcct, nick: T.ibmNick, name: T.ibmName, bank_code: '0002', cur: 'EGP' }
           : { id: 'B-ACH-2', kind: 'ach', acct: T.achAcct, nick: '', name: T.achName, bank_code: '0003', cur: 'EGP' };
         return send(200, { ok: true, id: jb.p_job, mode: sc.dryMode || 'dry', login_id: 1, base: `http://127.0.0.1:${srv.address().port}/bm/login`, user: T.user, pw: T.pw, submit_on: sc.submitOn !== false,
-          tx: { id: 5, kind: k, amount: T.amount, cur: 'EGP', reason: sc.noReason ? '' : T.reason, from: T.from, benef } });
+          tx: { id: 5, kind: k, amount: T.amount, cur: 'EGP', reason: sc.noReason ? '' : T.reason, from: sc.fromOther ? '1009998887771' : T.from, benef } });
       }
       if (fn === 'bm_tx_out_claim') {
         st.claimed++; if (st.claimed > 1) return send(200, { ok: false, err: 'state' });
@@ -432,7 +444,7 @@ export function startTransferMock(sc = {}) {
         const benef = k === 'ibm' ? { id: 'B-IBM-1', kind: 'ibm', acct: T.ibmAcct, nick: T.ibmNick, name: T.ibmName, bank_code: '0002', cur: 'EGP' }
           : { id: 'B-ACH-2', kind: 'ach', acct: T.achAcct, nick: '', name: T.achName, bank_code: '0003', cur: 'EGP' };
         if (sc.benefMissing) benef.id = 'B-GONE-9';
-        return send(200, { ok: true, id: jb.p_job, mode: sc.mode || 'tx', login_id: 1, base: `http://127.0.0.1:${srv.address().port}/bm/login`, user: T.user, pw: T.pw, submit_on: sc.submitOn !== false,
+        return send(200, { ok: true, id: jb.p_job, mode: sc.mode || 'tx', login_id: 1, base: `http://127.0.0.1:${srv.address().port}/bm/login`, user: T.user, pw: sc.badPw ? 'wrong-pw-x' : T.pw, submit_on: sc.submitOn !== false,
           tx: sc.mode === 'benef' ? null : { id: 5, kind: k, amount: T.amount, cur: 'EGP', reason: T.reason, from: T.from, benef } });
       }
       if (fn === 'bm_benef_store') { st.benef = jb; return send(200, { ok: true, new: (jb.p_rows || []).length, chg: 0, re: 0, gone: 0 }); }
@@ -469,7 +481,7 @@ export function startTransferMock(sc = {}) {
       return send(404, {});
     }
     if (u.pathname.startsWith('/bm/assets/')) { st.assets.push(u.pathname); res.writeHead(200, { 'Content-Type': 'image/svg+xml' }); return res.end('<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><circle cx="8" cy="8" r="6"/></svg>'); }   // (929)
-    if (u.pathname.startsWith('/bm/')) { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end(TF_APP.replace('<script>', '<script>window.__achText=' + (sc.achText ? 'true' : 'false') + ';')); }
+    if (u.pathname.startsWith('/bm/')) { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end(TF_APP.replace('<script>', '<script>window.__achText=' + (sc.achText ? 'true' : 'false') + ';window.__maskAll=' + (sc.maskAll ? 'true' : 'false') + ';')); }
     const ck = (req.headers.cookie || '').match(/bms=([^;]+)/), bearer = (req.headers.authorization || '').replace(/^Bearer\s+/, '');
     const live = (t) => t && st.tokens.has(t) && !st.revoked.has(t);
     const authed = live(bearer) || live(ck && ck[1]);
@@ -477,7 +489,9 @@ export function startTransferMock(sc = {}) {
       if (!jb || jb.username !== T.user || jb.password !== T.pw) return send(401, { message: 'invalid' });
       if (jb.userType !== 'maker') st.violations.push('userType=' + jb.userType);
       st.tokens.add(T.token);
-      return send(200, { accessToken: T.token, user: { cif: T.cif, fullName: 'x' } }, { 'Set-Cookie': 'bms=' + T.token + '; Path=/; HttpOnly' });
+      st.auths = (st.auths || 0) + 1;
+      if (sc.stayOnLogin) st.revoked.delete(T.token);   // (929b) البنك بيدي جلسة جديدة (الوهمي بنفس التوكن)
+      return send(200, { message: 'success', accessToken: T.token, user: { cif: T.cif, fullName: 'x' }, ...(st.auths <= (sc.stayOnLogin || 0) ? { stay: true } : {}), ...(sc.slowHome ? { delay: sc.slowHome } : {}) }, { 'Set-Cookie': 'bms=' + T.token + '; Path=/; HttpOnly' });
     }
     if (u.pathname === '/api/corporate/authentication/corp-logout' && req.method === 'POST') { st.logout++; st.tokens.forEach((t) => st.revoked.add(t)); return send(200, { ok: true }); }
     if (!u.pathname.startsWith('/api/corporate/')) return send(404, {});
@@ -487,7 +501,10 @@ export function startTransferMock(sc = {}) {
     if (u.pathname.startsWith('/api/corporate/trace/')) { st.traces.push(u.pathname.split('/').pop()); return send(200, {}); }
     if (!authed) return send(401, { message: 'session expired' });
     if (u.pathname === '/api/corporate/user/profile') return send(200, { role: 'MAKER' });
-    if (u.pathname === '/api/corporate/account/debit-account-summary/' + T.cif) return send(200, { accounts: [{ no: '1002003000111', name: 'حساب جاري تاني' }, { no: T.from, name: 'حساب جاري' }] });
+    if (u.pathname === '/api/corporate/account/debit-account-summary/' + T.cif) {   // (929b) شكل الرد الحقيقي data[] (+ accounts للفورم القديم)
+      const L = [{ no: '1002003000111', name: 'حساب جاري تاني', cur: sc.twoEgp ? 'EGP' : 'USD' }, { no: T.from, name: 'حساب جاري', cur: 'EGP' }];
+      return send(200, { accounts: L.map((a) => ({ no: a.no, name: a.name })), data: L.map((a) => ({ accountNumber: a.no, accountName: a.name, accountNickName: a.name, currency: a.cur, typeCd: 'CA' })) });
+    }
     if (u.pathname === '/api/corporate/non-financial/beneficiaries/transfer/' + T.cif) return send(200, {
       wibBeneficiaries: [{ id: 'B-IBM-1', beneficiaryName: T.ibmName, beneficiaryNickName: T.ibmNick, beneficiaryAccountNumber: T.ibmAcct, beneficiaryAccountType: 'CURRENT', currency: 'EGP', bankDetail: { bankCode: '0002', bankName: 'Banque Misr', bankNameAr: 'بنك مصر' } }],
       achBeneficiaries: [{ id: 'B-ACH-2', beneficiaryName: T.achName, beneficiaryAccountNumber: T.achAcct, beneficiaryNetworkType: 'ACH', currency: 'EGP', bnfBankIdentifier: '0003', bankDetail: { bankCode: '0003', bankName: 'NBE', bankNameAr: 'الأهلي' } }],

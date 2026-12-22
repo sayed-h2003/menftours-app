@@ -205,6 +205,41 @@ async function scenario(name, sc, env, check) {
     ok(!st.submits.length && !st.violations.length && f.p_st === 'ok', 'البنك ما وصلهوش حاجة');
   });
 
+  // ═══ (929b · #515) درج «من» بكروت ═══
+  const sv0 = (rep) => Object.fromEntries(((rep.dry || {}).steps || []).map((q) => [q.s, q]));
+  await scenario('🧪 درج الحسابات: الأرقام متغطّية كلها ⇒ الترتيب من رد الـAPI (data[])', { dry: true, kind: 'ibm', maskAll: true }, DRYENV, ({ f, rep }) => {
+    const v = sv0(rep);
+    ok(f.p_st === 'ok' && v.account.st === 'ok' && v.account.by === 'api-order' && v.benef.st === 'ok' && v.stop.st === 'before-confirm', 'الحساب بترتيب data[] ⇒ المستفيد ⇒ وقوف (' + JSON.stringify([v.account, v.benef]) + ')');
+  });
+  await scenario('🧪 حساب الطلب مش في القايمة وفيه حساب EGP واحد ⇒ يتختار بملاحظة', { dry: true, kind: 'ibm', fromOther: true }, DRYENV, ({ f, rep }) => {
+    const v = sv0(rep);
+    ok(f.p_st === 'ok' && v.account.st === 'ok' && /^single-cur/.test(v.account.by) && v.benef.st === 'ok', 'single-cur (' + JSON.stringify(v.account) + ')');
+  });
+  await scenario('🧪 مالقاش الحساب ⇒ الدرج اتقفل + الكروت (آخر 4 بس) ⇒ وقوف نضيف من غير تايم آوت', { dry: true, kind: 'ibm', fromOther: true, twoEgp: true }, DRYENV, ({ f, rep, st }) => {
+    const v = sv0(rep), ac = rep.dry.acct_cards || {};
+    ok(f.p_st === 'stopped' && f.p_stop === 'dry-account-no-match' && v.account.st === 'no-match' && v.stop.st === 'account-no-match' && !v.benef, 'stopped/dry-account-no-match من غير خطوة المستفيد (' + f.p_st + '/' + f.p_stop + ')');
+    ok(ac.cards_n === 2 && ac.closed === true && ac.searched === true && JSON.stringify(ac.cards) === JSON.stringify([{ tails: ['••••0111'], cur: ['EGP'] }, { tails: ['••••4005'], cur: ['EGP'] }]), 'الكروت اتسجّلت آخر 4 + العملة بس والدرج اتقفل (' + JSON.stringify(ac) + ')');
+    ok(!JSON.stringify(rep.dry).includes('حساب جاري تاني') && rep.ms < 120000 && !st.traces.length, 'من غير أسماء ومن غير تايم آوت (' + rep.ms + ' ms)');
+    ok(/مالقاش الحساب/.test(f.p_sum || ''), 'الملخص: ' + (f.p_sum || ''));
+  });
+  // ═══ (929b · #513) رد الدخول success والصفحة فاضلة على الدخول ═══
+  await scenario('الصفحة بتسيب الدخول بعد 5 ث من رد success ⇒ دخول عادي من غير إعادة', { mode: 'benef', slowHome: 5000 }, { BM_TF_SUBMIT: '1', ...EP }, ({ f, rep, st }) => {
+    ok(f.p_st === 'ok' && rep.login.st === 'ok' && !rep.login.retry && st.auths === 1, 'استنى لحد ما الصفحة اتغيّرت (' + JSON.stringify(rep.login) + ')');
+  });
+  console.log('▶ (929b) رد success والصفحة فضلت على الدخول مرة ⇒ خروج + محاولة تانية واحدة ⇒ دخل');
+  { const m = await startTransferMock({ mode: 'benef', stayOnLogin: 1 }); const r = await run(m.port, { BM_TF_SUBMIT: '1', ...EP, BM_TF_RETRY_MS: '500' }); await m.close();
+    const f = m.st.finish || {}, rep = f.p_report || {};
+    ok(f.p_st === 'ok' && m.st.auths === 2 && rep.login.st === 'ok' && rep.login.retry && rep.login.retry.detail === 'still-on-login', 'محاولة تانية ⇒ ok (' + JSON.stringify(rep.login) + ')');
+    ok(m.st.logout === 2 && rep.logout.verified === 'yes' && /بعد محاولة تانية/.test(f.p_sum || ''), 'الجلسة الأولى اتقفلت قبل الإعادة + الخروج في الآخر (' + m.st.logout + ') · ' + (f.p_sum || ''));
+    ok(m.st.benef && m.st.benef.p_rows.length === 2 && !m.st.violations.length, 'كمّل عادي بعد الإعادة'); noValues(r.out, 'المخرجات'); noValues(JSON.stringify(f), 'التقرير'); }
+  console.log('▶ (929b) الصفحة فضلت على الدخول مرتين ⇒ إعادة واحدة بس ⇒ login_failed');
+  { const m = await startTransferMock({ mode: 'benef', stayOnLogin: 9 }); const r = await run(m.port, { BM_TF_SUBMIT: '1', ...EP, BM_TF_RETRY_MS: '500' }); await m.close();
+    const f = m.st.finish || {}, rep = f.p_report || {};
+    ok(f.p_st === 'stopped' && f.p_stop === 'login_failed' && m.st.auths === 2 && rep.login.retry && rep.logout.verified === 'yes', 'محاولتين بس ⇒ login_failed (' + m.st.auths + ' ' + f.p_st + '/' + f.p_stop + ')'); noValues(r.out, 'المخرجات'); }
+  console.log('▶ (929b) كلمة سر غلط (401) ⇒ مفيش إعادة');
+  { const m = await startTransferMock({ mode: 'benef', badPw: true }); const r = await run(m.port, { BM_TF_SUBMIT: '1', ...EP, BM_TF_RETRY_MS: '500' }); await m.close();
+    const f = m.st.finish || {}, rep = f.p_report || {};
+    ok(f.p_stop === 'login_failed' && !rep.login.retry && !m.st.auths, 'http-401 ⇒ وقوف من غير إعادة (' + f.p_stop + ')'); noValues(r.out, 'المخرجات'); }
   console.log('▶ 🧪 تجربة جافة لمهمة مش جافة (القاعدة رجّعت tx) ⇒ رفض قبل الدخول');
   { const m = await startTransferMock({ dry: true, dryMode: 'tx', kind: 'ibm' }); const r = await run(m.port, DRYENV); await m.close();
     ok(m.st.finish && m.st.finish.p_stop === 'dry-mismatch' && !m.st.tokens.size && !m.st.submits.length && r.code !== 0, 'dry-mismatch من غير دخول البنك'); noValues(r.out, 'المخرجات'); }
