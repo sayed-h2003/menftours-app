@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V4.924  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V4.925  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -13500,7 +13500,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "4.924";
+var CLIENT_APP_VERSION = "4.925";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -67441,7 +67441,8 @@ function einvCoSn_(c) {
 }
 function einvCanSync_() { return einvOn_() && typeof hasPermission === 'function' && (hasPermission('admin') || hasPermission('all') || hasPermission('einv.sync')); }
 function einvE_(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
-function einvN_(n) { var v = Number(n); return n !== '' && n != null && isFinite(v) ? v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : ''; }
+function einvN_(n) { var v = Number(n); if (n !== '' && n != null && isFinite(v) && EINV_NF_ !== 0 && einvPgOn_()) { if (!EINV_NF_) { try { EINV_NF_ = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); } catch (e) { EINV_NF_ = 0; } } if (EINV_NF_) return EINV_NF_.format(v); } return n !== '' && n != null && isFinite(v) ? v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : ''; }
+var EINV_NF_ = null, EINV_DF_ = null;   // (V4.925 · einvpg925) مُنسِّق واحد للأرقام/تاريخ المهلة بدل إنشائه لكل خلية (كان ~50% من زمن رسم الجدول) — نفس الناتج بالحرف
 function einvMs_(s) { var t = Date.parse(String(s || '')); return isFinite(t) ? t : NaN; }
 function einvDt_(s, time, num) { var t = einvMs_(s); if (isNaN(t)) return ''; var d = new Date(t + 2 * 3600000), p = function (x) { return ('0' + x).slice(-2); }, hm = time ? ' ' + p(d.getUTCHours()) + ':' + p(d.getUTCMinutes()) : '';
   if (EIV.lng === 'en' && !num) return p(d.getUTCDate()) + ' ' + EINV_MON_EN_[d.getUTCMonth()].slice(0, 3) + ' ' + d.getUTCFullYear() + hm;   // (V4.889) EN: 16 Dec 2026 14:05 · num = dd/mm/yyyy دايماً (فلتر الأعمدة)
@@ -67720,16 +67721,104 @@ function einvRows_() {
   EIV._base = rows; if (einvUi_() && (k === 'iss' || k === 'rec' || k === 'rcpt')) rows = einvChipF_(rows, '');   // (V4.885) النوع/الحالة/الفترة
   return einvHf_('einv_' + k, rows, einvCols_(k));
 }
+/* ───── (V4.925 · einvpg925) طلب المالك: «شاشة الفاتورة الإلكترونية عند فتحها أو اختيار الشركة بتهنّج البرنامج والمتصفح»
+   السبب (بالقياس على 3000 مستند وهمي): ① زرار 🚫 (einvCxRowBtn_/einvRjRowBtn_) كان بيسجّل «أعد الرسم» لكل صف مؤهل لحد ما إعداد الإلغاء/الرفض يوصل
+   ⇒ أول فتح = مئات/آلاف إعادة رسم للجدول كله (400 مستند ⇒ 425 رسمة في 35 ث؛ 3000 ⇒ دقايق) ② كل رسمة = لحد 2000 صف (~43 ألف عنصر، ~300 م.ث JS + ~600 م.ث تخطيط).
+   الحل: ① نداء واحد ⇒ رسمة واحدة (مفتاحه لوحده: localStorage.v925_off_einvcfgq='1') ② عرض على صفحات في شريط أسفل الجدول: 10 · 20 · 50 · 100 · 200 · الكل
+   (الافتراضي 10 · محفوظ لكل تبويب في localStorage einv_ui_pgsz_<تبويب>) · المستندات (المصدرة/المستلمة/الإيصالات/الكل) بترتيب تصاعدي بتاريخ الإصدار والصفحة الافتراضية
+   = الأخيرة (أحدث 10) — إلا لو فيه ترتيب من رأس العمود ⇒ ترتيبه ومن الصفحة الأولى · الأكواد/سجل المزامنة: ترتيبهم زي ما هو ومن الأولى ·
+   أي تغيير في البحث/الفلاتر/الشركة/الترتيب/الحجم ⇒ الصفحة الافتراضية · «الكل» = كل الصفوف لحد 2000 في الصفحة (أكتر ⇒ صفحات 2000 عشان المتصفح ما يهنّجش) ·
+   الإجمالي/كروت الملخص/Excel/التحديد الجماعي على كل المفلتر زي ما هم (EIV._vis = كل الصفوف، EIV._pg0 = أول صف في الصفحة).
+   الإيقاف: localStorage.v925_off_einvpg='1' ⇒ زي V4.924 بالحرف (أول 2000 صف بترتيب السيرفر). ───── */
+function einvPgOn_() { try { return localStorage.getItem('v925_off_einvpg') !== '1'; } catch (e) { return true; } }
+function einvCfgQOn_() { try { return localStorage.getItem('v925_off_einvcfgq') !== '1'; } catch (e) { return true; } }
+var EINV_PGS_ = [10, 20, 50, 100, 200, 0], EINV_PGMAX_ = 2000;   // 0 = الكل
+function einvPgTab_(k) { return k === 'iss' || k === 'rec' || k === 'rcpt' || k === 'all' || k === 'code' || k === 'runs'; }
+function einvPgDoc_(k) { return k === 'iss' || k === 'rec' || k === 'rcpt' || k === 'all'; }
+function einvPgSz_(k) {
+  var v = EIV._pgsz && EIV._pgsz[k]; if (v == null) { try { v = localStorage.getItem('einv_ui_pgsz_' + k); } catch (e) { v = null; } }
+  v = v == null || v === '' ? 10 : +v; return EINV_PGS_.indexOf(v) >= 0 ? v : 10;
+}
+function einvPgSrt_(id) { var st = typeof _TBL_STATE_ === 'object' ? _TBL_STATE_[id] : null; return !!(st && st.sort && st.sort.key); }
+function einvPgAsc_(rows) {   // تصاعدي بتاريخ الإصدار (ثابت: نفس التاريخ ⇒ نفس الترتيب) · من غير تاريخ ⇒ فوق
+  var a = rows.map(function (r, i) { var t = einvMs_(r && r.it); return [isFinite(t) ? t : -Infinity, i, r]; });
+  a.sort(function (x, y) { return x[0] - y[0] || x[1] - y[1]; });
+  return a.map(function (x) { return x[2]; });
+}
+function einvPgSig_(k, id, sz) {
+  var st = typeof _TBL_STATE_ === 'object' ? _TBL_STATE_[id] : null, f = '';
+  try { f = st ? JSON.stringify([st.colFilters || {}, st.sort || {}]) : ''; } catch (e) { f = String(Math.random()); }
+  return [k, EIV.q || '', einvCsL_().join(','), EIV.co || '', EIV.ty || '', EIV.sf || '', EIV.per || '', f, sz].join('|');
+}
+function einvPgCut_(k, id, rows) {
+  rows = rows || []; var srt = einvPgSrt_(id), last = einvPgDoc_(k) && !srt; if (last) rows = einvPgAsc_(rows);
+  var sz = einvPgSz_(k), per = sz || EINV_PGMAX_, N = rows.length, n = Math.max(1, Math.ceil(N / per)), sig = einvPgSig_(k, id, sz);
+  EIV._pgp = EIV._pgp || {}; var P = EIV._pgp[k]; if (!P || P.sig !== sig) P = EIV._pgp[k] = { sig: sig, p: null };   // فلتر/بحث/شركة/ترتيب/حجم اتغير ⇒ الافتراضي
+  var p = P.p == null ? (last ? n - 1 : 0) : Math.min(Math.max(0, P.p), n - 1), e = last ? N - (n - 1 - p) * per : Math.min(N, (p + 1) * per), a = Math.max(0, e - per);   // التصاعدي: الصفحات من الآخر ⇒ الأخيرة كاملة (آخر 10 فعلاً)
+  return { all: rows, rows: rows.slice(a, e), a: a, p: p, n: n, N: N, sz: sz, per: per, last: last };
+}
+function einvPgGo_(p) { var k = EIV.tab, P = EIV._pgp && EIV._pgp[k]; if (!P) return; P.p = Math.max(0, +p || 0); einvDraw_(); var t = document.querySelector('#einvBody .einv-tbl'); if (t) t.scrollTop = 0; }
+function einvPgSet_(v) {
+  var k = EIV.tab; v = +v; if (EINV_PGS_.indexOf(v) < 0) return;
+  (EIV._pgsz = EIV._pgsz || {})[k] = v; try { localStorage.setItem('einv_ui_pgsz_' + k, String(v)); } catch (e) { }
+  einvDraw_();
+}
+function einvPgList_(p, n) {   // 1 … 4 5 6 … 20 (صفحات من 0)
+  if (n <= 7) { var all = []; for (var i = 0; i < n; i++) all.push(i); return all; }
+  var s = {}, out = []; [0, n - 1, p - 1, p, p + 1].forEach(function (x) { if (x >= 0 && x < n) s[x] = 1; });
+  if (p <= 2) s[1] = s[2] = s[3] = 1; if (p >= n - 3) s[n - 2] = s[n - 3] = s[n - 4] = 1;
+  Object.keys(s).map(Number).sort(function (a, b) { return a - b; }).forEach(function (x, i, A) { if (i && x - A[i - 1] > 1) out.push(-1); out.push(x); });
+  return out;
+}
+function einvPgBar_(k, PG) {
+  if (!PG || PG.N <= EINV_PGS_[0]) return '';
+  einvPgCss_(); var T = einvT_, en = einvEn_(), nn = function (x) { return x.toLocaleString('en-US'); }, p = PG.p, n = PG.n;
+  var ic = en ? ['«', '‹', '›', '»'] : ['»', '›', '‹', '«'];   // RTL: الأول يمين
+  var b = function (to, lbl, tip, dis, cls) { return '<button type="button" class="' + (cls || '') + '"' + (dis ? ' disabled' : ' onclick="einvPgGo_(' + to + ')"') + ' title="' + tip + '" aria-label="' + tip + '">' + lbl + '</button>'; };
+  var nav = n > 1 ? '<div class="einv-pgn" role="navigation" aria-label="' + T('الصفحات', 'Pages') + '">' + b(0, ic[0], T('الأولى', 'First'), p === 0, 'ed') + b(p - 1, ic[1], T('السابقة', 'Previous'), p === 0, 'ed') +
+    einvPgList_(p, n).map(function (x) { return x < 0 ? '<span class="gap">…</span>' : b(x, nn(x + 1), T('صفحة ', 'Page ') + nn(x + 1), false, x === p ? 'on' : ''); }).join('') +
+    b(p + 1, ic[2], T('التالية', 'Next'), p >= n - 1, 'ed') + b(n - 1, ic[3], T('الأخيرة', 'Last'), p >= n - 1, 'ed') + '</div>' : '';
+  var seg = '<div class="einv-pgs"><span class="einv-pgl">' + T('عدد الصفوف', 'Rows per page') + '</span><div class="einv-seg" role="group" aria-label="' + T('عدد الصفوف', 'Rows per page') + '">' +
+    EINV_PGS_.map(function (v) { return '<button type="button" data-pgsz="' + v + '" class="' + (v === PG.sz ? 'on' : '') + '" aria-pressed="' + (v === PG.sz) + '" onclick="einvPgSet_(' + v + ')">' + (v ? v : T('الكل', 'All')) + '</button>'; }).join('') + '</div></div>';
+  var a = PG.a + 1, z = PG.a + PG.rows.length;
+  var info = '<div class="einv-pgi"><span class="einv-pgd"></span>' + T('عرض ', 'Showing ') + '<b dir="ltr">' + nn(a) + '–' + nn(z) + '</b>' + T(' من ', ' of ') + '<b>' + nn(PG.N) + '</b>' +
+    (PG.last ? ' <span class="einv-pgh">' + T('· الأقدم فوق والأحدث تحت', '· oldest on top, newest at the bottom') + '</span>' : '') +
+    (!PG.sz && n > 1 ? ' <span class="einv-pgh">' + T('· «الكل» بيعرض ' + nn(EINV_PGMAX_) + ' في الصفحة عشان المتصفح يفضل خفيف', '· «All» shows ' + nn(EINV_PGMAX_) + ' per page to keep the browser fast') + '</span>' : '') + '</div>';
+  return '<div class="einv-pgb" id="einvPgBar" data-k="' + k + '"' + (en ? ' dir="ltr"' : '') + '>' + info + nav + seg + '</div>';
+}
+function einvPgCss_() {
+  if (document.getElementById('einvPgCss')) return; var st = document.createElement('style'); st.id = 'einvPgCss';
+  st.textContent = '#section-einv .einv-pgb{ position:sticky; bottom:0; z-index:3; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 14px; margin-top:8px; padding:8px 12px; border:1px solid #e2e8f0; border-radius:14px; background:linear-gradient(180deg,#ffffff 0%,#f4f8f9 100%); box-shadow:0 6px 20px rgba(15,59,70,.10), inset 0 1px 0 #fff; font-size:12px; color:#334155; }' +
+    '#section-einv .einv-pgb::before{ content:""; position:absolute; inset-inline:14px; top:-1px; height:2px; border-radius:2px; background:linear-gradient(90deg,transparent,var(--ivG),transparent); opacity:.7; }' +
+    '#section-einv .einv-pgi{ display:flex; align-items:center; gap:5px; flex-wrap:wrap; } #section-einv .einv-pgi b{ color:var(--ivN); font-weight:800; font-variant-numeric:tabular-nums; } #section-einv .einv-pgh{ color:var(--ivM); font-size:11px; }' +
+    '#section-einv .einv-pgd{ width:8px; height:8px; border-radius:50%; background:var(--ivG); box-shadow:0 0 0 3px rgba(201,162,74,.22); }' +
+    '#section-einv .einv-pgn{ display:flex; align-items:center; gap:4px; flex-wrap:wrap; }' +
+    '#section-einv .einv-pgn button{ min-width:30px; height:30px; padding:0 8px; border:1px solid #e2e8f0; background:#fff; border-radius:9px; font-weight:700; font-size:12px; color:#1f2937; font-variant-numeric:tabular-nums; cursor:pointer; transition:background .15s, color .15s, border-color .15s, transform .15s, box-shadow .15s; }' +
+    '#section-einv .einv-pgn button.ed{ font-size:15px; line-height:1; color:var(--ivN2); }' +
+    '#section-einv .einv-pgn button:hover:not(:disabled){ border-color:var(--ivN2); color:var(--ivN2); background:#effaf8; transform:translateY(-1px); box-shadow:0 3px 8px rgba(21,94,99,.15); }' +
+    '#section-einv .einv-pgn button.on{ background:linear-gradient(135deg,var(--ivN) 0%,var(--ivN2) 65%,#1f7a73 100%); border-color:transparent; color:#fff; box-shadow:0 3px 10px rgba(15,59,70,.32), inset 0 -2px 0 var(--ivG); }' +
+    '#section-einv .einv-pgn button:disabled{ opacity:.38; cursor:default; } #section-einv .einv-pgn .gap{ color:#94a3b8; padding:0 2px; font-weight:700; }' +
+    '#section-einv .einv-pgs{ display:flex; align-items:center; gap:8px; } #section-einv .einv-pgl{ color:var(--ivM); font-weight:700; font-size:11.5px; white-space:nowrap; }' +
+    '#section-einv .einv-seg{ display:inline-flex; padding:3px; gap:2px; border-radius:12px; background:linear-gradient(180deg,#eef3f6,#e4ebf0); border:1px solid #d7e0e7; box-shadow:inset 0 1px 2px rgba(15,23,42,.07); }' +
+    '#section-einv .einv-seg button{ border:0; background:transparent; border-radius:9px; padding:4px 11px; min-width:36px; font-weight:800; font-size:12px; color:#475569; font-variant-numeric:tabular-nums; cursor:pointer; transition:background .15s, color .15s, box-shadow .15s; }' +
+    '#section-einv .einv-seg button:hover:not(.on){ background:rgba(255,255,255,.85); color:var(--ivN); }' +
+    '#section-einv .einv-seg button.on{ background:linear-gradient(135deg,var(--ivN) 0%,var(--ivN2) 65%,#1f7a73 100%); color:#fff; box-shadow:0 2px 8px rgba(15,59,70,.30), inset 0 -2px 0 var(--ivG); }' +
+    '#section-einv .einv-pgb button:focus-visible{ outline:2px solid var(--ivG); outline-offset:2px; }' +
+    '@media (max-width:700px){ #section-einv .einv-pgb{ justify-content:center; padding:8px; } #section-einv .einv-pgi{ width:100%; justify-content:center; } #section-einv .einv-pgn button{ min-width:28px; height:28px; padding:0 6px; } #section-einv .einv-seg button{ padding:4px 8px; min-width:30px; } }' +
+    '@media print{ #section-einv .einv-pgb{ display:none !important; } }';
+  document.head.appendChild(st);
+}
 function einvDraw_() {
   var b = document.getElementById('einvBody'), k = EIV.tab, c = EIV.c[k]; if (!b) return;
   var l0 = EIV.lng; einvLangLd_(); einvLangBar_();   // (V4.888)
   if (l0 !== EIV.lng) einvChrome_();   // (V4.889) اللغة اتغيرت (مستخدم تاني / مفتاح الإيقاف) ⇒ الرأس والتبويبات كمان
   if (!c) return; var T = einvT_, en = einvEn_();
   var D = einvCols_(k), rows = einvRows_(), id = 'einv_' + k, cnt = document.getElementById('einvCnt'), chip = document.getElementById('einvHfChip');
-  EIV._vis = rows; einvUiBar_(k, rows);
+  var PG = einvPgOn_() && einvPgTab_(k) ? einvPgCut_(k, id, rows) : null; if (PG) rows = PG.all;   // (V4.925 · einvpg925) صفحات: الترتيب + الشريحة الظاهرة
+  EIV._vis = rows; EIV._pg0 = PG ? PG.a : 0; einvUiBar_(k, rows);
   if (cnt) cnt.textContent = rows.length.toLocaleString('en-US') + T(' صف', ' rows') + (rows.length !== (c.rows || []).length ? T(' من ', ' of ') + (c.rows || []).length.toLocaleString('en-US') : '') + (c.more ? T(' (⏳ بيكمّل التحميل…)', ' (⏳ still loading…)') : '');
   if (chip) chip.innerHTML = einvHfAny_(id) ? '<span class="einv-chip">' + T('▾ فلاتر/ترتيب الأعمدة', '▾ Column filters/sort') + ' <button onclick="einvHfClr_()" title="' + T('مسح', 'Clear') + '">✕</button></span>' : '';
-  var shown = rows.slice(0, 2000), tot = 0; rows.forEach(function (r) { var v = Number(r.tt); if (isFinite(v) && r.s !== 'Cancelled' && r.s !== 'Rejected' && r.s !== 'Invalid') tot += v; });
+  var shown = PG ? PG.rows : rows.slice(0, 2000), tot = 0; rows.forEach(function (r) { var v = Number(r.tt); if (isFinite(v) && r.s !== 'Cancelled' && r.s !== 'Rejected' && r.s !== 'Invalid') tot += v; });
   var td = function (r) {
     return D.map(function (d) {
       if (d.nt && typeof einvNtTd_ === 'function') return einvNtTd_(einvNtK_(k, r));   // (V4.911) 📝 ملاحظات (عندنا بس)
@@ -67748,8 +67837,8 @@ function einvDraw_() {
   if (en) head = head.replace(/ title="تصفية هذا العمود"/g, ' title="Filter this column"').replace(/ title="ترتيب تصاعدي\/تنازلي"/g, ' title="Sort ascending/descending"').replace(/_tblColFilter_\(/g, 'einvCf_(');   // (V4.889) قائمة الفلتر بالإنجليزي
   var html = '<div class="einv-tbl"><table class="table table-sm table-hover align-middle mb-0"><thead><tr>' + head + '</tr></thead><tbody>' +
     (shown.length ? shown.map(function (r) { return '<tr' + (k === 'iss' || k === 'rec' || k === 'rcpt' ? (einvUi_() ? ' class="einv-rw" onclick="if(!event.target.closest(\'button,a\'))einvDet_(\'' + einvE_(r.u) + '\')"' : ' ondblclick="einvDet_(\'' + einvE_(r.u) + '\')"') : '') + '>' + td(r) + '</tr>'; }).join('') : '<tr><td colspan="' + D.length + '" class="text-center text-muted py-4">' + ((c.rows || []).length ? T('مفيش صفوف بالفلاتر دي', 'No rows match these filters') : k === 'rcpt' ? T('مفيش إيصالات (لو الشركة مش على منظومة الإيصال الإلكتروني ده طبيعي)', 'No receipts (normal if the company is not on the e-receipt system)') : T('لسه مفيش بيانات — اضغط «🔄 مزامنة الآن»', 'No data yet — press «🔄 Sync now»')) + '</td></tr>') +
-    '</tbody>' + ((k === 'iss' || k === 'rec' || k === 'rcpt') && rows.length ? '<tfoot><tr><td colspan="' + D.length + '" class="einv-mut">' + rows.length.toLocaleString('en-US') + T(' مستند · إجمالي الصالح: ', ' documents · valid total: ') + '<b dir="ltr">' + einvN_(tot) + '</b>' + T(' (من غير الملغي/المرفوض)', ' (excluding cancelled/rejected)') + '</td></tr></tfoot>' : '') + '</table></div>' +
-    (rows.length > shown.length ? '<div class="einv-mut p-2">' + T('ظاهر أول 2000 — استخدم البحث/الفلاتر أو Excel للكل', 'Showing the first 2000 — use search/filters or Excel for all') + '</div>' : '');
+    '</tbody>' + ((k === 'iss' || k === 'rec' || k === 'rcpt') && rows.length ? '<tfoot><tr><td colspan="' + D.length + '" class="einv-mut">' + rows.length.toLocaleString('en-US') + T(' مستند · إجمالي الصالح: ', ' documents · valid total: ') + '<b dir="ltr">' + einvN_(tot) + '</b>' + T(' (من غير الملغي/المرفوض)', ' (excluding cancelled/rejected)') + '</td></tr></tfoot>' : '') + '</table></div>' + (PG ? einvPgBar_(k, PG) : '') +
+    (!PG && rows.length > shown.length ? '<div class="einv-mut p-2">' + T('ظاهر أول 2000 — استخدم البحث/الفلاتر أو Excel للكل', 'Showing the first 2000 — use search/filters or Excel for all') + '</div>' : '');
   if (k === 'runs' && c.audit) {
     html += '<h6 class="mt-3 fw-bold">' + T('🛡️ سجل التدقيق (المدير)', '🛡️ Audit log (admin)') + '</h6><div class="einv-tbl"><table class="table table-sm mb-0"><thead><tr><th>' + T('الوقت', 'Time') + '</th><th>' + T('المستخدم', 'User') + '</th><th>' + T('العملية', 'Action') + '</th><th>' + T('التفاصيل', 'Details') + '</th></tr></thead><tbody>' +
       (c.audit.length ? c.audit.map(function (a) { return '<tr><td class="text-nowrap">' + einvDt_(a.at, 1) + '</td><td>' + einvE_(a.who) + '</td><td>' + einvE_((en ? EINV_ACT_EN_ : EINV_ACT_)[a.act] || a.act) + '</td><td class="small" dir="ltr">' + einvE_(JSON.stringify(a.info || {})).slice(0, 220) + '</td></tr>'; }).join('') : '<tr><td colspan="4" class="text-muted">' + T('فاضي', 'Empty') + '</td></tr>') + '</tbody></table></div>';
@@ -67788,7 +67877,7 @@ function einvDlNow_() { return Date.now() + (typeof EIV.skew === 'number' && isF
 function einvDlValid_(s) { return String(s || '').toLowerCase() === 'valid'; }
 function einvDlFmt_(ms) {   // dd/mm/yyyy HH:MM بتوقيت القاهرة (أرقام إنجليزي دايماً)
   if (!isFinite(ms)) return '';
-  try { var o = {}; new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(ms)).forEach(function (x) { o[x.type] = x.value; });
+  try { var o = {}, F = einvPgOn_() ? EINV_DF_ || (EINV_DF_ = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })) : new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }); F.formatToParts(new Date(ms)).forEach(function (x) { o[x.type] = x.value; });
     if (o.year && o.hour) return o.day + '/' + o.month + '/' + o.year + ' ' + (o.hour === '24' ? '00' : o.hour) + ':' + o.minute; } catch (e) { }
   return einvDt_(new Date(ms).toISOString(), 1, 1);
 }
@@ -70346,8 +70435,8 @@ function einvAllDeco_() {   // بعد رسم الجدول: شارة النوع/�
   var t = document.querySelector('#einvBody .einv-tbl table'); if (!t) return;
   var T = einvT_, V = EIV._vis || [], D = einvCols_('all'), it = -1, id = -1;
   D.forEach(function (d, i) { if (d.k === 't') it = i; if (d.k === 'dir') id = i; });
-  [].forEach.call(t.querySelectorAll('tbody tr'), function (tr, i) {
-    var r = V[i]; if (!r || (tr.children[0] && tr.children[0].colSpan > 1)) return; var td = tr.children;
+  var o = EIV._pg0 || 0; [].forEach.call(t.querySelectorAll('tbody tr'), function (tr, i) {   // (V4.925) o = أول صف في الصفحة
+    var r = V[o + i]; if (!r || (tr.children[0] && tr.children[0].colSpan > 1)) return; var td = tr.children;
     if (it >= 0 && td[it] && einvUi_()) td[it].innerHTML = einvTyB_(r.t);
     if (id >= 0 && td[id]) td[id].innerHTML = '<span class="einv-dir ' + (r._dir === 'rec' ? 'r' : 'i') + '">' + (r._dir === 'rec' ? '📥 ' + T('مستلمة', 'Received') : '📤 ' + T('مصدرة', 'Issued')) + '</span>';
     var go = function (e) { if (!e.target.closest('button,a')) einvDet_(r.u); };
@@ -70828,7 +70917,7 @@ function einvSlBar_() {
 function einvSlPaint_() {   // حالة الخانات + تلوين الصفوف + خانة الرأس + الشريط (من غير إعادة رسم الجدول)
   var t = document.querySelector('#einvBody .einv-tbl table[data-sl]'), V = EIV._vis || [], on = 0;
   if (t) {
-    [].forEach.call(t.querySelectorAll('tbody td.einv-slc'), function (td, i) { var r = V[i], s = !!(r && EIVSL.m[r.u]), cb = td.firstChild; if (cb) cb.checked = s; td.parentNode.classList.toggle('einv-slr', s); });
+    var o = EIV._pg0 || 0; [].forEach.call(t.querySelectorAll('tbody td.einv-slc'), function (td, i) { var r = V[o + i], s = !!(r && EIVSL.m[r.u]), cb = td.firstChild; if (cb) cb.checked = s; td.parentNode.classList.toggle('einv-slr', s); });
     V.forEach(function (r) { if (EIVSL.m[r.u]) on++; });
     var a = t.querySelector('#einvSlAll'); if (a) { a.checked = !!V.length && on === V.length; a.indeterminate = on > 0 && on < V.length; }
   }
@@ -70859,7 +70948,7 @@ function einvSlDeco_() {   // بعد رسم الجدول: عمود الخانا�
     var hr = t.querySelector('thead tr'), V = EIV._vis || [];
     if (hr) hr.insertAdjacentHTML('afterbegin', '<th class="einv-slh" onclick="einvSlAll_(event)" title="' + T('تحديد كل الظاهر (بعد البحث والفلاتر): ', 'Select all shown (after search and filters): ') + V.length.toLocaleString('en-US') + '"><input type="checkbox" id="einvSlAll" aria-label="' + T('تحديد الكل', 'Select all') + '"></th>');
     var lb = T('تحديد', 'Select');
-    [].forEach.call(t.querySelectorAll('tbody tr'), function (tr, i) { var c0 = tr.children[0]; if (c0 && c0.colSpan > 1) { c0.colSpan += 1; return; } tr.insertAdjacentHTML('afterbegin', '<td class="einv-slc" onclick="einvSlTg_(event,' + i + ')"><input type="checkbox" aria-label="' + lb + '"></td>'); });
+    [].forEach.call(t.querySelectorAll('tbody tr'), function (tr, i) { var c0 = tr.children[0]; if (c0 && c0.colSpan > 1) { c0.colSpan += 1; return; } tr.insertAdjacentHTML('afterbegin', '<td class="einv-slc" onclick="einvSlTg_(event,' + (i + (EIV._pg0 || 0)) + ')"><input type="checkbox" aria-label="' + lb + '"></td>'); });
     [].forEach.call(t.querySelectorAll('tfoot td[colspan]'), function (td) { td.colSpan += 1; });
   }
   einvSlPaint_();
@@ -71627,6 +71716,164 @@ function einvVfDeco_() {
   einvVoDlg_ = function (i) {   // نافذة الصف (664) بتعرض الأصل — سطر بيقول الملف هيتصحح إزاي
     var r = oD.apply(this, arguments), R = EIVV._R, f = einvVfOn_() && R && R.fxi && R.fxi[i], b = f && document.querySelector('#einvVoDlg .vo-b');
     if (b) b.insertAdjacentHTML('afterbegin', '<div class="alert alert-success py-1 px-2 small mb-2" id="einvVfDlgFix">🔧 ' + einvT_('في الملف بس (الضريبة ثابتة): الصافي ', 'In the file only (tax fixed): net ') + '<b dir="ltr">' + f.n2 + '</b>' + einvT_(' · المبلغ الإجمالي ', ' · gross ') + '<b dir="ltr">' + f.gross + '</b>' + einvT_(' · سعر الوحدة ', ' · unit price ') + '<b dir="ltr">' + f.unit + '</b>' + einvT_(' · الإجمالي ', ' · total ') + '<b dir="ltr">' + f.tot + '</b>' + einvT_(' — القيم تحت هي الأصل، والحفظ هنا ما بيخزّنش التصحيح.', ' — the values below are the original; saving here does not store the correction.') + '</div>');
+    return r;
+  };
+})();
+/* ───── (V4.925 · vat925) «🧾 إقرار ق.م»: فحوصات قبل الرفع على «موقع الإقرارات الضريبية» (نموذج 10 ض.ق.م) + 🔐 بيانات دخول الموقع لكل شركة — قرار المالك 22/12 (الخطوتين 2 و3):
+   إضافة بس: لفّ einvVtBuild_/einvVtAoa_/einvVtOut_/einvSetRender_ من غير تعديل جسمها (وما بيلمسش einvDraw_/einvRows_).
+   (أ) الفحوصات (على صفوف الملف النهائية = بعد التعديلات اليدوية 664 وتصحيح المشتريات 908):
+       · تاريخ الفاتورة dd.mm.yyyy ولازم جوه شهر الإقرار (EIVV.ym) ⇒ برّه الشهر/صيغة غلط = خطأ (الموقع بيرفضه) — بيمنع التصدير زي باقي الأخطاء إلا لو «أصدّر رغم الأخطاء» (EIVV.force) متعلّم.
+       · كل الخانات النصية: شيل المسافات والعلامات الخفية من الأطراف (زي المسافة في أول كود الصنف) — في الملف المصدّر نفسه.
+       · القص على الطول المسموح (الملف المصدّر نفسه + المعاينة): رقم الفاتورة 25 · الاسم 80 · رقم التسجيل 9 · رقم الملف 16 · العنوان 55 · الرقم القومي/الجواز 30 · الموبيل 11 ·
+         اسم المنتج 25 · كود المنتج 25 · الوحدة 10 ⇒ تحذير (مش خطأ) بعدد الخانات + مثال.
+       · نوع البيان: المبيعات — نوع المستند 1/5/6/7/8 (فاتورة · مستهلك نهائي · جهة حكومية · أجنبي) ⇒ 3 سلعة أو 4 خدمة · 2/3 (مدين/دائن) ⇒ 5 تسويات ·
+         المشتريات — 2/3 ⇒ 5 · غيره ⇒ مش 5. المخالف = خطأ (einvVtBuild_ بيطلّعهم صح؛ ده بيمسك التعديل اليدوي الغلط).
+       · ملخص فوق الجدول: ✔ جاهز للرفع / ✖ N خطأ / ⚠ N تحذير + التفاصيل.  الإيقاف: localStorage.v925_off_vatchk='1' ⇒ السلوك القديم بالحرف.
+   (ب) كارت «🔐 دخول موقع الإقرارات الضريبية» في إعدادات الفاتورة الإلكترونية (المدير بس): لكل شركة مفعّلة (rin) اسم مستخدم + كلمة مرور write-only
+       (بتظهر «محفوظ ✓» + آخر حروف اسم المستخدم بس، وكلمة المرور ما بترجعش أبداً) + «🗑 مسح» — ملف 746 (vat_cred_set/list/del · الأسرار في Vault).
+       الإيقاف: localStorage.v925_off_vatcred='1' (الكارت يختفي) · من القاعدة: p2 'vat_portal'. ───── */
+function einvVcOn_() { try { return einvVtOn_() && localStorage.getItem('v925_off_vatchk') !== '1'; } catch (e) { return false; } }
+var EINV_VC_LEN_ = { 3: 25, 4: 80, 5: 9, 6: 16, 7: 55, 8: 30, 9: 11, 11: 25, 12: 25, 15: 10 };   // رقم العمود ⇒ أقصى طول على الموقع
+EINV_VT_W_.dtout = ['err', 'تاريخ الفاتورة برّه شهر الإقرار — الموقع بيرفضه («تاريخ الفاتورة خارج فترة الإقرار»). صلّح التاريخ (تعديل الخلية) أو استبعد الفاتورة', 'Invoice date is outside the return month — the site rejects it («invoice date outside the return period»). Fix the date (edit the cell) or exclude the invoice'];
+EINV_VT_W_.dtbad = ['err', 'تاريخ الفاتورة مش بصيغة dd.mm.yyyy', 'Invoice date is not in dd.mm.yyyy format'];
+EINV_VT_W_.stat = ['err', 'نوع البيان مش مناسب لنوع المستند (الفاتورة/المستهلك النهائي/الجهة الحكومية ⇒ 3 سلعة أو 4 خدمة · إشعار الإضافة/الخصم ⇒ 5 تسويات)', 'Statement type does not fit the document type (invoice/final consumer/government ⇒ 3 goods or 4 service · debit/credit note ⇒ 5 adjustments)'];
+EINV_VT_W_.cut = ['wr', 'خانة أطول من المسموح على الموقع — اتقصت في الملف', 'A field is longer than the site allows — cut in the file'];
+function einvVcTrim_(s) { return String(s).replace(/^[\s\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]+|[\s\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]+$/g, ''); }
+function einvVcRow_(row) {   // ⇒ {r: الصف زي ما هيتصدّر, sp: عدد الخانات اللي اتشال منها مسافات, cut: [[عمود, الأصل, بعد القص]]}
+  var o = { r: row.slice(), sp: 0, cut: [] };
+  for (var c = 0; c < o.r.length; c++) {
+    var v = o.r[c]; if (typeof v !== 'string') continue;
+    var t = einvVcTrim_(v); if (t !== v) o.sp++;
+    var n = EINV_VC_LEN_[c], a = n ? Array.from(t) : null;
+    if (a && a.length > n) { var k = einvVcTrim_(a.slice(0, n).join('')); o.cut.push([c, t, k]); t = k; }
+    o.r[c] = t;
+  }
+  return o;
+}
+function einvVcDt_(s, ym) { var m = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(String(s == null ? '' : s)); if (!m || +m[1] < 1 || +m[1] > 31 || +m[2] < 1 || +m[2] > 12) return 'bad'; return ym && m[3] + '-' + m[2] !== ym ? 'out' : ''; }
+function einvVcSt_(dir, dt, st) {   // '' سليم · وإلا المطلوب
+  dt = Number(dt); st = String(st == null ? '' : st); if (st === '') return '';   // فاضي = خطأ «nol» موجود أصلاً
+  var nt = dt === 2 || dt === 3;
+  if (nt) return st === '5' ? '' : '5';
+  if (dir === 'r') return st === '5' ? '≠5' : '';
+  return [1, 5, 6, 7, 8].indexOf(dt) >= 0 && st !== '3' && st !== '4' ? '3/4' : '';
+}
+function einvVcChk_(R, dir) {
+  var src = R.fr || R.rows, ym = EIVV.ym, seen = {}, V = R.vc = { dt: 0, st: 0, cut: 0, sp: 0, ex: null, cells: {} };
+  var W = function (i, k, x) { var m = R.meta[i] || {}, key = m.u + ':' + k, lv = EINV_VT_W_[k][0]; if (seen[key]) { if (x && seen[key].x.length < 200) seen[key].x += ' · ' + x; return; }
+    var w = { lv: lv, k: k, u: m.u || '', n: String(src[i][3] == null ? '' : src[i][3]), x: x || '' }; seen[key] = w; R.w.push(w); if (lv === 'err') R.err++; else R.wr++; };
+  var H = EINV_VT_H_[dir] || EINV_VT_H_.i, hn = function (c) { return String(H[c][0]).replace(/\s*\*$/, ''); };
+  src.forEach(function (row, i) {
+    var o = einvVcRow_(row), cl = V.cells[i] = {}; V.sp += o.sp;
+    o.cut.forEach(function (x) { V.cut++; cl[x[0]] = 'cut:' + x[1]; if (!V.ex) V.ex = { c: x[0], a: x[1], b: x[2] }; W(i, 'cut', hn(x[0]) + ' ' + Array.from(x[1]).length + '→' + EINV_VC_LEN_[x[0]]); });
+    var d = einvVcDt_(o.r[10], ym); if (d) { V.dt++; cl[10] = 'bad'; W(i, d === 'out' ? 'dtout' : 'dtbad', String(o.r[10])); }
+    var s = einvVcSt_(dir, o.r[0], o.r[13]); if (s) { V.st++; cl[13] = 'bad'; W(i, 'stat', einvT_('نوع المستند ', 'doc type ') + o.r[0] + ' · ' + einvT_('نوع البيان ', 'statement ') + o.r[13] + ' ⇒ ' + s); }
+  });
+  var pr = { err: 3, wr: 2, inf: 1 }, lv = {};   // مستوى الصف من جديد (نفس أسلوب 908)
+  R.w.forEach(function (w) { if (w.u && (pr[w.lv] || 0) > (pr[lv[w.u]] || 0)) lv[w.u] = w.lv; });
+  R.meta.forEach(function (m) { m.lv = lv[m.u] === 'inf' ? '' : lv[m.u] || ''; });
+}
+(function () {
+  var st = document.createElement('style'); st.id = 'einvVcCss';
+  st.textContent = '#section-einv .einv-vt .vc-sum{ display:flex; flex-wrap:wrap; gap:6px 14px; align-items:center; border:1px solid var(--ivB, #e2e8f0); border-inline-start:5px solid #16a34a; background:#f0fdf4; border-radius:12px; padding:8px 12px; margin-bottom:8px; font-size:13px; }' +
+    '#section-einv .einv-vt .vc-sum.bad{ border-inline-start-color:#dc2626; background:#fef2f2; } #section-einv .einv-vt .vc-sum.wr{ border-inline-start-color:#d97706; background:#fffbeb; }' +
+    '#section-einv .einv-vt .vc-sum .vc-h{ font-weight:800; font-size:14px; } #section-einv .einv-vt .vc-sum .vc-ok{ color:#166534; } #section-einv .einv-vt .vc-sum .vc-bad{ color:#991b1b; } #section-einv .einv-vt .vc-sum .vc-wr{ color:#92400e; }' +
+    '#section-einv .einv-vt .vc-sum .vc-l{ flex-basis:100%; display:flex; flex-wrap:wrap; gap:4px 12px; color:#334155; font-size:12.5px; } #section-einv .einv-vt .vc-sum .vc-n{ flex-basis:100%; font-size:12px; color:#7c2d12; }' +
+    '#section-einv .einv-vt #einvVtRows td.vc-cut{ background:#fef3c7 !important; } #section-einv .einv-vt #einvVtRows td.vc-bad{ background:#fee2e2 !important; color:#991b1b; font-weight:700; }' +
+    '#einvVcrBox .vcr-t td, #einvVcrBox .vcr-t th{ vertical-align:middle; font-size:12.5px; } #einvVcrBox .vcr-ok{ color:#166534; font-weight:700; } #einvVcrBox tr.vcr-off td{ color:#94a3b8; }';
+  document.head.appendChild(st);
+})();
+function einvVcSum_() {   // الملخص فوق الجدول
+  var R = EIVV._R, o = document.getElementById('einvVtOut'); if (!R || !R.vc || !o || !R.rows.length) return;
+  var T = einvT_, E = einvE_, V = R.vc, nn = function (x) { return Number(x || 0).toLocaleString('en-US'); }, my = String(EIVV.ym).slice(5, 7) + '/' + String(EIVV.ym).slice(0, 4), H = EINV_VT_H_[EIVV.dir] || EINV_VT_H_.i;
+  var L = [];
+  if (V.dt) L.push('<span id="einvVcDt" class="vc-bad">📅 ' + nn(V.dt) + T(' صف تاريخه برّه شهر الإقرار ', ' rows dated outside the return month ') + '<b dir="ltr">' + my + '</b>' + T(' (أو بصيغة غلط)', ' (or malformed)') + '</span>');
+  if (V.st) L.push('<span id="einvVcSt" class="vc-bad">🏷️ ' + nn(V.st) + T(' صف نوع البيان مش مناسب لنوع المستند', ' rows with a statement type that does not fit the document type') + '</span>');
+  if (V.cut) L.push('<span id="einvVcCut" class="vc-wr">✂️ ' + nn(V.cut) + T(' خانة أطول من المسموح واتقصت في الملف', ' fields longer than allowed, cut in the file') + (V.ex ? T(' — مثال: ', ' — e.g. ') + E(String(H[V.ex.c][0]).replace(/\s*\*$/, '')) + ' «' + E(V.ex.a.slice(0, 90)) + '» ⇒ «' + E(V.ex.b) + '»' : '') + '</span>');
+  if (V.sp) L.push('<span id="einvVcSp">␣ ' + nn(V.sp) + T(' خانة اتشالت منها مسافات زيادة في الأطراف (زي أول كود الصنف)', ' fields trimmed of extra edge spaces (e.g. the start of the item code)') + '</span>');
+  var cls = R.err ? 'bad' : R.wr ? 'wr' : '', h = '<div class="vc-sum' + (cls ? ' ' + cls : '') + '" id="einvVcSum">' +
+    (R.err ? '<span class="vc-h vc-bad">✖ ' + nn(R.err) + T(' خطأ — مش جاهز للرفع', ' errors — not ready to upload') + '</span>' : '<span class="vc-h vc-ok">✔ ' + T('جاهز للرفع على موقع الإقرارات', 'Ready to upload to the returns site') + '</span>') +
+    (R.wr ? '<span class="vc-h vc-wr">⚠ ' + nn(R.wr) + T(' تحذير', ' warnings') + '</span>' : '') +
+    (L.length ? '<div class="vc-l">' + L.join('') + '</div>' : '') +
+    (R.err ? '<div class="vc-n">' + (EIVV.force ? T('⚠️ التصدير مسموح لأن «أصدّر رغم الأخطاء» متعلّم — الموقع هيرفض الصفوف اللي فيها خطأ. الملف ده للمراجعة.', '⚠️ Export is allowed because «Export despite errors» is ticked — the site will reject the rows with errors. This file is for review.')
+      : T('التصدير موقوف لحد ما الأخطاء تتصلّح (تعديل الخلية أو استبعاد الفاتورة) — أو علّم «أصدّر رغم الأخطاء» للمراجعة بس.', 'Export is blocked until the errors are fixed (edit the cell or exclude the invoice) — or tick «Export despite errors» for review only.')) + '</div>' : '') +
+    '<div class="vc-n" style="color:#475569">' + T('بيانات الإقرار نفسه (الفترة، الرصيد السابق…) بتتملا على الموقع مش في الملف.', 'The return header data (period, previous balance…) is filled on the site, not in the file.') + '</div></div>';
+  var sum = o.querySelector('.einv-sum'); if (sum) sum.insertAdjacentHTML('afterend', h); else o.insertAdjacentHTML('afterbegin', h);
+  var tb = document.getElementById('einvVtRows'), trs = tb && tb.tBodies[0] ? tb.tBodies[0].rows : [];
+  for (var i = 0; i < trs.length; i++) { var cl = V.cells[i]; if (!cl) continue;
+    Object.keys(cl).forEach(function (c) { var td = trs[i].cells[c]; if (!td) return; var x = cl[c];
+      if (x === 'bad') { td.classList.add('vc-bad'); return; }
+      var full = x.slice(4), n = EINV_VC_LEN_[c]; td.classList.add('vc-cut'); td.textContent = einvVcTrim_(Array.from(full).slice(0, n).join('')); td.title = T('✂️ اتقص في الملف لـ ', '✂️ Cut in the file to ') + n + T(' حرف — الأصل: ', ' chars — original: ') + full; }); }
+}
+(function () {
+  var oB = einvVtBuild_;
+  einvVtBuild_ = function (j, dir) { var R = oB.apply(this, arguments); if (!einvVcOn_() || !R || !R.meta) return R; try { einvVcChk_(R, dir); } catch (e) { try { console.warn('einvVc', e); } catch (e2) { } } return R; };
+  var oA = einvVtAoa_;
+  einvVtAoa_ = function () { var a = oA.apply(this, arguments); if (!einvVcOn_()) return a; return a.map(function (r, i) { return i < 2 ? r : einvVcRow_(r).r; }); };   // صفوف الملف: من غير مسافات أطراف ومقصوصة
+  var oO = einvVtOut_;
+  einvVtOut_ = function () { var r = oO.apply(this, arguments); if (einvVcOn_()) { try { einvVcSum_(); } catch (e) { try { console.warn('einvVc', e); } catch (e2) { } } } return r; };
+})();
+// ── (ب) 🔐 دخول موقع الإقرارات الضريبية (المدير بس) — write-only ──
+function einvVcrOn_() { try { return einvVtOn_() && localStorage.getItem('v925_off_vatcred') !== '1' && typeof hasPermission === 'function' && hasPermission('admin'); } catch (e) { return false; } }
+var EIVC = { d: null, at: 0, busy: false, msg: '' };
+function einvVcrLoad_(force) {
+  if (!einvVcrOn_() || EIVC.busy || (!force && EIVC.d && Date.now() - EIVC.at < 60000)) return; EIVC.busy = true;
+  einvRpc_('vat_cred_list', {}).then(function (j) {
+    EIVC.busy = false; EIVC.at = Date.now();
+    EIVC.d = j && j.ok ? j : { err: /vat_cred_list|PGRST202|Could not find/.test((j && j.err) || '') ? einvT_('ملف القاعدة 746 لسه ما اتطبقش — الكارت مش متاح', 'Database file 746 is not applied yet — the card is not available') : einvErrTxt_(j || {}) };
+    einvVcrDraw_();
+  });
+}
+function einvVcrHtml_() {
+  var T = einvT_, E = einvE_, d = EIVC.d;
+  var h = '<fieldset class="border rounded p-2"><legend class="small fw-bold w-auto px-1 mb-0 float-none">🔐 ' + T('دخول موقع الإقرارات الضريبية (نموذج 10 ض.ق.م)', 'Tax returns site login (VAT form 10)') + ' <span class="text-muted fw-normal">' + T('— المدير بس', '— admin only') + '</span></legend>' +
+    '<div class="small text-muted mb-1">' + T('اسم المستخدم وكلمة المرور لكل شركة على موقع الخدمات الضريبية. بيتحفظوا مشفّرين في خزنة القاعدة (Vault) وما بيظهروش تاني لأي حد (بيظهر «محفوظ ✓» وآخر حروف اسم المستخدم بس). المرحلة دي تخزين بس — مفيش دخول ولا رفع من البرنامج لسه.', 'Username and password per company on the tax services site. Stored encrypted in the database vault and never shown again to anyone («Saved ✓» and the last characters of the username only). This stage only stores them — no login or upload from the app yet.') + '</div>';
+  if (!d) return h + '<div class="text-muted small">' + T('⏳ جارٍ التحميل…', '⏳ Loading…') + '</div></fieldset>';
+  if (d.err) return h + '<div class="small text-danger" id="einvVcrErr">' + E(d.err) + '</div></fieldset>';
+  var rows = (d.rows || []).filter(function (r) { return r.on || r.has_user || r.has_pw; });
+  if (d.on === false) h += '<div class="alert alert-secondary py-1 small mb-1" id="einvVcrOff">' + T('موقوف مؤقتاً من مفتاح الإيقاف (vat_portal) — الحفظ والمسح مقفولين.', 'Paused by the kill switch (vat_portal) — saving and clearing are disabled.') + '</div>';
+  if (!rows.length) return h + '<div class="small text-muted" id="einvVcrNone">' + T('مفيش شركات مفعّلة في «🏢 الشركات تحت نفس المستخدم» — ضيفها الأول.', 'No enabled companies under «🏢 Companies under the same user» — add them first.') + '</div></fieldset>';
+  var dis = d.on === false ? ' disabled' : '';
+  h += '<div class="table-responsive"><table class="table table-sm mb-1 vcr-t" id="einvVcrT"><thead><tr><th>' + T('الشركة', 'Company') + '</th><th>' + T('اسم المستخدم', 'Username') + '</th><th>' + T('كلمة المرور', 'Password') + '</th><th>' + T('الحالة', 'Status') + '</th><th></th></tr></thead><tbody>' +
+    rows.map(function (r) { var k = E(r.rin), sv = r.has_user || r.has_pw;
+      return '<tr data-rin="' + k + '"' + (r.on ? '' : ' class="vcr-off"') + '><td>' + E(String(r.nm || '').slice(0, 50)) + ' <small class="einv-mut" dir="ltr">' + k + '</small>' + (r.in_cos === false ? ' <small class="text-warning">' + T('(مش في القائمة)', '(not in the list)') + '</small>' : r.on ? '' : ' <small>' + T('(مش مفعّلة)', '(disabled)') + '</small>') + '</td>' +
+        '<td><input class="form-control form-control-sm" data-vu="' + k + '" maxlength="160" dir="ltr" autocomplete="off" style="min-width:160px" placeholder="' + E(r.has_user ? T('محفوظ ✓', 'Saved ✓') + (r.user_tail ? ' …' + r.user_tail : '') + T(' — اكتب لتغييره', ' — type to change') : T('مش متسجل', 'Not saved')) + '"' + dis + '></td>' +
+        '<td><input type="password" class="form-control form-control-sm" data-vp="' + k + '" maxlength="200" dir="ltr" autocomplete="new-password" style="min-width:140px" placeholder="' + E(r.has_pw ? T('محفوظ ✓ — اكتب لتغييرها', 'Saved ✓ — type to change it') : T('مش متسجلة', 'Not saved')) + '"' + dis + '></td>' +
+        '<td class="small" data-vs="' + k + '">' + (sv ? '<span class="vcr-ok">' + T('محفوظ ✓', 'Saved ✓') + '</span>' + (r.user_tail ? ' <span dir="ltr">…' + E(r.user_tail) + '</span>' : '') + (r.has_user && r.has_pw ? '' : ' <span class="text-warning">' + (r.has_user ? T('(من غير كلمة مرور)', '(no password)') : T('(من غير اسم مستخدم)', '(no username)')) + '</span>') + (r.set_at ? '<div class="text-muted">' + einvDt_(r.set_at, 1) + (r.set_by ? ' · ' + E(r.set_by) : '') + '</div>' : '') : '<span class="text-muted">' + T('مش متسجل', 'Not saved') + '</span>') + '</td>' +
+        '<td class="text-nowrap">' + (r.in_cos === false ? '' : '<button type="button" class="btn btn-sm btn-outline-primary py-0" data-vsave="' + k + '" onclick="einvVcrSave_(this.getAttribute(\'data-vsave\'))"' + dis + '>💾 ' + T('حفظ', 'Save') + '</button> ') +
+          (sv ? '<button type="button" class="btn btn-sm btn-outline-danger py-0" data-vdel="' + k + '" onclick="einvVcrDel_(this.getAttribute(\'data-vdel\'))"' + dis + '>🗑 ' + T('مسح', 'Clear') + '</button>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>';
+  return h + '<div class="small" id="einvVcrMsg">' + (EIVC.msg || '') + '</div></fieldset>';
+}
+function einvVcrDraw_() { var b = document.getElementById('einvVcrBox'); if (b) b.innerHTML = einvVcrHtml_(); }
+function einvVcrRow_(rin) { return ((EIVC.d && EIVC.d.rows) || []).filter(function (r) { return r.rin === rin; })[0]; }
+function einvVcrSave_(rin) {
+  if (!einvVcrOn_()) return; var T = einvT_, q = function (a) { return document.querySelector('#einvVcrBox input[' + a + '="' + rin + '"]'); }, iu = q('data-vu'), ip = q('data-vp');
+  var u = iu ? iu.value.trim() : '', p = ip ? ip.value : '';
+  if (!u && !p) { _showPopup(T('اكتب اسم المستخدم أو كلمة المرور الأول', 'Type the username or the password first'), 'warning'); return; }
+  if (iu) iu.value = ''; if (ip) ip.value = '';   // write-only: القيم ما بتفضلش في الصفحة
+  einvRpc_('vat_cred_set', { p: { rin: rin, user: u, pw: p } }).then(function (j) {
+    u = p = '';
+    if (j && j.ok) { var r = einvVcrRow_(rin); if (r) { r.has_user = !!j.has_user; r.has_pw = !!j.has_pw; r.user_tail = j.user_tail || ''; if (j.changed) { r.set_at = j.set_at; r.set_by = (window.currentUser && currentUser.username) || r.set_by; } }
+      EIVC.msg = ''; einvVcrDraw_(); showToast(j.changed ? T('✓ اتحفظ دخول موقع الإقرارات', '✓ Returns site login saved') : T('مفيش تغيير', 'No change')); return; }
+    if (j && j.off) { EIVC.d.on = false; einvVcrDraw_(); return; }
+    _showPopup(T('تعذّر الحفظ: ', 'Could not save: ') + ((j && (j.msg || j.err)) || ''), 'error');
+  });
+}
+function einvVcrDel_(rin) {
+  if (!einvVcrOn_()) return; var T = einvT_, r = einvVcrRow_(rin) || {};
+  if (!confirm(T('تمسح اسم المستخدم وكلمة المرور لموقع الإقرارات للشركة ', 'Clear the returns site username and password for ') + (r.nm || rin) + ' (' + rin + ')' + T('؟ هيتمسحوا من الخزنة نهائياً ولازم تكتبهم تاني.', '? They are removed from the vault for good and must be typed again.'))) return;
+  einvRpc_('vat_cred_del', { p_rin: rin }).then(function (j) {
+    if (j && j.ok) { r.has_user = r.has_pw = false; r.user_tail = ''; r.set_at = null; r.set_by = ''; if (r.in_cos === false) EIVC.d.rows = EIVC.d.rows.filter(function (x) { return x !== r; }); einvVcrDraw_(); showToast(T('🗑 اتمسح', '🗑 Cleared')); return; }
+    if (j && j.off) { EIVC.d.on = false; einvVcrDraw_(); return; }
+    _showPopup(T('تعذّر المسح: ', 'Could not clear: ') + ((j && (j.msg || j.err)) || ''), 'error');
+  });
+}
+(function () {
+  if (typeof einvSetRender_ !== 'function') return;   // (للفحوص اللي بتحمّل الكتلة لوحدها)
+  var oR = einvSetRender_;
+  einvSetRender_ = function () {   // كل فتح/حفظ للإعدادات ⇒ القائمة من جديد (صغيرة: rin/اسم/علامات بس)
+    var r = oR.apply(this, arguments); if (!einvVcrOn_()) return r;
+    try { var b = einvSetEl_(); if (b && !document.getElementById('einvVcrBox')) { var t = document.getElementById('einvTestOut'); var h = '<div class="mt-2" id="einvVcrBox">' + einvVcrHtml_() + '</div>'; if (t) t.insertAdjacentHTML('beforebegin', h); else b.insertAdjacentHTML('beforeend', h); einvVcrLoad_(true); } } catch (e) { try { console.warn('einvVcr', e); } catch (e2) { } }
     return r;
   };
 })();
@@ -72773,7 +73020,8 @@ function einvCxPill_(k, r) {
 }
 function einvCxRowBtn_(k, r) {
   if (k !== 'iss' || !einvCxOn_() || !einvCxCan_() || !einvCxElig_(r, null).ok) return '';
-  if (!EICX.cfg) { einvCxCfg_(function (c) { if (c.on && c.can && typeof einvDraw_ === 'function') einvDraw_(); }); return ''; }
+  if (!EICX.cfg) { if (einvCfgQOn_()) { if (!EICX._rdq) { EICX._rdq = 1; einvCxCfg_(function (c) { EICX._rdq = 0; if (c.on && c.can && typeof einvDraw_ === 'function') einvDraw_(); }); } return ''; }   // (V4.925 · einvpg925) نداء واحد ⇒ رسم واحد (كان رسم لكل صف مؤهل)
+    einvCxCfg_(function (c) { if (c.on && c.can && typeof einvDraw_ === 'function') einvDraw_(); }); return ''; }
   if (!EICX.cfg.on || !EICX.cfg.can) return '';
   return ' <button class="einv-btn sm" data-cx="1" onclick="einvCxOpen_(\'' + einvE_(r.u) + '\')" title="' + einvE_(einvT_('🚫 إلغاء المستند على بوابة الضرائب', '🚫 Cancel on the tax portal')) + '">🚫</button>';
 }
@@ -72933,7 +73181,8 @@ function einvRjPill_(k, r) {
 }
 function einvRjRowBtn_(k, r) {
   if (k !== 'rec' || !einvRjOn_() || !einvRjCan_() || !einvRjElig_(r, null).ok) return '';
-  if (!EIRJ.cfg) { einvRjCfg_(function (c) { if (c.on && c.can && typeof einvDraw_ === 'function') einvDraw_(); }); return ''; }
+  if (!EIRJ.cfg) { if (einvCfgQOn_()) { if (!EIRJ._rdq) { EIRJ._rdq = 1; einvRjCfg_(function (c) { EIRJ._rdq = 0; if (c.on && c.can && typeof einvDraw_ === 'function') einvDraw_(); }); } return ''; }   // (V4.925 · einvpg925)
+    einvRjCfg_(function (c) { if (c.on && c.can && typeof einvDraw_ === 'function') einvDraw_(); }); return ''; }
   if (!EIRJ.cfg.on || !EIRJ.cfg.can) return '';
   return ' <button class="einv-btn sm" data-rj="1" onclick="einvRjOpen_(\'' + einvE_(r.u) + '\')" title="' + einvE_(einvT_('🚫 رفض المستند على بوابة الضرائب', '🚫 Reject on the tax portal')) + '">🚫</button>';
 }
