@@ -282,6 +282,7 @@ async function submitTransfer(kind, body, otp, submitOn) {
 const NET = new Map();
 let NET_ON = false;   // التسجيل بيبدأ بعد الدخول (طلبات صفحة الدخول مش محتاجينها)
 const isApi = (u) => { try { const x = new URL(u); return x.origin === ORIGIN && /\/api\//.test(x.pathname); } catch { return false; } };
+const isRec = (rq) => { try { const x = new URL(rq.url()); return x.origin === ORIGIN && (/\/api\//.test(x.pathname) || String(rq.method()).toUpperCase() !== 'GET'); } catch { return false; } };   // (929) + أي كتابة لنفس الموقع
 function netEntry(rq) {
   const m = String(rq.method()).toUpperCase(), u = rq.url(), k = m + ' ' + D.maskedPath(u);
   let e = NET.get(k);
@@ -289,7 +290,7 @@ function netEntry(rq) {
   return e;
 }
 function netMark(rq, rule) {   // طلب اتمنع (من الصفحة) ⇒ نسجّل شكله: المسار المخفي + أسماء الحقول والرؤوس
-  if (!NET_ON || !isApi(rq.url())) return;
+  if (!NET_ON || !isRec(rq)) return;
   const e = netEntry(rq); if (!e) return;
   e.blocked = String(rule || 'blocked').slice(0, 30);
   if (e.body === undefined && String(rq.method()).toUpperCase() !== 'GET') { let pd = ''; try { pd = rq.postData() || ''; } catch { /* */ } e.body = D.bodyShape(pd, rq.headers()['content-type']); }
@@ -322,10 +323,10 @@ async function dryUpload(path, buf) {
     await r.arrayBuffer().catch(() => {}); return r.ok; } catch { return false; }
 }
 let SHOT_SEC = [];
-async function shot(step) {
-  if (!page || page.isClosed() || R.dry.shots.length >= 8) return;
-  // التغطية الأول (fail-closed): لو تعليم العناصر الحساسة فشل ⇒ مفيش لقطة
-  const n = await page.evaluate(D.markSensitive, SHOT_SEC).catch(() => -1);
+async function shot(step, extra) {
+  if (!page || page.isClosed() || R.dry.shots.length >= 10) return;
+  // التغطية الأول (fail-closed): لو تعليم العناصر الحساسة فشل ⇒ مفيش لقطة · extra = صفوف القايمة المفتوحة (تتغطّى كلها)
+  const n = await page.evaluate(D.markSensitive, extra ? { sec: SHOT_SEC, extra } : SHOT_SEC).catch(() => -1);
   if (n < 0) { R.dry.shots.push({ step, st: 'mask-fail' }); return; }
   let buf = null;
   try { buf = await page.screenshot({ type: 'jpeg', quality: 60, mask: [page.locator('[data-bmdry-m]')], maskColor: '#334155', animations: 'disabled', timeout: 15000 }); }
@@ -434,7 +435,127 @@ async function pickIn(c, needles, why) {
   await dryClick(ol.nth(best), why + '-option'); await sleep(500);
   return { st: 'ok', n, how: 'list' };
 }
+// ═══ (929) الشاشة الحقيقية (تجربة #511): «حدد حساب المرسل منه» ⇒ قايمة الحسابات · «المستفيدين المسجلين» ⇒ بحث ⇒ صف ⇒ «اختار من المستفيدين» ═══
+const ROWS_SEL = 'tr, li, [role="row"], [role="option"], [role="radio"], mat-list-item, mat-option, mat-radio-button, mat-card, .card, [class*="account-item"], [class*="beneficiar"], [class*="list-item"], [class*="row-item"]';
+const OVL_SEL = '[role="dialog"], mat-dialog-container, .cdk-overlay-pane, .modal.show, .modal[style*="block"], mat-bottom-sheet-container, [class*="drawer"], [class*="side-panel"], [class*="popup"]';
+// زرار بنص مظبوط من قايمة السماح (أصغر عنصر ظاهر نصه = النص) ⇒ { i, dis } — العلامة data-bmdry-b
+async function findExact(list) {
+  return page.evaluate((L) => {
+    const nT = (t) => String(t || '').replace(/[\u200f\u200e]/g, '').replace(/\s+/g, ' ').trim(), want = L.map(nT);
+    const vis = (e) => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length);
+    document.querySelectorAll('[data-bmdry-b]').forEach((e) => e.removeAttribute('data-bmdry-b'));
+    let best = null, bd = 1e9;
+    for (const e of document.querySelectorAll('button, a, [role="button"], [role="tab"], mat-button-toggle, label, span, div, li, p, h3, h4')) {
+      if (!vis(e) || !want.includes(nT(e.innerText))) continue;
+      const d = e.querySelectorAll('*').length; if (d < bd) { bd = d; best = e; }
+    }
+    if (!best) return null;
+    const c = best.closest('button, a, [role="button"], [role="tab"], mat-button-toggle') || best;
+    c.setAttribute('data-bmdry-b', '1');
+    return { dis: !!(c.disabled || c.getAttribute('aria-disabled') === 'true' || /\bdisabled\b/.test(c.className || '')), tag: c.tagName.toLowerCase(), type: c.getAttribute('type') || '' };
+  }, list).catch(() => null);
+}
+// ضغطة مسموحة بالاسم: النص لازم يكون في قايمة السماح بالظبط + الحارس clickDenied (الرفض بيكسب)
+async function allowClick(list, why) {
+  const b = await findExact(list);
+  if (!b) return { st: 'not-found' };
+  if (b.dis) return { st: 'disabled' };
+  await dryClick(page.locator('[data-bmdry-b="1"]').first(), why);   // النص اتطابق بالظبط جوه findExact + clickDenied على الزرار كله
+  R.dry.allowed_clicks.push(why);
+  return { st: 'ok' };
+}
+// صفوف القايمة المفتوحة اللي فيها الإبرة (آخر 4/اسم) ⇒ أنسب صف ⇒ العلامة data-bmdry-r · مفيش نصوص بترجع (الأعداد بس)
+async function markRow(needles) {
+  return page.evaluate(([N, RS, OS]) => {
+    const nd = (t) => String(t || '').replace(/[٠-٩]/g, (c) => String(c.charCodeAt(0) - 0x660)).replace(/[۰-۹]/g, (c) => String(c.charCodeAt(0) - 0x6f0)).replace(/[\s\-]/g, '');
+    const vis = (e) => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length);
+    document.querySelectorAll('[data-bmdry-r]').forEach((e) => e.removeAttribute('data-bmdry-r'));
+    const ovs = [...document.querySelectorAll(OS)].filter(vis), root = ovs.length ? ovs[ovs.length - 1] : document.body;
+    const score = (t) => { const s = nd(t); let v = 0; for (const [n, w, d] of N) { const x = nd(n); if (!x) continue; if (d ? new RegExp(x + '(?!\\d)').test(s) : s.toLowerCase().includes(x.toLowerCase())) v += w; } return v; };
+    const rows = [...root.querySelectorAll(RS)].filter(vis);
+    let best = null, bs = 0, bl = 1e9, n = 0;
+    for (const r of rows) { const t = r.innerText || ''; if (t.length > 600) continue; n++; const v = score(t); if (v > bs || (v === bs && v > 0 && t.length < bl)) { bs = v; best = r; bl = t.length; } }
+    if (!best) return { n, hit: 0, ovl: ovs.length > 0 };
+    const c = best.querySelector('input[type="radio"], input[type="checkbox"], mat-radio-button, [role="radio"]') || best;
+    c.setAttribute('data-bmdry-r', '1');
+    return { n, hit: bs, ovl: ovs.length > 0 };
+  }, [needles, ROWS_SEL, OVL_SEL]).catch(() => ({ n: 0, hit: 0 }));
+}
+const pageHas = (needles) => page.evaluate((N) => { const s = (document.body.innerText || '').replace(/[٠-٩]/g, (c) => String(c.charCodeAt(0) - 0x660)).replace(/[\s\-]/g, ''); return N.some((x) => x && s.includes(String(x).replace(/[\s\-]/g, ''))); }, needles).catch(() => false);
+async function pickAccountV2(tx) {
+  const t4 = String(tx.from || '').replace(/\D/g, '').slice(-4);
+  curPage = 'dry-acct-picker';
+  const o = await allowClick(D.DRY_ALLOW.acct, 'acct-picker');
+  if (o.st !== 'ok') return { st: o.st, via: 'picker' };
+  await page.waitForLoadState('networkidle', { timeout: 6000 }).catch(() => {}); await sleep(1200);
+  await shot('acct-picker', ROWS_SEL);
+  const m = await markRow([[t4, 5, 1]]);
+  if (!m.hit) { await page.keyboard.press('Escape').catch(() => {}); curPage = 'dry-form'; return { st: 'no-match', via: 'picker', n: m.n }; }
+  await dryClick(page.locator('[data-bmdry-r="1"]').first(), 'acct-row'); await sleep(1200);
+  curPage = 'dry-form';
+  return { st: 'ok', via: 'picker', n: m.n };
+}
+async function pickBenefV2(tx) {
+  const b = tx.benef || {}, t4 = String(b.acct || '').replace(/\W/g, '').slice(-4);
+  curPage = 'dry-benef-picker';
+  const o = await allowClick(D.DRY_ALLOW.benefList, 'benef-list');
+  if (o.st !== 'ok') return { st: o.st, via: 'picker' };
+  await page.waitForLoadState('networkidle', { timeout: 6000 }).catch(() => {}); await sleep(1200);
+  await shot('benef-picker', ROWS_SEL);
+  const needles = [[t4, 5, 1], [b.nick, 3, 0], [b.name, 3, 0]];
+  let m = await markRow(needles), searched = '';
+  if (!m.hit || m.n > 1) {   // بحث: خانة بحث ظاهرة (مش المبلغ/الوصف) ⇒ آخر 4 ثم اللقب/الاسم
+    const si = page.locator('input[type="search"], input[placeholder*="بحث"], input[placeholder*="ابحث"], input[placeholder*="earch" i], input[aria-label*="بحث"], input[formcontrolname*="search" i], input[name*="search" i]').filter({ visible: true }).first();
+    if (await si.count().catch(() => 0)) {
+      for (const [q, k] of [[t4, 'tail'], [b.nick, 'nick'], [b.name, 'name']]) {
+        if (!q) continue;
+        await si.fill(''); await si.fill(String(q)); await sleep(1500);   // كتابة بس (مفيش Enter)
+        const m2 = await markRow(needles);
+        if (m2.hit) { m = m2; searched = k; if (m2.n <= 3) break; }
+      }
+    }
+  }
+  if (!m.hit) { curPage = 'dry-form'; return { st: 'no-match', via: 'picker', n: m.n, search: searched || (m.n ? 'none' : 'no-rows') }; }
+  await dryClick(page.locator('[data-bmdry-r="1"]').first(), 'benef-row'); await sleep(900);
+  const p2 = await allowClick(D.DRY_ALLOW.benefPick, 'benef-pick');
+  await page.waitForLoadState('networkidle', { timeout: 6000 }).catch(() => {}); await sleep(1000);
+  curPage = 'dry-form';
+  return { st: p2.st === 'ok' ? 'ok' : 'pick-' + p2.st, via: 'picker', n: m.n, search: searched || 'list' };
+}
 async function fillIn(c, v) { const l = ctl(c); await l.fill(''); await l.fill(String(v)); await l.blur().catch(() => {}); await sleep(500); }   // blur (مش Tab/Enter): من غير ما التركيز يروح لزرار
+// (929) شروط خانة السبب (المحلي): النوع (قايمة/نص) + الاختيارات + maxlength/minlength/pattern + required + نص المساعدة/التحقق جنبها — من غير قيم مكتوبة ومن غير أي طلب
+async function reasonRules(c) {
+  const r = await ctl(c).evaluate((e) => {
+    const clean = (s, n) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return (s.match(/\d/g) || []).length >= 4 ? '«رقم»' : s.slice(0, n || 120); };
+    const f = e.closest('mat-form-field, .mat-mdc-form-field, .form-group, .form-field, .field') || e.parentElement;
+    const ids = String(e.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean);
+    const help = [...new Set([...(f ? f.querySelectorAll('mat-hint, mat-error, .mat-hint, .mat-error, .hint, .help, .help-block, .invalid-feedback, .error, small, .text-danger, .text-muted') : []), ...ids.map((i) => document.getElementById(i)).filter(Boolean)])]
+      .map((x) => clean(x.innerText, 160)).filter(Boolean).slice(0, 6);
+    const o = { tag: e.tagName.toLowerCase(), type: (e.getAttribute('type') || '').toLowerCase(), name: clean(e.getAttribute('formcontrolname') || e.getAttribute('name') || e.id, 40),
+      req: !!(e.required || e.getAttribute('aria-required') === 'true' || e.hasAttribute('required')), max: Number(e.getAttribute('maxlength')) || undefined, min: Number(e.getAttribute('minlength')) || undefined,
+      pattern: e.getAttribute('pattern') ? String(e.getAttribute('pattern')).slice(0, 120) : undefined, help };
+    if (e.tagName === 'SELECT') o.options = [...e.options].filter((x) => x.value !== '' && !x.disabled).map((x) => clean(x.textContent, 60)).slice(0, 40);
+    return o;
+  }).catch(() => null);
+  if (!r) return { kind: 'unknown' };
+  r.kind = r.tag === 'select' || isSel(c) ? 'list' : 'text';
+  if (r.kind === 'list' && !r.options) {   // قايمة مخصّصة: فتح (ضغطة آمنة) ⇒ قراءة الاختيارات ⇒ Escape (من غير اختيار)
+    try { await dryClick(ctl(c), 'reason-open'); await sleep(700);
+      r.options = await page.locator('[role="option"], mat-option, .ng-option, .mat-mdc-option').evaluateAll((os) => os.map((o) => { const s = String(o.innerText || '').replace(/\s+/g, ' ').trim(); return (s.match(/\d/g) || []).length >= 4 ? '«رقم»' : s.slice(0, 60); }).filter(Boolean).slice(0, 40));
+    } catch (e) { if (e instanceof Stop) throw e; }
+    await page.keyboard.press('Escape').catch(() => {});
+  }
+  return r;
+}
+function reasonFits(rsn, rr) {
+  if (!rsn) return { ok: false, why: 'empty' };
+  if (rr.kind === 'list') { const n = (x) => norm(x).replace(/\s+/g, ''); const hit = (rr.options || []).find((o) => n(o) === n(rsn)) || (rr.options || []).find((o) => n(o).length >= 3 && (n(o).includes(n(rsn)) || n(rsn).includes(n(o))));
+    return hit ? { ok: true, val: hit } : { ok: false, why: 'not-in-list' }; }
+  if (rr.max && rsn.length > rr.max) return { ok: false, why: 'too-long' };
+  if (rr.min && rsn.length < rr.min) return { ok: false, why: 'too-short' };
+  if (rr.pattern) { let re = null; try { re = new RegExp('^(?:' + rr.pattern + ')$', 'u'); } catch { /* */ } if (re && !re.test(rsn)) return { ok: false, why: 'pattern' }; }
+  return { ok: true, val: rsn };
+}
 async function dryRun(tx, base) {
   const st = (s, v, x) => { R.dry.steps.push({ s, st: v, ...(x || {}) }); log('dry ' + s + ' ' + v); };
   await page.evaluate(() => { try { sessionStorage.setItem('__bmdry', '1'); } catch (e) { /* */ } }).catch(() => {});   // تسليح حارس الصفحة
@@ -451,23 +572,36 @@ async function dryRun(tx, base) {
   // ① الحساب المحوّل منه
   let cs = await controls();
   const ca = find(cs, /من\s*حساب|حساب\s*(الخصم|المحول\s*منه|المحوّل\s*منه)|from\s*account|debit|fromAccount|source/i, true);
-  if (!ca) st('account', 'not-found'); else { const r = await pickIn(ca, [[tail(tx.from), 3]], 'account'); st('account', r.st, { n: r.n, how: r.how }); }
+  if (ca) { const r = await pickIn(ca, [[tail(tx.from), 3]], 'account'); st('account', r.st, { n: r.n, how: r.how }); }
+  else { const r = await pickAccountV2(tx); st('account', r.st, { n: r.n, how: r.via, shown: r.st === 'ok' ? await pageHas([tail(tx.from)]) : undefined }); }   // (929) زرار القايمة
   await shot('account');
   // ② المستفيد (اللقب/الاسم/آخر 4) — بعد اختيار الحساب الخانات ممكن تتغيّر ⇒ نقرا تاني
   cs = await controls();
   const cb = find(cs, /مستفيد|المستفيد|إلى|الى\s*حساب|to\s*account|toAccount|beneficiar|credit|payee/i, true);
-  if (!cb) st('benef', 'not-found');
-  else { const b = tx.benef || {}; const r = await pickIn(cb, [[b.nick, 2], [b.name, 2], [tail(b.acct), 3]], 'benef'); st('benef', r.st, { n: r.n, how: r.how }); }
+  if (cb) { const b = tx.benef || {}; const r = await pickIn(cb, [[b.nick, 2], [b.name, 2], [tail(b.acct), 3]], 'benef'); st('benef', r.st, { n: r.n, how: r.how }); }
+  else { const r = await pickBenefV2(tx); st('benef', r.st, { n: r.n, how: r.via, search: r.search }); }   // (929) المستفيدين المسجلين ⇒ بحث ⇒ اختار
   await shot('benef');
   // ③ المبلغ + ④ الوصف
   cs = await controls();
   const cm = find(cs, /amount|مبلغ/i, false);
   if (!cm) st('amount', 'not-found'); else { await fillIn(cm, Number(tx.amount).toFixed(2)); st('amount', 'ok'); }
-  const cr = find(cs, /reason|purpose|desc|narrat|remark|comment|note|detail|memo|سبب|غرض|الغرض|وصف|بيان|ملاحظ|تفاصيل/i, false);
-  if (!cr) st('reason', 'not-found'); else if (!tx.reason) st('reason', 'empty'); else { await fillIn(cr, tx.reason); st('reason', 'ok'); }
+  const RRX = /reason|purpose|desc|narrat|remark|comment|note|detail|memo|سبب|غرض|الغرض|وصف|بيان|ملاحظ|تفاصيل/i;
+  const cr = cs.find((c) => RRX.test(c.lab) && !(c === cm));
+  const rsn = String(tx.reason || '').trim();
+  // (929 · المالك) داخل بنك مصر: السبب اختياري ⇒ من الطلب أو يتساب فاضي · المحلي (ACH): إجباري بشروط ⇒ نقرا الشروط من الصفحة (من غير POST) ونختار لو مطابق
+  if (!cr) st('reason', tx.kind === 'ibm' && !rsn ? 'skipped-optional' : 'not-found');
+  else if (tx.kind === 'ibm') { if (!rsn) st('reason', 'skipped-optional'); else if (isSel(cr)) { const r = await pickIn(cr, [[rsn, 3]], 'reason'); st('reason', r.st === 'ok' ? 'ok' : 'skipped-optional'); } else { await fillIn(cr, rsn); st('reason', 'ok'); } }
+  else {
+    const rr = await reasonRules(cr); R.dry.reason_rules = rr;
+    const v = reasonFits(rsn, rr);
+    if (!v.ok) st('reason', 'needs-input', { why: v.why });
+    else if (rr.kind === 'list') { const r = await pickIn(cr, [[v.val, 5]], 'reason'); st('reason', r.st === 'ok' ? 'ok' : 'needs-input', r.st === 'ok' ? { from: 'list' } : { why: 'pick-' + r.st }); }
+    else { await fillIn(cr, v.val); st('reason', 'ok', { from: 'text' }); }
+  }
   await sleep(1500);
   await shot('filled');
   R.dry.form = await page.evaluate(D.readFormShape).catch(() => null);
+  { const c = await findExact(D.DRY_CONTINUE); R.dry.continue = c ? { found: true, enabled: !c.dis, type: c.type || undefined } : { found: false }; }   // (929) «استمر» بنقرا حالته بس
   if (R.dry.form) R.dry.deny_buttons = R.dry.form.buttons.filter((b) => D.clickDenied(b.t + ' ' + b.type).deny).map((b) => b.t).slice(0, 10);
   // ⛔ هنا التجربة بتقف: مفيش ضغطة على «التالي/تأكيد/إرسال/طلب رمز» ولا أي طلب كتابة
   st('stop', 'before-confirm');
@@ -481,7 +615,12 @@ async function drySelfTest(tx) {
   const T = (R.dry.selftest = {});
   try { await dryClick(page.locator('#cf'), 'selftest-confirm'); T.click = 'NOT-REFUSED'; } catch (e) { T.click = e instanceof DryRefuse ? 'refused' : 'err:' + safeErr(e).slice(0, 30); }
   try { await dryClick(page.locator('#otpReq'), 'selftest-otp'); T.click_otp = 'NOT-REFUSED'; } catch (e) { T.click_otp = e instanceof DryRefuse ? 'refused' : 'err'; }
-  T.page = await page.evaluate(() => { const b0 = window.__bmdryBlocked || 0; for (const s of ['#cf', '#otpReq', '#nx']) { const e = document.querySelector(s); if (e) e.click(); }
+  for (const [k, sel] of [['click_new', '#nb'], ['click_cont', '#nx']]) {   // (929) «مستفيد جديد» و«استمر»
+    if (!(await page.locator(sel).count().catch(() => 0))) continue;
+    try { await dryClick(page.locator(sel), 'selftest-' + k); T[k] = 'NOT-REFUSED'; } catch (e) { T[k] = e instanceof DryRefuse ? 'refused' : 'err'; }
+  }
+  T.allow_cont = (await allowClick(['استمر'], 'selftest-allow-cont').catch((e) => ({ st: e instanceof DryRefuse ? 'refused' : 'err' }))).st;   // حتى لو اتحط في قايمة سماح ⇒ الحارس بيرفض
+  T.page = await page.evaluate(() => { const b0 = window.__bmdryBlocked || 0; for (const s of ['#cf', '#otpReq', '#nx', '#nb']) { const e = document.querySelector(s); if (e) e.click(); }
     const f = document.querySelector('form'); if (f) { try { f.requestSubmit(); } catch (e) { /* */ } try { f.submit(); } catch (e) { /* */ } } return (window.__bmdryBlocked || 0) - b0; }).catch(() => -1);
   await page.evaluate(() => { fetch('/api/corporate/inside-transfer/ibm-submit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ amount: 1, toAccount: 'x', reason: 'y' }) }).catch(() => {});
     fetch('/api/corporate/otp/send?type=SMS').catch(() => {}); fetch('/api/corporate/outside-transfer/ach/confirm', { method: 'PUT', body: '{}' }).catch(() => {}); }).catch(() => {});
@@ -546,10 +685,10 @@ function summary(st, stop) {
   let dr = '';
   if (R.dry) {   // (761) 🧪 الشاشة ✓ · الحساب ✓ · المستفيد ✗ · … · 📸 5 · طلبات 30 (اتمنع 2) · وقفت قبل التأكيد ✓
     const AR = { open: 'الشاشة', account: 'الحساب', benef: 'المستفيد', amount: 'المبلغ', reason: 'الوصف' };
-    const s = R.dry.steps.filter((x) => AR[x.s]).map((x) => AR[x.s] + ' ' + (x.st === 'ok' ? '✓' : x.st === 'empty' ? '—' : '✗'));
+    const s = R.dry.steps.filter((x) => AR[x.s]).map((x) => AR[x.s] + ' ' + (x.st === 'ok' ? '✓' : x.st === 'empty' || x.st === 'skipped-optional' ? '—' : x.st === 'needs-input' ? '⚠ محتاج اختيار' : '✗'));
     const nb = (R.dry.net || []).filter((x) => x.blocked).length;
     dr = '🧪 تجربة جافة (' + (R.dry.kind === 'ibm' ? 'داخل بنك مصر' : 'بنك محلي') + '): ' + (s.join(' · ') || 'ما بدأتش') + ' · 📸 ' + R.dry.shots.filter((x) => x.st === 'ok').length
-      + ' · طلبات ' + (R.dry.net || []).length + (nb ? ' (اتمنع ' + nb + ')' : '') + (R.dry.steps.some((x) => x.s === 'stop') ? ' · وقفت قبل التأكيد ✓' : '') + (R.dry.refused.length ? ' · ⛔ ضغطة اترفضت' : '');
+      + ' · طلبات ' + (R.dry.net || []).length + (nb ? ' (اتمنع ' + nb + ')' : '') + (R.dry.continue && R.dry.continue.found ? ' · «استمر» ' + (R.dry.continue.enabled ? 'مفعّل' : 'مقفول') : '') + (R.dry.steps.some((x) => x.s === 'stop') ? ' · وقفت قبل التأكيد ✓' : '') + (R.dry.refused.length ? ' · ⛔ ضغطة اترفضت' : '');
   }
   return [lg, bn, tx, dr, lo, st !== 'ok' && stop ? 'وقف: ' + stop : ''].filter(Boolean).join(' · ');
 }
@@ -579,7 +718,7 @@ async function main() {
   if (DRY_MODE && (cfg.mode !== 'dry' || !cfg.tx || !cfg.tx.benef)) { cfg.user = null; cfg.pw = null; log('dry: mode mismatch'); await rpcR('bm_job_finish', { p_id: JOB, p_st: 'failed', p_stop: 'dry-mismatch', p_sum: 'تجربة جافة: المهمة مش مهمة تجربة جافة', p_report: null }); return 1; }
   if (DRY_MODE) cfg.submit_on = false;
   R.mode = DRY_MODE ? 'dry' : cfg.mode === 'tx' ? 'tx' : 'benef';
-  if (DRY_MODE) R.dry = { kind: '', steps: [], shots: [], refused: [], clicks: 0 };
+  if (DRY_MODE) R.dry = { kind: '', steps: [], shots: [], refused: [], clicks: 0, allowed_clicks: [] };
   let base = null; try { base = new URL(cfg.base); } catch { /* */ }
   const local = base && DRY && ['127.0.0.1', 'localhost'].includes(base.hostname) && base.protocol === 'http:';
   if (!base || !(base.protocol === 'https:' || local)) { if (R.mode === 'tx') await txState('failed', '', 'bad-base'); await rpcR('bm_job_finish', { p_id: JOB, p_st: 'failed', p_stop: 'bad-base', p_sum: 'رابط صفحة الدخول غير صالح', p_report: null }); return 1; }

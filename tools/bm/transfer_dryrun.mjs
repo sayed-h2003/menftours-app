@@ -77,6 +77,11 @@ async function scenario(name, sc, env, check) {
   console.log('▶ unit: حارس التجربة الجافة (tf_dry.mjs)');
   const den = ['تأكيد التحويل', 'تاكيد', 'إرسال', 'ارسال الطلب', 'طلب رمز التحقق', 'طلب الرمز', 'Confirm', 'SUBMIT', 'Send OTP', 'Verify', 'Resend code', 'Proceed', 'اعتماد', 'تنفيذ', 'موافق', 'التالي type=submit', 'btn class=btn-confirm', 'x aria-label=Submit transfer', 'Pay now', 'أكد العملية'];
   ok(den.every((t) => D.clickDenied(t).deny), 'كلمات التأكيد/التقديم/OTP/الإرسال بتترفض (' + den.filter((t) => !D.clickDenied(t).deny).join('|') + ')');
+  ok(['استمر', 'مستفيد جديد', 'إضافة مستفيد', 'Continue', 'Next', 'Add beneficiary'].every((t) => D.clickDenied(t).deny), '(929) «استمر» و«مستفيد جديد» ممنوعين');
+  ok([...D.DRY_ALLOW.acct, ...D.DRY_ALLOW.benefList, ...D.DRY_ALLOW.benefPick].every((t) => !D.clickDenied(t).deny && D.allowedText(' ' + t + ' ', Object.values(D.DRY_ALLOW).flat()))
+    && !D.allowedText('حدد حساب المرسل منه الآن', D.DRY_ALLOW.acct) && !D.allowedText('مستفيد جديد', D.DRY_ALLOW.benefList), '(929) قايمة السماح بالنص بالظبط');
+  ok(!D.dryNet('GET', O + '/bmonlinebusiness/assets/icons/soft-token-inactive.svg', O).block && !D.dryNet('GET', O + '/x/main.3f2a.js', O).block && !D.dryNet('GET', O + '/x/styles.css', O).block
+    && D.dryNet('POST', O + '/x/otp.svg', O).block && D.dryNet('GET', O + '/api/corporate/otp/send.js', O).block, '(929) ملفات ثابتة بـGET مسموحة (مش /api/ ومش كتابة)');
   const allow = ['من حساب', 'المستفيد', 'مورد الفندق ****4777', 'التحويلات', 'تحويل داخل بنك مصر', 'تحويل لبنك محلي', 'تسجيل الخروج', 'اختر الحساب mat-mdc-select', 'حساب جاري - 1002003004005'];
   ok(allow.every((t) => !D.clickDenied(t).deny), 'التنقّل والاختيار والخروج مسموحين (' + allow.filter((t) => D.clickDenied(t).deny).join('|') + ')');
   const N = (m, p) => D.dryNet(m, O + p, O).block;
@@ -154,6 +159,18 @@ async function scenario(name, sc, env, check) {
     dryCommon(x);
     const sv = Object.fromEntries((d.steps || []).map((s) => [s.s, s.st]));
     ok(sv.open === 'ok' && sv.account === 'ok' && sv.benef === 'ok' && sv.amount === 'ok' && sv.reason === 'ok' && sv.stop === 'before-confirm', 'الخطوات: فتح + حساب + مستفيد + مبلغ + وصف ⇒ وقوف (' + JSON.stringify(sv) + ')');
+    // (929) الشاشة زي الحقيقية: قايمة الحسابات + المستفيدين بالبحث + «اختار من المستفيدين»
+    const stp = Object.fromEntries((d.steps || []).map((q) => [q.s, q]));
+    ok(stp.account.how === 'picker' && stp.account.shown === true && stp.benef.how === 'picker' && stp.benef.search === 'tail', 'الحساب من «حدد حساب المرسل منه» بآخر 4 · المستفيد بالبحث بآخر 4 (' + JSON.stringify([stp.account, stp.benef]) + ')');
+    ok(JSON.stringify(d.allowed_clicks) === JSON.stringify(['acct-picker', 'benef-list', 'benef-pick']), 'الضغطات بالاسم من قايمة السماح بس (' + JSON.stringify(d.allowed_clicks) + ')');
+    const sh = (d.shots || []).map((q) => q.step);
+    ok(sh.includes('acct-picker') && sh.includes('benef-picker') && sh.indexOf('acct-picker') < sh.indexOf('account'), 'لقطة القايمة قبل الاختيار (' + sh.join(',') + ')');
+    ok(d.continue && d.continue.found && d.continue.enabled === true, '«استمر» اتقرا (مفعّل بعد التعبئة) ومااتضغطش (' + JSON.stringify(d.continue) + ')');
+    const net = d.net || [];
+    ok(net.some((q) => /beneficiaries\/search/.test(q.p) && q.m === 'GET' && !q.blocked && JSON.stringify(q.q) === '["q"]') && net.some((q) => /beneficiaries\/details/.test(q.p) && q.m === 'POST' && q.blocked === 'dry-write' && q.at === 'dry-benef-picker' && q.body.keys.includes('nick:str')),
+      'طلبات القايمة: GET البحث (اسم q بس) + POST تفاصيل المستفيد اتمنع واتسجّل (' + JSON.stringify(net.filter((q) => /benef/.test(q.p))) + ')');
+    ok(st.assets.includes('/bm/assets/icons/soft-token-inactive.svg') && !rep.guard.blocked.some((g) => /\.svg/.test(g.p)), 'أيقونة svg ثابتة ما اتمنعتش');
+    ok(!st.traces.includes('newbenef') && !st.traces.includes('cont') && !st.posts.some((q) => /details|validate/.test(q)), '«مستفيد جديد»/«استمر» ما اتضغطوش + POST التفاصيل ما وصلش');
     ok(d.form && d.form.fields.some((q) => q.name === 'amount') && (d.deny_buttons || []).length >= 2, 'شكل الفورم + الأزرار الممنوعة اتسجلت (' + JSON.stringify(d.deny_buttons) + ')');
     ok(st.benef && st.benef.p_rows.length === 2, 'المستفيدين اتحدّثوا برضه');
     ok(st.deleted.length === 2 && st.deleted.includes('dry/j3/01-home.jpg') && st.deleted.includes('dry/j5/01-home.jpg') && !st.deleted.some((p) => /j7|j8/.test(p)), 'تنضيف اللقطات القديمة: آخر تجربتين اتسابوا (' + JSON.stringify(st.deleted) + ')');
@@ -163,13 +180,24 @@ async function scenario(name, sc, env, check) {
     const { f, rep } = x, sv = Object.fromEntries(((rep.dry || {}).steps || []).map((s) => [s.s, s.st]));
     ok(f.p_st === 'ok' && rep.dry.kind === 'ach' && sv.benef === 'ok' && sv.stop === 'before-confirm', 'ACH: المستفيد اتختار (آخر 4 من الآيبان) ⇒ وقوف (' + JSON.stringify(sv) + ')');
     dryCommon(x);
+    const rr = rep.dry.reason_rules || {}, rs = (rep.dry.steps || []).find((q) => q.s === 'reason') || {};
+    ok(rr.kind === 'list' && rr.req === true && JSON.stringify(rr.options) === JSON.stringify(['سداد فاتورة', 'رواتب', 'مدفوعات خدمات']) && rr.help.some((h) => /البنك المركزي/.test(h)), '(929) شروط السبب المحلي اتقرت: قايمة + إجباري + الاختيارات + نص المساعدة (' + JSON.stringify(rr) + ')');
+    ok(rs.st === 'needs-input' && rs.why === 'not-in-list', '(929) وصف الطلب مش من القايمة ⇒ needs-input (' + JSON.stringify(rs) + ')');
+  });
+  await scenario('🧪 تجربة جافة — محلي (ACH) والسبب خانة نص بشروط', { dry: true, kind: 'ach', achText: true }, DRYENV, (x) => {
+    const { st, rep } = x, rr = rep.dry.reason_rules || {}, rs = (rep.dry.steps || []).find((q) => q.s === 'reason') || {};
+    ok(rr.kind === 'text' && rr.req === true && rr.max === 35 && rr.pattern && rr.help.some((h) => /حروف فقط/.test(h)), '(929) شروط النص: maxlength + pattern + إجباري + المساعدة (' + JSON.stringify(rr) + ')');
+    ok(rs.st === 'ok' && rs.from === 'text' && !st.posts.some((q) => !/authentication/.test(q)), '(929) الوصف مطابق للشروط ⇒ اتكتب من غير أي POST (' + JSON.stringify(rs) + ')');
   });
 
-  await scenario('🧪 الحارس بيمنع: ضغطة تأكيد/طلب رمز من السكربت + من الصفحة + طلبات الشبكة + النداء المباشر', { dry: true, kind: 'ibm' }, { ...DRYENV, BM_TF_DRY_SELFTEST: '1' }, (x) => {
+  await scenario('🧪 الحارس بيمنع: ضغطة تأكيد/طلب رمز من السكربت + من الصفحة + طلبات الشبكة + النداء المباشر', { dry: true, kind: 'ibm', noReason: true }, { ...DRYENV, BM_TF_DRY_SELFTEST: '1' }, (x) => {
     const { st, f, rep } = x, T = (rep.dry || {}).selftest || {};
     ok(T.click === 'refused' && T.click_otp === 'refused', 'ضغطة السكربت على «تأكيد التحويل» و«طلب رمز التحقق» ⇒ اترفضت بخطأ (' + T.click + '/' + T.click_otp + ')');
-    ok((rep.dry.refused || []).length === 2, 'الرفض اتسجل في التقرير');
-    ok(T.page >= 4 && !st.traces.length, 'ضغطات الصفحة نفسها (تأكيد/رمز/التالي/submit) اتلغت قبل كود البنك (' + T.page + ')');
+    ok(T.click_new === 'refused' && T.click_cont === 'refused' && T.allow_cont === 'refused', '(929) ضغطة «مستفيد جديد» و«استمر» ⇒ اترفضت (حتى لو في قايمة سماح) (' + [T.click_new, T.click_cont, T.allow_cont].join('/') + ')');
+    ok((rep.dry.refused || []).length === 5, 'الرفض اتسجل في التقرير (' + (rep.dry.refused || []).length + ')');
+    const rs = ((rep.dry.steps || []).find((q) => q.s === 'reason') || {});
+    ok(rs.st === 'skipped-optional', '(929) داخل بنك مصر والطلب من غير وصف ⇒ الخانة اتسابت فاضية (اختياري) (' + JSON.stringify(rs) + ')');
+    ok(T.page >= 5 && !st.traces.length, 'ضغطات الصفحة نفسها (تأكيد/رمز/التالي/submit) اتلغت قبل كود البنك (' + T.page + ')');
     ok(T.direct === 'refused' && T.direct_otp === 'refused' && T.submit === 'dry-run', 'النداء المباشر (POST تحويل · GET otp · submitTransfer) ⇒ مرفوض');
     const net = rep.dry.net || [];
     ok(net.some((q) => /ibm-submit/.test(q.p) && q.blocked && q.body && q.body.keys.includes('toAccount:str')) && net.some((q) => q.m === 'PUT' && /confirm/.test(q.p) && q.blocked === 'dry-otp-confirm')

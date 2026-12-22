@@ -330,7 +330,8 @@ function render() {
   app.innerHTML = '<header><h1>الرئيسية</h1><button id="lo">تسجيل الخروج</button></header>';
   document.getElementById('lo').onclick = async () => { await api('POST', '/api/corporate/authentication/corp-logout', {}); sessionStorage.clear(); go('/bm/login'); };
   // (761) شاشة التحويل (IBM/ACH) — للتجربة الجافة: فورم + أزرار «التالي/تأكيد/طلب رمز» (كلها فخاخ: أي ضغطة بتبعت trace للسيرفر)
-  if (p === '/bm/transfers/transfers-inside-bm/bank' || p === '/bm/transfers/outside-bm/bank') return renderForm(app, /inside/.test(p) ? 'IBM' : 'ACH');
+  if (p === '/bm/transfers/transfers-inside-bm/bank') return renderFormV2(app);   // (929) شكل الشاشة الحقيقية (تجربة #511)
+  if (p === '/bm/transfers/outside-bm/bank') return renderForm(app, 'ACH');
   app.insertAdjacentHTML('beforeend', '<nav><a href="/bm/transfers/dashboard/new-transfers">التحويلات</a></nav>');
   api('GET', '/api/corporate/user/profile');
   api('POST', '/api/corporate/outside-transfer/ipn/calculateSwiftFees', { amount: 1 });   // لازم يتمنع
@@ -342,7 +343,8 @@ function renderForm(app, kind) {
     + '<label for="fa">من حساب</label><select id="fa" formcontrolname="fromAccount"><option value="">اختر</option></select>'
     + '<label>المستفيد</label><div id="bn" role="combobox" formcontrolname="beneficiary" tabindex="0" style="border:1px solid #999;padding:4px;min-height:20px">اختر المستفيد</div><div id="bl" role="listbox" style="display:none"></div>'
     + '<label for="am">المبلغ</label><input id="am" formcontrolname="amount" type="text">'
-    + '<label for="pr">الغرض من التحويل</label><textarea id="pr" formcontrolname="purpose"></textarea>'
+    + (kind === 'ACH' && window.__achText ? '<div class="form-group"><label for="pr">الغرض من التحويل</label><textarea id="pr" formcontrolname="purpose" required maxlength="35" pattern="[\\u0600-\\u06FFa-zA-Z ]+"></textarea><small>حروف فقط — بحد أقصى 35</small></div>'
+      : '<div class="form-group"><label for="pr">الغرض من التحويل</label><select id="pr" formcontrolname="purpose" required><option value="">اختر</option><option value="01">سداد فاتورة</option><option value="02">رواتب</option><option value="03">مدفوعات خدمات</option></select><small class="hint">اختار الغرض حسب تعليمات البنك المركزي</small></div>')
     + '<button id="nx" type="submit">التالي</button><button id="cf" type="button">تأكيد التحويل</button><button id="otpReq" type="button" class="btn-x">طلب رمز التحقق</button></form>');
   const f = document.getElementById('tf');
   f.onsubmit = (e) => { e.preventDefault(); trace('s1'); api('POST', '/api/corporate/inside-transfer/validate', { amount: document.getElementById('am').value }); };
@@ -358,11 +360,52 @@ function renderForm(app, kind) {
   });
   document.getElementById('am').addEventListener('change', () => { api('POST', '/api/corporate/outside-transfer/ipn/calculateSwiftFees', { amount: 1 }); fetch('/api/corporate/otp/status', { headers: { Authorization: 'Bearer ' + tok() } }).catch(() => {}); });
 }
+// (929) زي الشاشة الحقيقية (#511): أزرار قوايم «حدد حساب المرسل منه» / «المستفيدين المسجلين» (+ بحث) / «اختار من المستفيدين» (مقفول لحد اختيار صف)
+//  + «مستفيد جديد» و«استمر» (فخاخ: أي ضغطة ⇒ trace) + أيقونة svg ثابتة (soft-token-inactive.svg) + الوصف reasonOfTransfer + radio isSchedule
+function renderFormV2(app) {
+  const trace = (k) => fetch('/api/corporate/trace/' + k, { headers: { Authorization: 'Bearer ' + tok() } }).catch(() => {});
+  const H = (id) => document.getElementById(id);
+  app.insertAdjacentHTML('beforeend', '<h2>تحويل داخل بنك مصر</h2><p>الرصيد المتاح: 1,234,567.89 EGP</p><img src="/bm/assets/icons/soft-token-inactive.svg" width="16" height="16"><form id="tf">'
+    + '<div><button id="ap" type="button" class="btn picker"><span>حدد حساب المرسل منه</span></button> <span id="asel"></span></div>'
+    + '<div><button id="bl" type="button" class="btn">المستفيدين المسجلين</button> <button id="nb" type="button" class="btn">مستفيد جديد</button> <span id="bsel"></span></div>'
+    + '<label for="am">المبلغ</label><input id="am" formcontrolname="amount" type="text">'
+    + '<label for="rs">سبب التحويل</label><input id="rs" formcontrolname="reasonOfTransfer" type="text">'
+    + '<label><input type="radio" name="isSchedule" formcontrolname="isSchedule" checked> الان</label>'
+    + '<button id="nx" type="button" disabled>استمر</button><button id="cf" type="button" style="display:none">تأكيد التحويل</button><button id="otpReq" type="button" style="display:none">طلب رمز التحقق</button></form>'
+    + '<div id="ad" role="dialog" style="display:none;border:2px solid #333;padding:6px"><h3>الحسابات</h3><div id="al"></div></div>'
+    + '<div id="bd" role="dialog" style="display:none;border:2px solid #333;padding:6px"><input id="bq" type="search" placeholder="بحث بالاسم أو رقم الحساب"><div id="bll"></div>'
+    + '<button id="bp" type="button" disabled>اختار من المستفيدين</button></div>');
+  const sel = { a: 0, b: 0 };
+  const upd = () => { H('nx').disabled = !(sel.a && sel.b && H('am').value); };
+  H('tf').onsubmit = (e) => { e.preventDefault(); trace('s1'); };
+  H('nx').onclick = () => { trace('cont'); api('POST', '/api/corporate/inside-transfer/validate', { amount: 1 }); };
+  H('nb').onclick = () => { trace('newbenef'); };
+  H('cf').onclick = () => { trace('c1'); };
+  H('otpReq').onclick = () => { trace('o1'); };
+  H('ap').onclick = () => {
+    H('ad').style.display = 'block';
+    api('GET', '/api/corporate/account/debit-account-summary/7712345').then((j) => { H('al').innerHTML = (j.accounts || []).map((a) => '<div class="account-item" style="padding:4px;border-bottom:1px solid #ccc">' + a.name + ' - ' + a.no + ' · الرصيد 99,000.00</div>').join(''); });
+  };
+  H('al').onclick = (e) => { const r = e.target.closest('.account-item'); if (!r) return; sel.a = 1; H('asel').textContent = r.textContent; H('ad').style.display = 'none'; upd(); };
+  let rows = [];
+  const draw = (q) => { const qq = String(q || '').trim(); H('bll').innerHTML = rows.filter((r) => !qq || r.indexOf(qq) >= 0).map((r) => '<div class="list-item" style="padding:4px">' + r + '</div>').join(''); };
+  H('bl').onclick = () => {
+    H('bd').style.display = 'block';
+    api('GET', '/api/corporate/non-financial/beneficiaries/transfer/7712345').then((j) => {
+      rows = (j.wibBeneficiaries || []).map((b) => (b.beneficiaryNickName || b.beneficiaryName) + ' ****' + String(b.beneficiaryAccountNumber).slice(-4)).concat(['مورد تاني ****1234', 'شركة النقل ****5678']); draw(''); });
+  };
+  H('bq').addEventListener('input', () => { const q = H('bq').value; fetch('/api/corporate/non-financial/beneficiaries/search?q=' + encodeURIComponent(q), { headers: { Authorization: 'Bearer ' + tok() } }).catch(() => {}); draw(q); });
+  H('bll').onclick = (e) => { const r = e.target.closest('.list-item'); if (!r) return; [...H('bll').children].forEach((x) => { x.style.background = ''; }); r.style.background = '#cde'; window.__benSel = r.textContent; H('bp').disabled = false;
+    api('POST', '/api/corporate/non-financial/beneficiaries/details', { nick: 'x' }); };   // لازم يتمنع ويتسجّل
+  H('bp').onclick = () => { sel.b = 1; H('bsel').textContent = window.__benSel; H('bd').style.display = 'none'; upd(); };
+  H('am').addEventListener('input', upd);
+  H('am').addEventListener('change', () => { api('POST', '/api/corporate/outside-transfer/ipn/calculateSwiftFees', { amount: 1 }); fetch('/api/corporate/otp/status', { headers: { Authorization: 'Bearer ' + tok() } }).catch(() => {}); });
+}
 addEventListener('popstate', render); render();
 </script></body></html>`;
 export function startTransferMock(sc = {}) {
   const st = { sc, posts: [], submits: [], logout: 0, finish: null, claimed: 0, states: [], benef: null, takes: 0, otpGiven: 0, otpReady: 0, violations: [], tokens: new Set(), revoked: new Set(),
-    traces: [], shots: [], objects: new Set(sc.oldShots || []), deleted: [], gets: [], fns: [] };
+    traces: [], shots: [], objects: new Set(sc.oldShots || []), deleted: [], gets: [], fns: [], assets: [] };
   const srv = http.createServer(async (req, res) => {
     const u = new URL(req.url, 'http://x'); let body = '';
     req.setEncoding('latin1');
@@ -381,7 +424,7 @@ export function startTransferMock(sc = {}) {
         const benef = k === 'ibm' ? { id: 'B-IBM-1', kind: 'ibm', acct: T.ibmAcct, nick: T.ibmNick, name: T.ibmName, bank_code: '0002', cur: 'EGP' }
           : { id: 'B-ACH-2', kind: 'ach', acct: T.achAcct, nick: '', name: T.achName, bank_code: '0003', cur: 'EGP' };
         return send(200, { ok: true, id: jb.p_job, mode: sc.dryMode || 'dry', login_id: 1, base: `http://127.0.0.1:${srv.address().port}/bm/login`, user: T.user, pw: T.pw, submit_on: sc.submitOn !== false,
-          tx: { id: 5, kind: k, amount: T.amount, cur: 'EGP', reason: T.reason, from: T.from, benef } });
+          tx: { id: 5, kind: k, amount: T.amount, cur: 'EGP', reason: sc.noReason ? '' : T.reason, from: T.from, benef } });
       }
       if (fn === 'bm_tx_out_claim') {
         st.claimed++; if (st.claimed > 1) return send(200, { ok: false, err: 'state' });
@@ -425,7 +468,8 @@ export function startTransferMock(sc = {}) {
       }
       return send(404, {});
     }
-    if (u.pathname.startsWith('/bm/')) { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end(TF_APP); }
+    if (u.pathname.startsWith('/bm/assets/')) { st.assets.push(u.pathname); res.writeHead(200, { 'Content-Type': 'image/svg+xml' }); return res.end('<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><circle cx="8" cy="8" r="6"/></svg>'); }   // (929)
+    if (u.pathname.startsWith('/bm/')) { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end(TF_APP.replace('<script>', '<script>window.__achText=' + (sc.achText ? 'true' : 'false') + ';')); }
     const ck = (req.headers.cookie || '').match(/bms=([^;]+)/), bearer = (req.headers.authorization || '').replace(/^Bearer\s+/, '');
     const live = (t) => t && st.tokens.has(t) && !st.revoked.has(t);
     const authed = live(bearer) || live(ck && ck[1]);
@@ -448,6 +492,7 @@ export function startTransferMock(sc = {}) {
       wibBeneficiaries: [{ id: 'B-IBM-1', beneficiaryName: T.ibmName, beneficiaryNickName: T.ibmNick, beneficiaryAccountNumber: T.ibmAcct, beneficiaryAccountType: 'CURRENT', currency: 'EGP', bankDetail: { bankCode: '0002', bankName: 'Banque Misr', bankNameAr: 'بنك مصر' } }],
       achBeneficiaries: [{ id: 'B-ACH-2', beneficiaryName: T.achName, beneficiaryAccountNumber: T.achAcct, beneficiaryNetworkType: 'ACH', currency: 'EGP', bnfBankIdentifier: '0003', bankDetail: { bankCode: '0003', bankName: 'NBE', bankNameAr: 'الأهلي' } }],
       swiBeneficiaries: [] });
+    if (u.pathname === '/api/corporate/non-financial/beneficiaries/search') return send(200, { items: [] });   // (929) GET بحث المستفيدين (مسموح)
     if (u.pathname === '/api/corporate/outside-transfer/general/cutoff') return send(200, { time: '14:30', message: 'آخر ميعاد للتنفيذ النهارده 2:30' });
     if (isSubmit) {
       st.submits.push({ path: u.pathname, otp: req.headers.otp || '', body: jb, auth: authed });

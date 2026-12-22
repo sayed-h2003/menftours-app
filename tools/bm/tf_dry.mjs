@@ -9,7 +9,7 @@
 import { maskPath, safeKey } from './lib.mjs';
 
 // كلمات بتمنع الضغط (نص العنصر أو خصائصه أو الزرار/الرابط اللي هو جواه). type="submit" محسوب: زرار تقديم = ممنوع حتى لو مكتوب عليه «التالي».
-export const CLICK_DENY_SRC = String.raw`confirm|submit|\botp\b|one[\s_-]?time|verif|execut|authori[sz]|approv|\bsend\b|resend|\bpay\b|pay[\s_-]?now|transfer[\s_-]?now|proceed|token|passcode|تأكيد|تاكيد|أكّد|أكد|اكد|إرسال|ارسال|أرسل|ارسل|طلب\s*(ال)?رمز|رمز|تحقق|تنفيذ|نفّذ|نفذ|اعتماد|اعتمد|موافق|تصريح|صرّح|صرح|إتمام|اتمام|تحويل\s*الآن|حوّل|حول\s*الآن|ادفع|دفع\s*الآن`;
+export const CLICK_DENY_SRC = String.raw`confirm|submit|\botp\b|one[\s_-]?time|verif|execut|authori[sz]|approv|\bsend\b|resend|\bpay\b|pay[\s_-]?now|transfer[\s_-]?now|proceed|token|passcode|تأكيد|تاكيد|أكّد|أكد|اكد|إرسال|ارسال|أرسل|ارسل|طلب\s*(ال)?رمز|رمز|تحقق|تنفيذ|نفّذ|نفذ|اعتماد|اعتمد|موافق|تصريح|صرّح|صرح|إتمام|اتمام|تحويل\s*الآن|حوّل|حول\s*الآن|ادفع|دفع\s*الآن|استمر|متابعة|التالي|\bnext\b|\bcontinue\b|مستفيد\s*جديد|(إضافة|اضافة|أضف|اضف)\s*مستفيد|new[\s_-]*benef|add[\s_-]*benef`;   // (929) «استمر» = الخطوة اللي بعدها مراجعة/تقديم · «مستفيد جديد» = كتابة
 export const CLICK_DENY = new RegExp(CLICK_DENY_SRC, 'i');
 // النص اللي بيتفحص لعنصر (نفس الدالة بتتنفّذ جوه الصفحة) — النص + الخصائص المهمة + الزرار/الرابط الأب
 export const ELEM_INFO_SRC = `function (el) {
@@ -22,6 +22,17 @@ export const ELEM_INFO_SRC = `function (el) {
 }`;
 // eslint-disable-next-line no-new-func
 export const elemInfo = new Function('return ' + ELEM_INFO_SRC)();
+// (929) ضغطات الاختيار المسموحة **بالنص بالظبط** (بعد توحيد المسافات) — أزرار عرض/تنقّل بس في شاشة البنك الحقيقية (تجربة #511):
+//  «حدد حساب المرسل منه» بيفتح قايمة الحسابات · «المستفيدين المسجلين» بيفتح قايمة المستفيدين · «اختار من المستفيدين» بيثبّت المستفيد المختار في الفورم.
+//  أي زرار تاني بالاسم ممنوع (والحارس clickDenied بيتفحص برضه — الرفض بيكسب). صفوف القوايم (حساب/مستفيد) بتتضغط بـ clickDenied بس لأن نصها متغيّر.
+export const DRY_ALLOW = Object.freeze({
+  acct: Object.freeze(['حدد حساب المرسل منه']),
+  benefList: Object.freeze(['المستفيدين المسجلين']),
+  benefPick: Object.freeze(['اختار من المستفيدين']),
+});
+export const DRY_CONTINUE = Object.freeze(['استمر']);   // بنقرا حالته بس (مفعّل/لأ) — عمره ما بيتضغط
+const nT = (t) => String(t || '').replace(/[\u200f\u200e]/g, '').replace(/\s+/g, ' ').trim();
+export function allowedText(t, list) { const x = nT(t); return !!x && (list || []).some((a) => nT(a) === x); }
 export function clickDenied(info) { const s = String(info || ''); const m = CLICK_DENY.exec(s); return m ? { deny: true, hit: m[0].slice(0, 20) } : { deny: false, hit: '' }; }
 
 // ② حارس الصفحة: بيتحط بـ ctx.addInitScript في الوضع الجاف بس، وبيتسلّح بعد الدخول (sessionStorage.__bmdry = '1') — صفحة الدخول نفسها مش متأثرة.
@@ -50,10 +61,13 @@ export const PAGE_GUARD = `(function () {
 // ③ حارس الشبكة الجاف: أي طريقة على مسار OTP/تأكيد/تقديم · وأي كتابة على تحويل/مستفيد/تحقق/رسوم/دفع
 export const NET_DENY_ANY = /(^|[/_.-])(otp|one-?time|send-?(code|otp|sms)|resend|challenge|soft-?token|confirm\w*|submit\w*|execut\w*|initiat\w*|authori[sz]\w*|approv\w*|verify\w*)([/_.?-]|$)/i;
 export const NET_DENY_WRITE = /transfer|beneficiar|validat|fees?\b|calculat|payment|\bpay\b|otp|token|confirm|submit|execut|initiat|approv/i;
+export const STATIC_RX = /\.(svg|png|jpe?g|gif|webp|ico|bmp|css|js|mjs|map|woff2?|ttf|otf|eot)$/i;
 export function dryNet(method, url, origin) {
   let u; try { u = new URL(url); } catch { return { block: true, rule: 'dry-bad-url' }; }
   if (origin && u.origin !== origin) return { block: false, rule: '' };   // موقع تاني: الحارس الأصلي هو اللي بيقرر (بيمنع الكتابة)
   const p = u.pathname, m = String(method || '').toUpperCase();
+  // (929) ملفات ثابتة (أيقونات/خطوط/ستايل/سكربت) بـGET برا /api/ ⇒ مش طلبات (تجربة #511 منعت soft-token-inactive.svg)
+  if ((m === 'GET' || m === 'HEAD') && STATIC_RX.test(p) && !/\/api\//i.test(p)) return { block: false, rule: '' };
   if (NET_DENY_ANY.test(p)) return { block: true, rule: 'dry-otp-confirm' };
   if (!['GET', 'HEAD', 'OPTIONS'].includes(m) && NET_DENY_WRITE.test(p)) return { block: true, rule: 'dry-write' };
   return { block: false, rule: '' };
@@ -89,7 +103,9 @@ export const maskedPath = (url) => { try { return maskPath(new URL(url).pathname
 
 // تعليم العناصر اللي لازم تتغطّى في اللقطة (بيتنفّذ جوه الصفحة): كل الخانات/القوايم/الاختيارات + أي نص فيه ≥4 أرقام (حسابات/أرصدة/مبالغ/تواريخ)
 //  + أي نص فيه قيمة من القيم السرية (اسم/لقب المستفيد، الوصف…). اللقطة بعد كده بـ mask على [data-bmdry-m].
-export function markSensitive(secrets) {
+//  (929) arg ممكن يبقى { sec, extra }: extra = selector إضافي يتغطّى كله (صفوف قوايم الحسابات/المستفيدين في لقطة القايمة)
+export function markSensitive(arg) {
+  const secrets = Array.isArray(arg) ? arg : (arg && arg.sec) || [], extra = arg && !Array.isArray(arg) ? arg.extra : '';
   document.querySelectorAll('[data-bmdry-m]').forEach((e) => e.removeAttribute('data-bmdry-m'));
   const norm = (s) => String(s || '').replace(/[٠-٩]/g, (c) => String(c.charCodeAt(0) - 0x660)).replace(/[۰-۹]/g, (c) => String(c.charCodeAt(0) - 0x6f0));
   const sec = (secrets || []).map(norm).filter((x) => x && x.length >= 3);
@@ -101,6 +117,7 @@ export function markSensitive(secrets) {
     if (((t.match(/\d/g) || []).length >= 4) || sec.some((s) => t.includes(s))) tag(w.currentNode.parentElement);
   }
   document.querySelectorAll('input, textarea, select, mat-select, ng-select, [role="combobox"], [role="listbox"], [role="option"], mat-option, .ng-value, [contenteditable="true"], iframe, canvas').forEach(tag);
+  if (extra) { try { document.querySelectorAll(extra).forEach(tag); } catch (e) { return -1; } }
   return n;
 }
 
