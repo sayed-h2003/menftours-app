@@ -171,6 +171,39 @@ async function scenario(name, sc, env, check) {
   await scenario('🚀 (935) مهمة تحويل أحدث (رقم أكبر) شغالة ⇒ ما بنستناهاش', { ...SUBC({}), syncRows: [{ id: 50, kind: 'transfer' }] }, SUBENV, ({ rep }) => {
     ok(rep.tx.st === 'submitted' && !rep.sync_wait, 'مفيش انتظار (' + JSON.stringify(rep.sync_wait || null) + ')');
   });
+  // ═══ (936 · bmfix936) شاشة البنك بالمعرّفات الحقيقية من تسجيل Chrome Recorder بتاع المالك ═══
+  const RC = (x, o) => ({ mode: 'tx', kind: 'ibm', otp: T.otp, ...(o || {}), sub: { on: true, real: true, ...x } });
+  await scenario('🚀 (936) شاشة التسجيل: أيقونة التحويلات ⇒ الحساب بآخر 4 ⇒ المستفيد ⇒ المبلغ ⇒ «الان» ⇒ استمر ⇒ تنفيذ التحويل ⇒ 6 خانات ⇒ تقديم', RC({}), SUBENV, ({ st, f, rep, states }) => {
+    const d = rep.dry || {}, ar = d.acct_rec || {}, br = d.benef_rec || {}, rb = rep.tx.rec_btn || {};
+    ok(f.p_st === 'ok' && rep.tx.st === 'submitted' && JSON.stringify(states) === '["otp_wait","submitted"]' && st.uiSubmits === 1 && st.uiOtp === T.otp, 'submitted بالرمز الصح (' + f.p_stop + ' ' + rep.tx.why + ')');
+    ok(d.nav === 'rec' && ar.st === 'ok' && ar.how === 'tail' && ar.closed && br.st === 'ok' && br.closed && d.benef_commit && d.benef_commit.shown, 'التنقّل + الحساب + المستفيد بالمعرّفات (' + JSON.stringify({ nav: d.nav, ar, br, bc: d.benef_commit }) + ')');
+    ok(d.pre && d.pre.schedule_set === 'rec-set' && d.pre.ok && d.amount && d.amount.rec === 1 && d.amount.ok, '«الان» من الـfieldset + المبلغ (' + JSON.stringify({ pre: d.pre, amt: d.amount }) + ')');
+    ok(rb.continue === 'exact' && rb.confirm === 'exact' && rb.final === 'exact' && rep.tx.otp_field === 'boxes:6' && rep.tx.otp_filled === 6, 'الأزرار بالمعرّف (#btn-details-submit/#transfer-review-make-tansfer/#bm-otp-primary-btn) + 6 خانات (' + JSON.stringify(rb) + ' ' + rep.tx.otp_field + ')');
+    ok(/cont/.test(tr(st)) && /ok1/.test(tr(st)) && /final/.test(tr(st)) && !/newbenef|nav-ach|back|cont-invalid/.test(tr(st)), 'الضغطات (' + tr(st) + ')');
+    ok(rep.tx.review && rep.tx.review.ok && rep.tx.review.benef === 'tail' && rep.tx.closed === 1 && rep.logout.conf === 1 && /^btn:200$/.test(rep.logout.ui), 'المراجعة + «اغلاق» + الخروج بـ#logout-btn ⇒ #conf-logout-btn (' + JSON.stringify(rep.logout) + ')');
+    ok(Array.isArray((d.panel_ids || {}).benef) && d.panel_ids.benef.includes('input#from-account-list-search-input') && d.panel_ids.benef.some((x) => /account-number-lbl-N/.test(x)), 'تشخيص معرّفات الدرج من غير قيم (' + JSON.stringify(d.panel_ids) + ')');
+  });
+  await scenario('🚀 (936) نفس الشاشة بالطريقة القديمة (BM_TF_REC=0) ⇒ continue-invalid:field — نفس فشل آخر محاولة («الان» راديو مخصّص ما اتداسش)', RC({}, { noReason: true }), { ...SUBENV, BM_TF_REC: '0' }, ({ st, rep }) => {
+    ok(rep.tx.st === 'failed' && rep.tx.why === 'continue-invalid:field' && /cont-invalid/.test(tr(st)) && !st.uiSubmits && st.otpGiven === 0, 'اتكرّر الفشل القديم (' + rep.tx.why + ' · schedule=' + (rep.dry.pre || {}).schedule_set + ' · ' + tr(st) + ')');
+  });
+  await scenario('🚀 (936) شاشة التسجيل: رمز غلط (زي تسجيل المالك) ⇒ رسالة البنك ⇒ وقوف من غير إعادة', RC({}, { otp: '111111' }), SUBENV, ({ st, f, rep }) => {
+    ok(f.p_st === 'failed' && /^bank-reject/.test(f.p_stop) && st.uiSubmits === 1 && st.otpGiven === 1 && !rep.tx.closed, 'bank-reject محاولة واحدة (' + f.p_stop + ')');
+  });
+  await scenario('🚀 (936) شاشة التسجيل: المبلغ في المراجعة مختلف ⇒ «الرجوع» ⇒ «نعم، أريد الإلغاء» من غير تنفيذ', RC({ amtOff: 1 }), SUBENV, ({ st, rep }) => {
+    ok(rep.tx.st === 'failed' && /^review-mismatch:amount/.test(rep.tx.why) && /back-yes/.test(tr(st)) && !/ok1|final/.test(tr(st)) && st.otpGiven === 0 && /\+yes$/.test(rep.tx.back || ''), 'رجوع من غير تنفيذ (' + rep.tx.why + ' ' + rep.tx.back + ' ' + tr(st) + ')');
+  });
+  await scenario('🚀 (936) صفوف المستفيدين من غير معرّف ⇒ الطريقة القديمة على الدرج المفتوح ⇒ تقديم', RC({ beneNoIds: true }), SUBENV, ({ st, rep }) => {
+    ok(rep.tx.st === 'submitted' && !rep.dry.benef_rec && rep.dry.benef_commit && rep.dry.benef_commit.shown && st.uiSubmits === 1, 'submitted (' + rep.tx.why + ' ' + JSON.stringify(rep.dry.benef_commit) + ')');
+  });
+  await scenario('🚀 (936) المستفيد بيظهر بالبحث بس ⇒ بحث باللقب (زي التسجيل) ⇒ تقديم', RC({ beneSearchOnly: true }), SUBENV, ({ st, rep }) => {
+    ok(rep.tx.st === 'submitted' && rep.dry.benef_rec && rep.dry.benef_rec.q === 'nick' && st.uiSubmits === 1, 'submitted بعد البحث (' + JSON.stringify(rep.dry.benef_rec) + ')');
+  });
+  await scenario('🧪 (936) جاف على شاشة التسجيل ⇒ كل حاجة بالمعرّفات ⇒ وقوف قبل «استمر»', { dry: true, kind: 'ibm', sub: { real: true } }, DRYENV, (x) => {
+    const { st, f, rep } = x, d = rep.dry || {}, v = sv9(rep);
+    ok(f.p_st === 'ok' && v.stop && v.stop.st === 'before-confirm' && d.nav === 'rec' && (d.acct_rec || {}).st === 'ok' && (d.benef_rec || {}).st === 'ok' && d.pre && d.pre.ok && d.pre.schedule_set === 'rec-set', 'وقف قبل «استمر» (' + JSON.stringify(d.steps) + ')');
+    ok(!st.traces.length && !st.posts.some((p) => !/authentication\/(auth|corp-logout)$/.test(p)) && !d.refused.length, 'مفيش ضغطة استمر/تأكيد ولا POST (' + JSON.stringify(st.traces) + ')');
+    ok(d.continue && d.continue.found && !(d.shots || []).some((s) => s.leak), '«استمر» اتقرا بس + مفيش تسريب في اللقطات (' + JSON.stringify((d.shots || []).map((s) => s.step + ':' + s.st)) + ')');
+  });
   for (const [nm, sc0] of [['تقديم', SUBC({})], ['جاف', { dry: true, kind: 'ibm' }]]) {   // مزامنة فضلت شغالة ⇒ رفض قبل الدخول (من غير خروج لأنه ما دخلش)
     console.log('▶ 🚀 (935) مزامنة فضلت شغالة ⇒ «المزامنة شغالة — استنى» من غير دخول للبنك (' + nm + ')');
     const m = await startTransferMock({ ...sc0, syncRows: [{ id: 7, kind: 'balance' }] });

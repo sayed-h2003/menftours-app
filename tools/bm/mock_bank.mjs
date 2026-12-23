@@ -329,6 +329,7 @@ function render() {
       sessionStorage.setItem('t', j.accessToken); go('/bm/home'); };
     return;
   }
+  if ((window.__sub || {}).real) return renderReal(app, p);   // (936) شكل الشاشة الحقيقية بالمعرّفات من تسجيل Chrome Recorder
   app.innerHTML = '<header><h1>الرئيسية</h1><button id="lo">تسجيل الخروج</button></header>';
   document.getElementById('lo').onclick = async () => { await api('POST', '/api/corporate/authentication/corp-logout', {}); sessionStorage.clear(); go('/bm/login'); };
   // (761) شاشة التحويل (IBM/ACH) — للتجربة الجافة: فورم + أزرار «التالي/تأكيد/طلب رمز» (كلها فخاخ: أي ضغطة بتبعت trace للسيرفر)
@@ -481,6 +482,99 @@ function renderFormV2(app) {
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && window.__stickyDrawer && sel.b) setTimeout(() => { H('bd').style.display = 'block'; }, 0); });
   H('am').addEventListener('input', upd);
   H('am').addEventListener('change', () => { api('POST', '/api/corporate/outside-transfer/ipn/calculateSwiftFees', { amount: 1 }); fetch('/api/corporate/otp/status', { headers: { Authorization: 'Bearer ' + tok() } }).catch(() => {}); });
+}
+// ══ (936 · bmfix936) نسخة «حقيقية» بالمعرّفات من تسجيل المالك (Chrome Recorder) — window.__sub.real ══
+//  #transfers-icon ⇒ (bm-legacy-page-loading) ⇒ #trx-item-nav-divtransfer-inside-bm ⇒ trx-transfer-bm-details:
+//   div1 #trx-btn-select-credit-acc (درج: #from-account-list-search-input + #account-number-lbl-N — الضغطة بتختار وتقفل الدرج)
+//   div2 #trx-btn-select-debit-acc (aria «اختار من المستفيدين») + تبويب «مستفيد جديد» (فخ) — نفس الدرج؛ الصف بيختار على pointerdown ويختفي (عشان كده Recorder ما سجّلوش)
+//   div3 #transfers-amount-input label «المبلغ» + #amount · div4 #trx-reason-input (اختياري، الخانة من غير اسم) · div5 fieldset «الان/جدولة» راديو مخصّص (من غير input) مش مختار
+//   #btn-details-submit «استمر» ⇒ مراجعة #transfer-review-make-tansfer «تنفيذ التحويل» ⇒ #bm-otp-input-0..5 + #bm-otp-primary-btn ⇒ النتيجة + #bm-stepper-close-btn-label «اغلاق»
+//   الخروج #logout-btn «الخروج» ⇒ #conf-logout-btn «نعم ، أريد الخروج»
+//  خيارات: beneNoIds (صفوف المستفيدين من غير account-number-lbl) · beneSearchOnly (المستفيد بيظهر بالبحث بس) · nowPre (الان مختار أصلاً)
+function renderReal(app, p) {
+  const SR = window.__sub || {}, H = (id) => document.getElementById(id);
+  const trace = (k) => fetch('/api/corporate/trace/' + k, { headers: { Authorization: 'Bearer ' + tok() } }).catch(() => {});
+  app.innerHTML = '<header><h1>الرئيسية</h1><button id="logout-btn" type="button" aria-label="الخروج">الخروج</button> <span id="transfers-icon" role="button" tabindex="0">التحويلات</span></header><div id="trxnav"></div><main id="mainR"></main>';
+  H('logout-btn').onclick = () => { if (H('lgd')) return; document.body.insertAdjacentHTML('beforeend', '<div id="lgd" role="dialog" style="position:fixed;top:30%;left:30%;background:#fff;z-index:99;padding:10px">هل تريد الخروج؟ <button id="conf-logout-btn" type="button">نعم ، أريد الخروج</button></div>');
+    H('conf-logout-btn').onclick = async () => { H('lgd').remove(); await api('POST', '/api/corporate/authentication/corp-logout', {}); sessionStorage.clear(); go('/bm/login'); }; };
+  H('transfers-icon').onclick = () => {
+    document.body.insertAdjacentHTML('beforeend', '<bm-legacy-page-loading id="ldg"><div style="position:fixed;inset:0;z-index:95;background:rgba(255,255,255,.5)">...</div></bm-legacy-page-loading>');
+    setTimeout(() => { H('ldg').remove(); H('trxnav').innerHTML = '<div id="trx-item-nav-divtransfers-outside-bm-bank-account" role="button"><span>تحويل لبنك آخر</span></div><div id="trx-item-nav-divtransfer-inside-bm" role="button"><span id="trx-item-sub-card-item-title-1">داخل بنك مصر</span></div>';
+      H('trx-item-nav-divtransfer-inside-bm').onclick = () => go('/bm/transfers/transfers-inside-bm/bank');
+      H('trx-item-nav-divtransfers-outside-bm-bank-account').onclick = () => trace('nav-ach'); }, 800);
+  };
+  if (p === '/bm/transfers/transfers-inside-bm/bank') return realForm(H('mainR'), SR, H, trace);
+  api('GET', '/api/corporate/user/profile');
+  api('POST', '/api/corporate/outside-transfer/ipn/calculateSwiftFees', { amount: 1 });   // لازم يتمنع
+  setTimeout(() => api('POST', '/api/corporate/inside-transfer/dry-ibm', { amount: 1 }), 1500);
+}
+function realForm(main, SR, H, trace) {
+  main.innerHTML = '<lib-transfers><lib-transfer-inside-bm><div><bm-legacy-stepper><div class="stp-h"><label id="bm-stepper-back-btn-label">الرجوع</label></div><div><div id="stepD">'
+    + '<trx-transfer-bm-details><div>'
+    + '<div class="d1"><div id="trx-btn-select-credit-acc" role="button" tabindex="0"><div>حدد حساب المرسل منه</div></div><span id="asel"></span></div>'
+    + '<div class="d2"><div class="tabs"><div id="bm-tab-header-1" role="tab"><div>من المستفيدين</div></div><div id="bm-tab-header-2" role="tab"><div>مستفيد جديد</div></div></div>'
+    + '<div id="bm-tab-content-1"><button id="trx-btn-select-debit-acc" type="button" aria-label="اختار من المستفيدين">المستفيدين المسجلين</button> <span id="bsel"></span></div></div>'
+    + '<div class="d3"><div id="transfers-amount-input"><div><div><label for="amount">المبلغ</label></div><input id="amount" formcontrolname="amount" type="text" inputmode="decimal"></div></div></div>'
+    + '<div class="d4"><div id="trx-reason-input"><div><div><label>سبب التحويل (اختياري)</label></div><input type="text"></div></div></div>'
+    + '<div class="d5"><fieldset><legend>موعد التحويل</legend><label class="bm-radio"><div class="circle radio-unchecked" style="display:inline-block;width:16px;height:16px;border:1px solid #333;border-radius:50%"><span class="dot"></span></div><p>الان</p></label><label class="bm-radio"><div class="circle radio-unchecked" style="display:inline-block;width:16px;height:16px;border:1px solid #333;border-radius:50%"><span class="dot"></span></div><p>جدولة</p></label></fieldset></div>'
+    + '</div></trx-transfer-bm-details><button id="btn-details-submit" type="button">استمر</button></div><div id="stepR" style="display:none"></div></div></div></bm-legacy-stepper></div></lib-transfer-inside-bm></lib-transfers>'
+    + '<div id="bkR" class="cdk-overlay-backdrop bm-legacy-sidepanel-backdrop cdk-overlay-backdrop-showing" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:50"></div>'
+    + '<bm-legacy-side-panel id="spR" class="legacy-side-panel" style="display:none;position:fixed;left:0;top:0;bottom:0;width:420px;background:#fff;z-index:60;padding:8px;overflow:auto"><button id="legacy-side-panel-close" type="button" aria-label="close">x</button><h3 id="spT"></h3>'
+    + '<input id="from-account-list-search-input" type="text" aria-label="بحث"><div id="spL"></div></bm-legacy-side-panel>';
+  const sel = { a: null, b: null, now: !!SR.nowPre, later: false };
+  const rads = [...document.querySelectorAll('fieldset .bm-radio')];
+  const drawRad = () => rads.forEach((l, i) => { const c = l.querySelector('.circle'); c.className = 'circle ' + ((i === 0 ? sel.now : sel.later) ? 'radio-checked' : 'radio-unchecked'); });
+  rads[0].onclick = () => { sel.now = true; sel.later = false; drawRad(); const e = document.querySelector('.d5 .error-message'); if (e) e.remove(); };
+  rads[1].onclick = () => { sel.later = true; sel.now = false; drawRad(); };
+  drawRad();
+  H('bm-tab-header-2').onclick = () => trace('newbenef');
+  let mode = '', accs = [], bens = [];
+  const panel = (on) => { H('spR').style.display = on ? 'block' : 'none'; H('bkR').style.display = on ? 'block' : 'none'; if (!on) H('from-account-list-search-input').value = ''; };
+  H('legacy-side-panel-close').onclick = () => panel(false);
+  const mask = (no) => String(no).slice(0, 4) + ' **** **** ' + String(no).slice(-4);
+  const drawL = () => {
+    const q = H('from-account-list-search-input').value.trim();
+    if (mode === 'a') H('spL').innerHTML = accs.map((a, i) => (!q || String(a.accountNumber).indexOf(q) >= 0) ? '<div class="acc-item" data-k="' + i + '" style="border:1px solid #ccc;margin:6px 0;padding:6px"><label id="account-number-lbl-' + i + '">' + mask(a.accountNumber) + '</label><div>حساب جاري</div><span>' + a.currency + '</span></div>' : '').join('');
+    else { const rows = bens.filter((r) => (!q || r.nm.indexOf(q) >= 0 || r.no.indexOf(q) >= 0) && (!SR.beneSearchOnly || !r.hidden || q));
+      H('spL').innerHTML = rows.map((r, i) => '<div class="bene-item" data-k="' + bens.indexOf(r) + '" style="border:1px solid #ccc;margin:6px 0;padding:6px"><div class="nm">' + r.nm + '</div><label' + (SR.beneNoIds ? '' : ' id="account-number-lbl-' + i + '"') + '>**** ' + r.no.slice(-4) + '</label><span>EGP</span></div>').join(''); }
+  };
+  H('from-account-list-search-input').addEventListener('input', drawL);
+  H('trx-btn-select-credit-acc').onclick = () => { mode = 'a'; H('spT').textContent = 'من'; panel(true);
+    api('GET', '/api/corporate/account/debit-account-summary/7712345').then((j) => { accs = j.data || []; drawL(); }); };
+  H('spL').addEventListener('click', (e) => { if (mode !== 'a') return; const r = e.target.closest('.acc-item'); if (!r) return; sel.a = accs[+r.dataset.k].accountNumber; window.__accSel = sel.a; H('asel').textContent = mask(sel.a); panel(false); });
+  H('trx-btn-select-debit-acc').onclick = () => { mode = 'b'; H('spT').textContent = 'المستفيدين'; panel(true);
+    api('GET', '/api/corporate/non-financial/beneficiaries/transfer/7712345').then((j) => {
+      bens = [{ nm: 'مورد تاني', no: '1002003001234' }, { nm: 'شركة النقل', no: '1002003005678' }].concat((j.wibBeneficiaries || []).map((b) => ({ nm: b.beneficiaryNickName || b.beneficiaryName, no: String(b.beneficiaryAccountNumber), hidden: true }))); drawL(); }); };
+  // الصف بيختار على pointerdown والدرج بيتقفل فوراً (الضغطة نفسها ما بتوصلش لأي عنصر — زي اللي حصل في التسجيل)
+  H('spL').addEventListener('pointerdown', (e) => { if (mode !== 'b') return; const r = e.target.closest('.bene-item'); if (!r) return; const b = bens[+r.dataset.k]; sel.b = b; window.__benSel = b.nm + ' ****' + b.no.slice(-4); H('bsel').textContent = window.__benSel; panel(false); });
+  const fErr = (on) => { let e = document.querySelector('.d5 .error-message'); if (on && !e) document.querySelector('.d5').insertAdjacentHTML('beforeend', '<div class="error-message">هذا الحقل مطلوب</div>'); if (!on && e) e.remove(); };
+  const money = (v) => Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  H('btn-details-submit').onclick = () => {
+    const amt = Number(String(H('amount').value).split(',').join(''));
+    if (!sel.a || !sel.b || !(amt > 0)) { trace('cont-invalid'); return; }
+    if (!sel.now && !sel.later) { fErr(true); trace('cont-invalid'); return; }   // «الان» مش مختار ⇒ خطأ من غير اسم خانة (زي continue-invalid:field)
+    trace('cont');
+    api('POST', '/api/corporate/inside-transfer/validate', { amount: 1 }).then((j) => {
+      H('stepD').style.display = 'none'; const R = H('stepR'); R.style.display = '';
+      R.innerHTML = '<h3>مراجعة التحويل</h3><p>من حساب: ' + mask(sel.a) + '</p><p>إلى: ' + window.__benSel + '</p><p>المبلغ: ' + money(amt + (SR.amtOff || 0)) + ' EGP</p><p>الرسوم: ' + money(j.fees || 0) + ' EGP</p>'
+        + '<button id="transfer-review-make-tansfer" type="button"><span>تنفيذ التحويل</span></button>';
+      H('bm-stepper-back-btn-label').onclick = () => { trace('back'); if (!H('cfd')) document.body.insertAdjacentHTML('beforeend', '<div id="cfd" role="dialog" style="position:fixed;top:40%;left:40%;background:#fff;z-index:99"><button id="confirmation-confirm-btn" type="button">نعم، أريد الإلغاء</button></div>');
+        H('confirmation-confirm-btn').onclick = () => { trace('back-yes'); H('cfd').remove(); R.style.display = 'none'; H('stepD').style.display = ''; }; };
+      H('transfer-review-make-tansfer').onclick = () => { trace('ok1'); api('POST', '/api/corporate/inside-transfer/initiate', { amount: amt }).then(() => {
+        R.innerHTML = '<div role="form"><h3>أدخل رمز التحقق</h3>' + [0, 1, 2, 3, 4, 5].map((i) => '<input id="bm-otp-input-' + i + '" type="text" inputmode="numeric" style="width:24px">').join('') + ' <button id="bm-otp-primary-btn" type="button" disabled>تنفيذ التحويل</button><div id="rmsg"></div></div>';
+        const bx = [0, 1, 2, 3, 4, 5].map((i) => H('bm-otp-input-' + i));
+        bx.forEach((b) => b.addEventListener('input', () => { H('bm-otp-primary-btn').disabled = !bx.every((x) => x.value.length === 1); }));
+        H('bm-otp-primary-btn').onclick = () => { trace('final'); const o = bx.map((x) => x.value).join('');
+          fetch('/api/corporate/inside-transfer/transfer', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok(), otp: o }, body: JSON.stringify({ amount: amt, fromAccount: sel.a, otp: o }) })
+            .then((r) => r.json().then((x) => ({ ok: r.ok, x }))).then(({ ok, x }) => {
+              if (!ok) { H('rmsg').innerHTML = '<div role="alert" class="alert">' + (x.message || 'خطأ') + '</div>'; return; }
+              R.innerHTML = '<h3>تم تقديم التحويل بنجاح</h3><p>في انتظار موافقة الأدمن</p><p>رقم المرجع: ' + x.transferId + '</p><label id="bm-stepper-close-btn-label">اغلاق</label>';
+              H('bm-stepper-close-btn-label').onclick = () => { R.innerHTML = '<p>تم</p>'; };
+            }).catch(() => {}); };
+      }); };
+    });
+  };
+  H('amount').addEventListener('change', () => { api('POST', '/api/corporate/outside-transfer/ipn/calculateSwiftFees', { amount: 1 }); });
 }
 addEventListener('popstate', render); render();
 </script></body></html>`;

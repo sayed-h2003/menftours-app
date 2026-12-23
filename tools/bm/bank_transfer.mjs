@@ -416,11 +416,120 @@ async function clickByText(rx, why) {
   }
   return false;
 }
+// ═══ (936 · bmfix936) المعرّفات الحقيقية من تسجيل Chrome Recorder بتاع المالك (تحويل داخل بنك مصر لمستفيد موجود لحد الـOTP) ═══
+//  أول اختيار في كل خطوة؛ الطريقة القديمة (نصوص/شكل) فاضلة احتياطي. مفتاح إيقاف: BM_TF_REC=0 ⇒ الطريقة القديمة بس.
+//  ملاحظات التسجيل: البنك بيسمّي حساب «من» credit وحساب المستفيد debit · الدرج الجانبي واحد للاتنين (بحث from-account-list-search-input)
+//   · اختيار صف المستفيد ما اتسجّلش (الصف بيختفي/الدرج بيتقفل لحظة الاختيار) · «الان» راديو مخصّص (fieldset > label > div — من غير input) ومش مختار افتراضياً
+//   · زرار المراجعة id فيه غلطة إملائية من البنك (tansfer) ونصّه «تنفيذ التحويل» · الـOTP 6 خانات + «تنفيذ التحويل» · الخروج «الخروج» ⇒ «نعم ، أريد الخروج».
+const REC_ON = env.BM_TF_REC !== '0';
+const REC = Object.freeze({
+  navIcon: '#transfers-icon', navNew: '#dashboard-sidenav-new-transfer-label', navIbm: '#trx-item-nav-divtransfer-inside-bm', loading: 'bm-legacy-page-loading',
+  acctBtn: '#trx-btn-select-credit-acc', benBtn: '#trx-btn-select-debit-acc', search: '#from-account-list-search-input', panelClose: '#legacy-side-panel-close',
+  item: '[id^="account-number-lbl-"]', details: 'trx-transfer-bm-details', amount: '#amount', amountLbl: '#transfers-amount-input label', reason: '#trx-reason-input',
+  cont: '#btn-details-submit', confirm: '#transfer-review-make-tansfer', otpBox: '[id^="bm-otp-input-"]', otpBtn: '#bm-otp-primary-btn',
+  back: '#bm-stepper-back-btn-label', backYes: '#confirmation-confirm-btn', logout: '#logout-btn', logoutYes: '#conf-logout-btn',
+});
+const NOW_RX = /^(الان|الآن|now)$/i;
+async function waitLoading(ms = 10000) { const t0 = Date.now(); while (Date.now() - t0 < ms && (await vis(REC.loading))) await sleep(300); await page.waitForLoadState('networkidle', { timeout: 4000 }).catch(() => {}); }
+// ⓪ فتح الشاشة زي التسجيل: أيقونة التحويلات ⇒ (تحويل جديد لو القايمة مش ظاهرة) ⇒ «داخل بنك مصر»
+async function recNav(kind) {
+  if (!REC_ON || kind !== 'ibm') return false;
+  await waitLoading(4000);
+  if (!(await vis(REC.navIbm))) { const ic = await vis(REC.navIcon); if (!ic) return false; await dryClick(ic, 'nav-icon'); await sleep(600); await waitLoading(); }
+  for (let w = 0; w < 6 && !(await vis(REC.navIbm)); w++) await sleep(500);
+  if (!(await vis(REC.navIbm))) { const nw = await vis(REC.navNew); if (nw) { await dryClick(nw, 'nav-new'); await sleep(600); await waitLoading(); } }
+  const it = (await vis(REC.navIbm + ' span')) || (await vis(REC.navIbm));
+  if (!it) return false;
+  await dryClick(it, 'nav-ibm'); await sleep(600); await waitLoading();
+  return true;
+}
+const panelOpen = async () => !!((await vis(REC.search)) || (await vis(REC.panelClose)));
+// المعرّفات جوه الدرج المفتوح (الأرقام ⇒ N) — تشخيص من غير قيم: عشان لو صف المستفيد ليه id تاني نعرفه من أول تجربة
+async function panelIds() {
+  return page.evaluate(([S, C]) => {
+    const a = document.querySelector(S) || document.querySelector(C); if (!a) return [];
+    const root = a.closest('bm-legacy-side-panel, [class*="side-panel"], [class*="sidepanel"], aside, [role="dialog"], .cdk-overlay-pane') || a.parentElement;
+    return [...new Set([...root.querySelectorAll('[id]')].filter((e) => /^[A-Za-z][\w-]{0,60}$/.test(e.id)).map((e) => e.tagName.toLowerCase() + '#' + String(e.id).replace(/\d+/g, 'N').slice(0, 50)))].slice(0, 25);   // ASCII بس (مفيش أسماء)
+  }, [REC.search, REC.panelClose]).catch(() => []);
+}
+// صفوف الدرج بالمعرّف الحقيقي (account-number-lbl-N) ⇒ أرقام + نص مضغوط + عملة (في الذاكرة بس) · العلامة data-bmdry-item=i
+async function recItems() {
+  return page.evaluate((SEL) => {
+    const vis = (e) => { if (!(e.offsetWidth || e.offsetHeight || e.getClientRects().length)) return false; const s = getComputedStyle(e); return s.visibility !== 'hidden' && s.display !== 'none'; };
+    document.querySelectorAll('[data-bmdry-item]').forEach((e) => e.removeAttribute('data-bmdry-item'));
+    const its = [...document.querySelectorAll(SEL)].filter(vis);
+    return its.map((e, i) => {
+      let c = e; for (let p = e.parentElement, k = 0; p && k < 4 && p.querySelectorAll(SEL).length === 1; p = p.parentElement, k++) c = p;   // الكارت = أعلى أب فيه الصف ده بس
+      e.setAttribute('data-bmdry-item', String(i));
+      const t = String(c.innerText || '').replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660));
+      return { d: t.replace(/[\s\-*•xX\u2022]/g, ' ').replace(/[^\d]+/g, ' ').trim(), txt: t.replace(/\s+/g, '').toLowerCase(), cur: [...new Set((t.match(/\b(EGP|USD|EUR|SAR|GBP|AED)\b/g) || []))] };
+    });
+  }, REC.item).catch(() => []);
+}
+function recMatch(items, { t4, words, api, cur }) {
+  const rx = t4 ? new RegExp(t4 + '(?!\\d)') : null;
+  let i = rx ? items.findIndex((c) => c.d.split(' ').some((x) => x.length >= 4 && rx.test(x))) : -1; if (i >= 0) return { i, how: 'tail' };
+  const ws = (words || []).map((w) => String(w || '').replace(/\s+/g, '').toLowerCase()).filter((w) => w.length >= 3);
+  if (ws.length) { i = items.findIndex((c) => ws.some((w) => c.txt.includes(w))); if (i >= 0) return { i, how: 'name' }; }
+  if (api && t4 && api.length === items.length) { i = api.findIndex((a) => String(a.no || '').replace(/\D/g, '').endsWith(t4)); if (i >= 0) return { i, how: 'api-order' }; }
+  if (cur) { const m = items.map((c, k) => [c, k]).filter(([c]) => c.cur.length === 1 && c.cur[0] === cur); if (m.length === 1) return { i: m[0][1], how: 'single-cur' }; }
+  return { i: -1 };
+}
+async function recSearch(q) {
+  const si = await vis(REC.search); if (!si || !q) return false;
+  await si.click({ timeout: 3000 }).catch(() => {}); await si.fill('').catch(() => {});
+  await si.pressSequentially(String(q), { delay: 40 }).catch(() => {});
+  await si.evaluate((e) => e.dispatchEvent(new Event('change', { bubbles: true }))).catch(() => {});   // التسجيل: change على خانة البحث
+  await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {}); await sleep(1200);
+  return true;
+}
+async function recPanelClose() {
+  for (let i = 0; i < 2 && (await panelOpen()); i++) { const x = await vis(REC.panelClose); if (x) { try { await dryClick(x, 'panel-close'); } catch (e) { if (e instanceof DryRefuse) throw e; } } else await page.keyboard.press('Escape').catch(() => {}); await sleep(800); }
+  return !(await panelOpen());
+}
+// اختيار من الدرج بالمعرّفات: فتح ⇒ (بحث) ⇒ صف مطابق ⇒ ضغطة على الصف (زي التسجيل: account-number-lbl-N) ⇒ الدرج بيتقفل لوحده
+//  ⇒ null = الدرج ده مش موجود بالمعرّفات (الطريقة القديمة تكمّل) · { st:'no-items' } = الدرج اتفتح بس من غير صفوف بالمعرّف (الطريقة القديمة على الدرج المفتوح)
+async function recPick({ opener, t4, words, api, cur, queries, why }) {
+  if (!REC_ON) return null;
+  const ob = await vis(opener); if (!ob) return null;
+  try { await dryClick(ob, why + '-open'); } catch (e) { if (e instanceof Stop) throw e; return null; }   // ضغطة اتغطّت ⇒ الطريقة القديمة
+  await page.waitForLoadState('networkidle', { timeout: 6000 }).catch(() => {});
+  for (let w = 0; w < 10 && !(await panelOpen()); w++) await sleep(400);
+  if (!(await panelOpen())) return { st: 'no-panel' };
+  await sleep(600);
+  const ids = await panelIds(); (R.dry.panel_ids = R.dry.panel_ids || {})[why] = ids;
+  let items = await recItems(), m = recMatch(items, { t4, words, api, cur }), q = '';
+  if (!items.length) { for (let w = 0; w < 6 && !items.length; w++) { await sleep(500); items = await recItems(); } m = recMatch(items, { t4, words, api, cur }); }
+  if (!items.length) return { st: 'no-items', ids: ids.length };
+  // اسم/آخر 4 أكتر من صف أو مفيش تطابق ⇒ بحث (التسجيل: البحث بالاسم) — من غير Enter
+  let searched = false;
+  if (m.i < 0 || (m.how !== 'tail' && items.length > 1)) for (const [qq, k] of queries) {
+    if (!qq || !(await recSearch(qq))) continue;
+    searched = true;
+    const it2 = await recItems(), m2 = recMatch(it2, { t4, words });
+    if (m2.i >= 0 && (m2.how === 'tail' || it2.length === 1 || m.i < 0)) { items = it2; m = m2; q = k; break; }
+  }
+  if (searched && !q) {   // البحث ما ضيّقش ⇒ نرجّع القايمة كاملة ونقرا العلامات من تاني (العلامات لازم تبقى من آخر قراءة)
+    const si = await vis(REC.search); if (si) { await si.fill('').catch(() => {}); await si.evaluate((e) => e.dispatchEvent(new Event('change', { bubbles: true }))).catch(() => {}); await sleep(1000); }
+    items = await recItems(); m = recMatch(items, { t4, words, api, cur });
+  }
+  if (m.i < 0) { const n = items.length, cards = cardsMasked(items); const closed = await recPanelClose(); return { st: 'no-match', n, cards, closed, q: q || undefined }; }
+  const it = page.locator('[data-bmdry-item="' + m.i + '"]').first();
+  try { await dryClick(it, why + '-item'); } catch (e) { if (e instanceof Stop) throw e; return { st: 'click-fail', n: items.length, how: m.how, err: safeErr(e).slice(0, 40) }; }
+  let via = 'item';
+  for (let w = 0; w < 10 && (await panelOpen()); w++) await sleep(400);
+  if (await panelOpen()) {   // الدرج فاضل ⇒ الكارت نفسه (أعلى أب للصف) مرة واحدة
+    const card = await it.evaluate((e) => { let c = e; for (let p = e.parentElement, k = 0; p && k < 4 && p.querySelectorAll('[id^="account-number-lbl-"]').length === 1; p = p.parentElement, k++) c = p; if (c === e) return false; document.querySelectorAll('[data-bmdry-icard]').forEach((x) => x.removeAttribute('data-bmdry-icard')); c.setAttribute('data-bmdry-icard', '1'); return true; }).catch(() => false);
+    if (card) { try { await dryClick(page.locator('[data-bmdry-icard="1"]').first(), why + '-card'); via = 'card'; } catch (e) { if (e instanceof Stop) throw e; } for (let w = 0; w < 8 && (await panelOpen()); w++) await sleep(400); }
+  }
+  return { st: 'ok', n: items.length, how: m.how, via, q: q || undefined, closed: !(await panelOpen()) };
+}
 async function openForm(kind, base) {
   const appBase = base.pathname.replace(/\/[^/]*$/, '');   // /bmonlinebusiness/login ⇒ /bmonlinebusiness
   const rel = appBase + '/' + DRY_ROUTE[kind];
-  // ① رابط موجود في الصفحة لنفس المسار ⇒ ضغطة آمنة · ② التنقّل جوه التطبيق (pushState) · ③ القايمة بالنص · ④ تحميل الرابط مباشرة
+  // (936) ⓪ زي التسجيل بالمعرّفات · ① رابط موجود في الصفحة لنفس المسار ⇒ ضغطة آمنة · ② التنقّل جوه التطبيق (pushState) · ③ القايمة بالنص · ④ تحميل الرابط مباشرة
   const tries = [
+    ['rec', async () => recNav(kind)],
     ['link', async () => { const a = page.locator('a[href*="' + DRY_ROUTE[kind] + '"], [routerlink*="' + DRY_ROUTE[kind] + '"]'); if (await a.count().catch(() => 0)) { const f = a.first(); if (await f.isVisible().catch(() => false)) { await dryClick(f, 'nav-link'); return true; } } return false; }],
     ['spa', async () => { await dryNav(rel); return true; }],
     ['menu', async () => { await clickByText(DRY_MENU, 'nav-menu').catch((e) => { if (e instanceof Stop) throw e; }); await sleep(800); return clickByText(DRY_LINK[kind], 'nav-' + kind); }],
@@ -528,6 +637,7 @@ async function drawerSearchClear() { const si = page.locator('[data-bmdry-root] 
 async function drawerClose() {   // × / إغلاق / Escape ⇒ لازم الدرج يختفي قبل أي خطوة تانية
   const open = async () => !!(await page.locator('[data-bmdry-root]').filter({ visible: true }).count().catch(() => 0))
     || (await page.evaluate((OS) => { const e = document.elementFromPoint(innerWidth / 2, innerHeight / 2); return !!(e && e.closest(OS + ', [class*="backdrop"]')); }, OVL_SEL).catch(() => false));
+  if (REC_ON && (await panelOpen())) await recPanelClose();   // (936) الدرج الحقيقي ⇒ #legacy-side-panel-close
   for (let i = 0; i < 3 && (await open()); i++) {
     const x = page.locator('[data-bmdry-root] [aria-label*="close" i], [data-bmdry-root] [aria-label*="إغلاق"], [data-bmdry-root] .close, [data-bmdry-root] button:has-text("×"), [data-bmdry-root] button:has-text("✕"), [data-bmdry-root] mat-icon:has-text("close")').filter({ visible: true }).first();
     if (i === 0 && (await x.count().catch(() => 0))) { try { await dryClick(x, 'drawer-close'); } catch (e) { if (e instanceof DryRefuse) throw e; } }
@@ -569,8 +679,16 @@ const pageHas = (needles) => page.evaluate((N) => { const s = (document.body.inn
 async function pickAccountV2(tx) {
   const t4 = String(tx.from || '').replace(/\D/g, '').slice(-4);
   curPage = 'dry-acct-picker';
-  const o = await allowClick(D.DRY_ALLOW.acct, 'acct-picker');
-  if (o.st !== 'ok') return { st: o.st, via: 'picker' };
+  // (936) زي التسجيل: #trx-btn-select-credit-acc ⇒ #account-number-lbl-N (بآخر 4 مش بالترتيب) ⇒ الدرج بيتقفل لوحده
+  const r0 = await recPick({ opener: REC.acctBtn, t4, api: DRY_ACCTS, cur: tx.cur || 'EGP', queries: [[t4, 'tail']], why: 'acct' });
+  if (r0 && r0.st !== 'no-panel' && r0.st !== 'no-items') {
+    let closed = r0.closed; if (r0.st === 'ok' && !closed) closed = await recPanelClose();
+    curPage = 'dry-form';
+    R.dry.acct_rec = { st: r0.st, n: r0.n, how: r0.how, via: r0.via, closed, q: r0.q };
+    if (r0.st !== 'ok') { R.dry.acct_cards = { cards_n: r0.n, cards: r0.cards, api_n: DRY_ACCTS ? DRY_ACCTS.length : null, rec: true, closed }; return { st: r0.st, via: 'picker', n: r0.n }; }
+    return { st: 'ok', via: 'picker', n: r0.n, how: 'rec-' + r0.how, closed };
+  }
+  if (!r0 || r0.st === 'no-panel') { const o = await allowClick(D.DRY_ALLOW.acct, 'acct-picker'); if (o.st !== 'ok') return { st: o.st, via: 'picker' }; }   // no-items ⇒ الدرج مفتوح بالفعل
   await page.waitForLoadState('networkidle', { timeout: 6000 }).catch(() => {}); await sleep(1200);
   let f = await page.evaluate(CARD_FIND, [OVL_SEL]).catch(() => ({ n: 0 }));
   await shot('acct-picker', ROWS_SEL + ', [data-bmdry-card]');
@@ -589,8 +707,14 @@ async function pickAccountV2(tx) {
 async function pickBenefV2(tx) {
   const b = tx.benef || {}, t4 = String(b.acct || '').replace(/\W/g, '').slice(-4);
   curPage = 'dry-benef-picker';
-  const o = await allowClick(D.DRY_ALLOW.benefList, 'benef-list');
-  if (o.st !== 'ok') return { st: o.st, via: 'picker' };
+  // (936) زي التسجيل: #trx-btn-select-debit-acc («اختار من المستفيدين») ⇒ بحث #from-account-list-search-input بالاسم ⇒ الصف ⇒ الدرج بيتقفل لوحده (مفيش زرار تثبيت في التسجيل)
+  const r0 = await recPick({ opener: REC.benBtn, t4, words: [b.nick, b.name], queries: [[b.nick, 'nick'], [b.name, 'name'], [t4, 'tail']], why: 'benef' });
+  if (r0 && r0.st !== 'no-panel' && r0.st !== 'no-items') {
+    R.dry.benef_rec = { st: r0.st, n: r0.n, how: r0.how, via: r0.via, closed: r0.closed, q: r0.q };
+    if (r0.st !== 'ok') { curPage = 'dry-form'; R.dry.benef_cards = { cards_n: r0.n, cards: r0.cards, search: 'rec', closed: r0.closed, rec: true }; return { st: r0.st, via: 'picker', n: r0.n, search: 'rec' }; }
+    return benefCommit(tx, { selected: r0.closed, via: 'rec-' + r0.via, how: 'rec-' + r0.how, n: r0.n, search: r0.q || 'list' });
+  }
+  if (!r0 || r0.st === 'no-panel') { const o = await allowClick(D.DRY_ALLOW.benefList, 'benef-list'); if (o.st !== 'ok') return { st: o.st, via: 'picker' }; }   // no-items ⇒ الدرج مفتوح بالفعل
   await page.waitForLoadState('networkidle', { timeout: 6000 }).catch(() => {}); await sleep(1200);
   let f = await page.evaluate(CARD_FIND, [OVL_SEL]).catch(() => ({ n: 0 }));
   await shot('benef-picker', ROWS_SEL + ', [data-bmdry-card]');
@@ -603,8 +727,13 @@ async function pickBenefV2(tx) {
   }
   const r = await pickCard({ t4, words: [b.nick, b.name], why: 'benef-card' });
   if (r.st !== 'ok') { const closed = await drawerClose(); curPage = 'dry-form'; R.dry.benef_cards = { cards_n: r.n, cards: r.cards, search, drawer: f.ovl, closed }; return { st: r.st, via: 'picker', n: r.n, search }; }
+  return benefCommit(tx, { selected: r.selected, via: r.via, how: r.how, n: r.n, search });
+}
+async function benefCommit(tx, r) {
   // (932 · #524) تثبيت الاختيار بزرار الدرج ⇒ استنى الدرج يتقفل ⇒ فحص صارم (الدرج اتقفل + المستفيد ظاهر في الفورم + مفيش «برجاء اختيار المستفيد»)
-  const p2 = await benPickClick();
+  //  (936) الدرج الحقيقي بيتقفل لوحده بعد الاختيار ⇒ مفيش زرار تثبيت ⇒ «not-found» عادي والفحص الصارم هو الحكم
+  const search = r.search;
+  const p2 = (await backdropOpen()) || (await panelOpen()) ? await benPickClick() : { st: 'closed' };
   await page.waitForLoadState('networkidle', { timeout: 6000 }).catch(() => {});
   for (let w = 0; w < 12 && (await backdropOpen()); w++) await sleep(500);
   let cm = await benefCommitted(tx);
@@ -687,13 +816,35 @@ async function formErrors() {
 }
 // (933) «تنفيذ الان/جدول»: لو مفيش اختيار ⇒ «الان» (التحويل من البرنامج فوري دايماً)
 async function ensureNow() {
+  // (936) زي التسجيل: trx-transfer-bm-details … fieldset > label[1] > div (راديو مخصّص من غير input ومش مختار افتراضياً) ⇒ ضغطة على «الان» دايماً
+  //  (ضغط راديو مختار أصلاً ما بيغيّرش حاجة) — بشرط إن نص الـlabel «الان» بالظبط (مش «جدولة»)
+  if (REC_ON) {
+    const r = await page.evaluate(([D, RX]) => {
+      const vis = (e) => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length);
+      const nT = (t) => String(t || '').replace(/[\u200f\u200e]/g, '').replace(/\s+/g, ' ').trim();
+      document.querySelectorAll('[data-bmdry-now]').forEach((e) => e.removeAttribute('data-bmdry-now'));
+      const fs = [...document.querySelectorAll(D + ' fieldset')].filter(vis);
+      for (const f of fs) {
+        const ls = [...f.querySelectorAll(':scope > label')].filter(vis); if (ls.length < 2) continue;
+        const l = ls.find((x) => new RegExp(RX, 'i').test(nT(x.innerText))); if (!l) continue;
+        const dv = l.querySelector(':scope > div'); ((dv && vis(dv)) ? dv : l).setAttribute('data-bmdry-now', '1');   // التسجيل: label > div (لو مخفي ⇒ الـlabel نفسه)
+        return { first: l === ls[0], n: ls.length };
+      }
+      return null;
+    }, [REC.details, NOW_RX.source]).catch(() => null);
+    if (r) {
+      try { await dryClick(page.locator('[data-bmdry-now="1"]').first(), 'schedule-now'); } catch (e) { if (e instanceof Stop) throw e; return 'rec-click-fail'; }
+      await sleep(500);
+      return r.first ? 'rec-set' : 'rec-set-nth';
+    }
+  }
   const st = await page.evaluate(() => {
     const vis = (e) => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length);
     const rs = [...document.querySelectorAll('input[type="radio"], mat-radio-button, [role="radio"]')].filter((r) => vis(r) || (r.closest('label') && vis(r.closest('label'))))
       .filter((r) => { const up = r.closest('[formcontrolname]'); return /schedul|execut/i.test([r.getAttribute('name'), r.getAttribute('formcontrolname'), up ? up.getAttribute('formcontrolname') : '', r.getAttribute('value')].join(' '))
         || /^(الان|الآن|now|جدول|جدولة|لاحقا|لاحقاً|later)$/i.test(String((r.closest('label, mat-radio-button') || r).innerText || '').replace(/\s+/g, ' ').trim()); });
     if (!rs.length) return 'not-found';
-    const on = (r) => r.checked || r.getAttribute('aria-checked') === 'true' || /checked/.test(String(r.className || '')) || !!(r.querySelector && r.querySelector('input:checked'));
+    const on = (r) => r.checked || r.getAttribute('aria-checked') === 'true' || /(^|[\s_-])(mat-)?(mdc-)?(radio-)?checked\b/.test(String(r.className || '').replace(/\b(un|not-?)checked\b/gi, '')) || !!(r.querySelector && r.querySelector('input:checked'));
     if (rs.some(on)) return 'already';
     document.querySelectorAll('[data-bmdry-now]').forEach((e) => e.removeAttribute('data-bmdry-now'));
     const now = rs.find((r) => /^(الان|الآن|now)$/i.test(String((r.closest('label, mat-radio-button') || r).innerText || '').replace(/\s+/g, ' ').trim()));
@@ -712,13 +863,15 @@ async function formReadyCheck(tx, RRX) {
   const pre = { backdrop: await backdropOpen() };
   if (pre.backdrop) { await page.keyboard.press('Escape').catch(() => {}); await sleep(800); pre.backdrop = await backdropOpen(); pre.escaped = true; }
   pre.schedule_set = await ensureNow();
-  await page.evaluate((OS) => {
+  // (936) الوصف الاختياري (#trx-reason-input — التسجيل سابه فاضي) ما بيتلمسش · لو شاشة التسجيل موجودة نلمس جوّاها بس
+  await page.evaluate(([OS, RS, DS]) => {
     const vis = (e) => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length);
-    for (const e of document.querySelectorAll('input[formcontrolname], textarea[formcontrolname]')) {
-      if (!vis(e) || e.closest(OS + ', .cdk-overlay-container') || e.disabled || e.readOnly || /checkbox|radio|hidden|search/.test(e.type) || String(e.value || '').trim()) continue;
+    const scope = document.querySelector(DS) || document;
+    for (const e of scope.querySelectorAll('input[formcontrolname], textarea[formcontrolname]')) {
+      if (!vis(e) || e.closest(OS + ', .cdk-overlay-container') || (RS && e.closest(RS)) || e.disabled || e.readOnly || /checkbox|radio|hidden|search/.test(e.type) || String(e.value || '').trim()) continue;
       e.focus(); e.blur();
     }
-  }, OVL_SEL).catch(() => {});
+  }, [OVL_SEL, REC_ON ? REC.reason : '', REC_ON ? REC.details : '__none__']).catch(() => {});
   await sleep(700);
   pre.errors = await formErrors();
   const isReason = (x) => x.ctl && /^(input|textarea)$/.test(x.ctl.tag) && !/radio|checkbox/.test(x.ctl.type) && (RRX.test(x.f) || RRX.test(x.near) || RRX.test(x.ctl.ph));
@@ -728,7 +881,7 @@ async function formReadyCheck(tx, RRX) {
     const l = k ? page.locator('input' + k + ', textarea' + k).filter({ visible: true }).first() : null;
     if (l && (await l.count().catch(() => 0))) { await l.fill(''); await l.fill(String(tx.reason || '').trim() || 'تحويل'); await l.blur().catch(() => {}); await sleep(700); pre.reason_forced = true; pre.errors = await formErrors(); }
   }
-  pre.ok = !pre.backdrop && !pre.errors.length;
+  pre.ok = !pre.backdrop && !pre.errors.length && !/click-fail/.test(pre.schedule_set);   // (936) «الان» ما اتداسش ⇒ مش جاهز (ده كان سبب continue-invalid:field)
   return pre;
 }
 // (934 · #526) المبلغ: البنك شافه فاضي رغم إن الخطوة قالت ok (fill ما وصلش للفورم) ⇒ كتابة حقيقية (focus + مسح + كتابة حرف حرف + Tab)
@@ -748,7 +901,7 @@ async function amountCheck(amt) {
   }, amt).catch(() => ({ len: 0, match: false, err: true, ok: false, read: 'fail' }));
 }
 async function writeAmount(loc, amt) {
-  const v = Number(amt).toFixed(2);
+  const a0 = Number(amt), v = Number.isInteger(a0) ? String(a0) : a0.toFixed(2);   // (936) التسجيل كتب «100» (من غير .00) — الكسور بس بخانتين
   await loc.evaluate((e) => { document.querySelectorAll('[data-bmdry-amt]').forEach((x) => x.removeAttribute('data-bmdry-amt')); e.setAttribute('data-bmdry-amt', '1'); }).catch(() => {});
   const l = page.locator('[data-bmdry-amt="1"]').first();
   let how = 'type';
@@ -848,13 +1001,19 @@ async function dryRun(tx, base) {
   // ③ المبلغ + ④ الوصف
   cs = await controls();
   const cm = find(cs, /amount|مبلغ/i, false);
-  if (!cm) st('amount', 'not-found');
-  else { const a = await writeAmount(ctl(cm), tx.amount); R.dry.amount = { how: a.how, ok: a.ok, len: a.len, match: a.match, ng: a.ng || undefined, err: a.err }; st('amount', a.ok ? 'ok' : 'not-verified'); }   // (934) ok بعد التأكيد من الصفحة بس
+  const amL = REC_ON ? ((await vis(REC.details + ' ' + REC.amount)) || (await vis(REC.amount))) : null;   // (936) التسجيل: ضغطة على «المبلغ» ⇒ #amount
+  if (!cm && !amL) st('amount', 'not-found');
+  else {
+    if (amL) { const lb = await vis(REC.amountLbl); if (lb) { try { await dryClick(lb, 'amount-label'); } catch (e) { if (e instanceof Stop) throw e; } } }
+    const a = await writeAmount(amL || ctl(cm), tx.amount); R.dry.amount = { how: a.how, ok: a.ok, len: a.len, match: a.match, ng: a.ng || undefined, err: a.err, rec: amL ? 1 : undefined }; st('amount', a.ok ? 'ok' : 'not-verified');
+  }   // (934) ok بعد التأكيد من الصفحة بس
   const RRX = /reason|purpose|desc|narrat|remark|comment|note|detail|memo|سبب|غرض|الغرض|وصف|بيان|ملاحظ|تفاصيل/i;
-  const cr = cs.find((c) => RRX.test(c.lab) && !(c === cm));
+  const cr = cs.find((c) => RRX.test(c.lab) && !(c === cm) && !/(^|\s)amount(\s|$)/i.test(c.lab));
   const rsn = String(tx.reason || '').trim();
   // (929 · المالك) داخل بنك مصر: السبب اختياري ⇒ من الطلب أو يتساب فاضي · المحلي (ACH): إجباري بشروط ⇒ نقرا الشروط من الصفحة (من غير POST) ونختار لو مطابق
-  if (!cr) st('reason', tx.kind === 'ibm' && !rsn ? 'skipped-optional' : 'not-found');
+  const rL = REC_ON && tx.kind === 'ibm' && rsn ? await vis(REC.reason + ' input, ' + REC.reason + ' textarea, input' + REC.reason + ', textarea' + REC.reason) : null;   // (936) #trx-reason-input (اختياري)
+  if (rL && !(cr && cm && cr.i === cm.i)) { await rL.fill('').catch(() => {}); await rL.pressSequentially(rsn, { delay: 30 }).catch(() => {}); await rL.blur().catch(() => {}); await sleep(400); st('reason', (await rL.inputValue().catch(() => '')) ? 'ok' : 'skipped-optional', { rec: 1 }); }
+  else if (!cr) st('reason', tx.kind === 'ibm' && !rsn ? 'skipped-optional' : 'not-found');
   else if (tx.kind === 'ibm') { if (!rsn) st('reason', 'skipped-optional'); else if (isSel(cr)) { const r = await pickIn(cr, [[rsn, 3]], 'reason'); st('reason', r.st === 'ok' ? 'ok' : 'skipped-optional'); } else { await fillIn(cr, rsn); st('reason', 'ok'); } }
   else {
     const rr = await reasonRules(cr); R.dry.reason_rules = rr;
@@ -908,9 +1067,28 @@ function subGuard(rq, m, u) {   // كتابة لنفس الموقع (غير ال
   if (ok && SUB.stage === 'final') { SUB.final = { rq, rec }; SUB.stage = 'done'; }   // كتابة واحدة بس في المرحلة الأخيرة ⇒ بعدها مفيش
   return ok;
 }
-async function subClick(list, why) {
+// (936) الزرار بالمعرّف من التسجيل (أول اختيار): لازم يكون ظاهر + نصّه من نفس قايمة السماح (بالظبط، أو بيحتوي عبارة من القايمة ≥ كلمتين لو فيه أيقونة/نص زيادة)
+//  ⇒ نفس العلامة data-bmdry-b بتاعة findExact (وبعدها نفس الحارس SUB_DENY_CLICK ونفس «مرة واحدة»)
+async function findRec(sel, list) {
+  if (!REC_ON || !sel) return null;
+  return page.evaluate(([S, L]) => {
+    const nT = (t) => String(t || '').replace(/[\u200f\u200e]/g, '').replace(/\s+/g, ' ').trim(), want = L.map(nT);
+    const vis = (e) => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length);
+    const e = [...document.querySelectorAll(S)].find(vis); if (!e) return null;
+    const c = e.closest('button, a, [role="button"]') || e, t = nT(c.innerText);
+    const exact = want.includes(t), part = !exact && want.some((w) => w.includes(' ') && t.includes(w) && t.length <= w.length + 30);
+    if (!exact && !part) return { bad: t.replace(/\d+/g, '#').slice(0, 30) };
+    document.querySelectorAll('[data-bmdry-b]').forEach((x) => x.removeAttribute('data-bmdry-b'));
+    c.setAttribute('data-bmdry-b', '1');
+    return { dis: !!(c.disabled || c.getAttribute('aria-disabled') === 'true' || /\bdisabled\b/.test(c.className || '')), tag: c.tagName.toLowerCase(), type: c.getAttribute('type') || '', rec: exact ? 'exact' : 'part' };
+  }, [sel, list]).catch(() => null);
+}
+async function subClick(list, why, recSel) {
   if (SUB.clicks[why]) throw new Stop('guard', 'sub-click-twice:' + why);
-  const b = await findExact(list);
+  let b = await findRec(recSel, list);
+  if (b && b.bad) { (R.tx.rec_text = R.tx.rec_text || {})[why] = b.bad; b = null; }   // النص مش من القايمة ⇒ الطريقة القديمة (بالنص بالظبط)
+  if (b) (R.tx.rec_btn = R.tx.rec_btn || {})[why] = b.rec;
+  if (!b) b = await findExact(list);
   if (!b) return { st: 'not-found' };
   if (b.dis) return { st: 'disabled' };
   const loc = page.locator('[data-bmdry-b="1"]').first();
@@ -983,6 +1161,10 @@ async function readReview(tx) {
   return r;
 }
 async function otpInputs() {   // خانة واحدة أو خانات رقم-رقم (≥4 · maxlength=1)
+  if (REC_ON) {   // (936) التسجيل: 6 خانات #bm-otp-input-0..5 (من غير maxlength=1 — التسجيل كتب رقمين في أول خانة)
+    const rb = page.locator(REC.otpBox).filter({ visible: true }); const n = await rb.count().catch(() => 0);
+    if (n >= 4 && n <= 8) return { kind: 'boxes', loc: rb, n, rec: 1 };
+  }
   const one = page.locator(OTP_SEL).filter({ visible: true });
   const boxes = page.locator('input[maxlength="1"]').filter({ visible: true });
   const nb = await boxes.count().catch(() => 0);
@@ -1009,6 +1191,8 @@ async function subBack(why) {   // رجوع/إلغاء من غير تأكيد (�
   const r = await subClick(SUB_BACK, 'back').catch((e) => { if (e instanceof DryRefuse) throw e; return { st: 'err' }; });
   R.tx.back = why + ':' + r.st; log('sub back (' + why + ') ' + r.st);
   await page.waitForLoadState('networkidle', { timeout: 6000 }).catch(() => {});
+  // (936) التسجيل: «الرجوع» ⇒ تأكيد «نعم، أريد الإلغاء» (#confirmation-confirm-btn) — إلغاء بس (مفيش كتابة مسموحة في المرحلة دي)
+  if (REC_ON) { await sleep(500); const y = await vis(REC.backYes); if (y) { const t = String(await y.innerText().catch(() => '')).replace(/\s+/g, ' '); if (/(إلغاء|الغاء)/.test(t) && !SUB_DENY_CLICK.test(t)) { await y.click({ timeout: 4000 }).catch(() => {}); R.tx.back += '+yes'; } } }
 }
 // ⇒ { st: 'submitted'|'failed'|'unknown'|'cancelled'|'otp-timeout', why, ref }
 async function uiSubmit(tx, base, cut) {
@@ -1028,15 +1212,16 @@ async function uiSubmit(tx, base, cut) {
   await page.evaluate(() => { const a = document.activeElement; if (a && a !== document.body && a.blur) a.blur(); }).catch(() => {});
   await sleep(700);
   const u0 = await page.evaluate(() => location.pathname + location.hash).catch(() => ''), n0 = API_SEQ.length;
-  const c1 = await subClick(D.DRY_CONTINUE, 'continue');
+  const c1 = await subClick(D.DRY_CONTINUE, 'continue', REC.cont);
   if (c1.st !== 'ok') return { st: 'failed', why: 'continue-' + c1.st };
   await page.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {});
-  const waitCf = async (n) => { let c = null; for (let w = 0; w < n && !(c = await findExact(SUB_CONFIRM)); w++) await sleep(500); return c; };
+  // (936) شاشة المراجعة = زرار #transfer-review-make-tansfer ظاهر (غلطة البنك في الـid) ⇒ أو نص مظبوط من SUB_CONFIRM (القديم)
+  const waitCf = async (n) => { let c = null; for (let w = 0; w < n && !(c = (REC_ON && (await vis(REC.confirm)) ? { rec: 1 } : null) || (await findExact(SUB_CONFIRM))); w++) await sleep(500); return c; };
   let cf = await waitCf(30);
   if (!cf) {
     let ac = await afterContinue(u0, n0); R.tx.after_continue = ac;
     if (!ac.api.length && !ac.invalid.length && !ac.errors.length && !ac.msgs.length && !ac.url_changed) {
-      const b2 = await findExact(D.DRY_CONTINUE);
+      const b2 = (await findRec(REC.cont, D.DRY_CONTINUE).then((x) => (x && !x.bad ? x : null))) || (await findExact(D.DRY_CONTINUE));
       if (b2 && !b2.dis) {
         SUB.clicks.continue2 = 1; const l2 = page.locator('[data-bmdry-b="1"]').first();
         const info = await l2.evaluate(D.elemInfo).catch(() => null);
@@ -1061,7 +1246,7 @@ async function uiSubmit(tx, base, cut) {
   if (!rv.ok) { await subBack('mismatch'); return { st: 'failed', why: 'review-mismatch:' + ['amount', 'acct', 'benef'].filter((k) => !rv[k]).concat(rv.total_ok === false ? ['total'] : []).join('+') }; }
   // ② «تأكيد» (مرة) ⇒ خانة الرمز
   SUB.stage = 'confirm'; curPage = 'sub-confirm';
-  const c2 = await subClick(SUB_CONFIRM, 'confirm');
+  const c2 = await subClick(SUB_CONFIRM, 'confirm', REC.confirm);
   if (c2.st !== 'ok') { await subBack('confirm-' + c2.st); return { st: 'failed', why: 'confirm-' + c2.st }; }
   let oi = null; for (let w = 0; w < 50 && !(oi = await otpInputs()); w++) await sleep(500);
   SUB.stage = 'otp';   // مفيش كتابة لحد ما الرمز يتكتب
@@ -1077,13 +1262,17 @@ async function uiSubmit(tx, base, cut) {
   if (!/^[0-9]{6,8}$/.test(otp)) { await subBack('otp-format'); return { st: 'failed', why: 'otp-format' }; }
   curPage = 'sub-otp';
   try {
-    if (oi.kind === 'boxes') { for (let i = 0; i < Math.min(oi.n, otp.length); i++) await oi.loc.nth(i).fill(otp[i]); }
+    if (oi.kind === 'boxes') {   // (936) #bm-otp-input-0..5: رقم في كل خانة (fill بيبعت input) ⇒ لو خانة فضلت فاضية ⇒ كتابة حقيقية للرقم ده
+      for (let i = 0; i < Math.min(oi.n, otp.length); i++) { const bx = oi.loc.nth(i); await bx.fill(otp[i]); if (!(await bx.inputValue().catch(() => ''))) { await bx.click({ timeout: 2000 }).catch(() => {}); await bx.pressSequentially(otp[i], { delay: 30 }); } }
+      R.tx.otp_filled = await oi.loc.evaluateAll((es) => es.filter((e) => String(e.value || '').length > 0).length).catch(() => -1);   // عدد الخانات المليانة بس (من غير القيم)
+    }
     else { await oi.loc.fill(''); await oi.loc.pressSequentially(otp, { delay: 40 }); }
   } catch (e) { await subBack('otp-type'); return { st: 'failed', why: 'otp-type' }; }
   await sleep(600);
   // ④ ضغطة التأكيد الأخيرة (مرة) ⇒ كتابة واحدة بس
   SUB.stage = 'final'; curPage = 'sub-final';
-  const c3 = await subClick(SUB_FINAL, 'final');
+  for (let w = 0; w < 8; w++) { const fb = await findRec(REC.otpBtn, SUB_FINAL); if (!fb || fb.bad || !fb.dis) break; await sleep(400); }   // (936) الزرار بيتفعّل بعد الـ6 خانات
+  const c3 = await subClick(SUB_FINAL, 'final', REC.otpBtn);
   if (c3.st !== 'ok') { SUB.stage = 'done'; return { st: 'failed', why: 'final-' + c3.st }; }
   for (let w = 0; w < 30 && !SUB.final; w++) await sleep(500);
   if (SUB.stage === 'final') SUB.stage = 'done';
@@ -1099,6 +1288,7 @@ async function uiSubmit(tx, base, cut) {
   const pend = PEND_RX.test(t) || /pending/i.test(JSON.stringify(j || ''));
   R.tx.result = { has_ref: !!ref, pending: pend, msg: msg ? String(msg).replace(/\d{4,}/g, '#').slice(0, 120) : '' };
   await shot('result');
+  if (REC_ON && !(await otpInputs())) { const x = await vis('#bm-stepper-close-btn-label'); if (x && /^\s*(اغلاق|إغلاق)\s*$/.test(await x.innerText().catch(() => ''))) { await x.click({ timeout: 4000 }).catch(() => {}); R.tx.closed = 1; await sleep(800); } }   // (936) التسجيل: «اغلاق» بعد النتيجة (قبل الخروج)
   if (!rs || http === 0 || http >= 500) return { st: 'unknown', why: 'bank-http-' + http };
   if (http >= 400) return { st: 'failed', why: 'bank-reject' + (R.tx.result.msg ? ':' + R.tx.result.msg.slice(0, 80) : '') };
   if (ref || pend) return { st: 'submitted', ref };
@@ -1126,15 +1316,17 @@ async function drySelfTest(tx) {
 }
 
 // ===== الخروج (زرار البوابة ⇒ النداء المباشر) — دايماً =====
-const LOGOUT_RX = /تسجيل الخروج|تسجيل خروج|^\s*خروج\s*$|log ?out|sign ?out/i;
+const LOGOUT_RX = /تسجيل الخروج|تسجيل خروج|^\s*(ال)?خروج\s*$|log ?out|sign ?out/i;   // (936) زرار البنك «الخروج»
 async function uiLogout() {
   if (!page || page.isClosed() || !LOGGED_IN) return false;
   const els = await page.$$('a, button, [role="menuitem"], [role="button"]');
   let el = null;
-  for (const e of els) { try { if (!(await e.isVisible())) continue; const t = ((await e.innerText()) || '').replace(/\s+/g, ' ').trim(); if (t.length < 60 && LOGOUT_RX.test(t)) { el = e; break; } } catch { /* */ } }
+  if (REC_ON) { const r = await vis(REC.logout); if (r) el = await r.elementHandle().catch(() => null); }   // (936) التسجيل: #logout-btn ⇒ #conf-logout-btn
+  if (!el) for (const e of els) { try { if (!(await e.isVisible())) continue; const t = ((await e.innerText()) || '').replace(/\s+/g, ' ').trim(); if (t.length < 60 && LOGOUT_RX.test(t)) { el = e; break; } } catch { /* */ } }
   if (!el) { R.logout.ui = 'no-button'; return false; }
   const wait = page.waitForResponse((rs) => { try { return sameOrigin(rs.url()) && /logout|log-out|signout|sign-out/i.test(new URL(rs.url()).pathname); } catch { return false; } }, { timeout: 15000 }).catch(() => null);
   await el.click({ timeout: 5000 }).catch(() => {});
+  { for (let w = 0; w < 8; w++) { const y = await vis(REC.logoutYes); if (y) { await y.click({ timeout: 4000 }).catch(() => {}); R.logout.conf = 1; break; } await sleep(300); } }
   const rs = await wait; R.logout.ui = 'btn:' + (rs ? rs.status() : 0);
   await page.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {});
   return !!(rs && rs.status() < 400);
