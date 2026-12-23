@@ -706,9 +706,11 @@ async function pickAccountV2(tx) {
 }
 async function pickBenefV2(tx) {
   const b = tx.benef || {}, t4 = String(b.acct || '').replace(/\W/g, '').slice(-4);
+  // (937) المالك: البحث برقم الحساب الكامل بيطلّع صف واحد (فيه مستفيدين بنفس الاسم) ⇒ أول اختيار · BM_TF_ACCTQ=0 يوقفه
+  const accFull = String(b.acct || '').replace(/\D/g, '');
   curPage = 'dry-benef-picker';
   // (936) زي التسجيل: #trx-btn-select-debit-acc («اختار من المستفيدين») ⇒ بحث #from-account-list-search-input بالاسم ⇒ الصف ⇒ الدرج بيتقفل لوحده (مفيش زرار تثبيت في التسجيل)
-  const r0 = await recPick({ opener: REC.benBtn, t4, words: [b.nick, b.name], queries: [[b.nick, 'nick'], [b.name, 'name'], [t4, 'tail']], why: 'benef' });
+  const r0 = await recPick({ opener: REC.benBtn, t4, words: [b.nick, b.name], queries: [...(accFull.length >= 8 && process.env.BM_TF_ACCTQ !== '0' ? [[accFull, 'acct']] : []), [b.nick, 'nick'], [b.name, 'name'], [t4, 'tail']], why: 'benef' });
   if (r0 && r0.st !== 'no-panel' && r0.st !== 'no-items') {
     R.dry.benef_rec = { st: r0.st, n: r0.n, how: r0.how, via: r0.via, closed: r0.closed, q: r0.q };
     if (r0.st !== 'ok') { curPage = 'dry-form'; R.dry.benef_cards = { cards_n: r0.n, cards: r0.cards, search: 'rec', closed: r0.closed, rec: true }; return { st: r0.st, via: 'picker', n: r0.n, search: 'rec' }; }
@@ -1144,6 +1146,9 @@ async function pageText() {
 }
 const t4of = (s) => String(s || '').replace(/\W/g, '').slice(-4);
 const tailIn = (t, x) => !!x && new RegExp('(^|\\D)' + x + '(?!\\d)').test(t);
+// (937) المراجعة ممكن تعرض الرقم كامل (…0110 من غير فاصل) ⇒ آخر 4 أرقام في نهاية أي رقم ≥4 · مفتاح الإيقاف BM_TF_TAILRUN=0
+const tailEnd = (t, x) => !!x && (tailIn(t, x) || (process.env.BM_TF_TAILRUN !== '0' && new RegExp('\\d*' + x + '(?!\\d)').test(t.replace(/[\s-]/g, ''))));
+const runsMasked = (t) => (String(t).replace(/[\s-]/g, '').match(/\d{6,}/g) || []).slice(0, 12).map((d) => d.length + ':' + d.slice(-4));
 function amtIn(t, amt) {
   const s = t.replace(/,/g, ''), a = Number(amt); if (!(a > 0)) return false;
   const vs = [a.toFixed(2)]; if (Number.isInteger(a)) vs.push(String(a)); else if (a.toFixed(2) !== String(a)) vs.push(String(a));
@@ -1152,8 +1157,8 @@ function amtIn(t, amt) {
 const numAfter = (t, rx) => { const m = rx.exec(t.replace(/,/g, '')); if (!m) return null; const v = Number(m[m.length - 2] || m[m.length - 1]); return isFinite(v) ? v : null; };
 async function readReview(tx) {
   const t = await pageText(), b = tx.benef || {}, norm = (s) => String(s || '').replace(/\s+/g, '').toLowerCase(), tn = norm(t);
-  const r = { amount: amtIn(t, tx.amount), acct: tailIn(t, t4of(tx.from)),
-    benef: tailIn(t, t4of(b.acct)) ? 'tail' : [b.nick, b.name].some((x) => norm(x).length >= 3 && tn.includes(norm(x))) ? 'name' : '' };
+  const r = { amount: amtIn(t, tx.amount), acct: tailEnd(t, t4of(tx.from)), runs: runsMasked(t),
+    benef: tailEnd(t, t4of(b.acct)) ? 'tail' : [b.nick, b.name].some((x) => norm(x).length >= 3 && tn.includes(norm(x))) ? 'name' : '' };
   r.fees = numAfter(t, /(رسوم|الرسوم|مصاريف|المصاريف|العمولة|fees?|charges?)[^\d\n]{0,30}(\d+(\.\d+)?)/i);
   const tot = numAfter(t, /(الإجمالي|الاجمالي|إجمالي|اجمالي|total)[^\d\n]{0,30}(\d+(\.\d+)?)/i);
   r.total_ok = tot == null ? null : Math.abs(tot - Number(tx.amount) - (r.fees || 0)) < 0.01 || Math.abs(tot - Number(tx.amount)) < 0.01;

@@ -196,7 +196,7 @@ async function scenario(name, sc, env, check) {
     ok(rep.tx.st === 'submitted' && !rep.dry.benef_rec && rep.dry.benef_commit && rep.dry.benef_commit.shown && st.uiSubmits === 1, 'submitted (' + rep.tx.why + ' ' + JSON.stringify(rep.dry.benef_commit) + ')');
   });
   await scenario('🚀 (936) المستفيد بيظهر بالبحث بس ⇒ بحث باللقب (زي التسجيل) ⇒ تقديم', RC({ beneSearchOnly: true }), SUBENV, ({ st, rep }) => {
-    ok(rep.tx.st === 'submitted' && rep.dry.benef_rec && rep.dry.benef_rec.q === 'nick' && st.uiSubmits === 1, 'submitted بعد البحث (' + JSON.stringify(rep.dry.benef_rec) + ')');
+    ok(rep.tx.st === 'submitted' && rep.dry.benef_rec && ['acct', 'nick'].includes(rep.dry.benef_rec.q) && st.uiSubmits === 1, 'submitted بعد البحث (' + JSON.stringify(rep.dry.benef_rec) + ')');
   });
   await scenario('🧪 (936) جاف على شاشة التسجيل ⇒ كل حاجة بالمعرّفات ⇒ وقوف قبل «استمر»', { dry: true, kind: 'ibm', sub: { real: true } }, DRYENV, (x) => {
     const { st, f, rep } = x, d = rep.dry || {}, v = sv9(rep);
