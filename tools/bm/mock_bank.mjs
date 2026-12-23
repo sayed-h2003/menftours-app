@@ -319,6 +319,8 @@ function render() {
   const p = location.pathname, app = document.getElementById('app');
   if (p === '/bm/login' || !tok()) {
     if (p !== '/bm/login') history.replaceState({}, '', '/bm/login');
+    // (939 · #567) الصفحة بتفتح ناقصة أول مرة (من غير أي خانة) وبتظهر عادي بعد إعادة التحميل
+    if ((window.__sub || {}).blankFirst && !sessionStorage.getItem('bf')) { sessionStorage.setItem('bf', '1'); app.innerHTML = '<div class="spinner"></div>'; return; }
     app.innerHTML = '<form id="f"><select name="userType"><option value="inquiry">Inquiry</option><option value="maker">Maker</option></select>'
       + '<input name="username" autocomplete="username"><input type="password" name="password"><button type="submit">دخول</button></form>';
     document.getElementById('f').onsubmit = async (e) => { e.preventDefault(); const fd = new FormData(e.target);

@@ -94,6 +94,10 @@ async function scenario(name, sc, env, check) {
   const bs = D.bodyShape(JSON.stringify({ amount: 180000, toAccount: '1002003004777', otp: '583920', d: { benefId: 'B1', list: [{ a: 1 }] } }), 'application/json');
   ok(JSON.stringify(bs) === JSON.stringify({ kind: 'json', keys: ['amount:num', 'toAccount:str', 'otp:str', 'd.benefId:str', 'd.list[]:obj', 'd.list[].a:num'] }) && !/1002003004777|583920|180000/.test(JSON.stringify(bs)), 'شكل الجسم: أسماء + أنواع من غير قيم');
 
+  await scenario('(939) صفحة الدخول بتفتح ناقصة أول مرة ⇒ إعادة تحميل مرة واحدة ثم الدخول عادي', { mode: 'benef', sub: { blankFirst: 1 } }, { BM_TF_SUBMIT: '1', ...EP }, ({ st, f, rep }) => {
+    ok(rep.login && rep.login.reload === 1, 'اتعمل إعادة تحميل مرة واحدة (' + JSON.stringify(rep.login || {}) + ')');
+    ok(f.p_st === 'ok', 'المهمة نجحت بعد إعادة التحميل (' + f.p_st + ' ' + (f.p_stop || '') + ')');
+  });
   await scenario('مهمة «تحديث المستفيدين» بس', { mode: 'benef' }, { BM_TF_SUBMIT: '1', ...EP }, ({ st, f, states }) => {
     ok(f.p_st === 'ok', 'الحالة ok (' + f.p_st + ' ' + (f.p_stop || '') + ')');
     ok(st.benef && st.benef.p_rows.length === 2 && st.benef.p_login === 1, 'المستفيدين (2) اتبعتوا للقاعدة');

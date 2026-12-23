@@ -176,14 +176,29 @@ async function doLogin(base, user, pw) {
   R.login.http = r ? r.status() : 0;
   await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
   await checkGate('login-page');
+  const waitPw = async (ms) => { await page.waitForSelector(PW_SEL, { state: 'visible', timeout: ms }).catch(() => {}); return vis(PW_SEL); };
   let pwEl = await vis(PW_SEL);
-  if (!pwEl) { await page.waitForSelector(PW_SEL, { state: 'visible', timeout: 12000 }).catch(() => {}); pwEl = await vis(PW_SEL); }
-  if (!pwEl) {
-    const u1 = await firstVisible(USER_SELS), nx = await firstVisible(['button:has-text("Next")', 'button:has-text("التالي")', 'button:has-text("متابعة")']);
-    if (u1 && nx) { R.login.two_step = true; R.login.utype = await pickMaker(); await typeIn(u1, user); await sleep(500); await nx.click({ timeout: 5000 }).catch(() => {});
-      await page.waitForSelector(PW_SEL, { state: 'visible', timeout: 12000 }).catch(() => {}); pwEl = await vis(PW_SEL); }
+  if (!pwEl) pwEl = await waitPw(12000);
+  // (939 · #567 no-password-field) زي bank_balance V4.891: الصفحة أحياناً بتفتح ناقصة ⇒ إعادة تحميل مرة واحدة (آمن: لسه ما كتبناش أي بيانات دخول) · BM_TF_LOGIN_RELOAD=0 يوقفه
+  if (!pwEl && !(await firstVisible(USER_SELS)) && process.env.BM_TF_LOGIN_RELOAD !== '0') {
+    R.login.reload = 1;
+    await page.reload({ waitUntil: 'domcontentloaded', timeout: 45000 }).catch(() => {});
+    await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
+    await checkGate('login-page');
+    pwEl = await waitPw(12000);
   }
-  if (!pwEl) throw new Stop('unexpected', 'no-password-field');
+  if (!pwEl) {
+    const u1 = await firstVisible(USER_SELS), nx = await firstVisible(['button:has-text("Next")', 'button:has-text("التالي")', 'button:has-text("متابعة")', 'button:has-text("استمرار")', 'form button[type="submit"]']);
+    if (u1 && nx) { R.login.two_step = true; R.login.utype = await pickMaker(); await typeIn(u1, user); await sleep(500); await nx.click({ timeout: 5000 }).catch(() => {});
+      pwEl = await waitPw(12000); }
+  }
+  if (!pwEl) {
+    // تشخيص من غير قيم: عنوان الصفحة + عدد الخانات + نصوص الأزرار (مقصوصة) + رسالة الصفحة
+    try { R.login.page = await page.evaluate(() => { const v = (e) => !!(e.offsetWidth || e.offsetHeight); const cut = (t) => String(t || '').replace(/\s+/g, ' ').replace(/\d{3,}/g, '9').trim().slice(0, 30);
+      return { title: cut(document.title), url: location.pathname.replace(/\d{3,}/g, '9').slice(0, 80), inputs: [...document.querySelectorAll('input')].filter(v).map((i) => (i.type || 'text') + ':' + cut(i.name || i.id || i.placeholder || '')).slice(0, 8), buttons: [...document.querySelectorAll('button, a.btn, [role="button"]')].filter(v).map((b) => cut(b.innerText || b.getAttribute('aria-label'))).filter(Boolean).slice(0, 10), h: [...document.querySelectorAll('h1,h2,h3')].filter(v).map((h) => cut(h.innerText)).slice(0, 4) }; }); } catch (e) {}
+    R.login.page_msg = await pageMsg().catch(() => null);
+    throw new Stop('unexpected', R.login.two_step ? 'no-password-after-next' : 'no-password-field');
+  }
   if (!R.login.two_step) {
     R.login.utype = await pickMaker();
     const uEl = await firstVisible(USER_SELS); if (!uEl) throw new Stop('unexpected', 'no-username-field');
