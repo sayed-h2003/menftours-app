@@ -128,6 +128,23 @@ async function scenario(name, sc, env, check) {
     ok(/ok1/.test(tr(st)) && /final/.test(tr(st)) && !/newbenef|back|cancel/.test(tr(st)), 'الضغطات: استمر + تأكيد + تأكيد أخير بس (' + tr(st) + ')');
     ok(rep.tx.result && rep.tx.result.has_ref && rep.tx.result.pending && /من الشاشة/.test(f.p_sum || ''), 'النتيجة: ' + (f.p_sum || ''));
   });
+  // ═══ (932 · #524) المستفيد لازم يتثبّت فعلاً (checkbox جوه الكارت + «اختار من المستفيدين» + الدرج يتقفل) ═══
+  const sv9 = (rep) => Object.fromEntries(((rep.dry || {}).steps || []).map((q) => [q.s, q]));
+  await scenario('🧪 (932) جاف: الاختيار بالـcheckbox + تثبيت ⇒ المستفيد ✓ بالفحص الصارم', { dry: true, kind: 'ibm', sub: { benefCheck: true } }, DRYENV, ({ f, rep }) => {
+    const v = sv9(rep), bc = rep.dry.benef_commit || {};
+    ok(f.p_st === 'ok' && v.benef.st === 'ok' && v.stop.st === 'before-confirm' && bc.selected === true && bc.via === 'mark' && bc.closed && bc.shown && !bc.err && rep.dry.pre.ok, 'benef ok + اتثبّت (' + JSON.stringify(bc) + ')');
+  });
+  await scenario('🚀 (932) من الشاشة: checkbox + تثبيت ⇒ تقديم عادي', { mode: 'tx', kind: 'ibm', otp: T.otp, sub: { on: true, benefCheck: true } }, SUBENV, ({ st, f, rep }) => {
+    ok(f.p_st === 'ok' && rep.tx.st === 'submitted' && st.uiSubmits === 1, 'submitted (' + f.p_stop + ')');
+  });
+  await scenario('🚀 (932) من الشاشة: المستفيد ما اتثبّتش (#524) ⇒ benef-not-committed قبل «استمر»', { mode: 'tx', kind: 'ibm', otp: T.otp, sub: { on: true, benefCheck: true, benefNever: true } }, SUBENV, ({ st, f, rep, states }) => {
+    const bc = rep.dry.benef_commit || {};
+    ok(f.p_st === 'failed' && f.p_stop === 'benef-not-committed' && JSON.stringify(states) === '["failed"]' && !/cont/.test(st.traces.join(',')) && !st.ui, 'وقف قبل «استمر» (' + f.p_stop + ' ' + st.traces.join(',') + ')');
+    ok(bc.err === true && bc.selected === false && !bc.shown, 'التشخيص: «برجاء اختيار المستفيد» + مش متعلّم (' + JSON.stringify(bc) + ')');
+  });
+  await scenario('🚀 (932) من الشاشة: البنك طالب الوصف ⇒ «تحويل» ⇒ تقديم', { mode: 'tx', kind: 'ibm', otp: T.otp, noReason: true, sub: { on: true, benefCheck: true, reasonReq: true } }, SUBENV, ({ st, f, rep }) => {
+    ok(f.p_st === 'ok' && rep.tx.st === 'submitted' && rep.dry.pre.reason_forced === true && !/cont-invalid/.test(st.traces.join(',')), 'الوصف اتكتب قبل «استمر» ⇒ submitted (' + f.p_stop + ' ' + JSON.stringify(rep.dry.pre) + ')');
+  });
   // ═══ (931 · #522) «استمر» ما اتداسش: ودجت ثابت فوقه ⇒ Enter على الزرار نفسه · مقفول بالـCSS ⇒ وقوف بتشخيص (من غير تحايل) ═══
   await scenario('🚀 من الشاشة (931): حاجة ثابتة فوق «استمر» ⇒ تشخيص + Enter على الزرار ⇒ تقديم عادي', { mode: 'tx', kind: 'ibm', otp: T.otp, sub: { on: true, cover: true } }, SUBENV, ({ st, f, rep }) => {
     const dg = (rep.tx.click_diag || {}).continue || {};
@@ -269,7 +286,7 @@ async function scenario(name, sc, env, check) {
     ok(keep === 5, 'عناوين/أزرار الدرج القصيرة فضلت مقرية (' + keep + '/5)'); }
   await scenario('🧪 درج المستفيدين فضل ظاهر بعد الاختيار ⇒ كل اللقطات متغطّية (مفيش أسماء مقرية)', { dry: true, kind: 'ibm', stickyDrawer: true }, DRYENV, ({ f, rep }) => {
     const sh = rep.dry.shots || [];
-    ok(f.p_st === 'ok' && sh.length >= 6 && sh.every((x) => x.st === 'ok') && !rep.dry.mask_leak, 'كل اللقطات ok والفحص الهندسي 0 (' + JSON.stringify(sh.map((x) => x.step + ':' + x.st + (x.uncov ? '/' + x.uncov : ''))) + ')');
+    ok(f.p_stop === 'dry-benef-not-committed' && sh.length >= 5 && sh.every((x) => x.st === 'ok') && !rep.dry.mask_leak, '(932) الدرج فضل ⇒ وقوف benef-not-committed + كل اللقطات ok والفحص الهندسي 0 (' + f.p_stop + ' ' + JSON.stringify(sh.map((x) => x.step + ':' + x.st + (x.uncov ? '/' + x.uncov : ''))) + ')');
     ok((rep.dry.drawer_stuck || 0) >= 1, 'الدرج فضل مفتوح فعلاً (drawer_stuck=' + rep.dry.drawer_stuck + ')');
   });
   // ═══ (929b · #515) درج «من» بكروت ═══

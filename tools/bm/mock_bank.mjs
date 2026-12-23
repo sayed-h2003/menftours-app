@@ -375,7 +375,7 @@ function renderFormV2(app) {
     + '<label><input type="radio" name="isSchedule" formcontrolname="isSchedule" checked> الان</label>'
     + '<button id="nx" type="button" disabled>استمر</button><button id="cf" type="button" style="display:none">تأكيد التحويل</button><button id="otpReq" type="button" style="display:none">طلب رمز التحقق</button></form>'
     // (929b · #515) درج جانبي زي الحقيقي: خلفية بتغطّي الصفحة كلها (أي ضغطة برا الدرج بتفشل لحد ما يتقفل) + عنوان «من» + بحث + «العملة» + «مسح» + كروت
-    + '<div id="bk" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:50"></div>'
+    + '<div id="bk" class="cdk-overlay-backdrop bm-legacy-sidepanel-backdrop cdk-overlay-backdrop-showing" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:50"></div>'
     + '<aside id="ad" class="side-drawer" style="display:none;position:fixed;left:0;top:0;bottom:0;width:420px;background:#fff;z-index:60;padding:8px;overflow:auto"><button type="button" aria-label="إغلاق" id="adx">×</button><h3>من</h3>'
     + '<input id="aq" type="text" placeholder="بحث"> <span class="chip">العملة</span> <span class="chip">مسح</span><div id="al" class="cards"></div></aside>'
     + '<aside id="bd" class="side-drawer" style="display:none;position:fixed;left:0;top:0;bottom:0;width:420px;background:#fff;z-index:60;padding:8px;overflow:auto"><button type="button" aria-label="إغلاق" id="bdx">×</button><h3>المستفيدين</h3>'
@@ -390,7 +390,12 @@ function renderFormV2(app) {
   const sel = { a: 0, b: 0 };
   const upd = () => { H('nx').disabled = !(sel.a && sel.b && H('am').value); };
   H('tf').onsubmit = (e) => { e.preventDefault(); trace('s1'); };
-  H('nx').onclick = () => { trace('cont'); api('POST', '/api/corporate/inside-transfer/validate', { amount: 1 }).then((j) => { if (window.__sub && window.__sub.on) review(j); }); };
+  // (932 · #524) benefCheck: الكارت فيه checkbox (الضغط على الكارت نفسه مش بيختار) + «اختار من المستفيدين» مفعّل دايماً ومن غير اختيار ⇒ «برجاء اختيار المستفيد» والدرج فاضل
+  //  benefNever: الـcheckbox كمان مش بيختار · reasonReq: الوصف مطلوب في المسار ده («هذا الحقل لا يجب أن يكون فارغاً» بعد ما الخانة تتلمس أو مع «استمر»)
+  const S9 = window.__sub || {};
+  const rsErr = (on) => { let e = H('rsErr'); if (on && !e) H('rs').insertAdjacentHTML('afterend', '<mat-error id="rsErr" class="mat-error">هذا الحقل لا يجب أن يكون فارغاً</mat-error>'); if (!on && e) e.remove(); };
+  if (S9.reasonReq) { H('rs').addEventListener('blur', () => rsErr(!H('rs').value.trim())); H('rs').addEventListener('input', () => rsErr(!H('rs').value.trim())); }
+  H('nx').onclick = () => { if (S9.reasonReq && !H('rs').value.trim()) { rsErr(true); trace('cont-invalid'); return; } trace('cont'); api('POST', '/api/corporate/inside-transfer/validate', { amount: 1 }).then((j) => { if (window.__sub && window.__sub.on) review(j); }); };
   // (930 · bmsub) شاشة المراجعة ⇒ «تأكيد» ⇒ خانة رمز التوكين ⇒ «تأكيد» ⇒ النتيجة (مرجع + في انتظار موافقة الأدمن) — الرمز الغلط ⇒ رسالة البنك والخانة فاضلة
   const SB = window.__sub || {};
   // (931 · #522) cover: ودجت ثابت شفاف فوق «استمر» (زي شات/شريط البنك) ⇒ الضغطة العادية بتفشل · cssOff: «استمر» شكله مفعّل بس pointer-events:none (مقفول بالـCSS)
@@ -430,17 +435,18 @@ function renderFormV2(app) {
   };
   H('al').onclick = (e) => { const r = e.target.closest('.acc-card'); if (!r) return; sel.a = 1; window.__accSel = accs[+r.dataset.k].accountNumber; H('asel').textContent = r.textContent; dr('ad', 0); upd(); };
   let rows = [];
-  const draw = (q) => { const qq = String(q || '').trim(); H('bll').innerHTML = rows.filter((r) => !qq || r.indexOf(qq) >= 0).map((r) => '<div class="ben-card" style="border:1px solid #ccc;margin:6px 0;padding:6px"><div>' + r.split(' ****')[0] + '</div><div>**** ' + r.split('****')[1] + '</div><span>EGP</span></div>').join(''); };
+  const draw = (q) => { const qq = String(q || '').trim(); H('bll').innerHTML = rows.filter((r) => !qq || r.indexOf(qq) >= 0).map((r) => '<div class="ben-card" style="border:1px solid #ccc;margin:6px 0;padding:6px">' + (S9.benefCheck ? '<span role="checkbox" aria-checked="false" class="ck" style="display:inline-block;width:18px;height:18px;border:1px solid #333"></span>' : '') + '<div>' + r.split(' ****')[0] + '</div><div>**** ' + r.split('****')[1] + '</div><span>EGP</span></div>').join(''); };
   H('bl').onclick = () => {
     dr('bd', 1);
     api('GET', '/api/corporate/non-financial/beneficiaries/transfer/7712345').then((j) => {
       rows = (j.wibBeneficiaries || []).map((b) => (b.beneficiaryNickName || b.beneficiaryName) + ' ****' + String(b.beneficiaryAccountNumber).slice(-4)).concat(['مورد تاني ****1234', 'شركة النقل ****5678']); draw(''); });
   };
   H('bq').addEventListener('input', () => { const q = H('bq').value; fetch('/api/corporate/non-financial/beneficiaries/search?q=' + encodeURIComponent(q), { headers: { Authorization: 'Bearer ' + tok() } }).catch(() => {}); draw(q); });
-  H('bll').onclick = (e) => { const r = e.target.closest('.ben-card'); if (!r) return; [...H('bll').children].forEach((x) => { x.style.background = ''; }); r.style.background = '#cde'; window.__benSel = r.textContent; H('bp').disabled = false;
+  if (S9.benefCheck) H('bp').disabled = false;
+  H('bll').onclick = (e) => { const r = e.target.closest('.ben-card'); if (!r) return; if (S9.benefCheck) { const ck = e.target.closest('.ck'); if (!ck || S9.benefNever) return; ck.setAttribute('aria-checked', 'true'); r.classList.add('selected'); } [...H('bll').children].forEach((x) => { x.style.background = ''; }); r.style.background = '#cde'; window.__benSel = r.textContent; H('bp').disabled = false;
     api('POST', '/api/corporate/non-financial/beneficiaries/details', { nick: 'x' }); };   // لازم يتمنع ويتسجّل
   // (930 · #517) stickyDrawer: درج المستفيدين بيفضل ظاهر بعد الاختيار (× وEscape مش بيقفلوه) ⇒ أسماء المستفيدين التانيين في اللقطات اللي بعده
-  H('bp').onclick = () => { sel.b = 1; H('bsel').textContent = window.__benSel; if (window.__stickyDrawer) { H('bd').style.pointerEvents = 'none'; H('bd').style.width = '300px'; H('bk').style.display = 'none'; H('bdx').onclick = null; } else dr('bd', 0); upd(); };
+  H('bp').onclick = () => { if (S9.benefCheck && !window.__benSel) { if (!H('bErr')) H('bll').insertAdjacentHTML('beforebegin', '<div id="bErr" class="mat-error">برجاء اختيار المستفيد</div>'); return; } sel.b = 1; H('bsel').textContent = window.__benSel; if (window.__stickyDrawer) { H('bd').style.pointerEvents = 'none'; H('bd').style.width = '300px'; H('bk').style.display = 'none'; H('bdx').onclick = null; } else dr('bd', 0); upd(); };
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && window.__stickyDrawer && sel.b) setTimeout(() => { H('bd').style.display = 'block'; }, 0); });
   H('am').addEventListener('input', upd);
   H('am').addEventListener('change', () => { api('POST', '/api/corporate/outside-transfer/ipn/calculateSwiftFees', { amount: 1 }); fetch('/api/corporate/otp/status', { headers: { Authorization: 'Bearer ' + tok() } }).catch(() => {}); });
@@ -477,7 +483,7 @@ export function startTransferMock(sc = {}) {
           : { id: 'B-ACH-2', kind: 'ach', acct: T.achAcct, nick: '', name: T.achName, bank_code: '0003', cur: 'EGP' };
         if (sc.benefMissing) benef.id = 'B-GONE-9';
         return send(200, { ok: true, id: jb.p_job, mode: sc.mode || 'tx', login_id: 1, base: `http://127.0.0.1:${srv.address().port}/bm/login`, user: T.user, pw: sc.badPw ? 'wrong-pw-x' : T.pw, submit_on: sc.submitOn !== false,
-          ...(sc.cap ? { cap: sc.cap } : {}), tx: sc.mode === 'benef' ? null : { id: 5, kind: k, amount: T.amount, cur: 'EGP', reason: T.reason, from: T.from, benef } });
+          ...(sc.cap ? { cap: sc.cap } : {}), tx: sc.mode === 'benef' ? null : { id: 5, kind: k, amount: T.amount, cur: 'EGP', reason: sc.noReason ? '' : T.reason, from: T.from, benef } });
       }
       if (fn === 'bm_benef_store') { st.benef = jb; return send(200, { ok: true, new: (jb.p_rows || []).length, chg: 0, re: 0, gone: 0 }); }
       if (fn === 'bm_tx_out_state') {

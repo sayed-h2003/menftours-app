@@ -546,11 +546,18 @@ async function pickCard({ t4, words, api, cur, why }) {
   if (idx < 0 && cur && api && api.length === info.length) { const m = api.map((a, i) => [a, i]).filter(([a]) => a.cur === cur); if (m.length === 1) { idx = m[0][1]; how = 'single-cur-api'; } }
   if (idx < 0) return { st: 'no-match', n: info.length, cards: cardsMasked(info) };
   const card = page.locator('[data-bmdry-card="' + idx + '"]').first();
-  const radio = card.locator('input[type="radio"], mat-radio-button, [role="radio"]').first();
+  // (932 · #524) الاختيار ممكن يكون radio أو checkbox جوه الكارت (الضغط على الكارت نفسه مش كفاية) ⇒ نتأكد إنه اتعلّم
+  const radio = card.locator('input[type="radio"], mat-radio-button, [role="radio"], input[type="checkbox"], mat-checkbox, [role="checkbox"]').first();
   const tgt = (await radio.count().catch(() => 0)) ? radio : card;
+  const selected = () => card.evaluate((c) => !!(c.querySelector('[aria-checked="true"], input:checked, .mat-mdc-radio-checked, .mat-radio-checked, .mat-mdc-checkbox-checked, .mat-checkbox-checked') || /\b(selected|active|checked)\b/i.test(String(c.className || '')) || c.getAttribute('aria-selected') === 'true')).catch(() => false);
   try { await dryClick(tgt, why); } catch (e) { if (e instanceof Stop) throw e; return { st: 'click-fail', n: info.length, how, err: safeErr(e).slice(0, 40) }; }
   await sleep(900);
-  return { st: 'ok', n: info.length, how };
+  let sel = await selected(), via = tgt === radio ? 'mark' : 'card';
+  if (!sel && tgt === card) {   // الكارت ما اتعلّمش ⇒ أول عنصر فيه نص جوه الكارت
+    const inner = card.locator('div, span, p, label').filter({ visible: true }).first();
+    if (await inner.count().catch(() => 0)) { try { await dryClick(inner, why); via = 'inner'; } catch (e) { if (e instanceof Stop) throw e; } await sleep(700); sel = await selected(); }
+  }
+  return { st: 'ok', n: info.length, how, selected: sel, via };
 }
 let DRY_ACCTS = null, DRY_BENS = null;   // من ردود الـAPI (في الذاكرة بس — مش في التقرير): [{ no, cur }]
 function dryCapture(path, j) {
@@ -594,11 +601,92 @@ async function pickBenefV2(tx) {
   }
   const r = await pickCard({ t4, words: [b.nick, b.name], why: 'benef-card' });
   if (r.st !== 'ok') { const closed = await drawerClose(); curPage = 'dry-form'; R.dry.benef_cards = { cards_n: r.n, cards: r.cards, search, drawer: f.ovl, closed }; return { st: r.st, via: 'picker', n: r.n, search }; }
-  const p2 = await allowClick(D.DRY_ALLOW.benefPick, 'benef-pick');
-  await page.waitForLoadState('networkidle', { timeout: 6000 }).catch(() => {}); await sleep(1000);
-  const closed = await drawerClose();
+  // (932 · #524) تثبيت الاختيار بزرار الدرج ⇒ استنى الدرج يتقفل ⇒ فحص صارم (الدرج اتقفل + المستفيد ظاهر في الفورم + مفيش «برجاء اختيار المستفيد»)
+  const p2 = await benPickClick();
+  await page.waitForLoadState('networkidle', { timeout: 6000 }).catch(() => {});
+  for (let w = 0; w < 12 && (await backdropOpen()); w++) await sleep(500);
+  let cm = await benefCommitted(tx);
+  if (!cm.ok && !cm.closed && !cm.err) { await drawerClose(); cm = await benefCommitted(tx); cm.closed_by = 'escape'; }   // الدرج فاضل بس الاختيار اتثبّت ⇒ قفله بس
+  R.dry.benef_commit = { pick: p2.st, selected: r.selected, via: r.via, closed: cm.closed, shown: cm.shown, err: cm.err, ...(cm.closed_by ? { closed_by: cm.closed_by } : {}) };
+  if (!cm.ok && !cm.closed) await drawerClose();
   curPage = 'dry-form';
-  return { st: p2.st === 'ok' || (p2.st === 'not-found' && closed) ? 'ok' : 'pick-' + p2.st, via: 'picker', n: r.n, how: r.how, search, pick: p2.st, closed };
+  return { st: cm.ok ? 'ok' : 'not-committed', via: 'picker', n: r.n, how: r.how, search, pick: p2.st, closed: cm.closed };
+}
+// (932 · #524) المستفيد «اتختار» بس فعلياً ما اتثبّتش (الدرج فضل مفتوح + «برجاء اختيار المستفيد») ⇒ فحص صارم + فحص الفورم قبل «استمر»
+const BEN_PICK = Object.freeze(['اختار من المستفيدين', 'اختيار', 'تأكيد الاختيار', 'اختر']);   // زرار تثبيت الاختيار جوه الدرج (نص مظبوط)
+const BENEF_ERR_RX = /(برجاء|من\s*فضلك|يرجى)\s*(اختيار|اختار|تحديد)\s*(ال)?مستفيد/;
+async function backdropOpen() {
+  return page.evaluate(() => {
+    const vis = (e) => { if (!(e.offsetWidth || e.offsetHeight || e.getClientRects().length)) return false; const s = getComputedStyle(e); return s.visibility !== 'hidden' && s.display !== 'none'; };
+    return [...document.querySelectorAll('.cdk-overlay-backdrop-showing, [class*="backdrop"], [data-bmdry-root]')].some(vis);
+  }).catch(() => false);
+}
+// زرار التثبيت: نص مظبوط من BEN_PICK + لازم يكون جوه الدرج + مش «مستفيد جديد»/«إعادة إرسال» (الحارس العام بيمنع كلمة «تأكيد» ⇒ هنا قايمة مظبوطة بدله)
+async function benPickClick() {
+  const b = await findExact(BEN_PICK);
+  if (!b) return { st: 'not-found' };
+  if (b.dis) return { st: 'disabled' };
+  const loc = page.locator('[data-bmdry-b="1"]').first();
+  const ok = await loc.evaluate((e, OS) => !!e.closest(OS + ', .cdk-overlay-container, [data-bmdry-root]'), OVL_SEL).catch(() => false);
+  if (!ok) return { st: 'not-in-drawer' };
+  const info = await loc.evaluate(D.elemInfo).catch(() => null);
+  if (SUB_DENY_CLICK.test(JSON.stringify(info || ''))) throw new DryRefuse('benef-pick', 'deny');
+  try { await loc.click({ timeout: 6000 }); } catch (e) { if (e instanceof Stop) throw e; return { st: 'click-fail' }; }
+  R.dry.allowed_clicks.push('benef-pick');
+  return { st: 'ok' };
+}
+// المستفيد اتثبّت؟ الدرج اتقفل + اسمه/آخر 4 في الفورم (برا الدرج) + مفيش «برجاء اختيار المستفيد»
+async function benefCommitted(tx) {
+  const b = tx.benef || {};
+  const r = await page.evaluate(([N, OS, ERX]) => {
+    const vis = (e) => { if (!(e.offsetWidth || e.offsetHeight || e.getClientRects().length)) return false; const s = getComputedStyle(e); return s.visibility !== 'hidden' && s.display !== 'none'; };
+    const nd = (s) => String(s || '').replace(/[٠-٩]/g, (c) => String(c.charCodeAt(0) - 0x660)).replace(/\s+/g, '').toLowerCase();
+    const skip = OS + ', .cdk-overlay-container, [data-bmdry-root]';
+    let t = ''; const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    while (w.nextNode()) { const el = w.currentNode.parentElement; if (!el || el.closest(skip) || !vis(el)) continue; t += ' ' + w.currentNode.nodeValue; }
+    const tn = nd(t);
+    const shown = N.t4 && new RegExp('(^|\\D)' + N.t4 + '(?!\\d)').test(tn.replace(/[*•x]/g, ' ')) ? 'tail' : [N.nick, N.name].some((x) => nd(x).length >= 3 && tn.includes(nd(x))) ? 'name' : '';
+    const err = [...document.querySelectorAll('body *')].some((e) => e.children.length === 0 && vis(e) && new RegExp(ERX).test(e.textContent || ''));
+    return { shown, err };
+  }, [{ t4: String(b.acct || '').replace(/\W/g, '').slice(-4), nick: b.nick || '', name: b.name || '' }, OVL_SEL, BENEF_ERR_RX.source]).catch(() => ({ shown: '', err: true }));
+  r.closed = !(await backdropOpen());
+  r.ok = r.closed && !!r.shown && !r.err;
+  return r;
+}
+// أخطاء الفورم الظاهرة (برا الدرج) + اسم الخانة (formcontrolname) — من غير أرقام
+async function formErrors() {
+  return page.evaluate(() => {
+    const vis = (e) => { if (!(e.offsetWidth || e.offsetHeight || e.getClientRects().length)) return false; const s = getComputedStyle(e); return s.visibility !== 'hidden' && s.display !== 'none'; };
+    const nT = (t) => String(t || '').replace(/[\u200f\u200e]/g, '').replace(/\s+/g, ' ').trim();
+    return [...document.querySelectorAll('mat-error, .mat-mdc-form-field-error, .invalid-feedback, .error-message, .field-error, [role="alert"]')].filter(vis).filter((e) => !e.closest('.cdk-overlay-container'))
+      .map((e) => {   // الخانة صاحبة الخطأ: جوه نفس mat-form-field/form-group ⇒ وإلا أقرب خانة **قبل** الخطأ
+        const ff = e.closest('mat-form-field, .mat-mdc-form-field, .form-group, .form-field'); let c = ff ? ff.querySelector('[formcontrolname]') : null;
+        for (let p = e.parentElement, i = 0; !c && p && i < 5; p = p.parentElement, i++) { const before = [...p.querySelectorAll('[formcontrolname]')].filter((x) => x.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING); c = before.length ? before[before.length - 1] : null; }
+        return { f: c ? String(c.getAttribute('formcontrolname')).slice(0, 30) : '', t: nT(e.innerText).replace(/\d+/g, '#').slice(0, 60) }; })
+      .filter((x) => x.t).slice(0, 8);
+  }).catch(() => [{ f: '', t: 'read-fail' }]);
+}
+// قبل «استمر»: مفيش درج مفتوح + الخانات الفاضية «اتلمست» (focus/blur — من غير كتابة) علشان أخطاء المطلوب تبان + مفيش أخطاء
+//  لو الخطأ على خانة الوصف (داخل بنك مصر) ⇒ يتكتب وصف الطلب أو «تحويل» (البنك طالبه في المسار ده)
+async function formReadyCheck(tx, RRX) {
+  const pre = { backdrop: await backdropOpen() };
+  if (pre.backdrop) { await page.keyboard.press('Escape').catch(() => {}); await sleep(800); pre.backdrop = await backdropOpen(); pre.escaped = true; }
+  await page.evaluate((OS) => {
+    const vis = (e) => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length);
+    for (const e of document.querySelectorAll('input[formcontrolname], textarea[formcontrolname]')) {
+      if (!vis(e) || e.closest(OS + ', .cdk-overlay-container') || e.disabled || e.readOnly || /checkbox|radio|hidden|search/.test(e.type) || String(e.value || '').trim()) continue;
+      e.focus(); e.blur();
+    }
+  }, OVL_SEL).catch(() => {});
+  await sleep(700);
+  pre.errors = await formErrors();
+  const rErr = pre.errors.find((x) => RRX.test(x.f));
+  if (rErr && tx.kind === 'ibm') {
+    const l = page.locator('input[formcontrolname="' + rErr.f.replace(/"/g, '') + '"], textarea[formcontrolname="' + rErr.f.replace(/"/g, '') + '"]').filter({ visible: true }).first();
+    if (await l.count().catch(() => 0)) { await l.fill(''); await l.fill(String(tx.reason || '').trim() || 'تحويل'); await l.blur().catch(() => {}); await sleep(700); pre.reason_forced = true; pre.errors = await formErrors(); }
+  }
+  pre.ok = !pre.backdrop && !pre.errors.length;
+  return pre;
 }
 async function fillIn(c, v) { const l = ctl(c); await l.fill(''); await l.fill(String(v)); await l.blur().catch(() => {}); await sleep(500); }   // blur (مش Tab/Enter): من غير ما التركيز يروح لزرار
 // (929) شروط خانة السبب (المحلي): النوع (قايمة/نص) + الاختيارات + maxlength/minlength/pattern + required + نص المساعدة/التحقق جنبها — من غير قيم مكتوبة ومن غير أي طلب
@@ -666,7 +754,15 @@ async function dryRun(tx, base) {
   cs = await controls();
   const cb = find(cs, /مستفيد|المستفيد|إلى|الى\s*حساب|to\s*account|toAccount|beneficiar|credit|payee/i, true);
   if (cb) { const b = tx.benef || {}; const r = await pickIn(cb, [[b.nick, 2], [b.name, 2], [tail(b.acct), 3]], 'benef'); st('benef', r.st, { n: r.n, how: r.how }); }
-  else { const r = await pickBenefV2(tx); st('benef', r.st, { n: r.n, how: r.via, search: r.search }); }   // (929) المستفيدين المسجلين ⇒ بحث ⇒ اختار
+  else {
+    const r = await pickBenefV2(tx); st('benef', r.st, { n: r.n, how: r.via, search: r.search });   // (929) المستفيدين المسجلين ⇒ بحث ⇒ اختار
+    if (r.st !== 'ok' && r.via === 'picker') {   // (932) المستفيد ما اتثبّتش ⇒ وقوف نضيف قبل المبلغ و«استمر»
+      await shot('benef');
+      R.dry.form = await page.evaluate(D.readFormShape).catch(() => null); R.dry.pre = { errors: await formErrors(), backdrop: await backdropOpen() };
+      st('stop', 'benef-' + r.st); R.dry.halt = 'benef-' + r.st;
+      return true;
+    }
+  }
   await shot('benef');
   // ③ المبلغ + ④ الوصف
   cs = await controls();
@@ -686,8 +782,12 @@ async function dryRun(tx, base) {
     else { await fillIn(cr, v.val); st('reason', 'ok', { from: 'text' }); }
   }
   await sleep(1500);
+  // (932) قبل «استمر»: مفيش درج مفتوح ومفيش أخطاء في الفورم (والوصف لو البنك طالبه)
+  R.dry.pre = await formReadyCheck(tx, RRX);
+  if (R.dry.pre.reason_forced) st('reason', 'ok', { from: 'bank-required' });
   await shot('filled');
   R.dry.form = await page.evaluate(D.readFormShape).catch(() => null);
+  if (!R.dry.pre.ok) { st('stop', 'form-not-ready'); R.dry.halt = 'form-not-ready'; return true; }
   { const c = await findExact(D.DRY_CONTINUE); R.dry.continue = c ? { found: true, enabled: !c.dis, type: c.type || undefined } : { found: false }; }   // (929) «استمر» بنقرا حالته بس
   if (R.dry.form) R.dry.deny_buttons = R.dry.form.buttons.filter((b) => D.clickDenied(b.t + ' ' + b.type).deny).map((b) => b.t).slice(0, 10);
   // ⛔ هنا التجربة بتقف: مفيش ضغطة على «التالي/تأكيد/إرسال/طلب رمز» ولا أي طلب كتابة
