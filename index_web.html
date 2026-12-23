@@ -43736,8 +43736,22 @@ window.__step('4️⃣.11 مقطع الجافاسكربت 11/14 ✅');
      (بتتفتح بالشكل الموحّد caccModal_ لما تتفتح من الشاشة الجديدة). تفاصيل الرحلة = نفس محتوى _accRender_ بالظبط في لوحة جانبية.
    • الترتيب للعرض بس — توزيع دفعات المجموعة FIFO بتاريخ السفر زي _accRender_.
    • مفيش ولا ملف قاعدة. الإيقاف: localStorage.v911_off_cacc='1' ⇒ لا رابط ولا شاشة.
+   ------------------------------------------------------------
+   🗂️ (V4.941 · cacc941 — طلب المالك 23/12، واجهة بس من غير SQL) تلات إضافات على نفس الشاشة:
+   ① «عرض بالمجموعات»: كل مجموعة بتترسم مطوية افتراضياً — رأس المجموعة فيه الاسم وعدد الرحلات والرصيد (جنيه/ريال) وزر سهم ▸/▾ للتوسعة/الطي
+      (caccFold_، الحالة في CACC.open للجلسة بس — مش محفوظة) + زرّي «توسيع الكل / طيّ الكل» (caccFoldAll_). الضغط على اسم المجموعة بيختار كشفها
+      (caccSel_('G')) زي الزرار؛ السهم لوحده هو اللي بيطوي. الإيقاف: localStorage.v941_off_caccfold='1'.
+   ② تصفية من أي عمود: صف تحت رأس جدول الرحلات (الفلات وكل مجموعة) فيه خانة لكل عمود (caccCfRow_/caccCfIn_ ⇒ CACC.cf) — نص «يحتوي»،
+      والأرقام/المبالغ بتقبل > < >= <= = قبل الرقم أو «يحتوي» في القيمة المنسّقة، والتواريخ «يحتوي» في dd/mm/yyyy أو >/< تاريخ.
+      وفي عرض المجموعات شريط تصفية للمجموعات نفسها (الاسم · عدد الرحلات · الرصيد ⇒ CACC.gf). بتتجمع مع البحث العام والفلاتر السريعة والترتيب،
+      مؤجّلة 180 م.ث (caccDeb_)، والتركيز بيرجع لنفس الخانة بعد الرسم؛ كشف الدفعات ما بيترسمش تاني (نفس memo caccperf924). زر «مسح الفلاتر» بيظهر
+      لما فيه فلتر شغال. الإيقاف: localStorage.v941_off_caccfilt='1'.
+   ③ تخصيص مجمّع للدفعات: في جدول الدفعات مربع لكل دفعة + «تحديد الكل (المعروض)» ⇒ شريط «تخصيص المحدد على: [نفس خيارات «مخصصة على»] [تطبيق]»
+      (caccBulkBar_/caccBulkGo_) ⇒ تأكيد (caccConfirm_) بالعدد والهدف ⇒ نفس مسار الحفظ بتاع الدفعة الواحدة caccPayAlloc_ (transferAccPayment ثم
+      acc_alloc_set) دفعة ورا دفعة بتقدّم في التوست، بيقف عند أول خطأ ويقول كام اتعمل، وفي الآخر إعادة تحميل زي المسار الفردي. نفس صلاحية التعديل.
+      الإيقاف: localStorage.v941_off_caccbulk='1'.
    ============================================================ */
-var CACC = { on: false, client: '', order: 'date', gv: false, flt: 'all', picked: {}, sel: { k: 'A' }, q: '', grpQ: '', pq: '', pf: '', pt: '', undo: null, _sk: [], det: '', hi: '', hiPay: '', loading: false, err: '', abHome: null, payAgain: '', tc: 0 };
+var CACC = { on: false, client: '', order: 'date', gv: false, flt: 'all', picked: {}, sel: { k: 'A' }, q: '', grpQ: '', pq: '', pf: '', pt: '', undo: null, _sk: [], det: '', hi: '', hiPay: '', loading: false, err: '', abHome: null, payAgain: '', tc: 0, open: {}, cf: {}, gf: {}, ppick: {} };
 function caccOn_() { try { return localStorage.getItem('v911_off_cacc') !== '1'; } catch (e) { return true; } }
 function caccCanView_() { return typeof hasPermission === 'function' && (hasPermission('admin') || hasPermission('accounts.view')); }
 function caccCan_(cap) { try { return _accCan_(cap); } catch (e) { return false; } }
@@ -43897,7 +43911,23 @@ function caccCss_() {
     '.modal.cacc-skin .modal-footer .btn-success{background:#0f4c4c;border-color:#0f4c4c}',
     '.cacc-skin-ov>div{border-radius:16px!important;overflow:hidden;font-family:Cairo,Tajawal,system-ui,sans-serif}',
     '.cacc-skin-ov>div>div:first-child{background:#0f4c4c!important;color:#fff!important}',
-    '.cacc-again{display:none}.modal.cacc-skin .cacc-again{display:inline-block}'
+    '.cacc-again{display:none}.modal.cacc-skin .cacc-again{display:inline-block}',
+    /* 🗂️ (V4.941 · cacc941) طيّ المجموعات + صف التصفية بالأعمدة + التخصيص المجمّع للدفعات */
+    '.cacc-fold{min-width:32px;min-height:32px;border:1px solid #c5dbd6;background:#fff;color:#0f4c4c;border-radius:8px;font-size:13px;font-weight:800;cursor:pointer;flex-shrink:0}',
+    '.cacc-fold[aria-expanded="true"]{background:#e6f2ef}',
+    '.cacc-sec h2.cacc-h2c{cursor:pointer}.cacc-sec h2.cacc-h2c:hover{text-decoration:underline}',
+    '.cacc-foldbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}',
+    '.cacc-foldbar .cacc-lbl{margin-inline-end:2px}',
+    '.cacc-t tr.cacc-fr td{padding:3px 4px;background:#f1f7f6;border-bottom:1px solid #c5dbd6}',
+    '.cacc-fi{width:100%;min-width:56px;height:28px;border:1px solid #c5dbd6;border-radius:6px;padding:0 6px;font-size:11.5px;background:#fff;color:#10302d;box-sizing:border-box}',
+    '.cacc-fi.on{border-color:#0f766e;background:#ecfdf5}',
+    '.cacc-fi.num{direction:ltr;text-align:left}',
+    '.cacc-fclr{min-height:28px;border:1px solid #fecaca;background:#fff;color:#b91c1c;border-radius:6px;padding:0 8px;font-size:11.5px;font-weight:800;white-space:nowrap}',
+    '.cacc-bulk{display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:#0b3636;color:#fff;border-radius:10px;padding:8px 12px;margin-bottom:8px;font-size:13px;font-weight:700}',
+    '.cacc-bulk select{height:36px;border:1.5px solid #5eead4;border-radius:8px;background:#fff;color:#0b3636;font-size:12.5px;font-weight:700;max-width:420px;flex:1 1 220px}',
+    '.cacc-bulk button{min-height:36px;border-radius:8px;padding:0 12px;font-size:12.5px;font-weight:800;border:1px solid #5eead4;background:#5eead4;color:#0b3636}',
+    '.cacc-bulk button.x{background:none;color:#cfe;border-color:transparent;text-decoration:underline}',
+    '.cacc-t tr.ppk td{background:#e0f2fe}'
   ].join('\n');
   document.head.appendChild(st);
 }
@@ -43910,7 +43940,7 @@ function caccInit_() {
   try { CACC.order = localStorage.getItem('cacc911_order') === 'code' ? 'code' : 'date'; } catch (e) { CACC.order = 'date'; }
   caccSortInit_();   // (V4.913) الترتيب الافتراضي: تاريخ الرحلة تنازلياً + ترتيب من رأس أي عمود
   caccDetClose_(true);
-  CACC.client = ''; CACC.picked = {}; CACC.sel = { k: 'A' }; CACC.flt = 'all'; CACC.gv = false; CACC.undo = null; CACC.det = ''; CACC.hi = ''; CACC.pq = ''; CACC.pf = ''; CACC.pt = ''; CACC.loading = false; CACC.err = '';
+  CACC.client = ''; CACC.picked = {}; CACC.sel = { k: 'A' }; CACC.flt = 'all'; CACC.gv = false; CACC.undo = null; CACC.det = ''; CACC.hi = ''; CACC.pq = ''; CACC.pf = ''; CACC.pt = ''; CACC.loading = false; CACC.err = ''; CACC.open = {}; CACC.cf = {}; CACC.gf = {}; CACC.ppick = {};   // (V4.941) الطي/الفلاتر/تحديد الدفعات بيبدأوا فاضيين
   caccShell_(); caccRender_();
 }
 function caccLeave_() { caccDetClose_(true); var t = document.getElementById('caccToast'); if (t) t.innerHTML = ''; CACC.undo = null; }
@@ -44002,7 +44032,7 @@ function caccComboHide_() { var b = document.getElementById('caccCombo'); if (b)
 function caccPickClient_(name) {
   name = String(name || '').trim(); if (!name) return;
   var inp = document.getElementById('caccClient'); if (inp) inp.value = name; caccComboHide_();
-  CACC.client = name; CACC.picked = {}; CACC.sel = { k: 'A' }; CACC.flt = 'all'; CACC.undo = null; CACC.hi = ''; CACC.loading = true; CACC.err = '';
+  CACC.client = name; CACC.picked = {}; CACC.sel = { k: 'A' }; CACC.flt = 'all'; CACC.undo = null; CACC.hi = ''; CACC.loading = true; CACC.err = ''; CACC.open = {}; CACC.ppick = {};   // (V4.941) عميل تاني = مجموعات ودفعات تانية
   caccDetClose_(true);
   var old = document.getElementById('accClientInput'); if (old) old.value = name;   // نفس الحالة المشتركة مع الشاشة القديمة
   caccRender_();
@@ -44139,6 +44169,86 @@ function caccPass_(e, f) {
 function caccSetOrder_(o) { CACC.order = o === 'code' ? 'code' : 'date'; if (caccSortOn_()) { CACC.sc = CACC.order; CACC.sd = CACC_COLS_[CACC.sc][1]; try { localStorage.setItem('cacc913_sort', JSON.stringify({ c: CACC.sc, d: CACC.sd })); } catch (e) {} } try { localStorage.setItem('cacc911_order', CACC.order); } catch (e) {} caccRender_(); }
 function caccSetGv_(on) { CACC.gv = !!on; caccRender_(); }
 
+/* ---------- 🗂️ (V4.941 · cacc941) طيّ المجموعات + التصفية من أي عمود ---------- */
+function caccFoldOn_() { try { return localStorage.getItem('v941_off_caccfold') !== '1'; } catch (e) { return true; } }
+function caccFiltOn_() { try { return localStorage.getItem('v941_off_caccfilt') !== '1'; } catch (e) { return true; } }
+function caccBulkOn_() { try { return localStorage.getItem('v941_off_caccbulk') !== '1'; } catch (e) { return true; } }
+function caccIsOpen_(gid) { return !caccFoldOn_() || !!CACC.open[gid]; }
+/* السهم بيطوي/بيوسّع في مكانه (من غير إعادة رسم) — الحالة في CACC.open للجلسة بس */
+function caccFold_(gid, btn) {
+  var on = !CACC.open[gid]; if (on) CACC.open[gid] = 1; else delete CACC.open[gid];
+  var sec = btn && btn.closest ? btn.closest('section') : null;
+  if (!sec) { caccRender_(); return; }
+  var body = sec.querySelector('[data-fold]'); if (body) body.style.display = on ? '' : 'none';
+  btn.setAttribute('aria-expanded', String(on)); btn.textContent = on ? '▾' : '▸'; btn.title = on ? 'طيّ المجموعة' : 'توسعة المجموعة';
+}
+function caccFoldAll_(on) { var M = caccModel_(); if (!M) return; CACC.open = {}; if (on) M.groups.forEach(function (g) { CACC.open[g.id] = 1; }); caccRender_(); }
+/* أعمدة الرحلات اللي ليها خانة تصفية: [النوع، نص المطابقة، القيمة الرقمية] */
+var CACC_CF_ = {
+  code: ['txt', function (e) { return (e.ref || '') + ' ' + e.key; }],
+  name: ['txt', function (e) { return e.label + ' ' + e.key + (e.unacc ? ' لم يحاسب' : '') + (e.np && !e.unacc ? ' بدون سعر' : ''); }],
+  date: ['date', function (e) { return e.dep || ''; }],
+  pax: ['num', function (e) { return String(e.pax); }, function (e) { return +e.pax || 0; }],
+  due: ['num', function (e) { return e.unacc ? '' : caccF_(e.dueE) + ' ' + caccF_(e.dueS); }, function (e) { return e.unacc ? null : +e.dueE || 0; }],
+  paid: ['num', function (e) { return caccF_(e.paidE) + ' ' + caccF_(e.paidS); }, function (e) { return +e.paidE || 0; }],
+  net: ['num', function (e) { return e.unacc ? '' : e.netTxt + ' ' + caccF_(e.netE) + ' ' + caccF_(e.netS); }, function (e) { return e.unacc ? null : +e.netE || 0; }],
+  grp: ['txt', function (e) { return e.g ? e.g.name : 'منفردة'; }]
+};
+function caccCfHas_(o) { return Object.keys(o || {}).some(function (k) { return String(o[k] || '').trim(); }); }
+function caccCfOn_() { return caccFiltOn_() && (caccCfHas_(CACC.cf) || (CACC.gv && caccCfHas_(CACC.gf))); }
+/* هل القيمة بتعدّي نص التصفية q؟ t = txt | num | date · s = نص القيمة · n = الرقم (null = مفيش) */
+function caccCfMatch_(t, q, s, n) {
+  q = caccDig_(q).trim(); if (!q) return true; var m;
+  if (t === 'num') {
+    if ((m = q.match(/^(>=|<=|>|<|=)\s*(-?\d+(?:\.\d+)?)$/))) { if (n == null) return false; var x = +m[2]; return m[1] === '>' ? n > x : m[1] === '<' ? n < x : m[1] === '>=' ? n >= x : m[1] === '<=' ? n <= x : Math.abs(n - x) < 0.005; }
+    if (n != null && String(Math.round(n)).indexOf(q) > -1) return true;
+  } else if (t === 'date') {
+    if ((m = q.match(/^(>=|<=|>|<|=)\s*(\d{1,2}\/\d{1,2}\/\d{4})$/))) { var dk = caccDk_(s), qk = caccDk_(m[2]); if (dk === 99999999) return false; return m[1] === '>' ? dk > qk : m[1] === '<' ? dk < qk : m[1] === '>=' ? dk >= qk : m[1] === '<=' ? dk <= qk : dk === qk; }
+  }
+  return caccNorm_(caccDig_(s)).indexOf(caccNorm_(q)) > -1 || caccNorm_(s).indexOf(caccNorm_(q)) > -1;
+}
+function caccCfPass_(e) {
+  if (!caccFiltOn_()) return true;
+  return Object.keys(CACC_CF_).every(function (k) { var q = CACC.cf[k]; if (!q || !String(q).trim()) return true; var c = CACC_CF_[k]; return caccCfMatch_(c[0], q, c[1](e), c[2] ? c[2](e) : null); });
+}
+function caccCfList_(list) { return caccFiltOn_() && caccCfHas_(CACC.cf) ? list.filter(caccCfPass_) : list; }
+/* فلاتر المجموعات نفسها (عرض بالمجموعات): الاسم · عدد الرحلات · الرصيد (بالجنيه) */
+function caccGfPass_(g, gi) {
+  if (!caccFiltOn_()) return true; var f = CACC.gf;
+  return caccCfMatch_('txt', f.name || '', g.name || '') && caccCfMatch_('num', f.n || '', String(gi ? gi.tripCount : 0), gi ? gi.tripCount : 0) &&
+    caccCfMatch_('num', f.net || '', gi ? caccAmtTxt_(gi.netE || 0, gi.netS || 0) + ' ' + caccF_(gi.netE || 0) : '', gi ? +gi.netE || 0 : null);
+}
+function caccCfRow_(si) {
+  if (!caccFiltOn_()) return '';
+  var ph = { txt: 'يحتوي…', num: '>1000 أو يحتوي', date: 'dd/mm/yyyy' }, any = caccCfHas_(CACC.cf);
+  return '<tr class="cacc-fr"><td>' + (any ? '<button type="button" class="cacc-fclr" title="مسح كل فلاتر الأعمدة" onclick="caccCfClear_()">✕</button>' : '') + '</td>' +
+    Object.keys(CACC_CF_).map(function (k) {
+      var v = String(CACC.cf[k] || ''), t = CACC_CF_[k][0];
+      return '<td><input type="search" class="cacc-fi' + (v.trim() ? ' on' : '') + (t === 'num' ? ' num' : '') + '" data-k="' + k + '" data-si="' + si + '" autocomplete="off" placeholder="' + ph[t] + '" aria-label="تصفية ' + CACC_COLS_[k][0] + '" title="تصفية «' + CACC_COLS_[k][0] + '»' + (t === 'num' ? ' — يحتوي، أو > < >= <= = قبل الرقم' : t === 'date' ? ' — يحتوي في dd/mm/yyyy، أو > < قبل التاريخ' : ' — يحتوي') + '" value="' + caccE_(v) + '" oninput="caccCfIn_(this)"></td>';
+    }).join('') + '</tr>';
+}
+function caccCfIn_(el) {
+  var k = el.getAttribute('data-k'), si = el.getAttribute('data-si'), grp = el.hasAttribute('data-g');
+  if (grp) CACC.gf[k] = el.value; else CACC.cf[k] = el.value;
+  caccDeb_('cf', function () { var pos = el.selectionStart; caccRender_(); caccCfFocus_(k, si, grp, pos); });
+}
+function caccCfFocus_(k, si, grp, pos) {   // إعادة الرسم ما تضيّعش التركيز من الخانة
+  var i2 = document.querySelector('#caccSecs .cacc-fi' + (grp ? '[data-g]' : ':not([data-g])') + '[data-k="' + k + '"]' + (si != null ? '[data-si="' + si + '"]' : ''));
+  if (!i2) return; try { i2.focus(); if (pos != null) i2.setSelectionRange(pos, pos); } catch (e) {}
+}
+function caccCfClear_() { CACC.cf = {}; CACC.gf = {}; caccRender_(); }
+/* شريط فوق المجموعات: تصفية المجموعات نفسها + توسيع/طيّ الكل */
+function caccGfBar_(M) {
+  var h = '<div class="cacc-foldbar" id="caccFoldBar">';
+  if (caccFoldOn_()) h += '<button type="button" class="cacc-gbtn" onclick="caccFoldAll_(true)">▾ توسيع الكل</button><button type="button" class="cacc-gbtn" onclick="caccFoldAll_(false)">▸ طيّ الكل</button>';
+  if (caccFiltOn_()) {
+    var f = CACC.gf, mk = function (k, lbl, t, w) { var v = String(f[k] || ''); return '<label class="cacc-lbl" style="font-size:12px">' + lbl + '</label><input type="search" class="cacc-fi' + (v.trim() ? ' on' : '') + (t === 'num' ? ' num' : '') + '" style="width:' + w + '" data-g="1" data-k="' + k + '" autocomplete="off" aria-label="تصفية المجموعات: ' + lbl + '" value="' + caccE_(v) + '" oninput="caccCfIn_(this)">'; };
+    h += '<span class="cacc-lbl" style="margin-inline-start:' + (caccFoldOn_() ? '10px' : '0') + '">تصفية المجموعات:</span>' + mk('name', 'الاسم', 'txt', '160px') + mk('n', 'عدد الرحلات', 'num', '90px') + mk('net', 'الرصيد', 'num', '110px') +
+      (caccCfOn_() ? '<button type="button" class="cacc-fclr" onclick="caccCfClear_()">✕ مسح الفلاتر</button>' : '');
+  }
+  return h + '</div>';
+}
+
 /* ---------- الرسم ---------- */
 function caccRender_() {
   if (!document.getElementById('caccMain')) return;
@@ -44184,22 +44294,28 @@ function caccRender_() {
   main.innerHTML = h;
   // الجداول
   var vis = M.entries.filter(function (e) { return caccPass_(e, CACC.flt); }), sh = ''; CACC._sk = [];
+  var cfOn = caccFiltOn_() && caccCfHas_(CACC.cf);   // (V4.941) فلاتر الأعمدة بتتطبق جوه كل جدول — والعدد بيتكتب «x من y»
+  var cnt = function (l, all) { return (cfOn && l.length !== all.length ? l.length + ' من ' + all.length : l.length) + ' رحلات'; };
   if (CACC.gv) {
+    var gfOn = caccFiltOn_() && caccCfHas_(CACC.gf), bar = (caccFoldOn_() || caccFiltOn_()) ? caccGfBar_(M) : '';
     M.groups.forEach(function (g) {
-      var l = caccSort_(vis.filter(function (e) { return e.g && e.g.id === g.id; }));
-      if (l.length || CACC.flt === 'all') sh += caccSecHtml_(M, g.name, l.length + ' رحلات · دفعاتها مشتركة (الأقدم سفراً بيتسدد الأول)', l, g);
+      if (gfOn && !caccGfPass_(g, M.ginfo[g.id])) return;
+      var all = vis.filter(function (e) { return e.g && e.g.id === g.id; }), l = caccSort_(caccCfList_(all));
+      if (l.length || (CACC.flt === 'all' && !cfOn)) sh += caccSecHtml_(M, g.name, cnt(l, all) + ' · دفعاتها مشتركة (الأقدم سفراً بيتسدد الأول)', l, g);
     });
-    var s = caccSort_(vis.filter(function (e) { return !e.g; }));
-    if (s.length) sh += caccSecHtml_(M, 'رحلات منفردة', s.length + ' رحلات', s, null);
+    var sAll = vis.filter(function (e) { return !e.g; }), s = caccSort_(caccCfList_(sAll));
+    if (s.length && !gfOn) sh += caccSecHtml_(M, 'رحلات منفردة', cnt(s, sAll), s, null);
     if (!sh) sh = '<div class="cacc-sec" style="color:#4b6461">مفيش رحلات مطابقة للفلتر</div>';
+    sh = bar + sh;
   } else {
-    sh = caccSecHtml_(M, caccSortTitle_(), vis.length + ' رحلات', caccSort_(vis), null);
+    var fl = caccCfList_(vis);
+    sh = caccSecHtml_(M, caccSortTitle_(), cnt(fl, vis), caccSort_(fl), null);
   }
   secs.innerHTML = sh;
   caccPickBar_(M); caccStmtIf_(M); caccToast_();
 }
 /* (V4.924) كشف الدفعات تحت الجدول بيترسم بس لو حاجة بتأثر فيه اتغيّرت (النموذج/الاختيار/التظليل/بحث الدفعات/التواريخ) */
-function caccStmtSig_(M) { var s = CACC.sel || {}; return [s.k, s.id, CACC.hi, CACC.hiPay, CACC.pq, caccDateVal_('caccPf'), caccDateVal_('caccPt'), caccCan_('edit') ? 1 : 0, caccCan_('add') ? 1 : 0].join('\u0001'); }
+function caccStmtSig_(M) { var s = CACC.sel || {}; return [s.k, s.id, CACC.hi, CACC.hiPay, CACC.pq, caccDateVal_('caccPf'), caccDateVal_('caccPt'), caccCan_('edit') ? 1 : 0, caccCan_('add') ? 1 : 0, caccBulkOn_() ? 1 : 0].join('\u0001'); }
 function caccStmtIf_(M) {
   if (!caccPerfOn_()) { CACC._ss = null; caccStmt_(M); return; }
   var sig = caccStmtSig_(M), head = document.getElementById('caccStmtHead');
@@ -44216,8 +44332,11 @@ function caccSecHtml_(M, title, sub, list, g) {
   var gi = g ? M.ginfo[g.id] : null, isSel = g && CACC.sel.k === 'G' && CACC.sel.id === g.id;
   var gj = g ? caccJ_(g.id) : '';
   var lft = gi ? (gi.leftoverE ? caccF_(gi.leftoverE) + ' جنيه' : '') + (gi.leftoverS ? (gi.leftoverE ? ' + ' : '') + caccF_(gi.leftoverS) + ' ريال' : '') : '';
-  var h = '<section class="cacc-sec' + (isSel ? ' sel' : '') + '"' + (g ? ' data-gid="' + caccE_(g.id) + '" data-nete="' + gi.netE + '" data-nets="' + gi.netS + '"' : '') + '>' +
-    '<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center"><h2>' + (g ? '🔗 ' : '') + caccE_(title) + '</h2><span style="font-size:12.5px;color:#4b6461">' + caccE_(sub) + '</span>' +
+  var fold = !!g && caccFoldOn_(), open = !g || caccIsOpen_(g.id);   // (V4.941) المجموعة مطوية افتراضياً — السهم لوحده بيطوي، والاسم بيختار الكشف
+  var h = '<section class="cacc-sec' + (isSel ? ' sel' : '') + '"' + (g ? ' data-gid="' + caccE_(g.id) + '" data-nete="' + gi.netE + '" data-nets="' + gi.netS + '" data-open="' + (open ? 1 : 0) + '"' : '') + '>' +
+    '<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center">' +
+    (fold ? '<button type="button" class="cacc-fold" aria-expanded="' + open + '" title="' + (open ? 'طيّ المجموعة' : 'توسعة المجموعة') + '" aria-label="' + (open ? 'طيّ' : 'توسعة') + ' ' + caccE_(title) + '" onclick="caccFold_(\'' + gj + '\',this)">' + (open ? '▾' : '▸') + '</button>' : '') +
+    '<h2' + (g ? ' class="cacc-h2c" title="الكشف المجمّع والدفعات" onclick="caccSel_(\'G\',\'' + gj + '\')"' : '') + '>' + (g ? '🔗 ' : '') + caccE_(title) + '</h2><span style="font-size:12.5px;color:#4b6461">' + caccE_(sub) + '</span>' +
     (g ? '<span style="font-size:13px;font-weight:800;color:' + caccTone_(gi.netE, gi.netS) + '">💼 ' + caccE_(caccAmtTxt_(gi.netE || 0, gi.netS || 0)) + (lft ? ' · 💠 فائض: ' + caccE_(lft) : '') + '</span>' +
       '<span style="margin-inline-start:auto;display:flex;gap:6px;flex-wrap:wrap">' +
       '<button type="button" class="cacc-gbtn p" onclick="caccSel_(\'G\',\'' + gj + '\')">الكشف المجمّع والدفعات</button>' +
@@ -44225,10 +44344,10 @@ function caccSecHtml_(M, title, sub, list, g) {
       (canEdit ? '<button type="button" class="cacc-gbtn" title="ترحيل رصيد المجموعة كلها لرحلة أخرى" onclick="_accCfGroup_(\'' + gj + '\')">🔁</button>' : '') +
       (canEdit && g.id ? '<button type="button" class="cacc-gbtn" title="تعديل المجموعة" onclick="_accMergeSidebarOpen_(\'' + gj + '\')">✏️</button><button type="button" class="cacc-gbtn" title="فك هذه المجموعة" onclick="_accUnmergeSidebar_(\'' + gj + '\')">🔓</button>' : '') +
       '</span>' : '') + '</div>' +
-    '<div style="overflow-x:auto"><table class="cacc-t" style="min-width:980px"><thead><tr>' +
+    '<div style="overflow-x:auto' + (open ? '' : ';display:none') + '"' + (g ? ' data-fold="1"' : '') + '><table class="cacc-t" style="min-width:980px"><thead><tr>' +
       '<th scope="col" style="width:4%"><input type="checkbox" class="cacc-chk" aria-label="تحديد الكل" ' + (allOn ? 'checked ' : '') + 'onchange="caccPickAll_(this.checked,' + (CACC._sk.push(list.map(function (e) { return e.key; })) - 1) + ')"></th>' +
       caccTh_('code', '10%') + caccTh_('name', '20%') + caccTh_('date', '9%') + caccTh_('pax', '6%') +
-      caccTh_('due', '11%') + caccTh_('paid', '11%') + caccTh_('net', '13%') + caccTh_('grp', '16%') + '</tr></thead><tbody>';
+      caccTh_('due', '11%') + caccTh_('paid', '11%') + caccTh_('net', '13%') + caccTh_('grp', '16%') + '</tr>' + caccCfRow_(CACC._sk.length - 1) + '</thead><tbody>';
   list.forEach(function (e) {
     var kj = caccJ_(e.key), pk = !!CACC.picked[e.key];
     h += '<tr data-trip="' + caccE_(e.key) + '" data-nete="' + e.netE + '" data-nets="' + e.netS + '" data-net="' + caccE_(e.netTxt) + '" class="' + (pk ? 'pk' : CACC.hi === e.key ? 'hi' : e.unacc ? 'ua' : '') + '">' +
@@ -44528,16 +44647,23 @@ function caccPays_(M) {
   if (!list.length) { box.innerHTML = '<div style="font-size:13px;color:#4b6461;background:#fff;border:1px dashed #c5dbd6;border-radius:10px;padding:14px">مفيش دفعات مطابقة</div>'; return; }
   var alloc = M.d.alloc || {}, perf = caccPerfOn_();
   var base = perf ? caccPayOptsBase_(M) : null;   // (V4.924) نفس القائمة لكل الدفعات — بتتحسب مرة وبتتحط في <select> وقت الفتح بس
-  box.innerHTML = '<div style="overflow-x:auto"><table class="cacc-t" style="min-width:820px"><thead><tr><th scope="col" style="width:12%">التاريخ</th><th scope="col" style="width:14%">رقم القيد</th><th scope="col" style="width:28%">البيان</th><th scope="col" style="width:13%">المبلغ</th><th scope="col" style="width:33%">مخصصة على</th></tr></thead><tbody>' +
+  var bulk = canEdit && caccBulkOn_();   // (V4.941) مربع لكل دفعة (غير التحويلات) + «تحديد الكل (المعروض)» ⇒ شريط التخصيص المجمّع
+  CACC._pl = bulk ? list.filter(function (p) { return p.ptype !== 'تحويل'; }).map(function (p) { return p.id; }) : [];
+  var allPk = bulk && CACC._pl.length > 0 && CACC._pl.every(function (id) { return CACC.ppick[id]; });
+  box.innerHTML = (bulk ? caccBulkBar_(M) : '') + '<div style="overflow-x:auto"><table class="cacc-t" style="min-width:820px"><thead><tr>' +
+    (bulk ? '<th scope="col" style="width:4%"><input type="checkbox" class="cacc-chk" id="caccPpAll" aria-label="تحديد الكل (المعروض)" title="تحديد الكل (المعروض)" ' + (allPk ? 'checked ' : '') + 'onchange="caccPpickAll_(this.checked)"></th>' : '') +
+    '<th scope="col" style="width:12%">التاريخ</th><th scope="col" style="width:14%">رقم القيد</th><th scope="col" style="width:28%">البيان</th><th scope="col" style="width:13%">المبلغ</th><th scope="col" style="width:33%">مخصصة على</th></tr></thead><tbody>' +
     list.map(function (p) {
-      var a = alloc[p.id], cur = a && a.kind === 'G' ? 'G:' + a.target : a && a.kind === 'B' ? 'B:' + a.target : 'T:' + p.trip, fx = p.ptype === 'تحويل';
+      var a = alloc[p.id], cur = a && a.kind === 'G' ? 'G:' + a.target : a && a.kind === 'B' ? 'B:' + a.target : 'T:' + p.trip, fx = p.ptype === 'تحويل', ppk = bulk && !fx && !!CACC.ppick[p.id];
       var opts = perf ? base.slice() : M.groups.map(function (g) { return { v: 'G:' + g.id, l: '🔗 المجموعة كلها: ' + g.name }; })
         .concat(caccSort_(M.entries).map(function (e) { return { v: 'T:' + e.key, l: '✈️ ' + (e.ref ? e.ref + ' · ' : '') + e.label }; }))
         .concat([{ v: 'T:عام', l: '📌 عام (غير مخصصة)' }]);
       if (a && a.kind === 'B') opts.unshift({ v: cur, l: '🏨 حجز: ' + (a.label || a.target) });
       var chip = cur.charAt(0) === 'G' ? ['#ede9fe', '#5b21b6'] : cur === 'T:عام' ? ['#fef3c7', '#92400e'] : cur.charAt(0) === 'B' ? ['#fef3c7', '#92400e'] : ['#e6f2ef', '#0f4c4c'];
       var curL = (opts.filter(function (o) { return o.v === cur; })[0] || {}).l || cur;
-      return '<tr data-pay="' + caccE_(p.id) + '"' + (CACC.hiPay === p.id ? ' class="hi"' : fx ? ' style="background:#fefce8"' : '') + '><td class="num">' + caccE_(caccDmy_(p.date) || '—') + '</td><td class="num" style="font-weight:700">' + caccE_(caccPayJv_(p) || '—') + (p.glVch && p.glVch !== caccPayJv_(p) ? '<div class="cacc-sub">🧾 ' + caccE_(p.glVch) + '</div>' : '') + '</td>' +
+      return '<tr data-pay="' + caccE_(p.id) + '"' + (ppk ? ' class="ppk"' : CACC.hiPay === p.id ? ' class="hi"' : fx ? ' style="background:#fefce8"' : '') + '>' +
+        (bulk ? '<td>' + (fx ? '' : '<input type="checkbox" class="cacc-chk" aria-label="تحديد الدفعة ' + caccE_(caccPayJv_(p) || caccF_(p.amount)) + '" ' + (ppk ? 'checked ' : '') + 'onchange="caccPpick_(\'' + caccJ_(p.id) + '\',this.checked)">') + '</td>' : '') +
+        '<td class="num">' + caccE_(caccDmy_(p.date) || '—') + '</td><td class="num" style="font-weight:700">' + caccE_(caccPayJv_(p) || '—') + (p.glVch && p.glVch !== caccPayJv_(p) ? '<div class="cacc-sub">🧾 ' + caccE_(p.glVch) + '</div>' : '') + '</td>' +
         '<td>' + (fx ? '💱 ' : '') + caccE_(p.desc || '—') + (p.glCp ? '<div class="cacc-sub">↔ ' + caccE_(p.glCp) + '</div>' : '') + '</td><td class="num" style="font-weight:800">' + caccF_(p.amount) + ' ' + _accCur_(p.currency) + '</td>' +
         '<td>' + (canEdit && !fx ? '<div style="display:flex;gap:6px;align-items:center"><span aria-hidden="true" style="width:10px;height:10px;border-radius:50%;background:' + chip[1] + ';flex-shrink:0"></span><select class="cacc-sel" style="background:' + chip[0] + ';color:' + chip[1] + '" aria-label="تخصيص الدفعة ' + caccE_(caccPayJv_(p) || caccF_(p.amount)) + '" onchange="caccPayAlloc_(\'' + caccJ_(p.id) + '\',this.value,this)"' +
           (perf ? ' data-cur="' + caccE_(cur) + '"' + (a && a.kind === 'B' ? ' data-b="' + caccE_(opts[0].l) + '"' : '') + ' onmousedown="caccPayOptsFill_(this)" onfocus="caccPayOptsFill_(this)" onkeydown="caccPayOptsFill_(this)" ontouchstart="caccPayOptsFill_(this)">' +
@@ -44566,29 +44692,85 @@ function caccPayClear_() {
   CACC.pq = ''; ['caccPq', 'caccPf', 'caccPt'].forEach(function (id) { var el = document.getElementById(id); if (!el) return; if (el._flatpickr) el._flatpickr.clear(); el.value = ''; });
   caccPays_();
 }
-/* تخصيص دفعة: نفس منطق _accPayMoveConfirm_ (transferAccPayment للرحلة/العام · acc_alloc_set للمجموعة) */
-function caccPayAlloc_(id, v, sel) {
-  var d = caccData_(); if (!d || !caccCan_('edit')) return; var p = (d.payments || []).filter(function (x) { return x.id === id; })[0]; if (!p || !v) return;
+/* تخصيص دفعة: نفس منطق _accPayMoveConfirm_ (transferAccPayment للرحلة/العام · acc_alloc_set للمجموعة)
+   (V4.941) بترجّع Promise: resolve('skip') لو مفيش حاجة تتعمل · resolve('ok') بعد الحفظ · reject عند الخطأ. o.quiet (التخصيص المجمّع) = من غير تنبيه/توست/إعادة رسم لكل دفعة — المسار الفردي زي ما هو بالحرف */
+function caccPayAlloc_(id, v, sel, o) {
+  var quiet = !!(o && o.quiet), skip = Promise.resolve('skip');
+  var d = caccData_(); if (!d || !caccCan_('edit')) return skip; var p = (d.payments || []).filter(function (x) { return x.id === id; })[0]; if (!p || !v) return skip;
   var kind = v.slice(0, 1), val = v.slice(2), toTrip = p.trip, target = '', label = '', a = (d.alloc || {})[id];
-  if (kind === 'B') return;
+  if (kind === 'B') return skip;
   var dKey = function (tn) { var r = (d.trips || []).filter(function (x) { return x.trip === tn; })[0], m = String((r && r.departDate) || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/); return m ? +m[3] * 10000 + +m[2] * 100 + +m[1] : 99999999; };
-  if (kind === 'T') { toTrip = val; if (toTrip === p.trip && !a) return; }
-  else if (kind === 'G') { var g = _accGroups_().filter(function (x) { return String(x.id) === val; })[0]; if (!g) return; target = g.id; label = g.name || 'مجموعة مدمجة';
+  if (kind === 'T') { toTrip = val; if (toTrip === p.trip && !a) return skip; }
+  else if (kind === 'G') { var g = _accGroups_().filter(function (x) { return String(x.id) === val; })[0]; if (!g) return skip; target = g.id; label = g.name || 'مجموعة مدمجة';
     if (g.trips.indexOf(p.trip) < 0) toTrip = g.trips.slice().sort(function (x, y) { return dKey(x) - dKey(y); })[0]; }
   if (sel) sel.disabled = true;
-  var fail = function (e) { if (sel) sel.disabled = false; caccAlert_('❌ ' + ((e && e.message) || e || 'فشل التخصيص')); caccRender_(); };
-  var setAlloc = function () {
-    glSbRpc_('acc_alloc_set', { p_client: d.client, p_pay: id, p_kind: kind === 'T' ? '' : kind, p_target: target, p_label: label }).then(function (r) {
-      if (!r || !r.success) return fail(r && r.error);
-      d.alloc = d.alloc || {}; if (kind === 'T') delete d.alloc[id]; else d.alloc[id] = { id: id, kind: kind, target: target, label: label, by: (window.currentUser && (currentUser.fullName || currentUser.username)) || '', at: '' };
-      try { showToast(kind === 'T' ? '✅ الدفعة على ' + (toTrip === 'عام' ? '📌 عام' : _accTripDisplay_(toTrip)) : '✅ خُصّصت الدفعة للمجموعة «' + label + '»'); } catch (e) {}
-      try { if (window.HBN) { HBN.bk = null; HBN.stats = null; } } catch (eH) {}
-      CACC.hiPay = id; _accRender_();
-    }, fail);
-  };
-  if (toTrip === p.trip) return setAlloc();
-  google.script.run.withSuccessHandler(function (res) { if (!(res && res.success)) return fail(res && res.error); p.trip = toTrip; setAlloc(); })
-    .withFailureHandler(fail).transferAccPayment(window.authToken, id, toTrip);
+  return new Promise(function (done, bad) {
+    var fail = function (e) { if (sel) sel.disabled = false; if (quiet) return bad(e instanceof Error ? e : new Error(String((e && e.message) || e || 'فشل التخصيص'))); caccAlert_('❌ ' + ((e && e.message) || e || 'فشل التخصيص')); caccRender_(); done('fail'); };
+    var setAlloc = function () {
+      glSbRpc_('acc_alloc_set', { p_client: d.client, p_pay: id, p_kind: kind === 'T' ? '' : kind, p_target: target, p_label: label }).then(function (r) {
+        if (!r || !r.success) return fail(r && r.error);
+        d.alloc = d.alloc || {}; if (kind === 'T') delete d.alloc[id]; else d.alloc[id] = { id: id, kind: kind, target: target, label: label, by: (window.currentUser && (currentUser.fullName || currentUser.username)) || '', at: '' };
+        try { if (window.HBN) { HBN.bk = null; HBN.stats = null; } } catch (eH) {}
+        if (quiet) return done('ok');
+        try { showToast(kind === 'T' ? '✅ الدفعة على ' + (toTrip === 'عام' ? '📌 عام' : _accTripDisplay_(toTrip)) : '✅ خُصّصت الدفعة للمجموعة «' + label + '»'); } catch (e) {}
+        CACC.hiPay = id; _accRender_(); done('ok');
+      }, fail);
+    };
+    if (toTrip === p.trip) return setAlloc();
+    google.script.run.withSuccessHandler(function (res) { if (!(res && res.success)) return fail(res && res.error); p.trip = toTrip; setAlloc(); })
+      .withFailureHandler(fail).transferAccPayment(window.authToken, id, toTrip);
+  });
+}
+/* ---------- 🧮 (V4.941 · cacc941) التخصيص المجمّع: تحديد دفعات ⇒ هدف واحد ⇒ تأكيد ⇒ نفس caccPayAlloc_ دفعة ورا دفعة ---------- */
+function caccPpick_(id, on) {
+  if (on) CACC.ppick[id] = 1; else delete CACC.ppick[id];
+  var tr = Array.prototype.filter.call(document.querySelectorAll('#caccPays tr[data-pay]'), function (r) { return r.getAttribute('data-pay') === String(id); })[0]; if (tr) { tr.className = on ? 'ppk' : CACC.hiPay === id ? 'hi' : ''; var cb = tr.querySelector('input.cacc-chk'); if (cb && cb.checked !== !!on) cb.checked = !!on; }
+  var all = document.getElementById('caccPpAll'); if (all) all.checked = CACC._pl.length > 0 && CACC._pl.every(function (x) { return CACC.ppick[x]; });
+  caccBulkSync_();
+}
+function caccPpickAll_(on) { (CACC._pl || []).forEach(function (id) { if (on) CACC.ppick[id] = 1; else delete CACC.ppick[id]; }); caccPays_(); }
+function caccPpickIds_() { return (CACC._pl || []).filter(function (id) { return CACC.ppick[id]; }); }   // المحدد من المعروض بس
+function caccBulkBar_(M) {
+  var n = caccPpickIds_().length;
+  return '<div class="cacc-bulk' + (n ? '' : ' d-none') + '" id="caccBulk" role="region" aria-label="تخصيص مجمّع">' +
+    '<span id="caccBulkN">تخصيص ' + n + ' دفعة محددة على:</span>' +
+    '<select id="caccBulkTo" aria-label="الهدف" onmousedown="caccBulkFill_(this)" onfocus="caccBulkFill_(this)" onkeydown="caccBulkFill_(this)" ontouchstart="caccBulkFill_(this)"><option value="">— اختر رحلة أو مجموعة —</option></select>' +
+    '<button type="button" onclick="caccBulkGo_()">تطبيق</button>' +
+    '<button type="button" class="x" onclick="CACC.ppick={};caccPays_()">إلغاء التحديد</button></div>';
+}
+function caccBulkFill_(sel) {   // الخيارات (نفس caccPayOptsBase_) بتتحط وقت الفتح بس — زي عمود «مخصصة على» (caccperf924)
+  if (!sel || sel.dataset.full === '1') return; var M = caccModel_(); if (!M) return; sel.dataset.full = '1'; caccPayOptsBase_(M); sel.insertAdjacentHTML('beforeend', CACC._po.html);
+}
+function caccBulkSync_() {   // العدد والظهور في مكانهم — القائمة والهدف المختار ما بيتلمسوش
+  var bar = document.getElementById('caccBulk'); if (!bar) return; var n = caccPpickIds_().length;
+  bar.classList.toggle('d-none', !n); var t = document.getElementById('caccBulkN'); if (t) t.textContent = 'تخصيص ' + n + ' دفعة محددة على:';
+}
+function caccBulkGo_() {
+  var M = caccModel_(), sel = document.getElementById('caccBulkTo'); if (!M || !sel || !caccCan_('edit') || !caccBulkOn_()) return;
+  var v = sel.value, ids = caccPpickIds_(); if (!ids.length) return;
+  if (!v) { caccAlert_('اختار الرحلة أو المجموعة اللي هتتخصص عليها الدفعات الأول'); return; }
+  var tl = (caccPayOptsBase_(M).filter(function (o) { return o.v === v; })[0] || {}).l || v;
+  var sE = 0, sS = 0; ids.forEach(function (id) { var p = (M.d.payments || []).filter(function (x) { return x.id === id; })[0]; if (!p) return; if (p.currency === 'SAR') sS += +p.amount || 0; else sE += +p.amount || 0; });
+  caccConfirm_('تخصيص مجمّع', '<div style="font-size:14px">هتتخصص <b class="num">' + ids.length + '</b> دفعة (<b class="num">' + caccF_(sE) + '</b> جنيه' + (sS ? ' + <b class="num">' + caccF_(sS) + '</b> ريال' : '') + ') على:</div>' +
+    '<div style="font-size:15px;font-weight:800;color:#0f4c4c;margin-top:6px">' + caccE_(tl) + '</div><div style="color:#4b6461;margin-top:8px">بتتحفظ دفعة ورا دفعة بنفس مسار التخصيص الفردي؛ لو حصل خطأ بنقف عنده ونقولك كام دفعة اتعملت.</div>',
+    'تطبيق على ' + ids.length, function () { caccBulkRun_(ids, v, tl); });
+}
+function caccBulkRun_(ids, v, tl) {
+  var tb = document.getElementById('caccToast'), done = 0, n = ids.length, last = '';
+  var prog = function (txt) { if (tb) tb.innerHTML = '<div class="cacc-toast" role="status" id="caccBulkProg"><span>' + caccE_(txt) + '</span></div>'; };
+  var btn = document.querySelector('#caccBulk button'); if (btn) btn.disabled = true;
+  prog('⏳ تخصيص 0 من ' + n + ' على «' + tl + '»…');
+  var p = Promise.resolve();
+  ids.forEach(function (id) { p = p.then(function () { return caccPayAlloc_(id, v, null, { quiet: true }); }).then(function () { done++; last = id; prog('⏳ تخصيص ' + done + ' من ' + n + ' على «' + tl + '»…'); }); });
+  p.then(function () {
+    CACC.ppick = {}; CACC.hiPay = last || CACC.hiPay; if (tb) tb.innerHTML = '';
+    try { showToast('✅ اتخصصت ' + done + ' دفعة على «' + tl + '»'); } catch (e) {}
+    _accRender_();   // نفس إعادة التحميل بتاعة المسار الفردي (⇒ caccOnOld_ يرسم الجديدة)
+  }).catch(function (e) {
+    if (tb) tb.innerHTML = ''; ids.slice(0, done).forEach(function (id) { delete CACC.ppick[id]; });
+    caccAlert_('❌ وقف التخصيص عند الدفعة رقم ' + (done + 1) + ' من ' + n + ' — اتعمل ' + done + ' بنجاح. السبب: ' + ((e && e.message) || e || 'فشل التخصيص'));
+    _accRender_();
+  });
 }
 
 /* ---------- 📄 تفاصيل الرحلة: لوحة جانبية فيها نفس محتوى _accRender_ (نفس العنصر accBody بيتنقل جوه اللوحة ويرجع مكانه) ---------- */

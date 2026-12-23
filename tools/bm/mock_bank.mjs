@@ -567,7 +567,10 @@ function realForm(main, SR, H, trace) {
       H('transfer-review-make-tansfer').onclick = () => { trace('ok1'); api('POST', '/api/corporate/inside-transfer/initiate', { amount: amt }).then(() => {
         R.innerHTML = '<div role="form"><h3>أدخل رمز التحقق</h3>' + [0, 1, 2, 3, 4, 5].map((i) => '<input id="bm-otp-input-' + i + '" type="text" inputmode="numeric" style="width:24px">').join('') + ' <button id="bm-otp-primary-btn" type="button" disabled>تنفيذ التحويل</button><div id="rmsg"></div></div>';
         const bx = [0, 1, 2, 3, 4, 5].map((i) => H('bm-otp-input-' + i));
-        bx.forEach((b) => b.addEventListener('input', () => { H('bm-otp-primary-btn').disabled = !bx.every((x) => x.value.length === 1); }));
+        // (939) sub.otpKeys: زي البنك الحقيقي (#571) — الزرار بيتفعّل من ضغطات الكيبورد (keyup) بس، وكل ضغطة بتنقل التركيز للخانة الجاية؛ fill بيملا من غير ما يفعّل
+        const SK = (window.__sub || {}).otpKeys;
+        bx.forEach((b, i) => { b.addEventListener('input', () => { if (!SK) H('bm-otp-primary-btn').disabled = !bx.every((x) => x.value.length === 1); });
+          b.addEventListener('keyup', (e) => { if (!SK) return; if (e.key >= '0' && e.key <= '9' && e.key.length === 1) { b.value = e.key; if (bx[i + 1]) bx[i + 1].focus(); } H('bm-otp-primary-btn').disabled = !bx.every((x) => x.value.length === 1); }); });
         H('bm-otp-primary-btn').onclick = () => { trace('final'); const o = bx.map((x) => x.value).join('');
           fetch('/api/corporate/inside-transfer/transfer', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok(), otp: o }, body: JSON.stringify({ amount: amt, fromAccount: sel.a, otp: o }) })
             .then((r) => r.json().then((x) => ({ ok: r.ok, x }))).then(({ ok, x }) => {

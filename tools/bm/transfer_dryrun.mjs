@@ -196,6 +196,14 @@ async function scenario(name, sc, env, check) {
   await scenario('🚀 (936) شاشة التسجيل: المبلغ في المراجعة مختلف ⇒ «الرجوع» ⇒ «نعم، أريد الإلغاء» من غير تنفيذ', RC({ amtOff: 1 }), SUBENV, ({ st, rep }) => {
     ok(rep.tx.st === 'failed' && /^review-mismatch:amount/.test(rep.tx.why) && /back-yes/.test(tr(st)) && !/ok1|final/.test(tr(st)) && st.otpGiven === 0 && /\+yes$/.test(rep.tx.back || ''), 'رجوع من غير تنفيذ (' + rep.tx.why + ' ' + rep.tx.back + ' ' + tr(st) + ')');
   });
+  // ═══ (939) الرمز: الزرار بيتفعّل من الكيبورد بس (زي #571 final-disabled) ═══
+  await scenario('🚀 (939) خانات الرمز بتتفعّل من ضغطات الكيبورد بس (زي #571) ⇒ كتابة من أول خانة ⇒ الزرار اتفعّل ⇒ تقديم', RC({ otpKeys: true, rvNoAcct: true }), SUBENV, ({ st, rep }) => {
+    ok(rep.tx.st === 'submitted' && rep.tx.otp_mode === 'keys' && rep.tx.otp_filled === 6 && st.uiSubmits === 1 && st.uiOtp === T.otp, 'submitted بالكتابة (' + rep.tx.why + ' · ' + rep.tx.otp_mode + '/' + rep.tx.otp_filled + ')');
+  });
+  await scenario('🚀 (939) BM_TF_OTPKEYS=0 على نفس الشاشة ⇒ الطريقة القديمة (fill) من غير كتابة', RC({ otpKeys: true, rvNoAcct: true }), { ...SUBENV, BM_TF_OTPKEYS: '0' }, ({ st, rep }) => {
+    // الطريقة القديمة (fill) ما بتفعّلش الزرار؛ لو خطوة الـTab (otp_blur) أنقذت الموقف في الوهمي يبقى مقبول — المهم إن الكتابة بالكيبورد ما اتستخدمتش
+    ok(rep.tx.otp_mode === '+fill' && rep.tx.otp_filled === 6 && (rep.tx.why === 'final-disabled' || (rep.tx.otp_blur === 1 && rep.tx.st === 'submitted')), 'الطريقة القديمة (' + rep.tx.otp_mode + ' · ' + rep.tx.why + ' · blur=' + rep.tx.otp_blur + ')');
+  });
   // ═══ (938) المراجعة من غير حساب المرسل (زي #557) ═══
   await scenario('🚀 (938) المراجعة من غير حساب المرسل (مرجع 19 + التاريخ) ⇒ الحساب اتأكد في الفورم ⇒ acct:form ⇒ تقديم', RC({ rvNoAcct: true }), SUBENV, ({ st, rep }) => {
     const rv = rep.tx.review || {};

@@ -1295,16 +1295,27 @@ async function uiSubmit(tx, base, cut) {
   if (!/^[0-9]{6,8}$/.test(otp)) { await subBack('otp-format'); return { st: 'failed', why: 'otp-format' }; }
   curPage = 'sub-otp';
   try {
-    if (oi.kind === 'boxes') {   // (936) #bm-otp-input-0..5: رقم في كل خانة (fill بيبعت input) ⇒ لو خانة فضلت فاضية ⇒ كتابة حقيقية للرقم ده
-      for (let i = 0; i < Math.min(oi.n, otp.length); i++) { const bx = oi.loc.nth(i); await bx.fill(otp[i]); if (!(await bx.inputValue().catch(() => ''))) { await bx.click({ timeout: 2000 }).catch(() => {}); await bx.pressSequentially(otp[i], { delay: 30 }); } }
-      R.tx.otp_filled = await oi.loc.evaluateAll((es) => es.filter((e) => String(e.value || '').length > 0).length).catch(() => -1);   // عدد الخانات المليانة بس (من غير القيم)
+    if (oi.kind === 'boxes') {
+      // (939 · #571 final-disabled) زي ما المالك عمل في التسجيل: ضغطة على أول خانة وكتابة الرمز كله بالكيبورد (الخانات بتنتقل لوحدها) —
+      // الـfill كان بيملا الخانات لكن الزرار فضل مقفول (المكوّن بيسمع ضغطات الكيبورد مش input بس). BM_TF_OTPKEYS=0 يرجّع الطريقة القديمة.
+      const filled = () => oi.loc.evaluateAll((es) => es.filter((e) => String(e.value || '').length > 0).length).catch(() => -1);   // عدد الخانات المليانة بس (من غير القيم)
+      if (process.env.BM_TF_OTPKEYS !== '0') {
+        const b0 = oi.loc.nth(0); await b0.click({ timeout: 3000 }).catch(() => {}); await page.keyboard.type(otp.slice(0, oi.n), { delay: 90 });
+        R.tx.otp_mode = 'keys'; R.tx.otp_filled = await filled();
+      }
+      if (R.tx.otp_filled !== oi.n) {   // خانة فضلت فاضية ⇒ رقم في كل خانة (fill ثم كتابة حقيقية لو لسه فاضية)
+        for (let i = 0; i < Math.min(oi.n, otp.length); i++) { const bx = oi.loc.nth(i); if ((await bx.inputValue().catch(() => '')) === otp[i]) continue; await bx.fill(otp[i]); if (!(await bx.inputValue().catch(() => ''))) { await bx.click({ timeout: 2000 }).catch(() => {}); await bx.pressSequentially(otp[i], { delay: 30 }); } }
+        R.tx.otp_mode = (R.tx.otp_mode || '') + '+fill'; R.tx.otp_filled = await filled();
+      }
     }
     else { await oi.loc.fill(''); await oi.loc.pressSequentially(otp, { delay: 40 }); }
   } catch (e) { await subBack('otp-type'); return { st: 'failed', why: 'otp-type' }; }
   await sleep(600);
   // ④ ضغطة التأكيد الأخيرة (مرة) ⇒ كتابة واحدة بس
   SUB.stage = 'final'; curPage = 'sub-final';
-  for (let w = 0; w < 8; w++) { const fb = await findRec(REC.otpBtn, SUB_FINAL); if (!fb || fb.bad || !fb.dis) break; await sleep(400); }   // (936) الزرار بيتفعّل بعد الـ6 خانات
+  for (let w = 0; w < 12; w++) { const fb = await findRec(REC.otpBtn, SUB_FINAL); if (!fb || fb.bad || !fb.dis) break; await sleep(400); }   // (936) الزرار بيتفعّل بعد الـ6 خانات
+  { const fb = await findRec(REC.otpBtn, SUB_FINAL);   // (939) لسه مقفول بعد الملء؟ ⇒ Tab لآخر خانة (بعض المكوّنات بتتحقق على blur) ثم انتظار قصير
+    if (fb && fb.dis && oi.kind === 'boxes') { R.tx.otp_blur = 1; await oi.loc.nth(oi.n - 1).focus().catch(() => {}); await page.keyboard.press('Tab').catch(() => {}); for (let w = 0; w < 6; w++) { const f2 = await findRec(REC.otpBtn, SUB_FINAL); if (!f2 || f2.bad || !f2.dis) break; await sleep(400); } } }
   const c3 = await subClick(SUB_FINAL, 'final', REC.otpBtn);
   if (c3.st !== 'ok') { SUB.stage = 'done'; return { st: 'failed', why: 'final-' + c3.st }; }
   for (let w = 0; w < 30 && !SUB.final; w++) await sleep(500);
