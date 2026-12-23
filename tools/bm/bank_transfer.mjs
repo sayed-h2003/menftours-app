@@ -307,8 +307,10 @@ function netMark(rq, rule) {   // طلب اتمنع (من الصفحة) ⇒ نس
   e.blocked = String(rule || 'blocked').slice(0, 30);
   if (e.body === undefined && String(rq.method()).toUpperCase() !== 'GET') { let pd = ''; try { pd = rq.postData() || ''; } catch { /* */ } e.body = D.bodyShape(pd, rq.headers()['content-type']); }
 }
+const API_SEQ = [];   // (935) كل طلب API بترتيبه (المسار المخفي + المرحلة) — عشان نعرف «استمر» بعت حاجة ولا لأ
 function onDryRequest(rq) {
   if (!NET_ON || !isApi(rq.url())) return;
+  if (API_SEQ.length < 300) API_SEQ.push({ m: String(rq.method()).toUpperCase(), p: D.maskedPath(rq.url()), at: curPage });
   const e = netEntry(rq); if (!e) return;
   e.n++;
   if (e.body === undefined && String(rq.method()).toUpperCase() !== 'GET') { let pd = ''; try { pd = rq.postData() || ''; } catch { /* */ } e.body = D.bodyShape(pd, rq.headers()['content-type']); }
@@ -988,6 +990,20 @@ async function otpInputs() {   // خانة واحدة أو خانات رقم-ر�
   if (await one.count().catch(() => 0)) return { kind: 'one', loc: one.first(), n: 1 };
   return null;
 }
+// (935) بعد «استمر» ومفيش مراجعة: إيه اللي حصل؟ (من غير قيم) — الطلبات بعد الضغطة · الخانات ng-invalid (حتى المخفية) · أخطاء الفورم · رسايل/توست (برا وجوه الـoverlay) · الرابط · خطوة الـstepper
+async function afterContinue(u0, n0) {
+  const pg = await page.evaluate(() => {
+    const vis = (e) => { if (!(e.offsetWidth || e.offsetHeight || e.getClientRects().length)) return false; const s = getComputedStyle(e); return s.visibility !== 'hidden' && s.display !== 'none'; };
+    const nT = (t) => String(t || '').replace(/[\u200f\u200e]/g, '').replace(/\s+/g, ' ').trim().replace(/[٠-٩\d]+/g, '#').slice(0, 70);
+    const invalid = [...new Set([...document.querySelectorAll('[formcontrolname].ng-invalid, [formcontrolname] .ng-invalid, [formgroupname].ng-invalid')].map((e) => String((e.closest('[formcontrolname]') || e).getAttribute('formcontrolname') || e.getAttribute('formgroupname') || '').slice(0, 30)).filter(Boolean))].slice(0, 8);
+    const msgs = [...new Set([...document.querySelectorAll('mat-snack-bar-container, .mat-mdc-snack-bar-container, simple-snack-bar, .toast, .toast-message, .ngx-toastr, [role="alert"], [role="alertdialog"], .alert, .swal2-popup, mat-dialog-container, .cdk-overlay-container [role="dialog"]')].filter(vis).map((e) => nT(e.innerText)).filter(Boolean))].slice(0, 4);
+    const step = [...document.querySelectorAll('mat-step-header[aria-selected="true"], .mat-step-header[aria-selected="true"], [role="tab"][aria-selected="true"], .step.active, .stepper .active')].filter(vis).map((e) => nT(e.innerText).slice(0, 30)).slice(0, 2);
+    return { u: location.pathname + location.hash, invalid, msgs, step };
+  }).catch(() => ({ u: '', invalid: [], msgs: [], step: [] }));
+  const errors = (await formErrors().catch(() => [])) || [];
+  const api = API_SEQ.slice(n0).map((x) => x.m + ' ' + x.p).slice(0, 10);
+  return { api, url_changed: !!pg.u && pg.u !== u0, invalid: pg.invalid, errors, msgs: pg.msgs.map((m) => scrubOut(m)), step: pg.step };
+}
 async function subBack(why) {   // رجوع/إلغاء من غير تأكيد (الكتابة مقفولة في المرحلة دي)
   SUB.stage = 'done';
   const r = await subClick(SUB_BACK, 'back').catch((e) => { if (e instanceof DryRefuse) throw e; return { st: 'err' }; });
@@ -1006,12 +1022,41 @@ async function uiSubmit(tx, base, cut) {
   if (!['ok', 'skipped-optional'].includes(stp.reason)) return { st: 'failed', why: 'reason-' + stp.reason };
   // ① «استمر» (مرة)
   SUB.stage = 'continue'; curPage = 'sub-continue';
+  // (935 · #532) «استمر» اتداس بس ما حصلش ولا طلب ولا تغيير ولا خطأ ⇒ قبل الضغطة: نسيب أي خانة مركّز عليها (blur) ونستنى الفورم يهدى
+  //  (أول ضغطة كانت ممكن تتاكل كـblur للخانة + إعادة رسم) ⇒ بعدها تشخيص (طلبات بعد الضغطة · خانات ng-invalid · أخطاء/رسايل/توست · الرابط/الخطوة)
+  //  ⇒ مفيش أي أثر ⇒ محاولة تانية واحدة (تركيز على الزرار + Enter) ⇒ وإلا سبب واضح بدل review-not-found
+  await page.evaluate(() => { const a = document.activeElement; if (a && a !== document.body && a.blur) a.blur(); }).catch(() => {});
+  await sleep(700);
+  const u0 = await page.evaluate(() => location.pathname + location.hash).catch(() => ''), n0 = API_SEQ.length;
   const c1 = await subClick(D.DRY_CONTINUE, 'continue');
   if (c1.st !== 'ok') return { st: 'failed', why: 'continue-' + c1.st };
   await page.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {});
-  let cf = null; for (let w = 0; w < 30 && !(cf = await findExact(SUB_CONFIRM)); w++) await sleep(500);
+  const waitCf = async (n) => { let c = null; for (let w = 0; w < n && !(c = await findExact(SUB_CONFIRM)); w++) await sleep(500); return c; };
+  let cf = await waitCf(30);
+  if (!cf) {
+    let ac = await afterContinue(u0, n0); R.tx.after_continue = ac;
+    if (!ac.api.length && !ac.invalid.length && !ac.errors.length && !ac.msgs.length && !ac.url_changed) {
+      const b2 = await findExact(D.DRY_CONTINUE);
+      if (b2 && !b2.dis) {
+        SUB.clicks.continue2 = 1; const l2 = page.locator('[data-bmdry-b="1"]').first();
+        const info = await l2.evaluate(D.elemInfo).catch(() => null);
+        if (SUB_DENY_CLICK.test(JSON.stringify(info || ''))) { R.tx.refused = 'continue2'; throw new DryRefuse('continue2', 'sub-deny'); }
+        const n1 = API_SEQ.length;
+        try { await l2.focus({ timeout: 3000 }); await page.keyboard.press('Enter'); R.tx.clicks = { ...(R.tx.clicks || {}), continue2: 'enter' }; log('sub continue retry via Enter'); }
+        catch (e) { if (e instanceof Stop) throw e; R.tx.clicks = { ...(R.tx.clicks || {}), continue2: 'err' }; }
+        await page.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {});
+        cf = await waitCf(30);
+        if (!cf) { ac = await afterContinue(u0, n1); R.tx.after_continue2 = ac; }
+      } else R.tx.clicks = { ...(R.tx.clicks || {}), continue2: b2 ? 'disabled' : 'not-found' };
+    }
+    if (!cf) {
+      await shot('review');
+      R.tx.review = { found: false, form: await page.evaluate(D.readFormShape).catch(() => null) }; await subBack('no-review');
+      const why = ac.invalid.length ? 'continue-invalid:' + ac.invalid.slice(0, 4).join('+') : ac.errors.length ? 'continue-invalid:' + (ac.errors[0].f || 'field') : ac.msgs.length ? 'continue-msg' : (!ac.api.length && !ac.url_changed && R.tx.clicks && R.tx.clicks.continue2 === 'enter') ? 'continue-no-effect' : 'review-not-found';
+      return { st: 'failed', why };
+    }
+  }
   await shot('review');
-  if (!cf) { R.tx.review = { found: false, form: await page.evaluate(D.readFormShape).catch(() => null) }; await subBack('no-review'); return { st: 'failed', why: 'review-not-found' }; }
   const rv = await readReview(tx); R.tx.review = rv;
   if (!rv.ok) { await subBack('mismatch'); return { st: 'failed', why: 'review-mismatch:' + ['amount', 'acct', 'benef'].filter((k) => !rv[k]).concat(rv.total_ok === false ? ['total'] : []).join('+') }; }
   // ② «تأكيد» (مرة) ⇒ خانة الرمز
@@ -1158,6 +1203,28 @@ async function waitOtp() {
   R.otp.got = false; R.otp.s = Math.round((Date.now() - t0) / 1000);
   return null;
 }
+// (935 · #530/#531) مزامنة (رصيد/كشف) شغالة بنفس الدخول ⇒ دخولين بنفس المستخدم بيبوّظوا بعض (account-no-match) ⇒ استنى لحد ~3 د ⇒ وإلا رفض
+//  قراءة بس (مفتاح الخدمة · bm_jobs) — مهمة تحويل تانية بتتحسب بس لو أقدم (رقم أصغر) عشان مهمتين ما يستنوش بعض. فشل القراءة ⇒ نكمّل (من غير وقف)
+async function waitSyncFree(lid) {
+  const maxMs = Number(env.BM_TF_SYNC_WAIT_MS) >= 0 ? Number(env.BM_TF_SYNC_WAIT_MS) : 180000, every = Math.max(200, Number(env.BM_TF_SYNC_POLL_MS) || 10000), t0 = Date.now();
+  const o = { polls: 0, waited_ms: 0, busy: false };
+  for (;;) {
+    let rows = null;
+    try {
+      const since = new Date(Date.now() - 25 * 60e3).toISOString();
+      const r = await fetch(`${SB_URL}/rest/v1/bm_jobs?select=id,kind&status=eq.running&login_id=eq.${Number(lid) || 0}&id=neq.${JOB}&started_at=gte.${encodeURIComponent(since)}`, { headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}` } });
+      if (r.ok) rows = await r.json(); else o.err = 'http-' + r.status;
+    } catch (e) { o.err = 'net'; }
+    o.polls++;
+    const busy = Array.isArray(rows) ? rows.filter((x) => x && (x.kind !== 'transfer' || Number(x.id) < JOB)) : [];
+    o.waited_ms = Date.now() - t0;
+    if (!busy.length) { o.busy = false; return o; }
+    o.busy = true; o.kinds = [...new Set(busy.map((x) => String(x.kind || '').slice(0, 20)))];
+    if (o.polls === 1) log('sync running for the same login (' + o.kinds.join(',') + ') — waiting');
+    if (Date.now() - t0 + every > maxMs) return o;
+    await sleep(every);
+  }
+}
 async function main() {
   if (!SB_URL || !SB_KEY || !(JOB > 0)) { log('missing env'); return 2; }
   // (761) التجربة الجافة بتستلم مهمتها من دالة لوحدها (بترفض أي مهمة مش «تجربة جافة»، وبترجّع submit_on=false دايماً)
@@ -1177,6 +1244,14 @@ async function main() {
   const tx = cfg.tx || null;
   if (tx) { if (R.dry) R.dry.kind = tx.kind; SHOT_SEC = [user, tx.from, String(tx.amount), Number(tx.amount).toFixed(2), Number(tx.amount).toLocaleString('en-US'), tx.reason, ...(tx.benef ? [tx.benef.acct, tx.benef.nick, tx.benef.name] : [])].map((x) => String(x == null ? '' : x).trim()).filter((x) => x.length >= 3); }
   if (tx) { addSecret(tx.from); addSecret(String(tx.amount)); addSecret(Number(tx.amount).toFixed(2)); if (tx.benef) for (const k of ['acct', 'id', 'nick', 'name']) addSecret(tx.benef[k]); if (tx.reason) addSecret(tx.reason); }
+  { const sw = await waitSyncFree(cfg.login_id);   // (935) قبل الدخول للبنك
+    if (sw.polls > 1 || sw.err || sw.busy) R.sync_wait = sw;
+    if (sw.busy) {
+      log('refused: sync still running');
+      if (R.mode === 'tx') { R.tx.st = 'failed'; R.tx.why = 'sync-busy'; await txState('failed', '', 'sync-busy'); }
+      await rpcR('bm_job_finish', { p_id: JOB, p_st: 'failed', p_stop: 'sync-busy', p_sum: 'المزامنة شغالة — استنى وجرّب تاني', p_report: buildReport() });
+      return 1;
+    } }
   const LIMIT = (R.mode === 'tx' ? 10 : 6) * 60e3;   // (930) التقديم من الشاشة: تعبئة + مراجعة + 3 د للرمز
   const wd = setTimeout(() => { timedOut = true; log('timeout'); }, LIMIT);
   const hard = setTimeout(() => { log('hard timeout'); process.exit(3); }, LIMIT + 120e3);

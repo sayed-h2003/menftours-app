@@ -412,7 +412,21 @@ function renderFormV2(app) {
   H('tf').addEventListener('change', () => { fErr('.sched', !schedOk()); });
   const rsErr = (on) => { let e = H('rsErr'); if (on && !e) H('rs').insertAdjacentHTML('afterend', '<mat-error id="rsErr" class="mat-error">هذا الحقل لا يجب أن يكون فارغاً</mat-error>'); if (!on && e) e.remove(); };
   if (S9.reasonReq) { H('rs').addEventListener('blur', () => rsErr(!H('rs').value.trim())); H('rs').addEventListener('input', () => rsErr(!H('rs').value.trim())); }
-  H('nx').onclick = () => { if (!H('am').value.trim()) { fErr2(true); trace('cont-invalid'); return; } if ((S9.reasonReq && !H('rs').value.trim()) || !schedOk() || (S9.otherReq && !H('irf').value.trim())) { if (S9.reasonReq) rsErr(!H('rs').value.trim()); fErr('.sched', !schedOk()); trace('cont-invalid'); return; } trace('cont'); api('POST', '/api/corporate/inside-transfer/validate', { amount: 1 }).then((j) => { if (window.__sub && window.__sub.on) review(j); }); };
+  // (935 · #532) «استمر» بيتداس ومفيش أي أثر (ولا طلب ولا خطأ ولا تغيير):
+  //  contEat: الضغطة بتتاكل لو فيه خانة مركّز عليها وقت الضغط (blur + إعادة رسم) · contFirstNoop: أول مرة بس · contNoop: دايماً
+  //  (من غير طلبات trace — عشان «مفيش أي طلب بعد الضغطة» يبقى حقيقي)
+  //  contHiddenInvalid: خانة مخفية ng-invalid (beneficiaryId) ⇒ مفيش حاجة · contToast: رسالة توست في الـoverlay (فيها رقم)
+  let nxN = 0, wasInput = false;
+  H('nx').addEventListener('mousedown', () => { const a = document.activeElement; wasInput = !!(a && /^(INPUT|TEXTAREA)$/.test(a.tagName)); });
+  if (S9.contHiddenInvalid) H('tf').insertAdjacentHTML('beforeend', '<input type="hidden" formcontrolname="beneficiaryId" class="ng-untouched ng-invalid">');
+  const nxGate = () => {
+    nxN++;
+    if (S9.contEat && wasInput) { wasInput = false; (window.__nx = window.__nx || []).push('eaten'); return false; }
+    if (S9.contNoop || S9.contHiddenInvalid || (S9.contFirstNoop && nxN === 1)) { (window.__nx = window.__nx || []).push('noop'); return false; }
+    if (S9.contToast) { let o = document.querySelector('.cdk-overlay-container'); if (!o) { o = document.createElement('div'); o.className = 'cdk-overlay-container'; document.body.appendChild(o); } o.innerHTML = '<div role="alert" class="toast">برجاء المحاولة لاحقاً كود 40417</div>'; (window.__nx = window.__nx || []).push('toast'); return false; }
+    return true;
+  };
+  H('nx').onclick = () => { if (!nxGate()) return; if (!H('am').value.trim()) { fErr2(true); trace('cont-invalid'); return; } if ((S9.reasonReq && !H('rs').value.trim()) || !schedOk() || (S9.otherReq && !H('irf').value.trim())) { if (S9.reasonReq) rsErr(!H('rs').value.trim()); fErr('.sched', !schedOk()); trace('cont-invalid'); return; } trace('cont'); api('POST', '/api/corporate/inside-transfer/validate', { amount: 1 }).then((j) => { if (window.__sub && window.__sub.on) review(j); }); };
   // (930 · bmsub) شاشة المراجعة ⇒ «تأكيد» ⇒ خانة رمز التوكين ⇒ «تأكيد» ⇒ النتيجة (مرجع + في انتظار موافقة الأدمن) — الرمز الغلط ⇒ رسالة البنك والخانة فاضلة
   const SB = window.__sub || {};
   // (931 · #522) cover: ودجت ثابت شفاف فوق «استمر» (زي شات/شريط البنك) ⇒ الضغطة العادية بتفشل · cssOff: «استمر» شكله مفعّل بس pointer-events:none (مقفول بالـCSS)
@@ -481,6 +495,13 @@ export function startTransferMock(sc = {}) {
     const send = (code, o, h = {}) => { res.writeHead(code, { 'Content-Type': 'application/json', ...h }); res.end(JSON.stringify(o)); };
     if (req.method !== 'GET' && !u.pathname.startsWith('/rest/') && !u.pathname.startsWith('/storage/')) st.posts.push(req.method + ' ' + u.pathname);
     if (req.method === 'GET' && u.pathname.startsWith('/api/')) st.gets.push(u.pathname);
+    // (935) مهام شغالة بنفس الدخول (قراءة bm_jobs بمفتاح الخدمة): syncBusyMs = مزامنة شغالة المدة دي · syncRows = صفوف ثابتة
+    if (req.method === 'GET' && u.pathname === '/rest/v1/bm_jobs') {
+      if (req.headers.authorization !== 'Bearer mock-service-key') return send(401, { message: 'jwt' });
+      st.syncQ = st.syncQ || []; st.syncQ.push(Object.fromEntries(u.searchParams)); st.t0 = st.t0 || Date.now();
+      const rows = sc.syncRows ? sc.syncRows : (sc.syncBusyMs && Date.now() - st.t0 < sc.syncBusyMs) ? [{ id: 7, kind: 'balance' }] : [];
+      return send(200, rows);
+    }
     if (u.pathname.startsWith('/rest/v1/rpc/')) {
       if (req.headers.authorization !== 'Bearer mock-service-key') return send(401, { message: 'jwt' });
       const fn = u.pathname.split('/').pop();

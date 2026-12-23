@@ -145,6 +145,43 @@ async function scenario(name, sc, env, check) {
   await scenario('🚀 (932) من الشاشة: البنك طالب الوصف ⇒ «تحويل» ⇒ تقديم', { mode: 'tx', kind: 'ibm', otp: T.otp, noReason: true, sub: { on: true, benefCheck: true, reasonReq: true } }, SUBENV, ({ st, f, rep }) => {
     ok(f.p_st === 'ok' && rep.tx.st === 'submitted' && rep.dry.pre.reason_forced === true && !/cont-invalid/.test(st.traces.join(',')), 'الوصف اتكتب قبل «استمر» ⇒ submitted (' + f.p_stop + ' ' + JSON.stringify(rep.dry.pre) + ')');
   });
+  // ═══ (935 · #532) «استمر» من غير أي أثر ⇒ blur قبل الضغطة + تشخيص + محاولة تانية (Enter) · (#531) مزامنة شغالة بنفس الدخول ⇒ استنى/ارفض ═══
+  const SUBC = (x) => ({ mode: 'tx', kind: 'ibm', otp: T.otp, sub: { on: true, benefCheck: true, ...x } });
+  await scenario('🚀 (935) الضغطة بتتاكل لو خانة مركّز عليها ⇒ blur الأول ⇒ تقديم من أول ضغطة', SUBC({ contEat: true }), SUBENV, ({ st, rep }) => {
+    ok(rep.tx.st === 'submitted' && !(rep.tx.clicks || {}).continue2 && !rep.tx.after_continue, 'submitted من غير محاولة تانية (' + rep.tx.why + ')');
+  });
+  await scenario('🚀 (935) أول «استمر» ما عملش حاجة ⇒ تشخيص (مفيش طلبات/أخطاء) ⇒ Enter ⇒ تقديم', SUBC({ contFirstNoop: true }), SUBENV, ({ rep }) => {
+    const ac = rep.tx.after_continue || {};
+    ok(rep.tx.st === 'submitted' && rep.tx.clicks.continue2 === 'enter' && Array.isArray(ac.api) && ac.api.length === 0 && ac.invalid.length === 0 && !ac.url_changed, 'continue2=enter ⇒ submitted (' + rep.tx.why + ' ' + JSON.stringify(ac) + ')');
+  });
+  await scenario('🚀 (935) «استمر» مالوش أثر خالص ⇒ continue-no-effect (رجوع · مفيش validate)', SUBC({ contNoop: true }), SUBENV, ({ st, rep, states }) => {
+    ok(rep.tx.st === 'failed' && rep.tx.why === 'continue-no-effect' && rep.tx.clicks.continue2 === 'enter' && !st.posts.some((x) => /validate|initiate|transfer$/.test(x)) && st.otpGiven === 0, 'continue-no-effect (' + rep.tx.why + ' ' + states.join(',') + ')');
+  });
+  await scenario('🚀 (935) خانة مخفية ng-invalid ⇒ continue-invalid:beneficiaryId (من غير محاولة تانية)', SUBC({ contHiddenInvalid: true }), SUBENV, ({ rep }) => {
+    ok(rep.tx.st === 'failed' && rep.tx.why === 'continue-invalid:beneficiaryId' && !(rep.tx.clicks || {}).continue2, 'continue-invalid (' + rep.tx.why + ')');
+  });
+  await scenario('🚀 (935) توست بعد «استمر» ⇒ continue-msg + الرسالة من غير أرقام', SUBC({ contToast: true }), SUBENV, ({ rep }) => {
+    const m = ((rep.tx.after_continue || {}).msgs || []).join(' ');
+    ok(rep.tx.st === 'failed' && rep.tx.why === 'continue-msg' && /برجاء المحاولة لاحقاً/.test(m) && !/40417/.test(JSON.stringify(rep)), 'continue-msg (' + rep.tx.why + ' ' + m + ')');
+  });
+  await scenario('🚀 (935) مزامنة شغالة بنفس الدخول ⇒ استنى لحد ما تخلص ⇒ تقديم', { ...SUBC({}), syncBusyMs: 1500 }, { ...SUBENV, BM_TF_SYNC_POLL_MS: '300' }, ({ st, rep }) => {
+    const q = (st.syncQ || [])[0] || {};
+    ok(rep.tx.st === 'submitted' && rep.sync_wait && rep.sync_wait.polls > 1 && rep.sync_wait.busy === false && q.login_id === 'eq.1' && q.status === 'eq.running' && q.id === 'neq.9', 'استنى ثم submitted (' + JSON.stringify(rep.sync_wait) + ' ' + JSON.stringify(q) + ')');
+  });
+  await scenario('🚀 (935) مهمة تحويل أحدث (رقم أكبر) شغالة ⇒ ما بنستناهاش', { ...SUBC({}), syncRows: [{ id: 50, kind: 'transfer' }] }, SUBENV, ({ rep }) => {
+    ok(rep.tx.st === 'submitted' && !rep.sync_wait, 'مفيش انتظار (' + JSON.stringify(rep.sync_wait || null) + ')');
+  });
+  for (const [nm, sc0] of [['تقديم', SUBC({})], ['جاف', { dry: true, kind: 'ibm' }]]) {   // مزامنة فضلت شغالة ⇒ رفض قبل الدخول (من غير خروج لأنه ما دخلش)
+    console.log('▶ 🚀 (935) مزامنة فضلت شغالة ⇒ «المزامنة شغالة — استنى» من غير دخول للبنك (' + nm + ')');
+    const m = await startTransferMock({ ...sc0, syncRows: [{ id: 7, kind: 'balance' }] });
+    const r = await run(m.port, { ...(sc0.dry ? DRYENV : SUBENV), BM_TF_SYNC_WAIT_MS: '900', BM_TF_SYNC_POLL_MS: '300' });
+    await m.close();
+    const f = m.st.finish || {}, rep = f.p_report || {};
+    noValues(r.out, 'المخرجات'); noValues(JSON.stringify(f), 'التقرير');
+    ok(f.p_st === 'failed' && f.p_stop === 'sync-busy' && /المزامنة شغالة/.test(f.p_sum || '') && rep.sync_wait.busy === true && rep.sync_wait.kinds[0] === 'balance', 'sync-busy (' + f.p_stop + ' ' + JSON.stringify(rep.sync_wait || null) + ')');
+    ok(!m.st.posts.some((x) => /auth/.test(x)) && m.st.gets.length === 0 && m.st.logout === 0, 'ما دخلش البنك خالص');
+    ok(sc0.dry ? !m.st.states.length : m.st.states.map((x) => x.s + ':' + x.err).join(',') === 'failed:sync-busy', 'حالة الطلب (' + JSON.stringify(m.st.states) + ')');
+  }
   // ═══ (934 · #526) المبلغ: كتابة حقيقية + تأكيد من الصفحة · اتمسح بعد المستفيد ⇒ كتابة تانية ═══
   await scenario('🧪 (934) جاف: خانة المبلغ بتاخد الكتابة الحقيقية بس ⇒ type ⇒ amount_ok', { dry: true, kind: 'ibm', sub: { benefCheck: true, amtTypeOnly: true } }, DRYENV, ({ f, rep }) => {
     const a = rep.dry.amount || {};
