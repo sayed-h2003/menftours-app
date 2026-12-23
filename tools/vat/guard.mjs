@@ -42,6 +42,20 @@ const PART_HDRS = new Set(['content-type', 'content-transfer-encoding', 'content
 //  المهمتين #12/#13 Keycloak قبل الدخول وبعت SAMLResponse عليه والحارس منعه ⇒ الصفحة فضلت على الدخول). الجسم لازم فورم SAML بس (SAMLResponse/SAMLRequest/RelayState/SigAlg/Signature).
 const SAML_ACS_RE = /^\/sap\/saml2\/sp\/(acs|slo|register)(\/[\w.-]*)?\/?$/;
 const SAML_KEYS = new Set(['SAMLResponse', 'SAMLRequest', 'RelayState', 'SigAlg', 'Signature']);
+// (V4.932 · vat932) بعد استقبال SAML، SAP بيرجّع المتصفح لصفحة التطبيق الأصلية بـPOST (فورم تلقائي — المهمة #14 اتمنعت هنا مرتين).
+//  مسموح بس: POST على مدخل التطبيق بالظبط · بعد استقبال SAML ناجح في نفس الجلسة (cfg.acsOk) · مرتين بالكتير ومش أكتر من عدد الاستقبالات (cfg.appPost)
+//  · الجسم فاضي أو حقول SAML/RelayState/sap-* بس (urlencoded، من غير تكرار) · التنقّل الرئيسي بس (السكربت بيتأكد — guardRoute).
+export const APP_ENTRY_MAX = 2;
+export function appEntryBodyOk(body, ct) {
+  if (body == null || body === '') return true;
+  if (ct !== null && ct !== undefined && !/^application\/x-www-form-urlencoded(\s*;.*)?$/i.test(String(ct))) return false;
+  let f; try { f = new URLSearchParams(String(body)); } catch { return false; }
+  const seen = new Set();
+  for (const [k] of f) { if (!(SAML_KEYS.has(k) || /^sap-[a-z0-9-]{1,40}$/i.test(k)) || seen.has(k)) return false; seen.add(k); }
+  return true;
+}
+// أسماء حقول الجسم بس (من غير قيم) — للتشخيص لو اتمنع
+export function formKeys(body) { try { return [...new URLSearchParams(String(body || ''))].map(([k]) => nm(k).slice(0, 30)).slice(0, 12); } catch { return ['?']; } }
 export function samlBodyOk(body, ct) {
   if (body == null || body === '') return true;   // SLO بـGET/POST من غير جسم
   if (ct !== null && ct !== undefined && !/^application\/x-www-form-urlencoded(\s*;.*)?$/i.test(String(ct))) return false;
@@ -435,6 +449,14 @@ export function check(req, cfg = {}) {
     for (const [k] of u.searchParams) if (!QPARAM_OK.has(k)) return no('saml-query', 'saml?' + k);
     if (!samlBodyOk(body, hdr(h, 'content-type'))) return no('saml-body', 'saml-body');
     out.ok = true; out.rule = 'saml-acs'; return out;
+  }
+  if (m === 'POST' && xm === null && path === APP_PATH) {   // (932) رجوع SAP لمدخل التطبيق بعد الدخول
+    const acs = Number(cfg.acsOk || 0), n = Number(cfg.appPost || 0);
+    if (!(acs > 0)) return no('app-post-no-acs', 'app-post');
+    if (n >= APP_ENTRY_MAX || n >= acs) return no('app-post-limit', 'app-post');
+    for (const [k] of u.searchParams) if (!(QPARAM_OK.has(k) || /^sap-[a-z0-9-]{1,40}$/i.test(k))) return no('app-post-query', 'app?' + k);
+    if (!appEntryBodyOk(body, hdr(h, 'content-type'))) return no('app-post-body', 'app-post-body');
+    out.ok = true; out.rule = 'app-entry'; return out;
   }
   if ((read || (m === 'POST' && xm === null)) && LOGOFF_RE.test(path)) {   // الخروج: redirectURL فاضي أو صفحة التطبيق بس (مش open redirect)
     for (const [k, v] of u.searchParams) if (!(k === 'redirectURL' && (v === '' || v === APP_PATH)) && !QPARAM_OK.has(k)) return no('logoff-redirect', 'logoff?' + k);

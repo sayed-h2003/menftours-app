@@ -63,6 +63,17 @@ ok(G.check({ method: 'POST', url: SITE + '/sap/saml2/sp/register/300', headers: 
 ok(G.check({ method: 'POST', url: SITE + '/sap/saml2/sp/register/300?FormBundleID=1', headers: FORM, body: 'SAMLResponse=x' }).rule === 'saml-query', 'register + بارامتر غريب ⇒ ممنوع');
 ok(!G.check({ method: 'POST', url: SITE + '/sap/saml2/sp/registerX/300', headers: FORM, body: 'SAMLResponse=x' }).ok && !G.check({ method: 'POST', url: SITE + '/sap/saml2/sp/register/a/b', headers: FORM, body: 'SAMLResponse=x' }).ok, 'registerX / مسار أعمق ⇒ ممنوع');
 ok(!G.check({ method: 'POST', url: SITE + '/sap/saml2/sp/register/300', headers: { ...FORM, 'x-http-method': 'MERGE' }, body: 'SAMLResponse=x' }).ok, 'register + X-HTTP-Method ⇒ ممنوع');
+// (V4.932) رجوع SAP لمدخل التطبيق بـPOST بعد استقبال SAML (المهمة #14)
+const APPU = SITE + '/sap/bc/ui5_ui5/sap/ZETA_MCFAPP/index.html';
+const ap = (cfg, body = '', url = APPU, headers = FORM) => G.check({ method: 'POST', url, headers, body }, cfg);
+ok(ap({}).rule === 'app-post-no-acs', 'POST مدخل التطبيق من غير استقبال SAML قبله ⇒ ممنوع');
+ok(ap({ acsOk: 1 }).rule === 'app-entry' && ap({ acsOk: 1 }, 'RelayState=a&sap-language=AR&SAMLResponse=x').rule === 'app-entry', 'بعد استقبال SAML: جسم فاضي / RelayState+sap-*+SAML مسموح (app-entry)');
+ok(ap({ acsOk: 1 }, '', APPU, {}).ok, 'من غير content-type وجسم فاضي مسموح');
+ok(ap({ acsOk: 1, appPost: 1 }).rule === 'app-post-limit' && ap({ acsOk: 2, appPost: 2 }).rule === 'app-post-limit' && ap({ acsOk: 3, appPost: 1 }).ok, 'مش أكتر من عدد الاستقبالات ومرتين بالكتير');
+ok(ap({ acsOk: 1 }, 'FormBundleID=1').rule === 'app-post-body' && ap({ acsOk: 1 }, 'RelayState=a&RelayState=b').rule === 'app-post-body' && ap({ acsOk: 1 }, '{"d":1}', APPU, { 'content-type': 'application/json' }).rule === 'app-post-body', 'حقل غريب/مكرر/JSON ⇒ ممنوع');
+ok(ap({ acsOk: 1 }, '', APPU + '?sap-client=300&sap-ui-language=ar').ok && ap({ acsOk: 1 }, '', APPU + '?x=1').rule === 'app-post-query', 'بارامترات sap-* بس');
+ok(!ap({ acsOk: 1 }, '', SITE + '/sap/bc/ui5_ui5/sap/ZETA_MCFAPP/other.html').ok && !ap({ acsOk: 1 }, '', SITE + '/sap/bc/ui5_ui5/sap/ZETA_MCFAPP/index.html/').ok && !ap({ acsOk: 1 }, '', SITE + '/sap/bc/ui5_ui5/sap/OTHER/index.html').ok, 'أي POST تاني على ui5_ui5 ⇒ ممنوع');
+ok(!G.check({ method: 'POST', url: APPU, headers: { ...FORM, 'x-http-method': 'MERGE' }, body: '' }, { acsOk: 1 }).ok && !G.check({ method: 'PUT', url: APPU, headers: FORM, body: '' }, { acsOk: 1 }).ok, 'X-HTTP-Method / PUT على المدخل ⇒ ممنوع');
 ok(get('/sap/public/bc/icf/logoff?redirectURL=/sap/bc/ui5_ui5/sap/ZETA_MCFAPP/index.html').ok, 'الخروج (GET) مسموح');
 ok(!get('/sap/bc/gui/sap/its/webgui').ok, 'GET مسار ICF تاني (webgui) ممنوع');
 ok(!get('/favicon.ico').ok, 'GET برّه المسارات المسموحة ممنوع');

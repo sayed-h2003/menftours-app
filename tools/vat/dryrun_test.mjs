@@ -109,6 +109,19 @@ async function scenario(name, opts, check) {
     ok(f.p_st === 'done' && rep.login.st === 'ok' && rep.login.retry === 'sso', 'done بعد محاولة SSO واحدة (' + f.p_st + ' ' + (f.p_stop || '') + ' retry=' + rep.login.retry + ')');
     ok(st.login === 1, 'كلمة المرور اتكتبت مرة واحدة بس (' + st.login + ')');
   });
+  // (V4.932 · vat932) المهمة #14: بعد register، SAP بيعمل POST تلقائي لـindex.html — الحارس بيسمحه مرة (بعد استقبال ناجح) ⇒ التطبيق بيفتح
+  await scenario('relaypost: #14 — ACS ⇒ auto POST to index.html ⇒ app opens (no retry)', { mode: 'relaypost' }, ({ st, rep, f }) => {
+    ok(f.p_st === 'done' && rep.login.st === 'ok', 'done + الدخول ok (' + f.p_st + ' ' + (f.p_stop || '') + ')');
+    ok(st.login === 1 && st.acs === 1 && st.appPost === 1 && rep.login.app_entry === 1 && !rep.login.retry, 'كلمة مرور مرة + استقبال مرة + POST للتطبيق مرة ومفيش إعادة');
+    ok(rep.guard.allowed['site:app-entry'] === 1 && !rep.guard.blocked.some((b) => /ZETA_MCFAPP\/index\.html/.test(b.p)), 'app-entry مسموح مرة ومفيش منع على المدخل ' + JSON.stringify(rep.guard.allowed));
+    ok(st.saved && st.saved.st === 'DRAFT', 'المسودة اتحفظت DRAFT');
+  });
+  await scenario('relaybad: auto POST to index.html with a foreign field ⇒ blocked ⇒ sso_blocked (credentials OK), field names only', { mode: 'relaybad' }, ({ st, rep, f }) => {
+    ok(f.p_stop === 'sso_blocked' && /^app-entry:app-post-body/.test(rep.stop.detail) && !rep.login.retry, 'sso_blocked (' + f.p_stop + ' ' + rep.stop.detail + ')');
+    ok(rep.login.app_post && rep.login.app_post.keys.join() === 'RelayState,sap-language,j_username' && !JSON.stringify(rep.login.app_post).includes('rs1'), 'أسماء الحقول بس من غير قيم ' + JSON.stringify(rep.login.app_post));
+    ok(st.login === 1 && !st.appPost, 'محاولة كلمة مرور واحدة والطلب ما وصلش للسيرفر');
+    ok(/مش غلط في البيانات/.test(f.p_sum), 'الملخص: ' + f.p_sum);
+  });
   await scenario('blank: still on the login page with no message ⇒ login_unknown + diagnosis + masked shot, no retry', { mode: 'blank', env: { VAT_DRY_SHOT: '1' } }, ({ st, rep, f }) => {
     ok(f.p_st === 'failed' && f.p_stop === 'login_unknown' && rep.stop.detail === 'still-on-login', 'login_unknown (' + f.p_stop + ' ' + rep.stop.detail + ')');
     ok(st.login === 1 && !rep.login.retry, 'محاولة واحدة ومفيش إعادة (مفيش دليل قبول)');

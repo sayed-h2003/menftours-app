@@ -195,7 +195,7 @@ export async function startMock(opts = {}) {
   const obl = mode === 'noperiod' ? [{ PeriodID: '0926', Description: 'نموذج 10 - إقرار ضريبة القيمة المضافة', FormBundleTypeID: 'VTF1', ObligationStatus: 'FILED' }]
     : [{ PeriodID: '1026', Description: 'نموذج 10 - إقرار ضريبة القيمة المضافة', FormBundleTypeID: 'VTF1', ObligationStatus: 'FILED' },
       { PeriodID: period, Description: 'نموذج 10 - إقرار ضريبة القيمة المضافة', FormBundleTypeID: 'VTF1', ObligationStatus: mode === 'filed' ? 'FILED' : 'OPEN' }];
-  const ACS = mode === 'register' || mode === 'acsstuck' ? '/sap/saml2/sp/register/300' : mode === 'regblock' ? '/sap/saml2/sp/newacs/300' : '/sap/saml2/sp/acs/100';   // (931) الموقع الحقيقي: register/300
+  const ACS = mode === 'register' || mode === 'acsstuck' || mode === 'relaypost' || mode === 'relaybad' ? '/sap/saml2/sp/register/300' : mode === 'regblock' ? '/sap/saml2/sp/newacs/300' : '/sap/saml2/sp/acs/100';   // (931) الموقع الحقيقي: register/300
   let port = 0;
   const SITE = () => 'http://127.0.0.1:' + port, AUTH = () => 'http://localhost:' + port;
   const readBody = (req) => new Promise((ok) => { const c = []; req.on('data', (d) => c.push(d)); req.on('end', () => ok(Buffer.concat(c).toString('utf8'))); });
@@ -272,9 +272,13 @@ export async function startMock(opts = {}) {
     if (p === ACS && req.method === 'POST') { st.acs++; const f = new URLSearchParams(body); if (f.get('SAMLResponse') !== S.saml) return send(res, 403, 'bad saml');
       const ck = 'SAP_SESSIONID=' + S.sess + '; Path=/; HttpOnly';
       st.sess = true;
+      if (mode === 'relaypost' || mode === 'relaybad')   // (932) زي المهمة #14: SAP بيرجّع للتطبيق الأصلي بفورم POST تلقائي على index.html
+        return send(res, 200, '<!doctype html><html><body onload="document.forms[0].submit()"><form method="post" action="' + APP + '"><input type="hidden" name="RelayState" value="rs1"><input type="hidden" name="sap-language" value="AR">'
+          + (mode === 'relaybad' ? '<input type="hidden" name="j_username" value="x">' : '') + '</form></body></html>', { 'Set-Cookie': ck });
       if (mode === 'acsstuck') return send(res, 200, '<!doctype html><html><body>جاري التحويل…</body></html>', { 'Set-Cookie': ck });   // الجلسة اتعملت بس الصفحة ما اتحوّلتش ⇒ محاولة SSO واحدة
       return send(res, 302, '', { Location: APP, 'Set-Cookie': ck }); }
     if (p === '/sap/public/bc/icf/logoff') { st.logoff++; st.sess = false; return send(res, 302, '', { Location: u.searchParams.get('redirectURL') || APP, 'Set-Cookie': 'SAP_SESSIONID=; Path=/; Max-Age=0' }); }
+    if (p === APP && req.method === 'POST') { st.appPost = (st.appPost || 0) + 1; st.appPostBody = body.replace(/=[^&]*/g, '=…'); if (!logged) return send(res, 401, 'no session'); }   // (932)
     if (p === APP) {
       if (!logged) return send(res, 302, '', { Location: AUTH() + '/realms/e-tax/protocol/saml?SAMLRequest=req1&RelayState=rs1' });
       return send(res, 200, '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>ZETA MCF</title></head><body><script>(' + app.toString() + ')(' + JSON.stringify({ acct: S.acct, mode }) + ')</script></body></html>');

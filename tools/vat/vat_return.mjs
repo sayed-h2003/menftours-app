@@ -62,7 +62,7 @@ const bump = (o, k) => { o[k] = (o[k] || 0) + 1; };
 
 // ===== الحارس =====
 let WRITE_BLOCKED = 0, TRIP = '';
-const SSO = { kcPost: 0, acs: 0, acsBlocked: '' };   // (931) أدلة الدخول (عدد بس — من غير قيم)
+const SSO = { kcPost: 0, acs: 0, acsBlocked: '', appBlocked: '' };   // (931) أدلة الدخول (عدد بس — من غير قيم)
 const SAVE_WAIT = { on: false };
 const ROUTED = new WeakSet();
 function noteBlock(b) {
@@ -83,6 +83,15 @@ async function guardRoute(route) {
     let pth = ''; try { pth = new URL(rq.url()).pathname; } catch { /* */ }
     if (res.kind === 'auth' && res.rule === 'kc-login') SSO.kcPost++;
     if (res.kind === 'site' && rq.method() === 'POST' && /^\/sap\/saml2\//.test(pth)) { if (res.ok) SSO.acs++; else SSO.acsBlocked = res.rule + ':' + pth.split('/').slice(0, 5).join('/').replace(/\d{4,}/g, '#'); }
+    if (res.kind === 'site' && rq.method() === 'POST' && pth === G.APP_PATH && !res.ok) {   // (932) رجوع SAP لمدخل التطبيق اتمنع ⇒ أسماء الحقول بس (من غير قيم) للتشخيص
+      SSO.appBlocked = res.rule; let b = ''; try { b = rq.postData() || ''; } catch { /* */ }
+      R.login.app_post = { rule: res.rule, keys: G.formKeys(b), ct: String(rq.headers()['content-type'] || '').split(';')[0].slice(0, 40), len: b.length };
+    }
+  }
+  if (res.ok && res.rule === 'app-entry') {   // (932) التنقّل الرئيسي بس (مش fetch/iframe)
+    let top = false; try { top = rq.isNavigationRequest() && rq.frame() === page.mainFrame(); } catch { /* */ }
+    if (!top) { noteBlock({ m: res.m, p: res.p, rule: 'app-entry-not-top', ops: [] }); WRITE_BLOCKED++; log('BLOCK POST app entry (not top-level navigation)'); return route.abort('blockedbyclient'); }
+    GCFG.appPost = (GCFG.appPost || 0) + 1; R.login.app_entry = GCFG.appPost;
   }
   if (!res.ok) {
     noteBlock({ m: res.m, p: res.p, rule: res.rule, ops: res.ops.filter((o) => !o.ok).map(G.opBrief).slice(0, 5) });
@@ -101,11 +110,12 @@ async function guardRoute(route) {
   let resp;
   try { resp = await route.fetch({ maxRedirects: 0 }); } catch (e) { return route.abort('failed').catch(() => {}); }
   const st = resp.status();
+  if (res.rule === 'saml-acs' && st < 400) GCFG.acsOk = (GCFG.acsOk || 0) + 1;   // (932) استقبال SAML نجح ⇒ رجوع واحد لمدخل التطبيق مسموح
   if ([301, 302, 303, 307, 308].includes(st)) {
     let to = ''; try { to = new URL(resp.headers().location || '', rq.url()).href; } catch { /* */ }
     const tc = to ? G.check({ method: 'GET', url: to, headers: {}, body: null }, GCFG) : { ok: false, rule: 'no-location', p: '' };
     let nav = false; try { nav = rq.isNavigationRequest(); } catch { /* */ }
-    const login = ['saml-acs', 'kc-login', 'logoff'].includes(res.rule);
+    const login = ['saml-acs', 'kc-login', 'logoff', 'app-entry'].includes(res.rule);
     const ok = nav && tc.ok && (isRead || (login && [301, 302, 303].includes(st)));
     if (R.guard.redirects.length < 30) R.guard.redirects.push({ m, p: res.p, st, to: tc.p || '', nav, ok });
     if (ok) {
@@ -249,8 +259,8 @@ async function doLogin(user, pw) {
   //  • غير كده ⇒ login_unknown + تشخيص (النصوص الظاهرة من غير قيم + أسماء الخانات + لقطة مغطّاة) — ومن غير أي إعادة لكلمة المرور.
   R.login.kc_post = SSO.kcPost;
   if (!(await onSiteApp())) {
-    if (!SSO.acsBlocked && (await ssoEvidence())) await waitFor(onSiteApp, 10000);
-    if (!SSO.acsBlocked && !(await onSiteApp()) && (await ssoEvidence())) {
+    if (!SSO.acsBlocked && !SSO.appBlocked && (await ssoEvidence())) await waitFor(onSiteApp, 10000);
+    if (!SSO.acsBlocked && !SSO.appBlocked && !(await onSiteApp()) && (await ssoEvidence())) {
       R.login.retry = 'sso'; log('login: auth accepted but still off the app ⇒ one SSO retry (no password)');
       await page.goto(SITE_URL, { waitUntil: 'domcontentloaded', timeout: 60000 }).catch(() => {});
       await page.waitForLoadState('networkidle', { timeout: 15000 * MS }).catch(() => {});
@@ -259,6 +269,7 @@ async function doLogin(user, pw) {
   }
   R.login.acs = SSO.acs;
   if (SSO.acsBlocked) { R.login.acs_blocked = SSO.acsBlocked; throw new Stop('sso_blocked', SSO.acsBlocked); }
+  if (SSO.acs >= 1 && SSO.appBlocked && !(await onSiteApp())) throw new Stop('sso_blocked', 'app-entry:' + SSO.appBlocked);   // (932) الاستقبال نجح ⇒ البيانات صح
   if (!(await onSiteApp())) await loginVerdict();
   LOGGED_IN = true; R.login.st = 'ok'; R.login.ms = Date.now() - t0;
   log('login ok');

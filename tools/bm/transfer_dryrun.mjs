@@ -145,6 +145,18 @@ async function scenario(name, sc, env, check) {
   await scenario('🚀 (932) من الشاشة: البنك طالب الوصف ⇒ «تحويل» ⇒ تقديم', { mode: 'tx', kind: 'ibm', otp: T.otp, noReason: true, sub: { on: true, benefCheck: true, reasonReq: true } }, SUBENV, ({ st, f, rep }) => {
     ok(f.p_st === 'ok' && rep.tx.st === 'submitted' && rep.dry.pre.reason_forced === true && !/cont-invalid/.test(st.traces.join(',')), 'الوصف اتكتب قبل «استمر» ⇒ submitted (' + f.p_stop + ' ' + JSON.stringify(rep.dry.pre) + ')');
   });
+  // ═══ (933 · #525) خطأ «هذا الحقل…» من غير اسم: «الان/جدول» من غير اختيار ⇒ «الان» · خانة مش معروفة ⇒ وقوف بالاسم ═══
+  await scenario('🧪 (933) جاف: «الان/جدول» من غير اختيار ⇒ «الان» ⇒ الفورم جاهز ⇒ قبل التأكيد', { dry: true, kind: 'ibm', noReason: true, sub: { benefCheck: true, schedNone: true } }, DRYENV, ({ f, rep }) => {
+    const p = rep.dry.pre || {};
+    ok(f.p_st === 'ok' && p.ok === true && p.schedule_set === 'set' && !p.reason_forced && rep.dry.steps.some((x) => x.s === 'stop' && x.st === 'before-confirm'), 'schedule_set=set + pre.ok (' + JSON.stringify(p) + ')');
+  });
+  await scenario('🚀 (933) من الشاشة: «الان» من غير اختيار ⇒ يتختار ⇒ تقديم', { mode: 'tx', kind: 'ibm', otp: T.otp, noReason: true, sub: { on: true, benefCheck: true, schedNone: true } }, SUBENV, ({ st, f, rep }) => {
+    ok(f.p_st === 'ok' && rep.tx.st === 'submitted' && rep.dry.pre.schedule_set === 'set' && !/cont-invalid/.test(st.traces.join(',')), 'submitted (' + f.p_stop + ')');
+  });
+  await scenario('🧪 (933) جاف: خانة مطلوبة مش معروفة ⇒ form-not-ready + اسمها وعنوانها ومكانها (من غير تعبئة)', { dry: true, kind: 'ibm', noReason: true, sub: { benefCheck: true, otherReq: true } }, DRYENV, ({ f, rep }) => {
+    const e = ((rep.dry.pre || {}).errors || [])[0] || {};
+    ok(f.p_stop === 'dry-form-not-ready' && e.f === 'internalRef' && e.ctl && e.ctl.tag === 'input' && e.near === 'مرجع داخلي' && /amount:after/.test(e.pos) && /reason:after/.test(e.pos) && !rep.dry.pre.reason_forced, 'الخطأ متسمّي (' + JSON.stringify(rep.dry.pre) + ')');
+  });
   // ═══ (931 · #522) «استمر» ما اتداسش: ودجت ثابت فوقه ⇒ Enter على الزرار نفسه · مقفول بالـCSS ⇒ وقوف بتشخيص (من غير تحايل) ═══
   await scenario('🚀 من الشاشة (931): حاجة ثابتة فوق «استمر» ⇒ تشخيص + Enter على الزرار ⇒ تقديم عادي', { mode: 'tx', kind: 'ibm', otp: T.otp, sub: { on: true, cover: true } }, SUBENV, ({ st, f, rep }) => {
     const dg = (rep.tx.click_diag || {}).continue || {};

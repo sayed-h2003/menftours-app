@@ -393,9 +393,18 @@ function renderFormV2(app) {
   // (932 · #524) benefCheck: الكارت فيه checkbox (الضغط على الكارت نفسه مش بيختار) + «اختار من المستفيدين» مفعّل دايماً ومن غير اختيار ⇒ «برجاء اختيار المستفيد» والدرج فاضل
   //  benefNever: الـcheckbox كمان مش بيختار · reasonReq: الوصف مطلوب في المسار ده («هذا الحقل لا يجب أن يكون فارغاً» بعد ما الخانة تتلمس أو مع «استمر»)
   const S9 = window.__sub || {};
+  // (933 · #525) schedNone: «الان/جدول» من غير اختيار افتراضي (radio بـname بس — من غير formcontrolname ولا عنوان) + خطأ «هذا الحقل…» من غير اسم
+  //  otherReq: خانة مطلوبة تانية مش معروفة (internalRef) ⇒ السكربت لازم يقف ويسجّلها من غير ما يملاها
+  if (S9.schedNone) { const r0 = document.querySelector('input[name="isSchedule"]').closest('label');
+    r0.outerHTML = '<div class="form-group sched"><label class="r"><input type="radio" name="isSchedule" value="now"> الان</label> <label class="r"><input type="radio" name="isSchedule" value="later"> جدول</label></div>'; }
+  if (S9.otherReq) H('rs').insertAdjacentHTML('afterend', '<div class="form-group oth"><label for="irf">مرجع داخلي</label><input id="irf" name="internalRef" type="text"></div>');
+  const schedOk = () => !S9.schedNone || !!document.querySelector('input[name="isSchedule"]:checked');
+  const fErr = (box, on) => { const g = document.querySelector(box); if (!g) return; let e = g.querySelector('.field-error'); if (on && !e) g.insertAdjacentHTML('beforeend', '<div class="field-error">هذا الحقل لا يجب أن يكون فارغاً</div>'); if (!on && e) e.remove(); };
+  H('tf').addEventListener('focusout', () => { setTimeout(() => { fErr('.sched', !schedOk()); if (S9.otherReq) fErr('.oth', !H('irf').value.trim()); }, 0); });
+  H('tf').addEventListener('change', () => { fErr('.sched', !schedOk()); });
   const rsErr = (on) => { let e = H('rsErr'); if (on && !e) H('rs').insertAdjacentHTML('afterend', '<mat-error id="rsErr" class="mat-error">هذا الحقل لا يجب أن يكون فارغاً</mat-error>'); if (!on && e) e.remove(); };
   if (S9.reasonReq) { H('rs').addEventListener('blur', () => rsErr(!H('rs').value.trim())); H('rs').addEventListener('input', () => rsErr(!H('rs').value.trim())); }
-  H('nx').onclick = () => { if (S9.reasonReq && !H('rs').value.trim()) { rsErr(true); trace('cont-invalid'); return; } trace('cont'); api('POST', '/api/corporate/inside-transfer/validate', { amount: 1 }).then((j) => { if (window.__sub && window.__sub.on) review(j); }); };
+  H('nx').onclick = () => { if ((S9.reasonReq && !H('rs').value.trim()) || !schedOk() || (S9.otherReq && !H('irf').value.trim())) { if (S9.reasonReq) rsErr(!H('rs').value.trim()); fErr('.sched', !schedOk()); trace('cont-invalid'); return; } trace('cont'); api('POST', '/api/corporate/inside-transfer/validate', { amount: 1 }).then((j) => { if (window.__sub && window.__sub.on) review(j); }); };
   // (930 · bmsub) شاشة المراجعة ⇒ «تأكيد» ⇒ خانة رمز التوكين ⇒ «تأكيد» ⇒ النتيجة (مرجع + في انتظار موافقة الأدمن) — الرمز الغلط ⇒ رسالة البنك والخانة فاضلة
   const SB = window.__sub || {};
   // (931 · #522) cover: ودجت ثابت شفاف فوق «استمر» (زي شات/شريط البنك) ⇒ الضغطة العادية بتفشل · cssOff: «استمر» شكله مفعّل بس pointer-events:none (مقفول بالـCSS)

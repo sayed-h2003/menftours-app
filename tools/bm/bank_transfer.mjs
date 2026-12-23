@@ -655,22 +655,61 @@ async function benefCommitted(tx) {
 }
 // أخطاء الفورم الظاهرة (برا الدرج) + اسم الخانة (formcontrolname) — من غير أرقام
 async function formErrors() {
+  // (933 · #525) الخطأ «هذا الحقل لا يجب أن يكون فارغاً» من غير اسم ⇒ نطلع لأقرب حاوية خانة ونسجّل: الاسم (formcontrolname/name/id) + نوع الخانة + placeholder + أقرب عنوان + مكانها من المبلغ/الوصف
   return page.evaluate(() => {
     const vis = (e) => { if (!(e.offsetWidth || e.offsetHeight || e.getClientRects().length)) return false; const s = getComputedStyle(e); return s.visibility !== 'hidden' && s.display !== 'none'; };
     const nT = (t) => String(t || '').replace(/[\u200f\u200e]/g, '').replace(/\s+/g, ' ').trim();
+    const m = (t, n) => nT(t).replace(/\d+/g, '#').slice(0, n || 40);
+    const CTL = 'input:not([type="hidden"]), textarea, select, mat-select, mat-radio-group, [role="radiogroup"], [role="combobox"], [formcontrolname]';
+    const CONT = 'mat-form-field, .mat-mdc-form-field, .form-group, .form-field, mat-radio-group, [role="radiogroup"], [formcontrolname], [formgroupname]';
+    const amt = document.querySelector('[formcontrolname="amount"]'), rsn = document.querySelector('[formcontrolname="reasonOfTransfer"]');
+    const rel = (a, b) => !b ? '' : (b.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING ? 'after' : 'before');
     return [...document.querySelectorAll('mat-error, .mat-mdc-form-field-error, .invalid-feedback, .error-message, .field-error, [role="alert"]')].filter(vis).filter((e) => !e.closest('.cdk-overlay-container'))
-      .map((e) => {   // الخانة صاحبة الخطأ: جوه نفس mat-form-field/form-group ⇒ وإلا أقرب خانة **قبل** الخطأ
-        const ff = e.closest('mat-form-field, .mat-mdc-form-field, .form-group, .form-field'); let c = ff ? ff.querySelector('[formcontrolname]') : null;
-        for (let p = e.parentElement, i = 0; !c && p && i < 5; p = p.parentElement, i++) { const before = [...p.querySelectorAll('[formcontrolname]')].filter((x) => x.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING); c = before.length ? before[before.length - 1] : null; }
-        return { f: c ? String(c.getAttribute('formcontrolname')).slice(0, 30) : '', t: nT(e.innerText).replace(/\d+/g, '#').slice(0, 60) }; })
+      .map((e) => {
+        let cont = e.parentElement ? e.parentElement.closest(CONT) : null, c = null, how = '';
+        if (cont) { c = cont.matches('[formcontrolname]') ? cont : cont.querySelector(CTL); how = 'container'; }
+        if (!c) for (let p = e.parentElement, i = 0; !c && p && i < 6; p = p.parentElement, i++) {   // الحاوية المشتركة: أقرب خانة قبل الخطأ
+          const before = [...p.querySelectorAll(CTL)].filter((x) => x !== e && !x.contains(e) && (x.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING));
+          if (before.length) { c = before[before.length - 1]; cont = p; how = 'preceding'; }
+        }
+        const up = c && c.closest('[formcontrolname]'), fcn = c ? (c.getAttribute('formcontrolname') || (up ? up.getAttribute('formcontrolname') : '') || '') : '';
+        const ctl = c ? { tag: c.tagName.toLowerCase(), type: c.getAttribute('type') || '', fcn: m(fcn, 30), name: m(c.getAttribute('name') || '', 30), id: m(c.id || '', 30), ph: m(c.getAttribute('placeholder') || c.getAttribute('aria-label') || '', 30),
+          radios: cont ? cont.querySelectorAll('input[type="radio"], mat-radio-button, [role="radio"]').length : 0, how } : null;
+        let lab = '';
+        if (cont) { const l = cont.querySelector('label, mat-label, legend, .label, .title'); lab = l ? l.innerText : ''; if (!lab) { let ps = cont.previousElementSibling; for (let i = 0; !lab && ps && i < 3; i++, ps = ps.previousElementSibling) lab = nT(ps.innerText).length <= 40 ? ps.innerText : ''; } }
+        const f = ctl ? (ctl.fcn || ctl.name || ctl.id || '') : '';
+        return { f, t: m(e.innerText, 60), ctl, near: m(lab, 40), pos: [amt ? 'amount:' + rel(e, amt) : '', rsn ? 'reason:' + rel(e, rsn) : ''].filter(Boolean).join(' ') };
+      })
       .filter((x) => x.t).slice(0, 8);
   }).catch(() => [{ f: '', t: 'read-fail' }]);
 }
-// قبل «استمر»: مفيش درج مفتوح + الخانات الفاضية «اتلمست» (focus/blur — من غير كتابة) علشان أخطاء المطلوب تبان + مفيش أخطاء
-//  لو الخطأ على خانة الوصف (داخل بنك مصر) ⇒ يتكتب وصف الطلب أو «تحويل» (البنك طالبه في المسار ده)
+// (933) «تنفيذ الان/جدول»: لو مفيش اختيار ⇒ «الان» (التحويل من البرنامج فوري دايماً)
+async function ensureNow() {
+  const st = await page.evaluate(() => {
+    const vis = (e) => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length);
+    const rs = [...document.querySelectorAll('input[type="radio"], mat-radio-button, [role="radio"]')].filter((r) => vis(r) || (r.closest('label') && vis(r.closest('label'))))
+      .filter((r) => { const up = r.closest('[formcontrolname]'); return /schedul|execut/i.test([r.getAttribute('name'), r.getAttribute('formcontrolname'), up ? up.getAttribute('formcontrolname') : '', r.getAttribute('value')].join(' '))
+        || /^(الان|الآن|now|جدول|جدولة|لاحقا|لاحقاً|later)$/i.test(String((r.closest('label, mat-radio-button') || r).innerText || '').replace(/\s+/g, ' ').trim()); });
+    if (!rs.length) return 'not-found';
+    const on = (r) => r.checked || r.getAttribute('aria-checked') === 'true' || /checked/.test(String(r.className || '')) || !!(r.querySelector && r.querySelector('input:checked'));
+    if (rs.some(on)) return 'already';
+    document.querySelectorAll('[data-bmdry-now]').forEach((e) => e.removeAttribute('data-bmdry-now'));
+    const now = rs.find((r) => /^(الان|الآن|now)$/i.test(String((r.closest('label, mat-radio-button') || r).innerText || '').replace(/\s+/g, ' ').trim()));
+    if (!now) return 'no-now';
+    (now.closest('label, mat-radio-button') || now).setAttribute('data-bmdry-now', '1');
+    return 'mark';
+  }).catch(() => 'err');
+  if (st !== 'mark') return st;
+  try { await dryClick(page.locator('[data-bmdry-now="1"]').first(), 'schedule-now'); } catch (e) { if (e instanceof Stop) throw e; return 'click-fail'; }
+  await sleep(500);
+  return 'set';
+}
+// قبل «استمر»: مفيش درج مفتوح + «الان» + الخانات الفاضية «اتلمست» (focus/blur — من غير كتابة) علشان أخطاء المطلوب تبان + مفيش أخطاء
+//  الخطأ على الوصف (داخل بنك مصر) ⇒ وصف الطلب أو «تحويل» · أي خانة تانية ⇒ وقوف وتسجيل (مفيش تعبئة لحاجة مش معروفة)
 async function formReadyCheck(tx, RRX) {
   const pre = { backdrop: await backdropOpen() };
   if (pre.backdrop) { await page.keyboard.press('Escape').catch(() => {}); await sleep(800); pre.backdrop = await backdropOpen(); pre.escaped = true; }
+  pre.schedule_set = await ensureNow();
   await page.evaluate((OS) => {
     const vis = (e) => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length);
     for (const e of document.querySelectorAll('input[formcontrolname], textarea[formcontrolname]')) {
@@ -680,10 +719,12 @@ async function formReadyCheck(tx, RRX) {
   }, OVL_SEL).catch(() => {});
   await sleep(700);
   pre.errors = await formErrors();
-  const rErr = pre.errors.find((x) => RRX.test(x.f));
+  const isReason = (x) => x.ctl && /^(input|textarea)$/.test(x.ctl.tag) && !/radio|checkbox/.test(x.ctl.type) && (RRX.test(x.f) || RRX.test(x.near) || RRX.test(x.ctl.ph));
+  const rErr = pre.errors.find(isReason);
   if (rErr && tx.kind === 'ibm') {
-    const l = page.locator('input[formcontrolname="' + rErr.f.replace(/"/g, '') + '"], textarea[formcontrolname="' + rErr.f.replace(/"/g, '') + '"]').filter({ visible: true }).first();
-    if (await l.count().catch(() => 0)) { await l.fill(''); await l.fill(String(tx.reason || '').trim() || 'تحويل'); await l.blur().catch(() => {}); await sleep(700); pre.reason_forced = true; pre.errors = await formErrors(); }
+    const k = rErr.ctl.fcn ? '[formcontrolname="' + rErr.ctl.fcn.replace(/"/g, '') + '"]' : rErr.ctl.name ? '[name="' + rErr.ctl.name.replace(/"/g, '') + '"]' : rErr.ctl.id ? '#' + rErr.ctl.id.replace(/[^\w-]/g, '') : '';
+    const l = k ? page.locator('input' + k + ', textarea' + k).filter({ visible: true }).first() : null;
+    if (l && (await l.count().catch(() => 0))) { await l.fill(''); await l.fill(String(tx.reason || '').trim() || 'تحويل'); await l.blur().catch(() => {}); await sleep(700); pre.reason_forced = true; pre.errors = await formErrors(); }
   }
   pre.ok = !pre.backdrop && !pre.errors.length;
   return pre;
