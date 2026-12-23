@@ -55,7 +55,7 @@ async function rpcR(fn, body, tries = 3) {   // النتيجة: 3 محاولات
 let ctx = null, page = null, timedOut = false, LOGGED_IN = false, curPage = 'start';
 let JOBD = null, PID = '', ACCT = '';
 const R = { v: 1, kind: 'vat', job: JOB, period_id: '', ym: '', rin: '', acct: '', host: '', steps: [], login: { st: 'not-run' }, obl: {}, bundle: {}, upload: {}, validate: {}, save: {},
-  site: null, msgs: [], guard: { blocked: [], allowed: {}, blocked_names: {}, redirects: [], unrouted: [], ws: 0, fi: {}, apis: {} }, reqs: {}, ui: {}, logout: { called: false }, result: '', stop: null };
+  site: null, msgs: [], guard: { blocked: [], allowed: {}, blocked_names: {}, redirects: [], unrouted: [], ws: 0, fi: {}, apis: {} }, reqs: {}, ui: {}, logout: { called: false }, result: '', stop: null, trail: [], diag: null };
 class Stop extends Error { constructor(reason, detail = '') { super(reason); this.reason = reason; this.detail = detail; } }
 const step = (s, ok, extra) => { R.steps.push({ s, ok: !!ok, t: Math.round((Date.now() - T0) / 1000), ...(extra || {}) }); };
 const bump = (o, k) => { o[k] = (o[k] || 0) + 1; };
@@ -93,11 +93,14 @@ async function guardRoute(route) {
     if (!top) { noteBlock({ m: res.m, p: res.p, rule: 'app-entry-not-top', ops: [] }); WRITE_BLOCKED++; log('BLOCK POST app entry (not top-level navigation)'); return route.abort('blockedbyclient'); }
     GCFG.appPost = (GCFG.appPost || 0) + 1; R.login.app_entry = GCFG.appPost;
   }
+  // (934) سجل كل طلبات الموقع (غير الملفات الثابتة) بالترتيب: الوقت/الصفحة/المسار المخفي/القاعدة/أسماء العمليات — من غير قيم
+  if (res.kind === 'site' && res.rule !== 'static' && R.trail.length < 90) R.trail.push({ t: Math.round((Date.now() - T0) / 1000), pg: curPage, m: res.m, p: res.p.replace(/^[^/]*/, ''), r: res.rule, ok: res.ok, ...(res.ops.length ? { ops: res.ops.slice(0, 5).map(G.opBrief) } : {}) });
   if (!res.ok) {
-    noteBlock({ m: res.m, p: res.p, rule: res.rule, ops: res.ops.filter((o) => !o.ok).map(G.opBrief).slice(0, 5) });
+    // (933) قراءة ممنوعة (GET/HEAD أو batch كله GET) أو دومين تالت ⇒ إلغاء الطلب وتسجيله من غير وقف — الكتابة بس هي اللي بتوقف المهمة
+    const quiet = !(res.kind === 'site' && res.m !== 'GET' && res.m !== 'HEAD' && !res.readOnly);
+    noteBlock({ m: res.m, p: res.p, rule: res.rule, ops: res.ops.filter((o) => !o.ok).map(G.opBrief).slice(0, 5), q: quiet ? 1 : 0, pg: curPage });
     for (const nm of res.names || []) bump(R.guard.blocked_names, nm);
-    // (933) قراءة ممنوعة (GET/HEAD أو batch كله GET) ⇒ إلغاء الطلب وتسجيله من غير وقف — الكتابة بس هي اللي بتوقف المهمة
-    if (res.kind === 'site' && res.m !== 'GET' && res.m !== 'HEAD' && !res.readOnly) WRITE_BLOCKED++;
+    if (!quiet) WRITE_BLOCKED++;
     else bump(R.guard, 'quiet_blocked');
     log('BLOCK ' + res.m + ' ' + res.p + ' (' + res.rule + ')');
     return route.abort('blockedbyclient');
@@ -112,9 +115,12 @@ async function guardRoute(route) {
   let resp;
   try { resp = await route.fetch({ maxRedirects: 0 }); } catch (e) { return route.abort('failed').catch(() => {}); }
   const st = resp.status();
-  if (res.rule === 'direct:metadata' && st === 200) {   // (933) أسماء EntitySets/FunctionImports من $metadata قبل ما الصفحة تشوفه ⇒ قراءة الكيانات دي مسموحة (مش الـFI)
-    try { const srv = (/\/sap\/opu\/odata\/sap\/([A-Za-z0-9_]+)\/\$metadata$/.exec(new URL(rq.url()).pathname) || [])[1];
-      if (srv) { const t = (await resp.body()).toString('utf8'); GCFG.sets = GCFG.sets || {}; GCFG.fi = GCFG.fi || {}; GCFG.sets[srv] = new Set(G.entitySets(t)); GCFG.fi[srv] = new Set(G.functionImports(t)); R.guard.sets = R.guard.sets || {}; R.guard.sets[srv] = GCFG.sets[srv].size; } } catch { /* */ }
+  if ((res.rule === 'direct:metadata' || res.rule === 'ro-meta') && st === 200) {   // (933/934) أسماء EntitySets/FunctionImports (+HttpMethod) من $metadata قبل ما الصفحة تشوفه
+    try { const pth = new URL(rq.url()).pathname, srv = (/\/sap\/opu\/odata\/(?:sap|IWBEP)\/([A-Za-z0-9_]+)\/\$metadata$/.exec(pth) || [])[1];
+      if (srv) { const t = (await resp.body()).toString('utf8'); GCFG.sets = GCFG.sets || {}; GCFG.fi = GCFG.fi || {}; GCFG.fim = GCFG.fim || {};
+        GCFG.sets[srv] = new Set(G.entitySets(t)); GCFG.fi[srv] = new Set(G.functionImports(t)); GCFG.fim[srv] = G.functionImportMethods(t);
+        R.guard.sets = R.guard.sets || {}; R.guard.sets[srv] = GCFG.sets[srv].size;
+        const ok = G.FI_GET_OK[srv]; if (ok) { R.guard.fim = R.guard.fim || {}; R.guard.fim[srv] = Object.fromEntries([...ok].map((n) => [n, GCFG.fim[srv][n] === undefined ? '-' : GCFG.fim[srv][n] || '?'])); } } } catch { /* */ }
   }
   if (res.rule === 'saml-acs' && st < 400) GCFG.acsOk = (GCFG.acsOk || 0) + 1;   // (932) استقبال SAML نجح ⇒ رجوع واحد لمدخل التطبيق مسموح
   if ([301, 302, 303, 307, 308].includes(st)) {
@@ -317,6 +323,23 @@ async function loginDiag() {
   const c = (x) => scrubText(x).replace(/\d{4,}/g, '#');
   return { host: G.hostKind(page.url(), GCFG), title: c(d.title), path: c(d.path), texts: d.lines.map((x) => c(x).slice(0, 100)), fields: d.fields, forms: d.forms.map(c), captcha: d.captcha, pw: d.pw, frames: d.frames, saml_form: d.saml_form };
 }
+// (934) تشخيص شاشة التطبيق عند الوقوف: العنوان + النصوص الظاهرة (من غير قيم الخانات) + الـhash + حالة UI5 + الانتظار/الرسائل + المنع الهادي بالأسماء
+async function pageDiag() {
+  if (!page || page.isClosed()) return null;
+  const base = await loginDiag();
+  const u = await page.evaluate(() => {
+    const vis = (e) => !!(e && (e.offsetWidth || e.offsetHeight || e.getClientRects().length));
+    const S = window.sap, core = !!(S && S.ui && S.ui.getCore);
+    let ver = ''; try { ver = String((S && S.ui && S.ui.version) || ''); } catch (e) { /* */ }
+    let hashV = ''; try { hashV = location.hash.split('?')[0].replace(/'[^']*'/g, "':k'").slice(0, 60); } catch (e) { /* */ }
+    const dlg = [...document.querySelectorAll('[role="dialog"], [role="alertdialog"], .sapMDialog, .sapMMessageBox')].filter(vis).slice(0, 3).map((d) => String(d.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 160));
+    return { hash: hashV, sap: !!S, core, ver: ver.slice(0, 12), busy: [...document.querySelectorAll('.sapUiLocalBusyIndicator, .sapMBusyIndicator, .sapMBusyDialog, .sapUiBusy, [aria-busy="true"]')].filter(vis).length, dialogs: dlg,
+      ui_area: !!document.querySelector('[data-sap-ui-area]'), body_len: String((document.body && document.body.innerText) || '').trim().length };
+  }).catch(() => null);
+  const c = (x) => scrubText(x).replace(/\d{4,}/g, '#');
+  const quiet = R.guard.blocked.filter((b) => b.q).map((b) => (b.m + ' ' + b.p.replace(/^[^/]*/, '') + ' ' + b.rule + (b.ops && b.ops.length ? ' [' + b.ops.join('; ') + ']' : '')).slice(0, 160));
+  return { ...(base || {}), ...(u ? { hash: c(u.hash), ui5: { sap: u.sap, core: u.core, ver: u.ver, ui_area: u.ui_area }, busy: u.busy, dialogs: u.dialogs.map(c), body_len: u.body_len } : {}), quiet, page: curPage };
+}
 // لقطة مغطّاة (fail-closed): كل الخانات + أي عنصر نصه فيه اسم المستخدم ⇒ متغطّي · لو التغطية فشلت ⇒ مفيش لقطة · المخزن الخاص bm-dry (vat/j<id>/)
 let LOGIN_USER = '';
 async function loginShot() {
@@ -343,6 +366,7 @@ const DRY_NOSHOT = DRY && env.VAT_DRY_SHOT !== '1';
 async function appReady() {
   const ok = await waitFor(() => page.evaluate(() => !!(window.sap && sap.ui && sap.ui.getCore) && document.body && document.body.innerText.trim().length > 0).catch(() => false), 40000);
   R.ui.ui5 = !!ok;
+  R.ui.ui5_core = await page.evaluate(() => !!(window.sap && sap.ui && sap.ui.getCore)).catch(() => null);   // (934) المكتبة موجودة حتى لو الصفحة لسه فاضية
   await page.waitForLoadState('networkidle', { timeout: 15000 * MS }).catch(() => {});
 }
 const setHash = (h) => page.evaluate((x) => { location.hash = x; }, h);
@@ -649,6 +673,7 @@ async function main() {
     R.result = stop;
     // رسائل/خانات «التحقق» لو وصلت قبل الوقوف (مفيدة للمقارنة)
     if (NET.rule01 && !R.site) await readSite().catch(() => {});
+    if (LOGGED_IN && stop !== 'already_filed') R.diag = await pageDiag().catch(() => null);   // (934) تشخيص الشاشة عند الوقوف
     log('stop: ' + stop + (R.stop.detail ? ' (' + R.stop.detail + ')' : ''));
   } finally {
     await doLogout().catch((eL) => { R.logout.err = safeErr(eL); });   // دايماً

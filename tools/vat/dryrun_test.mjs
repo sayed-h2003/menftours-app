@@ -76,8 +76,12 @@ async function scenario(name, opts, check) {
     ok(/اتحفظت مسودة ✓/.test(f.p_sum) && /التقديم خطوتك/.test(f.p_sum), 'الملخص: ' + f.p_sum);
     // (V4.933) فتح التطبيق زي #15: القراءات المسموحة عدّت · CDN + FunctionImport بـGET اتمنعوا بهدوء من غير وقف · UnlockObjects/RequestChange لسه برّه القراءة
     const al = rep.guard.allowed, bl = rep.guard.blocked;
-    ok(al['site:ro-meta'] === 1 && al['site:service-root'] === 2 && al['site:batch'] >= 1 && st.ops.includes('GET $count') && st.ev.includes('trm:2'), 'USERMANAGEMENT/$metadata + جذر البحث (HEAD+GET) + batch TRMNotificationSet عدّوا ' + JSON.stringify(al));
-    ok(bl.filter((b) => b.rule === 'other-host' && /cdnjs\.invalid/.test(b.p)).length === 2 && bl.some((b) => b.rule === 'batch:unknown-name' && /ERP_FMCA_MC_SRV\/\$batch/.test(b.p)) && !st.ops.includes('GET GetAccounts'), 'CDN ×2 + batch GetAccounts (FI) اتمنعوا وما وصلوش ' + JSON.stringify(bl.map((b) => b.rule)));
+    ok(al['site:ro-meta'] >= 1 && al['site:service-root'] === 2 && al['site:batch'] >= 1 && st.ops.includes('GET $count') && st.ev.includes('trm:2'), 'USERMANAGEMENT/$metadata + جذر البحث (HEAD+GET) + batch TRMNotificationSet عدّوا ' + JSON.stringify(al));
+    ok(bl.filter((b) => b.rule === 'other-host' && /cdnjs\.invalid/.test(b.p) && b.q === 1).length === 2 && bl.some((b) => b.rule === 'batch:unknown-name' && /ERP_FMCA_MC_SRV\/\$batch/.test(b.p) && b.q === 1) && !st.ops.includes('GET RequestChange'), 'CDN ×2 + batch RequestChange (FI ممنوع) اتمنعوا بهدوء وما وصلوش ' + JSON.stringify(bl.map((b) => b.rule)));
+    // (V4.934) زي #16: CurrentUser + GetAgentUserGroup ⇒ صفحة البداية ⇒ الالتزامات · GetForms/GetFormData في النموذج
+    ok(st.ops.includes('GET GetAgentUserGroup') && st.ops.includes('GET CurrentUser') && st.ops.includes('GET GetForms') && st.ops.includes('GET GetFormData') && st.ev.includes('agentgrp:ok') && st.ev.includes('getforms:ok') && st.ev.includes('curuser:200'), 'FI القراءة (GetAgentUserGroup/CurrentUser/GetForms/GetFormData) وصلت والتطبيق بنى صفحة البداية والنموذج');
+    ok(rep.guard.fim && rep.guard.fim.ERP_FMCA_MC_SRV.GetAgentUserGroup === 'GET' && rep.guard.fim.ERP_FMCA_MC_SRV.GetUserGroups === '-' && rep.guard.fim.USERMANAGEMENT.CurrentUser === 'GET', 'HttpMethod للقائمة من $metadata في التقرير ' + JSON.stringify(rep.guard.fim));
+    ok(Array.isArray(rep.trail) && rep.trail.some((x) => x.r === 'batch' && (x.ops || []).some((o) => /GetAgentUserGroup/.test(o))) && rep.trail.some((x) => x.r === 'um-batch') && !JSON.stringify(rep.trail).includes('7000123456'), 'سجل طلبات الموقع بالترتيب (من غير قيم) ' + rep.trail.length);
     ok(rep.guard.quiet_blocked >= 3 && rep.guard.sets && rep.guard.sets.ZGW_SEARCHHELPS_MCF_SRV === 3, 'المنع الهادي اتعدّ (' + rep.guard.quiet_blocked + ') + أسماء الكيانات من $metadata ' + JSON.stringify(rep.guard.sets));
     ok(st.cred === 1 && rep.leak_fixed >= 0 && JSON.stringify(rep).length < 60000, 'cred مرة واحدة + حجم التقرير ' + JSON.stringify(rep).length);
   });
@@ -126,6 +130,14 @@ async function scenario(name, opts, check) {
     ok(rep.login.app_post && rep.login.app_post.keys.join() === 'RelayState,sap-language,j_username' && !JSON.stringify(rep.login.app_post).includes('rs1'), 'أسماء الحقول بس من غير قيم ' + JSON.stringify(rep.login.app_post));
     ok(st.login === 1 && !st.appPost, 'محاولة كلمة مرور واحدة والطلب ما وصلش للسيرفر');
     ok(/مش غلط في البيانات/.test(f.p_sum), 'الملخص: ' + f.p_sum);
+  });
+  await scenario('fiblock: #16 — GetAgentUserGroup blocked (metadata says POST) ⇒ app never builds the start page ⇒ unexpected + full diag', { mode: 'fiblock' }, ({ st, rep, f }) => {
+    ok(f.p_stop === 'unexpected' && rep.stop.detail === 'no-obligations-page' && rep.login.st === 'ok', 'unexpected no-obligations-page بعد دخول ok (' + f.p_stop + ')');
+    ok(!st.ops.includes('GET GetAgentUserGroup') && !st.writes.some((w) => w.ent !== 'UnlockObjects'), 'GetAgentUserGroup ما وصلش ومفيش كتابة');
+    const d = rep.diag || {};
+    ok(d.hash === '#/filing_obligations' && d.ui5 && d.ui5.sap === true && typeof d.body_len === 'number' && Array.isArray(d.texts) && d.texts.some((x) => /بوابة الإقرارات/.test(x)), 'التشخيص: hash + UI5 + النصوص ' + JSON.stringify({ h: d.hash, u: d.ui5, t: (d.texts || []).slice(0, 3) }));
+    ok((d.quiet || []).some((x) => /GetAgentUserGroup ✖fi-method/.test(x)) && (d.quiet || []).some((x) => /other-host/.test(x)), 'المنع الهادي بالأسماء في التشخيص ' + JSON.stringify(d.quiet));
+    ok(rep.logout.verified === 'yes', 'خرج');
   });
   await scenario('blank: still on the login page with no message ⇒ login_unknown + diagnosis + masked shot, no retry', { mode: 'blank', env: { VAT_DRY_SHOT: '1' } }, ({ st, rep, f }) => {
     ok(f.p_st === 'failed' && f.p_stop === 'login_unknown' && rep.stop.detail === 'still-on-login', 'login_unknown (' + f.p_stop + ' ' + rep.stop.detail + ')');

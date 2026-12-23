@@ -330,6 +330,20 @@ export function readNameOk(srv, name, cfg = {}) {
 }
 // خدمات قراءة بس (الجذر + $metadata · من غير batch ولا كيانات): USERMANAGEMENT بيتطلب وقت فتح التطبيق
 const RO_META_RE = /^\/sap\/opu\/odata\/IWBEP\/USERMANAGEMENT\/(\$metadata)?$/;
+const UM_RE = /^\/sap\/opu\/odata\/IWBEP\/(USERMANAGEMENT)\/(.+)$/;   // (934) قراءة بس: GET مباشر أو batch كله GET
+// (V4.934 · vat934) FunctionImports قراءة بقائمة صريحة (المهمة #16: GetAgentUserGroup اتمنع ⇒ التطبيق ما بناش صفحة البداية):
+//  GET بس (مباشر أو جوه batch) · على الخدمة دي بس · و$metadata الخدمة لازم معلنها m:HttpMethod="GET" (POST/غير معروف ⇒ منع)
+//  RequestChange / UnlockObjects (GET) / أي FI تاني ⇒ ممنوع.
+export const FI_GET_OK = { ERP_FMCA_MC_SRV: new Set(['GetAgentUserGroup', 'GetUserGroups', 'GetAccounts', 'GetAllowedCommunicationMethods', 'GetForms', 'GetFormData']), USERMANAGEMENT: new Set(['CurrentUser']) };
+export function functionImportMethods(xml) {
+  const out = {}; const re = /<(?:\w+:)?FunctionImport\b([^>]*)>/g; let x, n = 0;
+  while ((x = re.exec(String(xml || ''))) && n++ < 120) {
+    const nmM = /\bName="([A-Za-z_]\w{0,60})"/.exec(x[1]); if (!nmM) continue;
+    const hm = /\b(?:\w+:)?HttpMethod="([A-Za-z]{3,7})"/.exec(x[1]);
+    out[nmM[1]] = hm ? hm[1].toUpperCase() : '';
+  }
+  return out;
+}
 export function parseResPath(rel) {
   const r = String(rel); if (!r || BAD_PATH.test(r) || r.startsWith('/') || r.endsWith('/')) return null;
   if (r === '$batch' || r === '$metadata') return { special: r, segs: [] };
@@ -365,6 +379,13 @@ export function checkOp(op, ctx) {
   if (ctx.batch && (/^[a-z][a-z0-9+.-]*:/i.test(rawPath) || rawPath.startsWith('/'))) return no('abs-path');
   if ((m === 'GET' || m === 'HEAD') && rawPath !== '$metadata' && rawPath !== '$batch') {   // (933) القراءة بالمسار الأوسع
     if (!queryOk(q, false)) return no('bad-query');
+    const fiM = /^([A-Za-z_]\w{0,60})(?:\(\))?$/.exec(rawPath);   // (934) FunctionImport قراءة من القائمة
+    if (fiM && FI_GET_OK[ctx.srv] && FI_GET_OK[ctx.srv].has(fiM[1])) {
+      o.ent = fiM[1];
+      const meth = cfg.fim && cfg.fim[ctx.srv] ? cfg.fim[ctx.srv][fiM[1]] : undefined;
+      if (m !== 'GET' || meth !== 'GET') return no('fi-method', ctx.srv + '/' + fiM[1] + ':' + (meth || 'unknown'));
+      o.ok = true; o.rule = 'fi-read'; return o;
+    }
     const rr = parseReadPath(rawPath); if (!rr) return no('bad-path', 'shape:' + pathShape(rawPath));
     o.ent = rr.segs[rr.segs.length - 1].name + (rr.suffix ? '/' + rr.suffix : '');
     for (const s of rr.segs) if (!readNameOk(ctx.srv, s.name, cfg)) return no('unknown-name', ctx.srv + '/' + s.name);
@@ -496,6 +517,20 @@ export function check(req, cfg = {}) {
     out.ok = true; out.rule = 'logoff'; return out;
   }
   if (read && RO_META_RE.test(path) && queryOk(u.search.slice(1), false)) { out.ok = true; out.rule = 'ro-meta'; return out; }   // (933)
+  const um = UM_RE.exec(path);
+  if (um && um[2] !== '$metadata') {   // (934) USERMANAGEMENT: قراءة بس (CurrentUser + EntitySets من $metadata بتاعها) — أي كتابة ⇒ منع (ووقف)
+    const srvU = um[1];
+    if (um[2] === '$batch') {
+      if (m !== 'POST' || xm !== null) return no('batch-verb');
+      const ops = parseBatch(body, hdr(h, 'content-type')); if (!ops) return no('bad-batch'); if (!ops.length) return no('empty-batch');
+      for (const op of ops) { const r = (op.method === 'GET' || op.method === 'HEAD') ? checkOp(op, { srv: srvU, batch: true, cfg }) : { m: op.method, ent: '', ok: false, rule: 'um-write', names: ['um-write'] }; out.ops.push(r); out.names.push(...r.names); }
+      const bad = out.ops.find((x) => !x.ok); out.readOnly = out.ops.every((x) => x.m === 'GET' || x.m === 'HEAD');
+      out.ok = !bad; out.rule = bad ? 'um-batch:' + bad.rule : 'um-batch'; return out;
+    }
+    if (!read) return no('um-write', 'um:' + srvU);
+    const op = checkOp({ method: m, url: um[2] + u.search, headers: h, body }, { srv: srvU, batch: false, cfg }); out.ops.push(op); out.names.push(...op.names);
+    out.ok = op.ok; out.rule = 'um:' + op.rule; return out;
+  }
   const od = ODATA_RE.exec(path);
   if (!od) {
     if (read && !BAD_PATH.test(path) && STATIC_PREFIXES.some((x) => path.startsWith(x))) { out.ok = true; out.rule = 'static'; return out; }
@@ -503,7 +538,10 @@ export function check(req, cfg = {}) {
     return no(read ? 'not-allowed-path' : 'not-odata', 'path:' + path.split('/').slice(0, 4).join('/'));
   }
   const srv = od[1];
-  if (!SERVICES.has(srv)) return no('service', 'srv:' + srv);
+  if (!SERVICES.has(srv)) {   // (934) خدمة مش معروفة: ممنوع دايماً — بس الـbatch بيتفك للتسجيل (أسماء) وعشان لو كله قراءة يبقى منع هادي
+    if (od[2] === '$batch' && m === 'POST' && xm === null) { const ops = parseBatch(body, hdr(h, 'content-type')); if (ops && ops.length) { out.readOnly = ops.every((o) => o.method === 'GET' || o.method === 'HEAD'); for (const o of ops.slice(0, 8)) out.names.push(nm(srv + '/' + o.method + ':' + pathShape(splitQuery(o.url)[0]))); } }
+    return no('service', 'srv:' + srv);
+  }
   if (od[2] === '') { if (read && queryOk(u.search.slice(1), false)) { out.ok = true; out.rule = 'service-root'; return out; } return no('root-write', 'root:' + srv); }   // (933) جذر الخدمة: GET/HEAD بس
   if (od[2] === '$batch') {
     if (m !== 'POST' || xm !== null) return no('batch-verb');

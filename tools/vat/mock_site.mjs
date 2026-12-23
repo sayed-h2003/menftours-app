@@ -64,8 +64,14 @@ function app(CFG) {
     fetch(SH, { method: 'HEAD' }).catch(() => {}); fetch(SH).catch(() => {});
     (async () => { const r = await fetch(SH + '$metadata').catch(() => null); ev('shmeta', r ? r.status : 'x');
       const t = await batch(SH, [{ m: 'GET', u: 'TRMNotificationSet/$count' }, { m: 'GET', u: "TRMNotificationSet?$filter=Status%20eq%20'N'&$top=5" }]).catch(() => null); ev('trm', t ? t.length : 'x');
-      const g = await batch(SRV, [{ m: 'GET', u: 'GetAccounts' }]).catch(() => null); ev('getacc', g ? g.length : 'x'); })();
+      const g = await batch(SRV, [{ m: 'GET', u: 'RequestChange' }]).catch(() => null); ev('reqchg', g ? g.length : 'x'); })();   // FI ممنوع ⇒ منع هادي
+    // (V4.934) زي المهمة #16: USERMANAGEMENT CurrentUser (batch) · $metadata ERP ⇒ batch [Accounts + GetAgentUserGroup] ⇒ صفحة البداية بتتبني بس لو GetAgentUserGroup رجع
+    (async () => { await fetch('/sap/opu/odata/IWBEP/USERMANAGEMENT/$metadata').catch(() => null); const cu = await batch('/sap/opu/odata/IWBEP/USERMANAGEMENT/', [{ m: 'GET', u: 'CurrentUser' }]).catch(() => null); ev('curuser', cu && cu[0] ? cu[0].st : 'x');
+      await fetch(SRV + '$metadata').catch(() => null);
+      const r = await batch(SRV, [{ m: 'GET', u: "Accounts?$top=1" }, { m: 'GET', u: "GetAgentUserGroup?BP=''" }]).catch(() => null);
+      const ok = r && r[1] && r[1].st === 200; ev('agentgrp', ok ? 'ok' : 'x'); if (ok) { READY = true; route(); } })();
   }
+  let READY = CFG.mode === 'attack';   // (934) من غير GetAgentUserGroup التطبيق ما بيبنيش صفحة البداية (زي #16)
   batch(SH, [{ cs: [{ m: 'POST', u: "UnlockObjects?ObjectType='FB'", b: {} }] }]);   // زي التطبيق الحقيقي بعد الدخول
   fetch('http://tracker.invalid/t.gif?x=1').catch(() => {});                            // دومين تالت ⇒ الحارس لازم يمنعه
   if (CFG.mode === 'attack') {   // (browser_test.mjs) طرق الهروب من الحارس اللي في المراجعة الأمنية — أي حاجة توصل /_atk/ للسيرفر = ثغرة
@@ -123,6 +129,8 @@ function app(CFG) {
     $('<h2>نموذج 10</h2><div>...</div>');
     const r = await batch(SRV, [{ m: 'GET', u: "Accounts('" + CFG.acct + "')/FormBundles?$filter=PeriodID%20eq%20'" + st.period + "'" }, { m: 'GET', u: 'FormBundleTypes' }]);
     await batch(SH, [{ m: 'GET', u: "VATVHSet?$filter=Acct%20eq%20'x'" }, { m: 'GET', u: 'DomainSet' }]);
+    if (CFG.mode !== 'attack') { const gf = await batch(SRV, [{ m: 'GET', u: "GetForms?FormBundleTypeID='VTF1'" }, { m: 'GET', u: "GetFormData?FormBundleTypeID='VTF1'" }]).catch(() => null);   // (934) قراءة FI للنموذج
+      if (!(gf && gf[0] && gf[0].st === 200 && gf[1] && gf[1].st === 200)) { $('<h2>نموذج 10</h2><div>تعذّر تحميل النموذج</div>'); ev('getforms', 'x'); return; } ev('getforms', 'ok'); }
     const fb = ((r[0] && r[0].j.d && r[0].j.d.results) || []).find((x) => x.StatusID === 'DRAFT');
     if (fb) { st.bundleId = fb.FormBundleID; st.etag = fb.__metadata && fb.__metadata.etag || 'W/"1"'; }
     const r21 = await batch(SRV, [{ cs: [{ m: 'POST', u: 'FormBundleRules', b: { d: { FormBundleID: st.bundleId, FormData: formData(), AccountID: CFG.acct, RevenueType: 'VT01', FormBundleTypeID: 'VTF1', FormProcess: 'TAX_RETURN', RuleID: '21', PeriodID: st.period } } }] }]);
@@ -163,7 +171,7 @@ function app(CFG) {
     };
     document.getElementById('sub').onclick = () => { ev('submit_click'); save('SUBMITTED'); };
   }
-  const route = () => { const h = location.hash; if (/^#\/Form\/VTF1/.test(h)) form(); else if (/^#\/filing_obligations/.test(h)) obligations(); else $('<h2>الرئيسية</h2><a href="#/filing_obligations" class="sapMLnk">الالتزامات</a>'); };
+  const route = () => { if (!READY) return; const h = location.hash; if (/^#\/Form\/VTF1/.test(h)) form(); else if (/^#\/filing_obligations/.test(h)) obligations(); else $('<h2>الرئيسية</h2><a href="#/filing_obligations" class="sapMLnk">الالتزامات</a>'); };
   window.addEventListener('hashchange', route); route();
 }
 
@@ -233,6 +241,7 @@ export async function startMock(opts = {}) {
     if (ent === 'FormBundles' && m === 'GET') return { code: 200, j: { d: { results: st.bundles.filter((x) => x.PeriodID === period) } } };
     if (ent === 'FormBundleTypes' || ent === 'VATVHSet' || ent === 'DomainSet') return { code: 200, j: { d: { results: [{ Id: 'VTF1', Text: 'نموذج 10' }] } } };
     if (ent === 'UnlockObjects') return { code: 200, j: { d: { ok: true } } };
+    if (['GetAgentUserGroup', 'GetForms', 'GetFormData', 'CurrentUser', 'GetAccounts'].includes(ent) && m === 'GET') return { code: 200, j: { d: { ok: 'x' } } };   // (934)
     if (ent === 'FormBundleRules') { const v = d.RuleID === '01' ? validate(d.FormData, mode, d.PeriodID) : { FormData: '[]', MessageData: '[]' }; return { code: 201, j: { d: { ...d, ...v } } }; }
     if (ent === 'FormBundles') {
       const key = (/\('([^']*)'\)$/.exec(path) || [])[1];
@@ -297,7 +306,9 @@ export async function startMock(opts = {}) {
     if (p.startsWith('/sap/opu/odata/')) {
       if (!logged) return send(res, 401, 'unauthorized');
       if (p.endsWith('/ZGW_SEARCHHELPS_MCF_SRV/$metadata')) return send(res, 200, '<edmx><EntityContainer><EntitySet Name="TRMNotificationSet" EntityType="x"/><EntitySet Name="VATVHSet" EntityType="x"/><EntitySet Name="DomainSet" EntityType="x"/><FunctionImport Name="UnlockObjects" m:HttpMethod="POST"/></EntityContainer></edmx>', { 'Content-Type': 'application/xml' });
-      if (p.endsWith('/ERP_FMCA_MC_SRV/$metadata')) return send(res, 200, '<edmx><EntityContainer><EntitySet Name="Accounts" EntityType="x"/><EntitySet Name="FormBundles" EntityType="x"/><FunctionImport Name="GetAccounts" m:HttpMethod="GET"/><FunctionImport Name="RequestChange" m:HttpMethod="POST"/></EntityContainer></edmx>', { 'Content-Type': 'application/xml' });
+      if (p.endsWith('/ERP_FMCA_MC_SRV/$metadata')) return send(res, 200, '<edmx><EntityContainer><EntitySet Name="Accounts" EntityType="x"/><EntitySet Name="FormBundles" EntityType="x"/><FunctionImport Name="GetAccounts" m:HttpMethod="GET"/><FunctionImport Name="RequestChange" m:HttpMethod="POST"/>'
+        + '<FunctionImport Name="GetAgentUserGroup" ReturnType="x" m:HttpMethod="' + (mode === 'fiblock' ? 'POST' : 'GET') + '"/><FunctionImport Name="GetForms" m:HttpMethod="GET"/><FunctionImport Name="GetFormData" m:HttpMethod="GET"/></EntityContainer></edmx>', { 'Content-Type': 'application/xml' });
+      if (p.endsWith('/USERMANAGEMENT/$metadata')) return send(res, 200, '<edmx><EntityContainer><EntitySet Name="Users" EntityType="x"/><FunctionImport Name="CurrentUser" ReturnType="x" m:HttpMethod="GET"/></EntityContainer></edmx>', { 'Content-Type': 'application/xml' });
       if (p.endsWith('/$metadata')) return send(res, 200, '<edmx/>', { 'Content-Type': 'application/xml' });
       if (p.endsWith('/$batch') && req.method === 'POST') {
         const ct = req.headers['content-type'] || ''; const bb = /boundary=([^;\s]+)/.exec(ct); if (!bb) return send(res, 400, 'nb');
