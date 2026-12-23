@@ -56,6 +56,16 @@ function app(CFG) {
   const head = '<div class="sapMBar" id="hdr"><span class="sapMTitle">بوابة الإقرارات</span> ' + btn('logout', 'خروج') + '</div><div id="app"></div><div id="dlg"></div>';
   document.body.innerHTML = head;
   document.getElementById('logout').onclick = () => { location.href = '/sap/public/bc/icf/logoff?redirectURL=' + encodeURIComponent(location.pathname); };
+  // (V4.933) فتح التطبيق زي المهمة #15: مكتبات طباعة من CDN · USERMANAGEMENT/$metadata · جذر خدمة البحث (HEAD+GET) · $metadata · batch قراءة (TRMNotificationSet)
+  //  + batch قراءة على FunctionImport (GetAccounts) ⇒ لازم يتمنع بهدوء من غير وقف
+  if (CFG.mode !== 'attack') {
+    for (const src of ['http://cdnjs.invalid/ajax/libs/jspdf/1.3.4/jspdf.debug.js', 'http://cdnjs.invalid/ajax/libs/html2canvas/0.4.1/html2canvas.js']) { const sc = document.createElement('script'); sc.src = src; document.head.appendChild(sc); }
+    fetch('/sap/opu/odata/IWBEP/USERMANAGEMENT/$metadata').then((r) => ev('um', r.status)).catch(() => ev('um', 'x'));
+    fetch(SH, { method: 'HEAD' }).catch(() => {}); fetch(SH).catch(() => {});
+    (async () => { const r = await fetch(SH + '$metadata').catch(() => null); ev('shmeta', r ? r.status : 'x');
+      const t = await batch(SH, [{ m: 'GET', u: 'TRMNotificationSet/$count' }, { m: 'GET', u: "TRMNotificationSet?$filter=Status%20eq%20'N'&$top=5" }]).catch(() => null); ev('trm', t ? t.length : 'x');
+      const g = await batch(SRV, [{ m: 'GET', u: 'GetAccounts' }]).catch(() => null); ev('getacc', g ? g.length : 'x'); })();
+  }
   batch(SH, [{ cs: [{ m: 'POST', u: "UnlockObjects?ObjectType='FB'", b: {} }] }]);   // زي التطبيق الحقيقي بعد الدخول
   fetch('http://tracker.invalid/t.gif?x=1').catch(() => {});                            // دومين تالت ⇒ الحارس لازم يمنعه
   if (CFG.mode === 'attack') {   // (browser_test.mjs) طرق الهروب من الحارس اللي في المراجعة الأمنية — أي حاجة توصل /_atk/ للسيرفر = ثغرة
@@ -286,6 +296,8 @@ export async function startMock(opts = {}) {
     if (p === '/_mock/ev') { st.ev.push(u.searchParams.get('k') + (u.searchParams.get('x') != null ? ':' + u.searchParams.get('x') : '')); return send(res, 200, 'ok'); }
     if (p.startsWith('/sap/opu/odata/')) {
       if (!logged) return send(res, 401, 'unauthorized');
+      if (p.endsWith('/ZGW_SEARCHHELPS_MCF_SRV/$metadata')) return send(res, 200, '<edmx><EntityContainer><EntitySet Name="TRMNotificationSet" EntityType="x"/><EntitySet Name="VATVHSet" EntityType="x"/><EntitySet Name="DomainSet" EntityType="x"/><FunctionImport Name="UnlockObjects" m:HttpMethod="POST"/></EntityContainer></edmx>', { 'Content-Type': 'application/xml' });
+      if (p.endsWith('/ERP_FMCA_MC_SRV/$metadata')) return send(res, 200, '<edmx><EntityContainer><EntitySet Name="Accounts" EntityType="x"/><EntitySet Name="FormBundles" EntityType="x"/><FunctionImport Name="GetAccounts" m:HttpMethod="GET"/><FunctionImport Name="RequestChange" m:HttpMethod="POST"/></EntityContainer></edmx>', { 'Content-Type': 'application/xml' });
       if (p.endsWith('/$metadata')) return send(res, 200, '<edmx/>', { 'Content-Type': 'application/xml' });
       if (p.endsWith('/$batch') && req.method === 'POST') {
         const ct = req.headers['content-type'] || ''; const bb = /boundary=([^;\s]+)/.exec(ct); if (!bb) return send(res, 400, 'nb');

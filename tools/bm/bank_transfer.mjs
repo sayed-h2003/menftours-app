@@ -729,6 +729,44 @@ async function formReadyCheck(tx, RRX) {
   pre.ok = !pre.backdrop && !pre.errors.length;
   return pre;
 }
+// (934 · #526) المبلغ: البنك شافه فاضي رغم إن الخطوة قالت ok (fill ما وصلش للفورم) ⇒ كتابة حقيقية (focus + مسح + كتابة حرف حرف + Tab)
+//  ⇒ تأكيد من الصفحة نفسها (القيمة = المبلغ بعد شيل الفواصل/المسافات · مفيش خطأ تحت الخانة · Angular مش ng-invalid) ⇒ وإلا مرة تانية بـfill + أحداث input/change/blur
+//  التقرير: الطريقة + ok + الطول + match بس (من غير القيمة)
+async function amountCheck(amt) {
+  return page.locator('[data-bmdry-amt="1"]').first().evaluate((el, a) => {
+    const vis = (e) => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length);
+    const v = String(el.value || '').replace(/[٠-٩]/g, (c) => String(c.charCodeAt(0) - 0x660)).replace(/[٬,\s]/g, '').replace(/٫/g, '.');
+    const match = v !== '' && isFinite(Number(v)) && Math.abs(Number(v) - Number(a)) < 0.005;
+    const cls = String(el.className || '') + ' ' + String((el.closest('mat-form-field, .mat-mdc-form-field, .form-group') || {}).className || '');
+    const ng = /\bng-invalid\b/.test(cls) ? 'invalid' : /\bng-valid\b/.test(cls) ? 'valid' : '';
+    const box = el.closest('mat-form-field, .mat-mdc-form-field, .form-group, .form-field');   // حاوية الخانة بس (مش الفورم كله — أخطاء خانات تانية مش بتاعته)
+    let err = !!(box && [...box.querySelectorAll('mat-error, .mat-mdc-form-field-error, .invalid-feedback, .error-message, .field-error')].some(vis));
+    for (let n = el.nextElementSibling, i = 0; !err && n && i < 3; n = n.nextElementSibling, i++) if (vis(n) && n.matches('mat-error, .mat-error, .invalid-feedback, .error-message, .field-error')) err = true;
+    return { len: String(el.value || '').length, match, ng, dirty: /\bng-dirty\b/.test(cls) || undefined, err, ok: match && !err && ng !== 'invalid' };
+  }, amt).catch(() => ({ len: 0, match: false, err: true, ok: false, read: 'fail' }));
+}
+async function writeAmount(loc, amt) {
+  const v = Number(amt).toFixed(2);
+  await loc.evaluate((e) => { document.querySelectorAll('[data-bmdry-amt]').forEach((x) => x.removeAttribute('data-bmdry-amt')); e.setAttribute('data-bmdry-amt', '1'); }).catch(() => {});
+  const l = page.locator('[data-bmdry-amt="1"]').first();
+  let how = 'type';
+  if (DRY && env.BM_TF_AMT_FILL_ONLY === '1') {   // اختبار بس: الطريقة القديمة (fill) ⇒ نتأكد إن الفحص بيكشفها
+    await l.fill(v).catch(() => {}); await l.blur().catch(() => {}); await sleep(600); return { how: 'fill-only', ...(await amountCheck(amt)) };
+  }
+  try {
+    await l.focus(); await l.fill('').catch(() => {});
+    await page.keyboard.press('Control+A').catch(() => {}); await page.keyboard.press('Backspace').catch(() => {});
+    await l.pressSequentially(v, { delay: 60 }); await page.keyboard.press('Tab');
+  } catch (e) { if (e instanceof Stop) throw e; how = 'type-err'; }
+  await sleep(600);
+  let r = await amountCheck(amt);
+  if (!r.ok) {   // مرة تانية بطريقة تانية
+    how += '+fill';
+    try { await l.fill(v); await l.evaluate((e) => { for (const t of ['input', 'change']) e.dispatchEvent(new Event(t, { bubbles: true })); e.dispatchEvent(new Event('blur')); e.dispatchEvent(new FocusEvent('focusout', { bubbles: true })); }); } catch (e) { if (e instanceof Stop) throw e; }
+    await sleep(600); r = await amountCheck(amt);
+  }
+  return { how, ...r };
+}
 async function fillIn(c, v) { const l = ctl(c); await l.fill(''); await l.fill(String(v)); await l.blur().catch(() => {}); await sleep(500); }   // blur (مش Tab/Enter): من غير ما التركيز يروح لزرار
 // (929) شروط خانة السبب (المحلي): النوع (قايمة/نص) + الاختيارات + maxlength/minlength/pattern + required + نص المساعدة/التحقق جنبها — من غير قيم مكتوبة ومن غير أي طلب
 async function reasonRules(c) {
@@ -808,7 +846,8 @@ async function dryRun(tx, base) {
   // ③ المبلغ + ④ الوصف
   cs = await controls();
   const cm = find(cs, /amount|مبلغ/i, false);
-  if (!cm) st('amount', 'not-found'); else { await fillIn(cm, Number(tx.amount).toFixed(2)); st('amount', 'ok'); }
+  if (!cm) st('amount', 'not-found');
+  else { const a = await writeAmount(ctl(cm), tx.amount); R.dry.amount = { how: a.how, ok: a.ok, len: a.len, match: a.match, ng: a.ng || undefined, err: a.err }; st('amount', a.ok ? 'ok' : 'not-verified'); }   // (934) ok بعد التأكيد من الصفحة بس
   const RRX = /reason|purpose|desc|narrat|remark|comment|note|detail|memo|سبب|غرض|الغرض|وصف|بيان|ملاحظ|تفاصيل/i;
   const cr = cs.find((c) => RRX.test(c.lab) && !(c === cm));
   const rsn = String(tx.reason || '').trim();
@@ -824,6 +863,9 @@ async function dryRun(tx, base) {
   }
   await sleep(1500);
   // (932) قبل «استمر»: مفيش درج مفتوح ومفيش أخطاء في الفورم (والوصف لو البنك طالبه)
+  // (934) المبلغ لسه مكتوب؟ (ممكن يتمسح بعد اختيار المستفيد/الحساب) ⇒ كتابة تانية مرة واحدة
+  if (cm) { if (!(await page.locator('[data-bmdry-amt="1"]').count().catch(() => 0))) await page.locator('input[formcontrolname="amount"], input#amount').filter({ visible: true }).first().evaluate((e) => e.setAttribute('data-bmdry-amt', '1')).catch(() => {});
+    const a0 = await amountCheck(tx.amount); if (!a0.ok) { let al = page.locator('[data-bmdry-amt="1"]').first(); if (!(await al.count().catch(() => 0))) al = page.locator('input[formcontrolname="amount"], input#amount').filter({ visible: true }).first(); const a = await writeAmount(al, tx.amount); R.dry.amount_reset = true; R.dry.amount_re = { how: a.how, ok: a.ok, len: a.len, match: a.match, was_len: a0.len }; st('amount', a.ok ? 'ok' : 'not-verified', { re: true }); } }
   R.dry.pre = await formReadyCheck(tx, RRX);
   if (R.dry.pre.reason_forced) st('reason', 'ok', { from: 'bank-required' });
   await shot('filled');

@@ -38,6 +38,30 @@ const gets = [{ m: 'GET', u: "Accounts('7000123456')/FilingObligations?$skip=0&$
 const D77 = { draftId: 'FB77' };
 
 console.log('▶ الدومينات والمسارات الثابتة');
+// (V4.933) فتح التطبيق زي المهمة #15: قراءات بس — والكتابة/الـFI لسه ممنوعة
+{
+  const MD = { sets: { ZGW_SEARCHHELPS_MCF_SRV: new Set(G.entitySets('<EntitySet Name="TRMNotificationSet"/><EntitySet Name="UnlockObjectsSet"/><EntitySet Name="VATVHSet"/>')), ERP_FMCA_MC_SRV: new Set(['Accounts', 'RequestChange']) },
+    fi: { ZGW_SEARCHHELPS_MCF_SRV: new Set(['UnlockObjects']), ERP_FMCA_MC_SRV: new Set(['GetAccounts', 'RequestChange']) } };
+  ok(G.check({ method: 'GET', url: SITE + '/sap/opu/odata/IWBEP/USERMANAGEMENT/$metadata' }).rule === 'ro-meta' && G.check({ method: 'HEAD', url: SITE + '/sap/opu/odata/IWBEP/USERMANAGEMENT/' }).ok, 'USERMANAGEMENT: $metadata + الجذر (قراءة) مسموحين');
+  ok(!G.check({ method: 'GET', url: SITE + '/sap/opu/odata/IWBEP/USERMANAGEMENT/Users' }).ok && !G.check({ method: 'POST', url: SITE + '/sap/opu/odata/IWBEP/USERMANAGEMENT/$batch', headers: { 'content-type': 'multipart/mixed; boundary=b' }, body: '--b--' }).ok && !G.check({ method: 'POST', url: SITE + '/sap/opu/odata/IWBEP/USERMANAGEMENT/$metadata', body: '' }).ok, 'USERMANAGEMENT: كيانات/batch/POST ممنوعين');
+  ok(G.check({ method: 'HEAD', url: SITE + SH }).rule === 'service-root' && G.check({ method: 'GET', url: SITE + SH }).rule === 'service-root' && G.check({ method: 'GET', url: SITE + SRV + '?sap-client=300' }).ok, 'جذر الخدمة GET/HEAD مسموح');
+  ok(G.check({ method: 'POST', url: SITE + SH, headers: { 'content-type': J }, body: '{}' }).rule === 'root-write', 'POST على جذر الخدمة ممنوع');
+  let rb = post(SH + '$batch', batch([{ m: 'GET', u: 'TRMNotificationSet/$count' }, { m: 'GET', u: "TRMNotificationSet?$filter=Status%20eq%20'N'&$top=5" }, { m: 'GET', u: "TRMNotificationSet(guid'0050-56a1')" }]), {}, MD);
+  ok(rb.ok && rb.rule === 'batch' && rb.readOnly === true, 'batch قراءة على EntitySet من $metadata (TRMNotificationSet + $count + مفتاح guid) مسموح ' + rb.rule);
+  rb = post(SH + '$batch', batch([{ m: 'GET', u: 'TRMNotificationSet/$count' }]));
+  ok(!rb.ok && rb.rule === 'batch:unknown-name' && rb.readOnly === true, 'من غير $metadata ⇒ ممنوع (readOnly ⇒ منع هادي) ' + rb.rule);
+  rb = post(SRV + '$batch', batch([{ m: 'GET', u: 'GetAccounts' }]), {}, MD);
+  ok(!rb.ok && rb.rule === 'batch:unknown-name' && rb.readOnly, 'GET على FunctionImport (GetAccounts) ممنوع');
+  rb = post(SRV + '$batch', batch([{ m: 'GET', u: "RequestChange?x='1'" }]), {}, MD);
+  ok(!rb.ok, 'RequestChange ممنوع حتى لو اسمه ظهر كـEntitySet (FI + اسم خطر)');
+  ok(!post(SH + '$batch', batch([{ m: 'GET', u: 'UnlockObjectsSet' }]), {}, MD).ok, 'اسم فيه unlock ممنوع في القراءة الموسّعة');
+  rb = post(SH + '$batch', batch([{ m: 'GET', u: 'TRMNotificationSet' }, { cs: [{ m: 'POST', u: 'TRMNotificationSet', b: { d: {} } }] }]), {}, MD);
+  ok(!rb.ok && rb.readOnly === false, 'batch فيه كتابة ⇒ ممنوع ومش readOnly (يوقف)');
+  rb = post(SH + '$batch', batch([{ m: 'GET', u: 'TRMNotificationSet/a/b/c' }, { m: 'GET', u: 'TRMNotificationSet(1)/$links/x' }]), {}, MD);
+  ok(!rb.ok && rb.ops[0].rule === 'bad-path' && rb.names.some((n) => /^shape:TRMNotificationSet\/a\/b\/c/.test(n)), 'مسار أعمق ⇒ bad-path وشكل المسار (من غير قيم) في names ' + JSON.stringify(rb.names));
+  ok(get(SH + 'TRMNotificationSet(1)', {}, MD).ok && !get(SH + 'TRMNotificationSet(1)', {}, {}).ok, 'GET مباشر: مفتاح رقمي مسموح بعد $metadata بس');
+  ok(post(SH + '$batch', batch([{ cs: [{ m: 'POST', u: "UnlockObjects?ObjectType='FB'", b: {} }] }]), {}, MD).ok, 'UnlockObjects (الكتابة الوحيدة على البحث) زي ما هي');
+}
 ok(get('/sap/bc/ui5_ui5/sap/ZETA_MCFAPP/index.html').ok, 'GET صفحة التطبيق (ui5_ui5) مسموح');
 ok(G.check({ method: 'HEAD', url: SITE + '/sap/public/bc/ui5_ui5/1/resources/sap-ui-core.js' }).ok, 'HEAD على /sap/public/ مسموح');
 ok(G.check({ method: 'GET', url: 'https://fpascs.eta.gov.eg/sap/public/bc/ui5/x.js' }).ok, 'نفس الموقع على بورت تاني (GET ثابت) مسموح');

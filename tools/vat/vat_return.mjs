@@ -96,7 +96,9 @@ async function guardRoute(route) {
   if (!res.ok) {
     noteBlock({ m: res.m, p: res.p, rule: res.rule, ops: res.ops.filter((o) => !o.ok).map(G.opBrief).slice(0, 5) });
     for (const nm of res.names || []) bump(R.guard.blocked_names, nm);
-    if (res.kind === 'site' && res.m !== 'GET' && res.m !== 'HEAD') WRITE_BLOCKED++;
+    // (933) قراءة ممنوعة (GET/HEAD أو batch كله GET) ⇒ إلغاء الطلب وتسجيله من غير وقف — الكتابة بس هي اللي بتوقف المهمة
+    if (res.kind === 'site' && res.m !== 'GET' && res.m !== 'HEAD' && !res.readOnly) WRITE_BLOCKED++;
+    else bump(R.guard, 'quiet_blocked');
     log('BLOCK ' + res.m + ' ' + res.p + ' (' + res.rule + ')');
     return route.abort('blockedbyclient');
   }
@@ -110,6 +112,10 @@ async function guardRoute(route) {
   let resp;
   try { resp = await route.fetch({ maxRedirects: 0 }); } catch (e) { return route.abort('failed').catch(() => {}); }
   const st = resp.status();
+  if (res.rule === 'direct:metadata' && st === 200) {   // (933) أسماء EntitySets/FunctionImports من $metadata قبل ما الصفحة تشوفه ⇒ قراءة الكيانات دي مسموحة (مش الـFI)
+    try { const srv = (/\/sap\/opu\/odata\/sap\/([A-Za-z0-9_]+)\/\$metadata$/.exec(new URL(rq.url()).pathname) || [])[1];
+      if (srv) { const t = (await resp.body()).toString('utf8'); GCFG.sets = GCFG.sets || {}; GCFG.fi = GCFG.fi || {}; GCFG.sets[srv] = new Set(G.entitySets(t)); GCFG.fi[srv] = new Set(G.functionImports(t)); R.guard.sets = R.guard.sets || {}; R.guard.sets[srv] = GCFG.sets[srv].size; } } catch { /* */ }
+  }
   if (res.rule === 'saml-acs' && st < 400) GCFG.acsOk = (GCFG.acsOk || 0) + 1;   // (932) استقبال SAML نجح ⇒ رجوع واحد لمدخل التطبيق مسموح
   if ([301, 302, 303, 307, 308].includes(st)) {
     let to = ''; try { to = new URL(resp.headers().location || '', rq.url()).href; } catch { /* */ }

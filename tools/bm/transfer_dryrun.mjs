@@ -145,6 +145,22 @@ async function scenario(name, sc, env, check) {
   await scenario('🚀 (932) من الشاشة: البنك طالب الوصف ⇒ «تحويل» ⇒ تقديم', { mode: 'tx', kind: 'ibm', otp: T.otp, noReason: true, sub: { on: true, benefCheck: true, reasonReq: true } }, SUBENV, ({ st, f, rep }) => {
     ok(f.p_st === 'ok' && rep.tx.st === 'submitted' && rep.dry.pre.reason_forced === true && !/cont-invalid/.test(st.traces.join(',')), 'الوصف اتكتب قبل «استمر» ⇒ submitted (' + f.p_stop + ' ' + JSON.stringify(rep.dry.pre) + ')');
   });
+  // ═══ (934 · #526) المبلغ: كتابة حقيقية + تأكيد من الصفحة · اتمسح بعد المستفيد ⇒ كتابة تانية ═══
+  await scenario('🧪 (934) جاف: خانة المبلغ بتاخد الكتابة الحقيقية بس ⇒ type ⇒ amount_ok', { dry: true, kind: 'ibm', sub: { benefCheck: true, amtTypeOnly: true } }, DRYENV, ({ f, rep }) => {
+    const a = rep.dry.amount || {};
+    ok(f.p_st === 'ok' && a.how === 'type' && a.ok === true && a.match === true && a.len > 0 && rep.dry.pre.ok && !rep.dry.amount_reset, 'type ⇒ ok (' + JSON.stringify(a) + ')');
+    ok(!JSON.stringify(rep.dry.amount).includes(String(T.amount)), 'من غير القيمة');
+  });
+  await scenario('🚀 (934) من الشاشة: المبلغ بالكتابة الحقيقية ⇒ تقديم', { mode: 'tx', kind: 'ibm', otp: T.otp, sub: { on: true, benefCheck: true, amtTypeOnly: true } }, SUBENV, ({ st, f, rep }) => {
+    ok(f.p_st === 'ok' && rep.tx.st === 'submitted' && rep.tx.review.amount === true && !/cont-invalid/.test(st.traces.join(',')), 'submitted + المراجعة شافت المبلغ (' + f.p_stop + ')');
+  });
+  await scenario('🚀 (934) من الشاشة: المبلغ اتمسح بعد المستفيد ⇒ اتكتب تاني قبل «استمر» ⇒ تقديم', { mode: 'tx', kind: 'ibm', otp: T.otp, sub: { on: true, benefCheck: true, amtResetOnBenef: true } }, SUBENV, ({ st, f, rep }) => {
+    ok(f.p_st === 'ok' && rep.tx.st === 'submitted' && rep.dry.amount_reset === true && rep.dry.amount_re.ok === true && rep.dry.amount_re.was_len === 0, 'amount_reset + submitted (' + f.p_stop + ' ' + JSON.stringify(rep.dry.amount_re) + ')');
+  });
+  await scenario('🧪 (934) جاف: الطريقة القديمة (fill) كانت بتسيب المبلغ فاضي في الخانة دي — الفحص بيكشفه', { dry: true, kind: 'ibm', sub: { benefCheck: true, amtTypeOnly: true } }, { ...DRYENV, BM_TF_AMT_FILL_ONLY: '1' }, ({ f, rep }) => {
+    const v = Object.fromEntries(rep.dry.steps.map((x) => [x.s, x]));
+    ok(v.amount.st === 'not-verified' && rep.dry.amount.match === false && f.p_st !== 'ok', 'fill بس ⇒ not-verified (' + JSON.stringify(rep.dry.amount) + ' ' + f.p_stop + ')');
+  });
   // ═══ (933 · #525) خطأ «هذا الحقل…» من غير اسم: «الان/جدول» من غير اختيار ⇒ «الان» · خانة مش معروفة ⇒ وقوف بالاسم ═══
   await scenario('🧪 (933) جاف: «الان/جدول» من غير اختيار ⇒ «الان» ⇒ الفورم جاهز ⇒ قبل التأكيد', { dry: true, kind: 'ibm', noReason: true, sub: { benefCheck: true, schedNone: true } }, DRYENV, ({ f, rep }) => {
     const p = rep.dry.pre || {};

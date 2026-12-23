@@ -304,6 +304,32 @@ export function checkBody(text, ent, ctype) {
 
 // ═════════ المسار النسبي جوه الخدمة ⇒ {special, segs:[{name,key,kname}]} أو null — صارم ═════════
 const SEG_RE = /^([A-Za-z_][A-Za-z0-9_]{0,60})(?:\('([^'\/\\%#;?()]*)'\)|\(([A-Za-z_][A-Za-z0-9_]{0,40})='([^'\/\\%#;?()]*)'\))?$/;
+// (V4.933 · vat933) مسار قراءة أوسع (GET/HEAD بس): لحد 3 أجزاء · مفاتيح بأي نوع (رقم/guid'…'/مركّبة) · لاحقة $count/$value — الاسم لسه لازم يعدّي على القائمة
+const RSEG_RE = /^([A-Za-z_][A-Za-z0-9_]{0,60})(?:\(([^()\/\\%#;?]{0,200})\))?$/;
+export function parseReadPath(rel) {
+  const r = String(rel); if (!r || BAD_PATH.test(r) || r.startsWith('/') || r.endsWith('/')) return null;
+  const parts = r.split('/'); let suffix = '';
+  if (parts.length > 1 && /^\$(count|value)$/.test(parts[parts.length - 1])) suffix = parts.pop();
+  if (!parts.length || parts.length > 3) return null;
+  const segs = []; for (const x of parts) { const m = RSEG_RE.exec(x); if (!m) return null; segs.push({ name: m[1] }); }
+  return { segs, suffix };
+}
+// شكل المسار من غير قيم (للتسجيل لما يتمنع): المفاتيح ⇒ (:k) · الأرقام ⇒ #
+export const pathShape = (rel) => String(rel || '').split('?')[0].replace(/\([^)]*\)/g, '(:k)').replace(/\d{4,}/g, '#').slice(0, 60);
+// EntitySets من $metadata (الأسماء بس) — القراءة عليها مسموحة لو مش FunctionImport ومش اسم خطر
+export function entitySets(xml) {
+  const out = []; const re = /<(?:\w+:)?EntitySet\b[^>]*?\bName="([A-Za-z_]\w{0,60})"/g; let x;
+  while ((x = re.exec(String(xml || ''))) && out.length < 300) out.push(x[1]);
+  return out;
+}
+const DANGER_NAME = /submit|send|approve|delete|remove|request|change|unlock|lock|create|update|post|file|cancel|sign/i;
+export function readNameOk(srv, name, cfg = {}) {
+  if (READ_SETS.has(name)) return true;
+  const sets = cfg.sets && cfg.sets[srv], fi = cfg.fi && cfg.fi[srv];
+  return !!(sets && sets.has(name) && !(fi && fi.has(name)) && !DANGER_NAME.test(name));
+}
+// خدمات قراءة بس (الجذر + $metadata · من غير batch ولا كيانات): USERMANAGEMENT بيتطلب وقت فتح التطبيق
+const RO_META_RE = /^\/sap\/opu\/odata\/IWBEP\/USERMANAGEMENT\/(\$metadata)?$/;
 export function parseResPath(rel) {
   const r = String(rel); if (!r || BAD_PATH.test(r) || r.startsWith('/') || r.endsWith('/')) return null;
   if (r === '$batch' || r === '$metadata') return { special: r, segs: [] };
@@ -337,14 +363,21 @@ export function checkOp(op, ctx) {
   if (m === 'DELETE') return no('delete');
   const [rawPath, q] = splitQuery(op.url);
   if (ctx.batch && (/^[a-z][a-z0-9+.-]*:/i.test(rawPath) || rawPath.startsWith('/'))) return no('abs-path');
-  const res = parseResPath(rawPath); if (!res) return no('bad-path', 'path:' + String(rawPath).split(/[(/?]/)[0]);
+  if ((m === 'GET' || m === 'HEAD') && rawPath !== '$metadata' && rawPath !== '$batch') {   // (933) القراءة بالمسار الأوسع
+    if (!queryOk(q, false)) return no('bad-query');
+    const rr = parseReadPath(rawPath); if (!rr) return no('bad-path', 'shape:' + pathShape(rawPath));
+    o.ent = rr.segs[rr.segs.length - 1].name + (rr.suffix ? '/' + rr.suffix : '');
+    for (const s of rr.segs) if (!readNameOk(ctx.srv, s.name, cfg)) return no('unknown-name', ctx.srv + '/' + s.name);
+    o.ok = true; o.rule = 'read'; return o;
+  }
+  const res = parseResPath(rawPath); if (!res) return no('bad-path', 'shape:' + pathShape(rawPath));
   if (res.special === '$batch') return no('nested-batch');
   const segs = res.segs, last = segs[segs.length - 1] || { name: res.special, key: null };
   o.ent = last.name;
   if (m === 'GET' || m === 'HEAD') {
     if (!queryOk(q, false)) return no('bad-query');
     if (res.special === '$metadata') { if (ctx.batch) return no('metadata-in-batch'); o.ok = true; o.rule = 'metadata'; return o; }
-    for (const s of segs) if (!READ_SETS.has(s.name)) return no('unknown-name', ctx.srv + '/' + s.name);
+    for (const s of segs) if (!readNameOk(ctx.srv, s.name, cfg)) return no('unknown-name', ctx.srv + '/' + s.name);
     o.ok = true; o.rule = 'read'; return o;
   }
   // ── كتابة ──
@@ -462,6 +495,7 @@ export function check(req, cfg = {}) {
     for (const [k, v] of u.searchParams) if (!(k === 'redirectURL' && (v === '' || v === APP_PATH)) && !QPARAM_OK.has(k)) return no('logoff-redirect', 'logoff?' + k);
     out.ok = true; out.rule = 'logoff'; return out;
   }
+  if (read && RO_META_RE.test(path) && queryOk(u.search.slice(1), false)) { out.ok = true; out.rule = 'ro-meta'; return out; }   // (933)
   const od = ODATA_RE.exec(path);
   if (!od) {
     if (read && !BAD_PATH.test(path) && STATIC_PREFIXES.some((x) => path.startsWith(x))) { out.ok = true; out.rule = 'static'; return out; }
@@ -470,6 +504,7 @@ export function check(req, cfg = {}) {
   }
   const srv = od[1];
   if (!SERVICES.has(srv)) return no('service', 'srv:' + srv);
+  if (od[2] === '') { if (read && queryOk(u.search.slice(1), false)) { out.ok = true; out.rule = 'service-root'; return out; } return no('root-write', 'root:' + srv); }   // (933) جذر الخدمة: GET/HEAD بس
   if (od[2] === '$batch') {
     if (m !== 'POST' || xm !== null) return no('batch-verb');
     if (!queryOk(u.search.slice(1), true)) return no('bad-query');
@@ -479,6 +514,7 @@ export function check(req, cfg = {}) {
     let cfgL = cfg;   // أكتر من إنشاء مسودة في نفس الطلب ⇒ التاني بيتمنع (draft-exists)
     for (const op of ops) { const r = checkOp(op, { srv, batch: true, cfg: cfgL }); out.ops.push(r); out.names.push(...r.names); if (r.ok && r.rule === 'draft-create') cfgL = { ...cfgL, created: true }; }
     const bad = out.ops.find((x) => !x.ok);
+    out.readOnly = out.ops.every((x) => x.m === 'GET' || x.m === 'HEAD');   // (933) batch قراءة بس ⇒ لو اتمنع يتسجّل من غير وقف
     out.ok = !bad; out.rule = bad ? 'batch:' + bad.rule : 'batch'; return out;
   }
   const op = checkOp({ method: m, url: od[2] + u.search, headers: h, body }, { srv, batch: false, cfg }); out.ops.push(op); out.names.push(...op.names);

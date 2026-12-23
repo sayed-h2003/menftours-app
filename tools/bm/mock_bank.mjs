@@ -398,13 +398,21 @@ function renderFormV2(app) {
   if (S9.schedNone) { const r0 = document.querySelector('input[name="isSchedule"]').closest('label');
     r0.outerHTML = '<div class="form-group sched"><label class="r"><input type="radio" name="isSchedule" value="now"> الان</label> <label class="r"><input type="radio" name="isSchedule" value="later"> جدول</label></div>'; }
   if (S9.otherReq) H('rs').insertAdjacentHTML('afterend', '<div class="form-group oth"><label for="irf">مرجع داخلي</label><input id="irf" name="internalRef" type="text"></div>');
+  // (934 · #526) amtTypeOnly: خانة المبلغ بتاخد الكتابة الحقيقية بس (القيمة من keydown — fill بيرجع فاضي) + خطأ تحتها لو فاضية
+  //  amtResetOnBenef: بعد اختيار المستفيد، أول ما المبلغ يتكتب ويسيب الخانة بيتمسح بعد 1.2 ث (الفورم بيعيد تحميل نفسه) — مرة واحدة
+  if (S9.amtTypeOnly) { let model = ''; const am = H('am');
+    am.addEventListener('keydown', (e) => { if (e.key === 'Backspace') model = (am.selectionStart === 0 && am.selectionEnd === am.value.length) ? '' : model.slice(0, -1); else if (e.key.length === 1 && !e.ctrlKey) model += e.key; });
+    am.addEventListener('input', () => { if (am.value !== model) am.value = model; upd(); });
+    am.addEventListener('blur', () => { fErr2(!am.value.trim()); }); }
+  function fErr2(on) { let e = H('amErr'); if (on && !e) H('am').insertAdjacentHTML('afterend', '<div id="amErr" class="field-error">هذا الحقل لا يجب أن يكون فارغاً</div>'); if (!on && e) e.remove(); }
+  if (S9.amtResetOnBenef) { let done = false; H('am').addEventListener('blur', () => { if (done || !sel.b || !H('am').value) return; done = true; setTimeout(() => { H('am').value = ''; H('am').dispatchEvent(new Event('input')); upd(); }, 1200); }); }
   const schedOk = () => !S9.schedNone || !!document.querySelector('input[name="isSchedule"]:checked');
   const fErr = (box, on) => { const g = document.querySelector(box); if (!g) return; let e = g.querySelector('.field-error'); if (on && !e) g.insertAdjacentHTML('beforeend', '<div class="field-error">هذا الحقل لا يجب أن يكون فارغاً</div>'); if (!on && e) e.remove(); };
   H('tf').addEventListener('focusout', () => { setTimeout(() => { fErr('.sched', !schedOk()); if (S9.otherReq) fErr('.oth', !H('irf').value.trim()); }, 0); });
   H('tf').addEventListener('change', () => { fErr('.sched', !schedOk()); });
   const rsErr = (on) => { let e = H('rsErr'); if (on && !e) H('rs').insertAdjacentHTML('afterend', '<mat-error id="rsErr" class="mat-error">هذا الحقل لا يجب أن يكون فارغاً</mat-error>'); if (!on && e) e.remove(); };
   if (S9.reasonReq) { H('rs').addEventListener('blur', () => rsErr(!H('rs').value.trim())); H('rs').addEventListener('input', () => rsErr(!H('rs').value.trim())); }
-  H('nx').onclick = () => { if ((S9.reasonReq && !H('rs').value.trim()) || !schedOk() || (S9.otherReq && !H('irf').value.trim())) { if (S9.reasonReq) rsErr(!H('rs').value.trim()); fErr('.sched', !schedOk()); trace('cont-invalid'); return; } trace('cont'); api('POST', '/api/corporate/inside-transfer/validate', { amount: 1 }).then((j) => { if (window.__sub && window.__sub.on) review(j); }); };
+  H('nx').onclick = () => { if (!H('am').value.trim()) { fErr2(true); trace('cont-invalid'); return; } if ((S9.reasonReq && !H('rs').value.trim()) || !schedOk() || (S9.otherReq && !H('irf').value.trim())) { if (S9.reasonReq) rsErr(!H('rs').value.trim()); fErr('.sched', !schedOk()); trace('cont-invalid'); return; } trace('cont'); api('POST', '/api/corporate/inside-transfer/validate', { amount: 1 }).then((j) => { if (window.__sub && window.__sub.on) review(j); }); };
   // (930 · bmsub) شاشة المراجعة ⇒ «تأكيد» ⇒ خانة رمز التوكين ⇒ «تأكيد» ⇒ النتيجة (مرجع + في انتظار موافقة الأدمن) — الرمز الغلط ⇒ رسالة البنك والخانة فاضلة
   const SB = window.__sub || {};
   // (931 · #522) cover: ودجت ثابت شفاف فوق «استمر» (زي شات/شريط البنك) ⇒ الضغطة العادية بتفشل · cssOff: «استمر» شكله مفعّل بس pointer-events:none (مقفول بالـCSS)

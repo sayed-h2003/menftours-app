@@ -74,6 +74,11 @@ async function scenario(name, opts, check) {
     ok(rep.acct === '…3456' && rep.rin === '…6001', 'الحساب ورقم التسجيل: آخر 4 بس');
     ok(st.logoff === 1 && rep.logout.called && rep.logout.verified === 'yes' && rep.logout.ui === 'btn', 'الخروج بزرار الصفحة واتأكد (' + JSON.stringify(rep.logout) + ')');
     ok(/اتحفظت مسودة ✓/.test(f.p_sum) && /التقديم خطوتك/.test(f.p_sum), 'الملخص: ' + f.p_sum);
+    // (V4.933) فتح التطبيق زي #15: القراءات المسموحة عدّت · CDN + FunctionImport بـGET اتمنعوا بهدوء من غير وقف · UnlockObjects/RequestChange لسه برّه القراءة
+    const al = rep.guard.allowed, bl = rep.guard.blocked;
+    ok(al['site:ro-meta'] === 1 && al['site:service-root'] === 2 && al['site:batch'] >= 1 && st.ops.includes('GET $count') && st.ev.includes('trm:2'), 'USERMANAGEMENT/$metadata + جذر البحث (HEAD+GET) + batch TRMNotificationSet عدّوا ' + JSON.stringify(al));
+    ok(bl.filter((b) => b.rule === 'other-host' && /cdnjs\.invalid/.test(b.p)).length === 2 && bl.some((b) => b.rule === 'batch:unknown-name' && /ERP_FMCA_MC_SRV\/\$batch/.test(b.p)) && !st.ops.includes('GET GetAccounts'), 'CDN ×2 + batch GetAccounts (FI) اتمنعوا وما وصلوش ' + JSON.stringify(bl.map((b) => b.rule)));
+    ok(rep.guard.quiet_blocked >= 3 && rep.guard.sets && rep.guard.sets.ZGW_SEARCHHELPS_MCF_SRV === 3, 'المنع الهادي اتعدّ (' + rep.guard.quiet_blocked + ') + أسماء الكيانات من $metadata ' + JSON.stringify(rep.guard.sets));
     ok(st.cred === 1 && rep.leak_fixed >= 0 && JSON.stringify(rep).length < 60000, 'cred مرة واحدة + حجم التقرير ' + JSON.stringify(rep).length);
   });
 
