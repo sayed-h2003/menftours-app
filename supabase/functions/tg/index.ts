@@ -2,7 +2,7 @@
 // السبب الجذري لتعطل البوتات: كانت تمر بدالة gas التي تحمّل ملفات البرنامج كلها (ميغابايتات) عند كل إقلاع ⇒ حد المعالج 2 ث
 // ⇒ 546/503 ⇒ تليجرام يعتبر الـWebhook معطّلاً ويؤخر/يوقف التسليم. هنا: قراءة إعدادات + تمرير/إرسال فقط.
 // النشر: supabase functions deploy tg --no-verify-jwt (يتم آلياً من GitHub Actions).
-import { handle, glHandle, glMenu, mainHandle, mainSearch, glAlertText, glCsxMsgs, glDailyText, hbAlertBuild, hbQuiet, tgDesign, visaStMsgs, visaTargets, nrText } from './bot.mjs';
+import { handle, glHandle, glMenu, mainHandle, mainSearch, glAlertText, glCsxMsgs, glPendMsgs, glPendCb, tgHookExpected, tgHealDecide, glDailyText, hbAlertBuild, hbQuiet, tgDesign, visaStMsgs, visaTargets, nrText } from './bot.mjs';
 const URL_ = Deno.env.get('SUPABASE_URL')!, KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const cors = { 'Access-Control-Allow-Origin': Deno.env.get('ALLOWED_ORIGIN') || '*', 'Access-Control-Allow-Headers': 'content-type, authorization, apikey, x-client-info', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Vary': 'Origin' };
 const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
@@ -110,6 +110,24 @@ Deno.serve(async (req) => {
     return json({ ok: true, sent, failed });
   }
 
+  // 🩺 (mig936 · الدفعة 5 خ2) ?heal=<TG_RELAY_SECRET> من pg_cron كل 30 د — بدل tgWebhookSelfHeal_ في نبضة tg على Apps Script.
+  //   بيكتب في tg_edge_log بس لو عمل حاجة أو فشل (res 'heal'/'err' — مش 'fail' عشان ما يفتحش قاطع البوتات). الإيقاف: TG_V936_OFF_HEAL=1 في gas_props.
+  if (U.searchParams.has('heal')) {
+    let P: Record<string, string> = {};
+    try { P = await props(); } catch { return json({ ok: false }); }
+    if (!P.TG_RELAY_SECRET || U.searchParams.get('heal') !== P.TG_RELAY_SECRET) return new Response('forbidden', { status: 403 });
+    if (P.TG_V936_OFF_HEAL === '1' || P.TELEGRAM_BOT_MODE !== 'webhook' || !P.TELEGRAM_TOKEN) return json({ ok: true, skip: true });
+    const t0 = Date.now(), api = (m: string, b: unknown) => fetch('https://api.telegram.org/bot' + P.TELEGRAM_TOKEN + '/' + m, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b || {}) }).then((r) => r.json()).catch((e) => ({ ok: false, description: String(e) }));
+    const exp = tgHookExpected(P), info = await api('getWebhookInfo', {}), d = tgHealDecide(info && info.result, exp);
+    if (d === 'mismatch' || d === 'missing') {
+      const r = await api('setWebhook', { url: exp, allowed_updates: JSON.stringify(['message', 'callback_query', 'my_chat_member']), drop_pending_updates: 'false', max_connections: '5' });
+      await db('tg_edge_note', { p_bot: 'heal', p_kind: 'hbhook', p_ms: Date.now() - t0, p_runs: 1, p_res: r && r.ok ? 'heal' : 'err', p_note: d + (r && r.ok ? '' : ': ' + String((r && r.description) || '').slice(0, 120)) }).catch(() => {});
+      return json({ ok: !!(r && r.ok), d });
+    }
+    if (!(info && info.ok)) await db('tg_edge_note', { p_bot: 'heal', p_kind: 'hbhook', p_ms: Date.now() - t0, p_runs: 1, p_res: 'err', p_note: 'getWebhookInfo: ' + String((info && info.description) || '').slice(0, 120) }).catch(() => {});
+    return json({ ok: true, d });
+  }
+
   // 📒 (V4.517) تنبيهات بوت الحسابات من Supabase (125): ?gls=<TG_RELAY_SECRET> ⇒ اقتناص أحداث gl_outbox (bot:*) وصياغتها وإرسالها
   if (U.searchParams.has('gls')) {
     let P: Record<string, string> = {};
@@ -162,7 +180,7 @@ Deno.serve(async (req) => {
         const nr = (cfg.nr && cfg.nr[String((x.payload && x.payload.nrk) || String(x.kind).replace(/^bot:/, ''))]) || null;   // (744) nrk: نوع التوجيه لو غير نوع الحدث (einv_doc ⇒ einv_in/einv_out)
         if (nr && (nr.ch === 'off' || nr.ch === 'bell')) { skipped++; continue; }
         // 👜 (572 · V4.826) صفوف عهدة ناقصة: رسالة لكل صف بأزرار (= _glBotCsxAlert_)؛ فشل أول رسالة بس ⇒ إعادة الحدث (يمنع التكرار)
-        const msgs: any[] | null = x.kind === 'bot:custody_err' ? glCsxMsgs(x.payload, cfg) : ((t) => t ? [{ text: t }] : null)(glAlertText(x.kind, x.payload, cfg));
+        const msgs: any[] | null = x.kind === 'bot:custody_err' ? glCsxMsgs(x.payload, cfg) : x.kind === 'bot:pending' ? glPendMsgs(x.payload, cfg) /* (767) */ : ((t) => t ? [{ text: t }] : null)(glAlertText(x.kind, x.payload, cfg));
         if (!msgs || !msgs.length) { skipped++; continue; }
         if (!tok) { bad.push(x.id); lastErr = 'لا توكن بوت'; continue; }
         for (let mi = 0; mi < msgs.length; mi++) {
@@ -204,11 +222,13 @@ Deno.serve(async (req) => {
         let tok = P.TELEGRAM_TOKEN;
         const tgApi = (m: string, b: unknown) => fetch('https://api.telegram.org/bot' + tok + '/' + m, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) });
         const chat = String(u0?.message?.chat?.id ?? u0?.callback_query?.message?.chat?.id ?? ''), uid = String(u0?.message?.from?.id ?? u0?.callback_query?.from?.id ?? '');
-        const run = async () => { if (isMain) { if (!P.TELEGRAM_BOT_TOKEN) return null; const m = (await mainHandle(u0, call, P)) || (await mainSearch(u0, call, P)); if (m) tok = P.TELEGRAM_BOT_TOKEN; return m; } const g = (await glHandle(u0, call)) || (await glMenu(u0, call)); if (g) { tok = P.GLBOT_TOKEN || P.TELEGRAM_TOKEN; return g; } return (isHb && P.TELEGRAM_TOKEN) ? handle(u0, call) : null; };
+        const run = async () => { if (!isMain && P.TG_V936_OFF_PENDCB !== '1') { const gp = await glPendCb(u0, call); if (gp) { tok = isGl ? (P.GLBOT_TOKEN || P.TELEGRAM_TOKEN) : P.TELEGRAM_TOKEN; return gp; } }   // (mig936) أزرار الاعتماد من Edge — بتوكن البوت اللي استلم الزر (= _glBotApi_ لو ?glbot، بوت الحجوزات لو ?tghook)
+          if (isMain) { if (!P.TELEGRAM_BOT_TOKEN) return null; const m = (await mainHandle(u0, call, P)) || (await mainSearch(u0, call, P)); if (m) tok = P.TELEGRAM_BOT_TOKEN; return m; } const g = (await glHandle(u0, call)) || (await glMenu(u0, call)); if (g) { tok = P.GLBOT_TOKEN || P.TELEGRAM_TOKEN; return g; } return (isHb && P.TELEGRAM_TOKEN) ? handle(u0, call) : null; };
         const r = await Promise.race([run(), new Promise((x) => setTimeout(() => x(null), 6000))]) as any;
         if (r) {
           let okAll = true;
           if (r.cb) tgApi('answerCallbackQuery', { callback_query_id: r.cb.id, text: r.cb.text || undefined, show_alert: !!r.cb.alert }).catch(() => {});
+          if (r.edit) tgApi('editMessageText', r.edit).catch(() => {});   // (mig936) = _glBotEdit_
           for (const m of (r.send || [])) { const sr = await tgApi('sendMessage', Object.assign({ parse_mode: 'HTML' }, m)); if (!sr.ok) { okAll = false; console.log('tg pg send', sr.status, (await sr.text()).slice(0, 200)); } }
           if (okAll) {
             if (!r.keep) { if (r.sess === 'clear' || !r.sess) await call('sess_clear', { chat, uid }); else await call('sess_set', { chat, uid, flow: r.sess.flow, data: r.sess.data }); }   // keep: أمر لا يمسّ الجلسة (دخول/بيانات حجز)

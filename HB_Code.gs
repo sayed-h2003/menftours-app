@@ -6634,6 +6634,7 @@ function tgStamp_(d) {
 // card     = بطاقة بخطوط فاصلة · minimal  = أقصر صيغة ممكنة
 function tgBuildMessage_(eventType, p, style) {
   p = p || {};
+  if (p.edit751 && !p.preformatted) p = Object.assign({}, p, { preformatted: tgfBookingEdit_(p.edit751) });   // (770 · mig936) تعديل حجز اتسجّل من القاعدة (hbk_after) ⇒ نفس بطاقة tgBookingEditMsg_
   var v751 = tgV751_();
   if (v751 && p.preformatted) return tgfWithBal_(p.preformatted, p.balances);   // (V4.751) الأرصدة قبل سطر التذييل
   // رسالة مبنية مسبقًا بالكامل (تنبيه تعديل الحجز) — تُعرض كما هي بلا إعادة تنسيق. أسطر

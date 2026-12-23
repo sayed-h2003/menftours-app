@@ -192,6 +192,17 @@ async function scenario(name, sc, env, check) {
   await scenario('🚀 (936) شاشة التسجيل: المبلغ في المراجعة مختلف ⇒ «الرجوع» ⇒ «نعم، أريد الإلغاء» من غير تنفيذ', RC({ amtOff: 1 }), SUBENV, ({ st, rep }) => {
     ok(rep.tx.st === 'failed' && /^review-mismatch:amount/.test(rep.tx.why) && /back-yes/.test(tr(st)) && !/ok1|final/.test(tr(st)) && st.otpGiven === 0 && /\+yes$/.test(rep.tx.back || ''), 'رجوع من غير تنفيذ (' + rep.tx.why + ' ' + rep.tx.back + ' ' + tr(st) + ')');
   });
+  // ═══ (938) المراجعة من غير حساب المرسل (زي #557) ═══
+  await scenario('🚀 (938) المراجعة من غير حساب المرسل (مرجع 19 + التاريخ) ⇒ الحساب اتأكد في الفورم ⇒ acct:form ⇒ تقديم', RC({ rvNoAcct: true }), SUBENV, ({ st, rep }) => {
+    const rv = rep.tx.review || {};
+    ok(rep.tx.st === 'submitted' && rv.ok && rv.acct === 'form' && rv.acct_chk && rv.acct_chk.form && rv.acct_chk.other_hit === 0 && rv.acct_chk.own_n === 2 && st.uiSubmits === 1, 'submitted بـacct:form (' + rep.tx.why + ' ' + JSON.stringify(rv.acct_chk || null) + ' runs=' + JSON.stringify(rv.runs) + ')');
+  });
+  await scenario('🚀 (938) المراجعة فيها حساب تاني للشركة ⇒ review-mismatch:acct-other ⇒ رجوع من غير تنفيذ', RC({ rvOtherAcct: true }), SUBENV, ({ st, rep }) => {
+    ok(rep.tx.st === 'failed' && rep.tx.why === 'review-mismatch:acct-other' && /back-yes/.test(tr(st)) && !/ok1|final/.test(tr(st)) && st.otpGiven === 0, 'وقوف acct-other (' + rep.tx.why + ' ' + tr(st) + ')');
+  });
+  await scenario('🚀 (938) BM_TF_ACCTFORM=0 ⇒ نفس السلوك القديم review-mismatch:acct', RC({ rvNoAcct: true }), { ...SUBENV, BM_TF_ACCTFORM: '0' }, ({ st, rep }) => {
+    ok(rep.tx.st === 'failed' && rep.tx.why === 'review-mismatch:acct' && !/ok1|final/.test(tr(st)) && st.otpGiven === 0, 'المفتاح مقفول (' + rep.tx.why + ')');
+  });
   await scenario('🚀 (936) صفوف المستفيدين من غير معرّف ⇒ الطريقة القديمة على الدرج المفتوح ⇒ تقديم', RC({ beneNoIds: true }), SUBENV, ({ st, rep }) => {
     ok(rep.tx.st === 'submitted' && !rep.dry.benef_rec && rep.dry.benef_commit && rep.dry.benef_commit.shown && st.uiSubmits === 1, 'submitted (' + rep.tx.why + ' ' + JSON.stringify(rep.dry.benef_commit) + ')');
   });

@@ -94,15 +94,27 @@ jobs:
           BM_RUN_PREFIX: ${{ (github.event_name == 'workflow_dispatch' && inputs.auto != '1') && 'manual:' || '' }}
           # (bmfix 22/12 ب · طلب المالك) فحص «داخل بنك مصر» بالنداء المباشر (transferType=OWN/IBM — GET بس، نداء/ثانية) شغال افتراضياً عشان حالة التحويلات الداخلية تتحدث؛ الإيقاف: متغير المستودع BM_TXSCAN_IN=0.
           BM_TXSCAN_IN: ${{ vars.BM_TXSCAN_IN || '1' }}
+          # (938) المزامنة اليدوية: السكربت بيرجّع 12 لو لازم يستنى (الفاصل القصير بين شركات الطلب الواحد — 772 — أو مهمة تحويل شغالة) ⇒ الحلقة تستنى وتكمّل.
+          #  BM_WAIT_MAX = أقصى انتظار للمرة الواحدة (ث). فاضي ⇒ زي الأول (10 ⇒ وقوف). الإيقاف: متغير المستودع BM_MAN_WAIT=0. المجدولة/التلقائية زي ما هي.
+          BM_WAIT_MAX: ${{ (github.event_name == 'workflow_dispatch' && inputs.auto != '1' && vars.BM_MAN_WAIT != '0') && '300' || '' }}
         # (621) دخول واحد لكل تشغيلة للسكربت (عملية نضيفة: دخول ⇒ قراءة ⇒ خروج) ولحد 6 دخولات ورا بعض لكل عامل.
         # 10/11 = مفيش دخول تاني مستحق/مطلوب (أو تعذّر السؤال، أو «⏹ إيقاف المزامنة» ⇒ stopped) ⇒ وقوف. فشل دخول واحد ما يوقفش الباقي؛ الـjob بيفشل في الآخر لو حصل.
+        # (938) 12 = استنى (الثواني في BM_WAIT_FILE) وحاول تاني — ما بتتحسبش دخول. الحد: 14 انتظار و20 دقيقة انتظار إجمالي.
         run: |
           set +e
-          fail=0
-          for i in 1 2 3 4 5 6; do
+          fail=0; logins=0; waits=0; waited=0
+          export BM_WAIT_FILE="$RUNNER_TEMP/bm_wait"
+          for i in $(seq 1 16); do
+            rm -f "$BM_WAIT_FILE"
             node tools/bm/bank_balance.mjs; rc=$?
+            if [ "$rc" = 12 ]; then
+              w=$(cat "$BM_WAIT_FILE" 2>/dev/null | tr -cd '0-9'); w=${w:-30}; [ "$w" -gt 300 ] && w=300
+              if [ "$waits" -ge 14 ] || [ $((waited + w)) -gt 1200 ]; then echo "wait limit (waits=$waits waited=${waited}s)"; break; fi
+              waits=$((waits + 1)); waited=$((waited + w + 5)); echo "waiting ${w}s (#$waits)"; sleep $((w + 5)); continue
+            fi
             if [ "$rc" = 10 ] || [ "$rc" = 11 ]; then echo "no more logins (rc=$rc)"; [ "$rc" = 11 ] && fail=1; break; fi
             [ "$rc" = 0 ] || fail=1
+            logins=$((logins + 1)); [ "$logins" -ge 6 ] && break
             sleep 3
           done
           exit $fail

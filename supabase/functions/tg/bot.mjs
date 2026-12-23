@@ -1098,6 +1098,82 @@ export function glAlertText(kind, p, cfg) {
 
 // 👜 (572 · V4.826) = _glBotCsxAlert_ + _glBotCsxRowMsg_ (Accounts.gs): رسالة لكل صف بأزرار الاقتراحات + «حساب آخر» + «اعتماد الكل» بآخر رسالة
 //   نفس callback_data بالظبط (gl:cs:CODE:ROW:ACC · gl:csall:CODE) ⇒ نفس معالجات الأزرار. null = الحدث معطّل
+// ⏳ (767 · mig936) «تغيير على قيد مسجَّل ينتظر الاعتماد» من Edge بدل Apps Script (= _glBotPendAlert_ + _glBotPendKb_): رسالة لكل مفتاح بأزرار
+//   gl:ap / gl:rj / gl:pd + بصمة _glPendHash_ (djb2 مزدوج، أول 12 حرف) — الضغطة نفسها لسه بتتمرّر لـ Apps Script (الدفعة 5).
+//   سطور «السبب» جاية جاهزة من القاعدة (payload.why = {مفتاح: [سطور 🧾/➕/➖]}، أول 5). الحدث مقفول في الإعدادات (events.pending افتراضياً false) ⇒ null.
+export function glPendHash(k) {
+  const s = String(k); let h1 = 5381, h2 = 52711;
+  for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); h1 = ((h1 << 5) + h1 + c) | 0; h2 = ((h2 << 5) + h2 ^ c) | 0; }
+  return ((h1 >>> 0).toString(36) + (h2 >>> 0).toString(36)).slice(0, 12);
+}
+export function glPendMsgs(p, cfg) {
+  p = p || {};
+  const ev = Object.assign({}, GLB_EVENTS_DEF, (cfg && cfg.events) || {});
+  if (!cfg || !cfg.enabled || !String(cfg.chatId || '').trim() || !ev.pending) return null;
+  const keys = Array.isArray(p.keys) ? p.keys.map(String) : [], items = Array.isArray(p.items) ? p.items : [], why = (p.why && typeof p.why === 'object') ? p.why : {};
+  if (!keys.length) return null;
+  const btn = (t, d, st) => ({ text: t, callback_data: d, style: st });
+  return keys.map((k, i) => {
+    let txt = items[i] !== undefined && items[i] !== null && items[i] !== '' ? String(items[i]) : esc(k);
+    const cz = Array.isArray(why[k]) ? why[k] : [];
+    if (cz.length) txt += '\n🔎 <b>السبب:</b>\n' + cz.slice(0, 5).map(esc).join('\n') + (cz.length > 5 ? '\n…' : '');
+    const more = i === keys.length - 1 ? (+p.more || 0) : 0, h = glPendHash(k);
+    return { text: '⏳ <b>تغيير على قيد مسجَّل ينتظر الاعتماد</b>' + (+p.n > 1 ? ' (الإجمالي بانتظار الاعتماد: ' + (+p.n) + ')' : '') + '\n' + txt +
+        (more ? '\n━━━━━━━━━━━━\n… و' + more + ' تغيير آخر — من تبويب «القيود التلقائية»' : ''),
+      reply_markup: { inline_keyboard: [[btn('✅ اعتماد', 'gl:ap:' + h, 'success'), btn('❌ رفض', 'gl:rj:' + h, 'danger'), btn('🔍 التفاصيل', 'gl:pd:' + h, 'primary')]] } };
+  });
+}
+// 🩺 (mig936 · الدفعة 5 خ2) فحص ويب هوك بوت الحجوزات من Edge بدل tgWebhookSelfHeal_ (نبضة tg على Apps Script):
+//   الرابط المتوقع = tgWebhookUrl_() = _tgRelayUrl_(tgExecBase_(TELEGRAM_HOOK_BASEURL|APP_EXEC_URL) + '?tghook=' + TELEGRAM_HOOK_SECRET) — كله من gas_props.
+//   null ⇒ مش قادرين نحسبه (يفضل على Apps Script). نفس قرار AS: سليم ⇒ لا شيء · خطأ تسليم بس (الرابط صح) ⇒ تسجيل بس · ناقص/مختلف ⇒ setWebhook.
+export function tgHookExpected(P) {
+  P = P || {}; const sec = String(P.TELEGRAM_HOOK_SECRET || ''); if (!sec) return null;
+  if (P.TG_RELAY_ON === '1') {
+    const sup = String(P.SUPA_URL || '').replace(/\/+$/, ''), rs = String(P.TG_RELAY_SECRET || '');
+    if (!sup || !rs) return null;
+    return sup + '/functions/v1/' + (P.TG_RELAY_FN || 'tg') + '?tgw=' + encodeURIComponent(rs) + '&q=' + encodeURIComponent('tghook=' + sec);
+  }
+  let u = String(P.TELEGRAM_HOOK_BASEURL || P.APP_EXEC_URL || '').trim(); if (!u) return null;
+  u = u.split('?')[0].split('#')[0].replace(/\/+$/, '');
+  if (/\/dev$/.test(u)) u = u.replace(/\/dev$/, '/exec'); else if (!/\/exec$/.test(u) && /\/macros\/s\//.test(u)) u += '/exec';
+  return u + '?tghook=' + sec;
+}
+export function tgHealDecide(info, expected) {
+  const url = String((info && info.url) || ''), err = String((info && info.last_error_message) || '');
+  if (!expected) return 'skip';
+  if (url && url === expected && !err) return 'ok';
+  if (url && url === expected && err) return 'failing';   // إعادة التسجيل ما بتصلحوش (V4.569)
+  return url ? 'mismatch' : 'missing';
+}
+// ⏳ (mig936 · الدفعة 5 خ2) أزرار تنبيه «بانتظار الاعتماد» gl:ap / gl:rj / gl:pd من Edge (= glBotCallback_ في Accounts.gs):
+//   القائمة والمستخدم والصلاحية من القاعدة (gl:pendlist — نفس _glBotTgUser_)، والتنفيذ rw2_glpendingapprove/reject بهوية الموظف (gl:pendact).
+//   أي حالة ليها رسالة خاصة بـ AS (ربط الحساب) أو عائلة مش مدعومة بالقاعدة (0A000) أو المفتاح مقفول ⇒ null ⇒ Apps Script زي الأول.
+const glClean = (s) => String(s == null ? '' : s).replace(/\s*⟦(?:cf|src):[^⟧]+⟧\s*/gi, ' ').replace(/\s+/g, ' ').trim();   // = _glCleanDesc_
+export async function glPendCb(upd, call) {
+  const cb = upd && upd.callback_query; if (!cb) return null;
+  const m = /^gl:(ap|rj|pd):([0-9a-z]{1,16})$/.exec(String(cb.data || '')); if (!m) return null;
+  const act = m[1], h = m[2], chat = String((cb.message && cb.message.chat && cb.message.chat.id) || ''), msgId = cb.message && cb.message.message_id, uid = String((cb.from && cb.from.id) || '');
+  const L = await call('gl:pendlist', { uid, chat }); if (!L || L.off) return null;
+  if (!L.inGroup && !(L.who && L.who.view)) return null;   // رسالة «اربط حسابك» ⇒ Apps Script
+  const txt0 = esc((cb.message && cb.message.text) || ''), done = (t) => ({ chat_id: chat, message_id: msgId, text: (txt0 + t).slice(0, 4090), parse_mode: 'HTML', disable_web_page_preview: true, reply_markup: { inline_keyboard: [] } });
+  const r = (L.rows || []).filter((x) => glPendHash(x.key) === h)[0];
+  if (!r) return { cb: { id: cb.id, text: 'هذا التغيير لم يعد بانتظار الاعتماد (اعتُمد أو تغيّر مصدره)', alert: true }, edit: done('\n\n✔️ <i>لم يعد معلّقاً</i>'), send: [], keep: true };
+  const kb = { inline_keyboard: [[{ text: '✅ اعتماد', callback_data: 'gl:ap:' + h, style: 'success' }, { text: '❌ رفض', callback_data: 'gl:rj:' + h, style: 'danger' }, { text: '🔍 التفاصيل', callback_data: 'gl:pd:' + h, style: 'primary' }]] };
+  if (act === 'pd') {
+    const dB = glClean(r.d0), dA = glClean(r.d1);
+    return { cb: { id: cb.id, text: '' }, keep: true, send: [{ chat_id: chat, reply_markup: kb, text: '🔍 <b>تفاصيل التغيير</b>' + (r.e ? ' — قيد ' + esc(r.e) : '') +
+      (dB === dA ? '\n📝 ' + esc(dA || '—') : '\n📝 قبل: ' + esc(dB || '—') + '\n📝 بعد: ' + esc(dA || '—')) +
+      '\n💰 المبلغ القديم: ' + esc(r.a0 || '—') + ' · الجديد: ' + esc(r.a1 || '—') + '\n━━━━━━━━━━━━\n' + esc(r.det || '—') }] };
+  }
+  if (!L.who || !L.who.approve) return null;   // «اربط حسابك ومنحه صلاحية الاعتماد» ⇒ Apps Script
+  const res = await call('gl:pendact', { uid, act, key: r.key });
+  if (!res || res.fallback || res.off) return null;
+  if (res.error) return { cb: { id: cb.id, text: '⚠️ ' + String(res.error).slice(0, 180), alert: true }, send: [], keep: true };
+  const by = esc(res.user || L.who.username || '');
+  if (act === 'rj') return { cb: { id: cb.id, text: '❌ رُفض' }, edit: done('\n\n❌ <b>رُفض</b> بواسطة ' + by), send: [], keep: true };
+  const blk = Array.isArray(res.blocked) && res.blocked.length > 0;
+  return { cb: { id: cb.id, text: blk ? '⚠️ محجوز بفترة مقفلة' : '✅ اعتُمد' }, edit: done('\n\n' + (blk ? '⚠️ <b>لم يُعتمد</b> — القيد في فترة مقفلة' : '✅ <b>اعتُمد</b> بواسطة ' + by)), send: [], keep: true };
+}
 export function glCsxMsgs(p, cfg) {
   p = p || {};
   const plain = glAlertText('bot:custody_err', p, cfg);
@@ -1229,6 +1305,7 @@ function hbDigest(eventType, p) {
 }
 export function hbAlertText(eventType, p, style, cfg, tz) {
   p = p || {};
+  if (p.edit751 && !p.preformatted) p = Object.assign({}, p, { preformatted: tgfBookingEdit_(p.edit751) });   // (770 · mig936) تعديل حجز من hbk_after = tgBookingEditMsg_ (التصميم أ)
   cfg = cfg || {};
   // (V4.751) التصميم الجديد: أ لكل تنبيه فردي (الافتراضي «مفصّل» و«بطاقة» القديمة اللي <pre> بتاعها بيبوّظ العربي) · ج للملخصات · «مضغوط/مختصر» زي ما هما
   if (V751) {

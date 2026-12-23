@@ -327,7 +327,7 @@ async function runFn(fn: string, args: unknown[], session: Record<string, unknow
 const BOT_STATE_RX = /^(glbot_ask_|glbot_pt_|tgseenc_|tglastseen_|tgsess_|tgupd_|tgact_|TGCC_STATE_|tgbn_|mvq_|srchq_|supphq_|supphres_|srchres_|fltq_|tgedge_|gem_rr|glbot_u_)/;
 const BOT_JOBS = /^(tgDailyArrivalsJob|tgDailyMissingJob|sendTelegramArrivalAlerts)$/;
 // 🐘 (V4.574) مهام الحسابات العامة (178): تحميل كامل للقيود (لا «خفيف») وقفل أطول
-const GL_JOBS = /^(glEdgeAutoJob|glEdgeCsJob|glEdgeOutJob|glEdgeFxJob|ppOcrProbeJob|supaGlAuxJob|audAnchorCron)$/;
+const GL_JOBS = /^(glEdgeAutoJob|glEdgeCsJob|glEdgeOutJob|glEdgeFxJob|fxOnDemandJob|ppOcrProbeJob|supaGlAuxJob|audAnchorCron)$/;
 const BOT_READ_TAPE = /^(get |post rpc\/(cs_get|cs_stamps|cs_fix_state|store_read|store_vers|gas_\w+|rx\w*|app_kv_get\w*|hbx_\w+|gl_entry_ver_raw)\b|ext \w+ https:\/\/api\.telegram\.org\/(file\/)?bot[^/]+\/(getFile|getMe|getChat|getWebhookInfo|sendChatAction|answerCallbackQuery|[^ ]+\.(jpg|jpeg|png|pdf|webp|oga|mp4)))/i;
 // (V4.564) قراءات يُسمح بها للبوت بلا قفل الكتابة: دوال محرك الفنادق + تنزيل ملف من تليجرام + قراءة Gemini
 const BOT_RO_RPC = /^rpc\/(hbx_\w+|store_vers|gas_hb_tok|gas_hb_snap|gas_hb_pay_rows|gas_hb_cancel_ev)$/;
@@ -474,7 +474,7 @@ async function botRun(q: string, upd: string, job: string, dry: { cache?: Record
     const loadCache = async () => { const rows = (await db('tg_cache_load', {})) || {}; const m = new Map<string, { v: string; exp: number }>(Object.keys(rows).map((k) => [k, rows[k]])); if (dry && dry.cache) Object.keys(dry.cache).forEach((k) => m.set(k, { v: String(dry.cache![k]), exp: Date.now() + 600000 })); return m; };
     const mk = (ro: boolean, cache: Map<string, { v: string; exp: number }>) => new GasSession({ src: SRC, db, http, ext, props: Object.assign({}, props, { __LEASE_OWNER: owner }),   /* (573 · V4.827) البوت ماسك قفل الكتابة ⇒ دوال القاعدة تشاركه بدل «مشغولة» */
       cache, snapCache: SNAP_CACHE, tz: props.APP_TZ || 'Africa/Cairo', ro, dry: !!dry, deferTg: true, lazyHeavy: true, hbTok: true, unifiedPay: isHb, convCache: CONV,
-      roRpc: BOT_RO_RPC, roExt: BOT_RO_EXT, preload: (job === 'glEdgeAutoJob' || job === 'glEdgeOutJob') ? undefined : job === 'ppOcrProbeJob' ? 'lite' : (job === 'glEdgeCsJob' || job === 'glEdgeFxJob') ? 'glcs' : isHb ? 'hb' : 'lite', allowPrivate: true, session: { username: 'system', permissions: 'admin', fullName: 'bot', hb: null }, log: (x: string) => console.log(x) });
+      roRpc: BOT_RO_RPC, roExt: BOT_RO_EXT, preload: (job === 'glEdgeAutoJob' || job === 'glEdgeOutJob') ? undefined : job === 'ppOcrProbeJob' ? 'lite' : (job === 'glEdgeCsJob' || job === 'glEdgeFxJob' || job === 'fxOnDemandJob') ? 'glcs' : isHb ? 'hb' : 'lite', allowPrivate: true, session: { username: 'system', permissions: 'admin', fullName: 'bot', hb: null }, log: (x: string) => console.log(x) });
     const CONV = new Map();
     const e = { parameter: Object.fromEntries(new URLSearchParams(q)), postData: { contents: upd, type: 'application/json' } };
     let jobRes: unknown = undefined;

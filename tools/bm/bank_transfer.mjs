@@ -1162,7 +1162,20 @@ async function readReview(tx) {
   r.fees = numAfter(t, /(رسوم|الرسوم|مصاريف|المصاريف|العمولة|fees?|charges?)[^\d\n]{0,30}(\d+(\.\d+)?)/i);
   const tot = numAfter(t, /(الإجمالي|الاجمالي|إجمالي|اجمالي|total)[^\d\n]{0,30}(\d+(\.\d+)?)/i);
   r.total_ok = tot == null ? null : Math.abs(tot - Number(tx.amount) - (r.fees || 0)) < 0.01 || Math.abs(tot - Number(tx.amount)) < 0.01;
-  r.ok = r.amount && r.acct && !!r.benef && r.total_ok !== false;
+  // (938) المراجعة الحقيقية (#557) ما بتعرضش حساب المرسل خالص (الأرقام: مرجع 19 + حساب المستفيد 16 + التاريخ 8) ⇒ لو الفورم اتأكد منه بآخر 4
+  //  (acct_rec ok بالـtail) ومفيش ولا رقم في المراجعة آخره آخر 4 لحساب تاني من حسابات الشركة (debit-account-summary) ⇒ acct:'form'
+  //  حساب تاني للشركة ظاهر ⇒ acct-other (وقوف) · مفيش قايمة حسابات ⇒ ما نعديش · مفتاح الإيقاف BM_TF_ACCTFORM=0
+  if (!r.acct && process.env.BM_TF_ACCTFORM !== '0') {
+    const me = t4of(tx.from), bt = t4of(b.acct), ar = (R.dry && R.dry.acct_rec) || {}, stA = ((R.dry && R.dry.steps) || []).find((x) => x.s === 'account') || {};
+    const formOk = !!me && ar.st === 'ok' && ar.how === 'tail' && stA.st === 'ok';
+    const others = [...new Set((DRY_ACCTS || []).map((a) => String(a.no || '').replace(/\D/g, '').slice(-4)).filter((x) => x.length === 4 && x !== me && x !== bt))];
+    const digs = String(t).replace(/[\s-]/g, '').match(/\d{4,}/g) || [];
+    const hit = others.filter((x) => digs.some((d) => d.endsWith(x)));
+    r.acct_chk = { form: formOk, own_n: DRY_ACCTS ? DRY_ACCTS.length : null, other_hit: hit.length };
+    if (hit.length) { r.acct = false; r.acct_other = true; }
+    else if (formOk && DRY_ACCTS && DRY_ACCTS.length) r.acct = 'form';
+  }
+  r.ok = !!(r.amount && r.acct && r.benef && r.total_ok !== false);
   return r;
 }
 async function otpInputs() {   // خانة واحدة أو خانات رقم-رقم (≥4 · maxlength=1)
@@ -1248,7 +1261,7 @@ async function uiSubmit(tx, base, cut) {
   }
   await shot('review');
   const rv = await readReview(tx); R.tx.review = rv;
-  if (!rv.ok) { await subBack('mismatch'); return { st: 'failed', why: 'review-mismatch:' + ['amount', 'acct', 'benef'].filter((k) => !rv[k]).concat(rv.total_ok === false ? ['total'] : []).join('+') }; }
+  if (!rv.ok) { await subBack('mismatch'); return { st: 'failed', why: 'review-mismatch:' + ['amount', 'acct', 'benef'].filter((k) => !rv[k]).map((k) => (k === 'acct' && rv.acct_other ? 'acct-other' : k)).concat(rv.total_ok === false ? ['total'] : []).join('+') }; }
   // ② «تأكيد» (مرة) ⇒ خانة الرمز
   SUB.stage = 'confirm'; curPage = 'sub-confirm';
   const c2 = await subClick(SUB_CONFIRM, 'confirm', REC.confirm);

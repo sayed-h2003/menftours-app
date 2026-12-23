@@ -33,7 +33,7 @@ var __PERF_T0__ = (typeof __PERF_T0__ === 'number') ? __PERF_T0__ : Date.now();
 // 🏷️ رقم إصدار الخادم — يُطبع في سجل Executions مع كل طلب، وارفعه مع كل نشر
 // جنباً إلى جنب مع شارة الإصدار في index_web.html (سطر الـ badge بالشريط العلوي)
 // حتى تتأكد من مطابقة الاثنين بعد أي Deploy.
-var APP_VERSION = "4.933";
+var APP_VERSION = "4.938";
 
 // يستدعيها العميل (index_web.html) لمقارنة إصدار الخادم الفعلي المنشور بإصدار الواجهة الظاهر بالشريط العلوي
 function getAppVersion() {
@@ -29973,7 +29973,8 @@ function _wakeHook_(e) {
   // 💱 (V4.590) أسعار بنك مصر اليومية من الإيقاظ (المشغّل الزمني توقف منذ 12/11): الصباح بعد 11 والإغلاق بعد 16 بتوقيت التطبيق — مرة لكل يوم، وعند الفشل إعادة بعد ساعة
   try { if (typeof glFxDailyCron === 'function' && _glSSId_() && _glSettings_().fx_daily_cron === 'نعم') { var _P = PropertiesService.getScriptProperties(), _d = Utilities.formatDate(new Date(), _tz_(), 'yyyyMMdd'), _h = +Utilities.formatDate(new Date(), _tz_(), 'H'), _fx = _P.getProperty('FX_WAKE') || '', _fxAt = +(_P.getProperty('FX_WAKE_AT') || 0);
     var _slot = _h >= 16 ? 'c' : (_h >= 11 ? 'm' : ''); if (_slot && _fx !== _d + _slot && Date.now() - _fxAt > 3600000 && _fxEdgeDone927_(_slot)) { _P.setProperty('FX_WAKE', _d + _slot); out.fx = _slot + ':edge'; } else if (_slot && _fx !== _d + _slot && Date.now() - _fxAt > 3600000) { _P.setProperty('FX_WAKE_AT', String(Date.now())); _UF_CTX_ = 'wake:fx'; if (_slot === 'c') glFxDailyCronClose(); else glFxDailyCron(); if (!_glSettings_().fx_daily_err) _P.setProperty('FX_WAKE', _d + _slot); out.fx = _slot + ':' + (_glSettings_().fx_daily_err ? 'err' : 'ok'); } } } catch (eFx) { out.fx = 'err: ' + eFx.message; }
-  try { if (typeof supaPropsSync_ === 'function') out.props = supaPropsSync_(false); } catch (ePs) { out.props = 'err: ' + ePs.message; }   // (V4.625) STORE_INFO وبقية الخصائص إلى gas_props (ببصمة ⇒ بلا شبكة إن لم تتغير)
+  // (mig936 · 768) القاعدة بقت مصدر gas_props (p2.q5_props_pull ⇒ "pm":1 في جسم الإيقاظ) ⇒ مفيش رفع خصائص من هنا (كان gas_props_patch ≈ 21/يوم ولفّة kvset). الإيقاف: خاصية السكربت V936_OFF_PM = 1
+  try { if (b.pm && P.getProperty('V936_OFF_PM') !== '1') out.props = 'pm'; else if (typeof supaPropsSync_ === 'function') out.props = supaPropsSync_(false); } catch (ePs) { out.props = 'err: ' + ePs.message; }   // (V4.625) STORE_INFO وبقية الخصائص إلى gas_props (ببصمة ⇒ بلا شبكة إن لم تتغير)
   try { if (typeof _tripSnapMig_ === 'function' && !PropertiesService.getScriptProperties().getProperty('TRIPSNAP_PG') && ufT < 15000) { _UF_CTX_ = 'wake:tripsnap'; out.tripsnap = _tripSnapMig_(18000); } } catch (eTs) { out.tripsnap = 'err: ' + eTs.message; }   // (V4.622)
   try { if (typeof _accRemMig_ === 'function' && !PropertiesService.getScriptProperties().getProperty('ACC_REM_PG')) { _UF_CTX_ = 'wake:accrem'; out.accrem = _accRemMig_(); } } catch (eAr) { out.accrem = 'err: ' + eAr.message; }   // (V4.605)
   try { if (typeof _glMig592_ === 'function' && !PropertiesService.getScriptProperties().getProperty('GL_MIG592') && _glSSId_()) { _UF_CTX_ = 'wake:mig592'; out.mig592 = _glMig592_(); } } catch (eM1) { out.mig592 = 'err: ' + eM1.message; }

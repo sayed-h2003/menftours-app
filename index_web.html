@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V4.933  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V4.938  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -10382,8 +10382,19 @@ function _glKick_(d) { try { if (localStorage.getItem('v919_off_nokick') !== '1'
           if (!cfg || !cfg.catalog) return false;
           var dir = String(c.direction || '').trim(), skip = {}; if (dir === 'مكة فقط') skip.madinahHotel = 1; else if (dir === 'المدينة فقط') skip.makkahHotel = 1;
           var miss = (cfg.required || []).filter(function (id) { if (skip[id]) return false; var v = c[id]; return v === undefined || v === null || String(v).trim() === ''; });
-          if (miss.length) return false;
-          c.__strictDates__ = true; if (BKSRV_.validate(c)) return false;
+          c.__strictDates__ = true; var vErr = BKSRV_.validate(c);
+          if (miss.length || vErr) {
+            /* (mig936 · الدفعة 4) كان أي نقص ⇒ Apps Script يعيد نفس الفحصين ويرجّع الأسباب (أعلى دالة AS في قياس 22/12: 5/يوم). نفس الرسالة بالظبط هنا
+               (validateRequiredFields_ + validateMovementsLogic_ = BKSRV_.validate نفس كود الخادم) من نسخة الإشعار المحمّلة. الإيقاف: localStorage.v936_off_apprloc='1' */
+            var off936 = false; try { off936 = localStorage.getItem('v936_off_apprloc') === '1'; } catch (eO) {}
+            if (off936) return false;
+            var lbl = {}; (cfg.catalog || []).forEach(function (f) { if (f && f.id) lbl[f.id] = f.label; });
+            var errs = [];
+            if (miss.length) errs.push('يجب تعبئة الحقول الإلزامية التالية قبل الحفظ: ' + miss.map(function (id) { return lbl[id] || id; }).join('، '));
+            if (vErr) errs.push(vErr.title + ': ' + vErr.detail);
+            try { (window.__SRC = window.__SRC || []).push(['toggleApprovalStatus', 'pg', 0, 'appr-local: ' + errs.length, Date.now()]); } catch (eS) {}
+            return { __local: { success: false, error: 'لا يمكن اعتماد الإشعار قبل استكمال/تصحيح ما يلي:\n• ' + errs.join('\n• ') + '\n(لو الإشعار اتعدّل من جهاز تاني: حدّث الصفحة وجرّب تاني)', errors: errs, errorDetails: vErr || null, local: true } };
+          }
           BKSTASH_.set(a, { v: 'c1' }); return true;
         } catch (e) { return false; }
       },
@@ -10634,6 +10645,7 @@ function _glKick_(d) { try { if (localStorage.getItem('v919_off_nokick') !== '1'
     var pv = d.pre ? d.pre(a) : true;
     if (pv === false) return false;   // (V4.388) تحضير/تحقق بالمتصفح قبل الكتابة؛ false ⇒ Apps Script
     if (pv instanceof Error) { setTimeout(function () { cb(null, pv); }, 0); return true; }   // (V4.444) خطأ تحقق محلي ⇒ معالج الفشل مباشرة
+    if (pv && typeof pv === 'object' && pv.__local) { var lr = pv.__local; setTimeout(function () { cb({ d: lr, dv: null, as: false, h: '' }); }, 0); return true; }   // (mig936 · الدفعة 4) رد محلي جاهز بنفس شكل رد الخادم (مثلاً رفض الاعتماد بأسبابه) ⇒ معالج النجاح من غير Apps Script
     var go = function (rpc, body) {
       return glRpc(rpc, body, function (res, why) {
         if (ep !== S.epoch) { cb(null, 'epoch'); return; }
@@ -12198,6 +12210,8 @@ function _sideGroupsSync_() {
     { k: 'gl', g: 'g-gl', t: 'الحسابات', i: '💼', c: '#40306f', l: '#f0edf8', b: '#d3cbe9' },
     { k: 'admin', g: 'g-admin', t: 'الإدارة', i: '⚙️', c: '#3b4250', l: '#eef0f3', b: '#cfd4dc' }
   ];
+  SEC.forEach(function (x, i) { x.t0 = x.t; x.i0 = i; });   // 🧭 (V4.934 · mobnav) الاسم والترتيب الافتراضيين — ترتيب الأقسام وأسماؤها من نفس الإعداد (ord / nm)
+  var NAV_OFF = function () { try { return localStorage.getItem('v934_off_mobnav') === '1'; } catch (e) { return false; } };
   // أهم 6 شاشات لكل قسم بالترتيب (قرار المالك 22/12) — الشاشات اللي ملوش صلاحيتها بتتشال الأول، والباقي بترتيب القائمة تحت «المزيد ▾»
   var PRI = { umrah: ['trips', 'registry', 'entry', 'ministry', 'eu', 'accounts'], gl: ['gl', 'gl:treasury', 'gl:banks', 'gl:entries', 'gl:stmt', 'gl:reports'] }, TOPN = 6;
   try { if (localStorage.getItem('v929_off_glux') !== '1') PRI.gl = ['gl', 'gl:treasury', 'gl:banks', 'gl:custody', 'gl:entries', 'gl:stmt']; } catch (e) {}   // (V4.929) ترتيب الاختيار أ
@@ -12258,23 +12272,31 @@ function _sideGroupsSync_() {
     if (!c || typeof c !== 'object' || !c.secs || typeof c.secs !== 'object') return null;
     var out = { secs: {} }, seen = {};
     SEC.forEach(function (x) { var a = c.secs[x.k]; if (!Array.isArray(a)) return; out.secs[x.k] = a.filter(function (k) { if (typeof k !== 'string' || !k || k.length > 60 || seen[k]) return false; seen[k] = 1; return true; }).slice(0, 100); });
-    return Object.keys(out.secs).length ? out : null;
+    // (V4.934 · mobnav) ترتيب الأقسام ord: [مفاتيح] · أسماؤها nm: {قسم: اسم} — اختياريين، ولو مش موجودين كل حاجة زي V4.928 بالظبط
+    var ks = SEC.map(function (x) { return x.k; }), so = {};
+    if (Array.isArray(c.ord)) { var o = c.ord.filter(function (k) { if (ks.indexOf(k) < 0 || so[k]) return false; so[k] = 1; return true; }); if (o.length) out.ord = o; }
+    if (c.nm && typeof c.nm === 'object' && !Array.isArray(c.nm)) { var nm = {}; ks.forEach(function (k) { var v = c.nm[k]; if (typeof v === 'string') { v = v.replace(/[<>"]/g, '').replace(/\s+/g, ' ').trim().slice(0, 24); if (v) nm[k] = v; } }); if (Object.keys(nm).length) out.nm = nm; }
+    return Object.keys(out.secs).length || out.ord || out.nm ? out : null;
   };
   var setCfg = function (c) {
     S.cfg = cfgOk(c); S.cfgMap = {}; S.cfgV = (S.cfgV || 0) + 1;
     if (S.cfg) Object.keys(S.cfg.secs).forEach(function (k) { S.cfg.secs[k].forEach(function (key, i) { S.cfgMap[key] = { sec: k, i: i }; }); });
+    var off = NAV_OFF(), O = (!off && S.cfg && S.cfg.ord) || [], N = (!off && S.cfg && S.cfg.nm) || {};
+    SEC.sort(function (a, b) { var x = O.indexOf(a.k), y = O.indexOf(b.k); return (x < 0 ? 100 + a.i0 : x) - (y < 0 ? 100 + b.i0 : y); });
+    SEC.forEach(function (x) { x.t = N[x.k] || x.t0; });
   };
   try { setCfg(JSON.parse(LS('tb928_cfg') || 'null')); } catch (e) { setCfg(null); }
-  var cfgLoad = function () {
-    var u = window.currentUser && (window.currentUser.username || ''); if (!u || !window.authToken || S.cfgU === u || typeof glSbRpc_ !== 'function') return;
+  var cfgLoad = function (force) {
+    var u = window.currentUser && (window.currentUser.username || ''); if (!u || !window.authToken || (S.cfgU === u && !force) || typeof glSbRpc_ !== 'function') return null;
     S.cfgU = u;
     try {
-      glSbRpc_('ui_cfg_get_u', { p_k: 'topbar' }).then(function (r) {
+      return glSbRpc_('ui_cfg_get_u', { p_k: 'topbar' }).then(function (r) {
         if (!r || typeof r !== 'object' || Array.isArray(r) || r.has === undefined) return;   // الملف 760 لسه ما اتطبقش ⇒ نفضل على اللي عندنا
         try { window.__uiCfgR929_ = r; document.dispatchEvent(new CustomEvent('uicfg929', { detail: r })); } catch (eM) {}   // 📱 (V4.929 · mob) Smart Mobile بيقرا منه مفتاح p2.mobile_beta لو الخادم رجّعه
-        var c = r.has ? r.v : null; LS('tb928_cfg', JSON.stringify(c)); setCfg(c); S.sig = ''; paint();
-      }, function () {});
-    } catch (e) {}
+        var c = r.has ? r.v : null, was = LS('tb928_cfg'); LS('tb928_cfg', JSON.stringify(c)); if (force && was === JSON.stringify(c)) return false;   // (V4.934) تحديث من غير تغيير ⇒ مفيش إعادة رسم
+        setCfg(c); S.sig = ''; paint(); return true;
+      }, function () { return false; });
+    } catch (e) { return null; }
   };
   var E = function (t) { return String(t == null ? '' : t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
   var secOf = function (k) { for (var i = 0; i < SEC.length; i++) if (SEC[i].k === k) return SEC[i]; return null; };
@@ -12493,7 +12515,11 @@ function _sideGroupsSync_() {
   var q = function () { clearTimeout(S.t); S.t = setTimeout(paint, 40); };
   window.tb928Paint_ = paint;
   // 📱 (V4.929 · mob) نفس خريطة الأقسام/الشاشات (والصلاحيات) لنسخة الموبايل التجريبية — قراءة بس، من غير أي تغيير في سلوك الشريط
-  window.tb928Api_ = { SEC: SEC, items: function () { var L = items(); S.L = L; return L; }, vis: vis, active: function () { return activeOf(S.L || items()); }, cur: function () { return S.cur; }, pick: function (k) { pickSec(k); }, go: function (it) { go(it); }, paint: paint };
+  window.tb928Api_ = { SEC: SEC, items: function () { var L = items(); S.L = L; return L; }, vis: vis, active: function () { return activeOf(S.L || items()); }, cur: function () { return S.cur; }, pick: function (k) { pickSec(k); }, go: function (it) { go(it); }, paint: paint,
+    // 🧭 (V4.934 · mobnav) لشاشة «ترتيب الأقسام» في Smart Mobile — نفس الإعداد ونفس الحفظ (ui_cfg_set_u · المدير بس) ونفس الرجوع للافتراضي (null)
+    TOPN: TOPN, cfg: function () { return S.cfg ? JSON.parse(JSON.stringify(S.cfg)) : null; }, lists: function () { return pnlList(); },
+    reload: function () { return cfgLoad(true); },
+    save: function (c) { c = c ? cfgOk(c) : null; return saveCfg(c).then(function (v) { LS('tb928_cfg', JSON.stringify(v)); setCfg(v); S.sig = ''; paint(); return v; }); } };
   // ——— ⚙️ لوحة التخصيص (المدير): سحب وإفلات بين الأقسام والترتيب، و▲▼ + اختيار القسم للموبايل ———
   var P = { d: null };
   var pnlList = function () {
@@ -12530,7 +12556,10 @@ function _sideGroupsSync_() {
     var msg = document.getElementById('tb928PnlMsg'); if (btn) btn.disabled = true; if (msg) msg.textContent = '⏳ جاري الحفظ…';
     var done = function (c) { LS('tb928_cfg', JSON.stringify(c)); setCfg(c); S.sig = ''; pnlClose(); paint(); try { showToast(c ? '✅ اتحفظ ترتيب الشريط للشركة كلها' : '✅ الشريط رجع للترتيب الافتراضي'); } catch (e) {} };
     var fail = function (e) { if (btn) btn.disabled = false; if (msg) msg.textContent = '⚠️ ما اتحفظش: ' + ((e && e.message) || 'خطأ') + (/function|schema|404|PGRST/i.test((e && e.message) || '') ? ' — ملف القاعدة 760 لسه ما اتطبقش' : ''); };
-    try { glSbRpc_('ui_cfg_set_u', { p_k: 'topbar', p_v: val }).then(function (r) { if (r && r.ok) done(val); else fail(new Error((r && r.error) || 'رد غير متوقع')); }, fail); } catch (e) { fail(e); }
+    saveCfg(val).then(done, fail);
+  };
+  var saveCfg = function (val) {   // (V4.934) نفس الحفظ للكمبيوتر وSmart Mobile
+    return new Promise(function (res, rej) { try { glSbRpc_('ui_cfg_set_u', { p_k: 'topbar', p_v: val }).then(function (r) { if (r && r.ok) res(val); else rej(new Error((r && r.error) || 'رد غير متوقع')); }, rej); } catch (e) { rej(e); } });
   };
   var pnlOpen = function () {
     if (!hasPermission('admin')) return; moreClose(); pnlClose();
@@ -12542,7 +12571,7 @@ function _sideGroupsSync_() {
     o.addEventListener('click', function (e) {
       if (e.target === o || e.target.closest('.tb-px') || e.target.closest('[data-a="cancel"]')) { pnlClose(); return; }
       var bt = e.target.closest('[data-a]'); if (!bt) return; var a = bt.getAttribute('data-a');
-      if (a === 'save') { var c = { secs: P.d }; return pnlSave(c, bt); }
+      if (a === 'save') { var c = { secs: P.d }; if (S.cfg && S.cfg.ord) c.ord = S.cfg.ord; if (S.cfg && S.cfg.nm) c.nm = S.cfg.nm; return pnlSave(c, bt); }   // (V4.934) ترتيب/أسماء الأقسام بتفضل زي ما هي
       if (a === 'reset') { if (confirm('ترجّع ترتيب الشريط للافتراضي للشركة كلها؟')) pnlSave(null, bt); return; }
       var li = bt.closest('.tb-pi'); if (!li) return; var k = li.getAttribute('data-k'), sk = li.getAttribute('data-s'), i = P.d[sk].indexOf(k);
       if (a === 'up') pnlMove(k, sk, i - 1); if (a === 'dn') pnlMove(k, sk, i + 2);
@@ -12779,7 +12808,7 @@ function _sideGroupsSync_() {
     var t = act && act.v ? act.t : (sec ? sec.t : 'Smart Manager Pro');
     var tt = document.querySelector('#mobTitle .t'); if (tt && tt.textContent !== t) tt.textContent = t;
     var dots = {}; x.L.forEach(function (it) { if (it.v && it.bt) dots[it.sec] = (dots[it.sec] || 0) + 1; });
-    var sig = cur + '|' + x.S.map(function (s) { return s.k + ':' + (dots[s.k] || 0); }).join(',');
+    var sig = cur + '|' + x.S.map(function (s) { return s.k + ':' + s.t + ':' + (dots[s.k] || 0); }).join(',');   // (V4.934) اسم القسم كمان (إعادة التسمية)
     if (sig === B.sig) return; B.sig = sig;
     var n = document.getElementById('mobBnav'); n.style.setProperty('--n', x.S.length + 1);
     n.innerHTML = x.S.map(function (s) {
@@ -13892,6 +13921,289 @@ function _sideGroupsSync_() {
     if (was) Q();
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go); else go();
+})();
+/* 🧭 (V4.934 · mobnav) Smart Mobile — نفس ترتيب الشريط اللي على الكمبيوتر + تعديله من الموبايل (طلب المالك 23/12:
+   «في نسخة الموبايل لا استطيع تغيير القوائم الستة او نقل شاشة من قسم الى اخر، ولا يظهر لي النقل اللي عملته على نسخة المكتب»).
+   مصدر واحد: إعداد الشريط للشركة في القاعدة (app_config 'ui_topbar' عبر ui_cfg_get_u / ui_cfg_set_u — المدير بس بيحفظ، زي ⚙️ على الكمبيوتر).
+   ① الإعداد كان بيتقري مرة واحدة لكل فتحة صفحة ⇒ الموبايل (اللي بيفضل مفتوح في الخلفية) بيفضل على النسخة القديمة.
+      دلوقتي بيتحدّث لما البرنامج يرجع قدام (كل دقيقة بالكتير) ولما «المزيد» تفتح — ولو ما اتغيّرش مفيش إعادة رسم.
+   ② «✏️ ترتيب الأقسام» جوه «المزيد» (للمدير بس): ترتيب الأقسام ▲▼ · اسم القسم · ترتيب الشاشات ▲▼ (أول 6 ظاهرين والباقي «المزيد») ·
+      «نقل إلى…» قسم تاني · «↺ الافتراضي». الحفظ بنفس دالة الكمبيوتر ⇒ بيظهر على الجهاز التاني بعد التحديث.
+   جوه body.mob-beta بس. الإيقاف: localStorage.v934_off_mobnav='1' */
+(function () {
+  var off = function () { try { return localStorage.getItem('v934_off_mobnav') === '1'; } catch (e) { return true; } };
+  if (off()) return;
+  var N = window.mobNav934_ = { last: 0, d: null };
+  var A = function () { return window.tb928Api_ || null; };
+  var beta = function () { return !!window.MOB && document.body.classList.contains('mob-beta'); };
+  var adm = function () { try { return typeof hasPermission === 'function' && hasPermission('admin'); } catch (e) { return false; } };
+  var E = function (t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+  var refresh = function (force) {
+    var a = A(); if (!a || !a.reload || !beta()) return null; var now = Date.now(); if (!force && now - N.last < 60000) return null; N.last = now;
+    try { return a.reload(); } catch (e) { return null; }
+  };
+  N.refresh = refresh;
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') refresh(false); });
+  window.addEventListener('focus', function () { refresh(false); });
+  var css = function () {
+    if (document.getElementById('mob934NavCss')) return;
+    var st = document.createElement('style'); st.id = 'mob934NavCss';
+    st.textContent = '#mobSheet .mnv-sec{border:1px solid #dbe3ea;border-top:4px solid var(--sc);border-radius:14px;background:#fff;margin:0 0 12px;overflow:hidden}' +
+      '#mobSheet .mnv-sh{display:flex;align-items:center;gap:6px;padding:8px 10px;background:var(--sl)}' + '#mobSheet .mnv-sh .ic{font-size:20px}' +
+      '#mobSheet .mnv-sh input{flex:1;min-width:0;min-height:44px;border:1px solid #cbd5e1;border-radius:10px;padding:0 10px;font:800 16px/1 inherit;background:#fff;color:#122230}' +
+      '#mobSheet .mnv-b{min-width:44px;min-height:44px;border:1px solid #cbd5e1;border-radius:10px;background:#fff;font-size:16px;color:#122230;display:inline-flex;align-items:center;justify-content:center;flex:none;padding:0}#mobSheet .mnv-b:disabled{opacity:.3}' +
+      '#mobSheet .mnv-l{list-style:none;margin:0;padding:4px 8px 8px}' + '#mobSheet .mnv-i{display:flex;align-items:center;gap:6px;min-height:52px;border-bottom:1px solid #eef2f6;padding:4px 0}#mobSheet .mnv-i:last-child{border-bottom:0}' +
+      '#mobSheet .mnv-i .t{flex:1;min-width:0;font-size:15px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#122230}#mobSheet .mnv-i.more .t{color:#64748b;font-weight:600}#mobSheet .mnv-i .t small{display:block;font-size:12px;color:#b45309;font-weight:600}' +
+      '#mobSheet .mnv-i select{min-height:44px;max-width:104px;border:1px solid #cbd5e1;border-radius:10px;background:#fff;font:700 13.5px inherit;color:#0d5e62;padding:0 4px;flex:none}' +
+      '#mobSheet .mnv-dv{text-align:center;font-size:12.5px;color:#94a3b8;padding:4px 0;border-top:1px dashed #cbd5e1;list-style:none}#mobSheet .mnv-em{text-align:center;color:#94a3b8;font-size:13.5px;padding:12px 0;list-style:none}' +
+      '#mobSheet .mnv-ft{display:flex;gap:8px;background:#fff;padding:4px 0 10px;margin:0 0 6px}#mobSheet .mnv-ft button{min-height:50px;border-radius:12px;font:800 16px inherit;border:1px solid #cbd5e1;background:#fff;padding:0 14px}' +
+      '#mobSheet .mnv-ft .sv{flex:1;background:#0d5e62;border-color:#0d5e62;color:#fff}#mobSheet .mnv-ft .sv:disabled{opacity:.6}#mobSheet .mnv-msg{font-size:13.5px;color:#b45309;min-height:0;margin:0 0 6px}' +
+      '#mobSheet .mnv-note{font-size:13.5px;color:#5a6b7a;margin:0 0 10px}' +
+      '#mobSheet .mnv-go{width:100%;display:flex;align-items:center;gap:10px;min-height:52px;border:1px dashed #0d5e62;border-radius:12px;background:#e7f3f2;color:#0d5e62;font:800 16px inherit;padding:0 14px;margin:0 0 12px}';
+    document.head.appendChild(st);
+  };
+  // —— الشاشة ——
+  var SEC = function () { return (A() && A().SEC) || []; };
+  var secOf = function (k) { return SEC().filter(function (x) { return x.k === k; })[0]; };
+  var open = function () {
+    var a = A(); if (!a || !adm()) return; css();
+    var c = a.cfg() || {};
+    N.d = { ord: SEC().map(function (x) { return x.k; }), nm: Object.assign({}, c.nm || {}), secs: a.lists(), L: a.items(), dirty: false };
+    draw();
+  };
+  var FT = '<div class="mnv-ft"><button type="button" data-a="reset">↺ الافتراضي</button><button type="button" class="sv" data-a="save">💾 حفظ</button></div>';
+  var itOf = function (k) { return (N.d.L || []).filter(function (x) { return x.key === k; })[0]; };
+  var draw = function () {
+    var D = N.d, T = A().TOPN || 6, h = '<p class="mnv-note">الإعداد للشركة كلها (نفس ⚙️ على الكمبيوتر) · أول ' + T + ' شاشات في كل قسم ظاهرين والباقي تحت «المزيد». كل مستخدم بيشوف بس الشاشات اللي ليه صلاحيتها.</p><p class="mnv-msg" id="mnvMsg"></p>' + FT;
+    D.ord.forEach(function (k, si) {
+      var x = secOf(k); if (!x) return; var L = D.secs[k] || [];
+      h += '<section class="mnv-sec" data-s="' + k + '" style="--sc:' + x.c + ';--sl:' + x.l + '"><div class="mnv-sh"><span class="ic" aria-hidden="true">' + x.i + '</span>' +
+        '<input type="text" maxlength="24" data-nm="' + k + '" value="' + E(D.nm[k] || x.t0) + '" placeholder="' + E(x.t0) + '" aria-label="اسم القسم (الافتراضي: ' + E(x.t0) + ')">' +
+        '<button type="button" class="mnv-b" data-a="su" aria-label="القسم لفوق"' + (si ? '' : ' disabled') + '>▲</button><button type="button" class="mnv-b" data-a="sd" aria-label="القسم لتحت"' + (si < D.ord.length - 1 ? '' : ' disabled') + '>▼</button></div><ul class="mnv-l">';
+      if (!L.length) h += '<li class="mnv-em">مفيش شاشات — انقل شاشة هنا بـ«نقل إلى…»</li>';
+      L.forEach(function (key, i) {
+        var it = itOf(key); if (!it) return;
+        if (i === T) h += '<li class="mnv-dv" aria-hidden="true">— «المزيد» —</li>';
+        h += '<li class="mnv-i' + (i >= T ? ' more' : '') + '" data-k="' + E(key) + '"><span class="t">' + E(it.full) + (it.sec0 !== k ? '<small>قسمها الأصلي: ' + E((secOf(it.sec0) || {}).t0 || '') + '</small>' : '') + '</span>' +
+          '<button type="button" class="mnv-b" data-a="up" aria-label="لفوق"' + (i ? '' : ' disabled') + '>▲</button><button type="button" class="mnv-b" data-a="dn" aria-label="لتحت"' + (i < L.length - 1 ? '' : ' disabled') + '>▼</button>' +
+          '<select data-mv="1" aria-label="نقل إلى قسم تاني"><option value="">نقل إلى…</option>' + D.ord.filter(function (y) { return y !== k; }).map(function (y) { var s2 = secOf(y); return '<option value="' + y + '">' + s2.i + ' ' + E(D.nm[y] || s2.t0) + '</option>'; }).join('') + '</select></li>';
+      });
+      h += '</ul></section>';
+    });
+    h += FT;   // الأزرار فوق وتحت
+    var s = document.getElementById('mobSheet'), y = 0;
+    if (s && s.classList.contains('on') && s.querySelector('.mnv-ft')) { var b = s.querySelector('.mb-shb'); y = b ? b.scrollTop : 0; b.innerHTML = h; b.scrollTop = y; }
+    else { s = MOB.sheet({ title: '✏️ ترتيب الأقسام', html: h, full: true }); s.setAttribute('data-mnv', '1'); }
+  };
+  var msg = function (t) { var m = document.getElementById('mnvMsg'); if (m) m.textContent = t || ''; };
+  var move = function (k, toS, toI) {
+    var D = N.d, fromS = null, fromI = -1;
+    Object.keys(D.secs).forEach(function (x) { var i = D.secs[x].indexOf(k); if (i >= 0) { fromS = x; fromI = i; } }); if (!fromS) return;
+    D.secs[fromS].splice(fromI, 1); var a = D.secs[toS] = D.secs[toS] || []; if (fromS === toS && toI > fromI) toI--;
+    a.splice(Math.max(0, Math.min(toI, a.length)), 0, k); D.dirty = true; draw();
+  };
+  var val = function () {   // نفس شكل إعداد الكمبيوتر {secs} + ord/nm لو اتغيّروا عن الافتراضي بس
+    var D = N.d, c = { secs: D.secs }, def = SEC().slice().sort(function (a, b) { return a.i0 - b.i0; }).map(function (x) { return x.k; });
+    if (D.ord.join() !== def.join()) c.ord = D.ord.slice();
+    var nm = {}; Object.keys(D.nm).forEach(function (k) { var v = String(D.nm[k] || '').trim(), x = secOf(k); if (v && x && v !== x.t0) nm[k] = v; }); if (Object.keys(nm).length) c.nm = nm;
+    return c;
+  };
+  var save = function (c, btn) {
+    if (btn) btn.disabled = true; msg('⏳ جاري الحفظ…');
+    return A().save(c).then(function () { N.d = null; MOB.closeSheet(); MOB.toast(c ? '✅ اتحفظ ترتيب الأقسام للشركة كلها — هيظهر على أي جهاز بعد التحديث' : '✅ الأقسام رجعت للترتيب الافتراضي'); },
+      function (e) { if (btn) btn.disabled = false; msg('⚠️ ما اتحفظش: ' + ((e && e.message) || 'خطأ')); });
+  };
+  N.open = open; N.val = function () { return N.d ? val() : null; };
+  document.addEventListener('click', function (e) {
+    var t = e.target; if (!t || !t.closest) return;
+    if (t.closest('[data-mbnav]')) { e.stopPropagation(); open(); return; }
+    var s = t.closest('#mobSheet[data-mnv]'); if (!s || !N.d) return;
+    var b = t.closest('button[data-a]'); if (!b || b.disabled) return; var a = b.getAttribute('data-a'), D = N.d;
+    if (a === 'save') { save(val(), b); return; }
+    if (a === 'reset') { if (confirm('ترجّع ترتيب الأقسام والشاشات وأسماءها للافتراضي للشركة كلها؟')) save(null, b); return; }
+    var sec = b.closest('.mnv-sec'), sk = sec && sec.getAttribute('data-s'); if (!sk) return;
+    if (a === 'su' || a === 'sd') { var i = D.ord.indexOf(sk), j = a === 'su' ? i - 1 : i + 1; if (j < 0 || j >= D.ord.length) return; D.ord.splice(i, 1); D.ord.splice(j, 0, sk); D.dirty = true; draw(); return; }
+    var li = b.closest('.mnv-i'); if (!li) return; var k = li.getAttribute('data-k'), ix = D.secs[sk].indexOf(k);
+    if (a === 'up') move(k, sk, ix - 1); if (a === 'dn') move(k, sk, ix + 2);
+  }, true);
+  document.addEventListener('change', function (e) {
+    var t = e.target; if (!N.d || !t || !t.closest || !t.closest('#mobSheet[data-mnv]')) return;
+    if (t.matches('select[data-mv]') && t.value) { var li = t.closest('.mnv-i'); move(li.getAttribute('data-k'), t.value, 1e9); return; }
+  });
+  document.addEventListener('input', function (e) { var t = e.target; if (N.d && t && t.matches && t.matches('#mobSheet[data-mnv] input[data-nm]')) { N.d.nm[t.getAttribute('data-nm')] = t.value; N.d.dirty = true; } });
+  // —— الدخول من «المزيد» + تحديث الإعداد لما تفتح ——
+  var hook = function () {
+    if (!window.MOB || MOB.__mnv) return; MOB.__mnv = 1;
+    var o1 = MOB.sheet;
+    MOB.sheet = function (o) {
+      var s = o1.apply(this, arguments);
+      try {
+        if (s) s.removeAttribute('data-mnv');
+        if (o && o.title === 'المزيد' && beta()) {
+          refresh(false);
+          if (adm()) { css(); var b = s.querySelector('.mb-shb'); if (b && !b.querySelector('[data-mbnav]')) b.insertAdjacentHTML('afterbegin', '<button type="button" class="mnv-go" data-mbnav="1">✏️ ترتيب الأقسام <small style="font-weight:600;color:#5a6b7a;margin-inline-start:auto">الأقسام والشاشات</small></button>'); }
+        }
+      } catch (e) {}
+      return s;
+    };
+  };
+  var go = function () { hook(); };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go); else go();
+})();
+/* 📱 (V4.935 · mobsheet) اللوحات اللي بتطلع من تحت على الموبايل (Smart Mobile والتصميم الحالي على شاشة ≤ 767px):
+   لوحة «⚠ N بنود محتاجة إجراء» في الحسابات العامة كانت جوه الشريط العلوي (طبقته أقل من الشريط اللي تحت وزرار ⭐) ⇒ آخر البنود مستخبية ورا الشريط ومش بتنزل.
+   دلوقتي: على body فوق كل حاجة · أقصى ارتفاع 85dvh (مش vh اللي على الآيفون أطول من الجزء الظاهر) · الجسم بيتمرر لوحده (touch) · مسافة تحت = منطقة الأمان،
+   ونفس العلاج لـ #mobSheet (88dvh) ولوحة الحسابات المرتبطة 🔗 و«⋯ المزيد» في الكشف الفندقي (ورقة من تحت) · والخلفية ما بتتحركش وأي لوحة منهم مفتوحة.
+   إيقاف: localStorage.v935_off_mobsheet='1' (بعد تحديث الصفحة) ⇒ زي ما كانت */
+function ux935Off_() { try { return localStorage.getItem('v935_off_mobsheet') === '1'; } catch (e) { return false; } }
+function ux935Mob_() { return !ux935Off_() && !!(window.matchMedia && window.matchMedia('(max-width: 767.98px)').matches); }
+(function () {
+  if (ux935Off_()) return;
+  var css = function () {
+    if (document.getElementById('ux935SheetCss')) return;
+    var st = document.createElement('style'); st.id = 'ux935SheetCss';
+    st.textContent = '@media (max-width:767.98px){' +
+      'html.ux935s #glAlDr{z-index:2147483002}' +
+      'html.ux935s #glAlDr .glal-p{max-height:85vh;max-height:85dvh}' +
+      'html.ux935s #glAlDr .glal-h{flex:none}' +
+      'html.ux935s #glAlDr .glal-b{flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y;padding-bottom:calc(16px + env(safe-area-inset-bottom))}' +
+      'html.ux935s #mobSheet{max-height:88vh;max-height:88dvh}html.ux935s #mobSheet.full{max-height:none}' +
+      'html.ux935s #mobSheet .mb-shb{min-height:0;-webkit-overflow-scrolling:touch;touch-action:pan-y}' +
+      'html.ux935s .lnk927-pop{left:0!important;right:0!important;top:auto!important;bottom:0!important;width:auto!important;max-height:85vh!important;max-height:85dvh!important;border-radius:18px 18px 0 0!important;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding-bottom:env(safe-area-inset-bottom)}' +
+      'html.ux935s #hbkPop.hsm{left:0!important;right:0!important;top:auto!important;bottom:0!important;width:auto!important;max-width:none!important;max-height:85vh;max-height:85dvh;border-radius:18px 18px 0 0;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding-bottom:calc(10px + env(safe-area-inset-bottom))}' +
+      'html.ux935s .hbk-pop{max-height:calc(100vh - 16px);max-height:calc(100dvh - 16px);overflow:auto;overscroll-behavior:contain}' +
+      'html.ux935-lock,html.ux935-lock body{overflow:hidden!important;overscroll-behavior:none}' +
+      '}';
+    document.head.appendChild(st);
+  };
+  var sync = function () {
+    var open = ux935Mob_() && !!(document.getElementById('glAlDr') || document.querySelector('#mobSheet.on') || document.getElementById('lnk927Pop') || document.querySelector('#hbkPop.hsm'));
+    document.documentElement.classList.toggle('ux935-lock', open);
+  };
+  var obs = null, so = null, raf = 0, tick = function () { if (raf) return; raf = requestAnimationFrame(function () { raf = 0; var s = document.getElementById('mobSheet'); if (s && so && !s.__ux935) { s.__ux935 = 1; so.observe(s, { attributes: true, attributeFilter: ['class'] }); } sync(); }); };
+  var go = function () {
+    document.documentElement.classList.add('ux935s'); css();
+    if (window.MutationObserver && !obs) { obs = new MutationObserver(tick); obs.observe(document.body, { childList: true }); so = new MutationObserver(tick); }
+    tick();
+  };
+  window.ux935Sync_ = sync;
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go); else go();
+})();
+/* 🔎 (V4.935 · noacct) كشف الحساب (الفندقي + العام: كشف الحساب ودفتر الأستاذ — كمبيوتر وموبايل): اسم مكتوب مش موجود ⇒ رسالة صريحة «لا يوجد حساب بهذا الاسم»
+   من غير أي رصيد (ولا صفر) ولا جدول فاضي + لحد 8 أسماء قريبة (توحيد أ/إ/آ/ا · ة/ه · ى/ي · المسافات، والترتيب: نفس الاسم ⇐ بيبدأ بيه ⇐ جواه ⇐ فرق حرف أو اتنين)،
+   والضغط على اقتراح بيفتح كشفه. العام: بيتحكم بس من المستخدم (تغيير الخانة/Enter) مش من التحديث اللحظي وهو بيكتب؛ والاسم المكتوب بالظبط زي حساب موجود بيفتحه على طول.
+   الفندقي: لو الاسم مش مسجّل والكشف راجع فاضي (من غير حركة ولا رصيد) ⇒ الرسالة (المسجّل من غير حركة كشفه بيظهر عادي).
+   إيقاف: localStorage.v935_off_noacct='1' ⇒ زي ما كان */
+window.NOACCT935_ = (function () {
+  var off = function () { try { return localStorage.getItem('v935_off_noacct') === '1'; } catch (e) { return false; } };
+  var E = function (t) { return String(t === null || t === undefined ? '' : t).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+  var nz = function (s) {
+    return String(s || '').replace(/[\u064B-\u065F\u0670\u0640]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/ؤ/g, 'و').replace(/ئ/g, 'ي')
+      .replace(/[٠-٩]/g, function (d) { return '٠١٢٣٤٥٦٧٨٩'.indexOf(d); }).toLowerCase().replace(/[^\u0621-\u064a0-9a-z]+/g, ' ').trim();
+  };
+  var lev = function (a, b, max) {
+    if (Math.abs(a.length - b.length) > max) return max + 1;
+    var p = [], i, j; for (j = 0; j <= b.length; j++) p[j] = j;
+    for (i = 1; i <= a.length; i++) {
+      var c = [i], best = i;
+      for (j = 1; j <= b.length; j++) { c[j] = Math.min(p[j] + 1, c[j - 1] + 1, p[j - 1] + (a.charAt(i - 1) === b.charAt(j - 1) ? 0 : 1)); if (c[j] < best) best = c[j]; }
+      if (best > max) return max + 1; p = c;
+    }
+    return p[b.length];
+  };
+  var score = function (q, n) {
+    var Q = nz(q), N = nz(n); if (!Q || !N) return 99;
+    var Qs = Q.replace(/ /g, ''), Ns = N.replace(/ /g, '');
+    if (Ns === Qs) return 0;
+    if (N.indexOf(Q) === 0 || Ns.indexOf(Qs) === 0) return 1;
+    if (N.indexOf(Q) >= 0 || Ns.indexOf(Qs) >= 0) return 2;
+    var toks = Q.split(' ').filter(function (t) { return t.length > 1; });
+    if (toks.length > 1 && toks.every(function (t) { return N.indexOf(t) >= 0; })) return 2.5;
+    if (Ns.length >= 3 && Qs.indexOf(Ns) >= 0) return 3;
+    var lim = Math.max(1, Math.min(3, Math.floor(Qs.length / 4))), d = lev(Qs, Ns, lim); if (d <= lim) return 4 + d / 10;
+    if (Qs.length >= 4) { d = lev(Qs, Ns.slice(0, Qs.length), lim); if (d <= lim) return 5 + d / 10; }
+    var nt = N.split(' '), hits = toks.filter(function (t) { return t.length >= 3 && nt.some(function (w) { return w.indexOf(t) === 0 || (t.length >= 5 && w.length >= 5 && lev(t, w, 1) <= 1); }); }).length;
+    return hits ? 7 - Math.min(hits, 3) * 0.3 : 99;
+  };
+  // items: [{n: الاسم, c: المفتاح, s: وصف صغير}] ⇒ لحد 8 مرتّبين
+  var rank = function (q, items) {
+    var Qn = nz(q).length;
+    return items.map(function (x) { return { x: x, s: score(q, x.n) }; }).filter(function (r) { return r.s < 99; })
+      .sort(function (a, b) { return a.s - b.s || Math.abs(nz(a.x.n).length - Qn) - Math.abs(nz(b.x.n).length - Qn); }).slice(0, 8).map(function (r) { return r.x; });
+  };
+  var css = function () {
+    if (document.getElementById('na935Css')) return; var st = document.createElement('style'); st.id = 'na935Css';
+    st.textContent = '.na935{max-width:640px;margin:14px auto;background:#fff;border:1px solid #fecaca;border-inline-start:5px solid #dc2626;border-radius:14px;padding:14px 16px;direction:rtl;text-align:right;color:#0f172a;box-shadow:0 2px 10px rgba(15,23,42,.06)}' +
+      '.na935-h{display:flex;align-items:center;gap:10px}.na935-i{font-size:24px;line-height:1}.na935-h b{display:block;font-size:16px;color:#b91c1c;font-weight:900}.na935-h small{display:block;color:#64748b;font-size:13px;margin-top:2px;overflow-wrap:anywhere}' +
+      '.na935-l{margin:12px 0 6px;font-weight:800;font-size:13px;color:#475569}.na935-s{display:flex;flex-wrap:wrap;gap:8px}' +
+      '.na935-b{display:flex;flex-direction:column;align-items:flex-start;gap:1px;border:1px solid #cbd5e1;background:#f8fafc;border-radius:12px;padding:7px 12px;min-height:44px;cursor:pointer;font-family:inherit;text-align:right;color:#0f172a;max-width:100%}' +
+      '.na935-b:hover,.na935-b:focus-visible{background:#e0f2fe;border-color:#38bdf8;outline:0}.na935-b b{font-size:14px;font-weight:800;overflow-wrap:anywhere}.na935-b small{font-size:11.5px;color:#64748b}' +
+      '.na935-e{margin-top:10px;color:#64748b;font-size:13px}' +
+      '@media (max-width:767.98px){.na935{margin:10px 0;padding:12px}.na935-s{flex-direction:column}.na935-b{width:100%;min-height:48px;justify-content:center}.na935-b b{font-size:15px}}';
+    document.head.appendChild(st);
+  };
+  var card = function (q, list, k, x) {
+    css();
+    return '<div class="na935" role="alert" data-na935="' + k + '"><div class="na935-h"><span class="na935-i" aria-hidden="true">🔍</span><div><b>لا يوجد حساب بهذا الاسم</b><small>«' + E(q) + '»</small></div></div>' +
+      (list.length ? '<div class="na935-l">يمكن تقصد:</div><div class="na935-s">' + list.map(function (r) {
+        return '<button type="button" class="na935-b" data-k="' + k + '" data-x="' + E(x || '') + '" data-c="' + E(r.c) + '" onclick="NOACCT935_.pick(this)"><b>' + E(r.n) + '</b>' + (r.s ? '<small>' + r.s + '</small>' : '') + '</button>';
+      }).join('') + '</div>' : '<div class="na935-e">ولا فيه أسماء قريبة منه — راجع الكتابة أو اختر الحساب من القائمة.</div>') + '</div>';
+  };
+  var userAct = function () { var ev = window.event, t = ev && ev.type; return t === 'change' || t === 'click' || (t === 'keydown' && ev.key === 'Enter'); };
+  // الحسابات العامة: el = #glSAcc (كشف الحساب) أو #glLAcc (دفتر الأستاذ)
+  var gl = function (el, ctx) {
+    if (off() || !el || typeof GL === 'undefined' || !GL.ready) return false;
+    var q = String(el.value || '').trim(); if (!q || !userAct()) return false;
+    var sk = function (v) { return nz(v).replace(/ /g, ''); }, src = (GL.accounts || []).filter(function (a) { return a && a.active !== false; }), k = sk(q);
+    var ex = src.filter(function (a) { return sk(a.name) === k || sk(a.code + ' ' + a.name) === k; });
+    if (ex.length === 1) { el.dataset.code = ex[0].code; if (ctx === 'ledger') glLoadLedger(); else glLoadStmt(); return true; }   // نفس الاسم بالظبط (من غير اختيار من القائمة)
+    try { if (typeof _glpHide === 'function') _glpHide(); } catch (e) {}
+    var list = rank(q, src.map(function (a) { return { n: a.name, c: a.code, s: '<span dir="ltr">' + E(a.code) + '</span>' + (a.isGroup ? ' · مجموعة' : '') }; }));
+    if (ctx === 'ledger') {
+      var lb = document.getElementById('glLedgerBox'); if (!lb) return false;
+      GL._ledgerCode = ''; GL._ledRes = null; lb.innerHTML = card(q, list, 'gl', 'ledger'); return true;
+    }
+    var box = document.getElementById('glStBox'); if (!box) return false;
+    GL._stCode = ''; GL._st = null; GL._stAll = null; GL._stReq = (GL._stReq || 0) + 1;
+    box.innerHTML = '<div class="gl-stwrap"><div class="gl-sthero" style="justify-content:center;flex-direction:column;padding:22px 16px;"><div class="gl-stn" style="margin:0 0 10px;">كشف حساب</div><div style="width:min(560px,100%);">' + glStAccInput_('', true) + '</div></div>' + card(q, list, 'gl', 'stmt') + '</div>';
+    var ni = document.getElementById('glSAcc'); if (ni) ni.value = q;
+    return true;
+  };
+  // الكشف الفندقي: بعد ما الكشف يرجع — d = رد الخادم
+  var hbItems = function () {
+    var P = (window.HBN && HBN.parties) || null;
+    if (P && P.length) return P.map(function (x) { return { n: String(x.name || '').trim(), c: String(x.name || '').trim(), s: [x.client ? 'عميل' : '', x.supplier ? 'مورد' : ''].filter(String).join(' / ') }; }).filter(function (x) { return x.n; });
+    return Array.prototype.map.call(document.querySelectorAll('#hbnPartyList option'), function (o) { var v = String(o.value || '').trim(); return { n: v, c: v, s: '' }; }).filter(function (x) { return x.n; });
+  };
+  var hbDraw = function (pn) {
+    var out = document.getElementById('hbnStOut'); if (!out || HBN.f.st.party !== pn || HBN.st) return;
+    out.innerHTML = card(pn, rank(pn, hbItems()), 'hb', '');
+    try { var c = out.firstChild, r = c.getBoundingClientRect(); if (window.innerWidth < 768 && (r.top > window.innerHeight * 0.6 || r.top < 0)) c.scrollIntoView({ block: 'center' }); } catch (e) {}   // الموبايل: الرسالة تحت الخانات ⇒ تبان
+  };
+  var hb = function (pn, d) {
+    if (off() || !pn || typeof HBN === 'undefined') return false;
+    var reg = ((HBN.parties || [])).some(function (x) { return String(x.name || '').trim() === pn; }); if (reg) return false;
+    var big = function (v) { return Math.abs(+v || 0) >= 0.5; };
+    if (d && ((d.rows && d.rows.length) || big(d.opening) || (d.totals && (big(d.totals.balance) || big(d.totals.debit) || big(d.totals.credit))))) return false;   // له حركة ⇒ كشف عادي
+    HBN.st = null; HBN.stFull = null;
+    var ttl = document.querySelector('#hbnBody .hbs-ttl'); if (ttl) ttl.textContent = 'كشف حساب';
+    var acc = document.getElementById('hbsAcc'); if (acc) acc.innerHTML = '';
+    hbDraw(pn);
+    if (!HBN.parties && typeof hbnCall_ === 'function') hbnCall_('parties').then(function (r) { if (!HBN.parties) HBN.parties = (r && r.rows) || []; hbDraw(pn); }, function () {});
+    return true;
+  };
+  var pick = function (b) {
+    var k = b.getAttribute('data-k'), c = b.getAttribute('data-c'), x = b.getAttribute('data-x');
+    if (k === 'hb') { if (typeof hbnOpenSt_ === 'function') hbnOpenSt_(c); return; }
+    if (x === 'ledger') { GL._ledgerCode = c; glRenderLedger(); return; }
+    glOpenStatement(c);
+  };
+  // Enter في خانة كشف الحساب (مش جوه شريط فلاتر) ⇒ «تغيير الخانة» — لو القايمة التنبؤية اختارت حساب (preventDefault) ما نعملش حاجة
+  document.addEventListener('keydown', function (e) {
+    var t = e.target; if (e.key !== 'Enter' || e.defaultPrevented || e.isComposing || !t || t.id !== 'glSAcc' || off()) return;
+    if (typeof glAccVal === 'function' && !glAccVal(t) && String(t.value || '').trim()) t.blur();   // ⇒ change (مرة واحدة على كل المتصفحات) + يقفل كيبورد الموبايل
+  });
+  return { gl: gl, hb: hb, pick: pick, rank: rank, nz: nz, off: off };
 })();
 function sideGo_(page, sub) {
   if (page === 'gl') { if (typeof GL !== 'undefined') { GL.tab = sub; if (sub === 'stmt') { GL._stCode = ''; GL._st = null; } } switchPage('gl'); return; }   // glInit(true) يفتح GL.tab
@@ -15437,7 +15749,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "4.933";
+var CLIENT_APP_VERSION = "4.938";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -28040,8 +28352,111 @@ function downloadPilgrimsTemplate(btn) {
     else if (res.isDenied) _dlPilgrimsTplSafa_(btn);
   });
 }
+/* 📊 (mig936 · الدفعة 2) قوالب وقراءة إكسل المعتمرين في المتصفح (SheetJS — المكتبة متحمّلة أصلاً) بدل Apps Script
+   (generatePilgrimsTemplate/Safa = شيت جوجل مؤقت + تصدير · parsePilgrimsExcel = تحويل لشيت جوجل مؤقت + قراءة). نفس الأعمدة ونفس قواعد القراءة.
+   القوالب بـ ExcelJS (متحمّلة أصلاً من نفس الـ CDN لتصدير الوزارة): نفس ألوان الترويسة والعرض وتجميد الصف الأول والقوائم المنسدلة (النوع + فنادق الرحلة) زي AS — قرار المالك 23/12.
+   قراءة الملف فاضلة بـ SheetJS.
+   أي خطأ ⇒ Apps Script زي الأول. الإيقاف: localStorage.v936_off_xlsx='1' */
+function _xlsx936On_() { try { return typeof XLSX !== 'undefined' && localStorage.getItem('v936_off_xlsx') !== '1'; } catch (e) { return false; } }
+function _xlsx936TplOn_() { try { return typeof ExcelJS !== 'undefined' && localStorage.getItem('v936_off_xlsx') !== '1'; } catch (e) { return false; } }
+/* = generatePilgrimsTemplate / generatePilgrimsTemplateSafa: kind 'normal' | 'safa' · hotels = getTripHotelsList ({madinah, makkah}) أو null. يرجّع Promise<{b64, fileName, wb}> */
+function _xlsx936TplBuild_(kind, hotels) {
+  var safa = kind === 'safa', wb = new ExcelJS.Workbook(), H = safa ? PILG_SAFA_HEADERS_ : PILG_TPL_HEADERS_;
+  var ws = wb.addWorksheet(safa ? 'كشف صفا' : 'كشف المعتمرين', { views: [{ rightToLeft: true, state: 'frozen', ySplit: 1 }] });
+  ws.columns = H.map(function () { return { width: safa ? 17 : 20 }; });   // setColumnWidth(120/140 بكسل)
+  var hr = ws.getRow(1);
+  H.forEach(function (h, i) { var c = hr.getCell(i + 1); c.value = h; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: safa ? 'FF075985' : 'FF065F46' } }; c.font = { bold: true, color: { argb: 'FFFFFFFF' } }; c.alignment = { horizontal: 'center' }; });
+  if (!safa) {
+    var lists = null, addList = function (col, vals, strict) {
+      if (!vals || !vals.length) return;
+      var f;
+      if (vals.join(',').length <= 250 && !vals.some(function (v) { return /[",]/.test(v); })) f = '"' + vals.join(',') + '"';
+      else {   // القائمة أطول من حد إكسل (255 حرف) ⇒ ورقة قوائم مخفية (زي requireValueInList بالظبط من غير الحد)
+        if (!lists) { lists = wb.addWorksheet('قوائم'); lists.state = 'veryHidden'; }
+        var ci = lists.columnCount + 1; vals.forEach(function (v, i) { lists.getCell(i + 1, ci).value = v; });
+        var L = lists.getColumn(ci).letter; f = "'قوائم'!$" + L + '$1:$' + L + '$' + vals.length;
+      }
+      for (var r = 2; r <= 501; r++) ws.getCell(r, col).dataValidation = { type: 'list', allowBlank: true, formulae: [f], showErrorMessage: !!strict, errorStyle: 'stop' };
+    };
+    addList(4, ['ذكر', 'أنثى', 'طفل', 'رضيع'], true);   // setAllowInvalid(false)
+    if (hotels) { addList(12, hotels.madinah || [], false); addList(13, hotels.makkah || [], false); }   // setAllowInvalid(true)
+  }
+  var fileName = safa ? 'قالب_صفا_للمعتمرين' : 'قالب_كشف_المعتمرين';
+  return wb.xlsx.writeBuffer().then(function (buf) {
+    var u8 = new Uint8Array(buf), bin = ''; for (var i = 0; i < u8.length; i += 0x8000) bin += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+    return { b64: btoa(bin), fileName: fileName, wb: wb };
+  });
+}
+function _xlsx936TplDl_(kind, btn, orig, viaAs) {
+  var go = function (hotels) {
+    _xlsx936TplBuild_(kind, hotels).then(function (o) {
+      btn.disabled = false; btn.innerHTML = orig;
+      var mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+      _shareFileBytesOrFallback_(o.b64, o.fileName + '.xlsx', mime, function () {
+        var bin = atob(o.b64), u8 = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+        var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([u8], { type: mime })); a.download = o.fileName + '.xlsx'; document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+      });
+    }, function () { viaAs(); });
+  };
+  var trip = kind === 'safa' ? '' : String(window.currentTripName || '').trim();
+  if (!trip) return go(null);
+  google.script.run.withSuccessHandler(function (h) { go(h || null); }).withFailureHandler(function () { go(null); }).getTripHotelsList(window.authToken, trip);
+}
+var PILG_TPL_HEADERS_ = ["اسم المعتمر", "الاسم بالإنجليزية", "رقم الجواز", "النوع", "تاريخ الميلاد", "تاريخ إصدار الجواز", "تاريخ انتهاء الجواز", "العميل", "طبيعة التسكين", "رقم الغرفة", "ملاحظات", "فندق المدينة", "فندق مكة"];
+var PILG_SAFA_HEADERS_ = ["م","س","رقم الجواز","الاسم","الجنسية","الجنس","العمر","رقم قومي","نسك","الموفا","رقم الحدود","ENumber","تأمين","رقم الفيزا","العميل","تم التدقيق","",
+  "اللقب","First","Father","Grand","Last","Mother","الاسم الأول","اسم الأب","اسم الجد","الاسم الأخير","اسم الأم","تاريخ الميلاد","بلد الميلاد","مكان الميلاد",
+  "الحالة الاجتماعية","المستوى التعليمي","المهنة","العنوان","بلد الاصدار","مكان الاصدار","تاريخ الاصدار","تاريخ الصلاحية","Health_Status","ملاحظات","الهاتف","الموبايل","الايميل","رقم الاقامة"];
+/* = parsePilgrimsExcel (Code.gs): aoa = صفوف الشيت الأول (أول صف ترويسة)، lastCol = عدد أعمدة النطاق المستخدم (≤ 60)، hotels = getTripHotelsList أو null */
+function _xlsx936ParsePilgrims_(aoa, lastCol, hotels) {
+  lastCol = Math.min(lastCol, 60);
+  if (aoa.length < 2) return { success: true, pilgrims: [] };
+  var S = function (v) { return v == null ? '' : String(v); }, D = function (v) { return v instanceof Date ? XLSX.SSF.format('dd/mm/yyyy', v) : (v ? String(v) : ''); };
+  var madinahSet = null, makkahSet = null;
+  if (hotels) { madinahSet = {}; (hotels.madinah || []).forEach(function (h) { madinahSet[h.trim()] = h.trim(); }); makkahSet = {}; (hotels.makkah || []).forEach(function (h) { makkahSet[h.trim()] = h.trim(); }); }
+  var matchHotel_ = function (val, set) { var v = S(val).trim(); if (!v) return ''; if (!set) return v; return set[v] || ''; };
+  var header = []; for (var c = 0; c < lastCol; c++) header.push(S((aoa[0] || [])[c]).trim());
+  var normH = header.map(function (h) { return h.replace(/\s+/g, '').toLowerCase(); });
+  var idxOf_ = function (cands) { for (var i = 0; i < normH.length; i++) for (var j = 0; j < cands.length; j++) { if (normH[i] === String(cands[j]).replace(/\s+/g, '').toLowerCase()) return i; } return -1; };
+  var iName = idxOf_(['الاسم', 'اسم المعتمر']), iPass = idxOf_(['رقم الجواز', 'رقمالجواز', 'passport']), iFirstEn = idxOf_(['first', 'firstname', 'الاسم الأول بالإنجليزية']), iBirth = idxOf_(['تاريخ الميلاد', 'birthdate']);
+  var isSafaTpl = (iName > -1 && iPass > -1 && iFirstEn > -1 && iBirth > -1), pilgrims = [];
+  var data = aoa.slice(1).map(function (r) { var o = []; for (var c = 0; c < lastCol; c++) o.push((r || [])[c] === undefined ? '' : r[c]); return o; });
+  if (isSafaTpl) {
+    var iGender = idxOf_(['الجنس']), iClient = idxOf_(['العميل']), iFather = idxOf_(['father', 'fathername', 'اسم الأب']), iGrand = idxOf_(['grand', 'grandname', 'اسم الجد']), iLastEn = idxOf_(['last', 'lastname', 'الاسم الأخير']);
+    var iIssue = idxOf_(['تاريخ الاصدار', 'تاريخ الإصدار', 'issuedate']), iExpiry = idxOf_(['تاريخ الصلاحية', 'expirydate']), iNotes = idxOf_(['ملاحظات', 'notes']);
+    data.forEach(function (r) {
+      var nm = S(r[iName] || '').trim(); if (!nm) return;
+      var latin = [iFirstEn, iFather, iGrand, iLastEn].map(function (k) { return k > -1 ? S(r[k] || '').trim() : ''; }).filter(Boolean).join(' ');
+      var g = iGender > -1 ? S(r[iGender] || '').trim() : '', typ = /(ذكر|رجل|male)/i.test(g) ? 'ذكر' : /(انثى|أنثى|امرأة|female)/i.test(g) ? 'أنثى' : '';
+      pilgrims.push({ name: nm, latinName: latin, passport: iPass > -1 ? S(r[iPass] || '').trim() : '', type: typ, birthDate: iBirth > -1 ? D(r[iBirth]) : '', issueDate: iIssue > -1 ? D(r[iIssue]) : '',
+        expiryDate: iExpiry > -1 ? D(r[iExpiry]) : '', client: iClient > -1 ? S(r[iClient] || '').trim() : '', accommodation: '', roomNo: '', notes: iNotes > -1 ? S(r[iNotes] || '').trim() : '', hotelMadinah: '', hotelMakkah: '' });
+    });
+  } else {
+    var isNewTpl = lastCol >= 10;
+    data.forEach(function (r) {
+      var name = S(r[0] || '').trim(); if (!name) return;
+      if (isNewTpl) pilgrims.push({ name: name, latinName: S(r[1] || '').trim(), passport: S(r[2] || '').trim(), type: S(r[3] || ''), birthDate: D(r[4]), issueDate: D(r[5]), expiryDate: D(r[6]),
+        client: S(r[7] || ''), accommodation: S(r[8] || ''), roomNo: S(r[9] || ''), notes: S(r[10] || ''), hotelMadinah: matchHotel_(r[11], madinahSet), hotelMakkah: matchHotel_(r[12], makkahSet) });
+      else pilgrims.push({ name: name, passport: S(r[1] || '').trim(), type: S(r[2] || ''), client: S(r[3] || ''), accommodation: S(r[4] || ''), roomNo: S(r[5] || ''), notes: S(r[6] || '') });
+    });
+  }
+  return { success: true, pilgrims: pilgrims, viaSafa: isSafaTpl };
+}
+function _xlsx936ReadPilgrims_(base64, tripName, ok, bad) {
+  try {
+    var wb = XLSX.read(base64, { type: 'base64', cellDates: true }), ws = wb.Sheets[wb.SheetNames[0]];
+    if (!ws || !ws['!ref']) return ok({ success: true, pilgrims: [] });
+    var rg = XLSX.utils.decode_range(ws['!ref']), aoa = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '', blankrows: true });
+    if (rg.s.r > 0) for (var k = 0; k < rg.s.r; k++) aoa.unshift([]);   // النطاق مش بادئ من الصف الأول ⇒ نفس ترقيم الشيت
+    var lastCol = rg.e.c + 1;
+    if (!tripName) return ok(_xlsx936ParsePilgrims_(aoa, lastCol, null));
+    google.script.run.withSuccessHandler(function (h) { ok(_xlsx936ParsePilgrims_(aoa, lastCol, h || null)); })
+      .withFailureHandler(function () { ok(_xlsx936ParsePilgrims_(aoa, lastCol, null)); }).getTripHotelsList(window.authToken, tripName);
+  } catch (e) { bad(e); }
+}
 function _dlPilgrimsTplNormal_(btn) {
   var orig = btn.innerHTML; btn.disabled = true; btn.innerHTML = '⏳...';
+  if (_xlsx936TplOn_() && !btn.__as936) { try { return _xlsx936TplDl_('normal', btn, orig, function () { btn.__as936 = 1; btn.disabled = false; btn.innerHTML = orig; _dlPilgrimsTplNormal_(btn); }); } catch (eX) { /* ⇒ Apps Script */ } }
+  btn.__as936 = 0;
   google.script.run
     .withSuccessHandler(function(res) {
       btn.disabled = false; btn.innerHTML = orig;
@@ -28054,6 +28469,8 @@ function _dlPilgrimsTplNormal_(btn) {
 }
 function _dlPilgrimsTplSafa_(btn) {
   var orig = btn.innerHTML; btn.disabled = true; btn.innerHTML = '⏳...';
+  if (_xlsx936TplOn_() && !btn.__as936) { try { return _xlsx936TplDl_('safa', btn, orig, function () { btn.__as936 = 1; btn.disabled = false; btn.innerHTML = orig; _dlPilgrimsTplSafa_(btn); }); } catch (eX) { /* ⇒ Apps Script */ } }
+  btn.__as936 = 0;
   google.script.run
     .withSuccessHandler(function(res) {
       btn.disabled = false; btn.innerHTML = orig;
@@ -28130,6 +28547,20 @@ function uploadPilgrimsExcel(input) {
   reader.onload = function(e) {
     var base64 = e.target.result.split(',')[1];
     setBusy('⏳ جاري الاستخلاص من الملف…');
+    var onParsed = function(res) {
+        setDone();
+        if (!res || !res.success) { alert('تعذر قراءة الملف: ' + (res && res.error ? res.error : '')); return; }
+        if (!res.pilgrims.length) { alert('الملف لا يحتوي على أسماء'); return; }
+        _askClientName_(res.pilgrims.length, function(bulkClient) {
+          res.pilgrims.forEach(function(p) {
+            if (bulkClient && !(p.client || '').trim()) p.client = bulkClient;
+            _appendPilgrimRow(p);
+          });
+          if (typeof _renderClientStatsTable === 'function') _renderClientStatsTable();
+          alert('تم استيراد ' + res.pilgrims.length + ' معتمر' + (bulkClient ? ' — العميل: ' + bulkClient : '') + ' — راجع الكشف ثم اضغط "💾 حفظ الكشف"');
+        });
+    };
+    var viaAsX = function() {
     google.script.run
       .withSuccessHandler(function(res) {
         setDone();
@@ -28146,6 +28577,9 @@ function uploadPilgrimsExcel(input) {
       })
       .withFailureHandler(function(err) { setDone(); alert('خطأ في الرفع: ' + (err.message || err)); })
       .parsePilgrimsExcel(window.authToken, base64, file.name, window.currentTripName || '');
+    };
+    if (_xlsx936On_()) _xlsx936ReadPilgrims_(base64, window.currentTripName || '', onParsed, function () { viaAsX(); });   // (mig936) القراءة في المتصفح (xlsx/xls)
+    else viaAsX();
   };
   reader.onerror = function() { setDone(); alert('تعذّر قراءة الملف'); };
   reader.readAsDataURL(file);
@@ -55237,8 +55671,30 @@ function mfFetchFx() {
      إيقاف: localStorage.v852_off_fxdb='1' */
   var offDb = false; try { offDb = localStorage.getItem('v852_off_fxdb') === '1'; } catch (eL) {}
   if (offDb || typeof glSbRpc_ !== 'function' || !glSbCfg_()) { viaAs(); return; }
+  /* 💱 (771 · mig936) مفيش سعر للنهارده ⇒ fx_fetch_now (جلب بنك مصر من edge: fxOnDemandJob = نفس fetchSarSellRate) ثم إعادة fx_rate_at كل كام ثانية؛ ما وصلش خلال ~14 ث ⇒ Apps Script زي الأول.
+     إيقاف: localStorage.v936_off_fxnow='1' */
+  var viaEdge = function () {
+    var offN = false; try { offN = localStorage.getItem('v936_off_fxnow') === '1'; } catch (eN) {}
+    if (offN) { viaAs(); return; }
+    var dk = function (s) { s = String(s || ''); var m = s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})/), y = s.match(/^(\d{4})[\/\-.](\d{1,2})[\/\-.](\d{1,2})/); return m ? m[3] + ('0' + m[2]).slice(-2) + ('0' + m[1]).slice(-2) : y ? y[1] + ('0' + y[2]).slice(-2) + ('0' + y[3]).slice(-2) : ''; };
+    var want = dk(MF._draft.reviewDate || MF.today), tdy = dk(MF.today);
+    if (!want || !tdy || want < tdy) { viaAs(); return; }   // تاريخ فات ومفيش سعر ⇒ نفس مسار AS (آخر سعر متسجّل)
+    if (hint) { hint.className = 'mf-hint'; hint.style.color = ''; hint.textContent = '⏳ جلب سعر النهارده من بنك مصر…'; }
+    glSbRpc_('fx_fetch_now', {}).then(function (f) {
+      if (!f || !f.ok || f.off) { viaAs(); return; }
+      var tries = 0, poll = function () {
+        glSbRpc_('fx_rate_at', { p_date: MF._draft.reviewDate || MF.today || '' }).then(function (r) {
+          if (r && r.ok && r.use && r.exact && mfNum(r.rate) > 0) { onRes({ success: true, rate: r.rate, buy: r.buy || 0, method: 'edge', date: r.date, source: (r.src || 'بنك مصر') + ' — سعر البيع للجمهور' }); return; }
+          if (++tries >= 5) { viaAs(); return; }
+          setTimeout(poll, 2800);
+        }, function () { viaAs(); });
+      };
+      setTimeout(poll, f.have ? 0 : 2500);
+    }, function () { viaAs(); });
+  };
   glSbRpc_('fx_rate_at', { p_date: MF._draft.reviewDate || MF.today || '' }).then(function (r) {
-    if (!r || !r.ok || !r.use || !(mfNum(r.rate) > 0)) { viaAs(); return; }
+    if (r && r.ok === false && r.off) { viaAs(); return; }
+    if (!r || !r.ok || !r.use || !(mfNum(r.rate) > 0)) { viaEdge(); return; }
     onRes({ success: true, rate: r.rate, buy: r.buy || 0, method: 'db', date: r.date, source: (r.src || 'بنك مصر') + ' — سعر متسجّل' + (r.exact ? '' : ' (آخر سعر قبل التاريخ)') });
   }, function () { viaAs(); });
 }
@@ -62046,6 +62502,52 @@ function bmxInit_() {
   bmxLoad_(); bmxSyncPoll_();
 }
 // 🔄 (V4.867 · 629) مؤشر حالة المزامنة: شغّالة دلوقتي (أي شركة — يدوي أو مجدول) / مستنية دورها / خلصت (بنتيجة كل شركة)
+/* ⏳ (V4.938 · طلب المالك 23/12) شريط المزامنة: «مستنية: <الشركة> · متوقع HH:MM» بدل «هتبدأ حالاً» (الطلب ممكن يستنى الفاصل بين الدخولات أو مهمة تحويل) ·
+   «آخر فحص» (last_seen — كل مزامنة) جنب «آخر تغيّر» (as_of — بيتسجّل بس لما الرصيد يتغيّر) في كارت كل حساب ·
+   تلميح جنب الأرصدة لو «طلب الكشف التلقائي» متوقف: الإيداعات الداخلة بتظهر من كشف الحساب بس ⇒ زرار للإعداد الموجود (التشغيل قرار المدير — مفيش تغيير تلقائي).
+   التوقع من bm_sync_status (772): gap_wait (ث) + gap_man (د بين شركات الطلب) + avg_run (ث) — من غير 772: آخر نهاية + 10 د (الفاصل القديم) لكل شركة.
+   الإيقاف: localStorage.v938_off_bar / v938_off_seen / v938_off_stmt = '1' */
+function bm938On_(k) { try { return localStorage.getItem('v938_off_' + k) !== '1'; } catch (e) { return true; } }
+function bm938Hm_(ms) { try { return new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; } }
+function bm938Wait_(res, q, runs) {
+  var E = vzEsc, now = Date.now(), has772 = res && res.gap_wait != null;
+  var run = Math.max(60, +(res && res.avg_run) || 150) * 1000 + 40000;   // تشغيلة شركة + فتح المتصفح (~40 ث)
+  var gap = (has772 ? Math.max(0, +res.gap_man || 0) : 10) * 60000, t;
+  if (runs && runs.length) { var st = 0; runs.forEach(function (x) { var v = x.start ? new Date(x.start).getTime() : 0; if (v > st) st = v; }); t = Math.max(now + 30000, (st || now) + run + gap); }
+  else if (has772) t = now + Math.max(0, +res.gap_wait || 0) * 1000 + 40000;
+  else { var le = 0; (res && res.last || []).forEach(function (j) { var v = j.end ? new Date(j.end).getTime() : 0; if (v > le) le = v; }); t = Math.max(now + 40000, le ? le + gap : now + 40000); }
+  var tf = res && res.busy_tf ? ' <span class="small">(مستنية مهمة التحويل تخلص)</span>' : '';
+  return '<b>مستنية: ' + E(q[0].label || '') + ' · متوقع ' + bm938Hm_(t) + '</b>' + tf
+    + (q.length > 1 ? ' <span class="small">— بعدها: ' + q.slice(1).map(function (x, i) { return E(x.label || '') + ' ≈ ' + bm938Hm_(t + (i + 1) * (run + gap)); }).join(' · ') + '</span>' : '');
+}
+function bm938At_(t) {   // النهارده ⇒ الساعة بس · غير كده اليوم/الشهر + الساعة
+  if (!t) return '—'; try { var d = new Date(t), n = new Date(); return (d.toDateString() === n.toDateString() ? '' : d.toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit' }) + ' ') + d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }); } catch (e) { return '—'; }
+}
+function bm938Stmt_(res) {
+  if (!res || typeof res.stmt_auto !== 'boolean') return;   // من غير 772 ⇒ ولا حاجة
+  var v = res.stmt_auto; if (BMX.sa938 === v) return; BMX.sa938 = v;
+  if (BMX.tab === 'bal' || !BMX.tab) { var b = document.getElementById('bmxBody'); if (b && BMB.d) bmxRender_(); }
+}
+function bm938StmtHint_() {
+  if (BMX.sa938 !== false || !bm938On_('stmt')) return '';
+  var adm = typeof hasPermission === 'function' && hasPermission('admin');
+  return '<div class="bx-note mb-2" id="bm938StmtHint">ℹ️ <b>الحركات الداخلة (الإيداعات) بتظهر من كشف الحساب</b> — و«طلب الكشف التلقائي» متوقف دلوقتي، فالأرصدة بتتحدّث بس من غير تفاصيل الإيداعات لحد ما تطلب كشف.'
+    + (adm ? ' <button class="btn btn-sm btn-outline-primary py-0" onclick="bm938GoStmt_()">⚙️ شغّل طلب الكشف التلقائي</button>' : ' <span class="text-muted">(التشغيل من المدير)</span>') + '</div>';
+}
+function bm938GoStmt_() {
+  bmxTab_('set');
+  var n = 0; (function f() { var c = document.getElementById('bmstAutoCard'); if (c) { c.scrollIntoView({ behavior: 'smooth', block: 'center' }); c.style.outline = '2px solid #2563eb'; setTimeout(function () { c.style.outline = ''; }, 2500); } else if (++n < 20) setTimeout(f, 200); })();
+}
+(function () {   // كارت الحساب: «آخر فحص · آخر تغيّر» · رأس الأرصدة: التلميح
+  var card0 = bmcCard_;
+  bmcCard_ = function (a) {
+    var h = card0.apply(this, arguments);
+    try { if (bm938On_('seen') && a && (a.last_seen || a.as_of)) h = h.replace(/<div class="ft">/, '<div class="bm938-seen" style="font-size:.68rem;color:var(--bx-f)" title="آخر فحص = آخر مزامنة قرت الحساب · آخر تغيّر = آخر مرة الرصيد نفسه اتغيّر">🔎 آخر فحص: <b>' + bm938At_(a.last_seen) + '</b> · آخر تغيّر: ' + bm938At_(a.as_of) + '</div><div class="ft">'); } catch (e) {}
+    return h;
+  };
+  var bal0 = bmcBalHtml_;
+  bmcBalHtml_ = function (f) { var h = bal0.apply(this, arguments); try { var x = bm938StmtHint_(); if (x) h = x + h; } catch (e) {} return h; };
+})();
 function bmxSyncPoll_() {
   clearTimeout(BMX._sp);
   var box = document.getElementById('bmxSyncSt'), sec = document.getElementById('section-bmx');
@@ -62076,8 +62578,9 @@ function bmxSyncPoll_() {
     else if (runs.length) h = '<div class="alert ' + (stopping ? 'alert-secondary' : 'alert-info') + ' py-2 px-3 mb-0 d-flex align-items-center gap-2 flex-wrap"><span class="spinner-border spinner-border-sm"></span>'
       + (stopping ? '<b>⏹ جاري الإيقاف… (بيخرج من البنك بأمان)</b> — ' + lbls(runs)
          : '<b>' + (ui2 && runs.every(function (x) { return x.kind === 'transfer'; }) ? 'مهمة البنك شغّالة الآن' : 'المزامنة شغّالة الآن') + (runs.length > 1 ? ' (' + runs.length + ' شركات مع بعض)' : '') + '</b> — ' + runs.map(function (x) { return E(ui2 ? kindLbl(x) : (x.label || '')) + ' <span class="small text-muted">(بدأت ' + hm(x.start) + (x.by === 'cron' ? ' · مجدولة' : '') + ')</span>'; }).join(' · ')
-           + (q.length ? '<span class="small">· ⏳ مستنية دورها: ' + lbls(q) + '</span>' : ''))
+           + (q.length ? (bm938On_('bar') ? '<span class="small">· ⏳ ' + bm938Wait_(res, q, runs) + '</span>' : '<span class="small">· ⏳ مستنية دورها: ' + lbls(q) + '</span>') : ''))
       + stopBtn + '</div>';
+    else if (q.length && bm938On_('bar')) h = '<div class="alert alert-warning py-2 px-3 mb-0 d-flex align-items-center gap-2 flex-wrap"><span class="spinner-grow spinner-grow-sm"></span>' + bm938Wait_(res, q, null) + stopBtn + '</div>';   // (V4.938)
     else if (q.length) h = '<div class="alert alert-warning py-2 px-3 mb-0 d-flex align-items-center gap-2 flex-wrap"><span class="spinner-grow spinner-grow-sm"></span><b>المزامنة بتجهّز وهتبدأ حالاً</b> — ' + lbls(q) + stopBtn + '</div>';
     else if (since) {
       var done = (res.last || []).filter(function (j) { return j.end && new Date(j.end).getTime() >= since - 60000; });
@@ -62089,6 +62592,7 @@ function bmxSyncPoll_() {
       else { BMX.syncAt = 0; }
     } else if (BMX.stDone) h = BMX.stDone;
     box.innerHTML = h; box.style.display = h ? '' : 'none';
+    try { bm938Stmt_(res); } catch (e938) {}   // (V4.938) تلميح «الكشف التلقائي متوقف» جنب الأرصدة
     var btn = document.getElementById('bmBalSyncBtn'); if (btn && btn.dataset.busy !== '1') btn.disabled = !!r || !!q.length;
     var btn2 = document.getElementById('bmCardsSyncBtn'); if (btn2 && btn2.dataset.busy !== '1') btn2.disabled = !!r || !!q.length;
     BMX._sp = setTimeout(bmxSyncPoll_, active ? 15000 : 90000);
@@ -87837,7 +88341,7 @@ function glLedNewAcc_() {
   _showPopup('يُضاف الحساب تحت «' + glAccLabel(parent) + '» — لاختيار قسم آخر استخدم «🌳 دليل الحسابات» أو 🔀 النقل بعد الإنشاء', 'info');
 }
 function glLoadLedger() {
-  var el = document.getElementById('glLAcc'); var code = el ? glAccVal(el) : ''; if (!code) return;
+  var el = document.getElementById('glLAcc'); var code = el ? glAccVal(el) : ''; if (!code) { if (el && window.NOACCT935_) NOACCT935_.gl(el, 'ledger'); return; }   // (V4.935)
   if (GL.map[code] && !GL.map[code].isGroup) return glOpenStatement(code);   // (V4.252) حساب فرعي ⇒ كشف الحساب
   GL._ledgerCode = code; GL._lFrom = document.getElementById('glLFrom').value; GL._lTo = document.getElementById('glLTo').value;
   var box = document.getElementById('glLedgerBox'); box.innerHTML = '<div class="text-center text-muted py-4">⏳</div>';
@@ -88449,7 +88953,7 @@ function glStDates_() {
   GL._sFrom = f.value.trim(); GL._sTo = t.value.trim(); glLoadStmt(true);
 }
 function glLoadStmt(keep) {
-  var el = document.getElementById('glSAcc'), code = el ? glAccVal(el) : GL._stCode; if (!code) return;
+  var el = document.getElementById('glSAcc'), code = el ? glAccVal(el) : GL._stCode; if (!code) { if (el && window.NOACCT935_) NOACCT935_.gl(el, 'stmt'); return; }   // (V4.935) اسم مش موجود ⇒ رسالة + اقتراحات
   var a = GL.map[code];
   if (a && a.isGroup) { GL._ledgerCode = code; glTab('ledger'); return; }
   if (code !== GL._stCode) { GL._stCf = {}; GL._stQ = ''; GL._stCurs = null; GL._stRun = null; GL._stSel = {}; }
@@ -88625,7 +89129,7 @@ function glStHbSave_(entryId, btn) {
     showToast('✅ حُفظ الحجز (' + (r.count || 0) + ' حقل) — جارٍ تحديث قيده…');
     if (!r.count) return;
     hbkAfter_(gk, 'edit', r.diffs, r.key, function (a) {   // كشف الحساب العام: ننتظر تحديث القيد ثم نعيد الرسم
-      var g = (a && a.gl) || {}; showToast(g.error ? '⚠️ حُفظ الحجز لكن تعذّر تحديث قيده الآن (' + g.error + ') — يُحدَّث تلقائياً' : g.pending ? '✅ تعديل القيد بانتظار الاعتماد' : g.updated ? '✅ حُدِّث قيد الحجز' : '✅ القيد لم يتغيّر', !!g.error);
+      var g = (a && a.gl) || {}; showToast(g.error ? '⚠️ حُفظ الحجز لكن تعذّر تحديث قيده الآن (' + g.error + ') — يُحدَّث تلقائياً' : g.pending ? '✅ تعديل القيد بانتظار الاعتماد' : g.updated ? '✅ حُدِّث قيد الحجز' : g.queued ? '✅ حُفظ — القيد بيتحدّث خلال ثواني' : g.idle ? '✅ القيد متحدّث' : '✅ القيد لم يتغيّر', !!g.error);
       GL._stCache = {}; GL._trFull = {}; glDataChanged_(); glLoadStmt(true);
     });
   }, function (e) { btn.disabled = false; btn.innerHTML = '💾 حفظ الحجز'; _showPopup(e.message || e, 'error'); });
@@ -89714,7 +90218,24 @@ function hbnAfterBkWrite_(msg) { HBN.bk = null; HBN.stats = null; HBN.arr = null
 /* (V4.552) بعد الحفظ بالقاعدة: تنبيه تليجرام وتحديث قيد الحسابات (ما زالا على Apps Script) — بالخلفية، وفشله لا يُفقد الحفظ */
 function hbkAfter_(glKey, kind, diffs, bkey, done) {
   var done0 = done; done = function (r) { try { hbnAutoRefresh_(); } catch (e) {} if (done0) done0(r); };   // (V4.587) بعد تحديث القيد ⇒ الشاشة تُحدَّث
-  try { (window.gsrNative_ || google.script.run).withSuccessHandler(function (r) { if (done) done(r || {}); }).withFailureHandler(function (e) { if (done) done({ gl: { error: (e && e.message) || String(e) } }); }).hbBridgeAfterDb(window.authToken, glKey, kind, diffs || [], bkey || ''); } catch (e) { if (done) done({}); }
+  var viaAs = function () { try { (window.gsrNative_ || google.script.run).withSuccessHandler(function (r) { if (done) done(r || {}); }).withFailureHandler(function (e) { if (done) done({ gl: { error: (e && e.message) || String(e) } }); }).hbBridgeAfterDb(window.authToken, glKey, kind, diffs || [], bkey || ''); } catch (e) { if (done) done({}); } };
+  // 🗄️ (770 · mig936) نفس hbBridgeAfterDb من القاعدة (hbk_after): تنبيه تليجرام + تحديث القيد بمحرك gle_hb — fallback/خطأ ⇒ Apps Script زي الأول. الإيقاف: localStorage v936_off_hbafter=1
+  var off = false; try { off = localStorage.getItem('v936_off_hbafter') === '1'; } catch (eL) {}
+  if (off || typeof glSbRpc_ !== 'function') return viaAs();
+  // AS بس لو القاعدة قالت fallback أو رجّعت خطأ صريح (المعاملة اترجعت). فشل شبكة/مهلة مُبهم ⇒ إعادة hbk_after مرة واحدة (آمنة: حجز جديد متعلّم في hb_bk_seen)
+  var amb = function (e) { var m = String((e && e.message) || e || ''); return !m || /^HTTP \d|Failed to fetch|NetworkError|Load failed|مهلة|لا اتصال|timeout|abort/i.test(m); };
+  var call = function (left) {
+    glSbRpc_('hbk_after', { p: { glKey: String(glKey || ''), kind: String(kind || ''), diffs: diffs || [], bkey: String(bkey || '') } }).then(function (r) {
+      if (!r || r.fallback) return viaAs();
+      if (r.gl && r.gl.queued) r.gl = { queued: true };   // القيد في طابور المحرك (الـ lane كل 20 ث) — مش «لم يتغيّر» · idle = خلّص أو مفيش تغيير يمسّه
+      if (done) done(r);
+    }, function (e) {
+      if (!amb(e)) return viaAs();
+      if (left > 0) return setTimeout(function () { call(left - 1); }, 1500);
+      if (done) done({ gl: { error: 'تعذّر الاتصال — القيد يُحدَّث تلقائياً' } });   // مش AS: ممكن القاعدة نفّذت فعلاً (تنبيه مكرر)
+    });
+  };
+  call(1);
 }
 function hbnBkEditKey_(city, key) {
   if (!hbCan_('bookings', 'edit')) return hbDeny_('تعديل الحجوزات'); if (!hbCity_(city)) return hbDeny_('حجوزات ' + city);   // (V4.703)
@@ -90758,7 +91279,7 @@ function hbnStGo_() {
   var g = function (id) { return document.getElementById(id).value; }, o = HBN.f.st; HBN.f.st = { party: g('hbnStParty').trim(), from: hbnDmy_(g('hbnStFrom')), to: hbnDmy_(g('hbnStTo')), only: o.only || '', sort: o.sort || null, cf: {}, _d: 1 };
   if (!HBN.f.st.party) return; document.getElementById('hbnStOut').innerHTML = '<div class="text-center text-muted p-4">⏳ جارٍ التحميل…</div>';
   // (V4.692) الكشف يُجلب كاملاً مرة واحدة، والفترة تُشتق منه محلياً فوراً (تغيير التاريخ بلا طلب جديد)
-  var pn = HBN.f.st.party; hbnCall_('statement', { party: pn }).then(function (d) { if (HBN.f.st.party !== pn) return; HBN.stFull = d; HBN.st = hbnStView_(d, HBN.f.st.from, HBN.f.st.to); hbnStatementLite_(); }, function (e) { hbnErr_('hbnStOut', e); });
+  var pn = HBN.f.st.party; hbnCall_('statement', { party: pn }).then(function (d) { if (HBN.f.st.party !== pn) return; if (window.NOACCT935_ && NOACCT935_.hb(pn, d)) return; HBN.stFull = d; HBN.st = hbnStView_(d, HBN.f.st.from, HBN.f.st.to); hbnStatementLite_(); }, function (e) { hbnErr_('hbnStOut', e); });
 }
 /* (V4.561) شبكة الكشف: أعمدة تُخفى/تُرتَّب بالسحب/يُغيَّر عرضها (تُحفظ على الجهاز)، فرز وتصفية من رأس أي عمود، تمييز الصف بضغطة والتنقل بالأسهم،
    ضغطتان تفتحان الحجز/القيد/السند، وأزرار إجراءات بكل صف. */
@@ -93004,7 +93525,7 @@ function glAlDrawer_(refresh) {
   if (o) { o.innerHTML = html; return; }
   o = document.createElement('div'); o.id = 'glAlDr'; o.setAttribute('dir', 'rtl'); o.innerHTML = html;
   o.addEventListener('click', function (ev) { if (ev.target === o) glAlDrawer_.close(); });
-  (document.querySelector('nav.navbar.sticky-top') || document.body).appendChild(o);   // جوه الشريط: mainAppContainer طبقته 999999
+  ((typeof ux935Mob_ === 'function' && ux935Mob_()) ? document.body : (document.querySelector('nav.navbar.sticky-top') || document.body)).appendChild(o);   // جوه الشريط: mainAppContainer طبقته 999999 · (V4.935) الموبايل ⇒ على body فوق الشريط اللي تحت
   try { o.querySelector('.glal-h button').focus(); } catch (ex) {}
 }
 glAlDrawer_.close = function () { var o = document.getElementById('glAlDr'); if (o) o.remove(); };

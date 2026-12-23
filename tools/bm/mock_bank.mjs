@@ -556,7 +556,9 @@ function realForm(main, SR, H, trace) {
     trace('cont');
     api('POST', '/api/corporate/inside-transfer/validate', { amount: 1 }).then((j) => {
       H('stepD').style.display = 'none'; const R = H('stepR'); R.style.display = '';
-      R.innerHTML = '<h3>مراجعة التحويل</h3><p>من حساب: ' + mask(sel.a) + '</p><p>إلى: ' + window.__benSel + '</p><p>المبلغ: ' + money(amt + (SR.amtOff || 0)) + ' EGP</p><p>الرسوم: ' + money(j.fees || 0) + ' EGP</p>'
+      // (938) شكل مراجعة #557: من غير حساب المرسل + رقم مرجع 19 + التاريخ (rvNoAcct) · rvOtherAcct = حساب تاني للشركة ظاهر بدل حساب المرسل
+      const rvFrom = SR.rvOtherAcct ? '<p>من حساب: **** 0111</p>' : SR.rvNoAcct ? '<p>رقم العملية: 1234567890123450205</p><p>التاريخ: 23-12-2026</p>' : '<p>من حساب: ' + mask(sel.a) + '</p>';
+      R.innerHTML = '<h3>مراجعة التحويل</h3>' + rvFrom + '<p>إلى: ' + window.__benSel + '</p><p>المبلغ: ' + money(amt + (SR.amtOff || 0)) + ' EGP</p><p>الرسوم: ' + money(j.fees || 0) + ' EGP</p>'
         + '<button id="transfer-review-make-tansfer" type="button"><span>تنفيذ التحويل</span></button>';
       H('bm-stepper-back-btn-label').onclick = () => { trace('back'); if (!H('cfd')) document.body.insertAdjacentHTML('beforeend', '<div id="cfd" role="dialog" style="position:fixed;top:40%;left:40%;background:#fff;z-index:99"><button id="confirmation-confirm-btn" type="button">نعم، أريد الإلغاء</button></div>');
         H('confirmation-confirm-btn').onclick = () => { trace('back-yes'); H('cfd').remove(); R.style.display = 'none'; H('stepD').style.display = ''; }; };

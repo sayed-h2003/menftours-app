@@ -276,7 +276,13 @@ async function apiPost(ep, data) {
 }
 
 const numKeys = { total: ['totalBalance', 'balance', 'availableBalance', 'currentBalance', 'ledgerBalance', 'accountBalance', 'total'], avail: ['availableBalance', 'available', 'availableAmount', 'balance'], unc: ['uncollectedBalance', 'uncollected', 'unclearedBalance', 'holdAmount', 'blockedAmount'] };
-const pick = (o, keys) => { for (const k of keys) if (o && o[k] != null && o[k] !== '') return o[k]; return null; };
+const pick0 = (o, keys) => { for (const k of keys) if (o && o[k] != null && o[k] !== '') return o[k]; return null; };
+// (938) أرصدة الريال/الدولار فاضية (null) من 13/12: الملخص بيرجّع قيمة Number() بيقراها 0 بس القاعدة (_bm_num) بترفضها (التقرير: rel '0' والمخزّن null)،
+//  والتفاصيل (اللي فيها رقم سليم) بترجع 429 لتاني حساب كل مرة ⇒ نحوّل القيمة لرقم هنا (أسية/+/.5/مسافات) قبل الإرسال · الإيقاف BM_NUMFIX=0
+const numN = (v) => { if (typeof v === 'number') return isFinite(v) ? v : null; if (typeof v !== 'string') return null; const s = v.replace(/[,\s\u00a0]/g, ''); if (!/^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(s)) return null; const n = Number(s); return isFinite(n) ? (n === 0 ? 0 : n) : null; };
+const pick = (o, keys) => { if (env.BM_NUMFIX === '0') return pick0(o, keys); for (const k of keys) { const n = o ? numN(o[k]) : null; if (n != null) return n; } return null; };
+// شكل القيمة من غير أرقام (نوعها + الأرقام ⇒ #) — للتشخيص في التقرير بس
+const vShape = (v) => v === null || v === undefined ? 'null' : typeof v === 'number' ? 'num' : typeof v === 'string' ? 's:' + v.replace(/\d+/g, '#').slice(0, 12) : Array.isArray(v) ? 'arr' : typeof v;
 function noteValues(o) { if (!o || typeof o !== 'object') return; for (const k of Object.keys(o)) { const v = o[k]; if (v && typeof v === 'object') noteValues(v); else if (typeof v === 'string' && v.length >= 3 && /account|iban|name|cif|customer|holder|branch/i.test(k)) addSecret(v); } }
 
 async function waitSummary(ms) { const t0 = Date.now(); while (Date.now() - t0 < ms && !timedOut) { if (Array.isArray(OBS.summary) && OBS.summary.length) return OBS.summary; await sleep(400); } return Array.isArray(OBS.summary) && OBS.summary.length ? OBS.summary : null; }
@@ -294,24 +300,38 @@ async function gotoAccounts() {
 async function openDetails(list) {
   const t0 = Date.now(), res = []; const home = page.url();
   OBS.dnet = [];
+  const nr = [];   // (938) الحسابات اللي ردها ما وصلش (غالباً 429 — البنك بيحدّ النداءات ورا بعض) ⇒ محاولة تانية بعد مهلة
+  const one = async (a, an) => {
+    // (V4.877) بعد الرجوع الملخص بيترسم تاني ⇒ نستنى رقم الحساب نفسه يظهر (لحد 6 ث) بدل 1.5 ث — كان سبب محتمل لـ«nr» في الحساب التاني (الريال)
+    let e = null;
+    for (const q of [an, an.slice(-10), an.slice(-6)]) { if (!q || q.length < 6) continue; try { const l = page.getByText(q, { exact: false }).first(); if (await l.isVisible({ timeout: e === null && q === an ? 6000 : 1500 })) { e = l; break; } } catch { /* */ } }
+    if (!e) return 'nf';
+    const s0 = OBS.dseq; OBS.dnet.push('#' + res.length);
+    try { await e.click({ timeout: 4000 }); } catch { return 'nc'; }
+    for (let k = 0; k < 40 && !OBS.details.has(an) && OBS.dseq === s0; k++) await sleep(250);
+    let r;
+    // رد التفاصيل وصل بس رقم الحساب فيه بشكل مختلف (أصفار/IBAN/حقل تاني) ⇒ نربطه بالحساب اللي دوسنا عليه ونسجّل أسماء الحقول بس
+    if (!OBS.details.has(an) && OBS.dseq > s0 && OBS.dlast && OBS.dlast.d && typeof OBS.dlast.d === 'object') {
+      OBS.details.set(an, OBS.dlast.d); r = 'ok~'; (R.read.dmis = R.read.dmis || []).push({ got: OBS.dlast.an ? 'an:' + (OBS.dlast.an.length) : 'none', keys: Object.keys(OBS.dlast.d).slice(0, 40) });
+    } else r = OBS.details.has(an) ? 'ok' : 'nr';
+    if (page.url() !== home) { try { await page.goBack({ waitUntil: 'domcontentloaded', timeout: 12000 }); } catch { try { await page.goto(home, { waitUntil: 'domcontentloaded', timeout: 15000 }); } catch { /* */ } } await sleep(800); }
+    else { try { await page.keyboard.press('Escape'); } catch { /* */ } await sleep(400); }
+    return r;
+  };
   for (const a of list.slice(0, 12)) {
     if (timedOut || Date.now() - t0 > 75000) { res.push('time'); break; }
     const an = String(a.accountNumber || a.accountNo || '').trim(); if (!an) continue;
     if (OBS.details.has(an)) { res.push('had'); continue; }
     const u = page.url(); if (/transfer|payment|bill/i.test(u)) { res.push('nt'); break; }
-    // (V4.877) بعد الرجوع الملخص بيترسم تاني ⇒ نستنى رقم الحساب نفسه يظهر (لحد 6 ث) بدل 1.5 ث — كان سبب محتمل لـ«nr» في الحساب التاني (الريال)
-    let e = null;
-    for (const q of [an, an.slice(-10), an.slice(-6)]) { if (!q || q.length < 6) continue; try { const l = page.getByText(q, { exact: false }).first(); if (await l.isVisible({ timeout: e === null && q === an ? 6000 : 1500 })) { e = l; break; } } catch { /* */ } }
-    if (!e) { res.push('nf'); continue; }
-    const s0 = OBS.dseq; OBS.dnet.push('#' + res.length);
-    try { await e.click({ timeout: 4000 }); } catch { res.push('nc'); continue; }
-    for (let k = 0; k < 40 && !OBS.details.has(an) && OBS.dseq === s0; k++) await sleep(250);
-    // رد التفاصيل وصل بس رقم الحساب فيه بشكل مختلف (أصفار/IBAN/حقل تاني) ⇒ نربطه بالحساب اللي دوسنا عليه ونسجّل أسماء الحقول بس
-    if (!OBS.details.has(an) && OBS.dseq > s0 && OBS.dlast && OBS.dlast.d && typeof OBS.dlast.d === 'object') {
-      OBS.details.set(an, OBS.dlast.d); res.push('ok~'); (R.read.dmis = R.read.dmis || []).push({ got: OBS.dlast.an ? 'an:' + (OBS.dlast.an.length) : 'none', keys: Object.keys(OBS.dlast.d).slice(0, 40) });
-    } else res.push(OBS.details.has(an) ? 'ok' : 'nr');
-    if (page.url() !== home) { try { await page.goBack({ waitUntil: 'domcontentloaded', timeout: 12000 }); } catch { try { await page.goto(home, { waitUntil: 'domcontentloaded', timeout: 15000 }); } catch { /* */ } } await sleep(800); }
-    else { try { await page.keyboard.press('Escape'); } catch { /* */ } await sleep(400); }
+    const r = await one(a, an); res.push(r); if (r === 'nr') nr.push([a, an, res.length - 1]);
+  }
+  if (nr.length && env.BM_DET_RETRY !== '0') {   // (938) مهلة 3 ث بين كل محاولة (لحد 3 حسابات · ≤ 25 ث زيادة)
+    const t1 = Date.now(); R.read.dretry = [];
+    for (const [a, an, idx] of nr.slice(0, 3)) {
+      if (timedOut || Date.now() - t1 > 25000 || /transfer|payment|bill/i.test(page.url())) break;
+      await sleep(Math.max(500, Number(env.BM_DET_RETRY_MS) || 3000));
+      const r = await one(a, an); R.read.dretry.push(r); if (r === 'ok' || r === 'ok~') res[idx] = r + '2';
+    }
   }
   R.read.dnet = OBS.dnet; OBS.dnet = null;
   R.read.dclick = res; R.read.dms = Date.now() - t0;
@@ -331,6 +351,7 @@ async function readBalances() {
   R.read.accounts = list.length;
   // (V4.874) أسماء الحقول الرقمية وعلاقتها بـ balance (من غير قيم) — عشان نعرف أنهي حقل فيه «تحت التحصيل»
   try { R.read.rel = list.slice(0, 12).map((a) => { const b = Number(a.balance), o = {}; for (const k of Object.keys(a)) { const v = Number(a[k]); if (a[k] === null || a[k] === '' || typeof a[k] === 'boolean' || !isFinite(v) || /number|cif|id$|code/i.test(k)) continue; o[k] = v === 0 ? '0' : !isFinite(b) ? 'n' : v === b ? '=' : v > b ? '>' : '<'; } return o; }); } catch { /* */ }
+  try { R.read.vshape = list.slice(0, 12).map((a) => vShape(a.totalBalance !== undefined ? a.totalBalance : a.balance)); } catch { /* */ }   // (938)
   if (env.BM_DETAILS !== '0') await openDetails(list);
   const rows = []; let details = 0, det_err = 0;
   for (const a of list.slice(0, 30)) {
@@ -2137,7 +2158,17 @@ async function main() {
   if (!SB_URL || !SB_KEY) { log('missing env'); return 2; }
   const start = await rpc('bm_balance_job_start', { p_run: (env.BM_RUN_PREFIX === 'manual:' ? 'manual:' : '') + String(env.GITHUB_RUN_ID || 'local') });
   // (621) كود 10 = مفيش دخول مستحق/مطلوب دلوقتي ⇒ حلقة الـworkflow تقف. أي رد تاني من غير ok (خطأ اتصال) ⇒ 11 (وقف برضه).
-  if (!start.ok || !start.data || start.data.ok !== true) { log('skip: ' + String((start.data && (start.data.skip || start.data.err)) || start.status).slice(0, 40)); const sk = start.ok && start.data ? String(start.data.skip || '') : ''; return sk === 'no-cred' ? 1 : sk ? 10 : 11; }   // no-cred: المهمة اتسجلت failed ⇒ اللفة تكمّل للي بعده
+  if (!start.ok || !start.data || start.data.ok !== true) {
+    log('skip: ' + String((start.data && (start.data.skip || start.data.err)) || start.status).slice(0, 40)); const sk = start.ok && start.data ? String(start.data.skip || '') : '';
+    // (938) المزامنة اليدوية: «gap» (الفاصل بين الشركات) أو «busy» (مهمة تحويل شغالة) ⇒ كود 12 + ثواني الانتظار في BM_WAIT_FILE ⇒ حلقة الـworkflow تستنى وتكمّل
+    //  بدل ما تقف (الحد: BM_WAIT_MAX ثانية للمرة الواحدة — الـworkflow بيبعته لليدوي بس؛ من غيره = زي الأول 10)
+    const wmax = Number(env.BM_WAIT_MAX) || 0;
+    if (wmax > 0 && env.BM_RUN_PREFIX === 'manual:' && (sk === 'gap' || sk === 'busy')) {
+      const w = sk === 'gap' ? Math.ceil(Number(start.data.wait) || 0) : Math.max(5, Number(env.BM_BUSY_WAIT) || 45);
+      if (w > 0 && w <= wmax) { if (env.BM_WAIT_FILE) { try { require('fs').writeFileSync(env.BM_WAIT_FILE, String(w)); } catch { /* */ } } log('wait ' + sk + ' ' + w + 's'); return 12; }
+    }
+    return sk === 'no-cred' ? 1 : sk ? 10 : 11;   // no-cred: المهمة اتسجلت failed ⇒ اللفة تكمّل للي بعده
+  }
   const cfg = start.data, JOB = Number(cfg.id || 0);
   LITE = cfg.lite === true && env.BM_LITE !== '0'; if (LITE) log('lite mode');
   SCOPE = cfg.scope === 'cards' ? 'cards' : (cfg.scope === 'full' && cfg.nav === false ? 'manual' : ''); if (SCOPE) log('scope ' + SCOPE);   // (V4.914 · 721) cards = زرار «البطاقات والكشوف» (ميزانية أكبر) · manual = «مزامنة الآن» (من غير بطاقات/كشوف إلا طلب كشف يدوي مفتوح)   // (V4.914 · 721) المجدولة خفيفة: أرصدة + تحويلات بالـAPI بس (الجلسة أقصر)؛ البطاقات/الكشوف/شاشات التحويلات للطلب اليدوي

@@ -171,6 +171,7 @@ const server = http.createServer((req, res) => {
     const origin = 'http://127.0.0.1:' + server.address().port;
 
     // ===== Supabase RPC =====
+    if (p === '/rest/v1/rpc/bm_balance_job_start' && req.method === 'POST' && st.skip) { st.jobStart++; return json(200, { ok: false, skip: st.skip, wait: st.skipWait }); }   // (938)
     if (p === '/rest/v1/rpc/bm_balance_job_start' && req.method === 'POST') { st.jobStart++; let man = false; try { man = String(JSON.parse(body).p_run || '').startsWith('manual:'); } catch { /* */ } return json(200, { ok: true, id: 1, nav: !man, base: origin + '/corporate/login', label: 'mock', pages: {}, user: USER, pw: PW, ...(st.scopeCards ? { scope: 'cards' } : {}) }); }
     // (V4.878) مراقب الإيقاف: في سيناريو الإيقاف بيرجع stop بعد ما الدخول يتم وملخّص الحسابات يتقري
     if (p === '/rest/v1/rpc/bm_job_alive' && req.method === 'POST') { st.alive++; const stp = !!(st.stopMode && st.tokenLive && st.summaryCalls >= 1); if (stp && !st.stopAt) st.stopAt = Date.now(); return json(200, { ok: true, stop: stp, st: 'running' }); }
@@ -276,7 +277,7 @@ const server = http.createServer((req, res) => {
     if (/\/api\/corporate\/authentication\/(corp-logout|logout)/.test(p) && req.method === 'POST') { st.logout++; st.tokenLive = false; return json(200, { ok: true }); }
     if (p === '/api/corporate/dashboard/summary' && req.method === 'GET') { if (!live) return json(401, { err: 'unauth' }); st.dashCalls++; const c = u.searchParams.get('currency') || 'EGP';
       return json(200, { currency: c, ...(DASHV[c] || DASHV.EGP), accounts: accts().filter((a) => a.currency === c).map((a) => ({ accountNumber: a.accountNumber, accountName: a.accountName, amount: DASH_AMT[a.accountNumber] })) }); }
-    if (p.startsWith('/api/corporate/account/debit-account-summary/')) { if (!live) return json(401, { err: 'unauth' }); st.summaryCalls++; return json(200, accts().map((a) => ({ accountNumber: a.accountNumber, currency: a.currency, accountName: a.accountName, branchCode: a.branchCode, totalBalance: a.total, availableBalance: a.avail, uncollectedBalance: a.unc }))); }
+    if (p.startsWith('/api/corporate/account/debit-account-summary/')) { if (!live) return json(401, { err: 'unauth' }); st.summaryCalls++; return json(200, accts().map((a) => ({ accountNumber: a.accountNumber, currency: a.currency, accountName: a.accountName, branchCode: a.branchCode, totalBalance: st.weird && a.currency !== 'EGP' ? '0E-8' : a.total, availableBalance: st.weird && a.currency !== 'EGP' ? ' .00' : a.avail, uncollectedBalance: st.weird && a.currency !== 'EGP' ? '+0' : a.unc }))); }   // (938) weird = شكل الصفر اللي القاعدة كانت بترفضه
     if (/^\/api\/corporate\/inside-transfer\/transfers\/within\/history\/\d+$/.test(p) && req.method === 'GET') { if (!live) return json(401, { err: 'unauth' }); st.navCalls = (st.navCalls || 0) + 1; return json(200, { data: { content: [{ transferId: 'TIN777001', amount: 3210.5, currency: 'EGP', fromAccount: '0124900111222', toAccount: '5544332211009', toAccountName: 'Inside Beneficiary Zxcv', status: 'COMPLETED', transferDate: '2026-12-13T09:00:00' }] } }); }
     { const m = p.match(/^\/api\/corporate\/inside-transfer\/transfers\/dash\/([a-z-]+)\/(own|inside)\/\d+$/);
       if (m && req.method === 'GET') { if (!live) return json(401, { err: 'unauth' }); (st.dash = st.dash || []).push(m[1] + '/' + m[2]);
@@ -360,6 +361,29 @@ async function case916(port) {
   { await run(port, { BM_ALIVE_MS: '1000', BM_CARDS: '0' }); const S = (((st.finish && st.finish.p_report) || {}).stmt) || {};
     ok(!st.forceCalls && S.st === 'off-db', '(916) من غير الزرار ⇒ العادي ' + JSON.stringify({ st: S.st, fc: st.forceCalls || 0 })); }
 }
+async function case938(port) {   // (938) BM_DRY_ONLY=938 — أرصدة الريال/الدولار null: قيمة صفر بشكل Number() بيقراه والقاعدة لأ
+  for (const fix of ['1', '0']) {
+    st = fresh(); st.weird = true;
+    console.log('▶ (938) صفر بشكل أسّي/نقطة/+ في الملخص (BM_NUMFIX=' + fix + ')');
+    const { out: o } = await run(port, { BM_ALIVE_MS: '1000', BM_CARDS: '0', BM_STMT: '0', BM_NUMFIX: fix });
+    const rows = ((st.store && st.store.p_rows) || []).filter((r) => !r.kind), u = rows.find((r) => r.currency === 'USD') || {}, e = rows.find((r) => r.currency === 'EGP') || {};
+    const R = (st.finish && st.finish.p_report) || {}, vs = (R.read || {}).vshape || [];
+    if (fix === '1') ok(u.total === 0 && u.available === 0 && u.uncollected === 0 && e.total === ACCTS[0].total && vs.includes('s:#E-#') && vs.includes('num'), '(938) الدولار بقى 0 (رقم) والجنيه زي ما هو · الشكل في التقرير من غير أرقام ' + JSON.stringify({ u: [typeof u.total, typeof u.available, typeof u.uncollected], vs }));
+    else ok(u.total === '0E-8' && u.available === ' .00', '(938) BM_NUMFIX=0 ⇒ القيمة الخام زي الأول (اللي القاعدة كانت بتخزّنها null)');
+    const hit = SECRET_STRINGS.filter((v) => o.includes(v) || JSON.stringify(R).includes(v)); ok(hit.length === 0, '(938) مفيش قيم في stdout/التقرير');
+  }
+  // (938) Task B: skip gap/busy في اليدوي ⇒ 12 + ثواني الانتظار في الملف · المجدول أو من غير BM_WAIT_MAX ⇒ 10 زي الأول · أكبر من الحد ⇒ 10
+  const wf = path.join(os.tmpdir(), 'bm938_wait_' + process.pid);
+  const T = [['gap', 117, { BM_RUN_PREFIX: 'manual:', BM_WAIT_MAX: '300' }, 12, '117'], ['busy', null, { BM_RUN_PREFIX: 'manual:', BM_WAIT_MAX: '300' }, 12, '45'],
+    ['gap', 117, { BM_WAIT_MAX: '300' }, 10, null], ['gap', 117, { BM_RUN_PREFIX: 'manual:' }, 10, null], ['gap', 540, { BM_RUN_PREFIX: 'manual:', BM_WAIT_MAX: '300' }, 10, null], ['too-soon', null, { BM_RUN_PREFIX: 'manual:', BM_WAIT_MAX: '300' }, 10, null]];
+  for (const [sk, w, env, want, wv] of T) {
+    st = fresh(); st.skip = sk; st.skipWait = w; try { fs.unlinkSync(wf); } catch { /* */ }
+    const { code } = await run(port, { ...env, BM_WAIT_FILE: wf });
+    let got = null; try { got = fs.readFileSync(wf, 'utf8'); } catch { /* */ }
+    ok(code === want && got === wv && st.jobStart === 1, '(938) skip ' + sk + (w ? ' ' + w + 's' : '') + ' ' + JSON.stringify(env) + ' ⇒ ' + code + (got ? ' wait=' + got : ''));
+  }
+  try { fs.unlinkSync(wf); } catch { /* */ }
+}
 async function case905(port) {   // (V4.918) BM_DRY_ONLY=905
   st = fresh(); st.cardsBlank = true; st.cardsReal = true; st.cardsDmy = true;
   console.log('▶ (905) البطاقات: الصفحة فاضية ⇒ الـAPI الموثّق');
@@ -372,6 +396,7 @@ const main = async () => {
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const port = server.address().port; if (process.env.BM_DRY_FORM) console.log('PORT', port);
   if (process.env.BM_DRY_ONLY === '905') { await case905(port); await new Promise((r) => server.close(r)); console.log(fails ? `\n✖ فشل ${fails}` : '\n✔ كل الفحوص نجحت'); process.exit(fails ? 1 : 0); }
+  if (process.env.BM_DRY_ONLY === '938') { await case938(port); await new Promise((r) => server.close(r)); console.log(fails ? `\n✖ فشل ${fails}` : '\n✔ كل الفحوص نجحت'); process.exit(fails ? 1 : 0); }
   if (process.env.BM_DRY_ONLY === '916') { await case916(port); await new Promise((r) => server.close(r)); console.log(fails ? `\n✖ فشل ${fails}` : '\n✔ كل الفحوص نجحت'); process.exit(fails ? 1 : 0); }
   console.log('▶ bank_balance dry-run (mock بنك + قاعدة)');
   if (!XL_OK) console.log('  ⚠ xlsx غير متاح (' + XL_WHY + ') — سيناريو الكشف المكتمل (تنزيل + قراءة) هيتخطّى؛ الطلب/المعلق/الإيقاف/الحارس بيتفحصوا عادي. للفحص الكامل: XLSX_MODULE=<مسار xlsx> أو npm i xlsx في .bm_pw');

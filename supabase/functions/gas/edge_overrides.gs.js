@@ -345,6 +345,12 @@ function glEdgeFxJob() {
     return { SAR: r && r.SAR, USD: r && r.USD, same: !!(r && r.same) };
   } catch (e) { try { _glSetSetting_('fx_daily_err', _glNow_() + ' — ' + e.message); } catch (e2) {} return { err: String(e && e.message || e).slice(0, 200) }; }
 }
+/* 💱 (771 · mig936 · الدفعة 2) «مفيش سعر للنهارده» من شاشة ملفات الوزارة ⇒ fx_fetch_now ⇒ هنا (بدل fetchSarSellRate على Apps Script):
+   نفس جلب وتسجيل fetchSarSellRate بالظبط (_glFxFetchToday_ بنفس المسمّيات). مفيش fx_daily_err هنا (ده بتاع الجلب المجدول بس). */
+function fxOnDemandJob() {
+  try { var r = _glFxFetchToday_('سعر الريال (ملفات الوزارة)', 'بنك مصر (عند الطلب)'); return { SAR: r && r.SAR, same: !!(r && r.same) }; }
+  catch (e) { return { err: String(e && e.message || e).slice(0, 200) }; }
+}
 /* 🛂 (V4.645) اختبار قراءة الجواز الجديدة (بلا Drive) على صور تجريبية ببيانات وهمية محفوظة بجدول pp_probe — يكتب النتيجة بنفس الصف. لا يمس أي بيانات. */
 function ppOcrProbeJob() {
   var r = _supaReq_('get', 'pp_probe?res=is.null&order=id.asc&limit=2&select=id,mime,b64,engine'), rows = [], n = 0;
