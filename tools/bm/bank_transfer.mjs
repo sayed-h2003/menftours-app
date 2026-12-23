@@ -595,7 +595,8 @@ async function findExact(list) {
     if (!best) return null;
     const c = best.closest('button, a, [role="button"], [role="tab"], mat-button-toggle') || best;
     c.setAttribute('data-bmdry-b', '1');
-    return { dis: !!(c.disabled || c.getAttribute('aria-disabled') === 'true' || /\bdisabled\b/.test(c.className || '')), tag: c.tagName.toLowerCase(), type: c.getAttribute('type') || '' };
+    const hard = !!(c.disabled || c.getAttribute('aria-disabled') === 'true'), dcls = /\bdisabled\b/.test(c.className || '');
+    return { dis: hard, dis_cls: dcls, cls: String(c.className || '').replace(/\d+/g, '#').slice(0, 80), tag: c.tagName.toLowerCase(), type: c.getAttribute('type') || '' };
   }, list).catch(() => null);
 }
 // ضغطة مسموحة بالاسم: النص لازم يكون في قايمة السماح بالظبط + الحارس clickDenied (الرفض بيكسب)
@@ -1097,7 +1098,9 @@ async function findRec(sel, list) {
     if (!exact && !part) return { bad: t.replace(/\d+/g, '#').slice(0, 30) };
     document.querySelectorAll('[data-bmdry-b]').forEach((x) => x.removeAttribute('data-bmdry-b'));
     c.setAttribute('data-bmdry-b', '1');
-    return { dis: !!(c.disabled || c.getAttribute('aria-disabled') === 'true' || /\bdisabled\b/.test(c.className || '')), tag: c.tagName.toLowerCase(), type: c.getAttribute('type') || '', rec: exact ? 'exact' : 'part' };
+    // (939ج · #573) «مقفول» = خاصية disabled أو aria-disabled بس؛ كلاس فيه كلمة disabled ما بيمنعش الضغط — بيتسجّل للتشخيص
+    const hard = !!(c.disabled || c.getAttribute('aria-disabled') === 'true'), dcls = /\bdisabled\b/.test(c.className || '');
+    return { dis: hard, dis_cls: dcls, cls: String(c.className || '').replace(/\d+/g, '#').slice(0, 80), tag: c.tagName.toLowerCase(), type: c.getAttribute('type') || '', rec: exact ? 'exact' : 'part' };
   }, [sel, list]).catch(() => null);
 }
 async function subClick(list, why, recSel) {
@@ -1107,7 +1110,8 @@ async function subClick(list, why, recSel) {
   if (b) (R.tx.rec_btn = R.tx.rec_btn || {})[why] = b.rec;
   if (!b) b = await findExact(list);
   if (!b) return { st: 'not-found' };
-  if (b.dis) return { st: 'disabled' };
+  if (b.dis) { (R.tx.btn_dis = R.tx.btn_dis || {})[why] = { tag: b.tag, type: b.type, cls: b.cls }; return { st: 'disabled' }; }
+  if (b.dis_cls) (R.tx.btn_cls = R.tx.btn_cls || {})[why] = b.cls;   // (939ج) كلاس disabled بس ⇒ بنكمّل ونسجّل
   const loc = page.locator('[data-bmdry-b="1"]').first();
   const info = await loc.evaluate(D.elemInfo).catch(() => null);
   if (SUB_DENY_CLICK.test(JSON.stringify(info || ''))) { R.tx.refused = why; throw new DryRefuse(why, 'sub-deny'); }
@@ -1316,8 +1320,30 @@ async function uiSubmit(tx, base, cut) {
   for (let w = 0; w < 12; w++) { const fb = await findRec(REC.otpBtn, SUB_FINAL); if (!fb || fb.bad || !fb.dis) break; await sleep(400); }   // (936) الزرار بيتفعّل بعد الـ6 خانات
   { const fb = await findRec(REC.otpBtn, SUB_FINAL);   // (939) لسه مقفول بعد الملء؟ ⇒ Tab لآخر خانة (بعض المكوّنات بتتحقق على blur) ثم انتظار قصير
     if (fb && fb.dis && oi.kind === 'boxes') { R.tx.otp_blur = 1; await oi.loc.nth(oi.n - 1).focus().catch(() => {}); await page.keyboard.press('Tab').catch(() => {}); for (let w = 0; w < 6; w++) { const f2 = await findRec(REC.otpBtn, SUB_FINAL); if (!f2 || f2.bad || !f2.dis) break; await sleep(400); } } }
-  const c3 = await subClick(SUB_FINAL, 'final', REC.otpBtn);
-  if (c3.st !== 'ok') { SUB.stage = 'done'; return { st: 'failed', why: 'final-' + c3.st }; }
+  let c3 = await subClick(SUB_FINAL, 'final', REC.otpBtn);
+  // (939د · قرار المالك 24/12) الزرار باين مقفول لكن الرمز اتكتب كامل ⇒ نجرّب برضه: ضغطة بالقوة ثم Enter من آخر خانة (زي المستخدم). الحارس لسه بيمنع أي كتابة غير الطلب النهائي الواحد.
+  //  BM_TF_FORCEFINAL=0 يوقفه. لو البنك ما بعتش طلب ⇒ no-final-request (مفيش ضرر).
+  if (c3.st === 'disabled' && oi.kind === 'boxes' && R.tx.otp_filled === oi.n && process.env.BM_TF_FORCEFINAL !== '0') {
+    const loc = page.locator('[data-bmdry-b="1"]').first();
+    const info = await loc.evaluate(D.elemInfo).catch(() => null);
+    if (SUB_DENY_CLICK.test(JSON.stringify(info || ''))) { R.tx.refused = 'final'; throw new DryRefuse('final', 'sub-deny'); }
+    SUB.clicks.final = 1; R.tx.final_forced = 'click';
+    await loc.click({ force: true, timeout: 4000 }).catch(() => {});
+    for (let w = 0; w < 6 && !SUB.final; w++) await sleep(500);
+    if (!SUB.final) { R.tx.final_forced = 'click+enter'; await oi.loc.nth(oi.n - 1).focus().catch(() => {}); await page.keyboard.press('Enter').catch(() => {}); for (let w = 0; w < 6 && !SUB.final; w++) await sleep(500); }
+    if (!SUB.final) { R.tx.final_forced = 'click+enter+btn-enter'; await loc.focus({ timeout: 2000 }).catch(() => {}); await page.keyboard.press('Enter').catch(() => {}); }
+    R.tx.clicks = { ...(R.tx.clicks || {}), final: 'forced' };
+    c3 = { st: 'ok' };
+  }
+  if (c3.st !== 'ok') {
+    // (939ج) تشخيص من غير قيم: شكل الزرار (BTN_DIAG) + رسالة الصفحة + عدد الخانات المليانة بعد كل حاجة + عناصر مقفولة/أخطاء في منطقة الرمز
+    try { R.tx.final_diag = await page.locator('[data-bmdry-b="1"]').first().evaluate(BTN_DIAG).catch(() => null); R.tx.page_msg = await pageMsg().catch(() => null);
+      R.tx.otp_after = await oi.loc.evaluateAll((es) => es.filter((e) => String(e.value || '').length > 0).length).catch(() => -1);
+      R.tx.otp_area = await page.evaluate(() => { const b = document.querySelector('#bm-otp-input-0'); const f = b && (b.closest('form, [role="form"], .modal, .mat-dialog-container') || b.parentElement); if (!f) return null;
+        const cut = (t) => String(t || '').replace(/\s+/g, ' ').replace(/\d{2,}/g, '#').trim().slice(0, 40); const vis = (e) => !!(e.offsetWidth || e.offsetHeight);
+        return { btns: [...f.querySelectorAll('button')].filter(vis).map((x) => ({ t: cut(x.innerText), d: !!x.disabled, a: x.getAttribute('aria-disabled') })).slice(0, 8), errs: [...f.querySelectorAll('[class*="error" i], [class*="invalid" i], [role="alert"]')].filter(vis).map((x) => cut(x.innerText)).filter(Boolean).slice(0, 5), chk: [...f.querySelectorAll('input[type="checkbox"], input[type="radio"]')].map((x) => (x.checked ? 1 : 0)) }; }).catch(() => null);
+    } catch (e) { /* */ }
+    SUB.stage = 'done'; return { st: 'failed', why: 'final-' + c3.st }; }
   for (let w = 0; w < 30 && !SUB.final; w++) await sleep(500);
   if (SUB.stage === 'final') SUB.stage = 'done';
   if (!SUB.final) { R.tx.page_msg = await pageMsg(); return { st: 'failed', why: 'no-final-request' }; }

@@ -204,6 +204,12 @@ async function scenario(name, sc, env, check) {
     // الطريقة القديمة (fill) ما بتفعّلش الزرار؛ لو خطوة الـTab (otp_blur) أنقذت الموقف في الوهمي يبقى مقبول — المهم إن الكتابة بالكيبورد ما اتستخدمتش
     ok(rep.tx.otp_mode === '+fill' && rep.tx.otp_filled === 6 && (rep.tx.why === 'final-disabled' || (rep.tx.otp_blur === 1 && rep.tx.st === 'submitted')), 'الطريقة القديمة (' + rep.tx.otp_mode + ' · ' + rep.tx.why + ' · blur=' + rep.tx.otp_blur + ')');
   });
+  await scenario('🚀 (939د) الزرار باين مقفول (aria-disabled) بعد الرمز الكامل ⇒ ضغطة بالقوة/Enter ⇒ تقديم', RC({ otpLocked: true, rvNoAcct: true }), SUBENV, ({ st, rep }) => {
+    ok(rep.tx.st === 'submitted' && /^click/.test(rep.tx.final_forced || '') && st.uiSubmits === 1 && st.uiOtp === T.otp, 'submitted بالقوة (' + rep.tx.why + ' · ' + rep.tx.final_forced + ')');
+  });
+  await scenario('🚀 (939د) BM_TF_FORCEFINAL=0 ⇒ final-disabled زي الأول', RC({ otpLocked: true, rvNoAcct: true }), { ...SUBENV, BM_TF_FORCEFINAL: '0' }, ({ st, rep }) => {
+    ok(rep.tx.st === 'failed' && rep.tx.why === 'final-disabled' && st.uiSubmits === 0 && rep.tx.final_diag, 'المفتاح مقفول (' + rep.tx.why + ' · diag=' + !!rep.tx.final_diag + ')');
+  });
   // ═══ (938) المراجعة من غير حساب المرسل (زي #557) ═══
   await scenario('🚀 (938) المراجعة من غير حساب المرسل (مرجع 19 + التاريخ) ⇒ الحساب اتأكد في الفورم ⇒ acct:form ⇒ تقديم', RC({ rvNoAcct: true }), SUBENV, ({ st, rep }) => {
     const rv = rep.tx.review || {};

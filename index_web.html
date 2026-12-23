@@ -39571,6 +39571,7 @@ function _tripAcctSummaryOpen_() {
   document.getElementById('tasTripSuggest').classList.add('d-none');
   document.getElementById('tasResultArea').innerHTML = '';
   window._tasCache = null;
+  tsumSkin_(tsumOn_()); if (tsumOn_()) { caccCss_(); tsumCss_(); }   // (V4.941 · tsum941) نفس غلاف شاشة cacc من أول ما المودال يفتح
   new bootstrap.Modal(document.getElementById('tripAcctSummaryModal')).show();
   if (!(window.tripsCache || []).length) {
     _tripsListRun_().withSuccessHandler(function(trips) { window.tripsCache = trips || []; })
@@ -39769,6 +39770,8 @@ function _tasRender_() {
   var res = window._tasCache;
   var area = document.getElementById('tasResultArea');
   if (!res) return;
+  if (tsumOn_()) { tsumRender_(); return; }   // 🧾 (V4.941 · tsum941) الرسم الجديد بلغة شاشة cacc — الإيقاف v941_off_tsum يرجّع اللي تحت بالحرف
+  tsumSkin_(false);
   area.innerHTML =
     '<div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">' +
       '<span class="fw-bold" style="color:#0f4c4c;">🧳 ' + escapeHtml_(res.trip) + ' — ' + (res.rows || []).length + ' عميل</span>' +
@@ -39813,6 +39816,203 @@ function _tasPrint_() {
   var w = window.open('', '_blank');
   w.document.open(); w.document.write(html); w.document.close();
   w.onload = function () { setTimeout(function () { w.focus(); w.print(); }, 500); };
+}
+
+/* ============================================================
+   🧾 (V4.941 · tsum941 — طلب المالك 23/12، واجهة بس من غير SQL) «ملخص حسابات الرحلة» بنفس لغة شاشة «حسابات عملاء العمرة» التجريبية (cacc):
+   كروت فوق (الرحلة وتاريخ السفر · الأعداد · المستحق/المسدد/الرصيد بالعملتين · العملاء ومجموعات الدمج) + جدول cacc-t بترتيب من رأس أي عمود
+   (الافتراضي زي النهارده: ترتيب الـRPC) + صف تصفية تحت الرأس من أي عمود (نص / أرقام بـ > < / يحتوي) + صف إجمالي للمعروض + أزرار الطباعة/الصورة/الإحصائية زي ما هي.
+   ضغط اسم العميل (أو الصف) يفتحه في الشاشة التجريبية section-cacc (لو شغالة وعنده صلاحيتها — غير كده الشاشة القديمة زي زمان) ومعاه زر عائم
+   «↩️ رجوع لملخص الرحلة <الرحلة>» (navBack_ من cpback924) يرجّع نفس الرحلة من الكاش ونفس موضع التمرير.
+   نفس RPC ونفس البيانات بالحرف (getTripAccountsSummary) · الطباعة/الصورة HD بتستخدم الجدول القديم (_tasTableHtml_(true)) زي ما هي.
+   الإيقاف: localStorage.v941_off_tsum='1' ⇒ الرسم القديم بالحرف (وفتح العميل في الشاشة القديمة).
+   ============================================================ */
+var TSUM = { sc: '', sd: -1, cf: {}, ret: null, _t: null };
+function tsumOn_() { try { return localStorage.getItem('v941_off_tsum') !== '1'; } catch (e) { return true; } }
+function tsumPax_(r) { return (+r.men || 0) + (+r.women || 0) + (+r.children || 0) + (+r.infants || 0); }
+function tsumPaxTxt_(r) { return [r.men ? 'رجال ' + r.men : '', r.women ? 'سيدات ' + r.women : '', r.children ? 'طفل ' + r.children : '', r.infants ? 'رضيع ' + r.infants : ''].filter(Boolean).join(' · '); }
+function tsumTripInfo_(name) { return (window.tripsCache || []).filter(function (t) { return t && t.name === name; })[0] || null; }
+function tsumSkin_(on) { var m = document.getElementById('tripAcctSummaryModal'); if (m) m.classList.toggle('cacc-skin', !!on); }
+/* الأعمدة: [العنوان، النوع (txt/num)، اتجاه أول ضغطة، نص للتصفية، رقم للترتيب/التصفية (null = مفيش حساب)] */
+function tsumMoneyCol_(lbl, k, cur) {
+  return [lbl, 'num', -1,
+    function (r) { if (!r.hasAccount) return ''; var v = +r[k] || 0; return _accFmt_(v) + ' ' + cur + (/^net/.test(k) ? (v > 0.004 ? ' مدين' : v < -0.004 ? ' دائن' : ' مسدد') : ''); },
+    function (r) { return r.hasAccount ? +r[k] || 0 : null; }];
+}
+var TSUM_COLS_ = {
+  client: ['العميل', 'txt', 1, function (r) { return r.client + (r.merged ? ' 🔗 مجموعة' : '') + (r.hasAccount ? '' : ' بدون حساب') + (r.hasAccount && !tsumPax_(r) ? ' بلا معتمر' : ''); }],
+  pax: ['الأعداد', 'num', -1, function (r) { return tsumPax_(r) + ' ' + tsumPaxTxt_(r); }, tsumPax_],
+  stmt: ['بيان الحساب', 'txt', 1, function (r) { return r.hasAccount ? (r.statementText || 'لا بنود') : 'لم يتم فتح حساب'; }],
+  dueE: tsumMoneyCol_('المستحق جنيه', 'dueE', 'جنيه'), dueS: tsumMoneyCol_('المستحق ريال', 'dueS', 'ريال'),
+  paidE: tsumMoneyCol_('المسدد جنيه', 'paidE', 'جنيه'), paidS: tsumMoneyCol_('المسدد ريال', 'paidS', 'ريال'),
+  netE: tsumMoneyCol_('الرصيد جنيه', 'netE', 'جنيه'), netS: tsumMoneyCol_('الرصيد ريال', 'netS', 'ريال')
+};
+function tsumCols_(hasSar) { return ['client', 'pax', 'stmt', 'dueE', hasSar ? 'dueS' : '', 'paidE', hasSar ? 'paidS' : '', 'netE', hasSar ? 'netS' : ''].filter(Boolean); }
+function tsumCss_() {
+  if (document.getElementById('tsumCss')) return;
+  var st = document.createElement('style'); st.id = 'tsumCss';
+  st.textContent = [
+    '#tripAcctSummaryModal.cacc-skin .modal-dialog{max-width:min(1440px,97vw)}',
+    '#tripAcctSummaryModal.cacc-skin .modal-body{font-family:Cairo,Tajawal,system-ui,sans-serif;color:#10302d}',
+    '#tripAcctSummaryModal.cacc-skin #tasTripInput{height:40px;border:1.5px solid #c5dbd6;border-radius:8px;font-size:14px;font-weight:700}',
+    '.tsum{display:flex;flex-direction:column;gap:12px}',
+    '.tsum-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}',
+    '.tsum-ttl{margin:0;font-size:18px;font-weight:800;color:#0b3636}',
+    '.tsum-cards{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px}',
+    '@media (max-width:1100px){.tsum-cards{grid-template-columns:repeat(3,minmax(0,1fr))}}',
+    '@media (max-width:640px){.tsum-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}',
+    '.tsum-cards .cacc-card .v{font-size:17px}',
+    '.tsum-t tbody tr{cursor:pointer}.tsum-t tbody tr:hover td{background:#f0fdfa}',
+    '.tsum-t td.num,.tsum-t tfoot td.num{text-align:left;white-space:nowrap}',
+    '.tsum-t td.stmt{white-space:normal;max-width:380px;font-size:12px;line-height:1.5}',
+    '.tsum-t tr.cacc-fr td{padding:3px 4px;background:#f1f7f6;border-bottom:1px solid #c5dbd6}',
+    '.tsum-pill{display:inline-block;border-radius:999px;padding:1px 7px;font-size:10.5px;font-weight:800;white-space:nowrap;margin:1px}',
+    '.tsum-sum{font-size:12.5px;font-weight:700;color:#4b6461}'
+  ].join('\n');
+  document.head.appendChild(st);
+}
+/* ---------- ترتيب من رأس العمود (الافتراضي = ترتيب الـRPC زي النهارده) ---------- */
+function tsumVal_(r, c) { var C = TSUM_COLS_[c]; return C[1] === 'num' ? (C[4] ? C[4](r) : null) : String(C[3](r) || ''); }
+function tsumSort_(rows) {
+  var c = TSUM.sc; if (!c || !TSUM_COLS_[c]) return rows.slice();
+  var d = TSUM.sd === 1 ? 1 : -1, num = TSUM_COLS_[c][1] === 'num';
+  return rows.map(function (r, i) { return { r: r, i: i }; }).sort(function (a, b) {
+    var va = tsumVal_(a.r, c), vb = tsumVal_(b.r, c), x;
+    if (num) { if (va == null && vb == null) x = 0; else if (va == null) return 1; else if (vb == null) return -1; else x = va - vb; }   // «بدون حساب» دايماً تحت
+    else x = va.localeCompare(vb, 'ar');
+    return x ? x * d : a.i - b.i;
+  }).map(function (o) { return o.r; });
+}
+function tsumSetSort_(c) {
+  if (!TSUM_COLS_[c]) return;
+  if (TSUM.sc === c) TSUM.sd = -TSUM.sd; else { TSUM.sc = c; TSUM.sd = TSUM_COLS_[c][2]; }
+  tsumRender_();
+}
+function tsumSortReset_() { TSUM.sc = ''; TSUM.sd = -1; tsumRender_(); }
+function tsumTh_(c) {
+  var lbl = TSUM_COLS_[c][0], on = TSUM.sc === c, arrow = on ? (TSUM.sd === 1 ? ' ▲' : ' ▼') : ' ⇅';
+  return '<th scope="col"' + (on ? ' aria-sort="' + (TSUM.sd === 1 ? 'ascending' : 'descending') + '"' : '') + '><button type="button" class="cacc-th' + (on ? ' on' : '') + '" data-c="' + c + '" title="ترتيب حسب ' + lbl + (on ? (TSUM.sd === 1 ? ' (تصاعدي — اضغط للعكس)' : ' (تنازلي — اضغط للعكس)') : '') + '" onclick="tsumSetSort_(\'' + c + '\')">' + lbl + '<span aria-hidden="true">' + arrow + '</span></button></th>';
+}
+/* ---------- تصفية من أي عمود (نفس caccCfMatch_: نص يحتوي · أرقام بـ > < >= <= = أو يحتوي) ---------- */
+function tsumCfHas_() { return Object.keys(TSUM.cf).some(function (k) { return String(TSUM.cf[k] || '').trim(); }); }
+function tsumCfPass_(r) {
+  return Object.keys(TSUM.cf).every(function (k) {
+    var q = TSUM.cf[k], C = TSUM_COLS_[k]; if (!C || !q || !String(q).trim()) return true;
+    return caccCfMatch_(C[1], q, C[3](r), C[4] ? C[4](r) : null);
+  });
+}
+function tsumCfRow_(cols) {
+  var ph = { txt: 'يحتوي…', num: '>1000 أو يحتوي' }, any = tsumCfHas_();
+  return '<tr class="cacc-fr">' + cols.map(function (k, i) {
+    var v = String(TSUM.cf[k] || ''), t = TSUM_COLS_[k][1];
+    return '<td' + (i === 0 ? ' style="position:relative"' : '') + '><input type="search" class="cacc-fi tsum-fi' + (v.trim() ? ' on' : '') + (t === 'num' ? ' num' : '') + '" data-k="' + k + '" autocomplete="off" placeholder="' + ph[t] + '" aria-label="تصفية ' + TSUM_COLS_[k][0] + '" title="تصفية «' + TSUM_COLS_[k][0] + '»' + (t === 'num' ? ' — يحتوي، أو > < >= <= = قبل الرقم' : ' — يحتوي') + '" value="' + escapeHtml_(v) + '" oninput="tsumCfIn_(this)">' +
+      (i === 0 && any ? '<button type="button" class="cacc-fclr" style="position:absolute;inset-inline-end:6px;top:5px;min-height:22px;padding:0 6px" title="مسح كل فلاتر الأعمدة" onclick="tsumCfClear_()">✕</button>' : '') + '</td>';
+  }).join('') + '</tr>';
+}
+function tsumCfIn_(el) {
+  var k = el.getAttribute('data-k'); TSUM.cf[k] = el.value;
+  clearTimeout(TSUM._t);
+  TSUM._t = setTimeout(function () {
+    var pos = el.selectionStart; tsumRender_();
+    var i2 = document.querySelector('#tasResultArea .tsum-fi[data-k="' + k + '"]'); if (i2) { try { i2.focus(); if (pos != null) i2.setSelectionRange(pos, pos); } catch (e) {} }   // إعادة الرسم ما تضيّعش التركيز
+  }, 180);
+}
+function tsumCfClear_() { TSUM.cf = {}; tsumRender_(); }
+/* ---------- الرسم ---------- */
+function tsumPill_(n, label, bg, fg) { return n ? '<span class="tsum-pill" style="background:' + bg + ';color:' + fg + '">' + label + ' ' + n + '</span>' : ''; }
+function tsumRowHtml_(r, cols, trip) {
+  var esc = escapeHtml_, js = _accJs_, cl = js(r.client), tj = js(trip);
+  var counts = tsumPill_(r.men, 'رجال', '#e5eef7', '#1d4e89') + tsumPill_(r.women, 'سيدات', '#fbe8f1', '#a12464') + tsumPill_(r.children, 'طفل', '#fef7e0', '#92650a') + tsumPill_(r.infants, 'رضيع', '#f3ecfe', '#7c3aed');
+  var stmt = r.hasAccount ? (r.statementText ? esc(r.statementText) : '<span style="color:#94a3b8">— لا بنود —</span>') : '<span class="cacc-ua">⚠️ لم يتم فتح حساب لهذا العميل بعد بهذه الرحلة</span>';
+  if (r.hasAccount && !tsumPax_(r)) stmt += '<div style="margin-top:4px;color:#b45309;font-weight:700;font-size:11px;">⚠️ لا يوجد لهذا العميل أي معتمر بالرحلة (غالباً نُقلت جوازاته لعميل آخر) <button type="button" class="cacc-gbtn" style="min-height:26px;font-size:11px" onclick="_accOrphanFix_(\'' + cl + '\', \'' + tj + '\')">🛠️ معالجة</button></div>';   // (V4.212) نفس زر المعالجة
+  var mny = function (k) { return '<td class="num">' + (r.hasAccount ? _accFmt_(r[k]) : '—') + '</td>'; };
+  var cell = {
+    client: '<td style="white-space:nowrap"><button type="button" class="cacc-code" title="فتح حساب «' + esc(r.client) + '» في شاشة حسابات عملاء العمرة" onclick="tsumOpenClient_(\'' + cl + '\',\'' + tj + '\')">' + esc(r.client) + '</button>' + (r.merged ? ' <span title="رصيده مشترك مع رحلات تانية (مجموعة دمج)" style="font-size:10px;color:#6366f1">🔗</span>' : '') + '</td>',
+    pax: '<td><span class="num" style="font-weight:800">' + tsumPax_(r) + '</span> ' + (counts || '<span style="color:#94a3b8">—</span>') + '</td>',
+    stmt: '<td class="stmt">' + stmt + '</td>',
+    dueE: mny('dueE'), dueS: mny('dueS'), paidE: mny('paidE').replace('<td class="num">', '<td class="num" style="color:#15803d;font-weight:700">'), paidS: mny('paidS').replace('<td class="num">', '<td class="num" style="color:#15803d;font-weight:700">'),
+    netE: '<td>' + (r.hasAccount ? _accNetBadge_(r.netE, 'جنيه', true) : '—') + '</td>',
+    netS: '<td>' + (r.hasAccount && Math.abs(r.netS) > 0.004 ? _accNetBadge_(r.netS, 'ريال', true) : '—') + '</td>'
+  };
+  return '<tr data-client="' + esc(r.client) + '" data-nete="' + (+r.netE || 0) + '"' + (r.hasAccount ? '' : ' class="ua"') + ' onclick="if(!event.target.closest(\'button,a,input\'))tsumOpenClient_(\'' + cl + '\',\'' + tj + '\')">' + cols.map(function (c) { return cell[c]; }).join('') + '</tr>';
+}
+function tsumRender_() {
+  var res = window._tasCache, area = document.getElementById('tasResultArea'); if (!res || !area) return;
+  caccCss_(); tsumCss_(); tsumSkin_(true);
+  var rows = res.rows || [], trip = res.trip || '', ti = tsumTripInfo_(trip), esc = escapeHtml_;
+  var T = { dueE: 0, dueS: 0, paidE: 0, paidS: 0, men: 0, women: 0, children: 0, infants: 0, acc: 0, mg: 0 };
+  var sum = function (list) { var o = { dueE: 0, dueS: 0, paidE: 0, paidS: 0, men: 0, women: 0, children: 0, infants: 0, acc: 0, mg: 0 }; list.forEach(function (r) {
+    o.men += +r.men || 0; o.women += +r.women || 0; o.children += +r.children || 0; o.infants += +r.infants || 0;
+    if (r.hasAccount) { o.dueE += +r.dueE || 0; o.dueS += +r.dueS || 0; o.paidE += +r.paidE || 0; o.paidS += +r.paidS || 0; o.acc++; }
+    if (r.merged) o.mg++; }); o.netE = o.dueE - o.paidE; o.netS = o.dueS - o.paidS; o.pax = o.men + o.women + o.children + o.infants; return o; };
+  T = sum(rows);
+  var hs = Math.abs(T.dueS) > 0.004 || Math.abs(T.paidS) > 0.004 || Math.abs(T.netS) > 0.004;   // (V4.51) أعمدة الريال لو فيه نشاط بالريال بس
+  var cols = tsumCols_(hs), fl = rows.filter(tsumCfPass_), sorted = tsumSort_(fl), F = sum(fl), cfOn = tsumCfHas_() && fl.length !== rows.length;
+  var btn = function (h) { return '<button type="button" class="cacc-gbtn" ' + h + '</button>'; };
+  var h = '<div class="tsum">' +
+    '<div class="tsum-bar"><h2 class="tsum-ttl">🧳 ' + esc(trip) + '</h2><span class="cacc-badge">' + rows.length + ' عميل</span>' +
+      (TSUM.sc ? '<button type="button" class="cacc-fclr" onclick="tsumSortReset_()" title="رجوع لترتيب الكشف الأصلي">↺ الترتيب الأصلي</button>' : '') +
+      '<span style="margin-inline-start:auto"></span>' +
+      btn('onclick="_tasPrint_()">🖨️ طباعة / PDF') +
+      btn('onclick="exportReportAsImage(_tasBuildPrintDoc_, \'ملخص حسابات رحلة \' + (window._tasCache ? window._tasCache.trip : \'\'), this)">📸 صورة HD') +
+      btn('onclick="openTripClientStats(window._tasCache && window._tasCache.trip)">📊 إحصائية العملاء') +   // (V4.123)
+      (typeof trRepCan_ === 'function' && trRepCan_() ? '<button type="button" class="cacc-gbtn p" onclick="trRepOpen(window._tasCache && window._tasCache.trip)" title="الموقف الشامل: الإيرادات والمصروفات وهامش الرحلة">💹 الموقف الشامل</button>' : '') +   // (V4.777)
+    '</div>';
+  if (!rows.length) { area.innerHTML = h + '<div class="cacc-sec" style="text-align:center;color:#4b6461">لا يوجد معتمرون مسجَّلون بهذه الرحلة بعد</div></div>'; return; }
+  var dep = ti && ti.departDate ? String(ti.departDate) : '', ret = ti && ti.returnDate ? String(ti.returnDate) : '';
+  h += '<div class="tsum-cards">' +
+    '<div class="cacc-card"><div class="l">🧳 الرحلة</div><div class="v" style="font-size:15px">' + esc(trip) + '</div><div class="cacc-sub">' + (dep ? '📅 سفر <span class="num">' + esc(dep) + '</span>' + (ret ? ' ← <span class="num">' + esc(ret) + '</span>' : '') : '📅 تاريخ السفر غير متاح هنا') + '</div></div>' +
+    '<div class="cacc-card"><div class="l">👥 الأعداد</div><div class="v num" id="tsumPax">' + T.pax + ' <span style="font-size:12px">فرد</span></div><div class="cacc-sub">' + (tsumPaxTxt_(T) || '—') + '</div></div>' +
+    '<div class="cacc-card"><div class="l">📄 المستحق</div><div class="v num" id="tsumDue">' + _accFmt_(T.dueE) + ' <span style="font-size:12px">جنيه</span></div>' + (hs && Math.abs(T.dueS) > 0.004 ? '<div class="cacc-sub num">' + _accFmt_(T.dueS) + ' ريال</div>' : '') + '</div>' +
+    '<div class="cacc-card"><div class="l">💵 المسدد</div><div class="v num" id="tsumPaid" style="color:#15803d">' + _accFmt_(T.paidE) + ' <span style="font-size:12px">جنيه</span></div>' + (hs && Math.abs(T.paidS) > 0.004 ? '<div class="cacc-sub num">' + _accFmt_(T.paidS) + ' ريال</div>' : '') + '</div>' +
+    '<div class="cacc-card"><div class="l">⚖️ الرصيد</div><div id="tsumNet" data-nete="' + T.netE + '" style="display:flex;flex-wrap:wrap;gap:4px">' + _accNetBadge_(T.netE, 'جنيه', true) + (hs && Math.abs(T.netS) > 0.004 ? _accNetBadge_(T.netS, 'ريال', true) : '') + '</div></div>' +
+    '<div class="cacc-card"><div class="l">👤 العملاء</div><div class="v num" id="tsumClients">' + rows.length + '</div><div class="cacc-sub">' + T.acc + ' له حساب مفتوح' + (T.acc < rows.length ? ' · <span style="color:#92400e">' + (rows.length - T.acc) + ' بدون حساب</span>' : '') + (T.mg ? ' · 🔗 ' + T.mg + ' ضمن مجموعات دمج' : '') + '</div></div>' +
+  '</div>';
+  var tf = function (k) { return '<td class="num">' + _accFmt_(F[k]) + '</td>'; };
+  var foot = { client: '<td>الإجمالي' + (cfOn ? ' (' + fl.length + ' من ' + rows.length + ' عميل)' : ' (' + rows.length + ' عميل' + (F.acc < rows.length ? '، ' + F.acc + ' له حساب' : '') + ')') + '</td>',
+    pax: '<td><span class="num">' + F.pax + '</span> فرد' + (tsumPaxTxt_(F) ? ' <span class="tsum-sum">(' + tsumPaxTxt_(F) + ')</span>' : '') + '</td>', stmt: '<td></td>',
+    dueE: tf('dueE'), dueS: tf('dueS'), paidE: tf('paidE'), paidS: tf('paidS'),
+    netE: '<td>' + _accNetBadge_(F.netE, 'جنيه', true) + '</td>', netS: '<td>' + (Math.abs(F.netS) > 0.004 ? _accNetBadge_(F.netS, 'ريال', true) : '—') + '</td>' };
+  h += '<section class="cacc-sec"><div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><h3>حسابات عملاء الرحلة</h3><span class="tsum-sum" id="tsumCnt">' + (cfOn ? fl.length + ' من ' + rows.length : rows.length) + ' عميل' + (TSUM.sc ? ' · مرتّب حسب ' + TSUM_COLS_[TSUM.sc][0] + (TSUM.sd === 1 ? ' ↑' : ' ↓') : '') + '</span>' +
+      (cfOn ? '<button type="button" class="cacc-fclr" onclick="tsumCfClear_()">✕ مسح الفلاتر</button>' : '') + '</div>' +
+    '<div class="table-responsive"><table class="cacc-t tsum-t"><thead><tr>' + cols.map(tsumTh_).join('') + '</tr>' + tsumCfRow_(cols) + '</thead><tbody>' +
+      (sorted.length ? sorted.map(function (r) { return tsumRowHtml_(r, cols, trip); }).join('') : '<tr><td colspan="' + cols.length + '" style="text-align:center;color:#4b6461">مفيش عملاء مطابقين للتصفية</td></tr>') +
+    '</tbody><tfoot><tr>' + cols.map(function (c) { return foot[c]; }).join('') + '</tr></tfoot></table></div></section></div>';
+  area.innerHTML = h;
+  // رجوع من حساب العميل: نفس موضع التمرير جوه المودال (بيتطبق لما يكون ظاهر)
+  var m = document.getElementById('tripAcctSummaryModal');
+  if (TSUM.ret != null && m && m.classList.contains('show')) { var b = m.querySelector('.modal-body'); if (b) b.scrollTop = TSUM.ret; TSUM.ret = null; }
+}
+/* ---------- فتح العميل في الشاشة التجريبية + زر الرجوع ---------- */
+function tsumOpenClient_(client, trip) {
+  client = String(client || '').trim(); if (!client) return;
+  trip = String(trip || (window._tasCache || {}).trip || '').trim();
+  var useNew = tsumOn_() && typeof caccOn_ === 'function' && caccOn_() && caccCanView_() && !!document.getElementById('section-cacc') && typeof caccPickClient_ === 'function';
+  if (!useNew) { _accFromTas_(client, trip); return; }   // الشاشة التجريبية موقوفة أو مفيش صلاحية ⇒ الشاشة القديمة زي زمان
+  var m = document.getElementById('tripAcctSummaryModal'), body = m && m.querySelector('.modal-body'), sy = body ? body.scrollTop : 0;
+  var inst = m && bootstrap.Modal.getInstance(m); if (inst) inst.hide();
+  window._accTasRet = null;   // شريط الرجوع بتاع الشاشة القديمة (V4.777) مش محتاجينه — الزر العائم بدله
+  try { navBackSet_({ to: 'cacc', label: '↩️ رجوع لملخص الرحلة ' + trip, title: 'رجوع لملخص حسابات رحلة «' + trip + '» — نفس الموضع', fn: function () { tsumBackTo_(trip, sy); } }); } catch (eNb) {}
+  switchPage('cacc');
+  setTimeout(function () {   // caccInit_ (مراقب تفعيل الشاشة) بيصفّر العميل بعد switchPage ⇒ نختار بعده (نفس caccBackTo_)
+    caccPickClient_(client);
+    if (trip && trip !== 'عام') { CACC.hi = trip; caccWait_(function () { return caccActive_() && !!caccData_(); }, function () {   // تظليل صف نفس الرحلة في جدول العميل
+      caccRender_();
+      var tr = Array.prototype.filter.call(document.querySelectorAll('#caccSecs tr[data-trip]'), function (x) { return x.getAttribute('data-trip') === trip; })[0];
+      if (tr && tr.scrollIntoView) try { tr.scrollIntoView({ block: 'center' }); } catch (e) {}
+    }); }
+  }, 0);
+}
+function tsumBackTo_(trip, sy) {
+  if (!(hasPermission('admin') || hasPermission('accounts.view'))) { _showPopup('لا تملك صلاحية حسابات العملاء', 'error'); return; }
+  var sec = document.getElementById('section-accounts'); if (!sec || !sec.offsetParent) switchPage('accounts');
+  var m = document.getElementById('tripAcctSummaryModal'); if (!m) return;
+  var inp = document.getElementById('tasTripInput'); if (inp) inp.value = trip;
+  var sg = document.getElementById('tasTripSuggest'); if (sg) sg.classList.add('d-none');
+  TSUM.ret = sy || 0;
+  m.addEventListener('shown.bs.modal', function () { var b = m.querySelector('.modal-body'); if (b && TSUM.ret != null && b.querySelector('.tsum-t')) { b.scrollTop = TSUM.ret; TSUM.ret = null; } }, { once: true });
+  (bootstrap.Modal.getOrCreateInstance ? bootstrap.Modal.getOrCreateInstance(m) : new bootstrap.Modal(m)).show();
+  if (window._tasCache && window._tasCache.trip === trip) _tasRender_(); else _tasLoadResults_(trip);   // من الكاش لو هي نفس الرحلة — من غير نداء جديد
 }
 
 /* ============================================================
@@ -62880,7 +63080,7 @@ function bmtfMoney_(n, c) { var v = Number(n); return (isFinite(v) ? v.toLocaleS
 function bmtfT4_(s) { s = String(s || '').replace(/\s+/g, ''); return s ? '••••' + s.slice(-4) : ''; }
 function bmtfLoad_(cb) {
   BMTF.busy = 1;
-  vzMasarRpc_('bm_tx_out_list', { p_n: 40 }, function (res, why) {
+  vzMasarRpc_('bm_tx_out_list', { p_n: bmpgOn_() ? 100 : 40 }, function (res, why) {   // (V4.941 · bmpg941) 100 = أقصى حد الدالة في القاعدة (least(…,100))
     BMTF.busy = 0;
     if (!res || res.ok !== true) { BMTF.err = /bm_tx_out_list|PGRST202|Could not find/.test(why || '') ? 'ملف القاعدة 733 لسه ما اتطبقش' : (why || (res && res.err) || 'تعذّر التحميل'); BMTF.d = { rows: [] }; }
     else { BMTF.err = ''; BMTF.d = res; }
@@ -62892,6 +63092,91 @@ function bmtfBenLoad_(cb) {
     BMTF.ben = res && res.ok === true ? res : { rows: [], err: why || (res && res.err) || 'تعذّر' };
     if (cb) cb(); else if (BMX.tab === 'tf') bmxRender_();
   });
+}
+/* 📄 (V4.941 · bmpg941) طلب المالك 23/12: تحويلات البنوك على دفعات — 10/20/50/100/200 (الافتراضي 10) · الأحدث الأول (بوقت الإنشاء) · شريط تحت الجدول «عرض 1–10 من N» + السابق/التالي + اختيار الحجم
+   (محفوظ على الجهاز localStorage bmtx941_ps) · شغّال في تبويب «🔁 التحويلات» (bm_tx_get — كان بيعرض أول 300 بس) وفي «💸 تحويل ← 📋 الطلبات» (bm_tx_out_list — الحد 40 بقى 100 وهو أقصى حد الدالة في القاعدة؛ لو الطلبات أكتر من 100 الأقدم مش بيتجاب، محتاج SQL)
+   · التقسيم في المتصفح على الصفوف المحمّلة بعد الفلاتر والبحث، وأي تغيير فيهم بيرجّع لأول صفحة؛ إعادة الرسم من المتابعة التلقائية للمهام بتفضل على نفس الصفحة · الإيقاف: localStorage.v941_off_bmtxpg='1' ⇒ زي الأول بالظبط.
+   🔎 + في «👥 المستفيدين»: شريط بحث تنبؤي (تأخير 180 م.ث + تسوية عربي) على الاسم/اللقب/البنك/آخر 4 أرقام (مش بيعرض أكتر من اللي الشاشة بتعرضه) مع قايمة اقتراحات (8 بالكتير) زي caccSugg_ —
+   اختيار اقتراح = صف المستفيد ده بس · الكتابة بتصفّي الجدول لحظياً في مكانه (من غير إعادة رسم ⇒ المؤشر بيفضل في الخانة) · Esc أو المسح بيرجّع الكل · الإيقاف: localStorage.v941_off_bmbeneq='1'. */
+function bmpgOn_() { try { return localStorage.getItem('v941_off_bmtxpg') !== '1'; } catch (e) { return true; } }
+var BMPG_SZ_ = [10, 20, 50, 100, 200], BMPG = { ps: 0, p: {}, sig: {} };
+function bmpgPs_() { if (!BMPG.ps) { var v = 0; try { v = +localStorage.getItem('bmtx941_ps'); } catch (e) { v = 0; } BMPG.ps = BMPG_SZ_.indexOf(v) >= 0 ? v : 10; } return BMPG.ps; }
+function bmpgMs_(v) { var t = v ? new Date(v).getTime() : NaN; return isFinite(t) ? t : -Infinity; }
+function bmpgDesc_(rows, f) {   // الأحدث الأول (ثابت: نفس الوقت أو من غير وقت ⇒ نفس ترتيب القاعدة)
+  return (rows || []).map(function (r, i) { return [bmpgMs_(f(r)), i, r]; }).sort(function (a, b) { return b[0] - a[0] || a[1] - b[1]; }).map(function (x) { return x[2]; });
+}
+function bmpgCut_(k, rows, sig) {
+  var per = bmpgPs_(), N = rows.length, n = Math.max(1, Math.ceil(N / per));
+  if (BMPG.sig[k] !== sig) { BMPG.sig[k] = sig; BMPG.p[k] = 0; }   // الفلاتر/البحث اتغيروا ⇒ أول صفحة
+  var p = Math.min(Math.max(0, BMPG.p[k] || 0), n - 1), a = p * per, e = Math.min(N, a + per);
+  BMPG.p[k] = p; return { rows: rows.slice(a, e), a: a, p: p, n: n, N: N, per: per };
+}
+function bmpgDraw_(k) { if (k === 'tx') bmxTxDraw_(); else bmxRender_(); var t = document.querySelector('#bmxBody .table-responsive'); if (t) t.scrollTop = 0; }
+function bmpgGo_(k, p) { BMPG.p[k] = Math.max(0, +p || 0); bmpgDraw_(k); }
+function bmpgSet_(k, v) { v = +v; if (BMPG_SZ_.indexOf(v) < 0) return; BMPG.ps = v; try { localStorage.setItem('bmtx941_ps', String(v)); } catch (e) { } BMPG.p[k] = 0; bmpgDraw_(k); }
+function bmpgBar_(k, PG) {
+  if (!PG || !PG.N) return ''; bmpgCss_(); var nn = function (x) { return x.toLocaleString('en-US'); }, p = PG.p, n = PG.n;
+  var b = function (to, lbl, tip, dis, cls) { return '<button type="button" class="bmpg-b ' + (cls || '') + '"' + (dis ? ' disabled' : ' onclick="bmpgGo_(\'' + k + '\',' + to + ')"') + ' title="' + tip + '" aria-label="' + tip + '">' + lbl + '</button>'; };
+  return '<div class="bmpg-bar" id="bmpgBar_' + k + '" data-p="' + p + '" data-n="' + n + '" data-per="' + PG.per + '">'
+    + '<div class="bmpg-i"><span class="bmpg-d"></span>عرض <b dir="ltr">' + nn(PG.a + 1) + '–' + nn(PG.a + PG.rows.length) + '</b> من <b>' + nn(PG.N) + '</b><span class="bmpg-h">· الأحدث الأول</span></div>'
+    + '<div class="bmpg-n" role="navigation" aria-label="الصفحات">' + b(0, '»', 'الأولى', p === 0, 'ed') + b(p - 1, 'السابق', 'الصفحة السابقة', p === 0, 'prev') + '<span class="bmpg-c">صفحة <b>' + nn(p + 1) + '</b> من <b>' + nn(n) + '</b></span>' + b(p + 1, 'التالي', 'الصفحة التالية', p >= n - 1, 'next') + b(n - 1, '«', 'الأخيرة', p >= n - 1, 'ed') + '</div>'
+    + '<div class="bmpg-s"><label for="bmpgPs_' + k + '">عدد الصفوف</label><select id="bmpgPs_' + k + '" class="form-select form-select-sm" onchange="bmpgSet_(\'' + k + '\',this.value)">' + BMPG_SZ_.map(function (v) { return '<option value="' + v + '"' + (v === PG.per ? ' selected' : '') + '>' + v + '</option>'; }).join('') + '</select></div></div>';
+}
+function bmpgCss_() {
+  if (document.getElementById('bmpgCss')) return; var st = document.createElement('style'); st.id = 'bmpgCss';
+  st.textContent = '#section-bmx .bmpg-bar{position:sticky;bottom:0;z-index:3;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 14px;margin-top:8px;padding:8px 12px;border:1px solid #e2e8f0;border-radius:14px;background:linear-gradient(180deg,#fff 0%,#f4f8f9 100%);box-shadow:0 6px 20px rgba(15,59,70,.10),inset 0 1px 0 #fff;font-size:12px;color:#334155}'
+    + '#section-bmx .bmpg-i{display:flex;align-items:center;gap:5px;flex-wrap:wrap} #section-bmx .bmpg-i b{color:#0f3b46;font-weight:800;font-variant-numeric:tabular-nums} #section-bmx .bmpg-h{color:#64748b;font-size:11px;margin-inline-start:4px}'
+    + '#section-bmx .bmpg-d{width:8px;height:8px;border-radius:50%;background:#c9a24a;box-shadow:0 0 0 3px rgba(201,162,74,.22)}'
+    + '#section-bmx .bmpg-n{display:flex;align-items:center;gap:4px;flex-wrap:wrap} #section-bmx .bmpg-c{padding:0 8px;font-variant-numeric:tabular-nums} #section-bmx .bmpg-c b{color:#0f3b46;font-weight:800}'
+    + '#section-bmx .bmpg-b{min-width:30px;height:30px;padding:0 10px;border:1px solid #e2e8f0;background:#fff;border-radius:9px;font-weight:700;font-size:12px;color:#1f2937;cursor:pointer;transition:background .15s,color .15s,border-color .15s,transform .15s}'
+    + '#section-bmx .bmpg-b.ed{font-size:15px;line-height:1;color:#155e63} #section-bmx .bmpg-b:hover:not(:disabled){border-color:#155e63;color:#155e63;background:#effaf8;transform:translateY(-1px)} #section-bmx .bmpg-b:disabled{opacity:.38;cursor:default}'
+    + '#section-bmx .bmpg-s{display:flex;align-items:center;gap:8px} #section-bmx .bmpg-s label{color:#64748b;font-weight:700;font-size:11.5px;white-space:nowrap} #section-bmx .bmpg-s select{width:auto;min-width:70px;font-weight:700}'
+    + '#section-bmx .bmbq-wrap{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-bottom:8px} #section-bmx .bmbq-wrap input{height:38px;border:1.5px solid #c5dbd6;border-radius:8px}'
+    + '#section-bmx .bmbq-sugg{position:absolute;top:calc(100% + 4px);right:0;left:0;background:#fff;border:1px solid #c5dbd6;border-radius:10px;box-shadow:0 12px 28px rgba(11,54,54,.16);z-index:1040;padding:6px;display:flex;flex-direction:column;gap:2px;max-height:340px;overflow:auto}'
+    + '#section-bmx .bmbq-sugg.d-none{display:none} #section-bmx .bmbq-sugg button{display:flex;gap:10px;align-items:center;text-align:right;border:0;background:#fff;border-radius:8px;padding:6px 10px;min-height:40px;cursor:pointer;width:100%} #section-bmx .bmbq-sugg button:hover{background:#f0fdfa}'
+    + '#section-bmx .bmbq-badge{font-size:11px;font-weight:700;background:#e6f2ef;color:#0f4c4c;border-radius:6px;padding:2px 8px;flex-shrink:0}'
+    + '@media (max-width:700px){#section-bmx .bmpg-bar{justify-content:center;padding:8px} #section-bmx .bmpg-i{width:100%;justify-content:center}} @media print{#section-bmx .bmpg-bar,#section-bmx .bmbq-wrap{display:none !important}}';
+  document.head.appendChild(st);
+}
+// ── 🔎 بحث المستفيدين التنبؤي ──
+function bmbqOn_() { try { return localStorage.getItem('v941_off_bmbeneq') !== '1'; } catch (e) { return true; } }
+function bmbqN_(s) { return (typeof _normalizeArabic_ === 'function' ? _normalizeArabic_(s) : String(s || '').toLowerCase()).replace(/[٠-٩]/g, function (d) { return String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)); }).replace(/\s+/g, ' ').trim(); }
+function bmbqT4_(b) { var t = String(b.tail || '').replace(/\s+/g, ''); return t ? t.slice(-4) : ''; }   // آخر 4 بس — زي اللي الجدول بيعرضه
+function bmbqHay_(b) { return bmbqN_([b.nick, b.name, b.bank, bmbqT4_(b), bmbqT4_(b) ? '••••' + bmbqT4_(b) : ''].filter(Boolean).join(' ')); }
+function bmbqHit_(b) { if (BMTF.bqSel) return Number(b.id) === Number(BMTF.bqSel); var q = bmbqN_(BMTF.bq || ''); return !q || bmbqHay_(b).indexOf(q) > -1; }
+function bmbqIn_(el) { BMTF.bq = el.value; BMTF.bqSel = 0; clearTimeout(BMTF.bqT); BMTF.bqT = setTimeout(bmbqApply_, 180); }
+function bmbqKey_(ev) {
+  if (ev.key === 'Escape') { ev.preventDefault(); bmbqClear_(); return; }
+  if (ev.key === 'Enter') { var f = document.querySelector('#bmbqSugg button[data-bid]'); if (f) { ev.preventDefault(); bmbqPick_(f.getAttribute('data-bid')); } }
+}
+function bmbqCntHtml_(n, N) { return (BMTF.bq || '').trim() || BMTF.bqSel ? '<b>' + n + '</b> من ' + N + ' مستفيد · <a href="#" onclick="bmbqClear_();return false">✖ مسح البحث</a>' : N + ' مستفيد'; }
+function bmbqApply_() {   // تصفية الجدول في مكانه (من غير إعادة رسم ⇒ المؤشر بيفضل في الخانة) + تحديث العداد والاقتراحات
+  var rows = (BMTF.ben && BMTF.ben.rows) || [], by = {}, n = 0; rows.forEach(function (b) { by[String(b.id)] = b; });
+  Array.prototype.forEach.call(document.querySelectorAll('#bmtfBenTbl tbody tr[data-bid]'), function (tr) { var b = by[tr.getAttribute('data-bid')], ok = !b || bmbqHit_(b); tr.style.display = ok ? '' : 'none'; if (ok) n++; });
+  var c = document.getElementById('bmbqCnt'); if (c) c.innerHTML = bmbqCntHtml_(n, rows.length);
+  var emp = document.getElementById('bmbqEmpty'); if (emp) emp.style.display = n ? 'none' : '';
+  bmbqSugg_();
+}
+function bmbqSugg_() {
+  var box = document.getElementById('bmbqSugg'); if (!box) return; var q = bmbqN_(BMTF.bq || ''), E = vzEsc;
+  if (!q || BMTF.bqSel) { box.classList.add('d-none'); return; }
+  var out = []; ((BMTF.ben && BMTF.ben.rows) || []).forEach(function (b) { if (out.length < 8 && bmbqHay_(b).indexOf(q) > -1) out.push(b); });
+  box.innerHTML = out.length ? out.map(function (b) {
+    var sub = [b.nick && b.name && b.nick !== b.name ? b.name : '', b.bank, bmbqT4_(b) ? '••••' + bmbqT4_(b) : '', b.cur].filter(Boolean).join(' · ');
+    return '<button type="button" data-bid="' + Number(b.id) + '" onmousedown="bmbqPick_(' + Number(b.id) + ')"><span class="bmbq-badge">' + E(b.kind === 'ibm' ? 'بنك مصر' : b.kind === 'ach' ? 'محلي' : 'سويفت') + '</span><span style="display:flex;flex-direction:column"><span style="font-size:13.5px;font-weight:700;color:#10302d">' + E(b.nick || b.name || '') + '</span><span style="font-size:12px;color:#4b6461" dir="auto">' + E(sub) + '</span></span></button>';
+  }).join('') : '<div style="padding:10px;font-size:13px;color:#4b6461">مفيش مستفيد مطابق — جرّب جزء من الاسم أو البنك أو آخر 4 أرقام</div>';
+  box.classList.remove('d-none');
+}
+function bmbqHide_() { var b = document.getElementById('bmbqSugg'); if (b) b.classList.add('d-none'); }
+function bmbqPick_(id) {
+  var b = ((BMTF.ben && BMTF.ben.rows) || []).filter(function (x) { return Number(x.id) === Number(id); })[0]; if (!b) return;
+  BMTF.bqSel = Number(id); BMTF.bq = b.nick || b.name || ''; clearTimeout(BMTF.bqT); var i = document.getElementById('bmbqIn'); if (i) i.value = BMTF.bq;
+  bmbqHide_(); bmbqApply_();
+}
+function bmbqClear_() { BMTF.bq = ''; BMTF.bqSel = 0; clearTimeout(BMTF.bqT); var i = document.getElementById('bmbqIn'); if (i) { i.value = ''; try { i.focus(); } catch (e) { } } bmbqHide_(); bmbqApply_(); }
+function bmbqBar_(rows) {
+  var n = rows.filter(bmbqHit_).length; bmpgCss_();
+  return '<div class="bmbq-wrap"><div style="position:relative;flex:1 1 260px;max-width:480px"><input id="bmbqIn" class="form-control form-control-sm" autocomplete="off" placeholder="🔎 ابحث باسم المستفيد أو اللقب أو البنك أو آخر 4 أرقام من الحساب…" value="' + vzEsc(BMTF.bq || '') + '" oninput="bmbqIn_(this)" onkeydown="bmbqKey_(event)" onfocus="bmbqSugg_()" onblur="setTimeout(bmbqHide_,200)"><div id="bmbqSugg" class="bmbq-sugg d-none"></div></div><div id="bmbqCnt" class="small text-muted">' + bmbqCntHtml_(n, rows.length) + '</div></div>';
 }
 function bmtfHtml_() {
   var E = vzEsc;
@@ -62910,7 +63195,8 @@ function bmtfHtml_() {
     + '<div id="bmtfMsg" class="small mb-1">' + (bmui2On_() && BMTF.jmsg ? BMTF.jmsg : '') + '</div>';   // (V4.922 · bmui2) رسالة متابعة المهمة بتفضل بعد إعادة الرسم
   if (BMTF.view === 'benef' && adm) return bar + bmtfBenHtml_();
   if (BMTF.view === 'maker' && adm) return bar + bmtfMkHtml_();
-  var rows = d.rows || [];
+  var rows = d.rows || [], PG = null;
+  if (bmpgOn_() && rows.length) { PG = bmpgCut_('tf', bmpgDesc_(rows, function (r) { return r.at; }), ''); rows = PG.rows; }   // (V4.941 · bmpg941) صفحات — التوقيع ثابت ⇒ إعادة الرسم من المتابعة بتفضل على نفس الصفحة
   var co = function (id) { var l = ((BMB.d && BMB.d.logins) || []).filter(function (x) { return String(x.id) === String(id); })[0]; return l ? (l.label || '') : ''; };
   return bar + (rows.length ? '<div class="table-responsive"><table class="table table-sm align-middle small mb-0"><thead><tr><th>#</th><th>إلى</th><th>من</th><th>المبلغ</th><th>الحالة</th><th>بواسطة</th><th></th></tr></thead><tbody>'
     + rows.map(function (r) {
@@ -62923,7 +63209,7 @@ function bmtfHtml_() {
         + '<td><span dir="ltr">••••' + E(r.from_tail || '') + '</span><div class="text-muted">' + E(co(r.login_id)) + '</div></td><td dir="ltr" class="fw-bold">' + E(bmtfMoney_(r.amount, r.cur)) + '</td>'
         + '<td><span style="color:' + s[1] + ';font-weight:700">' + E(s[0]) + '</span>' + (r.err && /failed|unknown/.test(r.st) ? '<div class="text-muted">' + E(bmtfErr_(r.err)) + '</div>' : '') + (r.ref ? '<div class="text-muted">مرجع البنك: <span dir="ltr">' + E(r.ref) + '</span></div>' : '') + (adm && bmdryOn_() && r.dry && r.dry.job ? bmdryRowHtml_(r.dry) : '') + '</td>'
         + '<td>' + E(r.by || '') + '<div class="text-muted">' + E(bmAt_(r.at)) + '</div></td><td class="text-nowrap">' + act + '</td></tr>';
-    }).join('') + '</tbody></table></div>'
+    }).join('') + '</tbody></table></div>' + (PG ? bmpgBar_('tf', PG) : '')
     : '<div class="bx-card text-muted">لسه مفيش طلبات تحويل. دوس «💸 تحويل جديد».</div>')
     + '<div class="small text-muted mt-2">ℹ️ البرنامج بيقدّم التحويل على موقع البنك بمستخدم Maker، والتحويل بيفضل «مستني موافقة» لحد ما الأدمن بتاع البنك يصرّح عليه من موقع البنك. التحويل لمستفيد جديد محتاج موافقة المدير هنا الأول.</div>';
 }
@@ -62935,16 +63221,17 @@ function bmtfBenHtml_() {
   var rows = B.rows || [];
   if (!rows.length) return '<div class="bx-card text-muted">لسه مفيش مستفيدين — دوس «🔄 تحديث المستفيدين من البنك».</div>';
   var AP = { pending: ['⏳ مستني موافقتك', '#d97706'], approved: ['✔ معتمد', '#16a34a'], blocked: ['⛔ محظور', '#dc2626'] };
-  return '<div class="table-responsive"><table class="table table-sm align-middle small mb-0"><thead><tr><th>المستفيد</th><th>النوع</th><th>الحساب</th><th>العملة</th><th>الحالة</th><th></th></tr></thead><tbody>'
+  var bq = bmbqOn_();   // (V4.941 · bmpg941) بحث تنبؤي — الصفوف بتتولد كلها والمخفي منها style=display:none عشان التصفية تفضل بعد أي إعادة رسم
+  return (bq ? bmbqBar_(rows) : '') + '<div class="table-responsive"><table id="bmtfBenTbl" class="table table-sm align-middle small mb-0"><thead><tr><th>المستفيد</th><th>النوع</th><th>الحساب</th><th>العملة</th><th>الحالة</th><th></th></tr></thead><tbody>'
     + rows.map(function (b) {
-      var a = AP[b.appr] || [b.appr, '#64748b'];
-      return '<tr' + (b.gone ? ' style="opacity:.55"' : '') + '><td><b>' + E(b.nick || b.name || '') + '</b>' + (b.nick && b.name ? '<div class="text-muted">' + E(b.name) + '</div>' : '') + '</td>'
+      var a = AP[b.appr] || [b.appr, '#64748b'], st = (b.gone ? 'opacity:.55;' : '') + (bq && !bmbqHit_(b) ? 'display:none' : '');
+      return '<tr data-bid="' + Number(b.id) + '"' + (st ? ' style="' + st + '"' : '') + '><td><b>' + E(b.nick || b.name || '') + '</b>' + (b.nick && b.name ? '<div class="text-muted">' + E(b.name) + '</div>' : '') + '</td>'
         + '<td>' + E(b.kind === 'ibm' ? 'داخل بنك مصر' : b.kind === 'ach' ? 'بنك محلي' : 'سويفت (مش مدعوم)') + '<div class="text-muted">' + E(b.bank || '') + '</div></td>'
         + '<td dir="ltr">••••' + E(b.tail || '') + '</td><td>' + E(b.cur || '') + '</td>'
         + '<td><span style="color:' + a[1] + ';font-weight:700">' + E(a[0]) + '</span>' + (b.chg ? '<div class="text-danger">بياناته اتغيّرت في البنك</div>' : '') + (b.gone ? '<div class="text-muted">اتشال من البنك</div>' : '') + (b.by ? '<div class="text-muted">' + E(b.by) + ' · ' + E(bmAt_(b.at)) + '</div>' : '') + '</td>'
         + '<td class="text-nowrap">' + (b.gone || b.kind === 'swi' ? '' : (b.appr !== 'approved' || b.chg ? '<button class="btn btn-sm btn-success py-0" onclick="bmtfAppr_(' + Number(b.id) + ',true)">✔ موافقة</button> ' : '')
           + (b.appr !== 'blocked' ? '<button class="btn btn-sm btn-outline-danger py-0" onclick="bmtfAppr_(' + Number(b.id) + ',false)">⛔ حظر</button>' : '')) + '</td></tr>';
-    }).join('') + '</tbody></table></div>';
+    }).join('') + (bq ? '<tr id="bmbqEmpty"' + (rows.some(bmbqHit_) ? ' style="display:none"' : '') + '><td colspan="6" class="text-muted text-center py-3">مفيش مستفيد مطابق للبحث — <a href="#" onclick="bmbqClear_();return false">✖ مسح البحث</a></td></tr>' : '') + '</tbody></table></div>';
 }
 function bmtfAppr_(id, ok) {
   if (!ok && !confirm('حظر المستفيد ده؟ مش هيظهر في اختيار التحويل لحد ما توافق عليه تاني.')) return;
@@ -64230,7 +64517,8 @@ function bmxTxDraw_() {
   });
   var bsel = bmselOn_() ? (BMX.sel = BMX.sel || {}) : null; BMX._txRows = rows;   // (V4.896) التحديد المتعدد
   if (!all.length) { box.innerHTML = BMX.txSec && allCo.length ? 'مفيش تحويلات في القسم ده دلوقتي.' : 'لسه مفيش تحويلات متسجّلة — هتظهر بعد أول مزامنة أرصدة بعد تطبيق ملف 626.'; if (bsel) bmselBar_(); return; }
-  var shown = rows.slice(0, 300);
+  var PG = null, shown;   // (V4.941 · bmpg941) صفحات بعد الفلاتر والبحث (التوقيع = الفلاتر ⇒ تغييرها يرجّع لأول صفحة) · الإيقاف ⇒ أول 300 زي الأول
+  if (bmpgOn_()) { PG = bmpgCut_('tx', bmpgDesc_(rows, function (r) { return r.at; }), [BMB.co, BMX.txK || '', BMX.txSec || '', BMX.txSt || '', q].join('|')); shown = PG.rows; } else shown = rows.slice(0, 300);
   box.innerHTML = '<div class="table-responsive"><table class="table table-sm table-hover small align-middle mb-0"><thead><tr>' + (bsel ? '<th style="width:28px"><input type="checkbox" class="form-check-input" id="bmselAllCb" title="تحديد الكل (' + rows.length + ' في العرض الحالي)" onchange="bmselAll_(this.checked)"></th>' : '') + '<th>التاريخ</th>' + (BMB.co === '*' ? '<th>الشركة</th>' : '') + '<th>المستفيد</th><th>البنك / حساب المستفيد</th><th>من حساب</th><th class="text-end">المبلغ</th><th class="text-end">الرسوم</th><th>الحالة</th><th>الموافقات</th><th></th></tr></thead><tbody>'
     + shown.map(function (r) {
       var st = bmxTxSt_(r.st), pst = r.pst ? bmxTxSt_(r.pst)[0] : '', okSt = st[1] === 'ok', i = (BMX.txd.rows || []).indexOf(r);
@@ -64246,7 +64534,7 @@ function bmxTxDraw_() {
           : '<td class="text-nowrap">' + (r.an != null ? E(String(r.aok == null ? 0 : r.aok)) + '/' + E(String(r.an)) : '—') + (r.user ? '<div class="text-muted">' + E(r.user) + '</div>' : '') + '</td>')
         + '<td class="text-nowrap">' + (bmxRcOn_() ? '<button class="btn btn-sm btn-outline-secondary py-0 px-1" title="تفاصيل التحويل' + (r.rc && bmCan_('rcpt') ? ' + الإيصال الرسمي' : '') + '" onclick="bmxTxDet_(' + i + ')">ℹ️</button> ' + (r.rc && bmCan_('rcpt') ? '<button class="btn btn-sm btn-outline-success py-0 px-1" title="تنزيل الإيصال الرسمي PDF" onclick="bmxRcDl_(' + i + ')">🧾</button> ' : '') + (bmxRcImgCan_(r) ? '<button class="btn btn-sm btn-outline-primary py-0 px-1" title="' + (bmxRcOk_(r) ? 'صورة الإيصال 4K' : 'صورة بيانات التحويل 4K (لسه ما اكتملش — مش إيصال)') + ' (بتتنسخ للحافظة كمان)" onclick="bmxRcImg_(' + i + ',\'save\')">🖼</button> ' : '') : '')
         + (okSt && bmxGlCan_() ? '<button class="btn btn-sm btn-outline-primary py-0 px-1" title="سجّله سحب بنكي (المبلغ + الرسوم لو بنفس العملة وعلينا)' + (r.rc && bmxRcOn_() && bmCan_('rcpt') ? ' — والإيصال الرسمي بيترفق صورة 4K' : '') + '" onclick="bmxTxGl_(' + i + ')">➕ قيد</button>' : '') + '</td></tr>';
-    }).join('') + '</tbody></table></div>' + (rows.length > shown.length ? '<div class="text-muted mt-1">بيعرض أول ' + shown.length + ' من ' + rows.length + ' — استخدم البحث أو فلتر الحالة.</div>' : '');
+    }).join('') + '</tbody></table></div>' + (PG ? bmpgBar_('tx', PG) : rows.length > shown.length ? '<div class="text-muted mt-1">بيعرض أول ' + shown.length + ' من ' + rows.length + ' — استخدم البحث أو فلتر الحالة.</div>' : '');
   if (bsel) bmselBar_();
 }
 // 📨 (V4.896 · 666) أقسام التحويلات زي قايمة البنك: مقدمة للتصريح (الأساسية) · مطلوب تصريحها (شبكة أمان — بتظهر لو فيها حاجة بس) · مؤجلة · مرفوضة · مكتملة
