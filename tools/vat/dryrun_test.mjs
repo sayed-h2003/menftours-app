@@ -88,10 +88,44 @@ async function scenario(name, opts, check) {
   });
 
   await scenario('badpw: login fails with the site message', { mode: 'badpw' }, ({ st, rep, f }) => {
-    ok(f.p_st === 'failed' && f.p_stop === 'login_failed' && rep.login.msg === 'Invalid username or password.', 'login_failed + رسالة الموقع (' + rep.login.msg + ')');
+    ok(f.p_st === 'failed' && f.p_stop === 'login_failed' && rep.login.msg === 'Invalid username or password.' && !rep.login.retry, 'login_failed + رسالة الموقع (' + rep.login.msg + ')');
     ok(st.login === 1 && st.acs === 0 && !st.writes.length, 'محاولة دخول واحدة بس ومفيش أي حاجة بعدها');
     ok(rep.logout.verified === 'n/a' && !rep.logout.called, 'مفيش خروج (ما دخلش)');
     ok(/الدخول فشل/.test(f.p_sum), 'الملخص: ' + f.p_sum);
+  });
+
+  // ── (V4.931 · vat931) الدخول بالدليل — المهمتين #12/#13 ──
+  await scenario('register: SAML ACS on /sap/saml2/sp/register/300 (the real site) ⇒ full path', { mode: 'register' }, ({ st, rep, f }) => {
+    ok(f.p_st === 'done' && rep.login.st === 'ok', 'done + الدخول ok (' + f.p_st + ' ' + (f.p_stop || '') + ')');
+    ok(st.login === 1 && st.acs === 1 && rep.login.acs === 1 && rep.login.kc_post === 1 && !rep.login.retry, 'محاولة كلمة مرور واحدة + رد SAML واحد عدّى من الحارس');
+    ok(st.saved && st.saved.st === 'DRAFT', 'المسودة اتحفظت DRAFT');
+  });
+  await scenario('regblock: auth accepted but the SAML POST path is blocked ⇒ sso_blocked (not «wrong credentials»)', { mode: 'regblock' }, ({ st, rep, f }) => {
+    ok(f.p_st === 'failed' && f.p_stop === 'sso_blocked' && /saml2\/sp\/newacs/.test(rep.login.acs_blocked || ''), 'sso_blocked + المسار (' + f.p_stop + ' ' + rep.login.acs_blocked + ')');
+    ok(st.login === 1 && st.acs === 0 && !rep.login.retry, 'محاولة كلمة مرور واحدة ومفيش إعادة');
+    ok(!/البيانات غلط/.test(f.p_sum) && /مش غلط في البيانات/.test(f.p_sum), 'الملخص مش «بيانات غلط»: ' + f.p_sum);
+  });
+  await scenario('acsstuck: session created but page did not move ⇒ wait + ONE SSO retry without password ⇒ ok', { mode: 'acsstuck' }, ({ st, rep, f }) => {
+    ok(f.p_st === 'done' && rep.login.st === 'ok' && rep.login.retry === 'sso', 'done بعد محاولة SSO واحدة (' + f.p_st + ' ' + (f.p_stop || '') + ' retry=' + rep.login.retry + ')');
+    ok(st.login === 1, 'كلمة المرور اتكتبت مرة واحدة بس (' + st.login + ')');
+  });
+  await scenario('blank: still on the login page with no message ⇒ login_unknown + diagnosis + masked shot, no retry', { mode: 'blank', env: { VAT_DRY_SHOT: '1' } }, ({ st, rep, f }) => {
+    ok(f.p_st === 'failed' && f.p_stop === 'login_unknown' && rep.stop.detail === 'still-on-login', 'login_unknown (' + f.p_stop + ' ' + rep.stop.detail + ')');
+    ok(st.login === 1 && !rep.login.retry, 'محاولة واحدة ومفيش إعادة (مفيش دليل قبول)');
+    const d = rep.login.diag || {};
+    ok(d.host === 'auth' && d.pw === true && d.fields.some((x) => /input:password:password/.test(x)) && d.forms.some((x) => /kc-form-login POST/.test(x)) && d.texts.some((x) => /تسجيل الدخول/.test(x)), 'التشخيص: الخانات + الفورم + النصوص ' + JSON.stringify(d).slice(0, 200));
+    ok(d.texts.some((x) => /مرحباً «محذوف»/.test(x)), 'اسم المستخدم الظاهر في الصفحة اتشال من النصوص');
+    ok(rep.login.shot && rep.login.shot.st === 'ok' && rep.login.shot.masked >= 4 && st.shot && /^vat\/j926\/login\.jpg$/.test(st.shot.path), 'لقطة مغطّاة اترفعت ' + JSON.stringify(rep.login.shot));
+    ok(!/البيانات غلط/.test(f.p_sum), 'الملخص مش «بيانات غلط»: ' + f.p_sum);
+  });
+  await scenario('locked: site says the account is disabled ⇒ login_action', { mode: 'locked' }, ({ st, f }) => {
+    ok(f.p_stop === 'login_action' && /account: Account is disabled/.test(f.p_report.stop.detail) && st.login === 1, 'login_action (' + f.p_stop + ')');
+  });
+  await scenario('otp: site asks for a code ⇒ login_action, nothing typed', { mode: 'otp' }, ({ st, f }) => {
+    ok(f.p_stop === 'login_action' && /required-action:kc-otp-login-form|required-action:otp/.test(f.p_report.stop.detail) && st.login === 1, 'login_action (' + f.p_report.stop.detail + ')');
+  });
+  await scenario('captcha: captcha on the page ⇒ login_unknown(captcha)', { mode: 'captcha' }, ({ st, f }) => {
+    ok(f.p_stop === 'login_unknown' && f.p_report.stop.detail === 'captcha' && f.p_report.login.diag.captcha === true && st.login === 1, 'login_unknown captcha (' + f.p_stop + ' ' + f.p_report.stop.detail + ')');
   });
 
   await scenario('noperiod: period not in obligations', { mode: 'noperiod' }, ({ st, rep, f }) => {

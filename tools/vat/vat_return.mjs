@@ -62,6 +62,7 @@ const bump = (o, k) => { o[k] = (o[k] || 0) + 1; };
 
 // ===== الحارس =====
 let WRITE_BLOCKED = 0, TRIP = '';
+const SSO = { kcPost: 0, acs: 0, acsBlocked: '' };   // (931) أدلة الدخول (عدد بس — من غير قيم)
 const SAVE_WAIT = { on: false };
 const ROUTED = new WeakSet();
 function noteBlock(b) {
@@ -78,6 +79,11 @@ async function guardRoute(route) {
   let body = null; try { body = rq.postDataBuffer(); } catch { body = null; }
   const res = G.check({ method: rq.method(), url: rq.url(), headers: rq.headers(), body }, GCFG);
   for (const o of res.ops) bump(R.reqs, G.opBrief(o));
+  if (curPage === 'login') {   // (931) دليل الدخول: Keycloak قبل البيانات ⇒ بيبعت SAMLResponse لمسار /sap/saml2/ على الموقع
+    let pth = ''; try { pth = new URL(rq.url()).pathname; } catch { /* */ }
+    if (res.kind === 'auth' && res.rule === 'kc-login') SSO.kcPost++;
+    if (res.kind === 'site' && rq.method() === 'POST' && /^\/sap\/saml2\//.test(pth)) { if (res.ok) SSO.acs++; else SSO.acsBlocked = res.rule + ':' + pth.split('/').slice(0, 5).join('/').replace(/\d{4,}/g, '#'); }
+  }
   if (!res.ok) {
     noteBlock({ m: res.m, p: res.p, rule: res.rule, ops: res.ops.filter((o) => !o.ok).map(G.opBrief).slice(0, 5) });
     for (const nm of res.names || []) bump(R.guard.blocked_names, nm);
@@ -236,14 +242,85 @@ async function doLogin(user, pw) {
   if (sb) await sb.el.click({ timeout: 8000 }); else await pwF.el.press('Enter');
   await nav;
   await page.waitForLoadState('networkidle', { timeout: 20000 * MS }).catch(() => {});
-  if (G.hostKind(page.url(), GCFG) !== 'site' || (await firstVisible(PW_SELS))) {
-    R.login.msg = (await kcMsg()).replace(/\d{4,}/g, '#');
-    if (await vis('input[name="password-new"], input#password-new, input[name="totp"], input#otp')) throw new Stop('login_action', 'required-action');   // تغيير كلمة المرور/OTP مطلوب
-    throw new Stop('login_failed', R.login.msg || 'still-on-login');
+  // (V4.931 · vat931) الحكم بالدليل — المهمتين #12/#13: Keycloak قبل البيانات وبعت SAMLResponse لـ/sap/saml2/sp/register/300 والحارس منعه
+  //  ⇒ الصفحة فضلت على الدخول من غير رسالة والسكربت حكم «الدخول فشل». دلوقتي:
+  //  • رد SAML اتمنع ⇒ sso_blocked (البيانات صح · مش محاولة فاشلة) · • دليل قبول (رد SAML اتبعت/فورم SAMLResponse) ⇒ استنى لحد 10 ث ثم محاولة واحدة
+  //    بجلسة Keycloak (فتح التطبيق تاني من غير ما نكتب كلمة المرور — ما بتستهلكش محاولة) · • «بيانات غلط» بس لو الموقع كتب رسالة صريحة
+  //  • غير كده ⇒ login_unknown + تشخيص (النصوص الظاهرة من غير قيم + أسماء الخانات + لقطة مغطّاة) — ومن غير أي إعادة لكلمة المرور.
+  R.login.kc_post = SSO.kcPost;
+  if (!(await onSiteApp())) {
+    if (!SSO.acsBlocked && (await ssoEvidence())) await waitFor(onSiteApp, 10000);
+    if (!SSO.acsBlocked && !(await onSiteApp()) && (await ssoEvidence())) {
+      R.login.retry = 'sso'; log('login: auth accepted but still off the app ⇒ one SSO retry (no password)');
+      await page.goto(SITE_URL, { waitUntil: 'domcontentloaded', timeout: 60000 }).catch(() => {});
+      await page.waitForLoadState('networkidle', { timeout: 15000 * MS }).catch(() => {});
+      await waitFor(onSiteApp, 10000);
+    }
   }
+  R.login.acs = SSO.acs;
+  if (SSO.acsBlocked) { R.login.acs_blocked = SSO.acsBlocked; throw new Stop('sso_blocked', SSO.acsBlocked); }
+  if (!(await onSiteApp())) await loginVerdict();
   LOGGED_IN = true; R.login.st = 'ok'; R.login.ms = Date.now() - t0;
   log('login ok');
 }
+async function onSiteApp() { if (page.isClosed() || G.hostKind(page.url(), GCFG) !== 'site') return false; let p = ''; try { p = new URL(page.url()).pathname; } catch { /* */ } return !/^\/sap\/saml2\//.test(p) && !(await firstVisible(PW_SELS)); }   // صفحة استقبال SAML لسه مش التطبيق
+async function ssoEvidence() {
+  if (SSO.acs > 0) return true;
+  try { for (const f of page.frames()) if (await f.locator('input[name="SAMLResponse"]').count()) return true; } catch { /* */ }
+  return false;
+}
+// رسالة صريحة من الموقع بس هي اللي بتحكم «بيانات غلط» · الحساب مقفول/موقوف ⇒ login_action (البوابة بتقفل لحد تحديث البيانات)
+const BADCRED_RX = /invalid\s+(username|password|credentials|user)|incorrect|wrong\s+(user|pass)|bad\s+credentials|(اسم المستخدم|كلمة (المرور|السر)).{0,25}(غير صحيح|غير صالح|خطأ|خاطئ|غلط)|غير صحيح|بيانات (الدخول|الاعتماد) (غير صحيحة|خاطئة)/i;
+const LOCKED_RX = /disabled|locked|temporarily|suspend|expired|معطل|مقفول|مغلق|موقوف|تم إيقاف|تم قفل|انتهت صلاحية/i;
+const ACTION_SELS = 'input[name="password-new"], input#password-new, #kc-passwd-update-form, input[name="totp"], input#totp, input#otp, input[name="otp"], #kc-otp-login-form, #kc-terms-text, input[name="accept"], #kc-accept, #kc-update-profile-form';
+async function loginVerdict() {
+  const msg = scrubText(await kcMsg()).replace(/\d{4,}/g, '#');
+  R.login.msg = msg;
+  R.login.diag = await loginDiag();
+  const act = await vis(ACTION_SELS);
+  if (act) throw new Stop('login_action', 'required-action:' + ((await act.getAttribute('id').catch(() => '')) || (await act.getAttribute('name').catch(() => '')) || '?').slice(0, 24));
+  if (R.login.diag && R.login.diag.captcha) { await loginShot(); throw new Stop('login_unknown', 'captcha'); }
+  if (msg && LOCKED_RX.test(G.normText(msg))) throw new Stop('login_action', 'account: ' + msg);
+  if (msg && (BADCRED_RX.test(msg) || BADCRED_RX.test(G.normText(msg)))) throw new Stop('login_failed', msg);
+  await loginShot();
+  throw new Stop('login_unknown', msg || (R.login.diag && R.login.diag.pw ? 'still-on-login' : 'off-app:' + (R.login.diag ? R.login.diag.host : '?')));
+}
+// التشخيص: النصوص الظاهرة (من غير قيم الخانات) + أسماء الخانات/الفورم + علامات كابتشا/OTP/إطارات — كله بيتنضّف من الأسرار والأرقام
+async function loginDiag() {
+  const d = await page.evaluate(() => {
+    const vis = (e) => !!(e && (e.offsetWidth || e.offsetHeight || e.getClientRects().length));
+    const lines = [...new Set(String((document.body && document.body.innerText) || '').split(/\n+/).map((x) => x.replace(/\s+/g, ' ').trim()).filter((x) => x && x.length <= 160))].slice(0, 30);
+    const fields = [...document.querySelectorAll('input, select, textarea, button')].filter(vis).slice(0, 20).map((x) => [x.tagName.toLowerCase(), (x.type || '').slice(0, 12), (x.name || '').slice(0, 30), (x.id || '').slice(0, 30)].join(':'));
+    const forms = [...document.forms].slice(0, 5).map((f) => { let a = ''; try { a = new URL(f.action, location.href).pathname.replace(/[0-9a-f-]{16,}/gi, ':id'); } catch (e) { /* */ } return (f.id || '-') + ' ' + (f.method || '').toUpperCase() + ' ' + a; });
+    const captcha = !!document.querySelector('.g-recaptcha, .h-captcha, iframe[src*="recaptcha"], iframe[src*="hcaptcha"], iframe[src*="turnstile"], [id*="captcha" i], [class*="captcha" i], img[src*="captcha" i], input[name*="captcha" i]');
+    return { title: (document.title || '').slice(0, 80), path: location.pathname.replace(/[0-9a-f-]{16,}/gi, ':id').slice(0, 80), lines, fields, forms, captcha,
+      pw: [...document.querySelectorAll('input[type=password]')].some(vis), frames: document.querySelectorAll('iframe').length, saml_form: !!document.querySelector('input[name="SAMLResponse"]') };
+  }).catch(() => null);
+  if (!d) return null;
+  const c = (x) => scrubText(x).replace(/\d{4,}/g, '#');
+  return { host: G.hostKind(page.url(), GCFG), title: c(d.title), path: c(d.path), texts: d.lines.map((x) => c(x).slice(0, 100)), fields: d.fields, forms: d.forms.map(c), captcha: d.captcha, pw: d.pw, frames: d.frames, saml_form: d.saml_form };
+}
+// لقطة مغطّاة (fail-closed): كل الخانات + أي عنصر نصه فيه اسم المستخدم ⇒ متغطّي · لو التغطية فشلت ⇒ مفيش لقطة · المخزن الخاص bm-dry (vat/j<id>/)
+let LOGIN_USER = '';
+async function loginShot() {
+  if (!page || page.isClosed() || DRY_NOSHOT) return;
+  const n = await page.evaluate((u) => {
+    const lu = String(u || '').toLowerCase(); let k = 0;
+    for (const e of document.querySelectorAll('input, textarea, select, #kc-attempted-username, .kc-attempted-username, #kc-username')) { e.setAttribute('data-vatm', '1'); k++; }
+    if (lu.length >= 3) for (const e of document.querySelectorAll('body *')) { const t = String(e.innerText || e.textContent || '').toLowerCase(); if (t.includes(lu) && ![...e.children].some((c) => String(c.innerText || c.textContent || '').toLowerCase().includes(lu))) { e.setAttribute('data-vatm', '1'); k++; } }
+    const rest = String(document.body.innerText || '').toLowerCase();   // بعد التغطية: النص اللي مش متغطّي لازم مايبقاش فيه اسم المستخدم
+    const leak = lu.length >= 3 && [...document.querySelectorAll('body *')].some((e) => !e.closest('[data-vatm]') && ![...e.children].length && String(e.textContent || '').toLowerCase().includes(lu));
+    return leak ? -1 : k;
+  }, LOGIN_USER).catch(() => -1);
+  if (n < 0) { R.login.shot = { st: 'mask-fail' }; return; }
+  let buf = null;
+  try { buf = await page.screenshot({ type: 'jpeg', quality: 55, mask: [page.locator('[data-vatm]')], maskColor: '#334155', animations: 'disabled', timeout: 15000 }); } catch { R.login.shot = { st: 'shot-err' }; return; }
+  const path = 'vat/j' + JOB + '/login.jpg';
+  let ok = false;
+  try { const r = await fetch(`${SB_URL}/storage/v1/object/bm-dry/${path}`, { method: 'POST', headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, 'Content-Type': 'image/jpeg', 'x-upsert': 'true' }, body: buf }); await r.arrayBuffer().catch(() => {}); ok = r.ok; } catch { /* */ }
+  R.login.shot = { st: ok ? 'ok' : 'upload-fail', path: ok ? path : undefined, kb: Math.round(buf.length / 1024), masked: n };
+}
+const DRY_NOSHOT = DRY && env.VAT_DRY_SHOT !== '1';
 
 // ===== التطبيق جاهز (UI5) =====
 async function appReady() {
@@ -494,7 +571,7 @@ function buildReport() {
   out.rin = keep.rin; out.acct = keep.acct; out.leak_fixed = n; out.at = new Date(T0).toISOString();
   return out;
 }
-const STOP_AR = { login_failed: 'الدخول فشل', login_action: 'الموقع طالب إجراء على الحساب (تغيير كلمة المرور/رمز)', period_not_found: 'الفترة مش موجودة في الالتزامات', already_filed: 'الإقرار متقدّم قبل كده للفترة دي — ما اتعملش حاجة',
+const STOP_AR = { login_failed: 'الدخول فشل — الموقع قال البيانات غلط', sso_blocked: 'الموقع قبل البيانات لكن الحارس منع خطوة استقبال الدخول — مش غلط في البيانات', login_unknown: 'الدخول ما كملش من غير رسالة من الموقع (حالة مش معروفة — مش بالضرورة البيانات)', login_action: 'الموقع طالب إجراء على الحساب (تغيير كلمة المرور/رمز)', period_not_found: 'الفترة مش موجودة في الالتزامات', already_filed: 'الإقرار متقدّم قبل كده للفترة دي — ما اتعملش حاجة',
   guard_blocked: 'الحارس منع طلب كتابة مش مسموح — وقف', confirm_danger: 'رسالة على الموقع مش رسالة حفظ مسودة (أو فيها تقديم/إرسال/اعتماد) — ما اتداسش عليها ووقف', no_tab: 'تبويب المبيعات/المشتريات مش ظاهر', no_upload_btn: 'زرار «تحميل» مش ظاهر', no_file_input: 'خانة اختيار الملف مش ظاهرة', no_rise_btn: 'زرار «رفع» مش ظاهر',
   no_validate_btn: 'زرار «التحقق» مش ظاهر', validate_timeout: 'رد «التحقق» ما وصلش', validate_failed: '«التحقق» رجع خطأ', no_save_btn: 'زرار «حفظ» مش ظاهر', save_timeout: 'رد الحفظ ما وصلش', save_failed: 'الحفظ فشل', save_status: 'الحفظ رجع حالة غير المسودة',
   unexpected: 'شكل الموقع مختلف عن المتوقع', timeout: 'المهلة خلصت', error: 'خطأ غير متوقع' };
@@ -522,7 +599,7 @@ async function main() {
     if (!/^\d{4}$/.test(PID) || !/^\d{4}-\d{2}$/.test(R.ym)) throw new Stop('unexpected', 'bad-period');
     const cr = await rpc('vat_cred', { p_job: JOB });
     if (!cr.data || cr.data.ok !== true) throw new Stop('no_cred', String((cr.data && cr.data.err) || cr.status).slice(0, 20));
-    const user = String(cr.data.user || ''), pw = String(cr.data.pw || ''); cr.data.user = null; cr.data.pw = null; addSecret(user, 3); addSecret(pw, 3);
+    const user = String(cr.data.user || ''), pw = String(cr.data.pw || ''); cr.data.user = null; cr.data.pw = null; addSecret(user, 3); addSecret(pw, 3); LOGIN_USER = user;
     R.host = new URL(SITE_URL).host;
     const { chromium } = require(env.PW_MODULE || 'playwright');
     ctx = await G.launchCtx(chromium, { dry: DRY });   // ملف مؤقت + preload مقفول + DNS للموقع/الدخول بس (guard.mjs)

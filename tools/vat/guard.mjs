@@ -38,7 +38,18 @@ export const acctPinFrom = (path) => { const m = /^\/sap\/opu\/odata\/sap\/ERP_F
 const UPD_VERBS = new Set(['MERGE', 'PUT', 'PATCH']);
 const METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'MERGE', 'DELETE']);
 const PART_HDRS = new Set(['content-type', 'content-transfer-encoding', 'content-id', 'content-length']);
-const SAML_ACS_RE = /^\/sap\/saml2\/sp\/(acs|slo)(\/[\w.-]*)?\/?$/;
+// (V4.931 · vat931) «register» = مسار استقبال SAML التاني في SAP ABAP («Register ACS URL» — الموقع الحقيقي بيستخدم /sap/saml2/sp/register/300:
+//  المهمتين #12/#13 Keycloak قبل الدخول وبعت SAMLResponse عليه والحارس منعه ⇒ الصفحة فضلت على الدخول). الجسم لازم فورم SAML بس (SAMLResponse/SAMLRequest/RelayState/SigAlg/Signature).
+const SAML_ACS_RE = /^\/sap\/saml2\/sp\/(acs|slo|register)(\/[\w.-]*)?\/?$/;
+const SAML_KEYS = new Set(['SAMLResponse', 'SAMLRequest', 'RelayState', 'SigAlg', 'Signature']);
+export function samlBodyOk(body, ct) {
+  if (body == null || body === '') return true;   // SLO بـGET/POST من غير جسم
+  if (ct !== null && ct !== undefined && !/^application\/x-www-form-urlencoded(\s*;.*)?$/i.test(String(ct))) return false;
+  let f; try { f = new URLSearchParams(String(body)); } catch { return false; }
+  const seen = new Set(); let n = 0;
+  for (const [k] of f) { n++; if (!SAML_KEYS.has(k) || seen.has(k)) return false; seen.add(k); }
+  return n > 0 && (seen.has('SAMLResponse') || seen.has('SAMLRequest'));
+}
 const LOGOFF_RE = /^\/sap\/public\/bc\/icf\/logoff\/?$/;
 const KC_POST_RE = /^(?:\/auth)?\/realms\/[\w.-]+\/(login-actions\/authenticate|protocol\/saml(\/[\w.-]*)?|protocol\/openid-connect\/logout)\/?$/;
 const KC_GET_RE = /^(?:\/auth)?\/(realms\/[\w.-]+\/|resources\/|js\/)/;
@@ -420,7 +431,11 @@ export function check(req, cfg = {}) {
     return no('auth-not-allowed', 'auth:' + path.split('/').slice(0, 4).join('/'));
   }
   // ── الموقع ──
-  if (m === 'POST' && xm === null && SAML_ACS_RE.test(path)) { out.ok = true; out.rule = 'saml-acs'; return out; }
+  if (m === 'POST' && xm === null && SAML_ACS_RE.test(path)) {
+    for (const [k] of u.searchParams) if (!QPARAM_OK.has(k)) return no('saml-query', 'saml?' + k);
+    if (!samlBodyOk(body, hdr(h, 'content-type'))) return no('saml-body', 'saml-body');
+    out.ok = true; out.rule = 'saml-acs'; return out;
+  }
   if ((read || (m === 'POST' && xm === null)) && LOGOFF_RE.test(path)) {   // الخروج: redirectURL فاضي أو صفحة التطبيق بس (مش open redirect)
     for (const [k, v] of u.searchParams) if (!(k === 'redirectURL' && (v === '' || v === APP_PATH)) && !QPARAM_OK.has(k)) return no('logoff-redirect', 'logoff?' + k);
     out.ok = true; out.rule = 'logoff'; return out;

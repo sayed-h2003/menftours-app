@@ -51,6 +51,18 @@ ok(!G.check({ method: 'POST', url: AUTH + '/realms/e-tax/login-actions/reset-cre
 ok(!G.check({ method: 'POST', url: AUTH + '/realms/e-tax/account/password', body: 'x' }).ok, 'POST حساب Keycloak ممنوع');
 ok(!G.check({ method: 'POST', url: AUTH + '/realms/e-tax/login-actions/authenticate', headers: { 'x-http-method': 'DELETE' }, body: 'x' }).ok, 'POST دخول + X-HTTP-Method ممنوع');
 ok(G.check({ method: 'POST', url: SITE + '/sap/saml2/sp/acs/100', body: 'SAMLResponse=x' }).ok, 'POST استقبال SAML على الموقع مسموح');
+// (V4.931) مسار «register» (اللي الموقع الحقيقي بيستخدمه — المهمتين #12/#13) + الجسم لازم فورم SAML بس
+const FORM = { 'content-type': 'application/x-www-form-urlencoded' };
+ok(G.check({ method: 'POST', url: SITE + '/sap/saml2/sp/register/300', headers: FORM, body: 'SAMLResponse=PHNhbWw%2B&RelayState=abc' }).ok, 'POST استقبال SAML على /sap/saml2/sp/register/300 مسموح');
+ok(G.check({ method: 'POST', url: SITE + '/sap/saml2/sp/register/300?sap-client=300', headers: FORM, body: 'SAMLResponse=x' }).ok, 'register + sap-client مسموح');
+ok(G.check({ method: 'POST', url: SITE + '/sap/saml2/sp/acs/300', headers: FORM, body: 'SAMLResponse=x&RelayState=y' }).rule === 'saml-acs', 'acs/300 مسموح (saml-acs)');
+ok(G.check({ method: 'POST', url: SITE + '/sap/saml2/sp/register/300', headers: FORM, body: 'SAMLResponse=x&username=a' }).rule === 'saml-body', 'register + حقل غير SAML ⇒ ممنوع (saml-body)');
+ok(G.check({ method: 'POST', url: SITE + '/sap/saml2/sp/register/300', headers: FORM, body: 'SAMLResponse=x&SAMLResponse=y' }).rule === 'saml-body', 'SAMLResponse مكرر ⇒ ممنوع');
+ok(G.check({ method: 'POST', url: SITE + '/sap/saml2/sp/register/300', headers: FORM, body: 'RelayState=y' }).rule === 'saml-body', 'من غير SAMLResponse/SAMLRequest ⇒ ممنوع');
+ok(G.check({ method: 'POST', url: SITE + '/sap/saml2/sp/register/300', headers: { 'content-type': 'application/json' }, body: '{"d":{}}' }).rule === 'saml-body', 'register بجسم JSON ⇒ ممنوع');
+ok(G.check({ method: 'POST', url: SITE + '/sap/saml2/sp/register/300?FormBundleID=1', headers: FORM, body: 'SAMLResponse=x' }).rule === 'saml-query', 'register + بارامتر غريب ⇒ ممنوع');
+ok(!G.check({ method: 'POST', url: SITE + '/sap/saml2/sp/registerX/300', headers: FORM, body: 'SAMLResponse=x' }).ok && !G.check({ method: 'POST', url: SITE + '/sap/saml2/sp/register/a/b', headers: FORM, body: 'SAMLResponse=x' }).ok, 'registerX / مسار أعمق ⇒ ممنوع');
+ok(!G.check({ method: 'POST', url: SITE + '/sap/saml2/sp/register/300', headers: { ...FORM, 'x-http-method': 'MERGE' }, body: 'SAMLResponse=x' }).ok, 'register + X-HTTP-Method ⇒ ممنوع');
 ok(get('/sap/public/bc/icf/logoff?redirectURL=/sap/bc/ui5_ui5/sap/ZETA_MCFAPP/index.html').ok, 'الخروج (GET) مسموح');
 ok(!get('/sap/bc/gui/sap/its/webgui').ok, 'GET مسار ICF تاني (webgui) ممنوع');
 ok(!get('/favicon.ico').ok, 'GET برّه المسارات المسموحة ممنوع');

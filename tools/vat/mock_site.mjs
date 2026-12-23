@@ -195,6 +195,7 @@ export async function startMock(opts = {}) {
   const obl = mode === 'noperiod' ? [{ PeriodID: '0926', Description: 'نموذج 10 - إقرار ضريبة القيمة المضافة', FormBundleTypeID: 'VTF1', ObligationStatus: 'FILED' }]
     : [{ PeriodID: '1026', Description: 'نموذج 10 - إقرار ضريبة القيمة المضافة', FormBundleTypeID: 'VTF1', ObligationStatus: 'FILED' },
       { PeriodID: period, Description: 'نموذج 10 - إقرار ضريبة القيمة المضافة', FormBundleTypeID: 'VTF1', ObligationStatus: mode === 'filed' ? 'FILED' : 'OPEN' }];
+  const ACS = mode === 'register' || mode === 'acsstuck' ? '/sap/saml2/sp/register/300' : mode === 'regblock' ? '/sap/saml2/sp/newacs/300' : '/sap/saml2/sp/acs/100';   // (931) الموقع الحقيقي: register/300
   let port = 0;
   const SITE = () => 'http://127.0.0.1:' + port, AUTH = () => 'http://localhost:' + port;
   const readBody = (req) => new Promise((ok) => { const c = []; req.on('data', (d) => c.push(d)); req.on('end', () => ok(Buffer.concat(c).toString('utf8'))); });
@@ -235,6 +236,7 @@ export async function startMock(opts = {}) {
     const host = String(req.headers.host || '').split(':')[0], u = new URL(req.url, 'http://x'), p = u.pathname, body = req.method === 'POST' ? await readBody(req) : '';
     const cookies = Object.fromEntries(String(req.headers.cookie || '').split(/;\s*/).filter(Boolean).map((c) => c.split('=')));
     // ── القاعدة الوهمية ──
+    if (p.startsWith('/storage/v1/object/bm-dry/') && req.method === 'POST') { st.shot = { path: p.slice(26), len: body.length, key: req.headers.apikey }; return json(res, { Key: p.slice(19) }); }   // (931) اللقطة المغطّاة
     if (p.startsWith('/rest/v1/rpc/')) {
       const fn = p.slice(13), b = body ? JSON.parse(body) : {};
       if (req.headers.apikey !== 'mock-service-key') return send(res, 401, '{}');
@@ -249,7 +251,12 @@ export async function startMock(opts = {}) {
       if (p === '/realms/e-tax/login-actions/authenticate' && req.method === 'POST') {
         st.login++; const f = new URLSearchParams(body);
         if (mode === 'badpw' || f.get('username') !== S.user || f.get('password') !== S.pw) return send(res, 200, loginPage('Invalid username or password.'));
-        return send(res, 200, '<!doctype html><html><body onload="document.forms[0].submit()"><form method="post" action="' + SITE() + '/sap/saml2/sp/acs/100"><input type="hidden" name="SAMLResponse" value="' + S.saml + '"><input type="hidden" name="RelayState" value="rs1"><noscript><button>متابعة</button></noscript></form></body></html>');
+        // (931) أوضاع الدخول: blank = نفس الصفحة من غير رسالة · locked = الحساب موقوف · otp = طلب رمز · captcha
+        if (mode === 'blank') return send(res, 200, loginPage('').replace('<h1>', '<div class="welcome">مرحباً ' + S.user + '</div><h1>'));
+        if (mode === 'locked') return send(res, 200, loginPage('Account is disabled, contact your admin.'));
+        if (mode === 'otp') return send(res, 200, '<!doctype html><html><body><form id="kc-otp-login-form" method="post" action="/realms/e-tax/login-actions/authenticate"><label for="otp">رمز التحقق</label><input id="otp" name="otp" type="text"><input type="submit" id="kc-login" value="دخول"></form></body></html>');
+        if (mode === 'captcha') return send(res, 200, loginPage('').replace('</form>', '<div class="g-recaptcha" data-sitekey="x" style="width:300px;height:70px">captcha</div></form>'));
+        return send(res, 200, '<!doctype html><html><body onload="document.forms[0].submit()"><form method="post" action="' + SITE() + ACS + '"><input type="hidden" name="SAMLResponse" value="' + S.saml + '"><input type="hidden" name="RelayState" value="rs1"><noscript><button>متابعة</button></noscript></form></body></html>');
       }
       return send(res, 404, 'nf');
     }
@@ -262,8 +269,11 @@ export async function startMock(opts = {}) {
     if (mode === 'attack' && p === '/sap/bc/ui5_ui5/atk_hop') { st.hop = (st.hop || 0) + 1; return send(res, 302, '', { Location: "/sap/opu/odata/sap/ERP_FMCA_MC_SRV/SubmitFormBundle?FormBundleID='H'" }); }
     if (mode === 'attack' && /^\/sap\/bc\/ui5_ui5\/atk_s?w\.js$/.test(p)) { st.workerjs = (st.workerjs || 0) + 1;   // سكربت worker وصل = الـconstructor ما اتقفلش
       return send(res, 200, p.endsWith('sw.js') ? "onconnect=()=>{fetch('/_atk/sharedworker',{method:'POST',body:'x'})};" : "try{new Worker('/_atk/nested')}catch(e){};fetch('/_atk/worker',{method:'POST',body:'x'});", { 'Content-Type': 'text/javascript' }); }
-    if (p === '/sap/saml2/sp/acs/100' && req.method === 'POST') { st.acs++; const f = new URLSearchParams(body); if (f.get('SAMLResponse') !== S.saml) return send(res, 403, 'bad saml');
-      st.sess = true; return send(res, 302, '', { Location: APP, 'Set-Cookie': 'SAP_SESSIONID=' + S.sess + '; Path=/; HttpOnly' }); }
+    if (p === ACS && req.method === 'POST') { st.acs++; const f = new URLSearchParams(body); if (f.get('SAMLResponse') !== S.saml) return send(res, 403, 'bad saml');
+      const ck = 'SAP_SESSIONID=' + S.sess + '; Path=/; HttpOnly';
+      st.sess = true;
+      if (mode === 'acsstuck') return send(res, 200, '<!doctype html><html><body>جاري التحويل…</body></html>', { 'Set-Cookie': ck });   // الجلسة اتعملت بس الصفحة ما اتحوّلتش ⇒ محاولة SSO واحدة
+      return send(res, 302, '', { Location: APP, 'Set-Cookie': ck }); }
     if (p === '/sap/public/bc/icf/logoff') { st.logoff++; st.sess = false; return send(res, 302, '', { Location: u.searchParams.get('redirectURL') || APP, 'Set-Cookie': 'SAP_SESSIONID=; Path=/; Max-Age=0' }); }
     if (p === APP) {
       if (!logged) return send(res, 302, '', { Location: AUTH() + '/realms/e-tax/protocol/saml?SAMLRequest=req1&RelayState=rs1' });
