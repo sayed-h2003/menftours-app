@@ -83,6 +83,11 @@ async function scenario(name, opts, check) {
     ok(rep.guard.fim && rep.guard.fim.ERP_FMCA_MC_SRV.GetAgentUserGroup === 'GET' && rep.guard.fim.ERP_FMCA_MC_SRV.GetUserGroups === '-' && rep.guard.fim.USERMANAGEMENT.CurrentUser === 'GET', 'HttpMethod للقائمة من $metadata في التقرير ' + JSON.stringify(rep.guard.fim));
     ok(Array.isArray(rep.trail) && rep.trail.some((x) => x.r === 'batch' && (x.ops || []).some((o) => /GetAgentUserGroup/.test(o))) && rep.trail.some((x) => x.r === 'um-batch') && !JSON.stringify(rep.trail).includes('7000123456'), 'سجل طلبات الموقع بالترتيب (من غير قيم) ' + rep.trail.length);
     ok(rep.guard.quiet_blocked >= 3 && rep.guard.sets && rep.guard.sets.ZGW_SEARCHHELPS_MCF_SRV === 3, 'المنع الهادي اتعدّ (' + rep.guard.quiet_blocked + ') + أسماء الكيانات من $metadata ' + JSON.stringify(rep.guard.sets));
+    // (V4.935) زي #17: الصفحة الرئيسية كروت ⇒ ضغط كارت «التزامات التقديم» ⇒ FilingObligations (القايمة العليا) ⇒ الحساب من صف الفترة ⇒ «لم يتم التقديم»/NOT_SUBMITTED مش متقدّم
+    ok(st.ev.includes('tile:obl') && !st.ev.some((e) => /^tile:t_/.test(e)) && rep.ui.obl_tile && /التزامات التقديم/.test(rep.ui.obl_tile) && rep.ui.obl_tiles === 1 && rep.ui.obl_hash === '#/obligations_list', 'كارت الالتزامات بس اتضغط (مش «تقديم المستندات») ' + JSON.stringify({ t: rep.ui.obl_tile, n: rep.ui.obl_tiles, h: rep.ui.obl_hash }));
+    ok(st.ops.includes('GET FilingObligations/$count') || st.ops.some((o) => /\$count/.test(o)), 'عدّادات الصفحة الرئيسية اتطلبت');
+    ok(rep.obl.acct_from === 'AccountID' && rep.acct === '…3456' && rep.obl.status && rep.obl.status.v === 'NOT_SUBMITTED', 'الحساب اتثبت من صف الفترة + NOT_SUBMITTED مش «متقدّم» ' + JSON.stringify({ a: rep.obl.acct_from, s: rep.obl.status }));
+    ok(!rep.trail.some((x) => x.pg === 'login' && /\/sap\/opu\//.test(x.p)) && rep.trail.some((x) => x.pg === 'app') && rep.trail.some((x) => x.pg === 'obligations') && rep.trail.some((x) => x.pg === 'form'), 'الصفحة في السجل (app/obligations/form) ' + [...new Set(rep.trail.map((x) => x.pg))].join(','));
     ok(st.cred === 1 && rep.leak_fixed >= 0 && JSON.stringify(rep).length < 60000, 'cred مرة واحدة + حجم التقرير ' + JSON.stringify(rep).length);
   });
 
@@ -132,10 +137,10 @@ async function scenario(name, opts, check) {
     ok(/مش غلط في البيانات/.test(f.p_sum), 'الملخص: ' + f.p_sum);
   });
   await scenario('fiblock: #16 — GetAgentUserGroup blocked (metadata says POST) ⇒ app never builds the start page ⇒ unexpected + full diag', { mode: 'fiblock' }, ({ st, rep, f }) => {
-    ok(f.p_stop === 'unexpected' && rep.stop.detail === 'no-obligations-page' && rep.login.st === 'ok', 'unexpected no-obligations-page بعد دخول ok (' + f.p_stop + ')');
+    ok(f.p_stop === 'unexpected' && rep.stop.detail === 'no-obligations-tile' && rep.login.st === 'ok', 'unexpected no-obligations-page بعد دخول ok (' + f.p_stop + ')');
     ok(!st.ops.includes('GET GetAgentUserGroup') && !st.writes.some((w) => w.ent !== 'UnlockObjects'), 'GetAgentUserGroup ما وصلش ومفيش كتابة');
     const d = rep.diag || {};
-    ok(d.hash === '#/filing_obligations' && d.ui5 && d.ui5.sap === true && typeof d.body_len === 'number' && Array.isArray(d.texts) && d.texts.some((x) => /بوابة الإقرارات/.test(x)), 'التشخيص: hash + UI5 + النصوص ' + JSON.stringify({ h: d.hash, u: d.ui5, t: (d.texts || []).slice(0, 3) }));
+    ok(d.hash === '#/filing_obligations' && d.page === 'obligations' && d.ui5 && d.ui5.sap === true && typeof d.body_len === 'number' && Array.isArray(d.texts) && d.texts.some((x) => /بوابة الإقرارات/.test(x)), 'التشخيص: hash + UI5 + النصوص ' + JSON.stringify({ h: d.hash, u: d.ui5, t: (d.texts || []).slice(0, 3) }));
     ok((d.quiet || []).some((x) => /GetAgentUserGroup ✖fi-method/.test(x)) && (d.quiet || []).some((x) => /other-host/.test(x)), 'المنع الهادي بالأسماء في التشخيص ' + JSON.stringify(d.quiet));
     ok(rep.logout.verified === 'yes', 'خرج');
   });
@@ -156,6 +161,10 @@ async function scenario(name, opts, check) {
   });
   await scenario('captcha: captcha on the page ⇒ login_unknown(captcha)', { mode: 'captcha' }, ({ st, f }) => {
     ok(f.p_stop === 'login_unknown' && f.p_report.stop.detail === 'captcha' && f.p_report.login.diag.captcha === true && st.login === 1, 'login_unknown captcha (' + f.p_stop + ' ' + f.p_report.stop.detail + ')');
+  });
+
+  await scenario('acctpath: old shape (#/filing_obligations shows the list · Accounts(…)/FilingObligations) still works', { mode: 'acctpath' }, ({ st, rep, f }) => {
+    ok(f.p_st === 'done' && !rep.ui.obl_tile && rep.acct === '…3456' && !rep.obl.acct_from, 'done من غير كارت والحساب من المسار (' + f.p_st + ' ' + (f.p_stop || '') + ')');
   });
 
   await scenario('noperiod: period not in obligations', { mode: 'noperiod' }, ({ st, rep, f }) => {

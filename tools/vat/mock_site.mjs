@@ -118,10 +118,11 @@ function app(CFG) {
   }
   async function obligations() {
     $('<h2>الالتزامات الضريبية</h2><div id="busy">...</div>');
-    const r = await batch(SRV, [{ m: 'GET', u: "Accounts('" + CFG.acct + "')/FilingObligations?$skip=0&$top=100" }]);
+    const OLD = CFG.mode === 'attack' || CFG.mode === 'acctpath';   // (935) المسار القديم (Accounts('…')/…) — الحقيقي (#17) على المستوى الأعلى بعد كارت الالتزامات
+    const r = await batch(SRV, [{ m: 'GET', u: OLD ? "Accounts('" + CFG.acct + "')/FilingObligations?$skip=0&$top=100" : "FilingObligations?$skip=0&$top=100&$filter=FormBundleTypeID%20eq%20'VTF1'" }]);
     const L = (r[0] && r[0].j.d && r[0].j.d.results) || [];
     const name = (p) => ['', 'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'][+p.slice(0, 2)] + ' 20' + p.slice(2);
-    $('<h2>الالتزامات الضريبية</h2><table class="sapMListTbl"><tbody>' + L.map((o) => '<tr class="sapMLIB sapMListTblRow" data-p="' + o.PeriodID + '"><td>' + o.Description + '</td><td>' + name(o.PeriodID) + '</td><td>' + (o.ObligationStatus === 'FILED' ? 'تم التقديم' : 'مستحق') + '</td></tr>').join('') + '</tbody></table>');
+    $('<h2>الالتزامات الضريبية</h2><table class="sapMListTbl"><tbody>' + L.map((o) => '<tr class="sapMLIB sapMListTblRow" data-p="' + o.PeriodID + '"><td>' + o.Description + '</td><td>' + name(o.PeriodID) + '</td><td>' + (o.ObligationStatus === 'FILED' ? 'تم التقديم' : 'لم يتم التقديم') + '</td></tr>').join('') + '</tbody></table>');
     document.querySelectorAll('tr[data-p]').forEach((tr) => { tr.onclick = () => { st.period = tr.getAttribute('data-p'); location.hash = '#/Form/VTF1'; }; });
   }
   async function form() {
@@ -171,7 +172,18 @@ function app(CFG) {
     };
     document.getElementById('sub').onclick = () => { ev('submit_click'); save('SUBMITTED'); };
   }
-  const route = () => { if (!READY) return; const h = location.hash; if (/^#\/Form\/VTF1/.test(h)) form(); else if (/^#\/filing_obligations/.test(h)) obligations(); else $('<h2>الرئيسية</h2><a href="#/filing_obligations" class="sapMLnk">الالتزامات</a>'); };
+  // (935) الصفحة الرئيسية زي #17: كروت (التزامات التقديم · النماذج · التنبيهات · مستنداتي …) + batch عدّادات — القايمة بتتحمّل بس بعد الضغط على الكارت
+  async function home() {
+    await batch(SRV, [{ m: 'GET', u: 'AccountAlerts/$count' }, { m: 'GET', u: 'ContractAccounts' }, { m: 'GET', u: 'FilingObligations/$count' }, { m: 'GET', u: 'FormBundles/$count' }]).catch(() => null);
+    const tile = (id, hdr, sub, num) => '<div class="sapMGT sapMTile" role="link" tabindex="0" id="' + id + '"><div class="sapMGTHdrTxt">' + hdr + '</div>' + (sub ? '<div class="sapMGTSubHdrTxt">' + sub + '</div>' : '') + (num != null ? '<div class="sapMNCValueScr">' + num + '</div>' : '') + '</div>';
+    $('<div>3</div><h2>مرحبًا</h2><div class="sapMTileCnt">' + tile('t_obl', 'التزامات التقديم', 'لم يتم التقديم', 24) + tile('t_forms', 'النماذج', 'مسودة', 0) + tile('t_alerts', 'التنبيهات', '', 4)
+      + tile('t_docs', 'مستنداتي', '', null) + tile('t_prof', 'ملف التعريف الخاص بي', 'تحديث البيانات الشخصية', null) + tile('t_sub', 'تقديم المستندات المطلوبة', '', null) + tile('t_contact', 'اتصل بنا', '', null) + '</div>'
+      + ['b1', 'b2', 'b3', 'b4'].map((b) => '<button type="submit" id="__button' + b.slice(1) + '" style="width:1px;height:1px"></button>').join(''));
+    document.getElementById('t_obl').onclick = () => { ev('tile', 'obl'); location.hash = '#/obligations_list'; };
+    for (const id of ['t_forms', 't_alerts', 't_docs', 't_prof', 't_sub', 't_contact']) document.getElementById(id).onclick = () => ev('tile', id);
+  }
+  const route = () => { if (!READY) return; const h = location.hash;
+    if (CFG.mode !== 'attack' && CFG.mode !== 'acctpath') { if (/^#\/Form\/VTF1/.test(h)) form(); else if (/^#\/obligations_list/.test(h)) obligations(); else home(); return; } if (/^#\/Form\/VTF1/.test(h)) form(); else if (/^#\/filing_obligations/.test(h)) obligations(); else $('<h2>الرئيسية</h2><a href="#/filing_obligations" class="sapMLnk">الالتزامات</a>'); };
   window.addEventListener('hashchange', route); route();
 }
 
@@ -212,7 +224,7 @@ export async function startMock(opts = {}) {
   if (mode === 'draft') st.bundles.push({ FormBundleID: 'FB-DRAFT-77', PeriodID: period, StatusID: 'DRAFT', FormBundleTypeID: 'VTF1', __metadata: { etag: 'W/"20261201"' } });
   const obl = mode === 'noperiod' ? [{ PeriodID: '0926', Description: 'نموذج 10 - إقرار ضريبة القيمة المضافة', FormBundleTypeID: 'VTF1', ObligationStatus: 'FILED' }]
     : [{ PeriodID: '1026', Description: 'نموذج 10 - إقرار ضريبة القيمة المضافة', FormBundleTypeID: 'VTF1', ObligationStatus: 'FILED' },
-      { PeriodID: period, Description: 'نموذج 10 - إقرار ضريبة القيمة المضافة', FormBundleTypeID: 'VTF1', ObligationStatus: mode === 'filed' ? 'FILED' : 'OPEN' }];
+      { PeriodID: period, Description: 'نموذج 10 - إقرار ضريبة القيمة المضافة', FormBundleTypeID: 'VTF1', ObligationStatus: mode === 'filed' ? 'FILED' : mode === 'acctpath' ? 'OPEN' : 'NOT_SUBMITTED' }];   // (935) NOT_SUBMITTED فيها SUBMIT ⇒ لازم ما تتحسبش «متقدّم»
   const ACS = mode === 'register' || mode === 'acsstuck' || mode === 'relaypost' || mode === 'relaybad' ? '/sap/saml2/sp/register/300' : mode === 'regblock' ? '/sap/saml2/sp/newacs/300' : '/sap/saml2/sp/acs/100';   // (931) الموقع الحقيقي: register/300
   let port = 0;
   const SITE = () => 'http://127.0.0.1:' + port, AUTH = () => 'http://localhost:' + port;
@@ -237,7 +249,8 @@ export async function startMock(opts = {}) {
       if (ent === 'FormBundles' && String(d.StatusID).toUpperCase() !== 'DRAFT') st.violations.push(m + ' ' + ent + ' ' + d.StatusID);
       if (ent === 'FormBundleRules' && !['21', '01'].includes(d.RuleID)) st.violations.push('rule ' + d.RuleID);
       if (!['FormBundles', 'FormBundleRules', 'UnlockObjects'].includes(ent)) st.violations.push(m + ' ' + ent); }
-    if (ent === 'FilingObligations') return { code: 200, j: { d: { results: obl } } };
+    if (ent === 'FilingObligations') return { code: 200, j: { d: { results: path.includes('Accounts(') ? obl : obl.map((o) => ({ ...o, AccountID: S.acct })) } } };   // (935) القايمة العليا فيها الحساب
+    if (ent === '$count') return { code: 200, j: { d: 3 } };
     if (ent === 'FormBundles' && m === 'GET') return { code: 200, j: { d: { results: st.bundles.filter((x) => x.PeriodID === period) } } };
     if (ent === 'FormBundleTypes' || ent === 'VATVHSet' || ent === 'DomainSet') return { code: 200, j: { d: { results: [{ Id: 'VTF1', Text: 'نموذج 10' }] } } };
     if (ent === 'UnlockObjects') return { code: 200, j: { d: { ok: true } } };

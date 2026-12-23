@@ -94,7 +94,8 @@ async function guardRoute(route) {
     GCFG.appPost = (GCFG.appPost || 0) + 1; R.login.app_entry = GCFG.appPost;
   }
   // (934) سجل كل طلبات الموقع (غير الملفات الثابتة) بالترتيب: الوقت/الصفحة/المسار المخفي/القاعدة/أسماء العمليات — من غير قيم
-  if (res.kind === 'site' && res.rule !== 'static' && R.trail.length < 90) R.trail.push({ t: Math.round((Date.now() - T0) / 1000), pg: curPage, m: res.m, p: res.p.replace(/^[^/]*/, ''), r: res.rule, ok: res.ok, ...(res.ops.length ? { ops: res.ops.slice(0, 5).map(G.opBrief) } : {}) });
+  if (res.kind === 'site' && res.rule !== 'static' && R.trail.length < 90) R.trail.push({ t: Math.round((Date.now() - T0) / 1000), pg: curPage === 'login' && (GCFG.appPost || GCFG.acsOk) && res.rule !== 'saml-acs' && res.rule !== 'app-entry' ? 'app' : curPage,   // (935) بعد رجوع SAP للتطبيق = «app»
+    m: res.m, p: res.p.replace(/^[^/]*/, ''), r: res.rule, ok: res.ok, ...(res.ops.length ? { ops: res.ops.slice(0, 5).map(G.opBrief) } : {}) });
   if (!res.ok) {
     // (933) قراءة ممنوعة (GET/HEAD أو batch كله GET) أو دومين تالت ⇒ إلغاء الطلب وتسجيله من غير وقف — الكتابة بس هي اللي بتوقف المهمة
     const quiet = !(res.kind === 'site' && res.m !== 'GET' && res.m !== 'HEAD' && !res.readOnly);
@@ -283,7 +284,7 @@ async function doLogin(user, pw) {
   if (SSO.acsBlocked) { R.login.acs_blocked = SSO.acsBlocked; throw new Stop('sso_blocked', SSO.acsBlocked); }
   if (SSO.acs >= 1 && SSO.appBlocked && !(await onSiteApp())) throw new Stop('sso_blocked', 'app-entry:' + SSO.appBlocked);   // (932) الاستقبال نجح ⇒ البيانات صح
   if (!(await onSiteApp())) await loginVerdict();
-  LOGGED_IN = true; R.login.st = 'ok'; R.login.ms = Date.now() - t0;
+  LOGGED_IN = true; R.login.st = 'ok'; R.login.ms = Date.now() - t0; curPage = 'app';   // (935) الطلبات بعد كده مش «login» في السجل
   log('login ok');
 }
 async function onSiteApp() { if (page.isClosed() || G.hostKind(page.url(), GCFG) !== 'site') return false; let p = ''; try { p = new URL(page.url()).pathname; } catch { /* */ } return !/^\/sap\/saml2\//.test(p) && !(await firstVisible(PW_SELS)); }   // صفحة استقبال SAML لسه مش التطبيق
@@ -379,9 +380,45 @@ function periodRx(ym, pid) {
   const alts = [mm + '/' + y, m + '/' + y, y + '/' + mm, mm + '-' + y, y + '-' + mm, mm + '.' + y, AR_M[+mm] + '\\s*' + y, EN_M[+mm] + '[a-z]*\\.?\\s*' + y, '\\b' + pid + '\\b'];
   return new RegExp('(?:^|[^0-9])(?:' + alts.join('|') + ')(?:[^0-9]|$)', 'i');
 }
+// (935) كارت «التزامات التقديم» في الصفحة الرئيسية — بقائمة نصوص صريحة (والكروت التانية مستبعدة بالاسم). الكارت فيه «لم يتم التقديم» فـDANGER العادي مش بيتطبّق هنا.
+const OBL_TILE_RX = /التزامات\s*التقديم|الالتزامات\s*الضريبية|التزامات\s*الإقرار|^\s*الالتزامات\s*$|filing\s*obligations/i;
+const NOT_TILE_RX = /مستند|المستندات|document|اتصل|ملف التعريف|البيانات الشخصية|التنبيهات|النماذج|مسودة|alerts|profile|contact/i;
+const TILE_SEL = '.sapMGT, .sapMTile, .sapMStdTile, .sapMCustomTile, .sapUshellTile, [role="link"], [role="button"], [role="option"], [role="listitem"], button, a, .sapMLnk, .sapMLIB';
+async function clickOblTile() {
+  const els = page.locator(TILE_SEL); const n = Math.min(await els.count().catch(() => 0), 300);
+  let best = null, bestLen = 1e9, cands = 0;
+  for (let i = 0; i < n; i++) {
+    const e = els.nth(i);
+    try { if (!(await e.isVisible())) continue;
+      const t = G.normText(((await e.innerText({ timeout: 1000 })) || '').replace(/\s+/g, ' ').trim());
+      if (!t || t.length > 150 || !OBL_TILE_RX.test(t) || NOT_TILE_RX.test(t)) continue;
+      cands++; if (t.length < bestLen) { best = e; bestLen = t.length; } } catch { /* */ }
+  }
+  R.ui.obl_tiles = cands;
+  if (!best) return null;
+  // الكارت نفسه (لو العنصر نص جوه الكارت ⇒ أقرب أب قابل للضغط)
+  const tile = (await best.evaluate((x) => !!x.closest('.sapMGT, .sapMTile, .sapUshellTile')).catch(() => false)) ? best.locator('xpath=ancestor-or-self::*[contains(concat(" ", normalize-space(@class), " "), " sapMGT ") or contains(@class, "sapMTile") or contains(@class, "sapUshellTile")][1]') : best;
+  await tile.click({ timeout: 8000 }).catch(async () => { await best.click({ timeout: 8000 }).catch(() => {}); });
+  const txt = ((await best.innerText().catch(() => '')) || '').replace(/\s+/g, ' ').replace(/\d+/g, '#').trim().slice(0, 50);
+  R.ui.obl_tile = txt; step('obl_tile', true); log('clicked obligations tile');
+  return txt || 'tile';
+}
+// (935) رقم الحساب من صف الفترة لما القايمة على المستوى الأعلى — قيمة واحدة بس من حقل اسمه حساب، وإلا مفيش تثبيت (الكتابة تفضل ممنوعة)
+const ACCT_KEY_RX = /^(AccountID|AccountId|ContractAccount(ID|Id)?|ContractAccountNumber|Vkont|CAID)$/;
+function pinAcctFromObl(rows) {
+  const vals = new Set(); let key = '';
+  for (const o of rows || []) for (const k of Object.keys(o || {})) if (ACCT_KEY_RX.test(k)) { const v = String(o[k] == null ? '' : o[k]).trim(); if (/^[^'\/\\()%#?\s]{3,40}$/.test(v)) { vals.add(v); key = k; } }
+  if (vals.size === 1) { ACCT = [...vals][0]; GCFG.acct = ACCT; addSecret(ACCT); R.acct = tail4(ACCT); R.obl.acct_from = key; }
+  else R.obl.acct_from = vals.size ? 'ambiguous' : 'none';
+}
 const FORM10_RX = /نموذج\s*(?:رقم\s*)?10\b|نموذج\s*١٠|VTF1|Form\s*10\b|القيمة المضافة|VAT/i;
 const FILED_RX = /تم التقديم|مقدم|مقدّم|معتمد|مقبول|submitted|filed|approved|amended|معدل/i;
 const FILED_ST = /SUBMIT|APPROV|FILED|AMEND|COMPLET|CLOSED|REJECT/i;
+// (935) النفي الأول: «لم يتم التقديم» (اللي ظاهر على كارت الالتزامات في #17) / Not submitted / NOT_FILED ⇒ مش متقدّم
+const NOT_FILED_SRC = String.raw`لم\s*يتم\s*(ال)?تقديم(ه|ها)?|لم\s*يقدم|غير\s*مقد[ّ]?م|بانتظار\s*التقديم|not\s*(yet\s*)?(submitted|filed)|unsubmitted|un-?filed|\bNOT[_\s-]?(SUBMIT|FILED)\w*|\bOPEN\b|\bDUE\b|PENDING|مستحق`;
+const NOT_FILED_RX = new RegExp(NOT_FILED_SRC, 'i'), NOT_FILED_G = new RegExp(NOT_FILED_SRC, 'gi');
+const filedText = (t) => FILED_RX.test(String(t || '').replace(NOT_FILED_G, ' '));
+const filedSt = (v) => !NOT_FILED_RX.test(String(v || '')) && FILED_ST.test(String(v || ''));
 function statusOf(o) {   // أي حقل اسمه فيه status وقيمته نص قصير
   for (const k of Object.keys(o || {})) { const v = o[k]; if (/status/i.test(k) && typeof v === 'string' && v.length <= 30) return { k, v }; }
   return null;
@@ -393,7 +430,15 @@ async function openPeriod() {
   const rowSel = 'tr, [role="row"], .sapMLIB, li';
   const rowsOf = async () => page.locator(rowSel).evaluateAll((els) => els.filter((e) => e.offsetWidth || e.offsetHeight).map((e) => e.innerText.replace(/\s+/g, ' ').trim()).filter((t) => t && t.length < 400)).catch(() => []);
   let texts = [];
-  const found = await waitFor(async () => { texts = await rowsOf(); return NET.obl || texts.some((t) => FORM10_RX.test(normDigits(t))) ? true : null; }, 30000);
+  const listShown = async () => { texts = await rowsOf(); return NET.obl || texts.some((t) => FORM10_RX.test(normDigits(t))) ? true : null; };
+  // (935) المهمة #17: الـhash لوحده بيفضّل الصفحة الرئيسية (كروت) — القايمة بتتحمّل بس بعد الضغط على كارت «التزامات التقديم»
+  if (!(await waitFor(listShown, 6000))) {
+    R.ui.home_hash = await page.evaluate(() => location.hash.split('?')[0].slice(0, 40)).catch(() => '');
+    const t = await clickOblTile();
+    if (!t) throw new Stop('unexpected', 'no-obligations-tile');
+  }
+  const found = await waitFor(listShown, 30000);
+  R.ui.obl_hash = await page.evaluate(() => location.hash.split('?')[0].replace(/'[^']*'/g, "':k'").slice(0, 40)).catch(() => '');
   await sleep(1200 * MS); texts = await rowsOf();
   // من الداتا (OData): الفترات المتاحة + حالة الفترة المطلوبة (أسماء الحقول بس للتقرير)
   if (NET.obl) {
@@ -401,7 +446,8 @@ async function openPeriod() {
     R.obl.periods = [...new Set(NET.obl.map((o) => String(o.PeriodID || o.PeriodId || o.Period || '')).filter((x) => /^\d{4}$/.test(x)))].slice(0, 24);
     const mine = NET.obl.filter((o) => String(o.PeriodID || o.PeriodId || o.Period || '') === PID);
     R.obl.in_data = mine.length;
-    for (const o of mine) { const s = statusOf(o); if (s) { R.obl.status = { k: s.k, v: s.v.slice(0, 20) }; if (FILED_ST.test(s.v)) throw new Stop('already_filed', 'obligation:' + s.v.slice(0, 20)); } }
+    for (const o of mine) { const s = statusOf(o); if (s) { R.obl.status = { k: s.k, v: s.v.slice(0, 20) }; if (filedSt(s.v)) throw new Stop('already_filed', 'obligation:' + s.v.slice(0, 20)); } }
+    if (!ACCT) pinAcctFromObl(mine);   // (935) القايمة بتيجي من FilingObligations على المستوى الأعلى (مش Accounts('…')/…) ⇒ الحساب من صف الفترة
   }
   R.obl.rows = texts.length; R.obl.form10_rows = texts.filter((t) => FORM10_RX.test(normDigits(t))).length;
   if (!found && !texts.length) throw new Stop('unexpected', 'no-obligations-page');
@@ -415,9 +461,13 @@ async function openPeriod() {
   }
   if (!row) { R.obl.match = 'none'; throw new Stop('period_not_found', PID); }
   R.obl.match = 'text';
-  if (FILED_RX.test(rowTxt.replace(FORM10_RX, ''))) { R.obl.row_status = (rowTxt.match(FILED_RX) || [''])[0]; throw new Stop('already_filed', 'row'); }
+  if (filedText(rowTxt.replace(FORM10_RX, ''))) { R.obl.row_status = (rowTxt.replace(NOT_FILED_G, ' ').match(FILED_RX) || [''])[0]; throw new Stop('already_filed', 'row'); }
+  R.obl.row_actions = await row.locator('button, a, [role="button"], [role="link"], .sapMBtn, .sapMLnk').evaluateAll((els) => els.filter((e) => e.offsetWidth || e.offsetHeight).map((e) => String(e.innerText || e.getAttribute('aria-label') || e.title || '').replace(/\s+/g, ' ').trim().slice(0, 30)).filter(Boolean).slice(0, 8)).catch(() => []);   // (935) للتشخيص لو الفتح فشل
   // فتح النموذج: الصف نفسه ⇒ رابط جواه ⇒ زرار جواه (مش خطر)
-  const toForm = () => page.evaluate(() => /#\/Form\//i.test(location.hash)).catch(() => false);
+  const oblHash = await page.evaluate(() => location.hash.split('?')[0]).catch(() => '');
+  // (935) الفتح: hash فيه Form/VTF/Bundle، أو hash اتغيّر وظهرت تبويبات المبيعات/المشتريات
+  const toForm = () => page.evaluate((h0) => { const h = location.hash.split('?')[0]; if (/Form|VTF|Bundle/i.test(h) && h !== h0) return true;
+    return h !== h0 && [...document.querySelectorAll('[role="tab"], .sapMITBFilter')].some((e) => /المبيعات|المشتريات|sales|purchases/i.test(e.innerText || '')); }, oblHash).catch(() => false);
   await row.click({ timeout: 8000 }).catch(() => {}); R.ui.open = 'row';
   if (!(await waitFor(toForm, 8000))) {
     const a = await firstVisible(['a', '.sapMLnk'], row); if (a) { await a.el.click({ timeout: 5000 }).catch(() => {}); R.ui.open = 'link'; }
