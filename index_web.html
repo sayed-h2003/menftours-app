@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V4.931  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V4.932  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -12929,7 +12929,7 @@ function _sideGroupsSync_() {
   };
   var M = { k: '', rows: [], lim: 120, fq: '' };
   // ——— ② متابعة الحجوزات ———
-  var KP = [['today', 'وصول النهارده'], ['dep', 'مغادرة النهارده'], ['in', 'نزلاء حالياً'], ['pend', 'مطلوب / انتظار']];
+  var KP = [['today', 'وصول اليوم'], ['dep', 'مغادرة اليوم'], ['in', 'نزلاء حالياً'], ['pend', 'مطلوب/انتظار']];   // (V4.932) نفس أسماء المعاينة (من غير ما تتكسر لسطرين)
   var kIs = function (x, k) { if (cancelled(x)) return false; var t = today(); return k === 'today' ? x.ci === t : k === 'dep' ? x.co === t : k === 'in' ? !!x['in'] : k === 'pend' ? (!String(x.status || '').trim() || /مطلوب|انتظار|مبدئي/.test(x.status)) : true; };
   var qfList = function () {
     var a = (typeof HBN_BKQ_ !== 'undefined' ? HBN_BKQ_ : []).filter(function (q) {
@@ -13614,6 +13614,56 @@ function _sideGroupsSync_() {
   };
   window.mobTr929_ = { render: render, list: function () { list(); }, state: function () { return T; }, tbl: function () { tblPass(); } };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', hook); else hook();
+})();
+/* 🔠 (V4.932 · mobfont) Smart Mobile — الخط والأحجام زي المعاينة المعتمدة (ملاحظة المالك 23/12: «الخط والحجم صغير ليس مطابق للمعاينة»).
+   السبب: (1) fixMobileView بيحط body.style.fontSize='14px' على أي موبايل حقيقي (بيتعرف من الـUA — المحاكاة العادية ما كانتش بتبيّنه) والمعاينة 16px/1.6؛
+   (2) خط Cairo متحمّل بأوزان 400/600/700 بس، والمعاينة 800/900 ⇒ العناوين والأرقام كانت بتطلع أخف؛ (3) شوية مكونات أصغر من المعاينة (العنوان 16↔20، أرقام الملخص 19↔22، عنوان الكارت 16/700↔16.5/800 …).
+   الحل جوه body.mob-beta بس: خط Cairo بكل الأوزان + 16px/1.6 أساس + أحجام المعاينة + لمسات 44px + منع أي تصغير/zoom على النسخة. التصميم الحالي والكمبيوتر زي ما هم.
+   الإيقاف: localStorage.v932_off_mobfont='1' */
+(function () {
+  var off = function () { try { return localStorage.getItem('v932_off_mobfont') === '1'; } catch (e) { return true; } };
+  var put = function () {
+    if (off() || !document.body.classList.contains('mob-beta') || document.getElementById('mob932FontCss')) return;
+    if (!document.getElementById('mob932FontLnk')) { var l = document.createElement('link'); l.id = 'mob932FontLnk'; l.rel = 'stylesheet'; l.href = 'https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap'; document.head.appendChild(l); }
+    var B = 'html.mob-beta body.mob-beta', st = document.createElement('style'); st.id = 'mob932FontCss';
+    st.textContent =
+      // الأساس (بيغلب الـinline 14px بتاع fixMobileView) + من غير تكبير/تصغير تلقائي
+      'html.mob-beta{font-size:16px!important;-webkit-text-size-adjust:100%!important;text-size-adjust:100%!important;zoom:1!important}' +
+      B + '{font-family:"Cairo",Tahoma,sans-serif!important;font-size:16px!important;line-height:1.6;zoom:1!important;-webkit-font-smoothing:antialiased}' +
+      B + ' button,' + B + ' input,' + B + ' select,' + B + ' textarea{font-family:inherit}' +
+      B + ' .page-section{font-size:16px}' + B + ' .page-section .small,' + B + ' .page-section small{font-size:14px}' +
+      // الشريط اللي فوق: اسم الشاشة 20/800 (18 لما زرار الرجوع يظهر)
+      B + ' #mobTitle{font-size:20px!important;font-weight:800}' + B + ' #mobTitle .t{line-height:1.25!important}' +
+      'html.mob-beta body.mob-beta.mob-bk #mobTitle{font-size:18px!important}' + B + ' #mobTitle .mob-bt{font-size:11px!important}' +
+      B + ' #tb928Scr .tb-i{font-size:14.5px!important;font-weight:700!important}' +
+      // الشريط اللي تحت
+      B + ' #mobBnav .mbn{font-size:12px;font-weight:700}' + B + ' #mobBnav .mbn svg{width:24px;height:24px}' +
+      // الكروت
+      B + ' .mb-card .mb-h b{font-size:16.5px!important;font-weight:800!important;line-height:1.35}' + B + ' .mb-sub{font-size:14px!important;line-height:1.55}' +
+      B + ' .mb-nums{font-size:15px!important;font-weight:800}' + B + ' .mb-st{font-size:12.5px!important;font-weight:800!important;padding:2px 10px}' +
+      B + ' .mbk-gh{font-size:14px!important;font-weight:800!important}' +
+      // الملخص والبحث والشرايح
+      B + ' .mbk-k{min-height:64px!important}' + B + ' .mbk-k b{font-size:22px!important;font-weight:900!important;line-height:1.2}' + B + ' .mbk-k span{font-size:12.5px!important;white-space:nowrap;letter-spacing:-.1px}' +
+      B + ' .mbk-q{font-size:16px!important;min-height:48px!important}' + B + ' .mbk-fb{min-height:48px!important;font-size:14.5px!important}' +
+      B + ' .mb-chip{font-size:14px!important;min-height:44px}' + B + ' .mb-chip small{font-size:12px}' +
+      B + ' #mobFab{font-size:16px!important;min-height:56px!important}' +
+      B + ' .mtr-n{font-size:15px!important}' + B + ' .mtr-r{font-size:12px!important}' +
+      // النوافذ والنموذج
+      '#mobSheet .mb-shh h4{font-size:19px!important;font-weight:800}' + '#mobSheet{font-family:"Cairo",Tahoma,sans-serif;font-size:16px;line-height:1.6}' +
+      '#mobSheet .mb-row{font-size:16px!important;min-height:52px!important}' + '#mobSheet .mb-lb{font-size:14px!important;font-weight:800!important}' +
+      '#mobSheet .form-control,#mobSheet .form-select{min-height:50px!important;font-size:16px!important}' + '#mobSheet .mb-btn{min-height:50px!important;font-size:16px!important}' +
+      '#mobSheet .mbk-kv span{font-size:12.5px!important}#mobSheet .mbk-kv b{font-size:16px!important;font-weight:800}' +
+      '#mobSheet .mbf-steps button{font-size:12.5px!important}#mobSheet .mbf-steps i{width:30px!important;height:30px!important;font-size:14px!important}' +
+      '#mobSheet .mbf-t span{font-size:11.5px!important}#mobSheet .mbf-t b{font-size:16px!important;font-weight:900}' +
+      '#mobSheet .mbf-rv span{font-size:13.5px!important}#mobSheet .mbf-rv b{font-size:16px!important}#mobSheet .mbf-ctr input{font-size:19px!important;font-weight:900}' +
+      '#mobSheet .mb-chip{font-size:14px!important}#mobSheet .mb-sg button{font-size:15px!important}' +
+      // باقي الشاشات: كروت الجداول + الأزرار
+      B + ' table.mobc>tbody>tr>td{font-size:15px!important}' + B + ' table.mobc>tbody>tr>td::before{font-size:13px!important}' +
+      B + ' .page-section .btn{font-size:15px}' + B + ' .page-section .btn-sm{font-size:14px}';
+    document.head.appendChild(st);
+  };
+  var go = function () { put(); try { new MutationObserver(put).observe(document.body, { attributes: true, attributeFilter: ['class'] }); } catch (e) {} };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go); else go();
 })();
 function sideGo_(page, sub) {
   if (page === 'gl') { if (typeof GL !== 'undefined') { GL.tab = sub; if (sub === 'stmt') { GL._stCode = ''; GL._st = null; } } switchPage('gl'); return; }   // glInit(true) يفتح GL.tab
@@ -15159,7 +15209,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "4.931";
+var CLIENT_APP_VERSION = "4.932";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
