@@ -139,6 +139,7 @@ function app(CFG) {
   }
   // (942) نافذة «أختر النموذج» (AddFormObligationDialog): Select من ICR_FormsSet + «إلغاء»/«موافق» ⇒ «موافق» يقرا TINSet/ZAPI_INDICTSet ثم FormBundles للفترة ⇒ النموذج
   async function chooseForm(o) {
+    if (st.early && CFG.mode !== 'attack' && CFG.mode !== 'acctpath') { ev('row', 'no-model'); throw new TypeError("Cannot read properties of undefined (reading 'filter')"); }
     const icr = await batch(SH, [{ m: 'GET', u: 'ICR_FormsSet/$count' }, { m: 'GET', u: "ICR_FormsSet?$filter=RevenueType%20eq%20'" + o.RevenueType + "'%20and%20PeriodId%20eq%20'" + o.PeriodID + "'" }]);
     const forms = (icr[1] && icr[1].j.d && icr[1].j.d.results) || [];
     dlg('<div class="sapMDialog" role="dialog" id="AddFormObligationDialog--dlg"><header class="sapMDialogTitle"><h1 class="sapMTitle">أختر النموذج</h1></header><div class="sapMDialogScroll"><label>النموذج</label><div id="AddFormObligationDialog--SelectForm" class="sapMSlt" role="combobox" tabindex="0"><span class="sapMSltLabel">' + (forms[0] ? forms[0].DescForm : '') + '</span></div></div><footer>'
@@ -237,6 +238,7 @@ function app(CFG) {
     for (const id of ['t_forms', 't_alerts', 't_docs', 't_prof', 't_sub', 't_contact']) document.getElementById(id).onclick = () => ev('tile', id);
   }
   const route = () => { if (!READY) return; const h = location.hash;
+    if (/^#\/filing_obligations/.test(h) && !st.tile) st.early = true;   // (945 · #21) الـhash قبل الكارت ⇒ القايمة من غير models ⇒ الضغط على الصف مالوش أثر
     // (942) الـhash لوحده من غير الكارت ⇒ الصفحة الرئيسية (زي #17)
     if (CFG.mode !== 'attack' && CFG.mode !== 'acctpath') { if (/^#\/Form\/VTF1/.test(h)) form(); else if (/^#\/filing_obligations/.test(h) && st.tile) obligations(); else home(); return; } if (/^#\/Form\/VTF1/.test(h)) form(); else if (/^#\/filing_obligations/.test(h)) obligations(); else $('<h2>الرئيسية</h2><a href="#/filing_obligations" class="sapMLnk">الالتزامات</a>'); };
   window.addEventListener('hashchange', route); route();

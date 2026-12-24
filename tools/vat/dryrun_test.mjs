@@ -89,7 +89,7 @@ async function scenario(name, opts, check) {
     ok(Array.isArray(rep.trail) && rep.trail.some((x) => x.r === 'batch' && (x.ops || []).some((o) => /GetAgentUserGroup/.test(o))) && rep.trail.some((x) => x.r === 'um-batch') && !JSON.stringify(rep.trail).includes('7000123456'), 'سجل طلبات الموقع بالترتيب (من غير قيم) ' + rep.trail.length);
     ok(rep.guard.quiet_blocked >= 3 && rep.guard.sets && rep.guard.sets.ZGW_SEARCHHELPS_MCF_SRV === 3, 'المنع الهادي اتعدّ (' + rep.guard.quiet_blocked + ') + أسماء الكيانات من $metadata ' + JSON.stringify(rep.guard.sets));
     // (V4.935) زي #17: الصفحة الرئيسية كروت ⇒ ضغط كارت «التزامات التقديم» ⇒ FilingObligations (القايمة العليا) ⇒ الحساب من صف الفترة ⇒ «لم يتم التقديم»/NOT_SUBMITTED مش متقدّم
-    ok(st.ev.includes('tile:obl') && !st.ev.some((e) => /^tile:t_/.test(e)) && rep.ui.obl_tile && /التزامات التقديم/.test(rep.ui.obl_tile) && rep.ui.obl_tiles === 1 && rep.ui.obl_hash === '#/filing_obligations', 'كارت الالتزامات بس اتضغط (مش «تقديم المستندات») ' + JSON.stringify({ t: rep.ui.obl_tile, n: rep.ui.obl_tiles, h: rep.ui.obl_hash }));
+    ok(st.ev.includes('tile:obl') && !st.ev.some((e) => /^tile:t_/.test(e)) && rep.ui.obl_tile && /التزامات التقديم/.test(rep.ui.obl_tile) && rep.ui.obl_tiles === 1 && rep.ui.obl_via === 'tile' && !st.ev.includes('row:no-model') && rep.ui.obl_hash === '#/filing_obligations', 'كارت الالتزامات بس اتضغط (مش «تقديم المستندات») ' + JSON.stringify({ t: rep.ui.obl_tile, n: rep.ui.obl_tiles, h: rep.ui.obl_hash }));
     ok(st.ops.includes('GET FilingObligations/$count') || st.ops.some((o) => /\$count/.test(o)), 'عدّادات الصفحة الرئيسية اتطلبت');
     ok(rep.obl.acct_from === 'AccountID' && rep.acct === '…3456' && rep.obl.status && rep.obl.status.k === 'FormBundleSubmitted' && rep.obl.status.v === '', 'الحساب اتثبت من صف الفترة + FormBundleSubmitted فاضي = مش متقدّم ' + JSON.stringify({ a: rep.obl.acct_from, s: rep.obl.status }));
     ok(!rep.trail.some((x) => x.pg === 'login' && /\/sap\/opu\//.test(x.p)) && rep.trail.some((x) => x.pg === 'app') && rep.trail.some((x) => x.pg === 'obligations') && rep.trail.some((x) => x.pg === 'form'), 'الصفحة في السجل (app/obligations/form) ' + [...new Set(rep.trail.map((x) => x.pg))].join(','));
@@ -169,7 +169,7 @@ async function scenario(name, opts, check) {
   });
 
   await scenario('acctpath: old shape (#/filing_obligations shows the list · Accounts(…)/FilingObligations) still works', { mode: 'acctpath' }, ({ st, rep, f }) => {
-    ok(f.p_st === 'done' && !rep.ui.obl_tile && rep.acct === '…3456' && !rep.obl.acct_from, 'done من غير كارت والحساب من المسار (' + f.p_st + ' ' + (f.p_stop || '') + ')');
+    ok(f.p_st === 'done' && rep.acct === '…3456' && !rep.obl.acct_from, 'done والحساب من المسار (' + JSON.stringify([rep.ui.obl_via, rep.ui.obl_tile, rep.acct, rep.obl.acct_from]) + f.p_st + ' ' + (f.p_stop || '') + ')');
   });
 
   await scenario('noperiod: period not in obligations', { mode: 'noperiod' }, ({ st, rep, f }) => {

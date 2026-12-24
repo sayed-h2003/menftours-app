@@ -489,14 +489,17 @@ async function attentionDialog() {
 }
 async function openPeriod() {
   curPage = 'obligations';
-  await setHash('#/filing_obligations');
+  // (945 · المهمة #21) الكارت الأول من غير ما نلمس الـhash: لو الـhash بقى filing_obligations قبل الكارت، الـComponent بيرسم القايمة جوه init قبل ما يحط الـmodels
+  //  (SeahlpsModel/SubscriptionModel) ⇒ الضغط على الصف بيرمي TypeError ونافذة «أختر النموذج» ما بتفتحش. الـhash احتياطي بس لو مفيش كارت (الشكل القديم)
+  let tileDone = await waitFor(async () => (NET.obl ? 'loaded' : clickOblTile()), 20000);
+  if (!tileDone) { R.ui.obl_via = 'hash'; await setHash('#/filing_obligations'); } else R.ui.obl_via = 'tile';
   const rx = periodRx(R.ym, PID);
   const rowSel = 'tr, [role="row"], .sapMLIB, li';
   const rowsOf = async () => page.locator(rowSel).evaluateAll((els) => els.filter((e) => e.offsetWidth || e.offsetHeight).map((e) => e.innerText.replace(/\s+/g, ' ').trim()).filter((t) => t && t.length < 400)).catch(() => []);
   let texts = [];
   const listShown = async () => { texts = await rowsOf(); return NET.obl || texts.some((t) => FORM10_RX.test(normDigits(t))) ? true : null; };
   // (935) المهمة #17: الـhash لوحده بيفضّل الصفحة الرئيسية (كروت) — القايمة بتتحمّل بس بعد الضغط على كارت «التزامات التقديم»
-  if (!(await waitFor(listShown, 6000))) {
+  if (!(await waitFor(listShown, tileDone ? 20000 : 6000))) {
     R.ui.home_hash = await page.evaluate(() => location.hash.split('?')[0].slice(0, 40)).catch(() => '');
     const t = await clickOblTile();
     if (!t) throw new Stop('unexpected', 'no-obligations-tile');
