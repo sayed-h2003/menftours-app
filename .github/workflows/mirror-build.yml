@@ -1,10 +1,11 @@
 # النسخة المحلية — بناء البرنامج المحمول لويندوز + تشغيله فعلاً على سحابة وهمية (بيانات مخترعة) + رفعه كملف مضغوط.
-# من غير أي أسرار ولا اتصال بقاعدة حقيقية. اللوج عام: ما يتطبعش فيه غير نتايج الاختبار.
+# من غير أي أسرار ولا اتصال بالقاعدة الحقيقية. نفس الملف شغال في الريبو العام menftours-app فرع mirror-build (بياخد index_web.html من main هناك) — هنا Actions واقفة بالفوترة.
 name: Mirror (Windows) build + test
 on:
   workflow_dispatch:
   push:
     branches: [mirror-build]
+    paths: ['mirror/**', '.github/workflows/mirror-build.yml']
 permissions: { contents: read }
 concurrency: { group: mirror-build, cancel-in-progress: true }
 jobs:
@@ -25,12 +26,6 @@ jobs:
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
-      - name: صفحة البرنامج من فرع main
-        uses: actions/checkout@v4
-        with: { ref: main, path: _app, persist-credentials: false, sparse-checkout: index_web.html, sparse-checkout-cone-mode: false }
-      - run: Move-Item _app\index_web.html index_web.html; Remove-Item -Recurse -Force _app
-      - uses: actions/setup-node@v4
-        with: { node-version: 22 }
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: 8.0.x }
       - uses: actions/cache@v4
@@ -68,10 +63,6 @@ jobs:
           $env:SMM_TEST_CONN = "Host=127.0.0.1;Port=5933;Database=unit_t;Username=postgres"
           dotnet test mirror\app\tests\Mirror.Tests\Mirror.Tests.csproj
           exit $LASTEXITCODE
-      - name: فتح منفذ فحص WebView2 (جهاز الاختبار بس — البرنامج نفسه مفيهوش)
-        run: |
-          $k = "HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments"
-          New-Item -Force $k | Out-Null; New-ItemProperty -Force $k -Name "SmartManagerMirror.exe" -Value "--remote-debugging-port=9222 --remote-allow-origins=*" | Out-Null
       - name: تشغيل البرنامج فعلاً (أول تشغيل، مزامنة، نسخة واسترجاع، أوفلاين، خروج)
         timeout-minutes: 15
         run: |

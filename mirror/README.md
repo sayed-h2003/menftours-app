@@ -1,0 +1,107 @@
+# Smart Manager — النسخة المحلية (Local Mirror) · المعالم 1–3 (0.1.0)
+
+نسخة كاملة من البرنامج على جهاز المالك: نفس `index_web.html` بالظبط، بتشتغل على **Postgres محمول + PostgREST** على الجهاز، بتتحدّث ليلياً من السحابة من غير أي تغيير فيها، وبتعمل نسخة يومية `pg_dump` لفولدر/هارد خارجي بصفر خروج من Supabase. أوفلاين = قراءة. التصميم المعتمد: `docs/LOCAL_MIRROR_DESIGN.md`.
+
+```
+mirror/
+├─ app/            .NET 8 — Mirror.sln
+│  ├─ src/Mirror.Core/   المنطق كله (net8.0، اتبنى واتاختبر على لينكس): Config · Secrets/JWT · Gateway (Kestrel) · Services (postgres/postgrest) · DbInit · DeltaSync · CloudSource/CloudSync (المعلم 2) · AutoUpdate (المعلم 3) · Backup · Scheduler · Online
+│  ├─ src/Mirror.Host/   مُشغّل طرفية لنفس المنطق (اختبار لينكس + تشخيص ويندوز)
+│  ├─ src/Mirror.App/    برنامج ويندوز WinForms + WebView2 (أيقونة جنب الساعة، لوحة حالة، إعدادات، نافذة البرنامج) — بيتبني من لينكس بـSDK مايكروسوفت أو من `.github/workflows/mirror-build.yml` على ويندوز
+│  └─ tests/Mirror.Tests/ xunit: الحقنة/CDN/JWT/الاحتفاظ/الجدولة + المزامنة على Postgres حقيقي (SMM_TEST_CONN)
+├─ db/             تهيئة القاعدة المحلية: ext/ (شيمات pg_cron · pg_net · supabase_vault كامتدادات مزيّفة) · 00_roles · 01_bootstrap · 02_base_schema (مولّد) · replay.sh · 99_post_replay · init_db.sh · REPLAY_NOTES.md
+├─ gateway/        ملاحظات البوابة (الكود في Mirror.Core/Gateway.cs)
+├─ guide/          Guide-AR.html دليل المالك بالعربي + img/ (لقطات من اختبار لينكس) — بيتنسخ في dist
+├─ vendor/         manifest.json + fetch.mjs ⇒ files/ (مكتبات الـCDN العشرة + خطوط جوجل، 7.4 MB، مش في git)
+├─ sync/           ملاحظات المزامنة (الكود في Mirror.Core/DeltaSync.cs)
+├─ backup/         ملاحظات النسخة اليومية (الكود في Mirror.Core/Backup.cs)
+├─ tests/          smoke.cjs (Playwright) · fixture.sql · linux_setup.sh
+├─ build.ps1 / build.sh   بناء النسخة المحمولة لويندوز
+└─ README.md
+```
+
+## إزاي بتشتغل (المرحلة 1)
+1. **البرنامج** (`SmartManagerMirror.exe`، محمول في فولدر) بيشغّل: `pgsql\bin\postgres` (127.0.0.1:5433) ⇒ `postgrest.exe` (127.0.0.1:3001، دور `anon` + سر JWT محلي) ⇒ **البوابة** (127.0.0.1:18766).
+2. **البوابة** بتقدّم `index_web.html` محقون فيه `window.__SUPA_PUB={url:'http://127.0.0.1:18766', anon:'<JWT محلي>'}` — نفس حقنة دالة Edge «app» حرفياً (قبل أول `<title>`) — وبتبدّل روابط الـCDN العشرة (`cdn.jsdelivr.net`, `cdnjs.cloudflare.com`, `fonts.googleapis.com/gstatic`) بنسخ محلية `/vendor/…`. `/rest/v1/*` ⇒ PostgREST المحلي · `/functions/v1/*` و`/storage/v1/*` ⇒ متصل: السحابة (بمفتاحها العام) · أوفلاين: `{offline:true}`.
+3. **الدخول أوفلاين** بنفس `app_login` على `app_users` المحلي (كلمات السر مجزّأة أصلاً) — الرمز بيتوقّع بسر محلي (`app_secrets.jwt_secret` المحلي = سر PostgREST).
+4. **المزامنة الليلية** (03:15 القاهرة بعد `bak.run` 02:40، أو عند أول فتح لو الجهاز كان قافل): `bak.delta(day)` ⇒ `put` upsert بالمفتاح، `end` من غير `put` ⇒ حذف، معاملة واحدة بـ `session_replication_role=replica` + مؤشر `mirror.state('sync_cursor')`. البذرة الأولى صفحات من `bak.ver` المفتوحة بميزانية لكل ليلة. **مستبعد:** الأسرار (`app_secrets`, `gas_props`…)، القياس (`perf_*`, `csn_runs`, `aud_trail`, `slow_ops`…)، الطوابير (`app_outbox`, `gl_outbox`, `bm_jobs`…) — القائمة في `mirror.json` → `excludeTables`.
+5. **النسخة اليومية**: `pg_dump -Fc -Z6 --schema=public --schema=mirror` من القاعدة المحلية ⇒ `<فولدر>\smp_YYYY-MM-DD.dump` + تحقق `pg_restore --list` + احتفاظ N يوم + نسخة أول الشهر M شهر + `backup.log`. الفولدر والاحتفاظ من **الإعدادات** داخل البرنامج (داخلي أو هارد خارجي).
+6. **متصل/أوفلاين**: طلب خفيف لدالة `app?v=1` كل 30 ث. الوضع `auto`: متصل ⇒ نافذة البرنامج على السحابة زي النهاردة والنسخة المحلية بتتحدّث في الخلفية · أوفلاين ⇒ البوابة المحلية (قراءة). `local` = المحلي دايماً (للاختبار).
+
+## الأمان
+- كل الخدمات على `127.0.0.1` بس + فحص `Host` ضد DNS rebinding (زي برنامج التوقيع).
+- `secrets.dat` (سر JWT + كلمات سر `authenticator`/`mirror`) بيتولّد أول تشغيل ومتشفّر **DPAPI** لمستخدم ويندوز الحالي. على لينكس (اختبار بس) ملف 600 من غير تشفير — TODO.
+- **مفيش `service_role` سحابي على الجهاز** — الإعدادات بترفض مفتاح فيه `role=service_role`. `app_secrets`/`gas_props` ما بيتنسخوش.
+- الجهاز شايل كل بيانات الشركة ⇒ BitLocker + كلمة سر ويندوز (قرار المالك).
+
+## البناء على ويندوز 10/11 (x64)
+المتطلبات مرة واحدة: .NET 8 SDK (مايكروسوفت الرسمي) · Node.js 18+ (لـ `vendor/fetch.mjs`) · [Postgres 17 محمول (zip من EDB)](https://www.enterprisedb.com/download-postgresql-binaries) · [PostgREST لويندوز](https://github.com/PostgREST/postgrest/releases) (`postgrest-vX-windows-x64.zip`) · WebView2 Runtime موجود في ويندوز 10/11.
+```powershell
+# من جذر المستودع
+powershell -ExecutionPolicy Bypass -File mirror\build.ps1 -PgZip C:\dl\postgresql-17.12-1-windows-x64-binaries.zip -PostgrestZip C:\dl\postgrest-v12.2.12-windows-x86-64.zip
+# ⇒ dist\mirror\SmartManagerMirror\  (exe + db\ + vendor\ + app\index_web.html + pgsql\ + postgrest\)  + SmartManagerMirror-portable.zip
+```
+الـzip بينزل على الجهاز ويتفك في فولدر (مش Program Files)، وأول تشغيل: initdb + الأدوار + الشيمات + البنية الأساسية + ملفات الترحيل (دقايق) ⇒ أيقونة جنب الساعة ⇒ «فتح البرنامج».
+`mirror\build.sh` نفس الخطوات من لينكس (محتاج `DOTNET_ROOT` لـ SDK مايكروسوفت فيه WindowsDesktop — زي `signer/build.sh`).
+
+## الإعدادات (`mirror.json` جنب البرنامج — من غير أسرار)
+| المفتاح | الافتراضي | المعنى |
+|---|---|---|
+| `port` / `pgPort` / `postgrestPort` | 18766 / 5433 / 3001 | المنافذ على 127.0.0.1 |
+| `cloudUrl` / `cloudAnon` | فاضي | رابط Supabase + المفتاح العام (anon) — من الإعدادات |
+| `mode` | `auto` | `auto` / `local` / `cloud` |
+| `backupDir` / `retentionDays` / `monthlyKeepMonths` | `backups\` / 30 / 12 | النسخة اليومية |
+| `syncTime` / `syncOnStartIfMissed` / `backupAfterSync` | 03:15 / true / true | الجدولة |
+| `offlineWrites` | false | التسجيل دون اتصال + شاشة المراجعة والرفع، للمالك والمدير (`docs/OFFLINE_WRITES_DESIGN.md`) |
+| `offlineAutoUpload` | false | رفع تلقائي لما النت يرجع (لازم دخول على السحابة في نفس التشغيل) |
+| `liveRefresh` | false | تحديث كل دقيقة (محتاج ملف 782 على السحابة) |
+| `excludeTables` | قائمة | الجداول اللي ما بتتنسخش |
+| `pgBinDir` / `postgrestPath` / `dataDir` / `appHtmlPath` / `vendorDir` / `migrationsDir` | جنب البرنامج | المسارات |
+
+## التشغيل والاختبار على لينكس (اللي اتعمل هنا)
+```bash
+bash mirror/tests/linux_setup.sh       # Postgres من apt + PostgREST (ملف ثابت) + init_db.sh + vendor + build + tests + smoke
+```
+أو يدوياً: `bash mirror/db/init_db.sh` ⇒ `node mirror/vendor/fetch.mjs` ⇒ `dotnet build mirror/app/src/Mirror.Host` ⇒ `SMM_CONFIG=… mirror-host postgrest` + `mirror-host gateway --no-online` ⇒ `psql -f mirror/tests/fixture.sql` ⇒ `node mirror/tests/smoke.cjs`.
+نتيجة إعادة تطبيق ملفات الترحيل على قاعدة فاضية: `mirror/db/REPLAY_NOTES.md`.
+
+## المعلم 2 — المصدر السحابي الحقيقي (ملف `supabase/773_mirror_pull.sql` — **لسه ما اتطبّقش**)
+- **في السحابة (773):** دور `mirror` (nologin — من غير كلمة سر، ممنوح لـ `authenticator` علشان PostgREST يقدر يعمل `set role mirror` من الـJWT) + دوال قراءة فقط `security definer` ممنوحة لـ `mirror` بس:
+  `mirror_pull(day, op, t, k, size)` فرق ليلة بصفحات (audit_log وnotifications بيتنسخوا — الواجهة بتقراهم أوفلاين) بمؤشر (op, جدول, مفتاح): المغلق `del` الأول ثم الجديد `put` — افتراضي 500 صف وحد أقصى 1000 و≈2 MB لكل نداء (authenticator عنده statement_timeout 8s ⇒ العميل بيصغّر الصفحة عند 57014)؛ `{pending}` لو `bak.run` لسه ما اشتغلش، `{same}` لو مفيش تغيير؛ العميل بيطبّق `end` قبل `put` لنفس المفتاح · `mirror_seed_tables()` + `mirror_seed(tbl, after, size)` البذرة الأولى من الحالة المفتوحة في `bak.ver` · `mirror_hot(known)` بصمات `data_versions` ⇒ `{same}` غالباً · `mirror_schema(kind, after, size)` مخطط القاعدة كامل من `pg_catalog` (ext/types/seq/tables/idx/fn/views/fk/trg/pol) ⇒ البذرة ما بتحتاجش جهاز المالك ولا إعادة تطبيق 772 ملف · `mirror_login(user, sha256)` (لـ anon) بيلفّ `app_login` نفسه (نفس القفل 5/IP و30/اسم كل 15 د وتسجيل الفشل في `login_attempts`) ثم بيطلب صلاحية `mirror` أو `admin` وبيعيد توقيع الرمز بدور `mirror` لـ 8 ساعات زي `app_login`.
+  الاستبعاد `mirror_skip`: كل `bak.skip`/`bak.skip_derived` + perf_hist/perf_daily/csn_runs/aud_trail/rx_cache2/gl_outbox/bm_jobs/vat_jobs/app_devices/login_attempts + جداول الرموز/المفاتيح print_tokens/hb_sso/tg_pg_sess/einv_sign_dev/masar_agents/cs_sheets (الواجهة مش محتاجاها أوفلاين؛ و`app_secrets`/`gas_props` مش في `bak.ver` أصلاً). `app_users` **بيتنسخ ومعاه password_hash** لأن الدخول أوفلاين محتاجه ⇒ القرص لازم يكون مشفّر (BitLocker). ملف منفصل `774_public_exec_revoke.sql` بيسحب execute من public/anon على 9 دوال داخلية (ملاحظة المراجع). مفتاح إيقاف `mirror_pull` في `_ksw_known` (مقفول ⇒ `{off:true}` وكل حاجة بتقف).
+- **على الجهاز:** الإعدادات ⇒ «مستخدم المزامنة» + «كلمة سره» (بتتخزن `sha256` بس في `secrets.dat` DPAPI؛ الرمز بيتجدد لوحده). أول مزامنة: مخطط كامل (`data\schema_seed.sql` — ≈1540 عنصر) ⇒ كل ملفات `sql\` تتعلّم «مطبّقة» في `mirror.applied` ⇒ بذرة الجداول بميزانية `seedRowsPerRun` (80k صف/مزامنة؛ يدوي ×3) ⇒ المؤشر = ليلة البذرة ⇒ فرق الأيام اللي بعدها. كل ساعة `mirror_hot` (بصمات بس، بيحدّث `data_versions` المحلي؛ الصفوف ليلياً). ملاحظة: `bak.ver` بيحتفظ بالمغلق 35 يوم ⇒ لو الجهاز قفل أكتر من كده لازم بذرة جديدة (امسح `mirror.state` keys `seed:*` و`sync_cursor`).
+- **اللي المالك يعمله بعد تطبيق 773:** (1) مستخدم مزامنة في `app_users` بصلاحية `mirror` (أو استخدام مستخدم admin) — `update app_users set permissions = permissions || '["mirror"]' where username = '…'` · (2) كتابة اسمه وكلمة سره مرة واحدة في إعدادات البرنامج · **مفيش كلمة سر للدور `mirror` في لوحة Supabase** — الدور nologin والدخول بالـJWT بس (لو اتقرّر اتصال مباشر بالقاعدة بالدور ده مستقبلاً: `alter role mirror login password '…'` من اللوحة، مش من ملف).
+- **اختبار لينكس (اتعمل):** PostgREST محلي على قاعدة فيها 773 كـ«سحابة» (`cloudRestUrl` في mirror.json) ⇒ `mirror-host login-cloud <user>` (كلمة السر من stdin) ⇒ `sync-cloud` على قاعدة فاضية (01_bootstrap بس): مخطط 1539 عنصر/0 فشل، 181 جدول، 1195 دالة، 39 trigger، بذرة 21 جدول، فرق يوم 91 صف، `hot` ⇒ same/changed. `mirror-host sync-cloud [--no-schema|--no-seed|--no-days|--budget N]` · `hot`.
+
+## المعلم 3 — التطابق التلقائي + دليل المالك (`Mirror.Core/AutoUpdate.cs`)
+- **الواجهة:** كل 10 دقايق (وبعد كل مزامنة) نقارن `app?v=1` بإصدار `index_web.html` المحلي (`CLIENT_APP_VERSION`). السحابة أحدث ⇒ GET `functions/v1/app` (gzip) ⇒ شيل حقنة `__SUPA_PUB/__AS_EXEC__` (البوابة بتحقن بتاعتها) ⇒ تحقق إن الملف كامل وإصداره ≥ المعلن ⇒ تبديل ذرّي + `index_web.html.prev`. البوابة بتعيد التحميل تلقائياً (بتراقب mtime).
+- **القاعدة — قرار المنسّق: ملفات SQL ما بتتنشرش في الريبو العام** ⇒ التطابق من كتالوج السحابة نفسه: `SchemaSync` (في `AutoUpdate.cs`) بيسحب كل أنواع `mirror_schema` (نفس اللي البذرة بتستخدمه)، بصمة md5 لكل عنصر في `mirror.state('schema_hash')`، وبيطبّق **المتغيّر/الجديد بس**: دوال/عروض `create or replace` · جداول جديدة · **أعمدة ناقصة** (`alter table … add column if not exists` من DDL الـ773؛ لو `not null` بدون default على جدول فيه صفوف ⇒ nullable + تسجيل) · فهارس/قيود/سياسات/تريجرز `if not exists` · جولات لحل الاعتماديات · **ما بيحذفش أبداً** (اللي اختفى من السحابة بيتسجّل بس). الفاشل بيتعاد الليلة الجاية ويظهر في بطاقة «البوابة» و`/_mirror/status`. التوقيت: بعد المزامنة الليلية لما إصدار السحابة يتغيّر أو كل 7 أيام أو `sync-cloud --schema-sync` (≈4 MB لكل تطابق، مش كل ليلة). بعد البذرة بتتسجّل البصمات بس.
+  **الوضع اليدوي الاختياري:** أي `NNN_*.sql` المالك ينسخه في `sql\` بيتطبّق بـ `DbInit.ApplyNewAsync` (الشيمات) ويتسجّل في `mirror.applied`.
+- **اختبار:** وحدات `UpdateTests` (حقنة/إصدار + تحليل أعمدة DDL) · تكامل على لينكس: خادم Edge وهمي (gzip + حقنة) ⇒ `mirror-host update --ver 4.999` ⇒ الواجهة اتبدّلت 4.938⇒4.999 ومطابقة بايت-بايت للأصل بعد شيل الحقنة، `.prev` محفوظ · `SchemaSync` ضد السحابة الوهمية: 1539 عنصر (بصمات) ⇒ بدون تغيير 0 ⇒ بعد تعديل السحابة (عمودين جديدين، دالة، فهرس، جدول) 5 متغيّر/5 اتطبّق ⇒ حذف فهرس وجدول في السحابة ⇒ gone=2 ومفيش حذف محلي.
+- **فحص حي قراءة فقط بعد تطبيق 773/774** (عبر Management API read-only؛ مضيف المشروع محجوب من هنا ⇒ مفيش PostgREST/Edge حي): دور `mirror` موجود nologin وممنوح لـ authenticator · `_ksw_known` فيه `mirror_pull` · anon ممنوع من mirror_pull/seed/hot/schema ومسموح له `mirror_login` بس · authenticated ممنوع · 774: anon ما عندوش execute على الـ9 دوال · بـ claims دور mirror: `mirror_hot` ⇒ 11 مجموعة، `mirror_schema` ext 8 / seq 111 / types 1 / views 3 / tables 364 عنصر صفحة واحدة (300 KB) / fn 1000 عنصر (1.06 MB) + next · `mirror_seed_tables` ⇒ 230 جدول / 117,126 صف، as_of 2026-12-23، والجداول المستبعدة مش موجودة. `mirror_seed`/`mirror_pull` ما اتنادوش حي.
+- **دليل المالك:** `mirror/guide/Guide-AR.html` (تثبيت، إعدادات، البذرة على ليالي، أوفلاين، النسخ والاسترجاع، التحديث، الأمان، المشاكل) — `build.ps1` بينسخه في `dist\mirror\` وجوه فولدر البرنامج.
+
+- **تحضير المعلم 4:** `mirror\build.ps1 -Check` قائمة فحص جاهزية على ويندوز من غير بناء (64-bit، build، .NET 8 SDK، node، tar، الأصول، ملفات Postgres/PostgREST، WebView2، المساحة، BitLocker، المنافذ) + قسم «أول تشغيل — صفحة واحدة» في `Guide-AR.html`.
+
+## اللي لسه (المراحل 4–5)
+- **4** بناء على ويندوز واختبار على جهاز المالك + مراجعة أمنية + Guide-AR.
+- **5** كتابات أوفلاين في طابور محلي ⇒ إعادة تشغيلها على السحابة (`rw_call(p_rid)`) + `local_outq` للمرحلة 3 من الوثيقة.
+
+## البناء والاختبار على ويندوز (mirror944)
+- `.github/workflows/mirror-build.yml` (الريبو الخاص بس، من غير أسرار): ينزّل Postgres/PostgREST بنسخة ثابتة + SHA-256 ⇒ `build.ps1 -NoZip` ⇒ اختبارات الوحدات ⇒ `tests/e2e_app.cjs` على البرنامج المبني ⇒ artifact `SmartManagerMirror` (7 أيام) + `screenshots`.
+- السحابة الوهمية: `tests/cloud_mini.sql` (بنية وبيانات مخترعة بالكامل بتقلّد ردود `mirror_*`، من غير أي ملف من `supabase/`) + `fake_cloud.cjs` (الصفحة ودالة app و/rest/v1). على ويندوز: `cloud_windows.ps1`؛ PostgREST بتاعها بيشغّله `e2e_app.cjs` نفسه (عملية بكونسول بتموت مع نهاية خطوة الـworkflow).
+- `tests/e2e_ui.ps1` = سائق UI Automation؛ `--driver` بيبدّله لبيئة تانية.
+- **قراءة فقط** بطبقتين: `Gateway.IsWrite` (رفض بالاسم) + `db/98_read_only.sql` (تريجر على الجداول لأي تغيير جاي عن طريق PostgREST).
+- حاجات اتعلّمناها على ويندوز: `psql` بيطلّع CRLF · `postgrest.exe` محتاج `pgsql\bin` في PATH · `pg_ctl start` بيورّث الأنابيب · أدوات Postgres ما بتفهمش المسار العربي (`WinPath`).
+
+## الصلاحيات محلياً (0.2.1)
+- **البوابة** (`Gateway.Refuse`): `Host` لازم 127.0.0.1/localhost بمنفذ البوابة · `Origin` غريب أو `Sec-Fetch-Site` غير same-origin/none ⇒ 403 قبل أي تنفيذ (وOPTIONS). مفيش `Access-Control-Allow-Origin: *`.
+- **مسار القراءة من غير Apps Script** (كل نسخة محلية): `gas_props` ما بتتنسخش (أسرار)، فـ`DbInit.SeedPropsAsync` بيكتب فيها مفاتيح تشغيل ثابتة غير سرية بس (`OnFlags`/`STORE_INFO`/`GL_STORE`…) ⇒ الشاشات تقرا من القاعدة المحلية. محرك الحسابات (`app/engine`، من `node mirror/engine/build.mjs`، الإعداد `engineDir`) بيتقدّم من `GET /functions/v1/gas?web=` لمستخدم داخل بس. من غير المحرك: كشوف الحساب والخزينة وطباعة السند بتقف. الاختبار: `mirror/tests/read_routes.cjs`. لسه محتاجين نت: الإحصائيات (`getStatsData`) والمساعد الذكي وPDF من الخادم.
+- **بعد كل مزامنة** تريجر `zz_mirror_bump` (98) بيحرّك `gl_chg_seq` ويفضّي `glx_balc` ⇒ الأرصدة ما بتفضلش قديمة. وكاشات القراءة (`glx_balc`, `rx_mf_c`, `hb_led`…) مسموح لها تتكتب.
+- **`/rest/v1/`**: رمز مستخدم موقّع محلياً وساري ودوره authenticated. قبل الدخول `Gateway.PreLogin` بس: `app_login`، `app_store_info`، `app_dev_resume`، `app_dev_revoke` (دي كل نداءات الواجهة بالمفتاح العام؛ لو الواجهة زوّدت نداء قبل الدخول لازم يتضاف هنا وفي `97_lockdown.sql`).
+- **PostgREST**: سر لوحده (`LocalSecrets.GatewaySecret`) ومن غير `db-anon-role` ⇒ منفذه المباشر بيرد 401 حتى برمز مستخدم سليم؛ البوابة بتعيد توقيع الرمز.
+- **القاعدة** (`db/97_lockdown.sql`): الافتراضي المنع. المسموح = اللي في `mirror.acl` بس، وده بييجي من `mirror_schema('acl')`. **السحابة لسه ما بتبعتوش (محتاج ملف SQL بموافقة المالك)** ⇒ لحد وقتها الدخول شغال وكل دوال الشاشات بترد 403.
+- الاختبار: `tests/security.cjs` (من بره على النسخة الشغالة، جوه e2e) + `GatewayTests.cs`.
+
+## البناء من الريبو العام
+`docs/MIRROR_BUILD_PUBLIC.md` + `tools/pub/mirror_build_copy.sh`. دورة الرفع: `tools/offw_pg/cycle.sh`.

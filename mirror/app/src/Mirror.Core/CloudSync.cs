@@ -28,6 +28,7 @@ public sealed class CloudSync
         using var api = Api();
         var auth = new MirrorAuth(api, _sec, secretsSave, _log);
         var src = Source(api, auth);
+        if (withSchema && (await Offw.DirtyAsync(_conn, ct)).Count > 0) { withSchema = false; _log("تطابق البنية مستني رفع الأوراق المسجّلة أوفلاين"); }   // تغيير أعمدة تحت أوراق معلّقة ممكن يكسر رجوعها
         bool schemaDone = false; int seedRows = 0, left = 0, days = 0; SchemaSync.Result? ss = null; var rightsDone = false; var seedErr = new List<string>();
         try
         {
@@ -84,6 +85,7 @@ public sealed class CloudSync
                 var res = await ds.CatchUpAsync(src, DateOnly.FromDateTime(Scheduler.NowCairo()), null, ct);
                 days = res.Count;
                 await VerifyAsync(src, ds, ct);
+                if (seedErr.Count == 0 && !_test) await Offw.Create(_cfg, _sec, _log).ReapplyAsync(ct);   // أوراق رجعت من السجل بعد استرجاع نسخة ⇒ تتطبّق على البيانات المحدّثة
             }
             else if (withDays) _log("الفرق اليومي مستني البذرة تخلص الأول");
             if (!rightsDone) await PullRightsAsync(src, ct);   // كل مزامنة (نداء واحد): صلاحية اتسحبت أونلاين ما تفضلش مفتوحة هنا لحد تطابق البنية
@@ -134,17 +136,23 @@ public sealed class CloudSync
     // ── (0.2.5) فحص التطابق: عدد صفوف كل جدول على الجهاز مقابل آخر نسخة ليلية على السحابة ──
     public sealed record Diff(string Table, long Cloud, long Local);
     /// <summary>Stale = الجهاز لسه ما وصلش لنفس ليلة السحابة ⇒ الفروق ممكن تكون فرق الأيام بس.</summary>
-    public sealed record Check(string AsOf, bool Stale, int Tables, long Rows, List<Diff> Bad, List<string> Missing);
+    public sealed record Check(string AsOf, bool Stale, int Tables, long Rows, List<Diff> Bad, List<string> Missing, bool Live);
     async Task<Check?> VerifyAsync(CloudDeltaSource src, DeltaSync ds, CancellationToken ct)
     {
+        if (await LiveCheckAsync(src, ds, ct) is Check lv) return lv;
         if (src.AsOf is not DateOnly asOf || src.Counts.Count == 0) return null;
         var want = src.Counts.Where(x => !_cfg.ExcludeTables.Contains(x.Key)).OrderBy(x => x.Key, StringComparer.Ordinal).ToList();
         var have = await ds.LocalCountsAsync(want.Select(x => x.Key), ct);
         var bad = want.Where(x => have[x.Key] >= 0 && have[x.Key] != x.Value).Select(x => new Diff(x.Key, x.Value, have[x.Key])).ToList();
+        var held = await Offw.DirtyAsync(_conn, ct); bad.RemoveAll(b => held.Contains(b.Table));   // مختلف بسبب أوراق لسه ما اترفعتش — مش خطأ مزامنة
         var missing = want.Where(x => have[x.Key] < 0).Select(x => x.Key).ToList();   // جدول في النسخة الليلية وبنيته مش على الجهاز (اتمسح من السحابة أو لسه ما اتعملش) — بيتقال لوحده
-        var res = new Check(asOf.ToString("yyyy-MM-dd"), await ds.CursorAsync() != asOf, want.Count - missing.Count, have.Values.Where(x => x > 0).Sum(), bad, missing);
+        return await SaveCheckAsync(new Check("ليلة " + asOf.ToString("yyyy-MM-dd"), await ds.CursorAsync() != asOf, want.Count - missing.Count, have.Values.Where(x => x > 0).Sum(), bad, missing, false));
+    }
+    async Task<Check> SaveCheckAsync(Check res)
+    {
+        var (bad, missing) = (res.Bad, res.Missing);
         await SetStateAsync("verify", new { at = Scheduler.NowCairo().ToString("yyyy-MM-dd HH:mm"), as_of = res.AsOf, stale = res.Stale, tables = res.Tables, rows = res.Rows, missing = missing.Count, bad = bad.Count, list = bad.Take(50) });
-        _log(bad.Count == 0 ? $"فحص التطابق ✓ {res.Tables} جدول · {res.Rows:N0} صف — زي نسخة السحابة ليلة {res.AsOf}" : $"فحص التطابق ⚠ {bad.Count} جدول مختلف من {res.Tables}: " + string.Join(" · ", bad.Take(5).Select(b => $"{b.Table} {b.Local}/{b.Cloud}")));
+        _log(bad.Count == 0 ? $"فحص التطابق ✓ {res.Tables} جدول · {res.Rows:N0} صف — زي السحابة {res.AsOf}" : $"فحص التطابق ⚠ {bad.Count} جدول مختلف من {res.Tables}: " + string.Join(" · ", bad.Take(5).Select(b => $"{b.Table} {b.Local}/{b.Cloud}")));
         if (missing.Count > 0) _log($"فحص التطابق: {missing.Count} جدول مش موجود على الجهاز: " + string.Join(" · ", missing.Take(8)));
         return res;
     }
@@ -157,13 +165,68 @@ public sealed class CloudSync
     public async Task<Check?> RepairAsync(IEnumerable<Diff> bad, Action secretsSave, CancellationToken ct = default)
     {
         using var api = Api(); var src = Source(api, secretsSave);
+        var held = await Offw.DirtyAsync(_conn, ct); bad = bad.Where(b => !held.Contains(b.Table)).ToList();
         var ds = new DeltaSync(_conn, _cfg.ExcludeTables, _log);
+        if (await LiveOnAsync(src, ct))   // (0.3.0) التحديث المستمر شغال ⇒ مسح مؤشر الجدول المختلف بس، والدورة الجاية بتقارن مفاتيحه بالسحابة وتجيب الناقص وتشيل الزيادة
+        {
+            await using (var c = new NpgsqlConnection(_conn)) { await c.OpenAsync(ct); await using var cmd = new NpgsqlCommand("delete from mirror.state where k = any ($1)", c); cmd.Parameters.AddWithValue(bad.Select(b => "live:" + b.Table).ToArray()); await cmd.ExecuteNonQueryAsync(ct); }
+            return await VerifyAsync(src, ds, ct);
+        }
         foreach (var b in bad.Where(b => b.Local >= 0 && !_cfg.ExcludeTables.Contains(b.Table)))
         {
             await ds.ResetSeedAsync(b.Table, b.Local > b.Cloud, ct);
             while (!(await ds.SeedTableAsync(src, b.Table, 100000, 500, ct)).done) ct.ThrowIfCancellationRequested();
         }
         await src.SeedTablesAsync(ct); return await VerifyAsync(src, ds, ct);
+    }
+
+    // ── (0.3.0) التحديث كل دقيقة ──
+    static bool NoLive(CloudApiException e) => e.Status == 404 || e.Code is "PGRST202" or "42883";   // ملف 782 لسه ما اتطبّقش على السحابة
+    /// <summary>دورة واحدة. St = off لو السحابة ما عندهاش mirror_live أو المفتاح مقفول. Bytes = حجم الردود (سقف اليوم).</summary>
+    public async Task<(LiveSync.Result r, long bytes)> LiveAsync(Action secretsSave, CancellationToken ct = default)
+    {
+        using var api = Api(); var src = Source(api, secretsSave);
+        try { return (await LiveAsync(src, ct), api.BytesIn); } finally { LiveBytes = api.BytesIn; }
+    }
+    public long LiveBytes { get; private set; }   // حجم آخر دورة حتى لو فشلت (السقف اليومي)
+    async Task<LiveSync.Result> LiveAsync(CloudDeltaSource src, CancellationToken ct)
+    {
+        try { return await new LiveSync(_conn, _cfg.ExcludeTables, _log).RunAsync((fn, a) => src.CallAsync(fn, a, ct), ct); }
+        catch (CloudApiException e) when (NoLive(e)) { return new("off", 0, 0, 0, 0); }
+    }
+    async Task<bool> LiveOnAsync(CloudDeltaSource src, CancellationToken ct) => _cfg.LiveRefresh && await CountsAsync(src, Array.Empty<string>(), ct) != null;
+    static async Task<Dictionary<string, long>?> CountsAsync(CloudDeltaSource src, string[]? only, CancellationToken ct)
+    {
+        var res = new Dictionary<string, long>(StringComparer.Ordinal); string after = "";
+        try
+        {
+            while (true)
+            {
+                using var d = await src.CallAsync("mirror_live_counts", new { p_after = after, p_only = only }, ct); var r = d.RootElement;
+                if (r.ValueKind != JsonValueKind.Object || !r.TryGetProperty("t", out var t)) return null;
+                foreach (var p in t.EnumerateObject()) res[p.Name] = p.Value.GetInt64();
+                if (!r.TryGetProperty("next", out var nx) || nx.ValueKind != JsonValueKind.String) return res;
+                after = nx.GetString()!;
+            }
+        }
+        catch (CloudApiException e) when (NoLive(e)) { return null; }
+    }
+    /// <summary>الفحص مقابل السحابة دلوقتي (مش نسخة الليلة): دورة تحديث ⇒ عدّ ⇒ المختلف بس يتراجع مرة كمان بعد 12 ث (إحصائيات السحابة بتتأخر ثواني).</summary>
+    async Task<Check?> LiveCheckAsync(CloudDeltaSource src, DeltaSync ds, CancellationToken ct)
+    {
+        if (!_cfg.LiveRefresh || (await LiveAsync(src, ct)).St is "off" or "wait") return null;
+        var want = await CountsAsync(src, null, ct); if (want == null) return null;
+        foreach (var x in _cfg.ExcludeTables.Concat(await Offw.DirtyAsync(_conn, ct))) want.Remove(x);
+        var have = await ds.LocalCountsAsync(want.Keys, ct); var bad = want.Keys.Where(t => have[t] >= 0 && have[t] != want[t]).ToArray();
+        for (int i = 0; i < 2 && bad.Length > 0; i++)
+        {
+            await Task.Delay(_test ? 1200 : 12000, ct); await LiveAsync(src, ct);
+            foreach (var kv in await CountsAsync(src, bad, ct) ?? new()) want[kv.Key] = kv.Value;
+            foreach (var kv in await ds.LocalCountsAsync(bad, ct)) have[kv.Key] = kv.Value;
+            bad = bad.Where(t => have[t] != want[t]).ToArray();
+        }
+        var missing = want.Keys.Where(t => have[t] < 0).OrderBy(t => t, StringComparer.Ordinal).ToList();
+        return await SaveCheckAsync(new Check(Scheduler.NowCairo().ToString("yyyy-MM-dd HH:mm"), false, want.Count - missing.Count, have.Values.Where(x => x > 0).Sum(), bad.OrderBy(t => t, StringComparer.Ordinal).Select(t => new Diff(t, want[t], have[t])).ToList(), missing, true));
     }
 
     async Task<bool> SchemaSyncDueAsync(string cloudVer, bool force)

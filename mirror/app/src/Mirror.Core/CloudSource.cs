@@ -7,7 +7,7 @@ using System.Text.Json;
 
 namespace Mirror;
 
-public sealed class CloudApiException : Exception { public int Status { get; } public string Code { get; } public CloudApiException(int status, string code, string msg) : base(msg) { Status = status; Code = code; } }
+public sealed class CloudApiException : Exception { public int Status { get; } public string Code { get; } public string Text { get; init; } = ""; public CloudApiException(int status, string code, string msg) : base(msg) { Status = status; Code = code; } }   // Text = رسالة الخادم كاملة لوحدها
 
 /// <summary>نداءات RPC على PostgREST السحابي (أو محلي للاختبار) — apikey = anon، Authorization = JWT (anon أو mirror).</summary>
 public sealed class CloudApi : IDisposable
@@ -18,10 +18,11 @@ public sealed class CloudApi : IDisposable
     public CloudApi(string restBase, string anon, HttpMessageHandler? handler = null)
     {
         _rest = restBase; _anon = anon;
-        _http = handler == null ? new HttpClient() : new HttpClient(handler, disposeHandler: true);
+        _http = handler == null ? new HttpClient(new HttpClientHandler { AutomaticDecompression = System.Net.DecompressionMethods.All }) : new HttpClient(handler, disposeHandler: true);
         _http.Timeout = TimeSpan.FromSeconds(90);
     }
     public string RestBase => _rest;
+    public long BytesIn { get; private set; }                     // حجم الردود بعد فك الضغط (سقف التحديث كل دقيقة بيتحسب عليه — أكبر من الخروج الفعلي)
 
     public async Task<JsonDocument> RpcAsync(string fn, object args, string? bearer, CancellationToken ct = default)
     {
@@ -30,13 +31,13 @@ public sealed class CloudApi : IDisposable
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", string.IsNullOrEmpty(bearer) ? _anon : bearer);
         req.Content = new StringContent(JsonSerializer.Serialize(args), Encoding.UTF8, "application/json");
         using var res = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
-        var body = await res.Content.ReadAsStringAsync(ct);
+        var body = await res.Content.ReadAsStringAsync(ct); BytesIn += body.Length;
         if (!res.IsSuccessStatusCode)
         {
             // رسالة PostgREST بدون أي بيانات: {code, message, hint}
             string msg = body.Length > 0 && body[0] == '{' ? (Safe(() => JsonDocument.Parse(body).RootElement.TryGetProperty("message", out var m) ? m.GetString() : null) ?? "") : "";
             string code = body.Length > 0 && body[0] == '{' ? (Safe(() => JsonDocument.Parse(body).RootElement.TryGetProperty("code", out var c) ? c.GetString() : null) ?? "") : "";
-            throw new CloudApiException((int)res.StatusCode, code, $"{fn}: HTTP {(int)res.StatusCode}" + (code.Length > 0 ? " [" + code + "]" : "") + (msg.Length > 0 ? " — " + Trunc(msg, 160) : ""));
+            throw new CloudApiException((int)res.StatusCode, code, $"{fn}: HTTP {(int)res.StatusCode}" + (code.Length > 0 ? " [" + code + "]" : "") + (msg.Length > 0 ? " — " + Trunc(msg, 160) : "")) { Text = Trunc(msg, 500) };
         }
         return JsonDocument.Parse(body.Length == 0 ? "null" : body);
     }
@@ -119,6 +120,9 @@ public sealed class CloudDeltaSource : IDeltaSource
             catch (Exception e) when (i < 3 && Transient(e, ct, timeoutToo)) { var ms = RetryBaseMs * (1 << i); _log($"{fn}: السحابة مشغولة — محاولة تانية بعد {ms / 1000} ث"); await Task.Delay(ms, ct); }
         }
     }
+
+    /// <summary>نداء مباشر بتوكن mirror (التحديث كل دقيقة) — من غير إعادة على 57014: الدورة الجاية بعد دقيقة.</summary>
+    public async Task<JsonDocument> CallAsync(string fn, object args, CancellationToken ct) => await RetryAsync(fn, args, await _auth.TokenAsync(ct), ct, timeoutToo: false);
 
     public async Task<JsonDocument> DeltaAsync(DateOnly day, CancellationToken ct)
     {

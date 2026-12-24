@@ -7,7 +7,7 @@ namespace Mirror;
 
 public sealed class MirrorConfig
 {
-    public const string Version = "0.2.5";
+    public const string Version = "0.3.0";
     public int Port { get; set; } = 18766;                         // البوابة المحلية (الواجهة بتفتح http://127.0.0.1:18766)
     public int PgPort { get; set; } = 5433;                        // Postgres المحمول
     public int PostgrestPort { get; set; } = 3001;                 // PostgREST المحلي
@@ -26,9 +26,15 @@ public sealed class MirrorConfig
     public bool BackupAfterSync { get; set; } = true;
     public bool HotRefresh { get; set; } = true;                   // تحديث ساخن كل ساعة: بصمات data_versions من السحابة (mirror_hot ⇒ {same} غالباً) — الصفوف نفسها ليلياً
     public int HotRefreshMinutes { get; set; } = 60;
+    public bool LiveRefresh { get; set; }                          // (0.3.0) تحديث الصفوف كل دقيقة (mirror_live، ملف 782) — مقفول لحد ما يتفتح من الإعدادات
+    public int LiveSeconds { get; set; } = 60;                     // الإيقاع في ساعات العمل · بالليل (12–10 القاهرة) كل 5 دقايق
+    public int LiveDailyMb { get; set; } = 60;                     // سقف اليوم ⇒ بعده كل 15 دقيقة
+    public bool OfflineWrites { get; set; }                        // الكتابة أوفلاين — مقفولة افتراضياً (Offw.cs / OffwUpload.cs)
+    public bool OfflineAutoUpload { get; set; }                    // رفع الأوراق لوحده لما النت يرجع — لازم المالك يكون داخل على السحابة في نفس التشغيل (الرمز في الذاكرة بس)
     public string PgBinDir { get; set; } = "";                     // فاضي = <base>\pgsql\bin (ويندوز) أو من PATH (لينكس)
     public string PostgrestPath { get; set; } = "";                // فاضي = <base>\postgrest\postgrest.exe أو من PATH
     public string DataDir { get; set; } = "";                      // فاضي = <base>\data\pg
+    public string EngineDir { get; set; } = "";                    // فاضي = <base>\app\engine (محرك قراءات الحسابات — mirror/engine/build.mjs)
     public string AppHtmlPath { get; set; } = "";                  // فاضي = <base>\app\index_web.html
     public string VendorDir { get; set; } = "";                    // فاضي = <base>\vendor\files
     public string MigrationsDir { get; set; } = "";                // فاضي = <base>\sql (نسخة من supabase/NNN_*.sql)
@@ -49,6 +55,7 @@ public sealed class MirrorConfig
     public string Resolve(string v, params string[] dflt) => string.IsNullOrWhiteSpace(v) ? System.IO.Path.Combine(new[] { BaseDir }.Concat(dflt).ToArray()) : v;
     [JsonIgnore] public string BackupDirR => Resolve(BackupDir, "backups");
     [JsonIgnore] public string DataDirR => Resolve(DataDir, "data", "pg");
+    [JsonIgnore] public string EngineDirR => Resolve(EngineDir, "app", "engine");
     [JsonIgnore] public string AppHtmlR => Resolve(AppHtmlPath, "app", "index_web.html");
     [JsonIgnore] public string VendorDirR => Resolve(VendorDir, "vendor", "files");
     [JsonIgnore] public string MigrationsDirR => Resolve(MigrationsDir, "sql");

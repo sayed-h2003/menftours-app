@@ -84,6 +84,7 @@ public class SchedulerTests
 }
 
 /// <summary>المزامنة على Postgres حقيقي: جدولين تجريبيين (بمفتاح أساسي ومن غيره) + جدول مستبعد — شكل bak.delta بالظبط.</summary>
+[Collection("db")]
 public class DeltaSyncDbTests : IAsyncLifetime
 {
     static readonly string? Conn = Environment.GetEnvironmentVariable("SMM_TEST_CONN");
@@ -198,6 +199,7 @@ public class DeltaSyncDbTests : IAsyncLifetime
         string Ans(string fn, JsonElement a)
         {
             if (fn == "mirror_login") return "{\"success\":true,\"token\":\"" + LocalJwt.Sign("s", "mirror", TimeSpan.FromHours(1)) + "\"}";
+            if (fn.StartsWith("mirror_live")) return "ERR404";   // سحابة من غير 782 ⇒ الفحص بنسخة الليلة
             if (fn == "mirror_schema") return "{\"items\":[],\"next\":null}";
             if (fn == "mirror_seed_tables") return seedTimeout ? "ERR57014" : "{\"as_of\":\"2026-12-21\",\"tables\":[{\"t\":\"t_sync_pk\",\"n\":3},{\"t\":\"t_sync_pk2\",\"n\":7},{\"t\":\"t_sync_ident2\",\"n\":1},{\"t\":\"t_gone\",\"n\":4}]}";
             if (fn == "mirror_pull") return a.GetProperty("p_day").GetString() == "2026-12-21" ? "{\"day\":\"2026-12-21\",\"end\":[],\"put\":[{\"t\":\"t_sync_pk\",\"k\":\"3\",\"r\":{\"id\":3,\"name\":\"جديد\"}}],\"next\":null}" : "{\"pending\":true}";

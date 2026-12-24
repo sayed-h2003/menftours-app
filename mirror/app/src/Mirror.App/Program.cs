@@ -182,7 +182,7 @@ sealed class MainForm : Form
         _logPath = Path.Combine(cfg.BaseDir, "mirror.log");
         _sec = LocalSecrets.LoadOrCreate(Path.Combine(cfg.BaseDir, "secrets.dat"), new Dpapi(), Log);
         _pg = new PostgresService(cfg, Log); _pr = new PostgrestService(cfg, Log);
-        _online = new OnlineMonitor(cfg, on => { Log(on ? "🟢 متصل بالسحابة" : "🔴 أوفلاين — النسخة المحلية للعرض بس"); try { if (IsHandleCreated) BeginInvoke(new Action(Paint2)); } catch { }
+        _online = new OnlineMonitor(cfg, on => { Log(on ? "🟢 متصل بالسحابة" : "🔴 أوفلاين — النسخة المحلية " + (cfg.OfflineWrites ? "شغالة والتسجيل متاح" : "للعرض بس")); try { if (IsHandleCreated) BeginInvoke(new Action(Paint2)); } catch { }
             // الجهاز اتفتح من غير نت والمزامنة اتأجّلت ⇒ تتعمل أول ما النت يرجع (مش بكرة)
             if (on && _sched != null && !_quit && !_state.LastSync.StartsWith(Scheduler.NowCairo().ToString("yyyy-MM-dd"))) _ = Task.Run(() => RunSyncAsync(false)); });
         WinPath.Warn = Log;
@@ -223,7 +223,7 @@ sealed class MainForm : Form
         _tray.ContextMenuStrip.Items.Add("خروج", null, (_, _) => { _quit = true; Close(); });
         _tray.DoubleClick += (_, _) => OpenApp();
         _verTimer.Tick += (_, _) => { if (_online.Online && _gw != null && _online.CloudVersion.Length > 0 && UpdateService.CompareVer(_online.CloudVersion, _gw.HtmlVersion()) > 0) _ = RunUpdateAsync("إصدار جديد " + _online.CloudVersion); }; _verTimer.Start();
-        _t.Tick += (_, _) => Paint2(); _t.Start();
+        _t.Tick += (_, _) => Paint2(); _t.Start(); _liveTimer.Tick += (_, _) => _ = RunLiveAsync(); _liveTimer.Start();
         Shown += (_, _) => { Paint2(); if (!FirstRun()) return; _ = StartServicesAsync(); };
         Log("البرنامج اشتغل · الإعدادات: " + cfg.Path);
     }
@@ -275,7 +275,7 @@ sealed class MainForm : Form
             await DbInit.EnsureLocalAsync(_cfg, _sec); _state.RightsKnown = await init.RightsKnownAsync();
             if (_state.LastSync.Length == 0) _state.LastSync = await init.LastSyncAsync(); _verify = await VerifyTextAsync();
             if (!await _pr.StartAsync(_sec.AuthenticatorPw, _sec.GatewaySecret)) { SetupFailed(); return; }
-            if (_gw == null) { _gw = new Gateway(_cfg, _sec, State, Log); await _gw.StartAsync(); }
+            if (_gw == null) { _gw = new Gateway(_cfg, _sec, State, Log, Offw.Create(_cfg, _sec, Log)); await _gw.StartAsync(); }
             _online.Start();
             if (CloudSync.Configured(_cfg, _sec) && !await init.SchemaSeededAsync())
             {
@@ -326,7 +326,7 @@ sealed class MainForm : Form
         {
             await using var c = new Npgsql.NpgsqlConnection(DeltaSync.Conn(_cfg, _sec)); await c.OpenAsync(); await using var cmd = new Npgsql.NpgsqlCommand("select v ->> 'bad', v ->> 'tables', v ->> 'as_of', v ->> 'missing' from mirror.state where k = 'verify'", c); await using var r = await cmd.ExecuteReaderAsync();
             if (!await r.ReadAsync()) return "";
-            return r.GetString(0) == "0" ? $"✓ متطابقة مع السحابة ({r.GetString(1)} جدول) — نسخة ليلة {r.GetString(2)}" + (r.GetString(3) == "0" ? "" : $" · {r.GetString(3)} جدول مش موجود هنا") : $"⚠ {r.GetString(0)} جدول مختلف — اضغط «فحص التطابق»";
+            return r.GetString(0) == "0" ? $"✓ متطابقة مع السحابة ({r.GetString(1)} جدول) — {r.GetString(2)}" + (r.GetString(3) == "0" ? "" : $" · {r.GetString(3)} جدول مش موجود هنا") : $"⚠ {r.GetString(0)} جدول مختلف — اضغط «فحص التطابق»";
         }
         catch { return ""; }
     }
@@ -341,7 +341,7 @@ sealed class MainForm : Form
             Log("فحص التطابق: بنعدّ الجداول…"); var cs = new CloudSync(_cfg, _sec, Log); var r = await cs.CheckAsync(SaveSecrets);
             if (r == null) { Theme.Ask(this, "السحابة ما ردّتش بالأعداد — جرّب بعد شوية.", "فحص التطابق", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
             if (r.Bad.Count == 0) { Theme.Ask(this, Same(r), "فحص التطابق", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
-            if (r.Stale) { Theme.Ask(this, $"الجهاز لسه ما وصلش لنسخة ليلة {r.AsOf}.\n\nاضغط «مزامنة الآن» الأول، وبعدها افحص تاني.", "فحص التطابق", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+            if (r.Stale) { Theme.Ask(this, $"الجهاز لسه ما وصلش لنسخة {r.AsOf}.\n\nاضغط «مزامنة الآن» الأول، وبعدها افحص تاني.", "فحص التطابق", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
             var list = string.Join("\n", r.Bad.Take(12).Select(b => $"• {b.Table}: هنا {Math.Max(0, b.Local):N0} — السحابة {b.Cloud:N0}")) + (r.Bad.Count > 12 ? $"\n… و{r.Bad.Count - 12} كمان" : "");
             if (Theme.Ask(this, $"{r.Tables - r.Bad.Count} جدول متطابق، و{r.Bad.Count} مختلف:\n\n{list}\n\nتصلّح المختلف دلوقتي؟", "فحص التطابق") != DialogResult.Yes) return;
             var r2 = await cs.RepairAsync(r.Bad, SaveSecrets);
@@ -349,10 +349,11 @@ sealed class MainForm : Form
         }
         catch (Exception e) { Log("فحص التطابق: " + e.Message); if (!_quit) Theme.Ask(this, "الفحص ما كملش: " + e.Message, "فحص التطابق", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
         finally { _verify = await VerifyTextAsync(); Interlocked.Exchange(ref _syncing, 0); Paint2(); }
-        static string Same(CloudSync.Check c) => $"كل حاجة متطابقة ✓\n\n{c.Tables} جدول · {c.Rows:N0} صف — زي نسخة السحابة ليلة {c.AsOf}." + (c.Missing.Count == 0 ? "" : $"\n\nو{c.Missing.Count} جدول مش موجود على الجهاز: " + string.Join("، ", c.Missing.Take(8)));
+        static string Same(CloudSync.Check c) => $"كل حاجة متطابقة ✓\n\n{c.Tables} جدول · {c.Rows:N0} صف — زي السحابة {c.AsOf}." + (c.Missing.Count == 0 ? "" : $"\n\nو{c.Missing.Count} جدول مش موجود على الجهاز: " + string.Join("، ", c.Missing.Take(8)));
     }
     async Task RunSyncAsync(bool manual)
     {
+        for (int i = 0; _living && i < 120; i++) await Task.Delay(1000);   // دورة تحديث الدقيقة شغالة ⇒ نستناها (المزامنة ما تتفوّتش)
         if (Interlocked.Exchange(ref _syncing, 1) == 1) { if (manual) Log("المزامنة شغّالة بالفعل"); return; }
         try
         {
@@ -373,6 +374,28 @@ sealed class MainForm : Form
         finally { Interlocked.Exchange(ref _syncing, 0); Paint2(); }
     }
     int _updating;
+    // (0.3.0) التحديث كل دقيقة: الإيقاع والسقف في LivePace، والمزامنة/الاسترجاع شغالين ⇒ الدورة تتأجّل
+    volatile bool _living; LivePace? _pace; string _liveNote = ""; readonly System.Windows.Forms.Timer _liveTimer = new() { Interval = 20000 };
+    async Task RunLiveAsync()
+    {
+        if (!_cfg.LiveRefresh) return; if (_pace == null) { if (!_pg.Up) return; var np = new LivePace(_cfg); try { await np.LoadAsync(DeltaSync.Conn(_cfg, _sec)); } catch { return; } _pace ??= np; }   // القاعدة لسه بتتجهّز ⇒ الدقة الجاية
+        var now = Scheduler.NowCairo(); if (_quit || !_pg.Up || !_online.Online || !CloudSync.Configured(_cfg, _sec) || !_pace.Due(now) || Interlocked.Exchange(ref _syncing, 1) == 1) return;
+        _living = true; bool ok = false; var cs = new CloudSync(_cfg, _sec, Log);
+        try
+        {
+            var (r, _) = await Task.Run(() => cs.LiveAsync(SaveSecrets)); ok = r.St is "same" or "ok";
+            if (r.Tables > 0) Log($"تحديث: {r.Puts} صف في {r.Tables} جدول" + (r.Dels > 0 ? $" · {r.Dels} اتحذف" : ""));
+            _liveNote = ok ? (_pace.Capped ? "وصلنا لسقف التحديث النهاردة — كل 15 دقيقة" : "") : "";
+        }
+        catch (Exception e) { Log("تحديث كل دقيقة: " + e.Message); }
+        finally { _pace.Done(Scheduler.NowCairo(), ok, cs.LiveBytes); try { if (cs.LiveBytes > 0) await _pace.SaveAsync(DeltaSync.Conn(_cfg, _sec)); } catch { } Interlocked.Exchange(ref _syncing, 0); _living = false; Paint2(); }
+    }
+    /// <summary>سطر «آخر تحديث» على الكارت — فاضي لو التحديث المستمر لسه ما اشتغلش من السحابة.</summary>
+    string LiveText()
+    {
+        if (_pace?.LastOk is not DateTime at) return "";
+        var s = (int)Math.Max(0, (Scheduler.NowCairo() - at).TotalSeconds); return "آخر تحديث من " + (s < 90 ? s + " ثانية" : s / 60 + " دقيقة") + (_liveNote.Length > 0 ? " · " + _liveNote : "");
+    }
     /// <summary>التطابق التلقائي: بعد المزامنة الليلية وعند اكتشاف إصدار سحابي جديد — واجهة + ملفات SQL (الفشل يظهر في بطاقة البوابة والسجل).</summary>
     async Task RunUpdateAsync(string why)
     {
@@ -417,7 +440,7 @@ sealed class MainForm : Form
     void OpenApp()
     {
         if (_gw == null) { Theme.Ask(this, "الخدمات لسه ما اشتغلتش — استنى شوية أو اضغط «تشغيل الخدمات».", Text, MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
-        if (_appWin == null || _appWin.IsDisposed) { _appWin = new AppWindow(_cfg, _online); _appWin.Show(); } else { _appWin.WindowState = FormWindowState.Normal; _appWin.Activate(); }
+        if (_appWin == null || _appWin.IsDisposed) { _appWin = new AppWindow(_cfg, _online, () => _gw?.HasPapers == true); _appWin.Show(); } else { _appWin.WindowState = FormWindowState.Normal; _appWin.Activate(); }
     }
     public void ShowMe() { _shownOnce = true; Show(); WindowState = FormWindowState.Normal; Activate(); }
     protected override void OnFormClosing(FormClosingEventArgs e)
@@ -442,8 +465,8 @@ sealed class MainForm : Form
         _cGw.Set(_gw == null ? St.Off : !_state.RightsKnown || _state.SqlFailed > 0 ? St.Warn : St.Ok, _gw != null ? (!_state.RightsKnown ? "شغالة · الشاشات مقفولة (صلاحياتها لسه ما وصلتش من السحابة)" : _state.SqlFailed > 0 ? $"شغالة · {_state.SqlFailed} عنصر مخطط/SQL فاشل" : "شغالة") : "واقفة",
             _cfg.LocalUrl + (_gw != null && _gw.HtmlVersion().Length > 0 ? " · واجهة " + _gw.HtmlVersion() : "") + (_online.CloudVersion.Length > 0 ? " · السحابة " + _online.CloudVersion : "") + (_state.UpdateNote.Length > 0 ? " · " + _state.UpdateNote : ""));
         _cNet.Set(_cfg.CloudUrl.Length == 0 ? St.Warn : _online.Online ? St.Ok : St.Err, _cfg.CloudUrl.Length == 0 ? "مش متضبّطة" : _online.Online ? "متصل" : "أوفلاين",
-            _cfg.CloudUrl.Length == 0 ? "افتح «الإعدادات» واكتب رابط البرنامج" : _online.Online ? "بتشتغل أونلاين زي كل يوم، ونسخة الجهاز بتتحدّث كل ليلة" + (_online.CloudVersion.Length > 0 ? " · إصدار السحابة " + _online.CloudVersion : "") : "عرض بس من بيانات الجهاز لحد ما النت يرجع");
-        _cSync.Set(_state.LastSync.Length > 0 ? St.Ok : St.Warn, _state.LastSync.Length > 0 ? "حتى " + _state.LastSync : "لسه", _verify.Length > 0 ? _verify : "لوحدها كل ليلة الساعة " + _cfg.SyncTime + "، أو أول ما تفتح الجهاز");
+            _cfg.CloudUrl.Length == 0 ? "افتح «الإعدادات» واكتب رابط البرنامج" : _online.Online ? "بتشتغل أونلاين زي كل يوم، ونسخة الجهاز بتتحدّث كل ليلة" + (_online.CloudVersion.Length > 0 ? " · إصدار السحابة " + _online.CloudVersion : "") : _cfg.OfflineWrites ? "التسجيل متاح على الجهاز ويُرفع عند عودة الإنترنت" : "عرض بس من بيانات الجهاز لحد ما النت يرجع");
+        _cSync.Set(_state.LastSync.Length > 0 ? St.Ok : St.Warn, _state.LastSync.Length > 0 ? "حتى " + _state.LastSync : "لسه", _verify.Length > 0 || LiveText().Length > 0 ? string.Join(" · ", new[] { LiveText(), _verify }.Where(x => x.Length > 0)) : "لوحدها كل ليلة الساعة " + _cfg.SyncTime + "، أو أول ما تفتح الجهاز");
         var lb = LastBackupDay();
         _cBk.Set(lb == null ? St.Warn : lb == DateOnly.FromDateTime(DateTime.Now) ? St.Ok : St.Warn, lb?.ToString("yyyy-MM-dd") ?? "لسه مفيش", _cfg.BackupDirR);
         _bStop.Enabled = _gw != null || _pg.Up; _bOpen.Enabled = _gw != null;
@@ -453,10 +476,10 @@ sealed class MainForm : Form
 /// <summary>نافذة البرنامج نفسه: WebView2 على البوابة المحلية (أوفلاين) أو على رابط السحابة (متصل) حسب Mode — مع شريط حالة فوق.</summary>
 sealed class AppWindow : Form
 {
-    readonly MirrorConfig _cfg; readonly OnlineMonitor _online; readonly WebView2 _web = new() { Dock = DockStyle.Fill }; readonly Label _bar; bool _onCloud; readonly System.Windows.Forms.Timer _t = new() { Interval = 5000 };
-    public AppWindow(MirrorConfig cfg, OnlineMonitor online)
+    readonly MirrorConfig _cfg; readonly OnlineMonitor _online; readonly WebView2 _web = new() { Dock = DockStyle.Fill }; readonly Label _bar; bool _onCloud, _review; readonly Func<bool> _papers; readonly System.Windows.Forms.Timer _t = new() { Interval = 5000 };
+    public AppWindow(MirrorConfig cfg, OnlineMonitor online, Func<bool> papers)
     {
-        _cfg = cfg; _online = online; Theme.Rtl(this); int P(int v) => Theme.P(v);
+        _papers = papers; _cfg = cfg; _online = online; Theme.Rtl(this); int P(int v) => Theme.P(v);
         Text = "Smart Manager Pro — " + Theme.Name; ClientSize = Theme.Fit(1280, 820); WindowState = FormWindowState.Maximized;
         _bar = new Label { Dock = DockStyle.Top, Height = P(28), TextAlign = ContentAlignment.MiddleCenter, Font = Theme.Small, RightToLeft = RightToLeft.Yes };
         Controls.Add(_web); Controls.Add(_bar);
@@ -478,10 +501,10 @@ sealed class AppWindow : Form
             }
         };
         // التحويل بين الأونلاين والمحلي بإيد المستخدم (ضغطة على الشريط): التحويل التلقائي كان ممكن يضيّع شاشة نصها مكتوب مع أي قطعة نت قصيرة
-        _bar.Cursor = Cursors.Hand; _bar.Click += (_, _) => { if (ShouldUseCloud() != _onCloud) Navigate(ShouldUseCloud()); };
+        _bar.Cursor = Cursors.Hand; _bar.Click += (_, _) => { if (_review) _review = false; else if (_onCloud && ShouldUseCloud() && _papers()) _review = true; if (ShouldUseCloud() != _onCloud) Navigate(ShouldUseCloud()); };
         _t.Tick += (_, _) => PaintBar(); _t.Start(); FormClosed += (_, _) => _t.Dispose();
     }
-    bool ShouldUseCloud() => _cfg.AppPageUrl.Length > 0 && (_cfg.Mode == "cloud" || (_cfg.Mode == "auto" && _online.Online));
+    bool ShouldUseCloud() => !_review && _cfg.AppPageUrl.Length > 0 && (_cfg.Mode == "cloud" || (_cfg.Mode == "auto" && _online.Online));
     void Navigate() => Navigate(ShouldUseCloud());
     void Navigate(bool cloud)
     {
@@ -499,8 +522,11 @@ sealed class AppWindow : Form
             _bar.Text = _onCloud ? "🔴 النت مقطوع — اضغط هنا للتحويل للنسخة المحلية (عرض بس)" : "🟢 النت رجع — اضغط هنا للرجوع للبرنامج الأونلاين";
             _bar.BackColor = _onCloud ? Color.FromArgb(0xfe, 0xe2, 0xe2) : Color.FromArgb(0xdc, 0xfc, 0xe7); _bar.ForeColor = _onCloud ? Theme.Err : Theme.Ok; return;
         }
+        // الأوراق بتتراجع وتترفع من الصفحة المحلية ⇒ الشريط هو الباب ليها وانت أونلاين
+        if (_review) { _bar.Text = "مراجعة الأوراق المسجّلة دون اتصال. اضغط هنا للعودة إلى البرنامج عبر الإنترنت"; _bar.BackColor = Color.FromArgb(0xfe, 0xf3, 0xc7); _bar.ForeColor = Theme.Warn; return; }
+        if (_onCloud && _papers()) { _bar.Text = "🟢 متصل. توجد أوراق مسجّلة دون اتصال لم تُرفع بعد، اضغط هنا لمراجعتها ورفعها"; _bar.BackColor = Color.FromArgb(0xfe, 0xf3, 0xc7); _bar.ForeColor = Theme.Warn; return; }
         if (_onCloud) { _bar.Text = "🟢 متصل — بتشتغل على السحابة · النسخة المحلية بتتحدّث في الخلفية"; _bar.BackColor = Color.FromArgb(0xdc, 0xfc, 0xe7); _bar.ForeColor = Theme.Ok; }
-        else { _bar.Text = (_online.Online ? "🟡 النسخة المحلية (وضع محلي)" : "🔴 أوفلاين") + " — للعرض بس من بيانات الجهاز · التسجيل من البرنامج الأونلاين"; _bar.BackColor = Color.FromArgb(0xfe, 0xf3, 0xc7); _bar.ForeColor = Theme.Warn; }
+        else { _bar.Text = (_online.Online ? "🟡 النسخة المحلية (وضع محلي)" : "🔴 أوفلاين") + (_cfg.OfflineWrites ? " — ما تسجّله يُحفظ على هذا الجهاز ثم يُرفع بعد مراجعتك" : " — للعرض بس من بيانات الجهاز · التسجيل من البرنامج الأونلاين"); _bar.BackColor = Color.FromArgb(0xfe, 0xf3, 0xc7); _bar.ForeColor = Theme.Warn; }
     }
 }
 
@@ -509,7 +535,7 @@ sealed class SettingsForm : Form
 {
     readonly MirrorConfig _cfg; readonly LocalSecrets _sec; readonly Action _saveSec;
     readonly TextBox _dir = new(), _page = new(), _url = new(), _anon = new(), _time = new(), _muser = new(), _mpw = new() { UseSystemPasswordChar = true }; readonly NumericUpDown _days = new() { Minimum = 3, Maximum = 3650 }, _months = new() { Minimum = 0, Maximum = 120 };
-    readonly ComboBox _mode = new() { DropDownStyle = ComboBoxStyle.DropDownList }; readonly CheckBox _auto = new() { Text = "تشغيل تلقائي مع ويندوز (جنب الساعة)", AutoSize = true }, _missed = new() { Text = "لو الجهاز كان قافل وقت المزامنة ⇒ اعملها عند أول فتح", AutoSize = true }, _bkAfter = new() { Text = "النسخة اليومية بعد المزامنة مباشرة", AutoSize = true };
+    readonly ComboBox _mode = new() { DropDownStyle = ComboBoxStyle.DropDownList }; readonly CheckBox _auto = new() { Text = "تشغيل تلقائي مع ويندوز (جنب الساعة)", AutoSize = true }, _missed = new() { Text = "لو الجهاز كان قافل وقت المزامنة ⇒ اعملها عند أول فتح", AutoSize = true }, _bkAfter = new() { Text = "النسخة اليومية بعد المزامنة مباشرة", AutoSize = true }, _live = new() { Text = "تحديث بيانات الجهاز كل دقيقة أثناء الاتصال", AutoSize = true }, _offw = new() { Text = "السماح بالتسجيل دون اتصال (للمالك والمدير)", AutoSize = true };
     public SettingsForm(MirrorConfig cfg, LocalSecrets sec, Action saveSec)
     {
         _cfg = cfg; _sec = sec; _saveSec = saveSec; Theme.Rtl(this); int P(int v) => Theme.P(v);
@@ -526,7 +552,7 @@ sealed class SettingsForm : Form
         }
         _dir.Text = cfg.BackupDir; _page.Text = cfg.AppPageUrl; _url.Text = cfg.CloudUrl; _anon.Text = cfg.CloudAnon; _time.Text = cfg.SyncTime; _days.Value = Math.Clamp(cfg.RetentionDays, 3, 3650); _months.Value = Math.Clamp(cfg.MonthlyKeepMonths, 0, 120);
         _mode.Items.AddRange(new object[] { "auto — متصل: السحابة · أوفلاين: المحلي", "local — المحلي دايماً (قراءة فقط)", "cloud — السحابة دايماً" }); _mode.SelectedIndex = cfg.Mode == "local" ? 1 : cfg.Mode == "cloud" ? 2 : 0;
-        _auto.Checked = cfg.AutoStart; _missed.Checked = cfg.SyncOnStartIfMissed; _bkAfter.Checked = cfg.BackupAfterSync;
+        _auto.Checked = cfg.AutoStart; _missed.Checked = cfg.SyncOnStartIfMissed; _bkAfter.Checked = cfg.BackupAfterSync; _live.Checked = cfg.LiveRefresh; _offw.Checked = cfg.OfflineWrites;
         var browse = Theme.Btn("اختيار…", BtnKind.Secondary, () => { using var d = new FolderBrowserDialog { Description = "فولدر النسخة اليومية (داخلي أو هارد خارجي)", UseDescriptionForTitle = true, SelectedPath = Directory.Exists(_dir.Text) ? _dir.Text : "" }; if (d.ShowDialog(this) == DialogResult.OK) _dir.Text = d.SelectedPath; }, 80);
         Row("فولدر النسخة اليومية", _dir, browse, "فاضي = فولدر backups جنب البرنامج · هارد خارجي: لو مش متوصل بيتسجّل تنبيه وبنعيد المحاولة");
         Row("الاحتفاظ (يوم)", _days, null, "النسخ الأقدم بتتمسح — عدا نسخة أول كل شهر");
@@ -540,6 +566,8 @@ sealed class SettingsForm : Form
         Row("كلمة سره", _mpw, null, "بتتخزن بصمتها (sha256) بس، مشفّرة بحساب ويندوز (DPAPI) — ما بتتبعتش لأي مكان غير دالة الدخول");
         Row("وضع التشغيل", _mode);
         Row("", _auto); Row("", _missed); Row("", _bkAfter);
+        Row("", _live, null, "يعمل بعد تفعيله على السحابة أيضاً، وإلا يبقى التحديث الليلي كما هو");
+        Row("", _offw, null, "تُحفظ العمليات على الجهاز بأرقام مؤقتة، ثم تُراجع وتُرفع عند عودة الإنترنت");
         var ok = Theme.Btn("حفظ", BtnKind.Primary, () => _ = SaveAsync(), 120); var no = Theme.Btn("إلغاء", BtnKind.Secondary, null, 100); no.DialogResult = DialogResult.Cancel;
         var bar = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = P(62), FlowDirection = FlowDirection.LeftToRight, RightToLeft = RightToLeft.Yes, Padding = new Padding(P(18), P(10), P(18), P(10)), BackColor = Color.White };
         bar.Controls.Add(ok); bar.Controls.Add(no);
@@ -563,7 +591,7 @@ sealed class SettingsForm : Form
         if (!FirstRunForm.FolderOk(_dir.Text.Trim(), out var why)) { Theme.Ask(this, why, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
         _cfg.BackupDir = _dir.Text.Trim(); _cfg.RetentionDays = (int)_days.Value; _cfg.MonthlyKeepMonths = (int)_months.Value; _cfg.SyncTime = _time.Text.Trim();
         _cfg.AppPageUrl = _page.Text.Trim(); _cfg.CloudUrl = url; _cfg.CloudAnon = an; _cfg.Mode = _mode.SelectedIndex == 1 ? "local" : _mode.SelectedIndex == 2 ? "cloud" : "auto";
-        _cfg.AutoStart = _auto.Checked; _cfg.SyncOnStartIfMissed = _missed.Checked; _cfg.BackupAfterSync = _bkAfter.Checked;
+        _cfg.AutoStart = _auto.Checked; _cfg.SyncOnStartIfMissed = _missed.Checked; _cfg.BackupAfterSync = _bkAfter.Checked; _cfg.LiveRefresh = _live.Checked; _cfg.OfflineWrites = _offw.Checked;
         var mu = _muser.Text.Trim(); var mp = _mpw.Text;
         if (mu != _sec.MirrorUser || mp.Length > 0) { _sec.MirrorUser = mu; if (mp.Length > 0) _sec.MirrorHash = LocalSecrets.Sha256Hex(mp); if (mu.Length == 0) _sec.MirrorHash = ""; _sec.CloudToken = ""; _saveSec(); }
         WinReg.AutoStart(_cfg.AutoStart);

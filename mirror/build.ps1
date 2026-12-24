@@ -50,6 +50,7 @@ Remove-Item "$app\*.pdb", "$app\*.xml" -ErrorAction SilentlyContinue
 Copy-Item -Recurse mirror\db "$app\db"; Remove-Item -Recurse -Force "$app\db\tools" -ErrorAction SilentlyContinue
 # ملفات supabase\*.sql ما بتتنسخش: البنية كلها بتيجي من السحابة في أول مزامنة
 New-Item -ItemType Directory -Force "$app\app" | Out-Null; Copy-Item index_web.html "$app\app\index_web.html"
+node mirror\engine\build.mjs "$app\app\engine"; if ($LASTEXITCODE) { throw "engine فشل (محتاج ملفات .gs و supabase\functions\gas و app في المستودع)" }   # محرك قراءات الحسابات من غير نت
 if (-not $SkipVendor) { node mirror\vendor\fetch.mjs; if ($LASTEXITCODE) { throw "vendor فشل" } }
 New-Item -ItemType Directory -Force "$app\vendor" | Out-Null; Copy-Item -Recurse mirror\vendor\files "$app\vendor\files"
 # Postgres المحمول + PostgREST (اختياري — لو مش متحطين البرنامج بيدوّر في PATH)

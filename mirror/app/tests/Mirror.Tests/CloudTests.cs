@@ -17,6 +17,7 @@ public sealed class FakeRpc : HttpMessageHandler
         Assert.Equal("anon-key", req.Headers.GetValues("apikey").Single());
         var body = Answer(fn, args);
         if (body == "ERR57014") return new HttpResponseMessage(HttpStatusCode.InternalServerError) { Content = new StringContent("{\"code\":\"57014\",\"message\":\"canceling statement due to statement timeout\"}", Encoding.UTF8, "application/json") };
+        if (body == "ERR404") return new HttpResponseMessage(HttpStatusCode.NotFound) { Content = new StringContent("{\"code\":\"PGRST202\",\"message\":\"no function\"}", Encoding.UTF8, "application/json") };
         return body.StartsWith("ERR") ? new HttpResponseMessage(HttpStatusCode.Forbidden) { Content = new StringContent("{\"message\":\"nope\"}", Encoding.UTF8, "application/json") }
                                       : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
     }

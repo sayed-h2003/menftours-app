@@ -53,7 +53,28 @@ public sealed class DbInit
         await using (var u = new Npgsql.NpgsqlCommand("insert into public.app_secrets (k, v) values ('jwt_secret', $1) on conflict (k) do update set v = excluded.v where app_secrets.v is distinct from excluded.v", c)) { u.Parameters.AddWithValue(sec.JwtSecret); await u.ExecuteNonQueryAsync(); }
         var ro = Path.Combine(cfg.BaseDir, "db", "98_read_only.sql");   // الكتابة من الواجهة على القاعدة المحلية ممنوعة لحد مرحلة الكتابة أوفلاين
         if (File.Exists(ro)) await using (var g = new Npgsql.NpgsqlCommand(await File.ReadAllTextAsync(ro), c)) await g.ExecuteNonQueryAsync();
+        await SeedPropsAsync(c, File.Exists(Path.Combine(cfg.EngineDirR, "src.txt")));
+        // الكتابة أوفلاين: الإعداد مفتوح، أو مقفول وفيه أوراق لسه مستنية (حمايتها ما بتقفش مع الإعداد)
+        var offw = Offw.Create(cfg, sec, _ => { }); var os = Path.Combine(cfg.BaseDir, "db", "96_offw.sql");
+        if (File.Exists(os) && (cfg.OfflineWrites || offw.HasOpen))
+        {
+            await using (var g = new Npgsql.NpgsqlCommand(await File.ReadAllTextAsync(os), c) { CommandTimeout = 120 }) await g.ExecuteNonQueryAsync();
+            await offw.ReconcileAsync();
+        }
         await using (var n = new Npgsql.NpgsqlCommand("notify pgrst, 'reload schema'", c)) await n.ExecuteNonQueryAsync();
+    }
+    // gas_props فيها أسرار ⇒ عمرها ما بتتنقل من السحابة. دي مفاتيح تشغيل ثابتة (من غير أسرار ولا بيانات شغل) الواجهة ودوال القراءة بيسألوا عنها؛ من غيرها الشاشات بتدوّر على Apps Script.
+    public static readonly string[] OnFlags = { "ACC_REM_PG", "AUD_DB", "DV_PG_SEEDED", "GL_ENGINE_AG", "GL_ENGINE_CL", "GL_ENGINE_CT", "GL_ENGINE_HB", "GL_ENGINE_MF", "HB_SNAP", "HB_SNAP_READ", "SUPA_AUD_FULL", "SUPA_AUD_OK", "SUPA_CFG_OK", "SUPA_ENABLED", "SUPA_GAS_OK", "SUPA_GLK_OK", "SUPA_KV_OK",
+        "SUPA_W_BK", "SUPA_W_GL", "SUPA_W_MF", "SUPA_W_VZ", "TRIPSNAP_PG", "USERS_SOT" };
+    static readonly string[] Groups = { "ministry", "core", "acc", "bookings", "visa", "misc", "glaux", "glcore", "hb", "cfg", "glkick", "audit", "audfull", "kv", "bots", "wmf", "wvz", "wbk", "wusr", "wgl" };
+    /// <summary>engine = محرك الحسابات موجود مع البرنامج ⇒ مجموعة 'gas' (الواجهة تحسب بيه جوه المتصفح بدل Apps Script).</summary>
+    public static async Task SeedPropsAsync(Npgsql.NpgsqlConnection c, bool engine)
+    {
+        await using (var q = new Npgsql.NpgsqlCommand("select to_regclass('public.gas_props') is not null", c)) if (await q.ExecuteScalarAsync() is not true) return;
+        var kv = OnFlags.ToDictionary(k => k, _ => "1"); kv["APP_TZ"] = "Africa/Cairo"; kv["GL_STORE"] = "supabase"; kv["GL_SPREADSHEET_ID"] = "local"; kv["STORE_TABLES"] = "all";   // المحرك بيطلب أي قيمة علشان يعرف إن الملف «متجهّز»؛ القراءة نفسها من القاعدة ⇒ مش بننسخ رقم الشيت الحقيقي
+        kv["STORE_INFO"] = System.Text.Json.JsonSerializer.Serialize(new { glStore = true, store = new { dv = true, groups = engine ? Groups.Append("gas").ToArray() : Groups } });
+        await using var u = new Npgsql.NpgsqlCommand("insert into public.gas_props (k, v) select * from unnest($1::text[], $2::text[]) on conflict (k) do update set v = excluded.v where gas_props.v is distinct from excluded.v", c);
+        u.Parameters.AddWithValue(kv.Keys.ToArray()); u.Parameters.AddWithValue(kv.Values.ToArray()); await u.ExecuteNonQueryAsync();
     }
     /// <summary>db/97_lockdown.sql: يسحب كل الصلاحيات ويرجّع المعروف من السحابة (mirror.acl) بس. الملف ناقص ⇒ خطأ (مش سكوت).</summary>
     public static async Task LockdownAsync(string conn, string baseDir)

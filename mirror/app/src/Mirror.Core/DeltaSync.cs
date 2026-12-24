@@ -73,7 +73,9 @@ public sealed class DeltaSync
             using var doc = await src.DeltaAsync(d, ct);
             if (doc.RootElement.TryGetProperty("off", out _)) throw new InvalidOperationException("مفتاح mirror_pull مقفول من السحابة");
             if (doc.RootElement.TryGetProperty("pending", out _)) { _log($"مزامنة {d:yyyy-MM-dd}: النسخة الليلية لسه ما اشتغلتش في السحابة — نكمل بعدين"); break; }
-            var st = await ApplyDeltaAsync(doc.RootElement, d, ct);
+            SyncStats st;
+            try { st = await ApplyDeltaAsync(doc.RootElement, d, ct); }
+            catch (OffwHoldException x) { _log($"مزامنة {d:yyyy-MM-dd} مستنية: {x.Message}"); break; }   // اليوم كله يستنى (المؤشر واحد لكل الجداول) — التحديث كل دقيقة بيكمّل باقي الجداول
             res.Add((d, st));
         }
         return res;
@@ -93,6 +95,7 @@ public sealed class DeltaSync
         await using var c = new NpgsqlConnection(_conn); await c.OpenAsync(ct);
         await using var tx = await c.BeginTransactionAsync(ct);
         await Exec(c, tx, "set local session_replication_role = replica; set local search_path = public, extensions; set local lock_timeout = '30s';");
+        var dirty = await Offw.LockDirtyAsync(c, tx, ct); if (tables.FirstOrDefault(t => dirty.Contains(t) && !_exclude.Contains(t)) is { } hold) throw new OffwHoldException(hold);
         foreach (var t in tables)
         {
             ct.ThrowIfCancellationRequested();
@@ -104,6 +107,7 @@ public sealed class DeltaSync
         }
         var ms = (int)(DateTime.UtcNow - t0).TotalMilliseconds;
         await SetStateAsync(c, tx, "sync_cursor", JsonSerializer.Serialize(new { day = day.ToString("yyyy-MM-dd"), at = DateTime.UtcNow }));
+        await Exec(c, tx, "delete from mirror.state where k like 'live:%'");   // (0.3.0) فرق الليلة = وضع 2:40 وممكن يرجّع صف أحدث ⇒ التحديث المستمر يراجع كل اللي بعد الليلة دي من الأول
         await using (var lg = new NpgsqlCommand("insert into mirror.sync_log (day, kind, puts, dels, skipped, ms, note) values ($1, 'delta', $2, $3, $4, $5, $6)", c, tx))
         { lg.Parameters.AddWithValue(day); lg.Parameters.AddWithValue(puts); lg.Parameters.AddWithValue(dels); lg.Parameters.AddWithValue(skipped); lg.Parameters.AddWithValue(ms); lg.Parameters.AddWithValue(notes.Count == 0 ? (object)DBNull.Value : string.Join(" · ", notes.Take(20))); await lg.ExecuteNonQueryAsync(ct); }
         await tx.CommitAsync(ct);
@@ -128,6 +132,7 @@ public sealed class DeltaSync
             if (rows.Count == 0) { done = true; break; }
             await using var tx = await c.BeginTransactionAsync(ct);
             await Exec(c, tx, "set local session_replication_role = replica; set local search_path = public, extensions;");
+            if ((await Offw.LockDirtyAsync(c, tx, ct)).Contains(table)) { await tx.RollbackAsync(ct); _log("بذرة " + table + " مستنية: فيه أوراق مستنية الرفع"); return (total, false); }
             var meta = await MetaAsync(c, tx, table);
             if (meta == null) { _log("بذرة: جدول مش موجود محلياً " + table); await tx.RollbackAsync(ct); return (0, true); }
             var notes = new List<string>();
@@ -142,13 +147,20 @@ public sealed class DeltaSync
         return (total, done);
     }
 
+    // ── للتحديث المستمر (LiveSync) — نفس الكتابة والحذف بالظبط ──
+    internal static string QPub(string ident) => Q(ident);
+    internal Task<(string[] pk, string[] cols, string[] ident)?> MetaPublicAsync(NpgsqlConnection c, NpgsqlTransaction tx, string t) => MetaAsync(c, tx, t);
+    internal Task<int> DeletePublicAsync(NpgsqlConnection c, NpgsqlTransaction tx, string t, (string[] pk, string[] cols, string[] ident) m, List<string> keys) => DeleteAsync(c, tx, t, m, keys);
+    internal Task<int> UpsertPublicAsync(NpgsqlConnection c, NpgsqlTransaction tx, string t, (string[] pk, string[] cols, string[] ident) m, IEnumerable<JsonElement> rows, List<string> notes) => UpsertAsync(c, tx, t, m, rows, notes);
     /// <summary>(0.2.5) إعادة بذرة جدول من الأول. wipe = فيه صفوف زيادة محلياً ⇒ يتفضّى الأول (في نفس معاملة تصفير المؤشر).</summary>
     public async Task ResetSeedAsync(string table, bool wipe, CancellationToken ct = default)
     {
         await using var c = new NpgsqlConnection(_conn); await c.OpenAsync(ct); await using var tx = await c.BeginTransactionAsync(ct);
         await Exec(c, tx, "set local session_replication_role = replica; set local search_path = public, extensions;");
+        if ((await Offw.LockDirtyAsync(c, tx, ct)).Contains(table)) throw new OffwHoldException(table);
         if (wipe && await MetaAsync(c, tx, table) != null) await Exec(c, tx, "delete from public." + Q(table));
         await SetStateAsync(c, tx, "seed:" + table, JsonSerializer.Serialize(new { k = "", at = DateTime.UtcNow }));
+        await using (var lv = new NpgsqlCommand("delete from mirror.state where k = $1", c, tx)) { lv.Parameters.AddWithValue("live:" + table); await lv.ExecuteNonQueryAsync(ct); }   // (0.3.0) البذرة = وضع آخر ليلة ⇒ التحديث المستمر يراجعه من عندها
         await tx.CommitAsync(ct);
     }
     /// <summary>عدد صفوف كل جدول على الجهاز — الجدول اللي مش موجود = -1.</summary>

@@ -5,6 +5,7 @@ using Mirror;
 using Npgsql;
 using Xunit;
 
+[Collection("db")]
 public sealed class GatewayTests : IAsyncLifetime
 {
     readonly string _dir = Path.Combine(Path.GetTempPath(), "gwt" + Guid.NewGuid().ToString("N")); readonly HttpListener _up = new(); readonly List<(string path, string auth, string apikey)> _seen = new();

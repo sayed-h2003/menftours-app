@@ -6,11 +6,12 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>Mirror</RootNamespace>
-    <Version>0.2.5</Version>
+    <Version>0.3.0</Version>
     <InvariantGlobalization>false</InvariantGlobalization>
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="Npgsql" Version="8.0.6" />
   </ItemGroup>
+  <ItemGroup><EmbeddedResource Include="offw.js" LogicalName="offw.js" /></ItemGroup>
 </Project>

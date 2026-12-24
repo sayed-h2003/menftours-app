@@ -5,6 +5,7 @@
 //   *    /rest/v1/…                ⇒ PostgREST المحلي (127.0.0.1:<PostgrestPort>) — بس برمز مستخدم موقّع محلياً وساري (أو واحدة من PreLogin) والبوابة بتوقّعه بسرها
 //   *    /functions/v1/… /storage/v1/… ⇒ متصل: تمرير للسحابة (المفتاح العام المحلي يتبدّل بمفتاح السحابة) · أوفلاين: 503 {offline:true}
 //   GET  /_mirror/status           ⇒ حالة الخدمات (من غير أسرار)
+//   GET  /_mirror/offw/list · POST /_mirror/offw/{cancel,reapply} ⇒ الأوراق المستنية الرفع (رمز مستخدم) — بس لو offlineWrites مفتوح
 // كل حاجة على 127.0.0.1 بس + Refuse() قبل أي تنفيذ: Host بمنفذ البوابة (ضد DNS rebinding) · Origin غريب أو طلب جاي من موقع تاني ⇒ 403. مفيش CORS لأي موقع.
 using System.Net;
 using System.Text;
@@ -41,8 +42,10 @@ public sealed class Gateway : IAsyncDisposable
 
     /// <summary>المفتاح العام المحلي للصفحة (الواجهة محتاجة قيمة) — لوحده ما بيفتحش غير دوال PreLogin.</summary>
     public static string AnonKey(LocalSecrets sec) => LocalJwt.Sign(sec.JwtSecret, "anon", TimeSpan.FromDays(3650));
-    public Gateway(MirrorConfig cfg, LocalSecrets sec, Func<GatewayState> state, Action<string> log)
+    readonly Offw? _offw;
+    public Gateway(MirrorConfig cfg, LocalSecrets sec, Func<GatewayState> state, Action<string> log, Offw? offw = null)
     {
+        _offw = offw;
         _cfg = cfg; _sec = sec; _anon = AnonKey(sec); _st = state; _log = log;
         _local = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false, AutomaticDecompression = DecompressionMethods.None }) { Timeout = TimeSpan.FromSeconds(120) };
         _cloud = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, AutomaticDecompression = DecompressionMethods.All }) { Timeout = TimeSpan.FromSeconds(120) };
@@ -57,10 +60,19 @@ public sealed class Gateway : IAsyncDisposable
         b.WebHost.ConfigureKestrel(o => { o.Listen(IPAddress.Loopback, _cfg.Port); o.Limits.MaxRequestBodySize = 64L * 1024 * 1024; o.AddServerHeader = false; });
         _app = b.Build();
         _app.Run(Handle);
-        await _app.StartAsync();
+        await _app.StartAsync(); if (_offw != null) _auto = new Timer(_ => _ = AutoUploadAsync(), null, 60_000, 60_000);
         _log("البوابة شغالة على " + _cfg.LocalUrl);
     }
-    public async ValueTask DisposeAsync() { if (_app != null) { try { await _app.StopAsync(TimeSpan.FromSeconds(3)); } catch { } await _app.DisposeAsync(); } _local.Dispose(); _cloud.Dispose(); }
+    /// <summary>فيه أوراق لسه ما خلصتش رفع؟ (شريط نافذة البرنامج)</summary>
+    public bool HasPapers => _offw is { HasOpen: true };
+    Timer? _auto; bool CloudSet => _cfg.CloudAnon.Length > 0 && (_cfg.CloudUrl.Length > 0 || _cfg.CloudRestUrl.Length > 0);
+    // الرفع التلقائي: الإعداد مفتوح + المالك داخل على السحابة + النت شغال، وآخر محاولة ما وقفتش على حاجة محتاجة إنسان
+    async Task AutoUploadAsync()
+    {
+        try { if (_cfg.OfflineAutoUpload && CloudSet && _offw!.LoggedIn.Length > 0 && _st().Online && _offw.Up is { Running: false, St: "idle" or "ok" or "net" } && _offw.HasOpen) await _offw.UploadAsync(() => new CloudApi(_cfg)); }
+        catch (Exception e) { _log("الرفع التلقائي: " + e.Message); }
+    }
+    public async ValueTask DisposeAsync() { _auto?.Dispose(); if (_app != null) { try { await _app.StopAsync(TimeSpan.FromSeconds(3)); } catch { } await _app.DisposeAsync(); } _local.Dispose(); _cloud.Dispose(); }
 
     async Task Handle(HttpContext ctx)
     {
@@ -84,9 +96,12 @@ public sealed class Gateway : IAsyncDisposable
             if (path == "/_mirror/status") { await Json(res, 200, Status()); return; }
             var rest = path.StartsWith("/rest/v1/", StringComparison.Ordinal) ? RestToken(req, path) : null;
             if (rest == "") { res.Headers["Cache-Control"] = "no-store"; await Json(res, 401, new { code = "PGRST301", message = "سجّل الدخول الأول", details = (string?)null, hint = (string?)null }); return; }
+            if (path.StartsWith("/_mirror/offw", StringComparison.Ordinal) && _offw is { Active: true }) { await OffwApi(ctx, path); return; }
+            if (rest is { Length: > 0 } && _offw is { Enabled: true } && req.Method == "POST" && path.StartsWith("/rest/v1/rpc/", StringComparison.Ordinal) && !PreLogin.Contains(path[13..]) && await OffwCall(ctx, path[13..].TrimEnd('/'))) return;
             if (rest != null && IsWrite(req.Method, path[9..]))
             { await Json(res, 400, new { code = "P0001", message = ReadOnlyMsg, details = (string?)null, hint = (string?)null }); return; }   // P0001 = رسالة شغل ⇒ الواجهة بتعرضها زي ما هي
             if (rest != null) { await Proxy(ctx, _local, "http://127.0.0.1:" + _cfg.PostgrestPort + req.Path.ToUriComponent()[8..], rest); return; }
+            if (path == "/functions/v1/gas" && req.Method == "GET" && req.Query.ContainsKey("web")) { await ServeEngine(ctx, req.Query["web"].ToString()); return; }   // دايماً من الجهاز (رمز الدخول المحلي السحابة ما بتقبلوش)
             if (path.StartsWith("/functions/v1/") || path.StartsWith("/storage/v1/"))
             {
                 var st = _st();
@@ -139,6 +154,69 @@ public sealed class Gateway : IAsyncDisposable
     }
     static string Trim(string s) => s.Length > 160 ? s[..160] : s;
 
+    async Task ServeEngine(HttpContext ctx, string w)
+    {
+        var res = ctx.Response; res.Headers["Cache-Control"] = "no-store"; if (!User(ctx.Request, out _)) { await Json(res, 401, new { ok = false, error = "unauthorized" }); return; }
+        var f = Path.Combine(_cfg.EngineDirR, w switch { "ver" => "ver.json", "rt" => "rt.js", "src" => "src.txt", _ => "-" }); if (!File.Exists(f)) { await Json(res, 404, new { ok = false, error = "engine" }); return; }
+        if (w != "ver") { using var v = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(_cfg.EngineDirR, "ver.json"))); res.Headers["X-Gas-H"] = v.RootElement.GetProperty(w == "rt" ? "rh" : "h").GetString(); }
+        res.ContentType = w == "ver" ? "application/json" : "text/plain; charset=utf-8"; await res.SendFileAsync(f);
+    }
+    // ── الكتابة أوفلاين (Offw.cs) ──
+    bool User(HttpRequest req, out JsonElement claims)
+    { var h = req.Headers.Authorization.ToString(); claims = default; return h.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) && LocalJwt.VerifyUser(_sec.JwtSecret, h[7..].Trim(), out claims) && claims.TryGetProperty("app_user", out var u) && u.ValueKind == JsonValueKind.String && u.GetString()!.Length > 0; }
+    // كل نسخة محلية (الكتابة مفتوحة أو مقفولة):
+    //  · navigator.onLine: الصفحة مصدرها الجهاز نفسه، ومن غير أي شبكة ويندوز بيقول false ⇒ طابور المتصفح (OFF.handle) كان بيعترض كل نداء قبل ما يوصل القاعدة المحلية
+    //  · __MIRR_ERR: القاعدة المحلية رفضت ⇒ الواجهة بتجرّب Apps Script (مش موجود هنا) ⇒ المستخدم يشوف سبب الرفض الأصلي
+    const string LocalInject = "<script>(function(){try{Object.defineProperty(navigator,'onLine',{configurable:true,get:function(){return true}})}catch(e){}var l=null,F=window.fetch;window.fetch=function(u){var p=F.apply(this,arguments);"
+        + "try{if(String((u&&u.url)||u).indexOf('/rest/v1/rpc/')>=0)p.then(function(r){if(r.status===400||r.status===403)r.clone().json().then(function(j){if(j&&j.message&&/^(P0001|42501)$/.test(j.code))l={m:j.message,at:Date.now()}},function(){})},function(){})}catch(e){}return p};"
+        + "window.__MIRR_ERR=function(){var x=l;l=null;if(x&&Date.now()-x.at<1500)return x.m;var s=(window.__SRC||[]).slice(-1)[0],w=s&&s[1]==='as'&&Date.now()-s[4]<1500?String(s[3]||''):'';return/^محلي: (?!GAS_|كتابة|فشل)/.test(w)?w.slice(6):''}})()</script>";
+    const string NoGas = "new Error('بوابة الخادم غير مضبوطة')", NoGasLocal = "new Error((window.__MIRR_ERR&&__MIRR_ERR())||'العملية دي محتاجة إنترنت — نفّذها لما النت يرجع')";
+    static bool Admin(JsonElement cl) => cl.TryGetProperty("perms", out var p) && p.ValueKind == JsonValueKind.Array && p.EnumerateArray().Any(x => x.ToString() is "admin" or "all");
+    /// <summary>true = الرد خلص هنا. false = مش كتابة معروفة ⇒ المسار العادي (PostgREST، وقفل القراءة لسه شغال).</summary>
+    async Task<bool> OffwCall(HttpContext ctx, string fn)
+    {
+        if (!User(ctx.Request, out var claims)) return false;
+        ctx.Request.EnableBuffering(1 << 20); JsonDocument body;
+        try { body = await JsonDocument.ParseAsync(ctx.Request.Body, default, ctx.RequestAborted); } catch (JsonException) { ctx.Request.Body.Position = 0; return false; }
+        using (body)
+        {
+            ctx.Request.Body.Position = 0; var (kind, why) = _offw!.Policy.Of(OffwPolicy.Key(fn, body.RootElement));
+            if (kind == OffwKind.Sys || (kind == OffwKind.Unknown && !IsWrite("POST", "rpc/" + fn))) return false;
+            Offw.Reply r;
+            if (!Admin(claims)) r = new(403, JsonSerializer.Serialize(new { code = "42501", message = "التسجيل دون اتصال متاح للمالك والمدير فقط في الفترة الحالية.", details = (string?)null, hint = (string?)null }));   // توصية 1
+            else if (kind == OffwKind.Run) r = await _offw.ExecAsync(fn, body.RootElement, claims, CancellationToken.None);   // الصفحة لو اتقفلت الأمر يكمّل أو يرجع كله
+            else r = new(400, JsonSerializer.Serialize(new { code = "P0001", message = OffwPolicy.NetMsg(why), details = (string?)null, hint = (string?)null }));
+            var res = ctx.Response; if (r.Rid != null) res.Headers["X-Offw-Rid"] = r.Rid; res.Headers["Cache-Control"] = "no-store"; res.StatusCode = r.Status; res.ContentType = "application/json; charset=utf-8"; await res.WriteAsync(r.Json); return true;
+        }
+    }
+    async Task OffwApi(HttpContext ctx, string path)
+    {
+        var res = ctx.Response; res.Headers["Cache-Control"] = "no-store";
+        if (path == "/_mirror/offw.js") { res.ContentType = "application/javascript; charset=utf-8"; await using var s = typeof(Gateway).Assembly.GetManifestResourceStream("offw.js")!; await s.CopyToAsync(res.Body); return; }
+        if (!User(ctx.Request, out var cl)) { await Json(res, 401, new { ok = false, msg = "سجّل الدخول أولاً." }); return; }
+        var admin = Admin(cl); var me = admin ? null : cl.GetProperty("app_user").GetString();
+        if (path == "/_mirror/offw/list" && ctx.Request.Method == "GET") { var l = await _offw!.ListAsync(me, ctx.Request.Query["all"] == "1"); await Json(res, 200, new { ok = true, items = l.Select(x => new { rid = x.Rid, ord = x.Ord, st = x.St, fn = x.Fn, usr = x.Usr, at = x.At, title = x.Title, err = x.Err, rows = x.Rows, days = x.Days, nums = x.Nums, sent = x.Sent, up = x.Up == null ? (JsonElement?)null : JsonSerializer.Deserialize<JsonElement>(x.Up), finals = Offw.Finals(x) }), up = UpJs(), users = admin ? _offw.LoggedIn : Array.Empty<string>(), auto = _cfg.OfflineAutoUpload, me = cl.GetProperty("app_user").GetString(), admin, cloud = CloudSet }); return; }
+        object UpJs() { var u = _offw!.Up; return new { running = u.Running, done = u.Done, total = u.Total, ord = u.Ord, st = u.St, msg = u.Msg }; }
+        async Task<JsonElement> Body() { try { using var d = await JsonDocument.ParseAsync(ctx.Request.Body); return d.RootElement.Clone(); } catch (JsonException) { return default; } }
+        static string Str(JsonElement e, string k) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
+        if (path == "/_mirror/offw/diff" && ctx.Request.Method == "GET" && admin) { await Json(res, 200, await _offw!.DiffAsync(ctx.Request.Query["rid"].ToString())); return; }
+        if (path == "/_mirror/offw/check" && ctx.Request.Method == "GET" && admin) { var w = await _offw!.CheckAsync(); await Json(res, 200, new { ok = true, warn = w.Select(x => new { x.ord, x.title, x.msgs }) }); return; }
+        if (ctx.Request.Method == "POST" && admin && path is "/_mirror/offw/login" or "/_mirror/offw/upload" && !CloudSet) { await Json(res, 200, new { ok = false, msg = "لم يُضبط عنوان السحابة على هذا الجهاز. أدخله من الإعدادات أولاً." }); return; }
+        if (path == "/_mirror/offw/login" && ctx.Request.Method == "POST" && admin) { var b = await Body(); using var api = new CloudApi(_cfg); var (ok, msg) = await _offw!.LoginAsync(api, Str(b, "user"), Str(b, "pass")); await Json(res, 200, new { ok, msg }); return; }
+        if (path == "/_mirror/offw/logout" && ctx.Request.Method == "POST" && admin) { _offw!.Logout(); await Json(res, 200, new { ok = true }); return; }
+        if (path == "/_mirror/offw/upload" && ctx.Request.Method == "POST" && admin) { var t = _offw!.UploadAsync(() => new CloudApi(_cfg)); await Task.WhenAny(t, Task.Delay(700)); await Json(res, 200, new { ok = true, up = UpJs() }); return; }   // بيكمّل في الخلفية لو الصفحة اتقفلت
+        if (path == "/_mirror/offw/auto" && ctx.Request.Method == "POST" && admin) { var b = await Body(); _cfg.OfflineAutoUpload = b.ValueKind == JsonValueKind.Object && b.TryGetProperty("on", out var on) && on.ValueKind == JsonValueKind.True; _cfg.Save(); await Json(res, 200, new { ok = true, auto = _cfg.OfflineAutoUpload }); return; }
+        if (path == "/_mirror/offw/pick" && ctx.Request.Method == "POST" && admin)
+        { var b = await Body(); var pk = new Dictionary<string, bool>(); if (b.ValueKind == JsonValueKind.Object && b.TryGetProperty("pick", out var pj) && pj.ValueKind == JsonValueKind.Object) foreach (var x in pj.EnumerateObject()) pk[x.Name] = x.Value.ValueKind == JsonValueKind.True; var (ok, msg) = await _offw!.PickAsync(Str(b, "rid"), pk); await Json(res, 200, new { ok, msg }); return; }
+        if (path == "/_mirror/offw/cancel" && ctx.Request.Method == "POST")
+        {
+            string rid = ""; try { using var d = await JsonDocument.ParseAsync(ctx.Request.Body); rid = d.RootElement.GetProperty("rid").GetString() ?? ""; } catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException) { }
+            var (ok, msg) = await _offw!.CancelAsync(rid, me); await Json(res, 200, new { ok, msg }); return;
+        }
+        if (path == "/_mirror/offw/reapply" && ctx.Request.Method == "POST" && admin) { var (ok, left) = await _offw!.ReapplyAsync(); await Json(res, 200, new { ok = left == 0, applied = ok, left }); return; }
+        await Json(res, 404, new { ok = false });
+    }
+
     object Status()
     {
         var s = _st();
@@ -151,29 +229,30 @@ public sealed class Gateway : IAsyncDisposable
     }
 
     // ── الواجهة ──
-    public string HtmlVersion() { LoadHtml(); return _htmlVer; }
+    bool _htmlOffw; public string HtmlVersion() { LoadHtml(); return _htmlVer; }
     void LoadHtml()
     {
         var p = _cfg.AppHtmlR; var fi = new FileInfo(p);
         if (!fi.Exists) { lock (_hlk) { _html = ""; _htmlVer = ""; } return; }
         lock (_hlk)
         {
-            if (_html.Length > 0 && fi.LastWriteTimeUtc == _htmlMtime) return;
+            var act = _offw is { Active: true }; if (_html.Length > 0 && fi.LastWriteTimeUtc == _htmlMtime && act == _htmlOffw) return; _htmlOffw = act;
             var raw = File.ReadAllText(p, Encoding.UTF8);
-            _html = PrepareHtml(raw, _cfg.LocalUrl, _anon); _htmlB = Encoding.UTF8.GetBytes(_html); _htmlMtime = fi.LastWriteTimeUtc;
+            _html = PrepareHtml(raw, _cfg.LocalUrl, _anon, act); _htmlB = Encoding.UTF8.GetBytes(_html); _htmlMtime = fi.LastWriteTimeUtc;
             var m = Regex.Match(raw, "var (?:CLIENT_)?APP_VERSION = \"([0-9.]+)\""); _htmlVer = m.Success ? m.Groups[1].Value : "";
             _log("الواجهة: " + fi.Name + " (" + (fi.Length / 1024) + " KB، إصدار " + _htmlVer + ") اتجهّزت للعرض المحلي");
         }
     }
     /// <summary>نفس حقنة دالة Edge «app» (قبل أول &lt;title&gt; بس — زي String.replace في JS) + تبديل روابط الـCDN بالنسخ المحلية.</summary>
-    public static string PrepareHtml(string html, string localUrl, string anonJwt)
+    public static string PrepareHtml(string html, string localUrl, string anonJwt, bool offw = false)
     {
         var pub = JsonSerializer.Serialize(new { url = localUrl.TrimEnd('/'), anon = anonJwt }, new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }).Replace("<", "\\u003c");
-        var inj = "<script>window.__SUPA_PUB=" + pub + ";window.__AS_EXEC__=\"\";window.__MIRROR_LOCAL__=true;</script>";
+        var inj = "<script>window.__SUPA_PUB=" + pub + ";window.__AS_EXEC__=\"\";window.__MIRROR_LOCAL__=true;</script>" + LocalInject + (offw ? "<script src=\"/_mirror/offw.js\"></script>" : "");
         var i = html.IndexOf("<title>", StringComparison.Ordinal);
         html = i >= 0 ? html[..i] + inj + html[i..] : inj + html;
         var v = localUrl.TrimEnd('/') + "/vendor/";
         return html
+            .Replace(NoGas, NoGasLocal)
             .Replace("https://cdn.jsdelivr.net/npm/", v + "jsdelivr/")
             .Replace("https://cdnjs.cloudflare.com/ajax/libs/", v + "cdnjs/")
             .Replace("https://fonts.googleapis.com/css2?", v + "fonts/css2?")

@@ -1,0 +1,9 @@
+// مجموعات دليل الحسابات اللي محرك القراءات بيطلبها (GL_AUTO_ROLES_/GL_HB_ROLES_ في Accounts.gs) ⇒ SQL لبيانات الاختبار الوهمية. من غيرها glCpList ومثيلاتها بترجع «المجموعة … غير موجودة» في كل المسارات.
+//   node mirror/tests/gl_groups.mjs | psql …
+import { readFileSync } from 'node:fs'; import { fileURLToPath } from 'node:url'; import vm from 'node:vm';
+const s = readFileSync(fileURLToPath(new URL('../../Accounts.gs', import.meta.url)), 'utf8'), pick = n => { const i = s.indexOf('var ' + n), j = s.indexOf('{', i); let d = 0, k = j; for (; k < s.length; k++) { if (s[k] === '{') d++; else if (s[k] === '}' && !--d) break; } if (i < 0) throw new Error(n); return vm.runInNewContext('(' + s.slice(j, k + 1).replace(/\bGL_[A-Z_]+\b/g, "'x'") + ')'); };
+const g = new Set(), add = c => { for (let i = 1; i <= c.length; i++) if (i < 3 || i === c.length) g.add(c.slice(0, i)); }; Object.values({ ...pick('GL_AUTO_ROLES_'), ...pick('GL_HB_ROLES_') }).forEach(d => add(String(d[0])));
+const T = { 1: 'asset', 2: 'liability', 3: 'equity', 4: 'revenue', 5: 'expense' }, l = [...g].sort(); const v = l.map(c => `('${T[c[0]] || 'expense'}', '${c}', 'مجموعة ${c}', true, true, '', '')`).join(', ');
+console.log(`set session_replication_role = replica; insert into gl_accounts (acc_type, code, name, is_group, active, category, currency) values ${v} on conflict do nothing;
+insert into store_rows (tbl, rid, ord, raw) select 'gl_accounts', code, code::int, jsonb_build_array(code, name, upper(acc_type), case when length(code) > 1 then left(code, greatest(length(code) - case when length(code) > 2 then 2 else 1 end, 1)) else '' end, 'نعم', '', '', '', 'نعم', '', '', '', '') from gl_accounts where code in (${l.map(c => `'${c}'`)}) on conflict do nothing;
+update store_rows set raw = jsonb_set(raw, '{4}', '"نعم"') where tbl = 'gl_accounts' and rid in (${l.map(c => `'${c}'`)});`);
