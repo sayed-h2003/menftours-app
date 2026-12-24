@@ -461,13 +461,6 @@ function custodySyncTick_() {
   syncCustodySheets();
 }
 
-// زر يدوي للمزامنة الفورية من محرر Apps Script بعد أي تعديل جماعي على شيت العهد
-function syncCustodyNow_() {
-  var res = syncCustodySheets();
-  Logger.log(JSON.stringify(res));
-  return res;
-}
-
 // ==========================================================
 // واجهة شاشة الإعدادات — كل الدوال هنا محمية بـrequireAdmin_ (نفس حماية إعدادات تليجرام
 // ومفاتيح Gemini): شيت العهد مصدر مالي حساس، فلا يُضبَط إلا من مدير النظام

@@ -31,16 +31,6 @@ function glLinkMetaSheet_() {
   }
   return sh;
 }
-// {id: {cash, cur, amount, by, at}}
-function glLinkMetaMap_() {
-  var sh = getSS_().getSheetByName(GLL_META_SHEET_), out = {};
-  if (!sh || sh.getLastRow() < 2) return out;
-  sh.getRange(2, 1, sh.getLastRow() - 1, GLL_META_HEADERS_.length).getValues().forEach(function (r) {
-    var id = String(r[0] || '').trim(); if (!id) return;
-    out[id] = { cash: String(r[1] || '').trim(), cur: String(r[2] || '').trim(), amount: Number(r[3]) || 0, by: String(r[4] || ''), at: r[5] };
-  });
-  return out;
-}
 // حفظ/حذف البيانات المحاسبية لدفعة. p = {glCash, glCur, glAmount} — glCash فارغ يحذفها
 function glLinkSavePayMeta_(id, p, user) {
   id = String(id || '').trim(); if (!id) return;
@@ -83,21 +73,6 @@ function glLinkAccounts_() {
   try { cache.put('gll_accs2', JSON.stringify(out), 600); } catch (e) {}
   return out;
 }
-// {sourceKey: رقم القيد} لقيود الحجوزات والدفعات المرحّلة فقط (كاش 5 دقائق)
-function glLinkEntryIndex_() {
-  var cache = CacheService.getScriptCache(), hit = cache.get('gll_ents');
-  if (hit) { try { return JSON.parse(hit); } catch (e) {} }
-  var ss = glLinkSS_(), out = {}; if (!ss) return out;
-  // (V4.445) القيود تعيش بـ Supabase عند GL_STORE=supabase ⇒ تُقرأ عبر _glRows_ (كان يقرأ الشيت القديم الراكد)
-  var rows = null; try { if (typeof _glRows_ === 'function' && typeof _glSSId_ === 'function' && _glSSId_() === glLinkId_()) rows = _glRows_('entries'); } catch (eR) { rows = null; }
-  var sh = rows ? null : ss.getSheetByName('GL_Entries');
-  (rows || (sh && sh.getLastRow() > 1 ? sh.getRange(2, 1, sh.getLastRow() - 1, 7).getValues() : [])).forEach(function (r) {
-    var k = String(r[6] || ''); if (k.indexOf('AUTO:HB') !== 0 || String(r[5]) !== 'مرحّل') return;
-    out[k.slice(5)] = String(r[0]);   // بدون البادئة AUTO: لتصغير الكاش
-  });
-  try { cache.put('gll_ents', JSON.stringify(out), 300); } catch (e) {}
-  return out;
-}
 
 // ---------- واجهات للواجهة ----------
 function glLinkConfig(token) {
@@ -118,28 +93,4 @@ function glLinkSaveConfig(token, glId) {
   p.setProperty('GL_LINK_SS_ID', id);
   CacheService.getScriptCache().removeAll(['gll_accs', 'gll_accs2', 'gll_ents']);
   return { ok: true, linked: true, name: ss.getName() };
-}
-// بيانات محاسبية + رقم القيد الآلي لقائمة دفعات: ids = [معرّف...] ⇒ {id: {cash, cashName, cur, amount, je}}
-function glLinkPaymentsInfo(token, ids, linkIds) {
-  requirePermission_(token, 'payments', 'view');
-  var meta = glLinkMetaMap_(), ents = {}, names = {};
-  try { ents = glLinkEntryIndex_(); } catch (e) {}
-  try { (glLinkAccounts_() || []).forEach(function (a) { names[a.code] = a.name; }); } catch (e) {}
-  var out = {};
-  (ids || []).forEach(function (id, i) {
-    id = String(id || ''); if (!id) return;
-    var m = meta[id], lk = linkIds && linkIds[i] ? String(linkIds[i]) : '';
-    var je = ents['HBP:' + id] || (lk ? ents['HBL:' + lk] : '') || '';
-    if (!m && !je) return;
-    out[id] = { cash: m ? m.cash : '', cashName: m ? (names[m.cash] || '') : '', cur: m ? m.cur : '', amount: m ? m.amount : 0, je: je };
-  });
-  return out;
-}
-// رقم القيد الآلي لحجوزات: keys = ['مكة|K123', ...] (المدينة|رقم الحجز الداخلي)
-function glLinkBookingEntries(token, keys) {
-  requireSession_(token);
-  var ents = {}; try { ents = glLinkEntryIndex_(); } catch (e) {}
-  var out = {};
-  (keys || []).forEach(function (k) { var je = ents['HB:' + k]; if (je) out[k] = je; });
-  return out;
 }

@@ -154,7 +154,7 @@ function _snapRowTake_(sheetName, key, row, action, user) {
   } catch (e) { Logger.log('snapRowTake: ' + e.message); }
 }
 function snapRowList(authToken, sheetName, key) {
-  requireAuth_(authToken);
+  _need943_(requireAuth_(authToken), 'snap');
   var sh = _snapRowSheet_(), last = sh.getLastRow(), out = [];
   if (last >= 2) sh.getRange(2, 1, last - 1, sh.getLastColumn()).getValues().forEach(function (v) {
     if ((sheetName && String(v[4]) !== sheetName) || (key && String(v[5]) !== String(key))) return;

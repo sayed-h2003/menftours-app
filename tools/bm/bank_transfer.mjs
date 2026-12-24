@@ -830,7 +830,7 @@ async function formErrors() {
         let lab = '';
         if (cont) { const l = cont.querySelector('label, mat-label, legend, .label, .title'); lab = l ? l.innerText : ''; if (!lab) { let ps = cont.previousElementSibling; for (let i = 0; !lab && ps && i < 3; i++, ps = ps.previousElementSibling) lab = nT(ps.innerText).length <= 40 ? ps.innerText : ''; } }
         const f = ctl ? (ctl.fcn || ctl.name || ctl.id || '') : '';
-        return { f, t: m(e.innerText, 60), ctl, near: m(lab, 40), pos: [amt ? 'amount:' + rel(e, amt) : '', rsn ? 'reason:' + rel(e, rsn) : ''].filter(Boolean).join(' ') };
+        return { f, t: m(e.innerText, 90), ctl, near: m(lab, 40), pos: [amt ? 'amount:' + rel(e, amt) : '', rsn ? 'reason:' + rel(e, rsn) : ''].filter(Boolean).join(' ') };
       })
       .filter((x) => x.t).slice(0, 8);
   }).catch(() => [{ f: '', t: 'read-fail' }]);
@@ -902,6 +902,8 @@ async function formReadyCheck(tx, RRX) {
     const l = k ? page.locator('input' + k + ', textarea' + k).filter({ visible: true }).first() : null;
     if (l && (await l.count().catch(() => 0))) { await l.fill(''); await l.fill(String(tx.reason || '').trim() || 'تحويل'); await l.blur().catch(() => {}); await sleep(700); pre.reason_forced = true; pre.errors = await formErrors(); }
   }
+  // (944) اسم صاحب الحساب بنجوم تحت خانة الرقم = تأكيد من البنك مش خطأ (المقارنة بالاسم في newBenefCheck)
+  if (isNew(tx)) { const h = pre.errors.filter((x) => (x.f === 'accountNumber' || (x.ctl && x.ctl.id === 'accountNumber')) && N.isMaskedName(x.t)); if (h.length) { pre.errors = pre.errors.filter((x) => !h.includes(x)); pre.name_hint = h.length; } }
   pre.ok = !pre.backdrop && !pre.errors.length && !/click-fail/.test(pre.schedule_set);   // (936) «الان» ما اتداسش ⇒ مش جاهز (ده كان سبب continue-invalid:field)
   return pre;
 }
@@ -963,13 +965,16 @@ async function newBenefCheck(tx) {
   const b = tx.benef, nz = (x) => String(x || '').replace(/\s+/g, ' ').trim().toLowerCase();
   const a = await vis(NB.acct), n = await vis(NB.name);
   const av = a ? N.cleanAcct(await a.inputValue().catch(() => '')) : '', nv = n ? await n.inputValue().catch(() => '') : '';
-  const errs = await page.evaluate(([A, M]) => { const v = (e) => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length);
+  // (944) اسم صاحب الحساب بنجوم من البنك: بيتقارن بالاسم المكتوب ويتسجّل بس (قرار المالك: رقم الحساب هو الحَكَم) · BM_TF_NAMECHK=1 ⇒ المختلف يوقف قبل أي ضغطة
+  const hints = (await page.evaluate((A) => { const e = document.querySelector(A); if (!e) return []; const root = e.closest('trx-inside-new-bene, #bm-tab-content-2') || document.body;
+    return [...root.querySelectorAll('mat-error, .mat-mdc-form-field-error, .invalid-feedback, .error-message, .field-error, [role="alert"], span, p, label, div')].filter((q) => !q.children.length && (q.offsetWidth || q.offsetHeight || q.getClientRects().length)).map((q) => q.textContent.replace(/\s+/g, ' ').trim()).filter((t) => t.length <= 90 && /[*•]{2,}/.test(t)).slice(0, 5); }, NB.acct).catch(() => [])).filter(N.isMaskedName);
+  const errs = await page.evaluate(([A, M, hints]) => { const v = (e) => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length);
     const bad = (s) => { const e = document.querySelector(s); if (!e) return true; if (/\bng-invalid\b/.test(e.className) || e.getAttribute('aria-invalid') === 'true') return true;
       const x = e.closest('#accountNumber-input, #trx-beneficiariesName-input, mat-form-field, .form-group, .form-field') || e.parentElement;
-      return !!(x && [...x.querySelectorAll('mat-error, .mat-mdc-form-field-error, .invalid-feedback, .error-message, .field-error, [role="alert"]')].some((q) => v(q) && q.textContent.trim())); };
-    return { acct: bad(A), name: bad(M) }; }, [NB.acct, NB.name]).catch(() => ({ acct: true, name: true }));
-  const r = { acct: av === N.cleanAcct(b.acct), name: nz(nv) === nz(b.name), acct_err: errs.acct, name_err: errs.name };
-  r.why = !r.acct ? 'acct-field' : errs.acct ? 'acct-rejected' : !r.name ? 'name-field' : errs.name ? 'name-rejected' : '';
+      return !!(x && [...x.querySelectorAll('mat-error, .mat-mdc-form-field-error, .invalid-feedback, .error-message, .field-error, [role="alert"]')].some((q) => v(q) && q.textContent.trim() && !(s === A && hints.includes(q.textContent.replace(/\s+/g, ' ').trim())))); };
+    return { acct: bad(A), name: bad(M) }; }, [NB.acct, NB.name, hints]).catch(() => ({ acct: true, name: true }));
+  const r = { acct: av === N.cleanAcct(b.acct), name: nz(nv) === nz(b.name), acct_err: errs.acct, name_err: errs.name, hint: !hints.length ? 'none' : hints.every((h) => N.maskedNameFits(h, b.name)) ? 'ok' : 'diff' };
+  r.why = !r.acct ? 'acct-field' : errs.acct ? 'acct-rejected' : !r.name ? 'name-field' : errs.name ? 'name-rejected' : r.hint === 'diff' && env.BM_TF_NAMECHK === '1' ? 'name-diff' : '';
   return r;
 }
 async function fillNewBenef(tx) {
@@ -1267,7 +1272,7 @@ async function readReviewNew(tx) {
   const t = await page.evaluate((S) => { const vis = (e) => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length), b = [...document.querySelectorAll(S)].find(vis);
     const c = b && b.closest('bm-legacy-stepper, lib-transfer-inside-bm'); return String((c || document.body).innerText || ''); }, REC.confirm).catch(() => '');
   const ar = (R.dry && R.dry.acct_rec) || {}, stA = ((R.dry && R.dry.steps) || []).find((x) => x.s === 'account') || {}, sh = ((R.dry && R.dry.acct_shown) || []).slice(-1)[0] || {};
-  const r = N.reviewNew(t, { acct: tx.benef.acct, name: tx.benef.name, nick: tx.benef.nick, from: tx.from, amount: tx.amount, own: (DRY_ACCTS || []).map((a) => a.no), formOk: ar.st === 'ok' && ar.how === 'tail' && stA.st === 'ok' && sh.st === 'ok' && /^continue/.test(sh.at), nameOpt: env.BM_TF_NEWNAME === '0' });
+  const r = N.reviewNew(t, { acct: tx.benef.acct, name: tx.benef.name, nick: tx.benef.nick, from: tx.from, amount: tx.amount, own: (DRY_ACCTS || []).map((a) => a.no), formOk: ar.st === 'ok' && ar.how === 'tail' && stA.st === 'ok' && sh.st === 'ok' && /^continue/.test(sh.at), nameOpt: env.BM_TF_NEWNAME === '0', nameStop: env.BM_TF_NAMECHK === '1' });
   if (r.fees === Number(tx.amount)) r.fees = null;   // مبلغ الطلب نفسه ما يدخلش التقرير
   r.runs = runsMasked(t); return r;
 }

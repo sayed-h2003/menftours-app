@@ -205,22 +205,6 @@ function getUserAccountPerms_(username) {
   });
   return out;
 }
-// يستبدل كامل قائمة الحسابات المسموحة لمستخدم معيّن دفعة واحدة (يُستدعى من createUser/updateUser)
-function setUserAccountPerms_(username, list) {
-  var sh = ensureAccountPermsSheet_();
-  var lastRow = sh.getLastRow();
-  if (lastRow > 1) {
-    var data = sh.getRange(2, 1, lastRow - 1, 1).getValues();
-    var norm = (username || '').toString().trim().toLowerCase();
-    for (var i = data.length - 1; i >= 0; i--) {
-      if ((data[i][0] || '').toString().trim().toLowerCase() === norm) sh.deleteRow(i + 2);
-    }
-  }
-  (list || []).forEach(function (a) {
-    if (!a || !a.name) return;
-    sh.appendRow([username, a.name, a.type === 'supplier' ? 'مورد' : 'عميل', a.level === 'edit' ? 'edit' : 'view']);
-  });
-}
 // هل يملك هذا المستخدم صلاحية الوصول لحساب "partyName" تحديدًا ضمن كشف الحساب؟
 // (المدير ومستخدم بنطاق 'all' يمرّان دائمًا؛ المقيَّد يُفحص اسمه في قائمته الخاصة)
 function statementAccountAllowed_(user, partyName) {
@@ -228,14 +212,6 @@ function statementAccountAllowed_(user, partyName) {
   var accounts = getUserAccountPerms_(user.username);
   var norm = normalizeName_(partyName);
   return accounts.some(function (a) { return normalizeName_(a.name) === norm; });
-}
-function getUserAccountPerms(token, username) {
-  try {
-    requireAdmin_(token);
-    return safeReturn_(getUserAccountPerms_(username));
-  } catch (e) {
-    return safeReturn_({ error: e.message });
-  }
 }
 
 function ensureUsersSheet_() {
@@ -470,44 +446,6 @@ function requireAdmin_(token) {
   return user;
 }
 
-function changeOwnPassword(token, oldPassword, newPassword) {
-  try {
-    var user = requireSession_(token);
-    if (!newPassword || newPassword.toString().length < 3) throw new Error('كلمة المرور الجديدة قصيرة جدًا (3 أحرف على الأقل)');
-    var sh = ensureUsersSheet_();
-    var rowIdx = findUserRow_(sh, user.username);
-    if (rowIdx === -1) throw new Error('المستخدم غير موجود');
-    var row = sh.getRange(rowIdx, 1, 1, 8).getValues()[0];
-    if (hbHashPassword_(oldPassword, row[2]) !== row[3]) throw new Error('كلمة المرور الحالية غير صحيحة');
-    var newSalt = Utilities.getUuid();
-    sh.getRange(rowIdx, 3, 1, 2).setValues([[newSalt, hbHashPassword_(newPassword, newSalt)]]);
-    invalidateUserRecordCache_(user.username);
-    hbLogChange_(user, 'المستخدمون', user.username, 'تغيير كلمة المرور الشخصية', '', '');
-    return { ok: true };
-  } catch (e) { return { ok: false, error: e.message }; }
-}
-
-// يحفظ تفضيلات واجهة المستخدم الحالي (تخصيص/عرض/ترتيب أعمدة الجداول في كل شاشة، وحالة
-// الفرز) — تُستبدَل كليًا بما يُرسَل هنا في كل مرة (العميل يرسل الكائن الكامل دائمًا، لا
-// تصحيحًا جزئيًا)، فلا حاجة لدمج حقل بحقل هنا. لا صلاحية شاشة مطلوبة أبعد من جلسة صالحة —
-// كل مستخدم يملك تفضيلاته الشخصية بصرف النظر عن الشاشات المتاحة له. لا سجل تعديلات لهذا
-// (hbLogChange_) عمدًا: تغيير عرض عمود بالسحب ليس "حدثًا" يستحق التوثيق في سجل التعديلات
-function saveUserUiPrefs(token, prefs) {
-  try {
-    var user = requireSession_(token);
-    var sh = ensureUsersSheet_();
-    var rowIdx = findUserRow_(sh, user.username);
-    if (rowIdx === -1) throw new Error('المستخدم غير موجود');
-    var cell = sh.getRange(rowIdx, 6); // العمود F: الصلاحيات (JSON) — نفس عمود إعدادات المستخدم الأخرى
-    var saved = {};
-    try { saved = JSON.parse(cell.getValue() || '{}'); } catch (e) {}
-    saved.uiPrefs = (prefs && typeof prefs === 'object') ? prefs : {};
-    cell.setValue(JSON.stringify(saved));
-    invalidateUserRecordCache_(user.username);
-    return { ok: true };
-  } catch (e) { return { ok: false, error: e.message }; }
-}
-
 // ==========================================================
 // المتصلون الآن — مبنية كليًا على CacheService (ذاكرة مؤقتة سريعة) بلا أي قراءة/كتابة في
 // الشيت: مفتاح لكل مستخدم بمهلة صلاحية = نافذة "متصل" نفسها، فيختفي تلقائيًا بمجرد توقّف
@@ -567,176 +505,6 @@ function listUsers(token) {
   }
 }
 
-function createUser(token, payload) {
-  try {
-    var admin = requireAdmin_(token);
-    var username = (payload.username || '').toString().trim();
-    if (!username) throw new Error('اسم المستخدم مطلوب');
-    if (!/^[A-Za-z0-9_.\-@]+$/.test(username)) throw new Error('اسم المستخدم يجب أن يكون أحرف/أرقام إنجليزية فقط (بدون مسافات)');
-    if (!payload.password || payload.password.toString().length < 3) throw new Error('كلمة المرور قصيرة جدًا (3 أحرف على الأقل)');
-    var sh = ensureUsersSheet_();
-    if (findUserRow_(sh, username) !== -1) throw new Error('اسم المستخدم موجود بالفعل');
-    var salt = Utilities.getUuid();
-    var role = payload.role === 'admin' ? 'admin' : 'user';
-    // الوضع الافتراضي لأي مستخدم جديد: بدون وصول لأي شاشة إطلاقًا — المدير يفعّل ما يشاء يدويًا.
-    // كل شاشة تحمل الآن مستوى واحد من PERM_LEVELS_ (بدون/عرض/إضافة/تعديل/حذف) بدل true/false.
-    var perms = {};
-    ALL_SCREENS_.forEach(function (s) {
-      var lvl = payload.permissions && payload.permissions[s];
-      perms[s] = PERM_LEVELS_.indexOf(lvl) !== -1 ? lvl : 'none';
-    });
-    perms.accountScope = payload.accountScope === 'restricted' ? 'restricted' : 'all';
-    perms.bookingCityScope = (payload.bookingCityScope === 'مكة' || payload.bookingCityScope === 'المدينة') ? payload.bookingCityScope : 'all';
-    perms.financeLevel = FINANCE_LEVELS_.indexOf(payload.financeLevel) !== -1 ? payload.financeLevel : 'none';
-    sh.appendRow([username, payload.displayName || username, salt, hbHashPassword_(payload.password, salt), role, JSON.stringify(perms), true, new Date()]);
-    setUserAccountPerms_(username, payload.statementAccounts || []);
-    invalidateUserRecordCache_(username);
-    hbLogChange_(admin, 'المستخدمون', username, 'إنشاء مستخدم جديد (' + (role === 'admin' ? 'مدير' : 'مستخدم') + ')', '', '');
-    return { ok: true };
-  } catch (e) { return { ok: false, error: e.message }; }
-}
-
-function updateUser(token, payload) {
-  try {
-    var admin = requireAdmin_(token);
-    var sh = ensureUsersSheet_();
-    var rowIdx = findUserRow_(sh, payload.username);
-    if (rowIdx === -1) throw new Error('المستخدم غير موجود');
-    if (payload.username === admin.username && payload.active === false) throw new Error('لا يمكنك تعطيل حسابك الخاص وأنت داخل به');
-    var row = sh.getRange(rowIdx, 1, 1, 8).getValues()[0];
-    var role = payload.role === 'admin' ? 'admin' : 'user';
-    // نبدأ بنسخة من كل ما هو محفوظ أصلًا في عمود الإعدادات (يشمل uiPrefs — تفضيلات واجهة
-    // المستخدم الشخصية) بدل بناء كائن جديد من الصفر، وإلا فإن أي حفظ لصلاحيات المستخدم من
-    // هذه الشاشة كان يمحو تفضيلاته المحفوظة صامتًا (وأي مفتاح آخر غير معروف هنا مستقبلاً)
-    var existingSaved = {};
-    try { existingSaved = JSON.parse(row[5] || '{}'); } catch (eParse) {}
-    var perms = {};
-    Object.keys(existingSaved).forEach(function (k) { perms[k] = existingSaved[k]; });
-    ALL_SCREENS_.forEach(function (s) {
-      var lvl = payload.permissions && payload.permissions[s];
-      perms[s] = PERM_LEVELS_.indexOf(lvl) !== -1 ? lvl : 'none';
-    });
-    perms.accountScope = payload.accountScope === 'restricted' ? 'restricted' : 'all';
-    perms.bookingCityScope = (payload.bookingCityScope === 'مكة' || payload.bookingCityScope === 'المدينة') ? payload.bookingCityScope : 'all';
-    perms.financeLevel = FINANCE_LEVELS_.indexOf(payload.financeLevel) !== -1 ? payload.financeLevel : 'none';
-    sh.getRange(rowIdx, 2, 1, 1).setValue(payload.displayName || row[1]);
-    sh.getRange(rowIdx, 5, 1, 2).setValues([[role, JSON.stringify(perms)]]);
-    sh.getRange(rowIdx, 7, 1, 1).setValue(payload.active !== false);
-    if (payload.password) {
-      if (payload.password.toString().length < 3) throw new Error('كلمة المرور الجديدة قصيرة جدًا (3 أحرف على الأقل)');
-      var newSalt = Utilities.getUuid();
-      sh.getRange(rowIdx, 3, 1, 2).setValues([[newSalt, hbHashPassword_(payload.password, newSalt)]]);
-    }
-    setUserAccountPerms_(payload.username, payload.statementAccounts || []);
-    invalidateUserRecordCache_(payload.username);
-    hbLogChange_(admin, 'المستخدمون', payload.username, 'تعديل بيانات/صلاحيات مستخدم' + (payload.password ? ' (وإعادة تعيين كلمة المرور)' : ''), '', '');
-    return { ok: true };
-  } catch (e) { return { ok: false, error: e.message }; }
-}
-
-
-// يُستدعى من الواجهة فور بناء بيانات تأكيد الحجز (قبل الطباعة/المشاركة) لتسجيل أن هذا
-// التأكيد أُصدر فعليًا — لا يتطلب جلسة صارمة (لا نريد منع إصدار تأكيد حجز فعلي بسبب جلسة
-// منتهية)، فقط يسجّل "غير معروف" لو لم تكن هناك جلسة صالحة وقت الاستدعاء
-function logConfirmationIssued(token, resNo, confirmType, clientName) {
-  try {
-    var actingUser = checkSession(token).user || null;
-    var typeLabel = confirmType === 'tentative' ? 'Tentative' : 'Definite';
-    hbLogChange_(actingUser, 'إصدار تأكيد حجز', resNo, '[' + typeLabel + '] طباعة/إصدار مستند تأكيد حجز', '', '',
-      { hotelRef: resNo, clientName: clientName, recordKey: bookingRecordKey_(resNo) });
-    tgEnqueue_('confirmation', {
-      client: clientName, ref: resNo, confirmType: typeLabel,
-      by: staffDisplayName_(actingUser), ts: new Date().getTime()
-    });
-  } catch (e) { Logger.log('logConfirmationIssued error: ' + e.message); }
-}
-
-// filters: { dateFrom, dateTo (yyyy-MM-dd أو فارغ), user (نص substring), type (نص substring),
-//   q (نص حر يُطابق أي عمود), includeLoginLogout (bool — افتراضيًا false: يستبعد سجلات
-//   الدخول/الخروج لتقليل الضجيج، يُفعَّل صراحةً من زر تبديل في شاشة سجل التعديلات) }
-// الوصول: مدير دائمًا، أو أي مستخدم مُنحت له صلاحية "changelog" صراحةً
-// ترقية عرض سجلات قديمة (من قبل ترقية نظام تسجيل التغييرات) كانت تكتب "عمود N" مبهمًا بدل
-// اسم الحقل الحقيقي — تُبدَّل هنا فقط عند القراءة/العرض (لا تُعدَّل بيانات الشيت نفسها)، فتظهر
-// السجلات القديمة والجديدة معًا بنفس الوضوح دون أي عملية ترحيل فعلية للبيانات التاريخية
-function humanizeChangelogDesc_(desc) {
-  if (!desc) return desc;
-  var s = desc.toString()
-    .replace(/^\[تعديل من داخل البرنامج\]\s*/, '')
-    .replace(/عمود\s+(\d+)/g, function (m, n) {
-      var idx = parseInt(n, 10) - 1;
-      return '"' + (BOOKING_COL_LABELS[idx] || ('عمود ' + colLetter_(idx))) + '"';
-    })
-    .replace(/\s*\|\s*/g, '  •  ');
-  return s;
-}
-
-function getChangelogEntries(token, filters) {
-  try {
-    var user = requireSession_(token);
-    if (!hasScreenLevel_(user, 'changelog', 'view')) throw new Error('لا تملك صلاحية الوصول إلى سجل التعديلات');
-    filters = filters || {};
-    var log = ensureChangelogSheet_();
-    var lastRow = log.getLastRow();
-    if (lastRow < 2) return safeReturn_([]);
-    var data = log.getRange(2, 1, lastRow - 1, CHANGELOG_COLS_).getValues();
-
-    var dateFromTs = filters.dateFrom ? new Date(filters.dateFrom + 'T00:00:00').getTime() : null;
-    var dateToTs = filters.dateTo ? new Date(filters.dateTo + 'T23:59:59').getTime() : null;
-    var userQ = (filters.user || '').toString().trim().toLowerCase();
-    var typeQ = (filters.type || '').toString().trim().toLowerCase();
-    var freeQ = (filters.q || '').toString().trim().toLowerCase();
-    var includeLoginLogout = !!filters.includeLoginLogout;
-
-    var out = [];
-    for (var i = data.length - 1; i >= 0; i--) { // الأحدث أولاً
-      var r = data[i];
-      var ts = r[0] instanceof Date ? r[0].getTime() : new Date(r[0]).getTime();
-      var type = (r[6] || '').toString();
-      if (!includeLoginLogout && (type === 'الدخول' || type === 'الخروج')) continue;
-      if (dateFromTs !== null && ts < dateFromTs) continue;
-      if (dateToTs !== null && ts > dateToTs) continue;
-      var uname = (r[5] || '').toString();
-      if (userQ && uname.toLowerCase().indexOf(userQ) === -1) continue;
-      if (typeQ && type.toLowerCase().indexOf(typeQ) === -1) continue;
-      if (freeQ) {
-        var hay = (r[1] + ' ' + r[3] + ' ' + r[4] + ' ' + r[5] + ' ' + r[6] + ' ' + r[7] + ' ' + r[8]).toLowerCase();
-        if (hay.indexOf(freeQ) === -1) continue;
-      }
-      out.push({
-        ts: ts, ref: r[1] || '', hotelRef: r[2] || '', clientName: r[3] || '', desc: humanizeChangelogDesc_(r[4] || ''),
-        user: uname || 'غير معروف', type: type || 'تعديل حجز (سجل قديم)', oldValue: r[7] || '', newValue: r[8] || '',
-        recordKey: (r[9] || r[1] || '').toString(),
-        refDisp: changelogRefDisp_(r[1], r[2], (r[9] || '').toString())   // عمود "المرجع" المقروء
-      });
-      if (out.length >= 500) break; // حد أقصى لتفادي إبطاء الشاشة — استخدم الفلاتر لتضييق النطاق
-    }
-    return safeReturn_(out);
-  } catch (e) {
-    return safeReturn_({ error: e.message });
-  }
-}
-
-// المرجع المعروض في سجل التعديلات: ما يتعرّف عليه الموظف فعلاً (رقم حجز الفندق، رقم الدفعة،
-// رقم الحجز الداخلي...) لا المفتاح الداخلي الخام مثل "مكة|H:12345" أو "PAY:abc123"
-function changelogRefDisp_(rawRef, hotelRef, recordKey) {
-  var hr = (hotelRef || '').toString().trim();
-  if (hr) return hr;
-  var key = (recordKey || '').toString().trim();
-  var m;
-  if ((m = key.match(/^PAY:(.+)$/)))   return 'دفعة ' + m[1];
-  if ((m = key.match(/^CONF:(.+)$/)))  return 'تأكيد ' + m[1];
-  if ((m = key.match(/^NEWBK:[^:]*:(.+)$/))) return m[1];
-  if ((m = key.match(/^REQ:(.+)$/)))   return 'طلب بوابة ' + m[1];
-  if ((m = key.match(/^BULK:([^:]+):/))) return 'رفع مجمَّع ' + m[1];
-  if ((m = key.match(/^PARTY:(.+)$/))) return m[1];
-  if ((m = key.match(/^ARR:(.+)$/)))   return m[1];
-  if (/^TG:/.test(key)) return 'تليجرام';
-  // مفتاح حجز: "مكة|H:12345" أو "مكة|R:MED001|D:2026-09-05"
-  var raw = (rawRef || key || '').toString().trim();
-  if ((m = raw.match(/\|H:(.+)$/))) return m[1];
-  if ((m = raw.match(/\|R:([^|]+)/))) return m[1];
-  return raw;
-}
 
 function hbGetAppVersion() {
   return { version: HB_APP_VERSION, date: APP_VERSION_DATE };
@@ -896,10 +664,6 @@ var BOOKING_COL_LABELS = (function () {
   return out;
 })();
 
-function getSourceColumnLabels() {
-  return BOOKING_COL_LABELS;
-}
-
 
 // ==========================================================
 // قراءة الحجوزات مباشرة من ملف المصدر الخارجي (بدون أي نسخ/مزامنة محلية).
@@ -996,34 +760,6 @@ function hbLogChange_(user, type, ref, desc, oldVal, newVal, extra) {
   try { if (typeof hbGlLiveMark_ === 'function') hbGlLiveMark_(type); } catch (eG) {}   // ⚡ (V4.354) قيد الحجز بالحسابات العامة خلال دقيقة
 }
 
-// كل أحداث سجل واحد مرتّبة زمنيًا من الأقدم للأحدث — يغذّي زر "📜 السجل الكامل" لكل صف
-function getRecordHistory(token, recordKey) {
-  try {
-    var user = requireSession_(token);
-    if (!hasScreenLevel_(user, 'changelog', 'view')) throw new Error('لا تملك صلاحية الوصول إلى سجل التعديلات');
-    recordKey = (recordKey || '').toString().trim();
-    if (!recordKey) return safeReturn_({ ok: true, items: [] });
-    var log = ensureChangelogSheet_();
-    var lastRow = log.getLastRow();
-    if (lastRow < 2) return safeReturn_({ ok: true, items: [] });
-    var data = log.getRange(2, 1, lastRow - 1, CHANGELOG_COLS_).getValues();
-    var out = [];
-    for (var i = 0; i < data.length; i++) {
-      var r = data[i];
-      // الصفوف التاريخية (قبل إضافة عمود مفتاح السجل) تُطابَق بالمرجع نفسه
-      var key = (r[9] || r[1] || '').toString();
-      if (key !== recordKey) continue;
-      var ts = r[0] instanceof Date ? r[0].getTime() : new Date(r[0]).getTime();
-      out.push({
-        ts: ts, desc: humanizeChangelogDesc_(r[4] || ''), user: (r[5] || 'غير معروف').toString(),
-        type: (r[6] || '').toString(), oldValue: (r[7] || '').toString(), newValue: (r[8] || '').toString()
-      });
-    }
-    out.sort(function (a, b) { return a.ts - b.ts; }); // الأقدم أولاً: قصة السجل بالترتيب
-    return safeReturn_({ ok: true, items: out, recordKey: recordKey });
-  } catch (e) { return safeReturn_({ ok: false, error: e.message, items: [] }); }
-}
-
 // ==========================================================
 // تنبيه "حجز عُدِّل بعد تسجيل رقم القيد" — حجز صار مُوثَّقًا (له رقم قيد) ثم تغيّرت قيمته
 // المالية أو العميل/المورد بعد ذلك، فقد يكون القيد المسجَّل لم يعد يطابق الحجز الفعلي.
@@ -1101,23 +837,6 @@ function getQaidEditFlags_() {
     }
     return out;
   } catch (e) { Logger.log('getQaidEditFlags_ error: ' + e.message); return []; }
-}
-// تعليم كل التنبيهات الحالية "تمت مراجعتها" — زر واحد في شاشة الحجوزات بعد فحص القائمة
-// المفلترة، بدل تعليم كل حجز على حدة
-function markAllQaidEditFlagsReviewed(token) {
-  try {
-    var user = requirePermission_(token, 'bookings', 'edit');
-    var sh = ensureQaidEditFlagsSheet_();
-    var lastRow = sh.getLastRow();
-    if (lastRow < 2) return safeReturn_({ ok: true, count: 0 });
-    var rng = sh.getRange(2, 8, lastRow - 1, 1);
-    var vals = rng.getValues();
-    var count = 0;
-    for (var i = 0; i < vals.length; i++) { if (vals[i][0] !== true) { vals[i][0] = true; count++; } }
-    rng.setValues(vals);
-    if (count) hbLogChange_(user, 'حجوزات معدَّلة بعد القيد', '', 'تعليم ' + count + ' تنبيهًا كمُراجَع', '', '');
-    return safeReturn_({ ok: true, count: count });
-  } catch (e) { return safeReturn_({ ok: false, error: e.message }); }
 }
 
 // ==========================================================
@@ -1236,53 +955,6 @@ function afterCiChangedCols_(a, b) {
   var out = [], v = function (x) { return x instanceof Date ? 'd' + x.getTime() : String(x == null ? '' : x).trim(); };
   for (var i = 0; i < SOURCE_LAST_COL; i++) if (v(a[i]) !== v(b[i])) out.push(i + 1);
   return out;
-}
-// (V4.483) رفض الإلغاء/التعديل بعد تاريخ الدخول: يُعاد الحجز لقيمه قبل التغيير (الحالة + الحقول المتغيّرة) من اللقطة، ويُغلق التنبيه «مرفوض»
-function rejectAfterCheckin(token, recordKeys) {
-  try {
-    var user = requirePermission_(token, 'statement', 'edit');
-    var want = {}; (recordKeys || []).forEach(function (k) { want[String(k)] = 1; });
-    if (!Object.keys(want).length) throw new Error('لم يُحدَّد حجز');
-    var sh = getSS_().getSheetByName(AFTER_CI_SHEET_NAME);
-    if (!sh) return safeReturn_({ ok: true, count: 0 });
-    var uname = (user && user.displayName) || (user && user.username) || '';
-    var data = getSourceRowsCached_(), n = 0, errs = [];
-    getAfterCiFlags_(false).forEach(function (f) {
-      if (!want[f.recordKey] || !f.snap) return;
-      var cur = null, city = f.snap[SOURCE_LAST_COL];
-      data.forEach(function (r) { if (!cur && r[SOURCE_LAST_COL] === city && bookingRecordKey_((r[2] || '').toString().trim()) === f.recordKey) cur = r; });
-      if (!cur) { errs.push((f.hotelRef || f.innerRef) + ': الحجز غير موجود بالشيت'); return; }
-      var fields = {};
-      afterCiChangedCols_(f.snap, cur).forEach(function (c) { if (!SOURCE_FORMULA_COLS_[c] && (c === 16 || QAID_EDIT_TRIGGER_COLS_1BASED_[c])) fields[c] = f.snap[c - 1]; });
-      try {
-        if (Object.keys(fields).length) setBookingFieldsRaw_(bookingKey_(cur.slice(0, SOURCE_LAST_COL), city), fields);
-        sh.getRange(f.row, 12, 1, 3).setValues([[true, 'رُفض — ' + uname, new Date()]]); n++;
-        hbLogChange_(user, 'تعديل حجز', f.bookingKey, 'رفض ' + (f.kind === 'ملغي' ? 'إلغاء' : 'تعديل') + ' بعد تاريخ الدخول — أُعيد الحجز لما كان عليه', f.fields, '',
-          { hotelRef: f.hotelRef, clientName: f.client, recordKey: f.recordKey });
-      } catch (eW) { errs.push((f.hotelRef || f.innerRef) + ': ' + eW.message); }
-    });
-    if (n) invalidateSourceCache_();
-    return safeReturn_({ ok: !errs.length || n > 0, count: n, errors: errs });
-  } catch (e) { return safeReturn_({ ok: false, error: e.message }); }
-}
-// اعتماد الحسابات: تُطبَّق القيمة الحالية (الإلغاء يُزال من الكشف، والتعديل يُعتمد) — recordKeys فارغة = كل المعلَّق لهذا الطرف/الكل
-function approveAfterCheckin(token, recordKeys) {
-  try {
-    var user = requirePermission_(token, 'statement', 'edit');
-    var want = {}; (recordKeys || []).forEach(function (k) { want[String(k)] = 1; });
-    var sh = getSS_().getSheetByName(AFTER_CI_SHEET_NAME);
-    if (!sh || sh.getLastRow() < 2) return safeReturn_({ ok: true, count: 0 });
-    var uname = (user && user.displayName) || (user && user.username) || '';
-    var n = 0, now = new Date();
-    getAfterCiFlags_(false).forEach(function (f) {
-      if (Object.keys(want).length && !want[f.recordKey]) return;
-      sh.getRange(f.row, 12, 1, 3).setValues([[true, uname, now]]); n++;
-      hbLogChange_(user, 'تعديل حجز', f.bookingKey, 'اعتماد ' + (f.kind === 'ملغي' ? 'إلغاء' : 'تعديل') + ' بعد تاريخ الدخول', '', f.fields,
-        { hotelRef: f.hotelRef, clientName: f.client, recordKey: f.recordKey });
-    });
-    if (n) invalidateSourceCache_();
-    return safeReturn_({ ok: true, count: n });
-  } catch (e) { return safeReturn_({ ok: false, error: e.message }); }
 }
 
 // ==========================================================
@@ -1420,16 +1092,6 @@ function testSourceConnection(token) {
   }
 }
 
-// شغّلها مرة واحدة يدويًا من محرر السكربت إذا كان هناك مُشغِّل (trigger) قديم
-// من نسخة سابقة للبرنامج كان يستدعي "syncBookingsFromSource" كل دقيقة —
-// هذه الدالة أُلغيت مع إلغاء المزامنة، فيجب حذف ذلك المُشغِّل حتى لا يفشل
-// كل دقيقة. آمنة الاستدعاء حتى لو لم يكن هناك مُشغِّل من الأساس.
-function deleteBookingsSyncTrigger_() {
-  ScriptApp.getProjectTriggers().forEach(function (t) {
-    if (t.getHandlerFunction() === 'syncBookingsFromSource') ScriptApp.deleteTrigger(t);
-  });
-}
-
 
 // ==========================================================
 // تعديل بيانات/سعر حجز من داخل البرنامج — يُكتب في شيت المصدر
@@ -1452,188 +1114,6 @@ function findSourceRowIndex_(city, key) {
   return null;
 }
 
-// يجلب بيانات حجز كاملة لعرضها في نموذج التعديل الكامل
-// خرائط أعمدة المصدر (0-based داخل raw، والاسم في التعليقات 1-based كما في الشيت):
-//   0=A القيد | 2=C رقم داخلي | 3=D العميل | 4=E الفندق | 7=H تاريخ الدخول | 8=I تاريخ الخروج
-//   9=J عدد الليالي (معادلة = الخروج - الدخول — لا تُكتب أبدًا، تحسبها الصيغة تلقائيًا)
-//   10..13 = K..N عدد الغرف (دابل/ثلاثي/رباعي/خماسي)
-//   14=O المورد | 15=P الحالة | 17=R رقم حجز الفندق
-//   21..24 = V..Y سعر التكلفة لكل نوع غرفة (دابل/ثلاثي/رباعي/خماسي)
-//   25..28 = Z..AC سعر البيع لكل نوع غرفة (دابل/ثلاثي/رباعي/خماسي)
-//   30=AE إجمالي التكلفة | 31=AF إجمالي البيع (معادلات في المصدر — لا تُكتبان أبدًا)
-// نقطة الدخول العامة — كانت بلا أي صلاحية إطلاقًا (ثغرة: أي مستخدم كان يستطيع طلب تفاصيل أي
-// حجز كاملة، بصرف النظر عن صلاحيته على شاشة الحجوزات أو تقييد مدينته) — نفس فئة ثغرة
-// searchBookings المُصلَحة سابقًا. ملاحظة: بعكس searchBookings، لا نُخفي هنا التكلفة/البيع حسب
-// مستوى الصلاحية المالية عمدًا — هذه الدالة تُستخدَم أيضًا لتعبئة مستند "تأكيد الحجز" الذي
-// يُشارَك مع العميل نفسه (سعر البيع جزء أساسي منه بالتصميم)، فتقييد إضافي هنا قد يكسر تلك
-// الميزة لموظف لا يملك صلاحية مالية عامة لكنه مخوَّل بإصدار تأكيدات الحجز
-function getBookingDetails(bookingKey, token) {
-  var user = requirePermission_(token, 'bookings', 'view');
-  var city = (bookingKey || '').split('|')[0];
-  if (!city) return null;
-  if (!bookingCityAllowed_(user, city)) throw new Error('لا تملك صلاحية الوصول لحجوزات مدينة ' + city);
-  var src = findSourceRowIndex_(city, bookingKey);
-  if (!src) return null;
-  var raw = src.sheet.getRange(src.rowInSheet, 1, 1, SOURCE_LAST_COL).getValues()[0];
-  var checkIn = raw[7], checkOut = raw[8];
-  // التكلفة/البيع محسوبان من الأسعار والأعداد والليالي (computeBookingTotal_) — وليسا عمودي
-  // المصدر الجاهزين — حتى تطابق القيمة المعروضة هنا (بما فيها إجمالي مستند تأكيد الحجز)
-  // نفس القيمة المستخدمة في باقي التطبيق
-  var costCalc = computeBookingTotal_(raw, 'supplier');
-  var saleCalc = computeBookingTotal_(raw, 'client');
-  var result = {
-    key: bookingKey, city: city,
-    qaid: raw[0], innerRef: raw[2], client: raw[3], hotel: raw[4],
-    checkIn: checkIn instanceof Date ? Utilities.formatDate(checkIn, 'GMT+3', 'yyyy-MM-dd') : checkIn,
-    // تاريخ الخروج (I) قابل للتعديل مباشرة؛ عدد الليالي (J) معادلة = الخروج - الدخول ولا يُكتب أبدًا
-    checkOut: checkOut instanceof Date ? Utilities.formatDate(checkOut, 'GMT+3', 'yyyy-MM-dd') : checkOut,
-    nights: raw[9],
-    doubles: raw[10], triples: raw[11], quads: raw[12], quints: raw[13],
-    supplier: raw[14], status: raw[15], hotelRef: raw[17], salesAgent: raw[19],
-    note: raw[20], // عمود الملاحظات (U) — يُعرض ويُحرَّر في نموذج التعديل
-    exec: truthy_(raw[1]),
-    costDouble: raw[21], costTriple: raw[22], costQuad: raw[23], costQuint: raw[24],
-    saleDouble: raw[25], saleTriple: raw[26], saleQuad: raw[27], saleQuint: raw[28],
-    cost: costCalc.hasPrice ? costCalc.value : null, sale: saleCalc.hasPrice ? saleCalc.value : null
-  };
-  // ثغرة كانت موجودة هنا فعليًا: صلاحية الجانب المالي المتدرجة (financeLevel) تُطبَّق على
-  // نتائج البحث (searchBookings عبر redactBookingFinance_) لكن نموذج تعديل الحجز يقرأ هذه
-  // الدالة مباشرة، فيصل مستخدم يملك "تكلفة" فقط (أو حتى "بدون" أصلاً) إلى كامل أسعار
-  // البيع أيضًا (والعكس) بمجرد فتح "تعديل" على أي حجز — نفس فئة الحماية المطبَّقة على
-  // البحث، هنا تحديدًا حيث كانت غائبة كليًا
-  var showCost = hasFinanceLevel_(user, 'cost');
-  var showSale = hasFinanceLevel_(user, 'sale');
-  if (!showCost) {
-    result.cost = null;
-    result.costDouble = null; result.costTriple = null; result.costQuad = null; result.costQuint = null;
-  }
-  if (!showSale) {
-    result.sale = null;
-    result.saleDouble = null; result.saleTriple = null; result.saleQuad = null; result.saleQuint = null;
-  }
-  return safeReturn_(result);
-}
-
-// كل القيم المميّزة (غير الفارغة) المستخدمة من قبل في عمود "مسئول البيع" — لقائمة الإكمال
-// التلقائي في نموذج تعديل الحجز
-function getDistinctSalesAgents(token) {
-  try {
-    requireSession_(token);
-    var set = {};
-    getSourceRowsCached_().forEach(function (r) {
-      var v = (r[19] || '').toString().trim();
-      if (v) set[v] = true;
-    });
-    return safeReturn_(Object.keys(set).sort());
-  } catch (e) {
-    Logger.log('Error in getDistinctSalesAgents: ' + e.message);
-    return [];
-  }
-}
-
-// اقتراح "مسئول البيع" الافتراضي لعميل معيّن: آخر قيمة غير فارغة سُجِّلت لأحدث حجز لهذا
-// العميل (حسب تاريخ الدخول) — لتسريع تعبئة الحجوزات الجديدة لنفس العميل بنفس المسؤول تلقائيًا
-function getSuggestedSalesAgent(clientName, token) {
-  try {
-    requireSession_(token);
-    var norm = normalizeName_(clientName);
-    if (!norm) return '';
-    // الأولوية دائمًا لمسؤول البيع الافتراضي المحدَّد صراحةً في بيانات العميل (بيانات الحسابات)
-    // — اختيار واعٍ من المستخدم يفوق أي تخمين تلقائي؛ التخمين من آخر حجز (أدناه) يبقى فقط
-    // احتياطيًا لعميل لم يُحدَّد له مسؤول بيع افتراضي بعد
-    var profile = getAllAccountProfiles_()[(clientName || '').toString().trim()];
-    if (profile && profile.salesAgent) return profile.salesAgent;
-    var best = null, bestTs = -1;
-    getSourceRowsCached_().forEach(function (r) {
-      if (normalizeName_(r[3]) !== norm) return;
-      var agent = (r[19] || '').toString().trim();
-      if (!agent) return;
-      var cin = r[7]; var d = cin instanceof Date ? new Date(cin.getTime()) : new Date(cin);
-      var ts = isNaN(d.getTime()) ? 0 : d.getTime();
-      if (ts >= bestTs) { bestTs = ts; best = agent; }
-    });
-    return best || '';
-  } catch (e) {
-    Logger.log('Error in getSuggestedSalesAgent: ' + e.message);
-    return '';
-  }
-}
-
-// تعديل عدة حقول لنفس الحجز دفعة واحدة — fieldsMap = {رقم_العمود(1 يعني A): القيمة}
-// كل حقل يُكتب في شيت المصدر مباشرة (نفس آلية editBookingField لكل حقل)
-// نداء واحد للقراءة (لا نداء لكل حقل) لتعديل عدة حقول دفعة واحدة — كانت تستدعي
-// editBookingField لكل حقل، وكل استدعاء يُعيد قراءة الصف كاملاً (34 عمودًا) من جديد رغم أن
-// القيم القديمة لكل الحقول متاحة أصلاً من أول قراءة؛ لعدد حقول N كانت التكلفة ~2N نداء شبكة
-// (قراءة+كتابة لكل حقل)، والآن قراءة واحدة + كتابة واحدة لكل حقل فعليًا تغيّر (لا تُكتب
-// الأعمدة التي تحمل معادلات مهما طُلب ذلك — نفس حارس SOURCE_FORMULA_COLS_ المستخدَم بكل مكان
-// آخر يكتب في شيت المصدر، ولم يكن مطبَّقًا هنا من قبل)
-function editBookingFields(bookingKey, fieldsMap, token) {
-  try {
-    var actingUser = requirePermission_(token, 'bookings', 'edit');
-    var city = (bookingKey || '').split('|')[0];
-    if (!city) throw new Error('مفتاح حجز غير صالح');
-    if (!bookingCityAllowed_(actingUser, city)) throw new Error('لا تملك صلاحية الوصول لحجوزات مدينة "' + city + '"');
-    // دفاع في العمق: مطابق لثغرة القراءة في getBookingDetails، هنا من ناحية الكتابة — بلا
-    // هذا الفحص كان بإمكان مستخدم لا يرى أسعار التكلفة/البيع أصلاً (financeLevel) تغييرها
-    // فعليًا لو استُدعيت هذه الدالة بأعمدتها مباشرة (تجاوزًا للواجهة التي لا تعرضها له الآن)
-    assertFinanceColsAllowed_(actingUser, Object.keys(fieldsMap || {}).map(function (c) { return parseInt(c, 10); }));
-    var src = findSourceRowIndex_(city, bookingKey);
-    if (!src) throw new Error('لم يتم العثور على الحجز في شيت المصدر (' + city + ')');
-
-    var rowVals = src.sheet.getRange(src.rowInSheet, 1, 1, SOURCE_LAST_COL).getValues()[0];
-    var aciBefore_ = rowVals.slice();   // (V4.472) لقطة قبل التعديل لتنبيه «بعد تاريخ الدخول»
-    var hotelRefOrRef = rowVals[17] || rowVals[2];
-    var clientName = rowVals[3];
-    // يُلتقَط قبل أي تعديل في هذه الدفعة (حتى لو كان الرقم الداخلي نفسه أحد الحقول المعدَّلة)
-    // ليبقى مفتاح تجميع سجل التعديلات لهذا الحجز ثابتًا بصرف النظر عمّا تغيّر فيه لاحقًا
-    var innerRefForLog = (rowVals[2] || '').toString().trim();
-    var now = new Date();
-    // قاعدة: تعديل يحمل رقم حجز فندق ⇒ الحالة "مؤكد" (rowVals[15] = العمود 16 = الحالة الحالية)
-    applyHotelRefConfirmRule_(fieldsMap, String(rowVals[15] || '').trim());
-    // يُلتقَط قبل أي كتابة في هذه الدفعة — لو كان رقم القيد مسجَّلاً بالفعل، وتغيّر أحد الحقول
-    // "ذات القيمة" أدناه فعليًا، يستحق الحجز تنبيه "عُدِّل بعد تسجيل القيد"
-    var qaidWasSet_ = !!(rowVals[0] || '').toString().trim();
-
-    var count = 0, diffs = [], sigChanged_ = [];
-    Object.keys(fieldsMap).forEach(function (colStr) {
-      var col = parseInt(colStr, 10);
-      if (SOURCE_FORMULA_COLS_[col]) return; // عمود معادلة — لا يُكتب فيه أبدًا
-      var val = fieldsMap[colStr];
-      if ((col === 8 || col === 9) && val) { // تاريخ الدخول (H) أو الخروج (I): يُحوَّلان لتاريخ حقيقي قبل الكتابة
-        // ملاحظة مهمة: val نص "yyyy-MM-dd" — استخدام new Date(val) يفسّره كـ UTC منتصف الليل،
-        // فيظهر في توقيت GMT+3 كـ "03:00:00" من نفس اليوم بدل منتصف الليل تمامًا. هذا الفرق
-        // بالساعات يكسر معادلة عدد الليالي في المصدر (تاريخ الخروج - تاريخ الدخول) فيصبح رقمًا
-        // كسريًا (مثل 2.78) بدل عدد صحيح. لذلك نبني التاريخ يدويًا بالتوقيت المحلي بدون أي إزاحة.
-        var dParts = String(val).split('-');
-        var d = (dParts.length === 3)
-          ? new Date(parseInt(dParts[0], 10), parseInt(dParts[1], 10) - 1, parseInt(dParts[2], 10))
-          : new Date(val);
-        if (!isNaN(d.getTime())) val = d;
-      }
-      var oldValue = rowVals[col - 1];
-      src.sheet.getRange(src.rowInSheet, col).setValue(val);
-      rowVals[col - 1] = val; // فحقل لاحق بنفس الدفعة (إن وُجد) يرى القيمة الجديدة كـ"سابقة" له
-      count++;
-      var fieldLabel = BOOKING_COL_LABELS[col - 1] || ('عمود ' + colLetter_(col - 1));
-      hbLogChange_(actingUser, 'تعديل حجز', bookingKey, 'تعديل "' + fieldLabel + '"', oldValue, val,
-        { hotelRef: hotelRefOrRef, clientName: clientName, recordKey: bookingRecordKey_(innerRefForLog) });
-      if (String(oldValue || '') !== String(val || '')) {
-        diffs.push({ label: fieldLabel, oldVal: oldValue, newVal: val });
-        if (QAID_EDIT_TRIGGER_COLS_1BASED_[col]) sigChanged_.push(fieldLabel);
-      }
-    });
-    flagAfterCheckin_(bookingKey, aciBefore_, rowVals, city, afterCiChangedCols_(aciBefore_, rowVals), actingUser);
-    invalidateSourceCache_();
-    if (qaidWasSet_ && sigChanged_.length) {
-      flagQaidEditedBooking_(bookingRecordKey_(innerRefForLog), innerRefForLog, hotelRefOrRef, clientName, sigChanged_, actingUser);
-    }
-    if (diffs.length) { try { tgNotifyBookingEdit_(bookingKey, diffs, staffDisplayName_(actingUser), '🖥 من داخل البرنامج — شاشة الحجوزات'); } catch (eN) { Logger.log('tgNotifyBookingEdit_: ' + eN.message); } }
-    return { ok: true, count: count, syncedAt: Utilities.formatDate(now, 'GMT+3', 'dd/MM/yyyy HH:mm') };
-  } catch (e) {
-    return { ok: false, error: e.message };
-  }
-}
-
 // 🗄️ (V4.474) آثار تعديل حجز كُتب بـ Postgres (094 hb_edit_booking) — نفس ما يفعله editBookingFields بعد الكتابة حرفياً
 function _hbEditAfter_(p) {
   var dec = function (v) { return (v && typeof v === 'object' && v.$d !== undefined) ? new Date(v.$d) : (v === null || v === undefined ? '' : v); };
@@ -1651,116 +1131,11 @@ function _hbEditAfter_(p) {
   if (diffs.length) { try { tgNotifyBookingEdit_(bookingKey_(after, city), diffs, staffDisplayName_(user), '🖥 من داخل البرنامج — شاشة الحجوزات'); } catch (eN) { Logger.log('tgNotifyBookingEdit_: ' + eN.message); } }
 }
 
-// bookingKey: المفتاح الفريد للحجز — colIndex1based: رقم العمود (1=A) — يُكتب في شيت المصدر مباشرة
-// token: يُفرض هنا فعليًا (وليس فقط للتسجيل) — يرمي استثناء ويُرفَض التعديل بالكامل لو لم
-// يملك صاحب الجلسة مستوى "تعديل" على الأقل في شاشة "كل الحجوزات"؛ هذا هو التحقق الفعلي من
-// الصلاحية داخل الخادم (وليس مجرد إخفاء زر بالواجهة)
-function editBookingField(bookingKey, colIndex1based, newValue, token) {
-  try {
-    var actingUser = requirePermission_(token, 'bookings', 'edit');
-    var city = (bookingKey || '').split('|')[0];
-    if (!city) throw new Error('مفتاح حجز غير صالح');
-    if (!bookingCityAllowed_(actingUser, city)) throw new Error('لا تملك صلاحية الوصول لحجوزات مدينة "' + city + '"');
-    assertFinanceColsAllowed_(actingUser, [colIndex1based]);
-
-    var src = findSourceRowIndex_(city, bookingKey);
-    if (!src) throw new Error('لم يتم العثور على الحجز في شيت المصدر (' + city + ')');
-
-    var rowVals = src.sheet.getRange(src.rowInSheet, 1, 1, SOURCE_LAST_COL).getValues()[0];
-    var aciBefore_ = rowVals.slice();   // (V4.472) لقطة قبل التعديل لتنبيه «بعد تاريخ الدخول»
-    var oldValue = rowVals[colIndex1based - 1];
-    var hotelRefOrRef = rowVals[17] || rowVals[2];
-    var clientName = rowVals[3];
-    // يُلتقَط قبل الكتابة حتى لو كان الرقم الداخلي نفسه هو الحقل المعدَّل هنا
-    var innerRefForLog = (rowVals[2] || '').toString().trim();
-    var qaidWasSet_ = !!(rowVals[0] || '').toString().trim();
-
-    src.sheet.getRange(src.rowInSheet, colIndex1based).setValue(newValue);
-
-    var now = new Date();
-    // اسم الحقل الحقيقي (من BOOKING_COL_LABELS) بدل "عمود N" المبهم — يظهر بوضوح في سجل
-    // التعديلات أي بيان تحديدًا تغيّر، بدل رقم عمود مجرّد لا معنى له لغير المطّلع على الشيت
-    var fieldLabel = BOOKING_COL_LABELS[colIndex1based - 1] || ('عمود ' + colLetter_(colIndex1based - 1));
-    hbLogChange_(actingUser, 'تعديل حجز', bookingKey, 'تعديل "' + fieldLabel + '"', oldValue, newValue,
-      { hotelRef: hotelRefOrRef, clientName: clientName, recordKey: bookingRecordKey_(innerRefForLog) });
-    if (qaidWasSet_ && QAID_EDIT_TRIGGER_COLS_1BASED_[colIndex1based] && String(oldValue || '') !== String(newValue || '')) {
-      flagQaidEditedBooking_(bookingRecordKey_(innerRefForLog), innerRefForLog, hotelRefOrRef, clientName, [fieldLabel], actingUser);
-    }
-
-    var aciAfter_ = aciBefore_.slice(); aciAfter_[colIndex1based - 1] = newValue;
-    flagAfterCheckin_(bookingKey, aciBefore_, aciAfter_, city, afterCiChangedCols_(aciBefore_, aciAfter_), actingUser);
-    invalidateSourceCache_();
-    return { ok: true, oldValue: oldValue, newValue: newValue, syncedAt: Utilities.formatDate(now, 'GMT+3', 'dd/MM/yyyy HH:mm') };
-  } catch (e) {
-    return { ok: false, error: e.message };
-  }
-}
-
-
-function AutoOpen() {
-
-showSidebar();
-
-
-  // تحديث ورقة قائمة اسماء العملاء
-  updateSheetLinks_();
-
-  var ui = SpreadsheetApp.getUi();
-
-  // دمج جميع القوائم في مكان واحد ليكون الكود أنظف
-  ui.createMenu('⚙️ الإعدادات')
-      .addItem('قائمة العملاء', 'showSidebar')
-      .addSeparator() // خط فاصل للترتيب
-      .addItem('تنزيل نسخة احتياطية كملف Excel', 'downloadBackup')
-      .addSeparator() // خط فاصل للترتيب
-      .addItem('حفظ كملف PDF', 'saveAsPDF')
-      .addToUi();
 
 
 
 
 
-
-
-}
-
-
-function showSidebar() {
-  var html = HtmlService.createHtmlOutputFromFile('Index')
-      .setTitle('قائمة التنقل')
-      .setWidth(170) // تقليل العرض هنا ليكون الشريط أنحف
-      .setHeight(500);
-  // استخدام التراي والكاتش لضمان عدم توقف الكود إذا منع المتصفح النافذة
-  try {
-  SpreadsheetApp.getUi().showModelessDialog(html, ' ');
-  } catch (e) {
-    Logger.log('فشل فتح النافذة تلقائياً: ' + e.message);
-  }
-}
-
-
-
-
-// دالة جديدة لمعرفة الورقة النشطة حالياً
-function getActiveSheetName_() {
-  return getSS_().getActiveSheet().getName();
-}
-
-
-function getAllSheetNames_() {
-  var sheets = getSS_().getSheets();
-  return sheets.map(function(sheet) {
-    return sheet.getName();
-  });
-}
-
-function setActiveSheet_(sheetName) {
-  var ss = getSS_();
-  var sheet = ss.getSheetByName(sheetName);
-  if (sheet) {
-    sheet.activate();
-  }
-}
 
 
 
@@ -1819,72 +1194,6 @@ function hbDeleteTempFile(fileId) {
 
 
 
-
-function hbOnEdit_(e) {
-  // رصد تعديل الحجز اليدوي انتقل لمشغّل قابل للتثبيت (tgHandleSheetEditInstallable_، يُنشئه
-  // ensureTelegramTrigger_ تلقائيًا) لأن onEdit البسيط هنا يعمل بصلاحية مقيَّدة لأي مستخدم لم
-  // يُصرِّح للسكربت شخصيًا — فكان التنبيه يصل فقط حين يُعدِّل من صرّح للسكربت (المدير عادة)
-  // ويفشل بصمت تام لأي موظف آخر
-  if (e && (e.changeType == 'INSERT_GRID' || e.changeType == 'REMOVE_GRID')) {
-    updateSheetLinks_();
-  }
-}
-
-function updateSheetLinks_() {
-  var ss = getSS_();
-  var sheet = ss.getSheetByName('القائمة');
-
-  if (!sheet) {
-    sheet = ss.insertSheet('القائمة');
-  } else {
-    var lastRow = sheet.getLastRow();
-    if (lastRow > 1) {
-      // مسح محتويات العمود A فقط
-      sheet.getRange(2, 1, lastRow - 1).clearContent();
-    }
-  }
-
-  var sheets = ss.getSheets();
-  var sheetNames = [];
-
-  // جمع أسماء الأوراق وقيم H1 و I1 في مصفوفة
-  for (var i = 0; i < sheets.length; i++) {
-    if (sheets[i].getName() !== 'القائمة') {
-      var sheetName = sheets[i].getName();
-      var H1Value = sheets[i].getRange('H1').getValue();
-      var I1Value = sheets[i].getRange('I1').getValue();
-      sheetNames.push({name: sheetName, H1: H1Value, I1: I1Value});
-    }
-  }
-
-  // ترتيب الأسماء تصاعديا
-  sheetNames.sort(function(a, b) {
-    return a.name.localeCompare(b.name);
-  });
-
-  // إضافة الأسماء المرتبة إلى ورقة العمل
-  var rowIndex = 2;
-  for (var i = 0; i < sheetNames.length; i++) {
-    var sheetData = sheetNames[i];
-    var sheetId = ss.getSheetByName(sheetData.name).getSheetId();
-    var formula = '=HYPERLINK("#gid=' + sheetId + '", "' + sheetData.name + '")';
-
-    sheet.getRange(rowIndex, 1).setFormula(formula);
-
-    // تنسيق العمود A
-    var cell = sheet.getRange(rowIndex, 1);
-    cell.setFontFamily("Arial");
-    cell.setFontSize(12);
-    cell.setFontWeight("bold");
-    cell.setBackground("#007a37"); // لون الخلفية
-    cell.setHorizontalAlignment("center"); // النص في الوسط
-    cell.setVerticalAlignment("middle");
-    cell.setFontLine("none");
-    cell.setBorder(true, true, true, true, null, null);
-
-    rowIndex++;
-  }
-}
 
 
 function saveAsPDF_() {
@@ -1957,48 +1266,6 @@ function saveAsPDF_() {
 
 
 
-function sortSheetsByName_() {
-  const spreadsheet = getSS_();
-  const sheets = spreadsheet.getSheets();
-
-  // فرز الأوراق حسب الاسم بترتيب أبجدي
-  const sortedSheets = sheets.sort((a, b) => {
-    return a.getName().localeCompare(b.getName(), 'ar');
-  });
-
-  // إعادة ترتيب الأوراق فعليًا في ملف جوجل شيت
-  sortedSheets.forEach((sheet, index) => {
-    spreadsheet.setActiveSheet(sheet);
-    spreadsheet.moveActiveSheet(index + 1);
-  });
-
-  // العودة إلى الورقة الأولى بعد إعادة الترتيب
-  spreadsheet.setActiveSheet(sortedSheets[0]);
-}
-
-
-function setSheetNamesInDropdown_() {
-  const ss = getSS_();
-  const sheetNames = ss.getSheets().map(sheet => sheet.getName()); // جلب أسماء الأوراق
-
-  // الأوراق التي تريد تحديث الخلية D1 فيها
-  const targetSheets = ["COMPANY", "CLIENT"];
-
-  // إعداد قاعدة التحقق من البيانات
-  const rule = SpreadsheetApp.newDataValidation()
-    .requireValueInList(sheetNames, true) // إضافة أسماء الأوراق كقائمة منسدلة
-    .setAllowInvalid(true)
-    .build();
-
-  // تعيين قاعدة التحقق لكل ورقة محددة
-  targetSheets.forEach(sheetName => {
-    const sheet = ss.getSheetByName(sheetName);
-    if (sheet) { // تحقق أن الورقة موجودة
-      const cell = sheet.getRange("D1");
-      cell.setDataValidation(rule);
-    }
-  });
-}
 
 
 
@@ -2054,9 +1321,6 @@ function hbDoGet_(e) {
    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
 
-function getArrivalsReportTemplate() {
-  return HtmlService.createTemplateFromFile('HB_ArrivalsReportTemplate').getRawContent();
-}
 // نفس القالب لبوابة العميل — بتحقق رمز البوابة بدل جلسة الموظف، ليخرج تقرير حجوزات العميل
 // بنفس تنسيق الطباعة تمامًا (حدود، هوامش، ترقيم حقيقي، توقيت أسفل كل صفحة)
 function portalGetReportTemplate(ptoken) {
@@ -2132,40 +1396,6 @@ function cleanupSpentPurgeTriggers_() {
   } catch (e) {}
 }
 
-// html: مستند HTML كامل جاهز للطباعة (CSS مضمَّن بالكامل — لا موارد خارجية)
-// fileName: اسم الملف بلا امتداد
-function generateSharePdf(token, html, fileName) {
-  try {
-    requireSession_(token);
-    if (!html || !html.toString().trim()) throw new Error('لا يوجد محتوى للتحويل');
-    var folder = ensureTempShareFolder_();
-    purgeShareTempFolder();  // حذف ما تجاوز مهلة الاحتفاظ قبل إنشاء الجديد
-    var safeName = (fileName || 'ملف').toString().replace(/[\\\/:*?"<>|]/g, '-').trim() || 'ملف';
-    var blob = Utilities.newBlob(html.toString(), 'text/html', safeName + '.html').getAs('application/pdf');
-    blob.setName(safeName + '.pdf');
-    var file = folder.createFile(blob);
-    file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
-    schedulePurge_(); // يضمن الحذف بعد المهلة حتى لو أُغلق المتصفح ولم تتم أي مشاركة لاحقة
-    return {
-      ok: true,
-      fileId: file.getId(),
-      fileName: safeName + '.pdf',
-      downloadUrl: 'https://drive.google.com/uc?export=download&id=' + file.getId(),
-      viewUrl: 'https://drive.google.com/file/d/' + file.getId() + '/view',
-      pdfBase64: Utilities.base64Encode(blob.getBytes())
-    };
-  } catch (e) { return { ok: false, error: e.message }; }
-}
-
-function deleteSharedFile(token, fileId) {
-  if (!fileId) return { ok: false };
-  try {
-    requireSession_(token);
-    _driveSafeTrash_(fileId, ensureTempShareFolder_().getId());   // 🔒 (V4.360) ملفات المشاركة المؤقتة فقط
-    return { ok: true };
-  } catch (e) { return { ok: false, error: e.message }; }
-}
-
 
 // ==========================================================
 // بوابة العملاء (المرحلة 1) — لكل عميل بوابة واحدة: كود + كلمة مرور تُنشآن مع البوابة، يدخل
@@ -2230,141 +1460,14 @@ function portalRows_() {
     };
   });
 }
-function getPortalRecordByName_(name) {
-  var n = normalizeName_(name);
-  var all = portalRows_();
-  for (var i = 0; i < all.length; i++) if (normalizeName_(all[i].name) === n) return all[i];
-  return null;
-}
 function getPortalRecordByCode_(code) {
   var c = (code || '').toString().trim().toLowerCase();
   var all = portalRows_();
   for (var i = 0; i < all.length; i++) if (all[i].code.toLowerCase() === c) return all[i];
   return null;
 }
-function genPortalString_(len, alphabet) {
-  var out = '';
-  for (var i = 0; i < len; i++) out += alphabet.charAt(Math.floor(Math.random() * alphabet.length));
-  return out;
-}
-function genUniquePortalCode_() {
-  var alpha = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // بلا أحرف/أرقام ملتبسة (0/O، 1/I/L)
-  for (var t = 0; t < 40; t++) {
-    var code = genPortalString_(6, alpha);
-    if (!getPortalRecordByCode_(code)) return code;
-  }
-  return genPortalString_(8, alpha);
-}
 
 // ---- دوال إدارة البوابة (صلاحية clientPortal) ----
-// الرابط العام لبوابة العملاء (نفس رابط النشر + ?page=portal) — يُشارَك كما هو مع كل العملاء،
-// لا يحمل هوية أي عميل، والدخول بالكود + كلمة المرور
-function getClientPortalUrl(token) {
-  try {
-    requirePermission_(token, 'clientPortal', 'view');
-    // 🌐 (V4.617) الصفحة المستقلة للبوابة (portal.html على GitHub Pages، تعمل من Supabase): تُعتمد متى ضُبطت الخاصية PORTAL_PAGES_URL
-    var pg = ''; try { pg = String(PropertiesService.getScriptProperties().getProperty('PORTAL_PAGES_URL') || ''); } catch (ePg) {}
-    if (/^https:\/\//.test(pg)) return { ok: true, url: pg };
-    var base = getAppBaseUrl_();
-    return { ok: true, url: base ? (base + (base.indexOf('?') !== -1 ? '&' : '?') + 'page=portal') : '' };
-  } catch (e) { return { ok: false, error: e.message }; }
-}
-// يُرجع البوابات القائمة فقط (قراءة شيت البوابة الصغير فقط — سريع جدًا) بدل قراءة كل أسماء
-// العملاء من المصدر الخارجي الثقيل في كل مرة. إنشاء بوابة جديدة يتم عبر حقل بحث بأسماء العملاء
-// في الواجهة (القائمة محمَّلة أصلًا هناك) ثم createClientPortal — فلا حاجة لتحميل كل الأسماء هنا
-function getClientPortalList(token) {
-  try {
-    requirePermission_(token, 'clientPortal', 'view');
-    var out = portalRows_().map(function (r) {
-      return { name: r.name, hasPortal: true, code: r.code, status: r.status, showPrices: r.showPrices, showPast: r.showPast, lastLogin: r.lastLogin ? Utilities.formatDate(new Date(r.lastLogin), 'GMT+3', 'dd/MM/yyyy HH:mm') : '' };
-    });
-    out.sort(function (a, b) { return a.name.localeCompare(b.name, 'ar'); });
-    return safeReturn_(out);
-  } catch (e) { return safeReturn_({ error: e.message }); }
-}
-// تعديل كود عميل يدويًا (مع ضمان عدم تكراره) — الطلب الصريح: إتاحة تعديل الكود
-function editClientPortalCode(token, clientName, newCode) {
-  try {
-    var user = requirePermission_(token, 'clientPortal', 'edit');
-    var rec = getPortalRecordByName_(clientName);
-    if (!rec) throw new Error('لا توجد بوابة لهذا العميل');
-    newCode = (newCode || '').toString().trim();
-    if (!/^[A-Za-z0-9]{3,12}$/.test(newCode)) throw new Error('الكود يجب أن يكون 3–12 حرفًا/رقمًا إنجليزيًا بلا مسافات أو رموز');
-    var existing = getPortalRecordByCode_(newCode);
-    if (existing && existing.rowIdx !== rec.rowIdx) throw new Error('هذا الكود مستخدَم لعميل آخر — اختر كودًا مختلفًا');
-    ensurePortalSheet_().getRange(rec.rowIdx, 2).setValue(newCode);
-    hbLogChange_(user, 'بوابة العملاء', rec.name, 'تعديل كود البوابة إلى: ' + newCode, rec.code, newCode);
-    return { ok: true, code: newCode };
-  } catch (e) { return { ok: false, error: e.message }; }
-}
-function createClientPortal(token, clientName) {
-  try {
-    var user = requirePermission_(token, 'clientPortal', 'edit');
-    clientName = (clientName || '').toString().trim();
-    if (!clientName) throw new Error('اسم العميل مطلوب');
-    if (getPortalRecordByName_(clientName)) throw new Error('هذا العميل له بوابة بالفعل — استخدم "إعادة تعيين كلمة المرور" بدلًا من إنشاء جديدة');
-    var sh = ensurePortalSheet_();
-    var code = genUniquePortalCode_();
-    var pw = genPortalString_(6, 'abcdefghjkmnpqrstuvwxyz23456789');
-    var salt = Utilities.getUuid();
-    sh.appendRow([clientName, code, salt, hbHashPassword_(pw, salt), 'نشط', 'لا', new Date(), '', 'لا']);
-    hbLogChange_(user, 'بوابة العملاء', clientName, 'إنشاء بوابة عميل (كود: ' + code + ')', '', '');
-    return { ok: true, code: code, password: pw };
-  } catch (e) { return { ok: false, error: e.message }; }
-}
-function resetClientPortalPassword(token, clientName) {
-  try {
-    var user = requirePermission_(token, 'clientPortal', 'edit');
-    var rec = getPortalRecordByName_(clientName);
-    if (!rec) throw new Error('لا توجد بوابة لهذا العميل');
-    var pw = genPortalString_(6, 'abcdefghjkmnpqrstuvwxyz23456789');
-    var salt = Utilities.getUuid();
-    ensurePortalSheet_().getRange(rec.rowIdx, 3, 1, 2).setValues([[salt, hbHashPassword_(pw, salt)]]);
-    hbLogChange_(user, 'بوابة العملاء', rec.name, 'إعادة تعيين كلمة مرور البوابة', '', '');
-    return { ok: true, code: rec.code, password: pw };
-  } catch (e) { return { ok: false, error: e.message }; }
-}
-function setClientPortalStatus(token, clientName, active) {
-  try {
-    var user = requirePermission_(token, 'clientPortal', 'edit');
-    var rec = getPortalRecordByName_(clientName);
-    if (!rec) throw new Error('لا توجد بوابة لهذا العميل');
-    ensurePortalSheet_().getRange(rec.rowIdx, 5).setValue(active ? 'نشط' : 'معطّل');
-    hbLogChange_(user, 'بوابة العملاء', rec.name, active ? 'تفعيل البوابة' : 'تعطيل البوابة', '', '');
-    return { ok: true };
-  } catch (e) { return { ok: false, error: e.message }; }
-}
-function setClientPortalPriceVisibility(token, clientName, show) {
-  try {
-    var user = requirePermission_(token, 'clientPortal', 'edit');
-    var rec = getPortalRecordByName_(clientName);
-    if (!rec) throw new Error('لا توجد بوابة لهذا العميل');
-    ensurePortalSheet_().getRange(rec.rowIdx, 6).setValue(show ? 'نعم' : 'لا');
-    hbLogChange_(user, 'بوابة العملاء', rec.name, show ? 'إظهار الأسعار للعميل' : 'إخفاء الأسعار عن العميل', '', '');
-    return { ok: true };
-  } catch (e) { return { ok: false, error: e.message }; }
-}
-// عرض/إخفاء الحجوزات السابقة (تاريخ الخروج أقل من اليوم) للعميل — افتراضيًا مخفية
-function setClientPortalShowPast(token, clientName, show) {
-  try {
-    var user = requirePermission_(token, 'clientPortal', 'edit');
-    var rec = getPortalRecordByName_(clientName);
-    if (!rec) throw new Error('لا توجد بوابة لهذا العميل');
-    ensurePortalSheet_().getRange(rec.rowIdx, 9).setValue(show ? 'نعم' : 'لا');
-    hbLogChange_(user, 'بوابة العملاء', rec.name, show ? 'إظهار الحجوزات السابقة للعميل' : 'إخفاء الحجوزات السابقة', '', '');
-    return { ok: true };
-  } catch (e) { return { ok: false, error: e.message }; }
-}
-function deleteClientPortal(token, clientName) {
-  try {
-    var user = requirePermission_(token, 'clientPortal', 'edit');
-    var rec = getPortalRecordByName_(clientName);
-    if (!rec) throw new Error('لا توجد بوابة لهذا العميل');
-    ensurePortalSheet_().deleteRow(rec.rowIdx);
-    hbLogChange_(user, 'بوابة العملاء', rec.name, 'حذف البوابة نهائيًا', '', '');
-    return { ok: true };
-  } catch (e) { return { ok: false, error: e.message }; }
-}
 
 // ---- دوال جهة العميل (بلا صلاحيات النظام — رمز جلسة موقَّع فقط) ----
 function portalLogin(code, password) {
@@ -2868,77 +1971,6 @@ function findSimilarBooking_(d, clientName, excludeKey) {
   });
   return out;
 }
-function appendBookingFromForm(token, payload) {
-  try {
-    var user = requirePermission_(token, 'bookings', 'add');
-    payload = payload || {};
-    var city = payload.city === 'المدينة' ? 'المدينة' : 'مكة';
-    if (!bookingCityAllowed_(user, city)) throw new Error('لا تملك صلاحية التسجيل في مدينة ' + city);
-    var clientName = (payload.client || '').toString().trim();
-    if (!clientName) throw new Error('اسم العميل مطلوب');
-    if (!payload.checkIn || !payload.checkOut) throw new Error('تاريخا الدخول والخروج مطلوبان');
-    var ci = new Date(payload.checkIn), co = new Date(payload.checkOut);
-    if (isNaN(ci.getTime()) || isNaN(co.getTime())) throw new Error('تاريخ غير صالح');
-    if (co.getTime() <= ci.getTime()) throw new Error('تاريخ الخروج يجب أن يكون بعد تاريخ الدخول');
-    var rooms = ['doubles', 'triples', 'quads', 'quints'].reduce(function (n, k) {
-      return n + (parseInt(payload[k], 10) || 0);
-    }, 0);
-    if (rooms <= 0) throw new Error('أدخل عدد الغرف لنوع واحد على الأقل');
-
-    if (!payload.forceRegister) {
-      var ciIso = Utilities.formatDate(ci, 'GMT+3', 'yyyy-MM-dd'), coIso = Utilities.formatDate(co, 'GMT+3', 'yyyy-MM-dd');
-      var dup = findSimilarBooking_({
-        hotel: payload.hotel || '', checkIn: ciIso, checkOut: coIso,
-        doubles: payload.doubles, triples: payload.triples, quads: payload.quads, quints: payload.quints
-      }, clientName, null);
-      if (dup) {
-        var snap = null;
-        try { snap = bookingSnapshotByKey_(dup.bookingKey); } catch (eSn) {}
-        return safeReturn_({
-          ok: false, duplicate: true,
-          match: snap ? { innerRef: snap.innerRef, hotelRef: snap.hotelRef || '', status: snap.status || '' } : { innerRef: '', hotelRef: '', status: '' }
-        });
-      }
-    }
-
-    var data = sanitizeReqData_(payload, true); // الموظف يملك حق تسجيل أسعار البيع
-    var status = (payload.status || '').toString().trim() || BOOKING_REQUESTED_STATUS_;
-    var innerNo = appendBookingRaw_(city, data, clientName, (payload.salesAgent || '').toString().trim(), status);
-
-    // حقول لا يمرّرها reqDataToSourceMap_ (المورد ورقم حجز الفندق وOPTION DATE) تُكتب بعد
-    // الإنشاء بنفس حارس أعمدة المعادلات
-    var extra = {};
-    if (payload.supplier) extra[15] = payload.supplier.toString().trim();
-    if (payload.hotelRef) extra[18] = payload.hotelRef.toString().trim();
-    if (payload.optionDate) {
-      var od = String(payload.optionDate).split('-');
-      if (od.length === 3) extra[17] = new Date(+od[0], +od[1] - 1, +od[2]);
-    }
-    if (Object.keys(extra).length) {
-      try {
-        var key = city + '|R:' + innerNo + '|D:' + Utilities.formatDate(ci, 'GMT+3', 'yyyy-MM-dd');
-        if (payload.hotelRef) key = city + '|H:' + payload.hotelRef.toString().trim();
-        setBookingFieldsRaw_(key, extra);
-      } catch (e) { Logger.log('appendBookingFromForm extra: ' + e.message); }
-    }
-    hbLogChange_(user, 'حجز جديد', innerNo,
-      'تسجيل حجز جديد من شاشة الحجوزات — ' + clientName + ' / ' + (payload.hotel || 'بلا فندق') + ' / ' + city,
-      '', innerNo, { clientName: clientName, hotelRef: payload.hotelRef || '', recordKey: bookingRecordKey_(innerNo) });
-    try {
-      tgEnqueue_('booking_new', {
-        client: clientName, hotel: payload.hotel || '', city: city,
-        checkIn: Utilities.formatDate(ci, 'GMT+3', 'dd/MM/yyyy'), checkOut: Utilities.formatDate(co, 'GMT+3', 'dd/MM/yyyy'),
-        rooms: tgRoomsCountStr_(payload) || (rooms + ' غرفة'), ref: innerNo,
-        hotelRef: (payload.hotelRef || '').toString().trim(), by: staffDisplayName_(user), supplier: (payload.supplier || '').toString().trim(),
-        // حجز جديد = قيمة جديدة تدخل الترصيد فورًا، فرصيد الطرفين تغيّر بمجرد تسجيله
-        balParties: [{ name: clientName, roleHint: 'client' }].concat(
-          (payload.supplier || '').toString().trim() ? [{ name: payload.supplier.toString().trim(), roleHint: 'supplier' }] : []),
-        ts: new Date().getTime()
-      });
-    } catch (eN) { Logger.log('tgEnqueue_ booking_new: ' + eN.message); }
-    return safeReturn_({ ok: true, innerRef: innerNo, city: city });
-  } catch (e) { return { ok: false, error: e.message }; }
-}
 
 // ==========================================================
 // تسجيل حجوزات مجمَّعة من قالب CSV — من شاشة الحجوزات مباشرة (خلاف الرفع المجمَّع من بوابة
@@ -2947,42 +1979,6 @@ function appendBookingFromForm(token, payload) {
 // منفصل لكل حجز (وإلا استغرق استيراد عشرات الحجوزات دقائق — نفس الدرس من رفع البوابة)
 // ==========================================================
 
-// صفوف فارغة (بلا تاريخ دخول) داخل النطاق الحالي أولاً — تحافظ على معادلات تلك الصفوف
-// كما تفعل appendBookingRaw_ تمامًا — ثم يُكمل الباقي بصفوف جديدة أسفل آخر صف
-function findEmptySourceRowsBatch_(sh, startRow, count) {
-  var last = sh.getLastRow();
-  var rows = [];
-  if (last >= startRow) {
-    var n = last - startRow + 1;
-    var checkIns = sh.getRange(startRow, 8, n, 1).getValues();
-    for (var i = 0; i < n && rows.length < count; i++) {
-      var v = checkIns[i][0];
-      if (v === '' || v === null || v === undefined) rows.push(startRow + i);
-    }
-  }
-  var nextRow = Math.max(last + 1, startRow);
-  while (rows.length < count) { rows.push(nextRow); nextRow++; }
-  return rows;
-}
-// نفس منطق nextInternalBookingNumber_ لكن بمسح واحد يُرجع عدة أرقام متتالية دفعة واحدة
-function nextInternalBookingNumbersBatch_(ss, sh, city, count) {
-  var prefix = bookingPrefixFor_(ss, city);
-  if (!prefix) throw new Error('لم تُضبط بادئة أرقام الحجز لـ' + city + '. اضبطها من: الإعدادات ← مصدر الحجوزات ← بادئة أرقام مكة/المدينة.');
-  var lastRow = sh.getLastRow();
-  var max = 0;
-  if (lastRow >= 4) {
-    var ids = sh.getRange(4, 3, lastRow - 3, 1).getValues();
-    ids.forEach(function (v) {
-      var id = (v[0] || '').toString().trim();
-      if (!id || id.indexOf(prefix) !== 0) return;
-      var n = parseInt(id.substring(prefix.length).replace(/[^0-9]/g, ''), 10);
-      if (!isNaN(n) && n > max) max = n;
-    });
-  }
-  var out = [];
-  for (var i = 1; i <= count; i++) out.push(prefix + String(max + i).padStart(3, '0'));
-  return out;
-}
 // رسالة تليجرام واحدة مجمَّعة للدفعة كلها — تنبيه منفصل لكل حجز كان سيُغرق الجروب
 function tgBulkBookingsMsg_(results, actor) {
   if (tgV751_()) return tgfBulk_(results, actor, tgStamp_());   // (V4.751)
@@ -3000,104 +1996,6 @@ function tgBulkBookingsMsg_(results, actor) {
   lines.push('👤 <b>بواسطة:</b> ' + tgEsc_(actor));
   lines.push('⏰ ' + tgStamp_());
   return lines.join('\n');
-}
-// rows = [{city, client, hotel, supplier, hotelRef, checkIn(yyyy-mm-dd), checkOut, doubles,
-//   triples, quads, quints, notes}] — بلا أسعار عمدًا (تُستكمَل لاحقًا كأي حجز بلا سعر، بنفس
-// آلية "استكمال الأسعار الناقصة" المعتادة في كل الشاشات والبوت)
-function registerBookingsBulk(token, rows) {
-  try {
-    var actingUser = requirePermission_(token, 'bookings', 'add');
-    if (!rows || !rows.length) throw new Error('لا توجد حجوزات للاستيراد');
-    if (rows.length > 150) throw new Error('الحد الأقصى 150 حجزًا في المرة الواحدة');
-
-    var byCity = { 'مكة': [], 'المدينة': [] };
-    var rejected = [];
-    rows.forEach(function (r, idx) {
-      var city = (r.city === 'المدينة') ? 'المدينة' : 'مكة';
-      var client = (r.client || '').toString().trim();
-      if (!client) { rejected.push({ idx: idx, reason: 'اسم العميل مطلوب' }); return; }
-      if (!r.checkIn || !r.checkOut) { rejected.push({ idx: idx, reason: 'تاريخا الدخول والخروج مطلوبان' }); return; }
-      var ci = new Date(r.checkIn), co = new Date(r.checkOut);
-      if (isNaN(ci.getTime()) || isNaN(co.getTime()) || co.getTime() <= ci.getTime()) {
-        rejected.push({ idx: idx, reason: 'تواريخ غير صالحة' }); return;
-      }
-      var rooms = ['doubles', 'triples', 'quads', 'quints'].reduce(function (n, k) { return n + (parseInt(r[k], 10) || 0); }, 0);
-      if (rooms <= 0) { rejected.push({ idx: idx, reason: 'أدخل عدد الغرف لنوع واحد على الأقل' }); return; }
-      if (!bookingCityAllowed_(actingUser, city)) { rejected.push({ idx: idx, reason: 'لا تملك صلاحية التسجيل في مدينة ' + city }); return; }
-      byCity[city].push({ idx: idx, r: r, client: client, rooms: rooms });
-    });
-
-    var results = [];
-    var s = getSourceSettings_();
-    var ss = openSourceSpreadsheet_(s);
-    if (typeof _audGate_ === 'function') _audGate_();   // 🛡️ (V4.345)
-    var lock = LockService.getScriptLock();
-    if (!lock.tryLock(30000)) throw new Error('الخادم مشغول بإنشاء حجز آخر — أعد المحاولة بعد لحظات');
-    try {
-      SpreadsheetApp.flush();
-      ['مكة', 'المدينة'].forEach(function (city) {
-        var list = byCity[city];
-        if (!list.length) return;
-        var sheetName = city === 'المدينة' ? s.medinaSheet : s.meccaSheet;
-        var startRow = city === 'المدينة' ? s.medinaStartRow : s.meccaStartRow;
-        var sh = ss.getSheetByName(sheetName);
-        if (!sh) throw new Error('ورقة "' + sheetName + '" غير موجودة في المصدر');
-        var targetRows = findEmptySourceRowsBatch_(sh, startRow, list.length);
-        var numbers = nextInternalBookingNumbersBatch_(ss, sh, city, list.length);
-        list.forEach(function (item, i) {
-          var r = item.r, targetRow = targetRows[i], innerNo = numbers[i];
-          var rowVals = sh.getRange(targetRow, 1, 1, SOURCE_LAST_COL).getValues()[0];
-          var data = sanitizeReqData_({
-            hotel: r.hotel, notes: r.notes, checkIn: r.checkIn, checkOut: r.checkOut,
-            doubles: r.doubles, triples: r.triples, quads: r.quads, quints: r.quints
-          }, false);
-          var map = reqDataToSourceMap_(data);
-          map[3] = innerNo;
-          map[4] = item.client;
-          map[16] = BOOKING_REQUESTED_STATUS_;
-          var agent = resolveSalesAgent_(item.client);
-          if (agent) map[20] = agent;
-          if (r.supplier) map[15] = r.supplier.toString().trim();
-          if (r.hotelRef) {
-            map[18] = r.hotelRef.toString().trim();
-            map[16] = BOOKING_CONFIRMED_STATUS_; // قاعدة: رقم حجز فندق ⇒ مؤكد (حجز جديد لا يكون ملغى)
-          }
-          Object.keys(map).forEach(function (colStr) {
-            var col = parseInt(colStr, 10);
-            if (SOURCE_FORMULA_COLS_[col]) return; // لا نمسح معادلة أبدًا
-            rowVals[col - 1] = map[colStr];
-          });
-          sh.getRange(targetRow, 1, 1, SOURCE_LAST_COL).setValues([rowVals]);
-          results.push({
-            idx: item.idx, ref: innerNo, client: item.client, hotel: (r.hotel || '').toString(),
-            city: city, checkIn: r.checkIn, checkOut: r.checkOut, rooms: item.rooms
-          });
-        });
-      });
-      SpreadsheetApp.flush();
-    } finally { lock.releaseLock(); }
-    invalidateSourceCache_();
-
-    // سجل تعديلات مستقل لكل حجز (يطابق appendBookingFromForm) — يظهر عند فتح "📜 السجل
-    // الكامل" لهذا الحجز بالذات لاحقًا، بدل سطر واحد مجمَّع يُخفي أصل كل حجز على حدة
-    results.forEach(function (res) {
-      hbLogChange_(actingUser, 'حجز جديد', res.ref,
-        'تسجيل حجز جديد (رفع مجمَّع) — ' + res.client + ' / ' + (res.hotel || 'بلا فندق') + ' / ' + res.city,
-        '', res.ref, { clientName: res.client, recordKey: bookingRecordKey_(res.ref) });
-    });
-    if (results.length) {
-      try {
-        tgEnqueue_('booking_new', {
-          preformatted: tgBulkBookingsMsg_(results, staffDisplayName_(actingUser)),
-          client: results[0].client, ts: new Date().getTime()
-        });
-      } catch (eN) { Logger.log('tgEnqueue_ bulk booking_new: ' + eN.message); }
-    }
-
-    return safeReturn_({ ok: true, saved: results.length, rejected: rejected });
-  } catch (e) {
-    return { ok: false, error: e.message };
-  }
 }
 
 // تقرير حجوزات العميل كـPDF حقيقي — العميل يبني HTML في بوابته ويرسله هنا. نفس محرك
@@ -3527,110 +2425,7 @@ function portalWithdrawRequest(ptoken, requestId) {
 }
 
 // ---- جهة الموظف (صلاحية clientPortal) ----
-function getPortalRequests(token) {
-  try {
-    requirePermission_(token, 'clientPortal', 'view');
-    var all = portalReqRows_();
-    all.sort(function (a, b) {
-      // الجديد أولًا ثم الأحدث تحديثًا
-      var an = a.status === PORTAL_REQ_PENDING_ ? 0 : 1, bn = b.status === PORTAL_REQ_PENDING_ ? 0 : 1;
-      if (an !== bn) return an - bn;
-      return (b.updatedTs ? b.updatedTs.getTime() : 0) - (a.updatedTs ? a.updatedTs.getTime() : 0);
-    });
-    return safeReturn_({ ok: true, requests: all.map(function (r) { return reqPublicView_(r, 'staff'); }) });
-  } catch (e) { return safeReturn_({ ok: false, error: e.message }); }
-}
-function getPortalPendingCount(token) {
-  try {
-    var user = requireSession_(token);
-    if (user.role !== 'admin' && !hasScreenLevel_(user, 'clientPortal', 'view')) return { ok: true, count: 0 };
-    try {
-      var cached = CacheService.getScriptCache().get('portal_pending');
-      if (cached !== null && cached !== undefined) return { ok: true, count: parseInt(cached, 10) || 0 };
-    } catch (e0) {}
-    var n = portalReqRows_().filter(function (r) { return r.staffUnread; }).length;
-    try { CacheService.getScriptCache().put('portal_pending', String(n), 20); } catch (e1) {}
-    return { ok: true, count: n };
-  } catch (e) { return { ok: false, count: 0 }; }
-}
-// تفاصيل تنبيهات الجرس للموظف: نفس عدّاد getPortalPendingCount مع بيانات كل تنبيه (العميل،
-// نوع الطلب، الفندق/التواريخ، آخر رسالة، توقيتها) ليعرضها الجرس في قائمة منسدلة، ومعرّف
-// الطلب لفتح كرته مباشرةً بضغطة واحدة. لا يُعلّم أي شيء كمقروء — القراءة فعل منفصل صريح.
-function getPortalBellItems(token) {
-  try {
-    var user = requireSession_(token);
-    if (user.role !== 'admin' && !hasScreenLevel_(user, 'clientPortal', 'view')) return { ok: true, count: 0, items: [] };
-    var pending = portalReqRows_().filter(function (r) { return r.staffUnread; });
-    pending.sort(function (a, b) {
-      return (b.updatedTs ? new Date(b.updatedTs).getTime() : 0) - (a.updatedTs ? new Date(a.updatedTs).getTime() : 0);
-    });
-    var items = pending.slice(0, 15).map(function (r) {
-      var last = (r.thread && r.thread.length) ? r.thread[r.thread.length - 1] : null;
-      var d = r.data || {};
-      return {
-        id: r.id, client: r.clientName, type: r.type, status: r.status, city: r.city,
-        hotel: (d.hotel || '').toString(),
-        checkIn: (d.checkIn || '').toString(), checkOut: (d.checkOut || '').toString(),
-        ref: r.resultRef || '',
-        lastFrom: last ? last.from : '', lastText: last ? String(last.text || '').slice(0, 120) : '',
-        ts: r.updatedTs ? new Date(r.updatedTs).getTime() : 0
-      };
-    });
-    return safeReturn_({ ok: true, count: pending.length, items: items });
-  } catch (e) { return { ok: false, count: 0, items: [], error: e.message }; }
-}
-// تعليم طلب واحد كمقروء للموظف — يُستدعى عند فتح كرت الطلب من الجرس، فينقص العدّاد فورًا
-// بدل انتظار "تعليم الكل كمقروء" عند فتح الشاشة بأكملها
-function markOnePortalRequestRead(token, requestId) {
-  try {
-    requirePermission_(token, 'clientPortal', 'view');
-    var r = getPortalReqById_(requestId);
-    if (!r || !r.staffUnread) return { ok: true };
-    r.staffUnread = false;
-    writePortalReqRow_(r.rowIdx, r);
-    return { ok: true };
-  } catch (e) { return { ok: false, error: e.message }; }
-}
 
-function markPortalRequestsRead(token) {
-  try {
-    requirePermission_(token, 'clientPortal', 'view');
-    var sh = ensurePortalReqSheet_();
-    if (sh.getLastRow() < 2) return { ok: true };
-    // نفس تحسين الأداء: عمود واحد يُقرأ ويُكتب دفعة واحدة بدل نداء منفصل لكل صف
-    var n = sh.getLastRow() - 1;
-    var rng = sh.getRange(2, 16, n, 1);
-    var vals = rng.getValues();
-    var changed = false;
-    for (var i = 0; i < n; i++) {
-      if (vals[i][0] === 'نعم' || vals[i][0] === true) { vals[i][0] = 'لا'; changed = true; }
-    }
-    if (changed) { rng.setValues(vals); invalidatePortalReqCache_(); }
-    return { ok: true };
-  } catch (e) { return { ok: false }; }
-}
-function addStaffRequestMessage(token, requestId, text) {
-  try {
-    var user = requirePermission_(token, 'clientPortal', 'edit');
-    text = (text || '').toString().trim();
-    if (!text) throw new Error('اكتب رسالة');
-    var r = getPortalReqById_(requestId);
-    if (!r) throw new Error('طلب غير موجود');
-    // الاسم الظاهر للموظف (وليس اسم المستخدم الذي يسجّل به الدخول) في كل ما يراه العميل
-    r.thread.push({ from: 'staff', name: staffDisplayName_(user), text: text, ts: new Date().getTime() });
-    r.updatedTs = new Date(); r.clientUnread = true;
-    writePortalReqRow_(r.rowIdx, r);
-    return safeReturn_({ ok: true, thread: r.thread });
-  } catch (e) { return { ok: false, error: e.message }; }
-}
-// action: 'approve' | 'reject' | 'hold' ؛ editedData: بيانات معدَّلة من الموظف قبل القبول (اختياري)؛
-// message: رسالة ردّ تُضاف للمحادثة (اختياري)
-function respondPortalRequest(token, requestId, action, editedData, message) {
-  try {
-    var user = requirePermission_(token, 'clientPortal', 'edit');
-    return respondPortalRequestAs_(user, requestId, action, editedData, message);
-  } catch (e) { return { ok: false, error: e.message }; }
-}
 // نفس المنطق بالضبط لكن بكائن مستخدم جاهز بدل رمز جلسة — يستخدمه بوت تليجرام (حيث لا
 // توجد جلسة متصفح). التحقق من الصلاحية يقع على المُنادي: هنا الواجهة تتحقق بـ
 // requirePermission_ وهناك البوت يتحقق بـ tgRequire_ — فلا يوجد مسار يتخطى الصلاحيات
@@ -3729,54 +2524,6 @@ function respondPortalRequestAs_(user, requestId, action, editedData, message) {
 // ==========================================================
 // شاشة "كل الحجوزات" — بحث وفلترة تُقرأ مباشرة من المصدر الخارجي (عبر الكاش)
 // ==========================================================
-function getDistinctBookingStatuses(token) {
-  try {
-    requireSession_(token);
-    var data = getSourceRowsCached_();
-    var set = {};
-    data.forEach(function (r) { var v = (r[15] || '').toString().trim(); if (v) set[v] = true; }); // العمود P (16) = حالة الحجز
-    return Object.keys(set).sort();
-  } catch (e) {
-    Logger.log('Error in getDistinctBookingStatuses: ' + e.message);
-    return [];
-  }
-}
-
-// إحصاءات سريعة لكروت شاشة "كل الحجوزات" (بدون فندق/مورد/سعر بيع + دخول اليوم/غدًا) —
-// تُحسب من كامل الحجوزات (بصرف النظر عن أي فلتر حالي)، وتتجاهل الحجوزات الملغاة
-function getBookingsQuickStats(token) {
-  try {
-    requireSession_(token);
-    var data = getSourceRowsCached_();
-    var today = new Date(); today.setHours(0, 0, 0, 0);
-    var todayTs = today.getTime();
-    var tomorrowTs = todayTs + 86400000;
-    var stats = { missingHotel: 0, missingSupplier: 0, missingSale: 0, todayCount: 0, tomorrowCount: 0,
-      qaidEdit: getQaidEditFlags_().length, afterCi: getAfterCiFlags_(false).length };
-    data.forEach(function (r) {
-      var raw = r.slice(0, SOURCE_LAST_COL);
-      if (raw[15] === 'لاغي') return;
-      if (!(raw[4] || '').toString().trim()) stats.missingHotel++;
-      if (!(raw[14] || '').toString().trim()) stats.missingSupplier++;
-      if (!computeBookingTotal_(raw, 'client').hasPrice && !(raw[0] || '').toString().trim()) stats.missingSale++;
-      var cin = raw[7];
-      var d = cin instanceof Date ? new Date(cin.getTime()) : new Date(cin);
-      if (isNaN(d.getTime())) return;
-      d.setHours(0, 0, 0, 0);
-      var ts = d.getTime();
-      if (ts === todayTs) stats.todayCount++;
-      else if (ts === tomorrowTs) stats.tomorrowCount++;
-    });
-    stats.todayIso = Utilities.formatDate(today, 'GMT+3', 'yyyy-MM-dd');
-    stats.tomorrowIso = Utilities.formatDate(new Date(tomorrowTs), 'GMT+3', 'yyyy-MM-dd');
-    stats.todayDisp = Utilities.formatDate(today, 'GMT+3', 'dd/MM/yyyy');
-    stats.tomorrowDisp = Utilities.formatDate(new Date(tomorrowTs), 'GMT+3', 'dd/MM/yyyy');
-    return safeReturn_(stats);
-  } catch (e) {
-    Logger.log('Error in getBookingsQuickStats: ' + e.message);
-    return { error: e.message };
-  }
-}
 
 function searchBookings(filters, token) {
   try {
@@ -3930,166 +2677,6 @@ function searchBookings_(filters) {
 // الجانب المالي المتدرجة (financeLevel) نفسها المستخدَمة في شاشة الحجوزات — نفس أسلوب
 // searchBookings_ في القراءة والفلترة، لكن تجميعًا لا عرض صفوف مباشرة
 // ==========================================================
-function statsNewBucket_(name) { return { name: name, count: 0, roomNights: 0, sales: 0, cost: 0, diff: 0, incomplete: 0 }; }
-
-// دالة نقية: تُرجع { bySupplier, byClient, byAgent, byHotel, totals, rows }. الملغي (لاغي)
-// مستبعد دائمًا من هذه الإحصائيات المالية (كما في كل حسابات المبالغ بالبرنامج) — لا خيار
-// لإظهاره، فحجز ملغي ليس مبيعًا فعليًا. "sales"/"cost" لكل حاوية هي مجموع مستقل (يُحتسَب
-// كل حجز في مجموع البيع لو كان له سعر بيع، بصرف النظر عن اكتمال سعر التكلفة والعكس)، و"diff"
-// = الفرق بين المجموعين على مستوى الحاوية — أسلوب تقارير مالية معتاد، لا مجموع فروق فردية
-function computeStatsReport_(filters) {
-  var f = filters || {};
-  function norm(v) { return (v === null || v === undefined) ? '' : v.toString().trim().toLowerCase(); }
-  function dateOnlyTs(v) {
-    var d = v instanceof Date ? new Date(v.getTime()) : new Date(v);
-    if (isNaN(d.getTime())) return null;
-    d.setHours(0, 0, 0, 0);
-    return d.getTime();
-  }
-  var fCheckInFrom = f.checkInFrom ? dateOnlyTs(f.checkInFrom) : null;
-  var fCheckInTo = f.checkInTo ? dateOnlyTs(f.checkInTo) : null;
-
-  var data = getSourceRowsCached_();
-  var bySupplier = {}, byClient = {}, byAgent = {}, byHotel = {};
-  var totals = statsNewBucket_('الإجمالي');
-  var rows = [];
-
-  data.forEach(function (r) {
-    var raw = r.slice(0, SOURCE_LAST_COL);
-    var city = r[SOURCE_LAST_COL];
-    var status = raw[15];
-    if (norm(status) === norm('لاغي')) return;
-
-    var client = (raw[3] || '').toString().trim();
-    var supplier = (raw[14] || '').toString().trim();
-    var hotel = (raw[4] || '').toString().trim();
-    var salesAgent = (raw[19] || '').toString().trim();
-    var checkInTs = dateOnlyTs(raw[7]);
-
-    if (f.city && city !== f.city) return;
-    if (f.client && norm(client) !== norm(f.client)) return;
-    if (f.supplier && norm(supplier) !== norm(f.supplier)) return;
-    if (f.salesAgent && norm(salesAgent) !== norm(f.salesAgent)) return;
-    if (fCheckInFrom && (!checkInTs || checkInTs < fCheckInFrom)) return;
-    if (fCheckInTo && (!checkInTs || checkInTs > fCheckInTo)) return;
-
-    var saleCalc = computeBookingTotal_(raw, 'client'); var hasSale = saleCalc.hasPrice; var saleNum = saleCalc.value;
-    var costCalc = computeBookingTotal_(raw, 'supplier'); var hasCost = costCalc.hasPrice; var costNum = costCalc.value;
-    // إجمالي الليالي = إجمالي الغرف (ثنائي+ثلاثي+رباعي+خماسي) × عدد ليالي الحجز — نفس تعريف
-    // totalRoomNights في searchBookings_ تمامًا (ليالي الغرف، لا ليالي الحجز المجردة)
-    var roomNights = ((parseInt(raw[10]) || 0) + (parseInt(raw[11]) || 0) + (parseInt(raw[12]) || 0) + (parseInt(raw[13]) || 0)) * (parseInt(raw[9]) || 0);
-
-    [
-      { map: bySupplier, key: supplier },
-      { map: byClient, key: client },
-      { map: byAgent, key: salesAgent },
-      { map: byHotel, key: hotel }
-    ].forEach(function (g) {
-      var key = g.key || 'غير محدد';
-      if (!g.map[key]) g.map[key] = statsNewBucket_(key);
-      var b = g.map[key];
-      b.count++;
-      b.roomNights += roomNights;
-      if (hasSale) b.sales += saleNum;
-      if (hasCost) b.cost += costNum;
-      if (!hasSale || !hasCost) b.incomplete++;
-    });
-
-    totals.count++;
-    totals.roomNights += roomNights;
-    if (hasSale) totals.sales += saleNum;
-    if (hasCost) totals.cost += costNum;
-    if (!hasSale || !hasCost) totals.incomplete++;
-
-    rows.push({
-      key: bookingKey_(raw, city), city: city, client: client, supplier: supplier, hotel: hotel,
-      salesAgent: salesAgent, qaid: raw[0], innerRef: raw[2], status: status, roomNights: roomNights,
-      checkIn: checkInTs ? Utilities.formatDate(new Date(checkInTs), 'GMT+3', 'dd/MM/yyyy') : '', checkInTs: checkInTs || 0,
-      sale: hasSale ? saleNum : null, hasSale: hasSale, cost: hasCost ? costNum : null, hasCost: hasCost
-    });
-  });
-
-  function toSortedList(map) {
-    return Object.keys(map).map(function (k) {
-      var b = map[k]; b.diff = b.sales - b.cost; return b;
-    }).sort(function (a, b) { return b.sales - a.sales; });
-  }
-  totals.diff = totals.sales - totals.cost;
-  rows.sort(function (a, b) { return b.checkInTs - a.checkInTs; });
-
-  return {
-    bySupplier: toSortedList(bySupplier), byClient: toSortedList(byClient),
-    byAgent: toSortedList(byAgent), byHotel: toSortedList(byHotel),
-    totals: totals, rows: rows
-  };
-}
-
-// يحذف أرقام البيع/التكلفة/الفرق من كل الحاويات حسب مستوى صلاحية الجانب المالي (financeLevel)
-// — نفس مبدأ redactBookingFinance_ بالضبط: قبل إرسال الرد للمتصفح لا بعده
-function statsRedact_(res, canSale, canCost, canDiff) {
-  var lists = [res.bySupplier, res.byClient, res.byAgent, res.byHotel, [res.totals]];
-  lists.forEach(function (list) {
-    list.forEach(function (b) {
-      if (!canCost) b.cost = null;
-      if (!canSale) b.sales = null;
-      if (!canDiff) b.diff = null;
-    });
-  });
-  res.rows.forEach(function (r) {
-    if (!canCost) { r.cost = null; r.hasCost = false; }
-    if (!canSale) { r.sale = null; r.hasSale = false; }
-  });
-}
-
-function getStatsReportData(token, filters) {
-  try {
-    var user = requirePermission_(token, 'statsReport', 'view');
-    filters = filters || {};
-    var canCost = hasFinanceLevel_(user, 'cost');
-    var canSale = hasFinanceLevel_(user, 'sale');
-    var canDiff = hasFinanceLevel_(user, 'diff');
-    // نفس تقييد المدينة المفروض في searchBookings تمامًا: مستخدم محصور على مدينة لا يرى
-    // إحصائيات غيرها حتى لو طلبها صراحةً بالفلتر
-    if (user.bookingCityScope && user.bookingCityScope !== 'all') {
-      if (filters.city && filters.city !== user.bookingCityScope) {
-        return safeReturn_({
-          ok: true, bySupplier: [], byClient: [], byAgent: [], byHotel: [],
-          totals: statsNewBucket_('الإجمالي'), rows: [], canSale: canSale, canCost: canCost, canDiff: canDiff
-        });
-      }
-      filters.city = user.bookingCityScope;
-    }
-    var res = computeStatsReport_(filters);
-    statsRedact_(res, canSale, canCost, canDiff);
-    res.ok = true; res.canSale = canSale; res.canCost = canCost; res.canDiff = canDiff;
-    return safeReturn_(res);
-  } catch (e) {
-    Logger.log('Error in getStatsReportData: ' + e.message);
-    return { ok: false, error: e.message };
-  }
-}
-
-// تسجيل/تعديل رقم القيد (المرجع) لحجز — العمود A (رقم 1) — يكتب في شيت المصدر مباشرة
-// أي حجز له رقم قيد يُعتبر "منفَّذ" تلقائيًا — نفعّل عمود التنفيذ (B) معه لو لم يكن مفعّلًا
-function registerBookingQaid(bookingKey, qaidValue, token) {
-  var res = editBookingField(bookingKey, 1, qaidValue, token);
-  if (res.ok && qaidValue) {
-    try {
-      var city = (bookingKey || '').split('|')[0];
-      var src = findSourceRowIndex_(city, bookingKey);
-      if (src) {
-        var execVal = src.sheet.getRange(src.rowInSheet, 2).getValue();
-        if (!truthy_(execVal)) editBookingField(bookingKey, 2, true, token);
-      }
-    } catch (e) { Logger.log('تعذّر تفعيل التنفيذ تلقائيًا: ' + e.message); }
-  }
-  return res;
-}
-
-// تبديل حالة "التنفيذ" (العمود B) يدويًا من شاشة كل الحجوزات
-function setBookingExecution(bookingKey, value, token) {
-  return editBookingField(bookingKey, 2, !!value, token);
-}
 
 
 // [حُذفت هنا] ensureNotesSheet_/getBookingNotes/saveBookingNote — نظام ملاحظات حجوزات قديم
@@ -4212,18 +2799,6 @@ function buildBalanceLedger_(opts) {
 // متابعة أرصدة العملاء والموردين — الحجوزات الداخلة مجمّعة حسب
 // اليوم ثم حسب العميل/المورد، مع حالة رصيد كل طرف حتى ذلك اليوم
 // ==========================================================
-// ثغرة صلاحيات كانت موجودة هنا فعليًا (بلا token ولا requirePermission_ إطلاقًا) — أي مستخدم
-// (حتى بلا صلاحية "متابعة الأرصدة" أصلًا) كان يمكنه استدعاء هذه الدالة مباشرة ويحصل على كامل
-// بيانات أرصدة كل العملاء والموردين، بنفس فئة ثغرة searchBookings التي اكتُشفت وأُصلحت سابقًا
-function getArrivalsByDateRange(fromDate, toDate, includeExcluded, token) {
-  try {
-    requirePermission_(token, 'arrivals', 'view');
-    return safeReturn_(getArrivalsByDateRange_(fromDate, toDate, includeExcluded));
-  } catch (e) {
-    Logger.log('Error in getArrivalsByDateRange: ' + e.message);
-    return { days: [], error: e.message };
-  }
-}
 
 // بيان أرصدة كل العملاء والموردين كما كانت "حتى تاريخ" محدَّد (وليس نطاقًا) — لكل طرف:
 // الرصيد المتراكم حتى ذلك التاريخ + تاريخ آخر حجز سكن (تسكين) له حتى نفس التاريخ. نفس منطق
@@ -4599,12 +3174,6 @@ function getUnifiedPartyList_() {
   getExtraParties_().forEach(function (p) { if (p.name) set[p.name] = true; });
   return Object.keys(set).sort();
 }
-// نقطة الدخول العامة — كانت بلا أي صلاحية إطلاقًا (ثغرة: قائمة كل أسماء العملاء والموردين
-// كاملة، بيانات عمل حساسة، متاحة لأي زائر بصرف النظر عن تسجيل دخوله) — نتيجة المراجعة الشاملة
-function getUnifiedPartyList(token) {
-  requireSession_(token);
-  return getUnifiedPartyList_();
-}
 
 // خريطة "دور" كل طرف (عميل/مورد/both) — تغذّي الاقتراح الافتراضي لاتجاه الدفعة عند تسجيلها
 // (مورد ⇒ الافتراضي "دفعنا له"، عميل ⇐ "استلمنا منه"). نفس منطق تصنيف متابعة/بيان الأرصدة
@@ -4635,30 +3204,6 @@ function getPartyRoleMap_() {
   Object.keys(supplierSet).forEach(function (n) { if (!map[n]) map[n] = 'مورد'; });
   return map;
 }
-function getPartyRoleMap(token) {
-  try {
-    requireSession_(token);
-    return safeReturn_(getPartyRoleMap_());
-  } catch (e) { return safeReturn_({ error: e.message }); }
-}
-
-// أسماء الفنادق الفريدة المسجَّلة فعليًا في الحجوزات — لتغذية البحث التنبؤي لحقل "الفندق"
-// في فلتر شاشة كل الحجوزات (بدل الكتابة الحرة التي قد لا تطابق الاسم المسجَّل بالضبط)
-// نتيجة المراجعة الشاملة: أُضيفت هنا صلاحية جلسة (لم تكن موجودة إطلاقًا)
-function getDistinctHotels(token) {
-  try {
-    requireSession_(token);
-    var set = {};
-    getSourceRowsCached_().forEach(function (r) {
-      var v = (r[4] || '').toString().trim(); // العمود E
-      if (v) set[v] = true;
-    });
-    return safeReturn_(Object.keys(set).sort());
-  } catch (e) {
-    Logger.log('Error in getDistinctHotels: ' + e.message);
-    return [];
-  }
-}
 
 // ==========================================================
 // أداة تشخيص: لماذا لا يظهر كشف حساب لاسم معيّن؟ تقارن الاسم المُدخَل
@@ -4667,70 +3212,6 @@ function getDistinctHotels(token) {
 // حتى تظهر أي فروق خفية (مسافة زائدة، حرف مختلف) بمقارنة النص الخام
 // المعروض مع ما كتبه المستخدم فعليًا.
 // ==========================================================
-// أداة تشخيص داخلية (لم تُستدعَ من أي واجهة قط) — قُيِّدت بصلاحية المدير نتيجة المراجعة
-// الشاملة بدل تركها بلا أي صلاحية، رغم أنها لم تكن مصدر تسريب بيانات جديد بذاته
-function debugPartyName(name, token) {
-  try {
-    requireAdmin_(token);
-    var norm = normalizeName_(name);
-    var bookingGroups = {}; // normalized -> { rawString: count }
-    var activeMatches = 0, cancelledMatches = 0;
-    var srcRows = getSourceRowsCached_();
-    srcRows.forEach(function (raw) {
-      [raw[3], raw[14]].forEach(function (v) {
-        v = (v || '').toString().trim();
-        if (!v) return;
-        var n = normalizeName_(v);
-        bookingGroups[n] = bookingGroups[n] || {};
-        bookingGroups[n][v] = (bookingGroups[n][v] || 0) + 1;
-        if (n === norm) { if (raw[15] === 'لاغي') cancelledMatches++; else activeMatches++; }
-      });
-    });
-
-    var paymentGroups = {};
-    var pSheet = ensurePaymentsSheet_();
-    if (pSheet && pSheet.getLastRow() > 1) {
-      pSheet.getRange(2, 2, pSheet.getLastRow() - 1, 1).getValues().forEach(function (r) {
-        var v = (r[0] || '').toString().trim();
-        if (!v) return;
-        var n = normalizeName_(v);
-        paymentGroups[n] = paymentGroups[n] || {};
-        paymentGroups[n][v] = (paymentGroups[n][v] || 0) + 1;
-      });
-    }
-
-    // أقرب الأسماء المرشحة لو لم يوجد تطابق تام — نفس أول 4 أحرف موحّدة على الأقل
-    var suggestions = [];
-    if (!bookingGroups[norm] && !paymentGroups[norm] && norm.length >= 2) {
-      var prefix = norm.slice(0, Math.min(4, norm.length));
-      var seen = {};
-      Object.keys(bookingGroups).concat(Object.keys(paymentGroups)).forEach(function (n) {
-        if (n.indexOf(prefix) === 0 && n !== norm && !seen[n]) {
-          seen[n] = true;
-          suggestions.push(Object.keys(bookingGroups[n] || paymentGroups[n] || {})[0] || n);
-        }
-      });
-    }
-
-    // مقارنة مباشرة مع ما سيعرضه كشف الحساب فعليًا لنفس الاسم — لو التطابق هنا موجود لكن
-    // الكشف الفعلي فارغ، فالسبب شيء آخر غير المطابقة نفسها (مثل استبعاد الحجوزات الملغاة)
-    var stmt = getUnifiedStatement_(name, '', '');
-
-    return {
-      input: name,
-      normalized: norm,
-      bookingMatches: Object.keys(bookingGroups[norm] || {}),
-      activeBookingCount: activeMatches,
-      cancelledBookingCount: cancelledMatches,
-      paymentMatches: Object.keys(paymentGroups[norm] || {}),
-      suggestions: suggestions.slice(0, 8),
-      statementRoles: stmt.roles,
-      statementRowCount: (stmt.rows || []).length
-    };
-  } catch (e) {
-    return { error: e.message };
-  }
-}
 
 // كان يقرأ عمود المعرّفات كاملاً في كل نداء (وكشف الحساب وحده يستدعيه 3 مرات) — نداء شبكي
 // مكلف بلا داعٍ. الآن: فحص التعبئة يجري مرة واحدة لكل تنفيذ فقط عبر علامة PAYMENTS_BACKFILL_DONE_
@@ -4828,7 +3309,6 @@ var HB_GL_ONLY_MSG_ = 'تسجيل وتعديل الدفعات صار من الب
 // 🏛️ (V4.349) توحيد قنوات التسجيل: إضافة/تعديل الدفعات من برنامج الحجوزات مغلق تماماً (بأي تاريخ) — التسجيل من الحسابات العامة
 function hbLedgerClosed_() { try { return typeof _ledgerOn_ === 'function' && _ledgerOn_(); } catch (e) { return false; } }
 var HB_LEDGER_MSG_ = '🏛️ تسجيل وتعديل الدفعات من برنامج الحجوزات مغلق — سجّل سند القبض/الصرف من الحسابات العامة (يظهر بكشف الفندق فوراً بعد ترحيله)';
-function hbGlOnlyGuardNew_() { if (hbLedgerClosed_()) throw new Error(HB_LEDGER_MSG_); var f = hbGlOnlyFrom_(); if (f) throw new Error(HB_GL_ONLY_MSG_ + ' (منذ ' + f + ')'); }
 function hbGlOnlyGuardRow_(sh, id) {
   if (hbLedgerClosed_()) throw new Error(HB_LEDGER_MSG_);
   if (/^GL:/.test(String(id || ''))) throw new Error('هذه الدفعة مسجّلة من البرنامج الرئيسي — عدّلها أو احذفها من هناك (الحسابات العامة).');
@@ -4888,139 +3368,6 @@ function registerPayment(payment, token) {
   }
 }
 
-// بيان كل طرف في الدفعة المزدوجة يُصاغ من وجهة نظره هو: من دفع يرى "… إلى فلان"، ومن استُلم
-// منه يرى "… من فلان". كان الطرفان يتشاركان بيانًا واحدًا ملحقًا بعلامة ربط تقنية
-// ("[دفعة مزدوجة: س ← ص]") تظهر كما هي في كشف الحساب والطباعة، فلا تقول لقارئ الكشف أي
-// اتجاه يخصّ الحساب الذي يطالعه أصلاً
-function linkedPaymentNote_(rawNote, otherParty, dir) {
-  var base = (rawNote || '').toString().trim() || 'تحويل';
-  var other = (otherParty || '').toString().trim();
-  if (!other) return base;
-  // المستخدم ذكر الطرف الآخر بنفسه داخل البيان — لا نكرّر الاسم مرتين
-  if (normalizeName_(base).indexOf(normalizeName_(other)) !== -1) return base;
-  return base + (dir === 'to' ? ' إلى ' : ' من ') + other;
-}
-
-// دفعة مزدوجة بين طرفين: تسديد مباشر من طرف لآخر بدون مرور المبلغ عبرنا (مثال: عميل دفع
-// مباشرة لمورد). تُسجَّل دفعتان بنفس التاريخ والمبلغ: "استلمنا منه" للطرف الأول (fromParty)
-// كأنه دفع لنا، و"دفعنا له" للطرف الثاني (toParty) كأننا دفعنا له — فينعكس الأثر على رصيد
-// كل طرف بشكل صحيح دون أن يمر أي مبلغ فعليًا عبر حساباتنا
-function registerLinkedPayment(payload, token) {
-  try {
-    var actingUser = requirePermission_(token, 'payments', 'add');
-    if (hbPayRoute_(actingUser) === 'ledger') return hbLedgerSubmitLinked_(actingUser, payload);   // 🏛️ (V4.357)
-    var fromParty = (payload.fromParty || '').toString().trim();
-    var toParty = (payload.toParty || '').toString().trim();
-    if (!fromParty || !toParty) throw new Error('الطرفان مطلوبان');
-    if (fromParty === toParty) throw new Error('يجب أن يكون الطرفان مختلفين');
-    var amount = parseAmountLoose_(payload.amount);
-    if (!amount || amount <= 0) throw new Error('المبلغ غير صحيح');
-    var sh = ensurePaymentsSheet_();
-    var d = payload.date ? new Date(payload.date) : new Date();
-    var now = new Date();
-    var linkId = Utilities.getUuid();
-    var id1 = Utilities.getUuid(), id2 = Utilities.getUuid();
-    var noteFrom = linkedPaymentNote_(payload.note, toParty, 'to');
-    var noteTo = linkedPaymentNote_(payload.note, fromParty, 'from');
-    sh.appendRow([d, cellSafe_(fromParty), 'استلمنا منه', amount, cellSafe_(noteFrom), cellSafe_(payload.qaid || ''), now, id1, false, linkId]);
-    sh.appendRow([d, cellSafe_(toParty), 'دفعنا له', amount, cellSafe_(noteTo), cellSafe_(payload.qaid || ''), now, id2, false, linkId]);
-    invalidatePaymentsMemo_();
-    // كانت هذه الدالة الوحيدة من مسارات تسجيل الدفعات الأربعة التي لا تُسجَّل في سجل
-    // التعديلات ولا تُرسل تنبيه تليجرام إطلاقًا — سطرا hbLogChange_/tgEnqueue_ هما الإصلاح
-    hbLogChange_(actingUser, 'دفعة', fromParty, '[دفعة مزدوجة] استلمنا من ' + fromParty + ' ودفعنا لـ' + toParty +
-      (payload.note ? (' — ' + payload.note) : ''), '', amount, { clientName: fromParty, recordKey: 'PAY:' + id1 });
-    // التنبيه يذكر الحسابين صراحةً واتجاه الأثر على كل منهما، ويُلحَق برصيدَيهما التراكميين
-    // بعد الدفعة (يُحسبان في مهمة التفريغ) — فالدفعة المزدوجة تمسّ رصيدين لا رصيدًا واحدًا
-    tgEnqueue_('payment', {
-      client: fromParty + '  ←  ' + toParty, amount: amount,
-      note: 'دفعة مزدوجة · ⬅️ استلمنا من «' + fromParty + '» · ➡️ دفعنا إلى «' + toParty + '»' +
-        (payload.note ? (' — ' + payload.note) : ''),
-      by: staffDisplayName_(actingUser),
-      payDate: Utilities.formatDate(d, 'GMT+3', 'dd/MM/yyyy'),
-      qaid: payload.qaid || '',
-      balParties: [{ name: fromParty, roleHint: 'client' }, { name: toParty, roleHint: 'supplier' }],
-      ts: now.getTime()
-    });
-    SpreadsheetApp.flush();
-    return { ok: true, linkId: linkId, ids: [id1, id2] };
-  } catch (e) {
-    return { ok: false, error: e.message };
-  }
-}
-
-// تسجيل عدة دفعات لأطراف مختلفة بنفس الاتجاه دفعة واحدة
-// rows = [{partyName, amount, note, qaid, date}], direction:'in'|'out'
-function registerPaymentsBatch(direction, rows, token) {
-  try {
-    var actingUser = requirePermission_(token, 'payments', 'add');
-    if (hbPayRoute_(actingUser) === 'ledger') return hbLedgerSubmitBatch_(actingUser, direction, rows);   // 🏛️ (V4.357)
-    if (!rows || rows.length === 0) throw new Error('لا توجد دفعات لتسجيلها');
-    var sh = ensurePaymentsSheet_();
-    var now = new Date();
-    var out = [];
-    var dirLabel = resolveDirectionLabel_(direction);
-    var skipped = 0;
-    var notifyRows = [];
-    rows.forEach(function (r) {
-      if (!r.partyName || !r.amount) { skipped++; return; }
-      var amount = parseAmountLoose_(r.amount);
-      if (!amount || amount <= 0) { skipped++; return; }
-      var d = r.date ? new Date(r.date) : now;
-      var id = Utilities.getUuid();
-      out.push([d, cellSafe_(r.partyName), dirLabel, amount, cellSafe_(r.note || DEFAULT_PAYMENT_NOTE), cellSafe_(r.qaid || ''), now, id]);
-      notifyRows.push({ partyName: r.partyName, amount: amount, note: r.note, id: id, date: d, qaid: r.qaid || '' });
-    });
-
-    if (out.length > 0) sh.getRange(sh.getLastRow() + 1, 1, out.length, 8).setValues(out);
-    invalidatePaymentsMemo_();
-    // كانت هذه الدالة (وحدها مع الدفعة المزدوجة والبند اليدوي) لا تُسجَّل في سجل التعديلات
-    // ولا تُرسل تنبيه تليجرام إطلاقًا رغم تفعيل التنبيه من الإعدادات — عطل مُبلَّغ عنه
-    notifyRows.forEach(function (nr) {
-      hbLogChange_(actingUser, 'دفعة', nr.partyName, '[رفع مجمَّع] ' + dirLabel +
-        (nr.note ? (' — ' + nr.note) : ''), '', nr.amount, { clientName: nr.partyName, recordKey: 'PAY:' + nr.id });
-      tgEnqueue_('payment', { client: nr.partyName, amount: nr.amount,
-        note: dirLabel + (nr.note ? (' — ' + nr.note) : ''),
-        by: staffDisplayName_(actingUser),
-        payDate: Utilities.formatDate(nr.date || now, 'GMT+3', 'dd/MM/yyyy'),
-        qaid: nr.qaid || '',
-        balParties: [{ name: nr.partyName, roleHint: tgRoleFromDirection_(direction) }],
-        ts: now.getTime() });
-    });
-    return { ok: true, saved: out.length, skipped: skipped };
-  } catch (e) {
-    return { ok: false, error: e.message };
-  }
-}
-
-// بند يدوي مباشر في كشف الحساب (مدين أو دائن) بدون حجز أو دفعة عادية
-function registerManualEntry(partyName, date, type, amount, note, token) {
-  try {
-    var actingUser = requirePermission_(token, 'payments', 'add');
-    hbGlOnlyGuardNew_();
-    if (!partyName) throw new Error('اسم الطرف مطلوب');
-    var amt = parseAmountLoose_(amount);
-    if (!amt || amt <= 0) throw new Error('المبلغ غير صحيح');
-    var sh = ensurePaymentsSheet_();
-    var d = date ? new Date(date) : new Date();
-    var dirLabel = type === 'debit' ? 'مدين يدوي' : 'دائن يدوي';
-    var id = Utilities.getUuid();
-    var now = new Date();
-    sh.appendRow([d, partyName, dirLabel, amt, note || 'بند يدوي', '', now, id]);
-    invalidatePaymentsMemo_();
-    // نفس العطل: بند يدوي لم يكن يُسجَّل في سجل التعديلات ولا يُرسل تنبيه تليجرام إطلاقًا
-    hbLogChange_(actingUser, 'دفعة', partyName, '[بند يدوي] ' + dirLabel + (note ? (' — ' + note) : ''),
-      '', amt, { clientName: partyName, recordKey: 'PAY:' + id });
-    tgEnqueue_('payment', { client: partyName, amount: amt, note: dirLabel + (note ? (' — ' + note) : ''),
-      by: staffDisplayName_(actingUser),
-      payDate: Utilities.formatDate(d, 'GMT+3', 'dd/MM/yyyy'),
-      balParties: [{ name: partyName, roleHint: type === 'debit' ? 'client' : 'supplier' }],
-      ts: now.getTime() });
-    return { ok: true };
-  } catch (e) {
-    return { ok: false, error: e.message };
-  }
-}
-
 function findPaymentRowById_(sh, id) {
   var lastRow = sh.getLastRow();
   if (lastRow < 2) return -1;
@@ -5029,57 +3376,12 @@ function findPaymentRowById_(sh, id) {
   return -1;
 }
 
-// نقطة الدخول العامة — كانت بلا أي صلاحية إطلاقًا (ثغرة: أي مستخدم كان يستطيع طلب كل دفعات
-// أي طرف بالاسم مباشرة، بصرف النظر عن صلاحية كشف الحساب أو تقييد الحسابات المسموحة له)
-function getPartyPayments(partyName, token) {
-  var user = requirePermission_(token, 'statement', 'view');
-  if (partyName && !statementAccountAllowed_(user, partyName)) {
-    throw new Error('لا تملك صلاحية الوصول إلى حساب "' + partyName + '"');
-  }
-  var sh = ensurePaymentsSheet_(); // يضمن ملء المعرّفات الفارغة تلقائيًا
-  if (!sh || sh.getLastRow() < 2) return [];
-  var data = sh.getRange(2, 1, sh.getLastRow() - 1, PAYMENTS_COLS_).getValues();
-  var out = [];
-  var partyNorm = normalizeName_(partyName);
-  data.forEach(function (r) {
-    if (normalizeName_(r[1]) !== partyNorm) return;
-    out.push({
-      id: r[7],
-      date: r[0] instanceof Date ? Utilities.formatDate(r[0], 'GMT+3', 'yyyy-MM-dd') : r[0],
-      direction: r[2], amount: r[3], note: r[4], qaid: r[5], legacyImported: !!r[8],
-      linkId: (r[9] || '').toString()   // غير فارغ ⇒ طرف في دفعة مزدوجة يُعدَّل مع شقيقه
-    });
-  });
-  return safeReturn_(out);
-}
-
 // أسماء حقول الدفعة كما تظهر في تنبيه التعديل — "البيان" لا "الملاحظات" (نفس تسمية الحقل في
 // كل شاشات الدفعات: نافذة التسجيل/التعديل وكشف الحساب وشاشة كل المدفوعات)
 var PAYMENT_DIFF_LABELS_ = {
   date: 'التاريخ', partyName: 'اسم الطرف', direction: 'الاتجاه',
   amount: 'المبلغ', note: 'البيان', qaid: 'رقم القيد'
 };
-// current/next = [date, partyName, direction, amount, note, qaid] (نفس ترتيب أعمدة A..F في
-// ورقة الدفعات) — يُرجع فقط الحقول التي تغيّرت فعليًا، بتسمياتها العربية وقيمتيها المعروضتين
-function paymentFieldDiffs_(current, next) {
-  var fmtD = function (v) {
-    if (v && typeof v.getTime === 'function' && typeof v.getMonth === 'function') {
-      return Utilities.formatDate(v, 'GMT+3', 'dd/MM/yyyy');
-    }
-    return (v === '' || v === null || v === undefined) ? '—' : String(v);
-  };
-  var fmtTxt = function (v) { return (v === '' || v === null || v === undefined) ? '—' : String(v); };
-  var rows = [
-    { key: 'date', oldVal: fmtD(current[0]), newVal: fmtD(next[0]) },
-    { key: 'partyName', oldVal: fmtTxt(current[1]), newVal: fmtTxt(next[1]) },
-    { key: 'direction', oldVal: fmtTxt(current[2]), newVal: fmtTxt(next[2]) },
-    { key: 'amount', oldVal: fmtTxt(current[3]), newVal: fmtTxt(next[3]) },
-    { key: 'note', oldVal: fmtTxt(current[4]), newVal: fmtTxt(next[4]) },
-    { key: 'qaid', oldVal: fmtTxt(current[5]), newVal: fmtTxt(next[5]) }
-  ];
-  return rows.filter(function (r) { return r.oldVal !== r.newVal; })
-    .map(function (r) { return { label: PAYMENT_DIFF_LABELS_[r.key], oldVal: r.oldVal, newVal: r.newVal }; });
-}
 // رسالة "تعديل بيان دفعة" — عنوانها صريح (لا "تسجيل دفعة" العام) وتَسرد كل حقل تغيّر بصيغة
 // "قديم ⟶ جديد"، بنفس أسلوب تنبيه تعديل الحجز (tgBookingEditMsg_) للاتساق بين التنبيهين
 function tgPaymentEditMsg_(partyName, diffs, actor) {
@@ -5101,229 +3403,10 @@ function tgPaymentEditMsg_(partyName, diffs, actor) {
   lines.push('⏰ ' + tgStamp_());
   return lines.join('\n');
 }
-// fields = {date, direction:'in'|'out'|<تسمية كاملة>, amount, note, qaid, partyName} — كل
-// الحقول تصل دائمًا معبَّأة كاملة من نموذج التعديل (ليست تصحيحًا جزئيًا)، فنعتمد "!== undefined"
-// لا "||" في أخذ القيمة الجديدة؛ وإلا كان تفريغ حقل (رقم القيد أو البيان) لا يُطبَّق أبدًا لأن
-// '' قيمة مزيَّفة (falsy) تُعيد القيمة القديمة كما كانت (عطل صامت سابق)
-function updatePayment(id, fields, token) {
-  try {
-    var actingUser = requirePermission_(token, 'payments', 'edit');
-    var sh = ensurePaymentsSheet_();
-    if (hbLedgerClosed_()) return hbLedgerReplacePay_(actingUser, sh, id, fields);   // (V4.411) تعديل بنظام السندات: سند جديد بطرف/أطراف مقابلة ثم نقل القديمة للسلة
-    hbGlOnlyGuardRow_(sh, id);
-    var rowIdx = findPaymentRowById_(sh, id);
-    if (rowIdx === -1) throw new Error('الدفعة غير موجودة (ربما حُذفت)');
-    var current = sh.getRange(rowIdx, 1, 1, 6).getValues()[0];
-    var d = fields.date ? new Date(fields.date) : current[0];
-    var partyName = fields.partyName !== undefined ? (fields.partyName || current[1]) : current[1];
-    var dirLabel = fields.direction ? resolveDirectionLabel_(fields.direction) : current[2];
-    var amount = (fields.amount !== undefined ? parseAmountLoose_(fields.amount) : NaN) || current[3];
-    var note = fields.note !== undefined ? fields.note : current[4];
-    var qaid = fields.qaid !== undefined ? fields.qaid : current[5];
-    var next = [d, partyName, dirLabel, amount, note, qaid];
-    var diffs = paymentFieldDiffs_(current, next);
-    sh.getRange(rowIdx, 1, 1, 6).setValues([next.map(cellSafe_)]);
-    try { if (fields.glCash !== undefined) glLinkSavePayMeta_(id, fields, actingUser); } catch (eGl) { Logger.log('glLink meta: ' + eGl.message); }
-    invalidatePaymentsMemo_();
-    if (diffs.length) {
-      hbLogChange_(actingUser, 'دفعة', partyName,
-        '[تعديل بيان دفعة] ' + diffs.map(function (x) { return x.label; }).join('، '),
-        '', amount, { clientName: partyName, recordKey: 'PAY:' + id });
-      var roleHint = dirLabel === 'دائن يدوي' ? 'supplier'
-        : dirLabel === 'مدين يدوي' ? 'client' : tgRoleFromDirection_(dirLabel);
-      tgEnqueue_('payment', {
-        preformatted: tgPaymentEditMsg_(partyName, diffs, staffDisplayName_(actingUser)),
-        client: partyName,
-        balParties: [{ name: partyName, roleHint: roleHint }],
-        ts: new Date().getTime()
-      });
-    }
-    SpreadsheetApp.flush();
-    return { ok: true };
-  } catch (e) {
-    return { ok: false, error: e.message };
-  }
-}
 
 // ==========================================================
 // الدفعة المزدوجة: قراءة الطرفين معًا وتعديلهما في عملية واحدة
 // ==========================================================
-// تعديل طرف واحد فقط في دفعة مزدوجة يكسر التوازن صامتًا: المبلغ المستلم من الأول لم يعد
-// يساوي المدفوع للثاني، فيظهر فرق وهمي في رصيد أحدهما بلا أي أثر يشرحه. لذلك أي تعديل على
-// المبلغ/التاريخ/القيد يُطبَّق على الصفّين معًا، والبيان يُعاد توليده لكل طرف من وجهة نظره
-function findPaymentRowsByLinkId_(sh, linkId) {
-  var lastRow = sh.getLastRow();
-  if (lastRow < 2 || !linkId) return [];
-  var vals = sh.getRange(2, 1, lastRow - 1, PAYMENTS_COLS_).getValues();
-  var out = [];
-  for (var i = 0; i < vals.length; i++) {
-    if ((vals[i][9] || '').toString() === linkId) out.push({ rowInSheet: i + 2, vals: vals[i] });
-  }
-  return out;
-}
-// يُرجع طرفَي الدفعة المزدوجة جاهزين لشاشة التعديل (المستلَم منه أولاً ثم المدفوع له)
-function getLinkedPaymentPair(linkId, token) {
-  try {
-    requirePermission_(token, 'statement', 'view');
-    var sh = ensurePaymentsSheet_();
-    var rows = findPaymentRowsByLinkId_(sh, linkId);
-    if (rows.length < 2) return { ok: false, error: 'لم أجد طرفَي الدفعة المزدوجة (ربما حُذف أحدهما)' };
-    var side = function (dir) {
-      var r = rows.filter(function (x) { return x.vals[2] === dir; })[0];
-      if (!r) return null;
-      return {
-        id: r.vals[7], party: (r.vals[1] || '').toString(), direction: r.vals[2],
-        amount: r.vals[3], note: r.vals[4] || '', qaid: r.vals[5] || '',
-        dateIso: r.vals[0] instanceof Date ? Utilities.formatDate(r.vals[0], 'GMT+3', 'yyyy-MM-dd') : r.vals[0]
-      };
-    };
-    var from = side('استلمنا منه'), to = side('دفعنا له');
-    if (!from || !to) return { ok: false, error: 'طرفا الدفعة المزدوجة غير متكاملين' };
-    return safeReturn_({ ok: true, linkId: linkId, from: from, to: to });
-  } catch (e) { return { ok: false, error: e.message }; }
-}
-// نسخة خادم من lpBaseNote_ (App.html) — يُزيل لاحقة "إلى/من <الطرف الآخر>" المضافة تلقائيًا
-// عند التسجيل، لاستخلاص "البيان" المشترك الأصلي من بيان أي طرف قبل مقارنته بالبيان الجديد
-function lpBaseNote_(note, otherParty) {
-  var s = (note || '').toString().trim();
-  var other = (otherParty || '').toString().trim();
-  if (!other) return s;
-  var esc = other.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return s.replace(new RegExp('\\s*(?:إلى|الى|من)\\s*' + esc + '\\s*$'), '').trim();
-}
-// نفس أسلوب tgPaymentEditMsg_ لكن للدفعة المزدوجة: يعرض الطرفين معًا وقائمة الحقول المشتركة
-// التي تغيّرت (البيان هنا هو الأساس المشترك قبل صياغته لكل طرف من وجهة نظره)
-function tgLinkedPaymentEditMsg_(fromParty, toParty, diffs, actor) {
-  if (tgV751_()) return tgfPayEdit_({ title: 'تعديل بيان دفعة مزدوجة', rows: [['⬅️', 'استلمنا من', fromParty || '—'], ['➡️', 'دفعنا إلى', toParty || '—']], diffs: diffs, by: actor, when: tgStamp_() });   // (V4.751)
-  var lines = [
-    '✏️ <b>تعديل بيان دفعة مزدوجة</b>',
-    '━━━━━━━━━━━━━━',
-    '⬅️ <b>استلمنا من:</b> ' + tgEsc_(fromParty || '—'),
-    '➡️ <b>دفعنا إلى:</b> ' + tgEsc_(toParty || '—'),
-    '━━━━━━━━━━━━━━',
-    '📝 <b>ما الذي تغيّر:</b>'
-  ];
-  diffs.forEach(function (d) {
-    lines.push('   • <b>' + tgEsc_(d.label) + '</b>');
-    lines.push('      القيمة القديمة: <s>' + tgEsc_(d.oldVal) + '</s>');
-    lines.push('      القيمة الجديدة: <b>' + tgEsc_(d.newVal) + '</b>');
-  });
-  lines.push('━━━━━━━━━━━━━━');
-  lines.push('👤 <b>بواسطة:</b> ' + tgEsc_(actor));
-  lines.push('⏰ ' + tgStamp_());
-  return lines.join('\n');
-}
-// fields = {fromParty, toParty, date, amount, qaid, note} — البيان هنا هو "الأساس" المشترك،
-// ويُصاغ لكل طرف تلقائيًا (…إلى فلان / …من فلان) كما عند التسجيل الأول تمامًا
-function updateLinkedPayment(linkId, fields, token) {
-  try {
-    var actingUser = requirePermission_(token, 'payments', 'edit');
-    var sh = ensurePaymentsSheet_();
-    if (/^GL:/.test(String(linkId || ''))) throw new Error('هذه الدفعة مسجّلة من البرنامج الرئيسي — عدّلها من هناك (الحسابات العامة).');
-    var rows = findPaymentRowsByLinkId_(sh, linkId);
-    if (rows.length < 2) throw new Error('لم أجد طرفَي الدفعة المزدوجة (ربما حُذف أحدهما)');
-    var fromParty = (fields.fromParty || '').toString().trim();
-    var toParty = (fields.toParty || '').toString().trim();
-    if (!fromParty || !toParty) throw new Error('الطرفان مطلوبان');
-    if (fromParty === toParty) throw new Error('يجب أن يكون الطرفان مختلفين');
-    var amount = parseAmountLoose_(fields.amount);
-    if (!amount || amount <= 0) throw new Error('المبلغ غير صحيح');
-    var d = fields.date ? new Date(fields.date) : new Date();
-    var qaid = fields.qaid !== undefined ? fields.qaid : '';
-    var note = fields.note !== undefined ? fields.note.toString().trim() : '';
-
-    var fromRow = rows.filter(function (r) { return r.vals[2] === 'استلمنا منه'; })[0];
-    var toRow = rows.filter(function (r) { return r.vals[2] === 'دفعنا له'; })[0];
-    var fmtD = function (v) {
-      if (v && typeof v.getTime === 'function' && typeof v.getMonth === 'function') return Utilities.formatDate(v, 'GMT+3', 'dd/MM/yyyy');
-      return '—';
-    };
-    var fmtTxt = function (v) { return (v === '' || v === null || v === undefined) ? '—' : String(v); };
-    var oldToParty = toRow ? (toRow.vals[1] || '').toString() : '';
-    var diffs = [
-      { label: 'الطرف (استلمنا منه)', oldVal: fmtTxt(fromRow ? (fromRow.vals[1] || '').toString() : ''), newVal: fmtTxt(fromParty) },
-      { label: 'الطرف (دفعنا له)', oldVal: fmtTxt(oldToParty), newVal: fmtTxt(toParty) },
-      { label: 'التاريخ', oldVal: fmtD(fromRow ? fromRow.vals[0] : null), newVal: fmtD(d) },
-      { label: 'المبلغ', oldVal: fmtTxt(fromRow ? fromRow.vals[3] : ''), newVal: fmtTxt(amount) },
-      { label: 'رقم القيد', oldVal: fmtTxt(fromRow ? fromRow.vals[5] : ''), newVal: fmtTxt(qaid) },
-      { label: 'البيان', oldVal: fmtTxt(fromRow ? lpBaseNote_(fromRow.vals[4], oldToParty) : ''), newVal: fmtTxt(note) }
-    ].filter(function (r) { return r.oldVal !== r.newVal; });
-
-    rows.forEach(function (r) {
-      var isFrom = r.vals[2] === 'استلمنا منه';
-      var party = isFrom ? fromParty : toParty;
-      var rowNote = linkedPaymentNote_(note, isFrom ? toParty : fromParty, isFrom ? 'to' : 'from');
-      sh.getRange(r.rowInSheet, 1, 1, 6).setValues([[d, party, r.vals[2], amount, rowNote, qaid]]);
-    });
-    invalidatePaymentsMemo_();
-    hbLogChange_(actingUser, 'دفعة', fromParty,
-      '[تعديل بيان دفعة مزدوجة] ' + fromParty + ' ← ' + toParty +
-      (diffs.length ? (' — ' + diffs.map(function (x) { return x.label; }).join('، ')) : ''),
-      '', amount, { clientName: fromParty, recordKey: 'PAY:' + linkId });
-    if (diffs.length) {
-      tgEnqueue_('payment', {
-        preformatted: tgLinkedPaymentEditMsg_(fromParty, toParty, diffs, staffDisplayName_(actingUser)),
-        client: fromParty + '  ←  ' + toParty,
-        balParties: [{ name: fromParty, roleHint: 'client' }, { name: toParty, roleHint: 'supplier' }],
-        ts: new Date().getTime()
-      });
-    }
-    SpreadsheetApp.flush();
-    return { ok: true };
-  } catch (e) { return { ok: false, error: e.message }; }
-}
-
-// شاشة "كل المدفوعات" — كل الحركات (دفعات + بنود يدوية) لكل الأطراف، مع فلترة
-// اختيارية باسم الطرف وفترة تاريخ (مفتوحة من أي جهة لو الحقل فاضي)
-// نقطة الدخول العامة — كانت بلا أي صلاحية إطلاقًا (ثغرة: أي مستخدم كان يستطيع سحب كل حركات
-// كل الأطراف الماليّة، بصرف النظر عن صلاحية شاشة "كل المدفوعات")
-function searchPayments(filters, token) {
-  try {
-    requirePermission_(token, 'payments', 'view');
-    var sh = ensurePaymentsSheet_(); // يضمن ملء المعرّفات الفارغة تلقائيًا
-    if (!sh || sh.getLastRow() < 2) return { rows: [], totals: { count: 0, received: 0, paid: 0, net: 0 } };
-
-    var data = sh.getRange(2, 1, sh.getLastRow() - 1, PAYMENTS_COLS_).getValues();
-    var f = filters || {};
-    var fParty = (f.party || '').toString().trim().toLowerCase();
-    var fFrom = f.dateFrom ? new Date(f.dateFrom) : null; if (fFrom) fFrom.setHours(0, 0, 0, 0);
-    var fTo = f.dateTo ? new Date(f.dateTo) : null; if (fTo) fTo.setHours(23, 59, 59, 999);
-
-    var rows = [], received = 0, paid = 0;
-
-    var _prefs = {};
-    if (typeof _glHbPayRefs_ === 'function') { try { _prefs = _glHbPayRefs_(data.filter(function (p) { return !fParty || (p[1] || '').toString().toLowerCase().indexOf(fParty) !== -1; }).map(function (p) { return { id: p[7], link: p[9], party: (p[1] || '').toString().trim(), date: hbRefDate_(p[0]), amount: parseFloat(p[3]) || 0, dir: p[2] }; })); } catch (eR) { _prefs = {}; } }
-    data.forEach(function (p) {
-      var d = p[0] instanceof Date ? new Date(p[0].getTime()) : new Date(p[0]);
-      if (isNaN(d.getTime())) return;
-      d.setHours(0, 0, 0, 0);
-      var ts = d.getTime();
-      var party = (p[1] || '').toString().trim();
-      if (fParty && party.toLowerCase().indexOf(fParty) === -1) return;
-      if (fFrom && ts < fFrom.getTime()) return;
-      if (fTo && ts > fTo.getTime()) return;
-
-      var dir = p[2];
-      var amount = parseFloat(p[3]) || 0;
-      if (dir === 'استلمنا منه') received += amount;
-      else if (dir === 'دفعنا له') paid += amount;
-
-      var _gr = _prefs[String(p[7] || '')] || null;
-      rows.push({
-        id: p[7], qaid: _gr ? _gr.entry : (p[5] || ''), qaid2: _gr ? _gr.voucher : '', cp: _gr ? _gr.cp : '',   // 🧾 (V4.338/339)
-        dateDisp: Utilities.formatDate(d, 'GMT+3', 'dd/MM/yyyy'), dateIso: Utilities.formatDate(d, 'GMT+3', 'yyyy-MM-dd'),
-        party: party, note: p[4] || '', amount: amount, direction: dir, legacyImported: !!p[8],
-        linkId: (p[9] || '').toString()
-      });
-    });
-
-    rows.sort(function (a, b) { return b.dateIso.localeCompare(a.dateIso); });
-
-    return safeReturn_({ rows: rows, totals: { count: rows.length, received: received, paid: paid, net: received - paid } });
-  } catch (e) {
-    return { rows: [], totals: { count: 0, received: 0, paid: 0, net: 0 }, error: e.message };
-  }
-}
 
 function deletePayment(id, token, force) {
   try {
@@ -5361,35 +3444,6 @@ function hbPayBinSheet_() {
   }
   return sh;
 }
-// حذف دفعات متعددة بنداء واحد: ids = [معرّف…] · القيد/المسجَّلة من الحسابات العامة أو المغلقة بالتوحيد ⇒ للمدير فقط (حذف من كشف الفندق فقط)
-function deletePaymentsBulk(ids, token) {
-  try {
-    var actingUser = requirePermission_(token, 'payments', 'delete');
-    ids = (ids || []).map(function (x) { return String(x || '').trim(); }).filter(Boolean);
-    if (!ids.length) throw new Error('لم تُحدَّد دفعات');
-    if (ids.length > 500) throw new Error('الحد الأقصى 500 دفعة بالمرة');
-    var isAdmin = !!actingUser && actingUser.role === 'admin', closed = hbLedgerClosed_(), glOnly = false;
-    try { glOnly = !!hbGlOnlyFrom_(); } catch (e0) {}
-    if ((closed || glOnly) && !isAdmin) throw new Error('حذف الدفعات من كشف الفندق يحتاج المدير (التسجيل بالتوحيد/الحسابات العامة)');
-    var sh = ensurePaymentsSheet_(), last = sh.getLastRow();
-    if (last < 2) throw new Error('لا توجد دفعات');
-    var all = sh.getRange(2, 1, last - 1, PAYMENTS_COLS_).getValues(), want = {}; ids.forEach(function (i) { want[i] = 1; });
-    var hit = [];
-    for (var i = 0; i < all.length; i++) { var pid = String(all[i][7] || ''); if (want[pid]) hit.push({ row: i + 2, vals: all[i], id: pid }); }
-    var bin = hbPayBinSheet_(), now = new Date(), who = (actingUser && (actingUser.displayName || actingUser.username)) || '';
-    var binRows = hit.map(function (h) { return [now, who, h.id, String(h.vals[1] || ''), JSON.stringify(h.vals.map(function (v) { return v instanceof Date ? { $d: v.getTime() } : v; }))]; });
-    if (binRows.length) bin.getRange(bin.getLastRow() + 1, 1, binRows.length, 5).setValues(binRows);   // أولاً: السلة ثم الحذف
-    hit.sort(function (a, b) { return b.row - a.row; }).forEach(function (h) { sh.deleteRow(h.row); });
-    hit.forEach(function (h) {
-      hbLogChange_(actingUser, 'حذف دفعة', h.vals[1], '[حذف دفعة جماعي] ' + h.vals[2], h.vals[3], '', { clientName: h.vals[1], recordKey: 'PAY:' + h.id });
-      try { glLinkSavePayMeta_(h.id, { glCash: '' }, actingUser); } catch (eM) {}
-    });
-    SpreadsheetApp.flush();
-    try { if (typeof invalidatePaymentsMemo_ === 'function') invalidatePaymentsMemo_(); } catch (eM2) {}
-    try { if (typeof hbGlLiveMark_ === 'function') hbGlLiveMark_('حذف دفعة'); } catch (eL) {}
-    return { ok: true, deleted: hit.map(function (h) { return h.id; }), missing: ids.length - hit.length };
-  } catch (e) { return { ok: false, error: e.message }; }
-}
 // استعادة دفعات من سلة الحجوزات (آخر نسخة لكل معرّف) — للمدير
 function hbRestorePayments(token, ids) {
   try {
@@ -5410,30 +3464,6 @@ function hbRestorePayments(token, ids) {
     try { hbGlLiveMark_('دفعة'); } catch (e2) {}
     return { ok: true, restored: out.length };
   } catch (e) { return { ok: false, error: e.message }; }
-}
-// تعديل دفعة والتوحيد مفعّل: القيد القديم لا يُعدَّل بالمكان — يُسجَّل سند جديد (طرف/أطراف مقابلة إلزامية) فإن نجح نُقلت القديمة للسلة
-function hbLedgerReplacePay_(actingUser, sh, id, fields) {
-  if (/^GL:/.test(String(id || ''))) throw new Error('هذه الدفعة مرحّلة من الحسابات العامة (' + String(id).slice(3) + ') — عدّلها من القيد نفسه هناك، أو احذفها من هنا (للمدير) وسجّل بديلها');
-  var rowIdx = findPaymentRowById_(sh, id); if (rowIdx === -1) throw new Error('الدفعة غير موجودة (ربما حُذفت)');
-  var cur = sh.getRange(rowIdx, 1, 1, PAYMENTS_COLS_).getValues()[0];
-  var dirLabel = fields.direction ? resolveDirectionLabel_(fields.direction) : cur[2];
-  var dirKey = dirLabel === 'استلمنا منه' ? 'in' : (dirLabel === 'دفعنا له' ? 'out' : '');
-  if (!dirKey) throw new Error('البنود اليدوية (مدين/دائن يدوي) لا تُعدَّل بنظام السندات — سجّل قيد يومية من الحسابات العامة');
-  var pay = { partyName: fields.partyName !== undefined ? (fields.partyName || cur[1]) : cur[1], date: fields.date || cur[0],
-    amount: fields.amount !== undefined ? fields.amount : cur[3], note: fields.note !== undefined ? fields.note : cur[4], direction: dirKey, force: true,
-    glCash: fields.glCash, glCur: fields.glCur, glAmount: fields.glAmount, glExtra: fields.glExtra };
-  var a = _ledgerScrAllowed_('hb', actingUser.username, actingUser.role === 'admin'); if (!a.ok) throw new Error(a.why || HB_LEDGER_MSG_);
-  var r = hbLedgerSubmitPay_(actingUser, pay);
-  if (!r.ok) return r;   // ⛔ لا حذف للقديمة إن لم يُسجَّل البديل (يشمل LEDGER_NEED_CP)
-  var bin = hbPayBinSheet_();
-  bin.getRange(bin.getLastRow() + 1, 1, 1, 5).setValues([[new Date(), actingUser.displayName || actingUser.username || '', String(id), String(cur[1] || ''),
-    JSON.stringify(cur.map(function (v) { return v instanceof Date ? { $d: v.getTime() } : v; }))]]);
-  sh.deleteRow(rowIdx);
-  try { glLinkSavePayMeta_(String(id), { glCash: '' }, actingUser); } catch (eM) {}
-  hbLogChange_(actingUser, 'حذف دفعة', cur[1], '[استبدال دفعة بسند ' + (r.voucherNo || '') + ']', cur[3], pay.amount, { clientName: cur[1], recordKey: 'PAY:' + id });
-  SpreadsheetApp.flush(); try { invalidatePaymentsMemo_(); } catch (e3) {}
-  r.replaced = true; r.message = '⏳ استُبدلت الدفعة بسند ' + (r.voucherNo || '') + ' بانتظار الاعتماد — والقديمة بسلة الحجوزات (للمدير استعادتها)';
-  return r;
 }
 
 // ==========================================================
@@ -5497,15 +3527,6 @@ function hbGlCodeOf_(name, prof) {
   if (!name) return '';
   var k = (typeof _glHbKey_ === 'function') ? _glHbKey_(name) : String(name).trim();
   return _HB_GLCODE_MEMO_[k] || (prof && prof.code ? String(prof.code) : '');
-}
-// يُستدعى من زر "بيانات الحساب" في كشف الحساب — نفس صلاحية عرض كشف الحساب تكفي (قراءة فقط)
-function getAccountProfile(token, name) {
-  try {
-    requirePermission_(token, 'statement', 'view');
-    var map = getAllAccountProfiles_();
-    var p = map[(name || '').toString().trim()] || { type: 'سكن', notes: '', phone: '', salesAgent: '', role: '', code: '' };
-    return safeReturn_(p);
-  } catch (e) { return safeReturn_({ error: e.message }); }
 }
 // نموذج بيانات الحساب الموحَّد: يحفظ التصنيف/الدور/الحقول المعتادة، ويتولى أيضًا إعادة تسمية
 // الحساب نفسها إن اختلف payload.name عن payload.oldName — بدل زر "تعديل الاسم" المنفصل الذي
@@ -5681,21 +3702,6 @@ function getExtraParties_() {
   return raw ? JSON.parse(raw) : [];
 }
 
-function registerNewParty(name, role, token) {
-  try {
-    requirePermission_(token, 'statement', 'edit');
-    name = (name || '').toString().trim();
-    if (!name) throw new Error('الاسم مطلوب');
-    var list = getExtraParties_();
-    if (list.some(function (p) { return p.name === name; })) throw new Error('هذا الاسم مسجّل بالفعل');
-    list.push({ name: name, role: role || 'both' });
-    PropertiesService.getScriptProperties().setProperty(EXTRA_PARTIES_KEY_, JSON.stringify(list));
-    return { ok: true };
-  } catch (e) {
-    return { ok: false, error: e.message };
-  }
-}
-
 // فهرس سريع لموقع كل حجز في شيتي المصدر (مكة/المدينة) — قراءة واحدة لكل شيت
 // بدل قراءة متكررة، يُستخدم في العمليات المجمّعة مثل إعادة التسمية
 function buildSourceKeyIndex_() {
@@ -5767,15 +3773,6 @@ function renameParty_(oldName, newName, actingUser) {
     invalidateSourceCache_();
   }
   return { bookingsUpdated: bookingsUpdated, paymentsUpdated: paymentsUpdated };
-}
-function renameParty(oldName, newName, token) {
-  try {
-    var actingUser = requirePermission_(token, 'bookings', 'edit');
-    var r = renameParty_(oldName, newName, actingUser);
-    return { ok: true, bookingsUpdated: r.bookingsUpdated, paymentsUpdated: r.paymentsUpdated };
-  } catch (e) {
-    return { ok: false, error: e.message };
-  }
 }
 
 // نقطة الدخول العامة المستدعاة من الواجهة — تفرض الصلاحية فعليًا (شاشة كشف الحساب +
@@ -6117,35 +4114,6 @@ function tgEnqueue_(eventType, payload) {
 // دقائق نفحص الورقة فعليًا مهما قالت الراية — فأسوأ حالة تأخير مسح الكاش عشر دقائق، لا الأبد
 var TG_Q_FLAG_ = 'tgq_pending';
 var TG_Q_SWEEP_ = 'tgq_sweep';
-// 📨 (V4.481 · 4d) تجهيز تنبيهات تليجرام المعلّقة للإرسال من Supabase: قراءة فقط — نفس خطوات drainTelegramQueue (الأرصدة + نص الرسالة + الأزرار)
-// بلا إرسال وبلا كتابة. تُحسب بمتصفح المستخدم الذي حفظ (التشغيل المحلي) ثم تُسلَّم النصوص الجاهزة لمسار tgSend بدالة Supabase
-// الذي يقتنص البنود (فلا تُرسل مرتين) ويرسلها. أي تعذّر ⇒ تبقى «معلق» وتُرسلها مهمة الجدولة كالسابق.
-function tgPrepPending(token) {
-  try {
-    requireSession_(token);
-    var cfg = tgCfg_();
-    if (!cfg.enabled || !cfg.chatId) return safeReturn_({ ok: true, items: [], reason: 'غير مفعّل' });
-    if (tgInQuietHours_(cfg, new Date())) return safeReturn_({ ok: true, items: [], reason: 'ساعات الصمت' });
-    var ss = getSS_(), sh = ss.getSheetByName(TG_QUEUE_SHEET_);
-    if (!sh || sh.getLastRow() < 2) return safeReturn_({ ok: true, items: [] });
-    var vals = sh.getRange(2, 1, sh.getLastRow() - 1, 8).getValues(), items = [];
-    for (var i = 0; i < vals.length && items.length < TG_MAX_PER_RUN_; i++) {
-      if (vals[i][4] !== 'معلق') continue;
-      var payload = {}; try { payload = JSON.parse(vals[i][3] || '{}'); } catch (e) {}
-      if (payload.needsBalance && payload.client) {
-        try { var st = getUnifiedStatement_(payload.client, null, null); if (st && st.totals) payload.balance = st.totals.balance; } catch (e2) {}
-        try {
-          var firstArr = (payload.arrivals || []).slice().sort(function (a, b) { return (a.checkInTs || 0) - (b.checkInTs || 0); })[0];
-          if (firstArr && firstArr.checkInIso) { var stAt = getUnifiedStatement_(payload.client, null, firstArr.checkInIso); if (stAt && stAt.totals) { payload.balanceAtCheckIn = stAt.totals.balance; payload.balanceAtDate = firstArr.checkIn; } }
-        } catch (e4) {}
-        delete payload.needsBalance;
-      }
-      try { tgFillBalances_(payload); } catch (eBal) {}
-      try { items.push({ id: String(vals[i][0]), text: tgBuildMessage_(vals[i][2], payload, cfg.style), kb: tgActionKeyboard_(vals[i][2], payload) || null }); } catch (eB) {}
-    }
-    return safeReturn_({ ok: true, items: items });
-  } catch (e) { return safeReturn_({ ok: false, error: e.message, items: [] }); }
-}
 function tgQueueFlagSet_() {
   try { CacheService.getScriptCache().put(TG_Q_FLAG_, '1', 21600); } catch (e) {}
 }
@@ -6586,21 +4554,6 @@ function tgBlockBuilder_(reservedLen) {
 function tgMoney_(n) {
   return Math.round(parseFloat(n) || 0).toLocaleString('en-US');
 }
-// حشو يسار داخل <code> ⟵ العمود الرقمي الوحيد الذي تصح محاذاته في تليجرام
-function tgPadNum_(s, w) {
-  s = String(s === null || s === undefined ? '' : s);
-  while (s.length < (w || 0)) s = ' ' + s;
-  return s;
-}
-// أوسع مبلغ في القائمة يحدد عرض العمود، فلا يتضخّم العمود لأرقام غير موجودة أصلًا
-function tgAmountWidth_(nums) {
-  var w = 5;
-  (nums || []).forEach(function (n) {
-    var l = tgMoney_(Math.abs(parseFloat(n) || 0)).length;
-    if (l > w) w = l;
-  });
-  return Math.min(w, 13);
-}
 // اسم طويل يلتف ثلاثة أسطر يُفقد البند شكله — نقصّه بثلاث نقاط
 function tgTrim_(s, max) {
   s = String(s === null || s === undefined ? '' : s).trim();
@@ -6846,17 +4799,6 @@ function tgFillBalances_(payload) {
 // ---- التنبيهات المجمَّعة (المرحلة ج) ----
 // حد تليجرام للرسالة الواحدة 4096 حرفًا — نقصّ القائمة بأمان ونذكر كم بندًا لم يُعرض
 var TG_MSG_LIMIT_ = 3900;
-function tgClamp_(lines, headLen) {
-  var out = [], len = headLen || 0;
-  for (var i = 0; i < lines.length; i++) {
-    if (len + lines[i].length + 1 > TG_MSG_LIMIT_) {
-      out.push('… <i>و' + (lines.length - i) + ' بندًا آخر — افتح البرنامج للقائمة كاملة</i>');
-      break;
-    }
-    out.push(lines[i]); len += lines[i].length + 1;
-  }
-  return out;
-}
 
 function tgBuildDigest_(eventType, p) {
   if (tgV751_()) return eventType === 'daily_arrivals' ? tgfArrivals_(p) : tgfMissing_(p);   // (V4.751) التصميم ج
@@ -7843,14 +5785,6 @@ function tgDefaultPerms_() {
 // (getDataRange للبحث عن الصف ثم getRange لقراءته) — أي ~2 نداء شبكة لشيت في كل خطوة محادثة.
 // الآن: كاش داخل التنفيذ + كاش عبر التنفيذات (60 ثانية)، ويُبطَل فورًا عند أي تعديل مستخدم
 var USER_REC_MEMO_ = {};
-function invalidateUserRecordCache_(username) {
-  USER_REC_MEMO_ = {};
-  try {
-    var c = CacheService.getScriptCache();
-    if (username) c.remove('urec_' + String(username).trim().toLowerCase());
-    else c.remove('urec_all_marker');
-  } catch (e) {}
-}
 function getUserByUsername_(username) {
   var key = (username || '').toString().trim().toLowerCase();
   if (!key) return null;
@@ -10755,17 +8689,6 @@ function tgRoomTypeWord_(w) {
   if (/^(خماسي|quint)$/.test(w)) return 'quint';
   return '';
 }
-function tgParsePriceTokens_(text) {
-  var toks = tgNormalizeDigits_(text || '').trim().split(/\s+/).filter(Boolean);
-  var map = {};
-  for (var i = 0; i < toks.length - 1; i++) {
-    var t = tgRoomTypeWord_(toks[i]);
-    if (!t) continue;
-    var n = parseAmountLoose_(toks[i + 1]);
-    if (!isNaN(n) && n > 0) { map[t] = n; i++; }
-  }
-  return map;
-}
 // يفهم سطر أسعار يخلط البيع والتكلفة: "بيع رباعي 500 تكلفة رباعي 430"، أو سطرًا بنوع
 // واحد فقط فيُنسب كله للنوع الافتراضي المختار في بداية التدفق ("بيع" أو "تكلفة")
 function tgParsePriceEntry_(text, defaultKind) {
@@ -10785,19 +8708,6 @@ function tgParsePriceEntry_(text, defaultKind) {
 }
 function tgPriceEntryCount_(entry) {
   return Object.keys(entry.sale).length + Object.keys(entry.cost).length;
-}
-function tgParsePriceLine_(line) {
-  var parts = tgNormalizeDigits_(line || '').trim().split(/\s+/).filter(Boolean);
-  if (!parts.length) return null;
-  var ref = parts.shift();
-  var map = {};
-  for (var i = 0; i < parts.length - 1; i++) {
-    var t = tgRoomTypeWord_(parts[i]);
-    if (!t) continue;
-    var n = parseFloat(parts[i + 1]);
-    if (!isNaN(n) && n > 0) { map[t] = n; i++; }
-  }
-  return { ref: ref, prices: map };
 }
 // يطبّق أسعار البيع و/أو التكلفة لحجز واحد: نداء قراءة واحد للصف، ونداء كتابة واحد لكل نوع
 // سعر مطلوب (الأعمدة الأربعة متجاورة) — بدل نداء get/set منفصل لكل نوع غرفة

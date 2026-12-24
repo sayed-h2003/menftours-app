@@ -36,18 +36,6 @@ function hbProgramSS_() {
 }
 
 /* ---------- الدخول الموحّد ---------- */
-// من برنامج العمرة: يُصدر رمز دخول لمرة واحدة ورابط فتح برنامج الحجوزات
-function hbHandoff(authToken) {
-  var session = requireAuth_(authToken);
-  if (!_sessionHasPerm_(session, 'admin') && !_sessionHasPerm_(session, 'hotels.view')) throw new Error('لا تملك صلاحية الدخول لبرنامج حجوزات الفنادق');
-  hbProgramSS_();   // يفشل مبكراً برسالة واضحة لو الملف غير مربوط
-  var code = Utilities.getUuid().replace(/-/g, '');
-  // 🔐 (V4.220) سقف صلاحية الحجوزات الممنوح ببرنامج العمرة (متدرّج) ينتقل مع الدخول الموحّد
-  var isAdm = _sessionHasPerm_(session, 'admin');
-  var cap = isAdm ? 'admin' : (['delete', 'edit', 'add', 'view'].filter(function (c) { return _sessionHasPerm_(session, 'hotels.' + c); })[0] || 'view');
-  CacheService.getScriptCache().put('hbsso_' + code, JSON.stringify({ u: session.username, admin: isAdm, cap: cap }), 120);
-  return { url: ScriptApp.getService().getUrl() + '?page=hotels&sso=' + code };
-}
 // من واجهة الحجوزات: يستبدل الرمز بجلسة حجوزات عادية لنفس اسم المستخدم (صلاحياته هناك كما هي)
 function hbSsoLogin(code) {
   try {
@@ -118,7 +106,6 @@ function _hbErpUser_(token) {
   if (!row || row[6] === false) return null;
   return capUserBySso_(userRecordFromRow_(row), cap);
 }
-function hbWhoAmI(token) { return checkSession(token); }
 
 /* ---------- نقل الإعدادات من المشروع القديم ---------- */
 // المشروع القديم (بعد استبدال كوده بملف hotels/OLD_PROJECT_Stub.gs) يكتب خصائصه في ورقة مخفية
@@ -181,39 +168,6 @@ function _hbBridgeFind_(glKey) {
   }
   return { key: bookingKey_(raw, b.city), raw: raw, city: b.city, row: row };
 }
-function hbBridgeBookingGet(authToken, glKey) {
-  var session = requireAuth_(authToken);
-  if (!_sessionHasPerm_(session, 'admin') && !_sessionHasPerm_(session, 'hotels.view') && !_sessionHasPerm_(session, 'gl.view')) throw new Error('لا تملك صلاحية عرض الحجوزات');
-  var f = _hbBridgeFind_(String(glKey || '')), raw = f.raw, user = null;
-  try { user = _hbBridgeUser_(session); } catch (e) { }
-  var d = function (v) { return v instanceof Date ? Utilities.formatDate(v, 'GMT+3', 'yyyy-MM-dd') : String(v || ''); };
-  var showCost = user ? hasFinanceLevel_(user, 'cost') : false, showSale = user ? hasFinanceLevel_(user, 'sale') : false;
-  var canEdit = !!(user && hasScreenLevel_(user, 'bookings', 'edit') && bookingCityAllowed_(user, f.city));
-  var cost = computeBookingTotal_(raw, 'supplier'), sale = computeBookingTotal_(raw, 'client');
-  return { success: true, glKey: glKey, key: f.key, city: f.city, row: f.row, canEdit: canEdit, showCost: showCost, showSale: showSale, noUser: !user,
-    qaid: String(raw[0] || ''), inner: String(raw[2] || ''), client: String(raw[3] || ''), hotel: String(raw[4] || ''), ci: d(raw[7]), co: d(raw[8]), nights: raw[9],
-    rooms: [raw[10], raw[11], raw[12], raw[13]].map(function (v) { return Number(v) || 0; }), supplier: String(raw[14] || ''), status: String(raw[15] || ''), hotelRef: String(raw[17] || ''), note: String(raw[20] || ''),
-    costP: showCost ? [raw[21], raw[22], raw[23], raw[24]].map(function (v) { return v === '' ? '' : Number(v) || 0; }) : null,
-    saleP: showSale ? [raw[25], raw[26], raw[27], raw[28]].map(function (v) { return v === '' ? '' : Number(v) || 0; }) : null,
-    costTotal: showCost && cost.hasPrice ? cost.value : null, saleTotal: showSale && sale.hasPrice ? sale.value : null };
-}
-function hbBridgeBookingSave(authToken, glKey, bookingKey, fields) {
-  var session = requireAuth_(authToken);
-  var user = _hbBridgeUser_(session);
-  if (!hasScreenLevel_(user, 'bookings', 'edit')) throw new Error('تعديل الحجوزات يحتاج صلاحية «تعديل» بشاشة الحجوزات ببرنامج الحجوزات');
-  var allow = { 5: 1, 8: 1, 9: 1, 11: 1, 12: 1, 13: 1, 14: 1, 15: 1, 16: 1, 18: 1, 21: 1, 22: 1, 23: 1, 24: 1, 25: 1, 26: 1, 27: 1, 28: 1, 29: 1 };
-  var map = {}; Object.keys(fields || {}).forEach(function (c) { if (allow[c]) map[c] = fields[c]; });
-  if (!Object.keys(map).length) return { success: true, count: 0 };
-  var r = editBookingFieldsAsUser_(user, String(bookingKey || ''), map);
-  if (!r || !r.ok) throw new Error((r && r.error) || 'تعذّر حفظ الحجز');
-  var gl = { updated: 0, pending: 0 };
-  try {
-    _GL_HB_MEMO_ = null; _GL_ACC_MEMO_ = null;
-    var lock = _glLock_(); lock.waitLock(90000);   // (V4.276) قفل الحسابات المستقل بدل قفل السكربت العام
-    try { var a = _glAutoRun_(session.username, false, { onlyKeys: ['AUTO:HB:' + glKey] }); gl = { updated: a.updated, pending: a.pending, created: a.created }; } finally { _glUnlock_(lock); }
-  } catch (e) { gl.error = e.message; }
-  return { success: true, count: r.count, gl: gl };
-}
 
 /* ---------- 🏨 (V4.242 — دمج المرحلة 2) شاشات الحجوزات داخل برنامج العمرة ----------
    الشاشات الجديدة (🏨 الفنادق: الحجوزات · الوصول والأرصدة · بيان الأرصدة) تستدعي دوال برنامج الحجوزات نفسها
@@ -223,84 +177,8 @@ function hbBridgeBookingSave(authToken, glKey, bookingKey, fields) {
 /* 🔄 (V4.332) زر المزامنة الاحتياطية بكشف الفندق (شاشة كشف الحساب ببرنامج الحجوزات): يُظهر فوراً أي دفعة مسجَّلة بالحسابات العامة على
    هذا الطرف (أي تاريخ) ولم تظهر بكشفه. الدفعات الجديدة تصل لحظياً بالحفظ — هذا احتياطي يدوي. party فارغ ⇒ كل الأطراف.
    الجلسة جلسة برنامج الحجوزات (صلاحية تسجيل الدفعات). */
-function hbSyncFromGl(token, party) {
-  try {
-    var user = requirePermission_(token, 'payments', 'add');
-    if (typeof _glHbOn_ !== 'function' || !_glHbOn_()) return { ok: false, error: 'برنامج الحجوزات غير مربوط بالحسابات العامة' };
-    if (!_glHbOnlyK_()) return { ok: false, error: 'لم يُفعَّل «تاريخ القطع» بالحسابات العامة بعد (الحسابات العامة ← 🏨 الحجوزات ← 💳 دفعات الفنادق)' };
-    var lock = _glLock_();
-    if (!lock.tryLock(60000)) { _GL_LOCKN_ = Math.max(0, _GL_LOCKN_ - 1); return { ok: false, error: 'الحسابات العامة مشغولة بعملية أخرى — أعد المحاولة بعد لحظات' }; }
-    try {
-      _GL_HB_MEMO_ = null; _GL_SET_MEMO_ = null; _GL_ACC_MEMO_ = null;
-      var r = _glHbMirrorAll_(String(party || '').trim() || null);
-      try { if (typeof invalidatePaymentsMemo_ === 'function') invalidatePaymentsMemo_(); } catch (eI) {}
-      try { logChange_(user.username || 'الحجوزات', 'مزامنة دفعات الحسابات العامة لكشف الفندق', 'GL:hbsync', String(party || '') || 'كل الأطراف', '-', (r.mirrored || 0) + ' قيد · ' + (r.rows || 0) + ' صف'); } catch (eL) {}
-      var dups = [], dupsTotal = 0; try { dups = _glHbDupScan_(String(party || '').trim() || null); dupsTotal = dups.length; dups = dups.slice(0, 60); } catch (eD) { Logger.log('dup scan: ' + eD.message); }   // 🔍 (V4.338)
-      return { ok: true, mirrored: r.mirrored || 0, rows: r.rows || 0, dups: dups, dupsTotal: dupsTotal };
-    } finally { _glUnlock_(lock); }
-  } catch (e) { return { ok: false, error: e.message }; }
-}
 /* 🛠️ (V4.341) دفعة بكشف الفندق بلا قيد مطابق: مرشَّحات للربط · ربط يدوي · إنشاء قيدها التلقائي · تعليمها «لا تحتاج قيداً» */
-function hbPayEntryCands(token, payId) {
-  try {
-    requirePermission_(token, 'payments', 'view');
-    if (typeof _glHbOn_ !== 'function' || !_glHbOn_()) return { ok: false, error: 'برنامج الحجوزات غير مربوط بالحسابات العامة' };
-    var r = _glHbPayCands_(payId); return { ok: true, pay: r.pay, cands: r.cands };
-  } catch (e) { return { ok: false, error: e.message }; }
-}
-// act: 'link' (entryId) · 'create' · 'ignore' · 'unignore' · 'unlink'
-function hbPayEntryAct(token, payId, act, entryId) {
-  try {
-    var user = requirePermission_(token, 'payments', 'edit');
-    if (typeof _glHbOn_ !== 'function' || !_glHbOn_()) return { ok: false, error: 'برنامج الحجوزات غير مربوط بالحسابات العامة' };
-    var lock = _glLock_();
-    if (!lock.tryLock(60000)) { _GL_LOCKN_ = Math.max(0, _GL_LOCKN_ - 1); return { ok: false, error: 'الحسابات العامة مشغولة بعملية أخرى — أعد المحاولة بعد لحظات' }; }
-    try {
-      _GL_SET_MEMO_ = null; _GL_ACC_MEMO_ = null; payId = String(payId || '');
-      var who = (user && user.username) || 'الحجوزات';
-      var prevLink = ''; try { prevLink = String((JSON.parse(_glSettings_().hb_paylink || '{}') || {})[payId] || ''); } catch (eP) {}
-      if (act === 'link') {
-        var f = _glFindEntry_(String(entryId || '')); if (!f || String(f.r[5]) !== GL_ST_POSTED_) return { ok: false, error: 'القيد غير موجود أو غير مرحَّل' };
-        _glHbPayMapSet_('hb_paylink', payId, String(entryId)); _glHbPayMapSet_('hb_paynoent', payId, '');
-        _glMirQ_(String(entryId)); if (prevLink && prevLink !== String(entryId)) _glMirQ_(prevLink);   // 🔗 (V4.366) نسخة «GL:» للقيد تُزال (الدفعة تمثّله) — والقيد السابق تعود نسخته
-      } else if (act === 'unlink') { _glHbPayMapSet_('hb_paylink', payId, ''); if (prevLink) _glMirQ_(prevLink); }
-      else if (act === 'ignore') { _glHbPayMapSet_('hb_paynoent', payId, 1); }
-      else if (act === 'unignore') { _glHbPayMapSet_('hb_paynoent', payId, ''); }
-      else if (act === 'create') {
-        var r = _glHbApplyKeysLocked_(who, ['AUTO:HBP:' + payId]);
-        if (!r || !(r.created || r.updated)) return { ok: false, error: 'لم يُنشأ قيد — تحقق من ربط الطرف بحساب (🗂️ خريطة الحسابات) ثم أعد المحاولة' };
-      } else return { ok: false, error: 'إجراء غير معروف' };
-      try { logChange_(who, 'ربط دفعة فندق بقيد (' + act + ')', 'GL:hbpaylink', payId, '-', String(entryId || '')); } catch (eL) {}
-    } finally { _glUnlock_(lock); }
-    try { _glMirFlush_(30000); } catch (eF) {}   // خارج القفل: تحديث كشف الفندق فوراً
-    return { ok: true };
-  } catch (e) { return { ok: false, error: e.message }; }
-}
 /* 🔍 (V4.338) تقرير الدفعات المشتبه بتكرارها (نفس الطرف والتاريخ والمبلغ) + تنفيذ قرار المستخدم (حذف/دمج/إبقاء/تجاهل) */
-function hbDupReport(token, party) {
-  try {
-    requirePermission_(token, 'payments', 'view');
-    if (typeof _glHbOn_ !== 'function' || !_glHbOn_()) return { ok: false, error: 'برنامج الحجوزات غير مربوط بالحسابات العامة' };
-    return { ok: true, dups: _glHbDupScan_(String(party || '').trim() || null) };
-  } catch (e) { return { ok: false, error: e.message }; }
-}
-// ops: [{act:'del', ids:[…]}, {act:'ignore', sig}] — حذف نسخة قيد = إخفاؤها بالكشف فقط (القيد باقٍ بالحسابات العامة)
-function hbDupResolve(token, ops) {
-  try {
-    var user = requirePermission_(token, 'payments', 'delete');
-    if (typeof _glHbOn_ !== 'function' || !_glHbOn_()) return { ok: false, error: 'برنامج الحجوزات غير مربوط بالحسابات العامة' };
-    var lock = _glLock_();
-    if (!lock.tryLock(60000)) { _GL_LOCKN_ = Math.max(0, _GL_LOCKN_ - 1); return { ok: false, error: 'الحسابات العامة مشغولة بعملية أخرى — أعد المحاولة بعد لحظات' }; }
-    try {
-      _GL_HB_MEMO_ = null; _GL_SET_MEMO_ = null; _GL_ACC_MEMO_ = null;
-      var isAdmin = user && user.role === 'admin';
-      var r = _glHbDupApply_((ops || []).slice(0, 100), function (id) { return deletePayment(id, token, isAdmin); });
-      try { if (typeof invalidatePaymentsMemo_ === 'function') invalidatePaymentsMemo_(); } catch (eI) {}
-      try { logChange_(user.username || 'الحجوزات', 'قرار تكرار دفعات الفنادق', 'GL:hbdup', '-', '-', 'منفَّذ ' + r.done + (r.errors.length ? ' · أخطاء ' + r.errors.length : '')); } catch (eL) {}
-      return { ok: r.errors.length === 0, done: r.done, errors: r.errors, error: r.errors.join('\n') };
-    } finally { _glUnlock_(lock); }
-  } catch (e) { return { ok: false, error: e.message }; }
-}
 /* ⚡ (V4.330) الربط اللحظي لتعديلات شيتات الحجوزات المباشرة (والحذف اليدوي للدفعات): كل تعديل يدوي بالشيت يضع علامة «مستحق»
    ثم تُحدَّث قيود الحجوزات (AUTO:HB) بالحسابات العامة فوراً لو لم تجرِ مزامنة خلال آخر 45 ثانية، وإلا تلتقطها مهمة الدقيقة
    (drainTelegramQueue) خلال أقل من دقيقة — فلا حاجة لضغط مزامنة يدوية. التجميع يمنع بناء القيود مع كل خلية في لصق جماعي. */
@@ -363,15 +241,6 @@ function hbRememberExecUrl_() {
     c.put('hb_exec_ok', u, 21600);
   } catch (e) { Logger.log('hbRememberExecUrl_: ' + e.message); }
 }
-// تشخيص من المحرر: يطبع وضع البوت والرابط المتوقع وحالة الويب هوك كما يراها تليجرام
-function hbBotStatus_() {
-  var p = PropertiesService.getScriptProperties();
-  var r = { mode: tgBotMode_() || '(متوقف)', hasToken: !!tgToken_(), savedExecUrl: p.getProperty(TG_PROP_HOOKURL_) || '(لم يُحفظ — افتح برنامج العمرة من رابطه مرة)',
-    expected: hbHookMask_(tgWebhookUrl_()), telegram: tgWebhookHealth_() };   // 🔒 (V4.739) الرابط يحمل أسرار التحقق ⇒ مقنَّع بسجل التنفيذ
-  if (r.telegram) r.telegram.url = hbHookMask_(r.telegram.url);
-  Logger.log(JSON.stringify(r, null, 2));
-  return r;
-}
 
 /* ---------- 👤 (V4.253) صلاحيات الفنادق من شاشة «المستخدمون» ببرنامج العمرة ----------
    مستخدم الحجوزات = نفس اسم الدخول ببرنامج العمرة (الدخول موحّد). المدير يضبط من هنا مستوى كل شاشة حجوزات،
@@ -388,35 +257,6 @@ function hbUsersMap(authToken) {
   }
   return { success: true, users: out, screens: ALL_SCREENS_.map(function (k) { return [k, SCREEN_LABELS_SRV_[k] || k]; }),
     levels: PERM_LEVELS_.map(function (k) { return [k, PERM_LEVEL_LABELS_[k]]; }), finance: FINANCE_LEVELS_.map(function (k) { return [k, FINANCE_LEVEL_LABELS_[k]]; }) };
-}
-function hbUserSaveFromMain(authToken, username, p) {
-  var session = requireAuth_(authToken);
-  if (!_sessionHasPerm_(session, 'admin')) throw new Error('للمدير فقط');
-  username = String(username || '').trim(); p = p || {};
-  if (!username) throw new Error('اسم المستخدم مطلوب');
-  var lock = LockService.getScriptLock(); lock.waitLock(30000);
-  try {
-    var sh = ensureUsersSheet_(), rowIdx = findUserRow_(sh, username), created = false, saved = {};
-    if (rowIdx === -1) {
-      var salt = Utilities.getUuid();
-      sh.appendRow([username, p.displayName || username, salt, hbHashPassword_(Utilities.getUuid(), salt), 'user', '{}', true, new Date()]);
-      rowIdx = sh.getLastRow(); created = true;
-    } else { try { saved = JSON.parse(sh.getRange(rowIdx, 6).getValue() || '{}'); } catch (eJ) { saved = {}; } }
-    var perms = {}; Object.keys(saved).forEach(function (k) { perms[k] = saved[k]; });   // يحفظ uiPrefs وأي مفتاح آخر
-    ALL_SCREENS_.forEach(function (s) { var l = p.permissions && p.permissions[s]; perms[s] = PERM_LEVELS_.indexOf(l) !== -1 ? l : 'none'; });
-    perms.bookingCityScope = (p.bookingCityScope === 'مكة' || p.bookingCityScope === 'المدينة') ? p.bookingCityScope : 'all';
-    perms.financeLevel = FINANCE_LEVELS_.indexOf(p.financeLevel) !== -1 ? p.financeLevel : 'none';
-    if (!perms.accountScope) perms.accountScope = 'all';
-    var role = p.role === 'admin' ? 'admin' : 'user';
-    if (p.displayName) sh.getRange(rowIdx, 2).setValue(p.displayName);
-    sh.getRange(rowIdx, 5, 1, 3).setValues([[role, JSON.stringify(perms), p.active !== false]]);
-    invalidateUserRecordCache_(username);
-    try { hbSnapSyncUsers_(); } catch (eSn) {}   // (V4.423) نسخة Postgres لخريطة الصلاحيات
-    hbLogChange_({ username: session.username, displayName: session.username }, 'المستخدمون', username,
-      (created ? 'إنشاء مستخدم حجوزات من برنامج العمرة' : 'تعديل صلاحيات الحجوزات من برنامج العمرة') + ' (' + (role === 'admin' ? 'مدير' : 'مستخدم') + ')', '', '');
-    try { logChange_(session.username, 'صلاحيات الفنادق', username, created ? 'إنشاء' : 'تعديل', '', JSON.stringify(perms).slice(0, 400)); } catch (eL) {}
-    return { success: true, created: created };
-  } finally { lock.releaseLock(); }
 }
 
 /* ---------- 🏛️ (V4.357) دفعات برنامج الحجوزات عبر طابور الاعتماد (نفس آلية حسابات عملاء العمرة) ----------
@@ -465,46 +305,6 @@ function hbLedgerCps_(payment) {
 function hbLedgerSubmitPay_(actingUser, payment) {
   try { return hbLedgerOut_(_ledgerSubmit_(hbLedgerSess_(actingUser), 'hb', hbLedgerPayArgs_(payment))); }
   catch (e) { return { ok: false, error: e.message }; }
-}
-// دفعة مزدوجة (طرف دفع لطرف آخر مباشرة): سند واحد بين حسابي الطرفين بالحسابات العامة — لا نقدية
-function hbLedgerSubmitLinked_(actingUser, payload) {
-  try {
-    var from = String(payload.fromParty || '').trim(), to = String(payload.toParty || '').trim();
-    if (!from || !to) throw new Error('الطرفان مطلوبان');
-    if (from === to) throw new Error('يجب أن يكون الطرفان مختلفين');
-    var toAcc = _ledgerPartyAcc_('hb', to);
-    var note = String(payload.note || '').trim() || 'تحويل';
-    return hbLedgerOut_(_ledgerSubmit_(hbLedgerSess_(actingUser), 'hb', { party: from, date: hbPayDmy_(payload.date), amount: parseAmountLoose_(payload.amount), currency: 'SAR',
-      desc: 'دفعة مزدوجة: ' + note + ' — من ' + from + ' إلى ' + to, cp: toAcc.code, dir: 'in', force: !!payload.force }));
-  } catch (e) { return { ok: false, error: e.message }; }
-}
-// عدة دفعات بنفس الاتجاه: rows = [{partyName, amount, note, date, glCash, glCur, glAmount}]
-function hbLedgerSubmitBatch_(actingUser, direction, rows) {
-  var sess = hbLedgerSess_(actingUser), res = [], okN = 0;
-  (rows || []).forEach(function (r) {
-    try {
-      var out = hbLedgerOut_(_ledgerSubmit_(sess, 'hb', hbLedgerPayArgs_(Object.assign({}, r, { direction: direction, force: true }))));
-      res.push(Object.assign({ party: r.partyName }, out)); if (out.ok) okN++;
-    } catch (e) { res.push({ party: r.partyName, ok: false, error: e.message }); }
-  });
-  var bad = res.filter(function (x) { return !x.ok; });
-  return { ok: okN > 0, pending: true, count: okN, results: res,
-    message: '⏳ ' + okN + ' دفعة بانتظار الاعتماد' + (bad.length ? ' · تعذّر ' + bad.length + ': ' + bad.map(function (x) { return x.party + ' (' + x.error + ')'; }).join('، ') : ''),
-    error: okN ? '' : ((bad[0] || {}).error || 'تعذّر التسجيل') };
-}
-// حالة التسجيل لكشف الفندق: هل الطابور مفعّل؟ وهل مسموح لهذا المستخدم؟
-function hbLedgerState(token) {
-  var u = requireSession_(token);
-  var on = hbLedgerClosed_(), a = on ? _ledgerScrAllowed_('hb', u.username, u.role === 'admin') : { ok: true };
-  return { on: on, allowed: !!a.ok, why: a.why || '' };
-}
-// الدفعات بانتظار الاعتماد لطرف فندقي (تظهر بكشفه)
-function hbLedgerPending(token, party) {
-  requirePermission_(token, 'payments', 'view');
-  if (!hbLedgerClosed_()) return { ok: true, rows: [] };
-  var k = _glNorm_(party);
-  return { ok: true, rows: _ledgerRows_().filter(function (x) { return _glStr_(x.r[10]) === LEDGER_PEND_ && _glStr_(x.r[1]) === 'hb' && _glNorm_(x.r[2]) === k; })
-    .map(function (x) { var r = x.r; return { id: _glStr_(r[0]), date: _glDate_(r[4]), amount: _glNum_(r[5]), cur: _glStr_(r[6]), maker: _glStr_(r[7]), voucher: _glStr_(r[14]), counter: _glStr_(r[15]), dup: _glStr_(r[9]) }; }) };
 }
 
 /* ---------- 🔗 (V4.357) ربط الحساب الفندقي بحساب عام مباشرة من «بيانات الحساب» ----------
@@ -598,14 +398,6 @@ function _glHbLinkedMirFix_() {
 }
 
 /* 🔔 (V4.549) تنبيهَا «عُدّلت بعد القيد» و«ملغي/معدّل بعد الدخول» لقسم الفنادق الجديد — نفس مصدر الشاشة السابقة (غير المُراجَع فقط) */
-function hbBridgeFlags(authToken) {
-  var session = requireAuth_(authToken);
-  if (!_sessionHasPerm_(session, 'admin') && !_sessionHasPerm_(session, 'hotels.view') && !_sessionHasPerm_(session, 'gl.view')) throw new Error('لا تملك صلاحية عرض الحجوزات');
-  var q = [], a = [];
-  try { q = getQaidEditFlags_().map(function (f) { return { inner: f.innerRef, client: f.clientName, fields: f.fields, by: f.by, ts: f.ts || 0 }; }); } catch (e) {}
-  try { a = getAfterCiFlags_(false).map(function (f) { return { inner: f.innerRef, client: f.client, kind: f.kind, fields: f.fields, by: f.by, ts: f.ts || 0 }; }); } catch (e2) {}
-  return { success: true, qaidEdit: q, afterCi: a };
-}
 
 /* 🔗 (V4.552) بعد حفظ الحجز من قاعدة البيانات مباشرة (hbk: bksave/bknew): ما بقي على Apps Script مؤقتاً —
    إبطال كاش مصدر الحجوزات (الشاشة السابقة والبوت) · تنبيه تليجرام · تحديث قيد الحجز بالحسابات العامة.

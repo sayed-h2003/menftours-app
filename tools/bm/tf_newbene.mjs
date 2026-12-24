@@ -5,7 +5,7 @@
 //   ② حساب المستفيد **كامل** (آيبان 29 أو رقم الحساب) — آخر 4 بس أو أرقام مخفية بنجوم أو الاسم لوحده ⇒ benef-not-full.
 //   ③ مفيش أي رقم حساب تاني في المراجعة غير حساب المستفيد وحساب المرسل ⇒ وإلا benef-other.
 //   ④ حساب المرسل: ظاهر، أو اتقرا من الفورم نفسه قبل «استمر» على طول (senderShown) ومفيش حساب تاني للشركة ظاهر (نفس قاعدة 938).
-//   ⑤ اسم صاحب الحساب ظاهر ومطابق للاسم المكتوب (nameShown: أ/إ/ا · ة/ه · ى/ي · المسافات · ترتيب الكلام) ⇒ وإلا benef-name. الاسم ما بيعوّضش الرقم.
+//   ⑤ (944 · قرار المالك 24/12: رقم الحساب هو الحَكَم) الاسم بيتسجّل في التقرير بس وما بيوقفش · يرجع يوقف بـBM_TF_NAMECHK=1 ⇒ nameStop. القاعدة القديمة: اسم صاحب الحساب ظاهر ومطابق للاسم المكتوب (nameShown: أ/إ/ا · ة/ه · ى/ي · المسافات · ترتيب الكلام) ⇒ وإلا benef-name. الاسم ما بيعوّضش الرقم.
 export const normDigits = (s) => String(s == null ? '' : s).replace(/[٠-٩]/g, (c) => String(c.charCodeAt(0) - 0x660)).replace(/[۰-۹]/g, (c) => String(c.charCodeAt(0) - 0x6f0));
 export const cleanAcct = (s) => normDigits(s).replace(/[^A-Za-z0-9]/g, '').toUpperCase();
 export function ibanOk(v) {   // آيبان مصري: EG + تحقق(2) + بنك(4) + فرع(4) + حساب(17) — mod 97
@@ -78,6 +78,17 @@ export function senderShown(text, { from, own, benef, strict }) {
 const foldN = (x) => normDigits(x).normalize('NFKC').replace(/[\u064b-\u065f\u0670\u0640\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/[ىئ]/g, 'ي').replace(/ؤ/g, 'و').replace(/ة/g, 'ه').replace(/ء/g, '').toLowerCase()
   .replace(/x{2,}(?=[\s-]*\d)/g, ' ').replace(/(^|[^a-z])eg(?=\s?\d)/g, '$1 ');
 const LBL = ['الي', 'لصالح', 'المستفيد', 'مستفيد', 'جديد', 'بيانات', 'اسم', 'الاسم', 'صاحب', 'الحساب', 'حساب', 'رقم', 'بنكمصر', 'داخل', 'جاري', 'ايبان', 'الايبان', 'جنيه', 'egp', 'iban', 'to', 'beneficiary', 'name', 'account', 'holder', 'number', 'new', 'banquemisr'];
+// (944 · تجربة #595) البنك بيعرض تحت خانة الرقم اسم صاحب الحساب بنجوم («سمير ********م ***د») — تأكيد مش خطأ. بيقصّه عند 35 حرف وساعات بيلزق كلمتين
+//  ⇒ بنقارن من غير مسافات: كل حرف ظاهر + عدد النجوم = نفس مكانه في الاسم المكتوب · الاسم كله، إلا لو البنك وصل لحد القص (≥35) فأول الاسم يكفي
+const HINT_CUT = 35;
+export const isMaskedName = (t) => { const s = String(t || '').replace(/\s+/g, ' ').trim(); return /^[\p{L}\p{M}*•.\- ]{5,90}$/u.test(s) && /[*•]{2,}/.test(s) && /\p{L}/u.test(s); };
+export function maskedNameFits(shown, name) {
+  const raw = String(shown || '').replace(/\s+/g, ' ').trim(), fd = (x) => foldN(String(x || '').replace(/ء/g, 'ʔ')).replace(/[^\p{L}]+/gu, ''), nm = fd(name);
+  if (!isMaskedName(raw) || !nm) return false;
+  const pat = [...raw.replace(/[\s.\-]+/g, '')].map((c) => (/[*•]/.test(c) ? '*' : fd(c))).join(''), n = [...nm];
+  if (!/\p{L}/u.test(pat) || (raw.length >= HINT_CUT ? pat.length > n.length : pat.length !== n.length)) return false;
+  return [...pat].every((c, i) => c === '*' || c === n[i]);
+}
 export function nameShown(text, name) {
   const words = foldN(name).split(/[^\p{L}]+/u).filter(Boolean), comp = (x) => foldN(x).replace(/[^\p{L}]+/gu, '');
   if (!words.length || words.length > 14) return { st: 'none', shown: '' };
@@ -125,7 +136,7 @@ export function reviewNew(text, p) {
   const tot = num(/(?:[إا]جمالي|total)[^\d\n]{0,30}(\d+(?:\.\d+)?)/i);
   r.total_ok = tot == null ? null : Math.abs(tot - Number(p.amount) - (r.fees || 0)) < 0.01 || Math.abs(tot - Number(p.amount)) < 0.01;
   const nm = nameShown(t, p.name); r.name = nm.st; if (nm.shown) r.shown = nm.shown;
-  r.why = [!r.amount && 'amount', !r.acct && (otherOwn ? 'acct-other' : 'acct'), !r.benef && 'benef-not-full', others.length && 'benef-other', r.total_ok === false && 'total', (nm.st === 'diff' || (nm.st === 'none' && !p.nameOpt)) && 'benef-name'].filter(Boolean);
+  r.why = [!r.amount && 'amount', !r.acct && (otherOwn ? 'acct-other' : 'acct'), !r.benef && 'benef-not-full', others.length && 'benef-other', r.total_ok === false && 'total', p.nameStop && (nm.st === 'diff' || (nm.st === 'none' && !p.nameOpt)) && 'benef-name'].filter(Boolean);
   r.ok = !r.why.length;
   return r;
 }

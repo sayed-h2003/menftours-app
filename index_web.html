@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V4.942  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V4.944  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -15940,7 +15940,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "4.942";
+var CLIENT_APP_VERSION = "4.944";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -16425,9 +16425,9 @@ var PERM943_ = [
   ['accounts.edit', '_accGlPull_ _accPendDecide_ _dqMerge_ _accOrphanFix_ _accPayEditSave_ _accCpSave_ _accMergeSidebarSave_ _accCfConfirm_ _accPayMoveConfirm_ _accPayMoveBulkConfirm_'],
   ['accounts.edit|accounts.delete|kashf.delete', '_dqFix_'],
   ['accounts.delete', '_accItemModalDel_'],
-  // 🍽️ الإعاشة (السيرفر بيقبل التعديل بصلاحية الإضافة ⇒ نفس الشرط هنا علشان ما نخبّيش عن حد بيستخدمه)
-  ['catering.add|accounts.add', '_ccAddManual_ _ccPasteToggle_ _ccPasteExtractRun_ _ccEditRow_ _ccEditSave_ _ccBulkEditOpen_ _ccBulkEditSave_'],
-  ['catering.edit|accounts.edit', '_ccMergeDup_'],
+  // 🍽️ الإعاشة (781 · V4.943: السيرفر بيطلب صلاحية تعديل للتعديل)
+  ['catering.add|accounts.add', '_ccAddManual_ _ccPasteToggle_ _ccPasteExtractRun_'],
+  ['catering.edit|accounts.edit', '_ccMergeDup_ _ccEditRow_ _ccEditSave_ _ccBulkEditOpen_ _ccBulkEditSave_'],
   ['catering.delete|accounts.delete', '_ccDeleteRow_'],
   ['gl:add', '_ccQuickAcc_'],
   // 🚌 حسابات النقل
@@ -63776,7 +63776,7 @@ var BMTF_ERR_ = { off: 'زر التحويل مقفول (bm_tf)', 'dry-off': 'ا�
   'submit-endpoint-unknown': 'طريقة التقديم في البنك لسه ما اتسجّلتش (المرحلة 1) — ما اتطلبش OTP', 'submit-endpoint-bad': 'مسار التقديم غير صالح',
   pending: 'المستفيد مستني موافقة المدير', 'benef-pending': 'المستفيد مستني موافقة المدير', blocked: 'المستفيد محظور', 'benef-blocked': 'المستفيد محظور', changed: 'بيانات المستفيد اتغيّرت في البنك — محتاج موافقة تاني',
   gone: 'المستفيد اتشال من البنك', 'benef-gone': 'المستفيد اتشال من البنك', 'benef-missing': 'المستفيد مش موجود', benef: 'اختار مستفيد صح', 'benef-not-in-bank': 'المستفيد مش في قايمة البنك',
-  login: 'المستفيد تبع شركة تانية', kind: 'نوع المستفيد مش مدعوم (داخل بنك مصر أو بنك محلي بس)', acct: 'الحساب مش تبع الشركة', cur: 'عملة الحساب غير عملة المستفيد', amount: 'المبلغ غير صحيح', input: 'بيانات ناقصة', idem: 'جرّب تاني',
+  login: 'المستفيد تبع شركة تانية', kind: 'نوع المستفيد مش مدعوم (داخل بنك مصر أو بنك محلي غير بنك مصر فقط)', acct: 'الحساب مش تبع الشركة', cur: 'عملة الحساب غير عملة المستفيد', amount: 'المبلغ غير صحيح', input: 'بيانات ناقصة', idem: 'جرّب تاني',
   'no-maker': 'بيانات مستخدم Maker مش متسجلة (المدير ← 🔑 مستخدم Maker)', 'no-base': 'رابط دخول البنك مش متسجل', busy: 'فيه مهمة بنك تانية شغّالة — جرّب بعد دقيقة', state: 'حالة الطلب اتغيّرت',
   expired: 'مهلة الرمز (3 دقايق) خلصت', 'otp-format': 'الرمز لازم 6 لـ 8 أرقام', tries: 'محاولات كتير للرمز', 'not-yours': 'الطلب ده مش بتاعك', 'not-found': 'الطلب مش موجود',
   'otp-timeout': 'ما وصلش الرمز في 3 دقايق — اتلغى من شاشة البنك والطلب ما اتقدّمش',
@@ -63785,17 +63785,17 @@ var BMTF_ERR_ = { off: 'زر التحويل مقفول (bm_tf)', 'dry-off': 'ا�
   'admin-only': 'التقديم للبنك للمدير بس', cap: 'المبلغ أكبر من الحد المسموح للتقديم من البرنامج', 'review-mismatch': 'شاشة المراجعة في البنك مختلفة عن الطلب — رجع من غير تأكيد',
   'review-not-found': 'شاشة المراجعة ما ظهرتش بعد «استمر» — ما اتقدّمش', 'sync-busy': 'المزامنة شغالة بنفس الدخول — استنى دقايق وجرّب تاني (ما اتقدّمش)', 'continue-invalid': 'البنك شايف خانة ناقصة بعد «استمر» — ما اتقدّمش', 'continue-msg': 'البنك طلّع رسالة بعد «استمر» — ما اتقدّمش', 'continue-no-effect': '«استمر» ما عملش حاجة في البنك (ولا طلب ولا رسالة) حتى بعد محاولة تانية — ما اتقدّمش', 'no-otp-field': 'خانة الرمز ما ظهرتش بعد «تأكيد» — ما اتقدّمش', 'bank-reject': 'البنك رفض (غالباً الرمز غلط) — ما اتقدّمش',
   // (943 · 778) المستفيدين المحليين
-  'benef-local-off': 'قايمة المستفيدين المحليين مقفولة', 'benef-inactive': 'المستفيد موقوف', 'benef-linked': 'المستفيد بقى متسجّل في البنك — استخدم المسجّل من القايمة', 'benef-changed': 'بيانات المستفيد اتغيّرت — محتاج موافقة تاني', 'benef-not-yours': 'التعديل لصاحب الإضافة أو المدير بس',
+  'benef-local-off': 'قايمة المستفيدين المسجلين على البرنامج فقط مقفولة', 'benef-inactive': 'المستفيد موقوف', 'benef-linked': 'المستفيد بقى متسجّل في البنك — استخدم المسجّل من القايمة', 'benef-changed': 'بيانات المستفيد اتغيّرت — محتاج موافقة تاني', 'benef-not-yours': 'التعديل لصاحب الإضافة أو المدير بس',
   'benef-name': 'اكتب اسم المستفيد (3 حروف على الأقل)', 'benef-bank': 'اكتب اسم البنك', 'iban-format': 'الآيبان المصري لازم EG وبعدها 27 رقم', 'iban-check': 'الآيبان فيه رقم غلط (رقم التحقق مش مطابق) — راجعه', 'iban-bank': 'الآيبان ده مش تبع نوع البنك اللي اخترته', 'acct-format': 'رقم الحساب مش مظبوط',
-  'dup-bank': 'الحساب ده متسجّل أصلاً في قايمة البنك — استخدمه من هناك', 'dup-local': 'الحساب ده متضاف قبل كده في القايمة المحلية', 'own-acct': 'ده حساب من حسابات شركتك', 'benef-in-use': 'عليه تحويل شغال أو اتقدّم — ضيف مستفيد جديد بالرقم الجديد', 'changed-now': 'البيانات اتغيّرت بعد ما فتحتها — راجعها تاني', 'use-local': 'وافق عليه من «📒 مستفيدين محليين»', 'bad-login': 'الشركة مش موجودة',
-  'ach-off': 'التحويل لبنك تاني لسه مقفول — مستني تسجيل الشاشة من البنك', 'ach-off-env': 'التحويل لبنك تاني لسه مقفول (BM_TF_ACH)', 'newbene-off-env': 'التحويل لمستفيد مش متسجّل مقفول (BM_TF_NEWBENE)',
-  'benef-new-acct-rejected': 'البنك رفض رقم الحساب — ما اتقدّمش', 'benef-new-name-rejected': 'البنك رفض اسم المستفيد — ما اتقدّمش', 'benef-new-acct-field': 'رقم الحساب في شاشة البنك طلع مختلف عن المكتوب — وقف من غير تقديم', 'benef-new-name-field': 'الاسم في شاشة البنك طلع مختلف عن المكتوب — وقف من غير تقديم',
+  'dup-bank': 'الحساب ده متسجّل أصلاً في قايمة البنك — استخدمه من هناك', 'dup-local': 'الحساب ده متضاف قبل كده في قائمة المستفيدين المسجلين على البرنامج فقط', 'own-acct': 'ده حساب من حسابات شركتك', 'benef-in-use': 'عليه تحويل شغال أو اتقدّم — ضيف مستفيد جديد بالرقم الجديد', 'changed-now': 'البيانات اتغيّرت بعد ما فتحتها — راجعها تاني', 'use-local': 'وافق عليه من «📒 مستفيدين مسجلين على البرنامج فقط»', 'bad-login': 'الشركة مش موجودة',
+  'ach-off': 'التحويل إلى بنك محلي (غير بنك مصر) غير متاح بعد — مستني تسجيل الشاشة من البنك', 'ach-off-env': 'التحويل إلى بنك محلي (غير بنك مصر) غير متاح بعد (BM_TF_ACH)', 'newbene-off-env': 'التحويل لمستفيد مش متسجّل مقفول (BM_TF_NEWBENE)',
+  'benef-new-acct-rejected': 'البنك رفض رقم الحساب — ما اتقدّمش', 'benef-new-name-rejected': 'البنك رفض اسم المستفيد — ما اتقدّمش', 'benef-new-acct-field': 'رقم الحساب في شاشة البنك طلع مختلف عن المكتوب — وقف من غير تقديم', 'benef-new-name-diff': 'الاسم الذي يعرضه البنك لصاحب الحساب لا يطابق الاسم المكتوب — توقف البرنامج ولم يُحوَّل شيء. راجع رقم الحساب، واكتب الاسم كاملاً كما هو في البنك.', 'benef-new-name-field': 'الاسم في شاشة البنك طلع مختلف عن المكتوب — وقف من غير تقديم',
   'benef-new-acct-check-blocked': 'البنك طلب تحقق من الحساب بخطوة لسه مش متسجّلة — وقف من غير تقديم', 'benef-new': 'تعذّر ملء بيانات المستفيد الجديد في البنك — ما اتقدّمش',
   'no-final-request': 'ضغطة التأكيد الأخيرة ما بعتتش طلب — ما اتقدّمش', 'continue-not-found': 'زرار «استمر» مش موجود', 'continue-disabled': 'زرار «استمر» مقفول (بيانات ناقصة)', 'no-form': 'مالقاش شاشة التحويل في البنك', perm: 'مالكش صلاحية التحويل', 'no-token': 'توكن GitHub مش متسجّل في دالة bm', 'bad-tx': 'رقم طلب غلط', 'no-733': 'ملف القاعدة 733 لسه ما اتطبقش', db: 'خطأ في القاعدة' };
 function bmtfErr_(e) { e = String(e || '').replace(/^((?:stop:|job:)?)dry-(benef-new|benef-linked|ach-off|newbene|account-changed)/, '$1$2'); var k = e.replace(/^(stop:|job:)/, '').split(':')[0]; if (/^benef-new-/.test(k) && !BMTF_ERR_[k]) k = 'benef-new';
   var bn = /^(?:stop:|job:(?:\w+:)?)?benef-name:(diff|none)(?::([\s\S]*))?$/.exec(e);   // (943) اسم صاحب الحساب في شاشة مراجعة البنك (من غير رقم حساب)
   if (bn) return bn[1] === 'none' ? 'شاشة المراجعة في البنك ما عرضتش اسم صاحب الحساب، فمش متأكدين إن الحساب بتاع المستفيد ده — رجعنا من غير تأكيد وما اتحوّلش حاجة.'
-    : (bn[2] ? 'البنك كاتب إن صاحب الحساب اسمه «' + bn[2].replace(/\d{4,}/g, '#') + '»، غير الاسم المكتوب عندك' : 'البنك كاتب اسم صاحب حساب مختلف عن الاسم المكتوب عندك') + ' — ما اتحوّلش حاجة. راجع رقم الحساب مع المستفيد؛ لو صح عدّل الاسم في «📒 مستفيدين محليين» ووافق عليه.';
+    : (bn[2] ? 'البنك كاتب إن صاحب الحساب اسمه «' + bn[2].replace(/\d{4,}/g, '#') + '»، غير الاسم المكتوب عندك' : 'البنك كاتب اسم صاحب حساب مختلف عن الاسم المكتوب عندك') + ' — ما اتحوّلش حاجة. راجع رقم الحساب مع المستفيد؛ لو صح عدّل الاسم في «📒 مستفيدين مسجلين على البرنامج فقط» ووافق عليه.';
   if (k === 'account-changed') return /:unread/.test(e) ? 'مقدرناش نقرا الحساب اللي هيتخصم منه في شاشة البنك قبل «استمر» — وقفنا وما اتحوّلش حاجة.' : /:same/.test(e) ? 'فيه حسابين للشركة بنفس آخر 4 أرقام ومش باين هيتخصم من أنهي فيهم — وقفنا وما اتحوّلش حاجة.' : 'شاشة البنك غيّرت الحساب اللي هيتخصم منه لحساب تاني غير اللي اخترته — وقفنا قبل «استمر» وما اتحوّلش حاجة. جرّب تاني، ولو اتكرر بلّغنا.';
   if (k === 'review-mismatch') e = e.replace('benef-not-full', 'رقم حساب المستفيد مش ظاهر كامل أو مختلف').replace('benef-other', 'فيه رقم حساب غريب').replace('acct-other', 'فيه حساب تاني للشركة').replace('benef-name', 'اسم صاحب الحساب مختلف أو مش ظاهر'); if (k === 'bank-reject' && e.indexOf(':') > 0) return BMTF_ERR_[k] + ' — رسالة البنك: ' + e.slice(e.indexOf(':') + 1); if (k === 'review-mismatch' && e.indexOf(':') > 0) return BMTF_ERR_[k] + ' (' + e.slice(e.indexOf(':') + 1).replace(/amount/, 'المبلغ').replace(/acct/, 'الحساب').replace(/benef/, 'المستفيد').replace(/total/, 'الإجمالي') + ')'; return BMTF_ERR_[e] || BMTF_ERR_[k] || e || 'خطأ'; }
 function bmtfMoney_(n, c) { var v = Number(n); return (isFinite(v) ? v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—') + ' ' + (c || ''); }
@@ -63885,7 +63885,7 @@ function bmbqSugg_() {
   var out = []; ((BMTF.ben && BMTF.ben.rows) || []).forEach(function (b) { if (out.length < 8 && bmbqHay_(b).indexOf(q) > -1) out.push(b); });
   box.innerHTML = out.length ? out.map(function (b) {
     var sub = [b.nick && b.name && b.nick !== b.name ? b.name : '', b.bank, bmbqT4_(b) ? '••••' + bmbqT4_(b) : '', b.cur].filter(Boolean).join(' · ');
-    return '<button type="button" data-bid="' + Number(b.id) + '" onmousedown="bmbqPick_(' + Number(b.id) + ')"><span class="bmbq-badge">' + E(b.kind === 'ibm' ? 'بنك مصر' : b.kind === 'ach' ? 'محلي' : 'سويفت') + '</span><span style="display:flex;flex-direction:column"><span style="font-size:13.5px;font-weight:700;color:#10302d">' + E(b.nick || b.name || '') + '</span><span style="font-size:12px;color:#4b6461" dir="auto">' + E(sub) + '</span></span></button>';
+    return '<button type="button" data-bid="' + Number(b.id) + '" onmousedown="bmbqPick_(' + Number(b.id) + ')"><span class="bmbq-badge">' + E(b.kind === 'ibm' ? 'بنك مصر' : b.kind === 'ach' ? 'بنك محلي' : 'سويفت') + '</span><span style="display:flex;flex-direction:column"><span style="font-size:13.5px;font-weight:700;color:#10302d">' + E(b.nick || b.name || '') + '</span><span style="font-size:12px;color:#4b6461" dir="auto">' + E(sub) + '</span></span></button>';
   }).join('') : '<div style="padding:10px;font-size:13px;color:#4b6461">مفيش مستفيد مطابق — جرّب جزء من الاسم أو البنك أو آخر 4 أرقام</div>';
   box.classList.remove('d-none');
 }
@@ -63910,7 +63910,7 @@ function bmtfHtml_() {
     + '<button class="btn btn-sm ' + (BMTF.view === 'list' ? 'btn-dark' : 'btn-outline-dark') + '" onclick="BMTF.view=\'list\';bmxRender_()">📋 الطلبات</button>'
     + (adm ? '<button class="btn btn-sm ' + (BMTF.view === 'benef' ? 'btn-dark' : 'btn-outline-dark') + '" id="bmtfBenBtn" onclick="BMTF.view=\'benef\';bmtfBenLoad_()">👥 المستفيدين' + bmtfPendN_() + '</button>'
       + '<button class="btn btn-sm ' + (BMTF.view === 'maker' ? 'btn-dark' : 'btn-outline-dark') + '" onclick="BMTF.view=\'maker\';bmtfMkLoad_()">🔑 مستخدم Maker</button>' : '')
-    + (bmnbOn_() ? '<button class="btn btn-sm ' + (BMTF.view === 'local' ? 'btn-dark' : 'btn-outline-dark') + '" id="bmnbBtn" onclick="BMTF.view=\'local\';bmtfBenLoad_()">📒 مستفيدين محليين' + bmnbPendN_() + '</button>' : '')
+    + (bmnbOn_() ? '<button class="btn btn-sm ' + (BMTF.view === 'local' ? 'btn-dark' : 'btn-outline-dark') + '" id="bmnbBtn" onclick="BMTF.view=\'local\';bmtfBenLoad_()">📒 مستفيدين مسجلين على البرنامج فقط' + bmnbPendN_() + '</button>' : '')
     + '<button class="btn btn-sm btn-outline-primary" onclick="bmtfSync_()" title="يفتح البنك بمستخدم Maker ويقرا قايمة المستفيدين بس (من غير أي تحويل)">🔄 تحديث المستفيدين من البنك</button>'
     + (bmtxrdOn_() && !/^(benef|maker|local)$/.test(BMTF.view) && bmtfDelN_() ? '<button class="btn btn-sm btn-outline-danger" id="bmtfDelAllBtn" onclick="bmtfDelFailed_()" title="مسح الطلبات الفاشلة والملغية من القائمة (بتتحفظ في الأرشيف)">🗑 مسح الفاشلة (' + bmtfDelN_() + ')</button>' : '')
     + '<button class="btn btn-sm btn-outline-secondary ms-auto" onclick="bmtfLoad_();bmtfBenLoad_()" title="تحديث">↻</button></div>'
@@ -63934,7 +63934,7 @@ function bmtfHtml_() {
         if (/^(failed|cancelled)$/.test(r.st)) act += ' <button class="btn btn-sm btn-outline-danger py-0 bmtf-del" onclick="bmtfDel_(' + Number(r.id) + ')" title="مسح من القائمة (بيتحفظ في الأرشيف)">🗑</button>';
       }
       if (adm && bmdryOn_() && /^(draft|failed)$/.test(r.st)) act += ' <button class="btn btn-sm btn-outline-info py-0" onclick="bmdryGo_(' + Number(r.id) + ')" title="يفتح شاشة التحويل في البنك بمستخدم Maker ويملا البيانات ويقف قبل زرار التأكيد — من غير تقديم ولا OTP">🧪 تجربة جافة</button>';
-      return '<tr><td>' + Number(r.id) + '</td><td><b>' + E(r.nick || '') + '</b> <span dir="ltr">••••' + E(r.b_tail || '') + '</span><div class="text-muted">' + E(r.kind === 'ibm' ? 'داخل بنك مصر' : 'بنك محلي') + ' · ' + E(r.bank || '') + (r.src === 'local' ? ' · 📒 مش متسجّل في البنك' : '') + (r.benef_ok === false && r.st === 'draft' ? ' · <span class="text-danger">' + E('المستفيد مش جاهز') + '</span>' : '') + '</div></td>'
+      return '<tr><td>' + Number(r.id) + '</td><td><b>' + E(r.nick || '') + '</b> <span dir="ltr">••••' + E(r.b_tail || '') + '</span><div class="text-muted">' + E(r.kind === 'ibm' ? 'داخل بنك مصر' : 'بنك محلي (غير بنك مصر)') + ' · ' + E(r.bank || '') + (r.src === 'local' ? ' · 📒 مش متسجّل في البنك' : '') + (r.benef_ok === false && r.st === 'draft' ? ' · <span class="text-danger">' + E('المستفيد مش جاهز') + '</span>' : '') + '</div></td>'
         + '<td><span dir="ltr">••••' + E(r.from_tail || '') + '</span><div class="text-muted">' + E(co(r.login_id)) + '</div></td><td dir="ltr" class="fw-bold">' + E(bmtfMoney_(r.amount, r.cur)) + '</td>'
         + '<td><span style="color:' + s[1] + ';font-weight:700">' + E(s[0]) + '</span>' + (r.err && /failed|unknown/.test(r.st) ? '<div class="text-muted"' + (/benef-name:|account-changed/.test(r.err) ? ' style="min-width:210px"' : '') + '>' + E(bmtfErr_(r.err)) + '</div>' : '') + (r.ref ? '<div class="text-muted">مرجع البنك: <span dir="ltr">' + E(r.ref) + '</span></div>' : '') + (adm && bmdryOn_() && r.dry && r.dry.job ? bmdryRowHtml_(r.dry) : '') + '</td>'
         + '<td>' + E(r.by || '') + '<div class="text-muted">' + E(bmAt_(r.at)) + '</div></td><td class="text-nowrap">' + act + '</td></tr>';
@@ -63955,7 +63955,7 @@ function bmtfBenHtml_() {
     + rows.map(function (b) {
       var a = AP[b.appr] || [b.appr, '#64748b'], st = (b.gone ? 'opacity:.55;' : '') + (bq && !bmbqHit_(b) ? 'display:none' : '');
       return '<tr data-bid="' + Number(b.id) + '"' + (st ? ' style="' + st + '"' : '') + '><td><b>' + E(b.nick || b.name || '') + '</b>' + (b.nick && b.name ? '<div class="text-muted">' + E(b.name) + '</div>' : '') + '</td>'
-        + '<td>' + E(b.kind === 'ibm' ? 'داخل بنك مصر' : b.kind === 'ach' ? 'بنك محلي' : 'سويفت (مش مدعوم)') + '<div class="text-muted">' + E(b.bank || '') + '</div></td>'
+        + '<td>' + E(b.kind === 'ibm' ? 'داخل بنك مصر' : b.kind === 'ach' ? 'بنك محلي (غير بنك مصر)' : 'سويفت (مش مدعوم)') + '<div class="text-muted">' + E(b.bank || '') + '</div></td>'
         + '<td dir="ltr">••••' + E(b.tail || '') + '</td><td>' + E(b.cur || '') + '</td>'
         + '<td><span style="color:' + a[1] + ';font-weight:700">' + E(a[0]) + '</span>' + (b.chg ? '<div class="text-danger">بياناته اتغيّرت في البنك</div>' : '') + (b.gone ? '<div class="text-muted">اتشال من البنك</div>' : '') + (b.by ? '<div class="text-muted">' + E(b.by) + ' · ' + E(bmAt_(b.at)) + '</div>' : '') + '</td>'
         + '<td class="text-nowrap">' + (b.gone || b.kind === 'swi' ? '' : (b.appr !== 'approved' || b.chg ? '<button class="btn btn-sm btn-success py-0" onclick="bmtfAppr_(' + Number(b.id) + ',true)">✔ موافقة</button> ' : '')
@@ -63993,7 +63993,7 @@ function bmnbHtml_() {
   var AP = { pending: ['⏳ مستني موافقة المدير', '#d97706'], approved: ['✔ معتمد', '#16a34a'], blocked: ['⛔ محظور', '#dc2626'] };
   var co = function (id) { var L = (BMB.d && BMB.d.logins) || []; if (L.length < 2) return ''; var l = L.filter(function (x) { return String(x.id) === String(id); })[0]; return l ? (l.label || '') : ''; };
   return '<div class="bx-card mb-2"><div class="d-flex flex-wrap gap-2 align-items-center"><b>📒 مستفيدين على البرنامج</b><span class="small text-muted">مش متسجّلين في قايمة البنك — كل واحد محتاج موافقة المدير قبل أي تحويل</span><button class="btn btn-sm btn-success ms-auto" id="bmnbAdd" onclick="bmnbForm_(0)">➕ مستفيد جديد</button></div></div>'
-    + (!rows.length ? '<div class="bx-card text-muted">لسه مفيش مستفيدين محليين.</div>'
+    + (!rows.length ? '<div class="bx-card text-muted">لسه مفيش مستفيدين مسجلين على البرنامج فقط.</div>'
     : '<div class="table-responsive"><table id="bmnbTbl" class="table table-sm align-middle small mb-0"><thead><tr><th>المستفيد</th><th>البنك</th><th>الحساب</th><th>الحالة</th><th></th></tr></thead><tbody>' + rows.map(function (b) {
       var id = Number(b.id), a = AP[b.appr] || [b.appr, '#64748b'], can = adm || b.mine, h = [];
       if (adm && !b.linked && b.active && b.appr !== 'approved') h.push('<button class="btn btn-sm btn-success py-0" onclick="bmnbReview_(' + id + ')">🔎 مراجعة وموافقة</button>');
@@ -64001,10 +64001,10 @@ function bmnbHtml_() {
       if (adm && b.appr !== 'blocked') h.push('<button class="btn btn-sm btn-outline-danger py-0" onclick="bmnbBlock_(' + id + ')">⛔ حظر</button>');
       if (!b.linked && b.active && b.appr === 'approved') h.push('<button class="btn btn-sm btn-outline-secondary py-0" onclick="bmnbBank_(' + id + ')">🏦 ' + (b.add_req ? 'مطلوب إضافته للبنك' : 'إضافته للبنك') + '</button>');
       return '<tr data-nid="' + id + '"' + (b.active && !b.linked ? '' : ' style="opacity:.6"') + '><td><b>' + E(b.nick || b.name || '') + '</b>' + (b.nick ? '<div class="text-muted" dir="auto">' + E(b.name || '') + '</div>' : '') + (b.notes ? '<div class="text-muted">📝 ' + E(b.notes) + '</div>' : '') + (co(b.login_id) ? '<div class="text-muted">' + E(co(b.login_id)) + '</div>' : '') + '</td>'
-        + '<td>' + E(b.bank || '') + '<div class="text-muted">' + (b.kind === 'ibm' ? 'داخل بنك مصر' : 'بنك تاني') + '</div></td><td class="text-nowrap"><span dir="ltr">••••' + E(b.tail || '') + '</span><div class="text-muted">' + (b.iban ? 'آيبان' : 'رقم حساب') + '</div></td>'
+        + '<td>' + E(b.bank || '') + '<div class="text-muted">' + (b.kind === 'ibm' ? 'داخل بنك مصر' : 'بنك محلي (غير بنك مصر)') + '</div></td><td class="text-nowrap"><span dir="ltr">••••' + E(b.tail || '') + '</span><div class="text-muted">' + (b.iban ? 'آيبان' : 'رقم حساب') + '</div></td>'
         + '<td><span style="color:' + a[1] + ';font-weight:700">' + E(a[0]) + '</span>' + (b.chg ? '<div class="text-danger">بياناته اتغيّرت بعد الموافقة</div>' : '') + (b.active ? '' : '<div class="text-muted">⏸ موقوف</div>')
           + (b.linked ? '<div class="text-success">🔗 بقى متسجّل في البنك — استخدم المسجّل</div>' : b.maybe ? '<div class="text-warning">⚠️ رقم زيّه موجود في قايمة البنك — راجعه</div>' : '')
-          + (b.kind === 'ach' && !B.ach_on ? '<div class="text-muted">🔒 التحويل لبنك تاني لسه مقفول</div>' : '') + '<div class="text-muted">ضافه ' + E(b.cby || '') + (b.by ? ' · ' + E(b.by) + ' ' + E(bmAt_(b.at)) : '') + '</div></td>'
+          + (b.kind === 'ach' && !B.ach_on ? '<div class="text-muted">🔒 التحويل إلى بنك محلي (غير بنك مصر) غير متاح بعد</div>' : '') + '<div class="text-muted">ضافه ' + E(b.cby || '') + (b.by ? ' · ' + E(b.by) + ' ' + E(bmAt_(b.at)) : '') + '</div></td>'
         + '<td><div class="d-flex flex-wrap gap-1">' + h.join('') + '</div></td></tr>';
     }).join('') + '</tbody></table></div>');
 }
@@ -64015,9 +64015,9 @@ function bmnbMd_(title, sub, body, w) {
 function bmnbForm_(id) {
   var b = id ? bmnbRow_(id) : null, E = vzEsc, L = (BMB.d && BMB.d.logins) || []; if (id && !b) return;
   var k = b ? b.kind : 'ibm', lid = b ? b.login_id : (BMTF.nl != null ? BMTF.nl : (L[0] ? L[0].id : 0)), fl = function (t, x) { return '<div class="mb-2"><label class="small fw-bold">' + t + '</label>' + x + '</div>'; };
-  bmnbMd_(b ? '✏️ تعديل مستفيد محلي' : '➕ مستفيد محلي جديد', 'هيتبعت للمدير يوافق عليه قبل أي تحويل',
+  bmnbMd_(b ? '✏️ تعديل مستفيد مسجل على البرنامج فقط' : '➕ مستفيد جديد على البرنامج فقط', 'هيتبعت للمدير يوافق عليه قبل أي تحويل',
     (!b && L.length > 1 ? fl('الشركة', '<select class="form-select form-select-sm" id="bmnbCo">' + L.map(function (l) { return '<option value="' + E(String(l.id)) + '"' + (String(l.id) === String(lid) ? ' selected' : '') + '>' + E(l.label || ('#' + l.id)) + '</option>'; }).join('') + '</select>') : '<input type="hidden" id="bmnbCo" value="' + E(String(lid)) + '">')
-    + fl('حسابه في', '<select class="form-select form-select-sm" id="bmnbKind"' + (b ? ' disabled' : '') + ' onchange="bmnbLive_()"><option value="ibm"' + (k === 'ibm' ? ' selected' : '') + '>بنك مصر</option><option value="ach"' + (k === 'ach' ? ' selected' : '') + '>بنك تاني في مصر</option></select>')
+    + fl('حسابه في', '<select class="form-select form-select-sm" id="bmnbKind"' + (b ? ' disabled' : '') + ' onchange="bmnbLive_()"><option value="ibm"' + (k === 'ibm' ? ' selected' : '') + '>بنك مصر</option><option value="ach"' + (k === 'ach' ? ' selected' : '') + '>بنك محلي (غير بنك مصر)</option></select>')
     + '<div id="bmnbBankW">' + fl('اسم البنك', '<input class="form-control form-control-sm" id="bmnbBank" maxlength="120" value="' + E(b && b.kind === 'ach' ? b.bank || '' : '') + '">') + '</div>'
     + fl('اسم المستفيد (زي ما هو في البنك)', '<input class="form-control form-control-sm" id="bmnbName" maxlength="140" dir="auto" value="' + E(b ? b.name || '' : '') + '">')
     + fl('اللقب عندنا (اختياري)', '<input class="form-control form-control-sm" id="bmnbNick" maxlength="80" value="' + E(b ? b.nick || '' : '') + '">')
@@ -64046,7 +64046,7 @@ function bmnbSave_(id) {
   });
 }
 function bmnbReview_(id) {
-  if (!bmnbMd_('🔎 مراجعة مستفيد محلي', 'قارن الرقم بالمستند الأصلي رقم رقم قبل ما توافق', '<div class="text-muted">⏳ …</div>')) return;
+  if (!bmnbMd_('🔎 مراجعة مستفيد مسجل على البرنامج فقط', 'قارن الرقم بالمستند الأصلي رقم رقم قبل ما توافق', '<div class="text-muted">⏳ …</div>')) return;
   vzMasarRpc_('bm_benef_local_get', { p_id: id }, function (b, why) {
     var m = document.getElementById('bmnbMd'), E = vzEsc; if (!m) return;
     if (!b || b.ok !== true) { m.innerHTML = '<div class="text-danger">' + E(bmtfErr_(why || (b && b.err))) + '</div>'; return; }
@@ -64067,7 +64067,7 @@ function bmnbAppr_(id, ok) {
 function bmnbBank_(id) {
   var b = bmnbRow_(id); if (!b) return; var E = vzEsc;
   bmnbMd_('🏦 إضافة «' + E(b.nick || b.name) + '» لقايمة البنك', '', '<div class="alert alert-warning py-2 small mb-2">🔒 الإضافة من البرنامج <b>لسه مش شغّالة</b> — مستنية تسجيل خطوات شاشة «إضافة مستفيد» من موقع البنك.</div>'
-    + '<div class="small mb-2">لحد وقتها: ضيفه من موقع البنك بنفسك والأدمن بتاع البنك يوافق، وبعدها دوس «🔄 تحديث المستفيدين من البنك» هنا — البرنامج هيربطه بالمسجّل لوحده ويوقف النسخة المحلية.</div>'
+    + '<div class="small mb-2">لحد وقتها: ضيفه من موقع البنك بنفسك والأدمن بتاع البنك يوافق، وبعدها دوس «🔄 تحديث المستفيدين من البنك» هنا — البرنامج هيربطه بالمسجّل لوحده ويوقف المستفيد المسجل على البرنامج فقط.</div>'
     + '<div class="d-flex gap-2"><button class="btn btn-primary" onclick="bmnbReq_(' + Number(id) + ',' + (b.add_req ? 'false' : 'true') + ')">' + (b.add_req ? 'شيل العلامة' : '📌 علّمه «مطلوب إضافته للبنك»') + '</button><button class="btn btn-outline-secondary" onclick="bmtfClose_()">إغلاق</button></div>', 520);
 }
 function bmnbReq_(id, on) {
@@ -64078,12 +64078,12 @@ function bmnbReq_(id, on) {
 }
 function bmnbOpts_(lid) {   // اختيارات «إلى مستفيد»: المحليين (الجاهز بس بيتختار)
   var R = bmnbRows_().filter(function (b) { return String(b.login_id) === String(lid) && b.active && !b.linked && b.appr !== 'blocked'; }), E = vzEsc;
-  return R.length ? '<optgroup label="📒 محليين (مش متسجّلين في البنك)">' + R.map(function (b) {
+  return R.length ? '<optgroup label="📒 مسجلون على البرنامج فقط (غير مسجلين في البنك)">' + R.map(function (b) {
     return '<option value="' + Number(b.id) + '"' + (b.ok ? '' : ' disabled style="color:#94a3b8"') + '>' + E((b.nick || b.name) + ' ') + '••••' + E(b.tail || '') + ' · ' + E(b.bank || '') + ' · EGP' + (b.ok ? '' : ' — مستني موافقة المدير') + '</option>'; }).join('') + '</optgroup>' : '';
 }
-function bmnbBenHint_() {   // تنبيه تحت الاختيار: مستفيد محلي / بنك تاني
+function bmnbBenHint_() {   // تنبيه تحت الاختيار: مستفيد مسجل على البرنامج فقط / بنك تاني
   var s = document.getElementById('bmtfBen'), o = document.getElementById('bmnbHint'); if (!s || !o) return; var id = Number(s.value), l = bmnbRow_(id), r = l || ((BMTF.ben && BMTF.ben.rows) || []).filter(function (b) { return Number(b.id) === id; })[0];
-  o.innerHTML = !r ? '' : bmnbAchOff_(r.kind) ? '<div class="alert alert-warning py-1 small mb-2">🔒 التحويل لبنك تاني لسه مقفول (مستني تسجيل الشاشة من البنك) — الطلب هيتحفظ مسودة بس.</div>' : l ? '<div class="alert alert-info py-1 small mb-2">📒 مستفيد مش متسجّل في البنك: البرنامج هيكتب رقم الحساب في البنك، ومش هيأكّد إلا لو شاشة المراجعة عرضت <b>الرقم كامل</b> مطابق.</div>' : '';
+  o.innerHTML = !r ? '' : bmnbAchOff_(r.kind) ? '<div class="alert alert-warning py-1 small mb-2">🔒 التحويل إلى بنك محلي (غير بنك مصر) غير متاح بعد (مستني تسجيل الشاشة من البنك) — الطلب هيتحفظ مسودة بس.</div>' : l ? '<div class="alert alert-info py-1 small mb-2">📒 مستفيد مش متسجّل في البنك: البرنامج هيكتب رقم الحساب في البنك، ومش هيأكّد إلا لو شاشة المراجعة عرضت <b>الرقم كامل</b> مطابق.</div>' : '';
 }
 function bmnbAchOff_(kind) { return bmnbOn_() && kind === 'ach' && BMTF.ben.ach_on === false; }
 function bmtfMkLoad_() {
@@ -64167,7 +64167,7 @@ function bmdryRowHtml_(d) {
 }
 function bmdryGo_(id) {
   var r = bmtfRow_(id); if (!r) return;
-  if (!confirm('🧪 تجربة جافة للطلب #' + Number(id) + ' (' + (r.kind === 'ibm' ? 'داخل بنك مصر' : 'بنك محلي') + ')\n\nالبرنامج هيدخل البنك بمستخدم Maker، ويفتح شاشة التحويل، ويختار الحساب والمستفيد ويكتب المبلغ والوصف — وبعدين يقف قبل زرار التأكيد.\nمفيش تقديم ولا طلب رمز OTP، وحالة الطلب مش هتتغيّر. خلي موقع البنك مقفول بنفس مستخدم الـMaker وقت التجربة.\n\nأكمل؟')) return;
+  if (!confirm('🧪 تجربة جافة للطلب #' + Number(id) + ' (' + (r.kind === 'ibm' ? 'داخل بنك مصر' : 'بنك محلي (غير بنك مصر)') + ')\n\nالبرنامج هيدخل البنك بمستخدم Maker، ويفتح شاشة التحويل، ويختار الحساب والمستفيد ويكتب المبلغ والوصف — وبعدين يقف قبل زرار التأكيد.\nمفيش تقديم ولا طلب رمز OTP، وحالة الطلب مش هتتغيّر. خلي موقع البنك مقفول بنفس مستخدم الـMaker وقت التجربة.\n\nأكمل؟')) return;
   var m = document.getElementById('bmtfMsg'); if (m) m.innerHTML = '<span class="text-muted">⏳ بيطلب التجربة الجافة…</span>';
   bmtfEdge_({ tx: id, dry: true }, function (j) {
     var ok = j && j.ok && Number(j.id) > 0;
@@ -64177,6 +64177,7 @@ function bmdryGo_(id) {
   });
 }
 var BMDRY_STEP_ = { open: 'فتح شاشة التحويل', account: 'اختيار الحساب', benef: 'اختيار المستفيد', amount: 'كتابة المبلغ', reason: 'كتابة الوصف', stop: 'الوقوف قبل التأكيد' };
+var BMDRY_WHY_ = { 'skipped-optional': 'اختياري — تُرك فارغاً', 'form-not-ready': 'توقف: توجد خانة غير مكتملة أو رسالة من البنك', 'account-changed': 'توقف: تغيّر حساب الخصم في شاشة البنك', 'not-verified': 'لم تتأكد القيمة في شاشة البنك', 'needs-input': 'البنك يطلب وصفاً مناسباً' };   // (944)
 var BMDRY_SHOT_ = { home: 'الرئيسية', form: 'شاشة التحويل', account: 'بعد الحساب', benef: 'بعد المستفيد', filled: 'بعد التعبئة', 'no-form': 'مالقاش الشاشة', review: 'المراجعة', otp: 'خانة الرمز', result: 'النتيجة' };   // (776) + لقطات المحاولة الحقيقية
 var BMDRY_TXK_ = { st: 'الحالة', why: 'السبب', posted: 'اتبعت للبنك', acct_chk: 'فحص الحساب', otp_mode: 'طريقة الرمز', otp_filled: 'الرمز اتكتب', otp_blur: 'خروج من خانة الرمز', final_diag: 'تشخيص التنفيذ', otp_area: 'منطقة الرمز', page_msg: 'رسالة الصفحة', btn_dis: 'زرار التنفيذ مقفول', btn_cls: 'كلاس الزرار' };
 function bmdryTxRep_(tr) {   // (776) ملخص report->'tx' للمحاولة الحقيقية: قيم قصيرة/أرقام/boolean بس
@@ -64197,7 +64198,7 @@ function bmdryShow_(job) {
     if (!d) { b.innerHTML = h + '<div class="text-muted">مفيش تفاصيل للتجربة (المهمة وقفت قبل ما تفتح شاشة البنك، أو لسه شغّالة' + (res.stop ? ': ' + E(bmtfStopAr_(res.stop, rep)) : '') + ').</div>'; return; }
     h += '<table class="table table-sm small mb-2"><tbody>' + (d.steps || []).map(function (s) {
       var okk = s.st === 'ok' || s.st === 'before-confirm';
-      return '<tr><td>' + E(BMDRY_STEP_[s.s] || s.s) + '</td><td style="color:' + (okk ? '#16a34a' : s.st === 'empty' ? '#64748b' : '#dc2626') + '">' + E(okk ? '✓' : s.st === 'not-found' ? 'مالقاش الخانة' : s.st === 'no-match' ? 'مالقاش الاختيار' : s.st === 'empty' ? 'فاضي في الطلب' : s.st) + '</td></tr>';
+      return '<tr><td>' + E(BMDRY_STEP_[s.s] || s.s) + '</td><td style="color:' + (okk ? '#16a34a' : s.st === 'empty' || s.st === 'skipped-optional' ? '#64748b' : '#dc2626') + '">' + E(okk ? '✓' : s.st === 'not-found' ? 'مالقاش الخانة' : s.st === 'no-match' ? 'مالقاش الاختيار' : s.st === 'empty' ? 'فاضي في الطلب' : BMDRY_WHY_[s.st] || (/^benef-new-/.test(s.st) ? bmtfErr_(s.st) : s.st)) + '</td></tr>';
     }).join('') + '</tbody></table>';
     if ((d.refused || []).length) h += '<div class="alert alert-warning py-1 small">⛔ الحارس رفض ' + d.refused.length + ' ضغطة (تأكيد/إرسال/رمز) — ده المتوقع لو حصل.</div>';
     if ((d.deny_buttons || []).length) h += '<div class="small mb-2">أزرار لقاها ومادسش عليها: ' + d.deny_buttons.map(function (t) { return '<span class="badge bg-secondary me-1">' + E(t) + '</span>'; }).join('') + '</div>';
@@ -64236,7 +64237,7 @@ function bmtfNew_() {
       + '<label class="small fw-bold">من حساب</label><select class="form-select form-select-sm mb-2" id="bmtfAcc" onchange="bmtfCur_()">' + (my.length ? my.map(function (a) { return '<option value="' + E(String(a.id)) + '" data-cur="' + E(a.cur || '') + '">' + E((a.name || 'حساب') + ' ') + E(bmtfT4_(a.no || a.tail)) + ' · ' + E(a.cur || '') + '</option>'; }).join('') : '<option value="">مفيش حسابات للشركة دي</option>') + '</select>'
       + '<label class="small fw-bold">إلى مستفيد</label><select class="form-select form-select-sm mb-1" id="bmtfBen" onchange="bmnbBenHint_()">' + (bs.length || nb ? '<option value="">— اختار —</option>' + bs.map(function (b) {
         var ready = b.appr === 'approved' && b.ok !== false && !b.chg;
-        return '<option value="' + E(String(b.id)) + '"' + (ready ? '' : ' disabled style="color:#94a3b8"') + '>' + E((b.nick || b.name || '') + ' ') + '••••' + E(b.tail || '') + ' · ' + E(b.kind === 'ibm' ? 'بنك مصر' : (b.bank || 'بنك محلي')) + ' · ' + E(b.cur || '') + (ready ? '' : ' — مستني موافقة المدير') + '</option>';
+        return '<option value="' + E(String(b.id)) + '"' + (ready ? '' : ' disabled style="color:#94a3b8"') + '>' + E((b.nick || b.name || '') + ' ') + '••••' + E(b.tail || '') + ' · ' + E(b.kind === 'ibm' ? 'بنك مصر' : (b.bank || 'بنك محلي (غير بنك مصر)')) + ' · ' + E(b.cur || '') + (ready ? '' : ' — مستني موافقة المدير') + '</option>';
       }).join('') + nb : '<option value="">مفيش مستفيدين — حدّث المستفيدين من البنك الأول</option>') + '</select><div id="bmnbHint"></div>'
       + '<div class="small text-muted mb-2">المستفيد الجديد بيظهر رمادي «مستني موافقة المدير» لحد ما المدير يوافق عليه من «👥 المستفيدين».</div>'
       + '<div class="d-flex gap-2 mb-2"><div class="flex-grow-1"><label class="small fw-bold">المبلغ</label><input class="form-control form-control-sm" id="bmtfAmt" dir="ltr" inputmode="decimal" placeholder="0.00"></div>'
@@ -64267,12 +64268,12 @@ function bmtfConfirm_(id) {
   var r = bmtfRow_(id), m = document.getElementById('bmxMd'); if (!r || !m) return; var E = vzEsc;
   m.innerHTML = '<div class="bx-md"><div class="bx-mdb" style="width:min(520px,98vw)"><div class="bx-mh"><div><b>تأكيد التحويل #' + Number(r.id) + '</b></div><button class="bx-mx" onclick="bmtfClose_()">✕</button></div><div class="p-3">'
     + '<table class="table table-sm small mb-2"><tr><th>إلى</th><td><b>' + E(r.nick || '') + '</b> <span dir="ltr">••••' + E(r.b_tail || '') + '</span> · ' + E(r.bank || '') + '</td></tr>'
-    + '<tr><th>النوع</th><td>' + E(r.kind === 'ibm' ? 'تحويل داخل بنك مصر' : 'تحويل لبنك محلي (ACH)') + '</td></tr><tr><th>من</th><td dir="ltr">••••' + E(r.from_tail || '') + '</td></tr>'
+    + '<tr><th>النوع</th><td>' + E(r.kind === 'ibm' ? 'تحويل داخل بنك مصر' : 'تحويل إلى بنك محلي (غير بنك مصر)') + '</td></tr><tr><th>من</th><td dir="ltr">••••' + E(r.from_tail || '') + '</td></tr>'
     + '<tr><th>المبلغ</th><td class="fw-bold fs-6" dir="ltr">' + E(bmtfMoney_(r.amount, r.cur)) + '</td></tr>' + (r.reason ? '<tr><th>السبب</th><td>' + E(r.reason) + '</td></tr>' : '') + '</table>'
     + '<div class="alert alert-info py-1 small mb-2">بعد التأكيد البرنامج هيفتح البنك بمستخدم Maker، ويملا شاشة التحويل ويراجعها (المبلغ والمستفيد والحساب)، وبعدين هيطلب منك <b>الرمز من تطبيق التوكين</b> على موبايلك (عندك 3 دقايق). التحويل بيتقدّم «مستني موافقة» والأدمن بيصرّح عليه من موقع البنك.</div>'
     + (BMTF.d && BMTF.d.submit_on === false ? '<div class="alert alert-warning py-1 small mb-2">🔒 التقديم الفعلي مقفول دلوقتي — الطلب هيفضل مسودة.</div>' : '')
-    + (r.src === 'local' ? '<div class="alert alert-warning py-1 small mb-2" id="bmnbCf">📒 <b>المستفيد ده مش متسجّل في البنك.</b> راجع الاسم وآخر 4 أرقام كويس. البرنامج هيقف من غير تأكيد لو شاشة المراجعة في البنك ما عرضتش رقم الحساب كامل مطابق.</div>' : '')
-    + (bmnbAchOff_(r.kind) ? '<div class="alert alert-warning py-1 small mb-2" id="bmnbAch">🔒 التحويل لبنك تاني لسه مقفول — مستني تسجيل الشاشة من موقع البنك. الطلب هيفضل مسودة.</div>' : '')
+    + (r.src === 'local' ? '<div class="alert alert-warning py-1 small mb-2" id="bmnbCf">📒 <b>المستفيد ده مش متسجّل في البنك.</b> راجع الاسم وآخر 4 أرقام كويس. المطابقة في البنك برقم الحساب كاملاً، ولا يتوقف التحويل بسبب اختلاف الاسم — راجع الرقم جيداً.</div>' : '')
+    + (bmnbAchOff_(r.kind) ? '<div class="alert alert-warning py-1 small mb-2" id="bmnbAch">🔒 التحويل إلى بنك محلي (غير بنك مصر) غير متاح بعد — مستني تسجيل الشاشة من موقع البنك. الطلب هيفضل مسودة.</div>' : '')
     + '<div class="d-flex gap-2"><button class="btn btn-success fw-bold" id="bmtfGo" onclick="bmtfSubmit_(' + Number(r.id) + ')"' + ((BMTF.d && BMTF.d.submit_on === false) || bmnbAchOff_(r.kind) ? ' disabled' : '') + '>✅ تأكيد وتقديم للبنك</button><button class="btn btn-outline-secondary" onclick="bmtfClose_();bmxRender_()">لسه — خليه مسودة</button></div><div id="bmtfCMsg" class="small mt-2"></div></div></div></div>';
 }
 function bmtfSubmit_(id) {
@@ -100336,13 +100337,15 @@ function hbct2SideBind_(el) {
       '.lnk927-h{position:sticky;top:0;z-index:1;padding:12px 14px 10px;background:linear-gradient(135deg,#0f2557,#1e3a8a);color:#fff;border-radius:15px 15px 0 0;display:flex;align-items:flex-start;gap:8px}.lnk927-h b{font-size:15.5px;font-weight:900;display:block}.lnk927-h small{color:#c7d2fe;font-size:11.5px;font-weight:600}' +
       '.lnk927-x{margin-inline-start:auto;background:rgba(255,255,255,.14);border:0;color:#fff;width:28px;height:28px;border-radius:9px;font-size:16px;line-height:1;cursor:pointer}.lnk927-x:hover{background:rgba(255,255,255,.28)}' +
       '.lnk927-r{display:flex;gap:10px;align-items:center;padding:9px 14px;border-bottom:1px solid #f0ece2}.lnk927-r.cur{background:linear-gradient(90deg,#eef7f3,#fff);border-inline-start:4px solid #0f5c4a}.lnk927-r .ic{width:34px;height:34px;border-radius:10px;background:#f6f1e4;display:flex;align-items:center;justify-content:center;font-size:17px;flex:none}' +
-      '.lnk927-r .nm{flex:1;min-width:0}.lnk927-r .nm b{display:block;font-size:13.5px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.lnk927-r .nm small{color:#7b8a83;font-size:11.5px;font-weight:600}.lnk927-r .nm a{color:#1e3a8a;font-weight:800;text-decoration:none;cursor:pointer;margin-inline-start:6px}.lnk927-r .nm a:hover{text-decoration:underline}' +
+      '.lnk927-r .nm{flex:1;min-width:0}.lnk927-r .nm b{display:block;font-size:13.5px;line-height:1.6;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.lnk927-r .nm small{color:#7b8a83;font-size:11.5px;font-weight:600}.lnk927-r .nm a{color:#1e3a8a;font-weight:800;text-decoration:none;cursor:pointer;margin-inline-start:6px}.lnk927-r .nm a:hover{text-decoration:underline}' +
       '.lnk927-tag{display:inline-block;background:#0f5c4a;color:#fff;border-radius:999px;padding:0 7px;font-size:10.5px;font-weight:800;margin-inline-start:5px}' +
       '.lnk927-v{text-align:left;white-space:nowrap;font-size:13px}.lnk927-v div{line-height:1.35}.lnk927-v b{font-weight:900;font-family:Arial,sans-serif}.lnk927-v span{font-weight:800;font-size:11.5px;margin-inline-start:3px}.lnk927-v small{color:#8a968f;font-size:11px;margin-inline-start:3px}' +
       '.lnk942-nt{display:none}.lnk942.no-f .lnk942-nt{display:block}.lnk942.no-f .lnk942-nf,.lnk942.no-f .lnk942-f,.lnk942.no-t .lnk942-t{display:none!important}.lnk942-nh{display:block;font-weight:800;color:#8a7440;font-size:11.5px}' +
       '.lnk942-tg{display:flex;gap:6px;align-items:center;padding:8px 14px 6px;font-size:11.5px;color:#7b8a83;font-weight:700}.lnk942-tg button{border:1px solid #cbd5e1;background:#fff;color:#64748b;border-radius:999px;padding:3px 11px;font:700 12px Tajawal,Cairo,Arial,sans-serif;cursor:pointer}.lnk942-tg button.on{background:#0f2557;border-color:#0f2557;color:#fff}' +
       '.lnk942-hd{display:flex;gap:10px;align-items:flex-end;padding:5px 14px;background:#f8f5ec;border-block:1px solid #eee7d6;font-size:12px;font-weight:800;color:#4a3d22}.lnk942-hd>span{flex:1}.lnk942-hd>b{text-align:left}.lnk942-hd small{display:block;font-weight:600;font-size:10.5px;color:#8a7f66}' +
-      '.lnk942.two{width:min(600px,94vw)}.lnk942.two .lnk942-t,.lnk942.two .lnk942-f{flex:0 0 148px;margin-inline-start:0}.lnk942 .lnk927-t .lnk942-t{margin-inline-start:auto}.lnk942 .lnk927-r .lnk942-t{padding-inline-end:4px}' +
+      '.lnk942.two{width:min(600px,94vw)}.lnk942.two .lnk942-t,.lnk942.two .lnk942-f{flex:0 0 148px;margin-inline-start:0}.lnk942 .lnk927-t .lnk942-t{margin-inline-start:auto}' +
+      /* (944) العمود كله من نفس الحافة: الرأس والأرقام والإجمالي بمحاذاة اليمين جوه خانة بعرض ثابت */
+      '@media (min-width:576px){.lnk942 .lnk942-hd,.lnk942 .lnk927-r{padding-left:14px;padding-right:14px;gap:10px}.lnk942 .lnk942-hd>.lnk942-t,.lnk942 .lnk942-hd>.lnk942-f,.lnk942 .lnk927-v.lnk942-t,.lnk942 .lnk927-v.lnk942-f{flex:0 0 150px;box-sizing:border-box;text-align:right;margin-inline-start:0;padding:0}.lnk942 .lnk927-t{margin-left:0;margin-right:0;border-radius:0;padding:10px 14px}.lnk942 .lnk927-t>span{flex:1}}' +
       '@media (max-width:575.98px){.lnk942.two .lnk942-hd{display:none}.lnk942.two .lnk927-r{flex-wrap:wrap;row-gap:6px}.lnk942.two .lnk927-r .nm{flex:1 1 calc(100% - 60px)}.lnk942.two .lnk927-r .lnk942-t,.lnk942.two .lnk927-r .lnk942-f,.lnk942.two .lnk927-t .lnk942-t,.lnk942.two .lnk927-t .lnk942-f{align-self:stretch;flex:1 1 0;min-width:0;text-align:right;border-radius:9px;padding:5px 9px;background:#f6f8fb}.lnk942.two .lnk927-t{flex-wrap:wrap}.lnk942.two .lnk927-t>span{flex:1 1 100%}.lnk942.two .lnk927-t .lnk942-t,.lnk942.two .lnk927-t .lnk942-f{background:rgba(255,255,255,.09);margin:0}' +
         '.lnk942.two .lnk942-t[data-l]:before,.lnk942.two .lnk942-f[data-l]:before{content:attr(data-l);display:block;font-size:11px;font-weight:700;color:#7b8a83}.lnk942.two .lnk927-t [data-l]:before{color:#a7c4b8}.lnk942-tg button{min-height:36px;padding:5px 14px}}' +
       '.lnk927-v .dr{color:#15803d}.lnk927-v .cr{color:#b91c1c}.lnk927-v .z{color:#94a3b8;font-weight:700}' +
@@ -100380,7 +100383,7 @@ function hbct2SideBind_(el) {
     var a = ' data-lnk="' + E(id) + '" data-nm="' + E(name || '') + '" onclick="event.stopPropagation();event.preventDefault();LNK927_.click(this)"';
     if (g) { var n = (g.m || []).length - 1; return small ? '<span class="lnk927-c" title="مرتبط بـ ' + n + ' حساب في «' + E(g.name) + '» — اضغط للرصيد المجمّع"' + a + '>🔗' + n + '</span>'
       : '<span class="lnk927-b" title="«' + E(g.name) + '» — اضغط لعرض الرصيد المجمّع"' + a + '>🔗 <i>' + n + '</i> ' + (n === 1 ? 'حساب مرتبط' : 'حساب مرتبط') + '</span>'; }
-    return !small && L.can ? '<span class="lnk927-b add" title="ربط الحساب ده بحسابات تانية لنفس الشخص (عمرة / سكن / عامة) لعرض رصيدهم مع بعض"' + a + '>🔗 ربط مع حسابات أخرى</span>' : '';
+    return !small && L.can ? '<span class="lnk927-b add" title="ربط هذا الحساب بحسابات أخرى لنفس الشخص (عمرة / سكن / عامة) لعرض رصيدها مجمّعاً"' + a + '>🔗 ربط مع حسابات أخرى</span>' : '';
   };
   L.click = function (el) {
     var id = el.getAttribute('data-lnk'), nm = el.getAttribute('data-nm') || '', g = L.groupOf(id);
@@ -100398,6 +100401,7 @@ function hbct2SideBind_(el) {
     var left = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), vw - w - 8), top = r.bottom + 8; if (top + h > vh - 8) top = Math.max(8, r.top - h - 8);
     p.style.left = left + 'px'; p.style.top = top + 'px';
   };
+  var CU2 = {}; CURS.forEach(function (c) { CU2[c] = ({ 'ريال': 'بالريال', 'جنيه': 'بالجنيه', 'دولار': 'بالدولار' })[CUR[c]] || CUR[c]; });
   var amt = function (v, cur, sup, total) {
     v = Number(v) || 0; if (Math.abs(v) < 0.005) return '<div><b class="z">0</b><small>' + CUR[cur] + '</small></div>';
     var lbl = total ? (v > 0 ? 'لنا' : 'له') : sup ? (v < 0 ? 'له' : 'لنا') : (v > 0 ? 'عليه' : 'له'), dr = total ? v > 0 : sup ? v > 0 : v < 0;
@@ -100430,43 +100434,50 @@ function hbct2SideBind_(el) {
     var m = ((g && g.m) || []).filter(function (x) { return x.id === 'gl:' + code || (x.gc && x.gc === code); })[0], k = m && (m.hk || [])[0]; if (!k) return '';
     var P = (window.HBN && HBN.parties) || [], hit = P.filter(function (x) { return x && key(x.name) === k; })[0]; return hit ? hit.name : k;
   };
+  // (944) العنوان = اسم الحساب المفتوح (مش اسم المجموعة) · العدد بالفصحى
+  var cntAr = function (n) { return n === 1 ? 'حساب مرتبط واحد' : n === 2 ? 'حسابان مرتبطان' : n <= 10 ? n + ' حسابات مرتبطة' : n + ' حساباً مرتبطاً'; };
+  L.titleOf = function (g, curId, el) {
+    var m = ((g && g.m) || []).filter(function (x) { return x.id === curId || (x.gc && 'gl:' + x.gc === curId); })[0], a = el && el.getAttribute && el.getAttribute('data-lnk') === curId ? el.getAttribute('data-nm') : '';
+    return a || (m && (m.l || m.name)) || (g && g.name) || '';
+  };
   L.pop = function (el, g, curId, ctx) {
     css(); closePop(); if (ctx === undefined) ctx = ctxOf(el);
     var p = document.createElement('div'); p.id = 'lnk927Pop'; p.className = 'lnk927-pop'; p.setAttribute('role', 'dialog');
-    p.innerHTML = '<div class="lnk927-h"><div><b>🔗 ' + E(g.name) + '</b><small>' + (g.m || []).length + ' حسابات مرتبطة · الرصيد المجمّع</small></div><button class="lnk927-x" title="إغلاق" onclick="LNK927_.close()">×</button></div><div class="text-center text-muted p-4" style="font-size:13px">⏳ جارٍ حساب الأرصدة…</div>';
+    p.innerHTML = '<div class="lnk927-h"><div><b>🔗 ' + E(L.titleOf(g, curId, el)) + '</b><small>' + cntAr((g.m || []).length) + ' · الرصيد المجمّع</small></div><button class="lnk927-x" title="إغلاق" onclick="LNK927_.close()">×</button></div><div class="text-center text-muted p-4" style="font-size:13px">⏳ جارٍ حساب الأرصدة…</div>';
     document.body.appendChild(p); place(p, el);
     setTimeout(function () { document.addEventListener('mousedown', L._out, true); document.addEventListener('keydown', L._esc, true); }, 0);
     rpc('acc_link_bal', { p_id: g.id }).then(function (r) {
       if (!document.body.contains(p)) return;
-      if (!r || !r.ok) { p.lastChild.outerHTML = '<div class="p-3 text-danger" style="font-size:13px">' + (r && r.off ? 'الميزة موقوفة حالياً' : r && r.err === 'gone' ? 'المجموعة اتفكّت — حدّث الشاشة' : 'تعذّر جلب الأرصدة') + '</div>'; if (r && r.err === 'gone') L.load(true).then(L.rescan); return; }
+      if (!r || !r.ok) { p.lastChild.outerHTML = '<div class="p-3 text-danger" style="font-size:13px">' + (r && r.off ? 'الميزة موقوفة حالياً' : r && r.err === 'gone' ? 'أُلغي ربط هذه الحسابات — حدّث الشاشة' : 'تعذّر جلب الأرصدة') + '</div>'; if (r && r.err === 'gone') L.load(true).then(L.rescan); return; }
       var rows = (r.rows || []).slice(), cu = function (m) { return m.id === curId || (m.code && curId === 'gl:' + m.code) ? 1 : 0; }; rows.sort(function (a, b) { return cu(b) - cu(a); });
       var two = !colsOff() && !!r.totT;   // 📅 lnkcols
+      var cm = rows.filter(cu)[0], hb_ = p.querySelector('.lnk927-h b'); if (cm && cm.name && !cm.hid && hb_) hb_.textContent = '🔗 ' + cm.name;   // (944)
       var pair = function (a, b, one) { return two ? '<div class="lnk927-v lnk942-t" data-l="رصيد اليوم">' + a + '</div><div class="lnk927-v lnk942-f" data-l="الرصيد النهائي">' + b + '</div>' : '<div class="lnk927-v">' + one + '</div>'; };
       var body = rows.map(function (m) {
         var c = m.hid ? ['🔒', 'مخفي عن صلاحيتك'] : CAT[m.t === 'hb' ? 'hb' : m.cat] || ['📘', m.typ === 'REV' ? 'إيرادات' : m.typ === 'EXP' ? 'مصروفات' : 'حساب عام'], isCur = m.id === curId || (m.code && curId === 'gl:' + m.code);
         var oid = m.t === 'gl' && m.code ? 'gl:' + m.code : m.id, open = isCur ? '<span class="lnk927-tag">الحساب الحالي</span>' : m.hid ? '' : '<a data-id="' + E(oid) + '" data-nm="' + E(m.name) + '" data-code="' + E(m.code || '') + '" onclick="LNK927_.open(this.dataset.id,this)">فتح ↗</a>';
         var bal = function (b) { return curOf(b).map(function (k) { return amt(b[k], k, m.sup); }).join('') || '<div><b class="z">مسدد</b></div>'; };
         var v = m.hid ? '<div><small>🔒 مخفي (صلاحية ' + (m.t === 'hb' ? 'الفنادق' : 'الحسابات العامة') + ')</small></div>' : m.dup ? '<div><small>↪ محسوب مرة واحدة مع حسابه العام</small></div>' : '';
-        return '<div class="lnk927-r' + (isCur ? ' cur' : '') + '"><div class="ic">' + c[0] + '</div><div class="nm"><b title="' + E(m.name) + '">' + E(m.hid ? 'حساب مرتبط' : m.name) + '</b><small>' + E(c[1]) + (m.code ? ' · <span dir="ltr">' + E(m.code) + '</span>' : '') + (m.conv ? ' · اتربط بحساب عام' : '') + (m.gone ? ' · ⚠ الحساب اتشال' : '') + '</small>' + open + '</div>' + (v ? '<div class="lnk927-v">' + v + '</div>' : pair(two ? bal(m.bt) : '', bal(m.b), bal(m.b))) + '</div>';
+        return '<div class="lnk927-r' + (isCur ? ' cur' : '') + '"><div class="ic">' + c[0] + '</div><div class="nm"><b title="' + E(m.name) + '">' + E(m.hid ? 'حساب مرتبط' : m.name) + '</b><small>' + E(c[1]) + (m.code ? ' · <span dir="ltr">' + E(m.code) + '</span>' : '') + (m.conv ? ' · مرتبط بحساب عام' : '') + (m.gone ? ' · ⚠ الحساب محذوف' : '') + '</small>' + open + '</div>' + (v ? '<div class="lnk927-v">' + v + '</div>' : pair(two ? bal(m.bt) : '', bal(m.b), bal(m.b))) + '</div>';
       }).join('');
-      var totOf = function (T) { return curOf(T).map(function (k) { return amt(T[k], k, false, true); }).join('') || '<div><b>متسددين بالظبط</b></div>'; };
+      var totOf = function (T) { return curOf(T).map(function (k) { return amt(T[k], k, false, true); }).join('') || '<div><b>مسدد بالكامل</b></div>'; };
       var tot = '<div class="lnk927-t"><span>Σ الإجمالي</span>' + pair(two ? totOf(r.totT) : '', totOf(r.tot), totOf(r.tot)) + '</div>';
       // الشرح: لكل عملة — اللي لنا عنده (مقدمات/عربون) مقابل اللي له (حجوزات مسحوبة/مستحقات)
       var noteOf = function (F, B, T, cls) {   // F = b / bt · B = base / baseT
       var notes = CURS.map(function (k) {
         var dep = 0, use = 0; rows.forEach(function (m) { if (m.hid || m.dup || !m[F]) return; var v = +m[F][k] || 0; if (v > 0.004) dep += v; else if (v < -0.004) use -= v; });
         if (!dep && !use) return ''; var net = dep - use, cu = ' ' + CUR[k];
-        if (dep && use) return net >= 0.005 ? '✅ بال<b>' + CUR[k] + '</b>: المقدمات والعربون اللي لنا عنده (<b>' + N(dep) + '</b>) بتغطي المسحوب/المستحق له (<b>' + N(use) + '</b>) — ويتبقى <b style="color:#15803d">' + N(net) + cu + ' لنا عنده</b>.'
-          : net <= -0.005 ? '⚠️ بال<b>' + CUR[k] + '</b>: المسحوب/المستحق له (<b>' + N(use) + '</b>) أكبر من المقدمات والعربون (<b>' + N(dep) + '</b>) — ويتبقى <b style="color:#b91c1c">' + N(-net) + cu + ' له</b>.'
-          : '⚖️ بال<b>' + CUR[k] + '</b>: المقدمات (<b>' + N(dep) + '</b>) بتغطي المسحوب بالظبط — الصافي صفر.';
-        return dep ? '💰 بال<b>' + CUR[k] + '</b>: كله لنا عنده <b style="color:#15803d">' + N(dep) + cu + '</b> (مفيش مسحوب يتخصم منه).' : '📌 بال<b>' + CUR[k] + '</b>: كله مستحق له <b style="color:#b91c1c">' + N(use) + cu + '</b> (مفيش مقدمات تغطيه).';
+        if (dep && use) return net >= 0.005 ? '✅ <b>' + CU2[k] + '</b>: الرصيد المستحق عليه (<b>' + N(dep) + '</b>) يغطي المستحق له (<b>' + N(use) + '</b>)، ويتبقى <b style="color:#15803d">' + N(net) + cu + ' مستحق عليه</b>.'
+          : net <= -0.005 ? '⚠️ <b>' + CU2[k] + '</b>: المستحق له (<b>' + N(use) + '</b>) أكبر من المستحق عليه (<b>' + N(dep) + '</b>)، ويتبقى <b style="color:#b91c1c">' + N(-net) + cu + ' مستحق له</b>.'
+          : '⚖️ <b>' + CU2[k] + '</b>: المستحق عليه يساوي المستحق له (<b>' + N(dep) + '</b>)، والصافي صفر.';
+        return dep ? '💰 <b>' + CU2[k] + '</b>: إجمالي الرصيد المستحق لنا طرفه <b style="color:#15803d">' + N(dep) + cu + '</b> (لا يوجد مستحق له يُخصم منه).' : '📌 <b>' + CU2[k] + '</b>: إجمالي الرصيد المستحق له طرفنا <b style="color:#b91c1c">' + N(use) + cu + '</b> (لا توجد مبالغ مستحقة عليه تغطيه).';
       }).filter(String);
       var base = 0, hasB = false; rows.forEach(function (m) { if (!m.hid && m[B] !== null && m[B] !== undefined) { base += +m[B] || 0; hasB = true; } });
       var multi = curOf(T).length > 1 && hasB && !rows.some(function (m) { return m.t === 'hb' && !m.hid && curOf(m[F]).length; });
-      return notes.length || r.partial ? '<div class="lnk927-n' + cls + '">' + (two ? '<small class="lnk942-nh">' + (F === 'bt' ? '📅 على رصيد اليوم' : '🏁 على الرصيد النهائي') + '</small>' : '') + notes.join('<br>') + (multi ? '<br>≈ المعادل الكلي بالجنيه: <b>' + N(base) + ' ' + (base > 0 ? 'لنا' : 'له') + '</b>' : '') + (r.partial ? (notes.length ? '<br>' : '') + '🔒 الإجمالي من غير الحسابات المخفية عن صلاحيتك.' : '') + '</div>' : '';
+      return notes.length || r.partial ? '<div class="lnk927-n' + cls + '">' + (two ? '<small class="lnk942-nh">' + (F === 'bt' ? '📅 وفق رصيد اليوم' : '🏁 وفق الرصيد النهائي') + '</small>' : '') + notes.join('<br>') + (multi ? '<br>≈ المعادل الكلي بالجنيه: <b>' + N(base) + ' ' + (base > 0 ? 'لنا' : 'له') + '</b>' : '') + (r.partial ? (notes.length ? '<br>' : '') + '🔒 الإجمالي لا يشمل الحسابات المخفية وفق صلاحيتك.' : '') + '</div>' : '';
       };
       var bar = !two ? '' : '<div class="lnk942-tg"><span>عرض:</span><button type="button" data-c="t" onclick="LNK927_.col(\'t\')" title="إظهار / إخفاء رصيد اليوم">📅 رصيد اليوم</button><button type="button" data-c="f" onclick="LNK927_.col(\'f\')" title="إظهار / إخفاء الرصيد النهائي">🏁 الرصيد النهائي</button></div>' +
-        '<div class="lnk942-hd"><span>الحساب</span><b class="lnk942-t">رصيد اليوم<small>لحد ' + E(r.today || '') + '</small></b><b class="lnk942-f">الرصيد النهائي<small>بالحركات الجاية</small></b></div>';
+        '<div class="lnk942-hd"><span>الحساب</span><b class="lnk942-t">رصيد اليوم<small>حتى ' + E(r.today || '') + '</small></b><b class="lnk942-f">الرصيد النهائي<small>شاملاً الحركات القادمة</small></b></div>';
       p.lastChild.outerHTML = bar + '<div>' + body + '</div>' + tot + noteOf('b', 'base', r.tot, ' lnk942-nf') + (two ? noteOf('bt', 'baseT', r.totT, ' lnk942-nt') : '') +
         '<div class="lnk927-f"><span>' + (two ? 'من القيود المرحّلة · ' : 'الرصيد النهائي من القيود المرحّلة · ') + E(r.asOf || '') + '</span><span class="sp"></span>' +
         (imgOff() ? '' : '<button class="lnk929-img" onclick="LNK927_.img(this)" title="نسخ للحافظة">📋 نسخ للحافظة</button>') /* 📋 V4.929 lnkimg929 */ +
@@ -100518,9 +100529,9 @@ function hbct2SideBind_(el) {
     var dl = function (msg) { return pr.then(function (b) { saveBlob(b, nm); toast(msg); }); };
     var can = window.isSecureContext !== false && !!(navigator.clipboard && navigator.clipboard.write && window.ClipboardItem);
     if (can) {
-      try { job = navigator.clipboard.write([new ClipboardItem({ 'image/png': pr })]).then(function () { toast('✓ اتنسخ للحافظة'); }, function () { return dl('تعذّر النسخ للحافظة — اتنزّل كملف PNG'); }); }
-      catch (e) { job = dl('تعذّر النسخ للحافظة — اتنزّل كملف PNG'); }
-    } else job = dl('المتصفح ده ما بيدعمش النسخ للحافظة — اتنزّل كملف PNG');
+      try { job = navigator.clipboard.write([new ClipboardItem({ 'image/png': pr })]).then(function () { toast('✓ تم النسخ إلى الحافظة'); }, function () { return dl('تعذّر النسخ إلى الحافظة — تم تنزيل ملف PNG'); }); }
+      catch (e) { job = dl('تعذّر النسخ إلى الحافظة — تم تنزيل ملف PNG'); }
+    } else job = dl('المتصفح لا يدعم النسخ إلى الحافظة — تم تنزيل ملف PNG');
     job.catch(function (e) { toast('تعذّر التجهيز: ' + ((e && e.message) || e), true); }).then(done);
   };
   L.refresh = function () { var o = L._last; if (!o) return; L.load(true).then(function () { var g = L.groupOf(o.cur) || o.g; L.rescan(); L.pop(document.body.contains(o.el) ? o.el : document.body, g, o.cur, o.ctx); }); };
@@ -100543,9 +100554,9 @@ function hbct2SideBind_(el) {
   var D = null;
   var drawDlg = function () {
     var ov = document.getElementById('lnk927Ov'); if (!ov || !D) return;
-    ov.querySelector('#lnk927Ch').innerHTML = D.m.length ? D.m.map(function (m, i) { var c = CAT[/^hb:/.test(m.id) ? 'hb' : (m.cat || '')] || ['📘', 'حساب']; return '<span title="' + E(m.id.slice(3)) + '">' + c[0] + ' ' + E(m.l || m.id.slice(3)) + (/^gl:/.test(m.id) ? ' <small dir="ltr">' + E(m.id.slice(3)) + '</small>' : '') + '<a title="شيل" onclick="LNK927_.mDel(' + i + ')">×</a></span>'; }).join('') : '<small class="text-muted">لسه مفيش حسابات</small>';
+    ov.querySelector('#lnk927Ch').innerHTML = D.m.length ? D.m.map(function (m, i) { var c = CAT[/^hb:/.test(m.id) ? 'hb' : (m.cat || '')] || ['📘', 'حساب']; return '<span title="' + E(m.id.slice(3)) + '">' + c[0] + ' ' + E(m.l || m.id.slice(3)) + (/^gl:/.test(m.id) ? ' <small dir="ltr">' + E(m.id.slice(3)) + '</small>' : '') + '<a title="إزالة" onclick="LNK927_.mDel(' + i + ')">×</a></span>'; }).join('') : '<small class="text-muted">لا توجد حسابات بعد</small>';
     ov.querySelector('.ok').disabled = D.m.length < 2;
-    ov.querySelector('#lnk927Cnt').textContent = D.m.length < 2 ? 'محتاج حسابين على الأقل' : D.m.length + ' حسابات';
+    ov.querySelector('#lnk927Cnt').textContent = D.m.length < 2 ? 'يلزم حسابان على الأقل' : D.m.length + ' حسابات';
   };
   L.mDel = function (i) { D.m.splice(i, 1); drawDlg(); };
   L.mAdd = function (i) { var x = (D.res || [])[i]; if (!x) return; if (!D.m.some(function (m) { return m.id === x.id; })) D.m.push({ id: x.id, l: x.name, cat: x.cat, g: x.gid && x.gid !== D.id ? x.gname : '' }); var q = document.getElementById('lnk927Q'); if (q) { q.value = ''; q.focus(); } document.getElementById('lnk927Res').innerHTML = ''; drawDlg(); };
@@ -100557,7 +100568,7 @@ function hbct2SideBind_(el) {
         D.res = (r && r.rows) || []; if (!document.getElementById('lnk927Res')) return;
         box.innerHTML = D.res.length ? '<div class="lnk927-res">' + D.res.map(function (x, i) { var c = CAT[x.cat] || ['📘', x.typ === 'REV' ? 'إيرادات' : x.typ === 'EXP' ? 'مصروفات' : 'حساب عام'], has = D.m.some(function (m) { return m.id === x.id; });
           return '<div onclick="LNK927_.mAdd(' + i + ')"' + (has ? ' style="opacity:.45"' : '') + '><span>' + c[0] + '</span><span><b>' + E(x.name) + '</b> <small>' + E(c[1]) + (x.code ? ' · <span dir="ltr">' + E(x.code) + '</span>' : '') + '</small></span>' + (has ? '<em style="color:#0f5c4a">✓ مضاف</em>' : x.gid && x.gid !== D.id ? '<em>مرتبط بـ «' + E(x.gname) + '»</em>' : '') + '</div>'; }).join('') + '</div>'
-          : '<div class="lnk927-res"><div style="cursor:default;color:#7b8a83">مفيش نتايج</div></div>';
+          : '<div class="lnk927-res"><div style="cursor:default;color:#7b8a83">لا توجد نتائج</div></div>';
       }, function (e) { box.innerHTML = '<div class="text-danger small">' + E((e && e.message) || e) + '</div>'; });
     }, 280);
   };
@@ -100569,12 +100580,12 @@ function hbct2SideBind_(el) {
     var nm0 = g ? g.name : (seed && seed.l ? String(seed.l).replace(/\s*\d{4}\s*ه[ـ]*$/, '') : '');
     var old = document.getElementById('lnk927Ov'); if (old) old.remove();
     var ov = document.createElement('div'); ov.id = 'lnk927Ov'; ov.className = 'lnk927-ov';
-    ov.innerHTML = '<div class="lnk927-dlg" role="dialog"><div class="lnk927-h"><div><b>🔗 ' + (g ? 'إدارة الحسابات المرتبطة' : 'ربط مع حسابات أخرى') + '</b><small>حسابات لنفس الشخص (عمرة / سكن / عامة) — رصيدهم يظهر مع بعض في أي كشف أو شاشة أرصدة</small></div><button class="lnk927-x" onclick="LNK927_.dlgClose()">×</button></div>' +
+    ov.innerHTML = '<div class="lnk927-dlg" role="dialog"><div class="lnk927-h"><div><b>🔗 ' + (g ? 'إدارة الحسابات المرتبطة' : 'ربط مع حسابات أخرى') + '</b><small>حسابات لنفس الشخص (عمرة / سكن / عامة) — يظهر رصيدها مجمّعاً في أي كشف أو شاشة أرصدة</small></div><button class="lnk927-x" onclick="LNK927_.dlgClose()">×</button></div>' +
       '<div class="lnk927-bd"><div class="lnk927-lb">اسم المجموعة</div><input id="lnk927Nm" class="lnk927-in" maxlength="80" placeholder="مثلاً: جمال عبد السلام" value="' + E(nm0) + '">' +
       '<div class="lnk927-lb">الحسابات المرتبطة <small id="lnk927Cnt" style="color:#7b8a83;font-weight:700"></small></div><div id="lnk927Ch" class="lnk927-ch"></div>' +
-      '<div class="lnk927-lb">➕ إضافة حساب (ابحث بالاسم أو الكود — عملاء، موردين، رحلات، حسابات فندقية…)</div><input id="lnk927Q" class="lnk927-in" autocomplete="off" placeholder="🔎 اكتب جزء من الاسم أو الكود…" oninput="LNK927_.find(this.value)"><div id="lnk927Res"></div>' +
+      '<div class="lnk927-lb">➕ إضافة حساب (ابحث بالاسم أو الكود — عملاء، موردون، رحلات، حسابات فندقية…)</div><input id="lnk927Q" class="lnk927-in" autocomplete="off" placeholder="🔎 اكتب جزءاً من الاسم أو الكود…" oninput="LNK927_.find(this.value)"><div id="lnk927Res"></div>' +
       '<div class="lnk927-lb">ملاحظة (اختياري)</div><input id="lnk927Note" class="lnk927-in" maxlength="300" value="' + E(g ? g.note : '') + '">' +
-      '<div style="font-size:11.5px;color:#7b8a83;margin-top:8px">• الحساب يدخل في مجموعة واحدة بس · الطرف الفندقي اللي ليه حساب عام بيتربط بحسابه العام · الربط للعرض بس — مفيش أي تأثير على القيود.</div></div>' +
+      '<div style="font-size:11.5px;color:#7b8a83;margin-top:8px">• الحساب يدخل في مجموعة واحدة فقط · الطرف الفندقي الذي له حساب عام يُربط بحسابه العام · الربط للعرض فقط ولا يؤثر على القيود.</div></div>' +
       '<div class="lnk927-ft"><button class="ok" onclick="LNK927_.save(this)">💾 حفظ الربط</button><button class="no" onclick="LNK927_.dlgClose()">إلغاء</button>' + (g ? '<button class="del" onclick="LNK927_.unlink(this)">⛓ فك الربط</button>' : '') + '</div></div>';
     ov.addEventListener('mousedown', function (e) { if (e.target === ov) L.dlgClose(); });
     document.body.appendChild(ov); drawDlg();
@@ -100583,7 +100594,7 @@ function hbct2SideBind_(el) {
   L.dlgClose = function () { var o = document.getElementById('lnk927Ov'); if (o) o.remove(); D = null; };
   L.save = function (btn, move) {
     if (!D) return; var nm = (document.getElementById('lnk927Nm').value || '').trim(); if (!nm) { toast('اكتب اسم المجموعة', true); return document.getElementById('lnk927Nm').focus(); }
-    if (D.m.length < 2) return toast('محتاج حسابين على الأقل', true);
+    if (D.m.length < 2) return toast('يلزم حسابان على الأقل', true);
     btn.disabled = true; btn.textContent = '⏳ حفظ…';
     var p = { name: nm, note: (document.getElementById('lnk927Note').value || '').trim(), members: D.m.map(function (m) { return m.id; }) }; if (D.id) p.id = D.id; if (move) p.move = true;
     rpc('acc_link_save', { p: p }).then(function (r) {
@@ -100591,17 +100602,17 @@ function hbct2SideBind_(el) {
       if (r && r.err === 'clash') {
         var t = (r.clash || []).map(function (c) { var m = D.m.filter(function (x) { return x.id === c.id; })[0]; return '«' + ((m && m.l) || c.id.slice(3)) + '» في «' + c.g + '»'; }).join('، ');
         var go = function () { L.save(btn, true); };
-        return typeof askConfirm_ === 'function' ? askConfirm_('الحسابات دي مرتبطة بمجموعة تانية: ' + t + ' — ننقلها للمجموعة دي؟ (المجموعة اللي يفضل فيها حساب واحد بتتفك)', go, { danger: false }) : (confirm('نقل ' + t + '؟') && go());
+        return typeof askConfirm_ === 'function' ? askConfirm_('هذه الحسابات مرتبطة بمجموعة أخرى: ' + t + ' — هل تريد نقلها إلى هذه المجموعة؟ (المجموعة التي يتبقى فيها حساب واحد يُلغى ربطها)', go, { danger: false }) : (confirm('نقل ' + t + '؟') && go());
       }
       if (!r || !r.ok) return toast(r && r.off ? 'الميزة موقوفة حالياً' : 'تعذّر الحفظ', true);
-      toast(r.same ? 'مفيش تغيير' : '✅ اتحفظ الربط'); L.dlgClose(); L.load(true).then(L.rescan);
+      toast(r.same ? 'لا يوجد تغيير' : '✅ تم حفظ الربط'); L.dlgClose(); L.load(true).then(L.rescan);
     }, function (e) { btn.disabled = false; btn.textContent = '💾 حفظ الربط'; toast((e && e.message) || String(e), true); });
   };
   L.unlink = function (btn) {
     if (!D || !D.id) return; var id = D.id, go = function () {
-      btn.disabled = true; rpc('acc_link_del', { p_id: id }).then(function (r) { if (!r || !r.ok) return toast(r && r.off ? 'الميزة موقوفة حالياً' : 'تعذّر فك الربط', true); toast('⛓ اتفك الربط'); L.dlgClose(); L.load(true).then(L.rescan); }, function (e) { btn.disabled = false; toast((e && e.message) || String(e), true); });
+      btn.disabled = true; rpc('acc_link_del', { p_id: id }).then(function (r) { if (!r || !r.ok) return toast(r && r.off ? 'الميزة موقوفة حالياً' : 'تعذّر فك الربط', true); toast('⛓ تم فك الربط'); L.dlgClose(); L.load(true).then(L.rescan); }, function (e) { btn.disabled = false; toast((e && e.message) || String(e), true); });
     };
-    typeof askConfirm_ === 'function' ? askConfirm_('فك ربط كل حسابات المجموعة دي؟ (الحسابات نفسها وقيودها ما بتتأثرش)', go, { danger: true }) : (confirm('فك الربط؟') && go());
+    typeof askConfirm_ === 'function' ? askConfirm_('هل تريد فك ربط كل حسابات هذه المجموعة؟ (لا تتأثر الحسابات نفسها ولا قيودها)', go, { danger: true }) : (confirm('فك الربط؟') && go());
   };
   // زرار «🔗 ربط مع حسابات أخرى» في «✏️ تعديل الحساب»
   L.formBtn = function (code, name) {

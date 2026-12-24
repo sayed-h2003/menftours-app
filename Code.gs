@@ -33,7 +33,7 @@ var __PERF_T0__ = (typeof __PERF_T0__ === 'number') ? __PERF_T0__ : Date.now();
 // 🏷️ رقم إصدار الخادم — يُطبع في سجل Executions مع كل طلب، وارفعه مع كل نشر
 // جنباً إلى جنب مع شارة الإصدار في index_web.html (سطر الـ badge بالشريط العلوي)
 // حتى تتأكد من مطابقة الاثنين بعد أي Deploy.
-var APP_VERSION = "4.942";
+var APP_VERSION = "4.944";
 
 // يستدعيها العميل (index_web.html) لمقارنة إصدار الخادم الفعلي المنشور بإصدار الواجهة الظاهر بالشريط العلوي
 function getAppVersion() {
@@ -645,7 +645,7 @@ function getEntryAppUrl() {
 
 // دالة تحليل التذكرة الذكية
 function uploadAndAnalyzeTicket(authToken, base64Data,  fileName,  tempOldFileId) {
-  requireAuth_(authToken);
+  _need943_(requireAuth_(authToken), 'bkfile');
   return _analyzeTicketCore_(base64Data, fileName, tempOldFileId);
 }
 
@@ -1007,7 +1007,7 @@ return {
    ============================================================ */
 
 function uploadAndParseTicketManual(authToken, base64Data, fileName, tempOldFileId) {
-  requireAuth_(authToken);
+  _need943_(requireAuth_(authToken), 'bkfile');
 
   try {
 
@@ -2172,14 +2172,14 @@ function convertTime_(timeStr) {
 
 // 🎫 (V4.527) تحليل نص تذكرة بلا ذكاء اصطناعي (النص يستخرجه المتصفح: PDF.js / OCR) — نفس محلّل uploadAndParseTicketManual
 function parseTicketTextOnly(authToken, rawText) {
-  requireAuth_(authToken);
+  _need943_(requireAuth_(authToken), 'bkfile');
   var t = String(rawText || '');
   if (t.replace(/\s/g, '').length < 20) return { success: false, error: 'no-text' };
   var p = parseTicketText_(t);
   return p ? { success: true, aiData: p } : { success: false, error: 'no-flights' };
 }
 function analyzeTicketTextServer(authToken, rawText) {
-  requireAuth_(authToken);
+  _need943_(requireAuth_(authToken), 'bkfile');
   return _analyzeTicketTextCore_(rawText);
 }
 
@@ -2436,7 +2436,7 @@ function _analyzeTicketTextCore_(rawText) {
 ================================ */
 
 function deleteTicketFile(authToken, fileId) {
-  requireAuth_(authToken);
+  _need943_(requireAuth_(authToken), 'bkfile');
 
   try {
 
@@ -3504,7 +3504,7 @@ function loadDropdownsData(authToken) {
 
 
 function toggleApprovalStatus(authToken, id, newStatus) {
-  requireAuth_(authToken);
+  _need943_(requireAuth_(authToken), 'approve');
 
   // 🛡️ بوابة الاعتماد: قبل تحويل أي إشعار إلى "معتمد" (سواء أُدخل يدويًا أو عبر بوت تليجرام)
   // تُعاد نفس فحوصات الحفظ/التحديث كاملة على بيانات الإشعار المخزَّنة فعليًا في الشيت:
@@ -3553,8 +3553,7 @@ function toggleApprovalStatus(authToken, id, newStatus) {
 // حذف إشعار وصول نهائياً + كل تحركاته المرتبطة — يتطلب صلاحية DELETE أو admin/ALL
 function deleteBookingRecord(authToken, id) {
   var session = requireAuth_(authToken);
-  _needPerm_(session, ["bookings.approve"], 'اعتماد/إلغاء اعتماد الإشعارات');   // 🔐 (V4.531)
-  if (!_sessionHasPerm_(session, "bookings.delete")) {
+  if (!_sessionHasPerm_(session, "bookings.delete")) {   // (V4.943) شرط الاعتماد كان متحط هنا بالغلط بدل toggleApprovalStatus — القاعدة (rw_perm) بتطلب bookings.delete بس
     return { success: false, error: "لا تملك صلاحية حذف الإشعارات" };
   }
 
@@ -5480,7 +5479,7 @@ function formatSheetTime_(value) {
 
 
 function exportToProfessionalExcelV4(authToken, data) {
-  requireAuth_(authToken);
+  _need943_(requireAuth_(authToken), 'ops');
 
   try {
 
@@ -5864,7 +5863,7 @@ function exportToProfessionalExcelV4(authToken, data) {
 }
 
 function exportMovementExcel(authToken, rows, selectedCols, reportTitle) {
-  requireAuth_(authToken);
+  _need943_(requireAuth_(authToken), 'ops');
 
   try {
 
@@ -6191,7 +6190,7 @@ selectedCols.forEach(
 }
 
 function deleteTempFile(authToken, fileId){
-  requireAuth_(authToken);
+  _need943_(requireAuth_(authToken), 'ops');
 
   try{
 
@@ -6485,6 +6484,26 @@ function _requireAnyPerm_(session, list, label) {
 function _needRead_(session, fn) {
   var g = _PERMREADS_[fn];
   return _requireAnyPerm_(session, g === 'ops' ? _PERMREADS_OPS_ : g === 'mov' ? _PERMREADS_MOV_ : (g || []), fn);
+}
+/* 🔐 (V4.943) دوال كانت بتكتفي بتسجيل الدخول: ملفات/مرفقات/قراءة جوازات/طباعة/إعدادات تليجرام. أي صلاحية من القائمة تكفي (قوايم واسعة عن قصد:
+   نفس الشاشات اللي بتنادي الدالة). admin/all والبوتات بيعدّوا. الإيقاف (السلوك القديم): خاصية السكربت V943_OFF_PERM=1 */
+var _NEED943_ = {
+  bkfile: [['bookings.add', 'bookings.edit', 'trips.add', 'trips.edit'], 'رفع/حذف تذاكر ومرفقات الإشعارات'],
+  pass: [['kashf.add', 'kashf.edit', 'registry.add', 'registry.edit', 'trips.add', 'trips.edit', 'bookings.add', 'bookings.edit'], 'قراءة الجوازات وكشوف المعتمرين'],
+  print: [['bookings.print'], 'طباعة/مشاركة الإشعارات'],
+  approve: [['bookings.approve'], 'اعتماد/إلغاء اعتماد الإشعارات'],
+  ccfile: [['catering.add', 'catering.edit', 'accounts.add', 'accounts.edit'], 'رفع مرفقات اتفاقيات الإعاشة'],
+  ops: [_PERMREADS_OPS_, 'هذا الإجراء'],
+  settings: [['settings_basic'], 'عرض إعدادات تليجرام'],
+  snap: [['snaprestore.view', 'snaprestore.edit', 'audit.view'], 'عرض النسخ السابقة للدفعات']
+};
+function _need943_(session, key) {
+  try { if (String(PropertiesService.getScriptProperties().getProperty('V943_OFF_PERM') || '') === '1') return session; } catch (e) {}
+  if (session && (session.isBot || session.bot || session.viaBot)) return session;
+  var g = _NEED943_[key], l = g[0];
+  if (_sessionHasPerm_(session, 'admin')) return session;
+  for (var i = 0; i < l.length; i++) if (_sessionHasPerm_(session, l[i])) return session;
+  throw new Error('لا تملك صلاحية ' + g[1] + ' — اطلب من المدير منحك الصلاحية');
 }
 function _verEnforceOn_() { try { return String(PropertiesService.getScriptProperties().getProperty('VER_ENFORCE') || '') !== '0'; } catch (e) { return true; } }
 function _verMissing_() { return { success: false, conflict: true, error: '⚠️ لا يمكن حفظ التعديل بلا رقم نسخة السجل — أعد فتح السجل ثم عدّل واحفظ (حماية من الكتابة فوق تعديل مستخدم آخر)' }; }
@@ -7138,7 +7157,7 @@ function _noJunk_(v) { var t = (v === null || v === undefined) ? '' : String(v).
 
 // تُستدعى من داخل النظام بعد تسجيل الدخول فقط، عند الضغط على "طباعة" أو "مشاركة"
 function generatePrintAccessToken(authToken, bookingId) {
-  requireAuth_(authToken);
+  _need943_(requireAuth_(authToken), 'print');
   if (!bookingId) {
     throw new Error("رقم الإشعار مطلوب");
   }
@@ -8584,7 +8603,7 @@ function _tgAlertCfg_() {
   return cfg;
 }
 function getTgAlertGroups(authToken) {
-  requireAuth_(authToken);
+  _need943_(requireAuth_(authToken), 'settings');
   return { success: true, groups: _tgAlertCfg_().groups, legacyChatId: TELEGRAM_CONFIG.chatId || '',
     mainChats: PropertiesService.getScriptProperties().getProperty(TG_MAIN_EXTRA_PROP_) || '' };
 }
@@ -9305,7 +9324,7 @@ function _tgccCfg_() {
   return cfg;
 }
 function getTgCateringConfig(authToken) {
-  requireAuth_(authToken);
+  _need943_(requireAuth_(authToken), 'settings');
   return { success: true, cfg: _tgccCfgRaw_(), mergedToken: TELEGRAM_CONFIG.token ? true : false };
 }
 function saveTgCateringConfig(authToken, cfg) {
@@ -10023,7 +10042,7 @@ function _tgbnCfg_() {
 }
 
 function getTgNoticeConfig(authToken) {
-  requireAuth_(authToken);
+  _need943_(requireAuth_(authToken), 'settings');
   return { success: true, cfg: _tgbnCfg_() };
 }
 
@@ -11149,7 +11168,7 @@ function _tgbnDoSave_(chatId, userId, state, cfg, group) {
 }
 
 function getLatestDataFromServer(authToken) {
-  requireAuth_(authToken);
+  _need943_(requireAuth_(authToken), 'ops');
 
   return {
     bookings: getAllBookings_(),
@@ -11321,9 +11340,10 @@ function deleteBookingAttachmentFile(authToken, fileIdOrUrl) {
 /* 📄 (V4.160) بايتات ملف Drive كنص base64 — يحتاجها المتصفّح ليعرض كل صفحات مرفق PDF عبر pdf.js
    (Drive لا يوفّر صورة لأي صفحة غير الأولى، فالتوسيع لا يتم إلا بقراءة الملف نفسه). */
 function getDriveFileBase64(authToken, fileId) {
-  requireAuth_(authToken);
+  _need943_(requireAuth_(authToken), 'ops');
   try {
     var f = DriveApp.getFileById(String(fileId || '').trim());
+    if (!/^(application\/pdf|image\/)/i.test(String(f.getMimeType() || ''))) return { success: false, error: 'هذا الملف ليس مرفق PDF أو صورة' };   // 🔐 (V4.943) كانت بترجّع أي ملف بالدرايف بمعرّفه
     var blob = f.getBlob();
     return { success: true, base64: Utilities.base64Encode(blob.getBytes()), mime: f.getMimeType(), name: f.getName() };
   } catch (e) {
@@ -11379,7 +11399,7 @@ function getPrintAttachmentBase64(printToken, fileId) {
    نفس التحقق والتسمية والرفع المستخدَمة في generateBookingPdfForShare — الفارق الوحيد أن مصدر
    الـHTML هنا هو المتصفّح (لأنه وحده يستطيع تحويل صفحات PDF إلى صور عبر pdf.js). */
 function createBookingPdfFromHtml(authToken, bookingId, html) {
-  requireAuth_(authToken);
+  _need943_(requireAuth_(authToken), 'print');
   var data = getPrintDataForView_(bookingId);
   if (!data || data.error || !data.id) throw new Error((data && data.error) || 'تعذر العثور على بيانات الإشعار');
   if (data.status !== 'معتمد') throw new Error('لا يمكن مشاركة إشعار غير معتمد. يرجى اعتماد الإشعار أولاً.');
@@ -11492,7 +11512,7 @@ function buildBookingExtraSections_(data) {
  *    (عبر deleteSharedBookingFile) أو بعد ساعة كحد أقصى (تنظيف احترازي)
  */
 function generateBookingPdfForShare(authToken, bookingId) {
-  requireAuth_(authToken);
+  _need943_(requireAuth_(authToken), 'print');
 
   var data = getPrintDataForView_(bookingId);
   if (!data || data.error || !data.id) {
@@ -11555,7 +11575,7 @@ function htmlToPdfText(authToken, htmlDoc, fileName) {
 }
 var _NOTICE_LAZY_ = false;
 function getBookingNoticeHtmlForImage(authToken, bookingId, opts) {
-  requireAuth_(authToken);
+  _need943_(requireAuth_(authToken), 'print');
   var _t0 = Date.now(), _tm = {};
   _NOTICE_LAZY_ = !!(opts && opts.lazy);   // ⚡ (V4.544)
   var data = getPrintDataForView_(bookingId); _tm.data = Date.now() - _t0;
@@ -11717,7 +11737,7 @@ function uploadCompanyLogo(authToken, base64Data, fileName) {
 // 📎 (V4.157) رفع مرفق إضافي لإشعار الوصول (صورة أو PDF) لمجلد الإشعارات — يُدمَج لاحقاً
 // كصفحات بآخر ملف الإشعار عبر buildTicketPdfSection_ نفسها (نفس آلية التذكرة بالضبط)
 function uploadBookingAttachment(authToken, base64Data, fileName) {
-  requireAuth_(authToken);
+  _need943_(requireAuth_(authToken), 'bkfile');
 
   try {
     var folder = _appFolder_('NOTICES');   // ⚡ (V4.367) داخل المجلد الرئيسي
@@ -11740,7 +11760,7 @@ function uploadBookingAttachment(authToken, base64Data, fileName) {
 // 📎 (V4.167) رفع الملف/الصورة الذي استُخلصت منه بيانات اتفاقية إعاشة — ليبقى مرفقاً بالاتفاقية
 // نفسها ويمكن مراجعته/فتحه لاحقاً في أي وقت (نفس أسلوب مرفقات إشعار الوصول بالضبط)
 function uploadCateringAttachment(authToken, base64Data, fileName) {
-  requireAuth_(authToken);
+  _need943_(requireAuth_(authToken), 'ccfile');
   try {
     var folder = _appFolder_('CATERING');   // ⚡ (V4.367) داخل المجلد الرئيسي
     var contentType = base64Data.substring(base64Data.indexOf(":") + 1, base64Data.indexOf(";"));
@@ -15564,7 +15584,7 @@ function markAllNotificationsRead(authToken) {
 }
 
 function deleteNotification(authToken, id) {
-  requireAuth_(authToken);
+  _need943_(requireAuth_(authToken), 'ops');
   var sh = _accSheet_(NOTIF_SHEET, NOTIF_HEADERS);
   if (sh.getLastRow() < 2) return { success: true };
   var vals = sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues();
@@ -17814,6 +17834,7 @@ function saveCateringContracts(authToken, list) {
       });
       // ✏️ (V4.62) وضع «تعديل صريح» — يُستبدَل كل حقل حتى لو المُدخل جديد فارغاً (المستخدم قصد ذلك)
       var isEdit = !!c._isEdit;
+      if (isEdit && String(PropertiesService.getScriptProperties().getProperty('V943_OFF_PERM') || '') !== '1') _ccPerm_(authToken, 'edit');   // 🔐 (V4.943) زي 781
       if (isEdit) {
         for (var k2 = 0; k2 < 12; k2++) oldRow[k2] = newVals[k2];
         oldRow[14] = session.username; oldRow[15] = now;
@@ -21198,8 +21219,6 @@ function assignPilgrimsBulk(authToken, keys, tripName, force) {
  */
 function deleteGlobalPilgrims(authToken, keys) {
   var session = requireAuth_(authToken);
-  _needPerm_(session, ["kashf.edit", "kashf.add", "registry.edit", "trips.edit"], 'نقل/إسناد المعتمرين');   // 🔐 (V4.531)
-  _needPerm_(session, ["kashf.edit", "kashf.add", "registry.edit", "trips.edit"], 'نقل/إسناد المعتمرين');   // 🔐 (V4.531)
   if (!_sessionHasPerm_(session, "registry.delete")) {
     throw new Error("الحذف المجمّع متاح فقط لصاحب صلاحية DELETE أو admin");
   }
@@ -21648,7 +21667,7 @@ function _glShareExportedSheet_(ss, file, fileName) {
 // عمودا فندق المدينة/فندق مكة بالملف — تطابق تام فقط يُسجَّل، وأي اسم غير مطابق يُترك فارغاً
 // ليختاره المستخدم يدوياً من داخل النظام بعد الاستيراد
 function parsePilgrimsExcel(authToken, base64Data, fileName, tripName) {
-  requireAuth_(authToken);
+  _need943_(requireAuth_(authToken), 'pass');
 
   var tempFile = null, tempSs = null;
   try {
@@ -22542,7 +22561,7 @@ function getHousingShareSuggestions(authToken) {
    (صورة واحدة أو دفعة صور تُرسل من الواجهة تسلسلياً)
    ============================================================ */
 function extractPassportData(authToken, base64Image, mimeType) {
-  requireAuth_(authToken);
+  _need943_(requireAuth_(authToken), 'pass');
   return _extractPassportDataCore_(base64Image, mimeType);
 }
 // 🛂 (V4.140) النواة الفعلية بلا فحص جلسة — يستخدمها extractPassportData (بواسطة، عبر الواجهة)
@@ -22709,7 +22728,7 @@ function _extractPassportDataCore_(base64Image, mimeType) {
 /* استخلاص من نص OCR جاهز (Tesseract في المتصفح) — بديل كامل لحدود Drive OCR:
    القراءة تتم على جهاز المستخدم، والسيرفر يحلل النص فقط (استدعاء خفيف بلا حصص) */
 function extractPassportFromText(authToken, rawText, nameHint, latinHint) {
-  requireAuth_(authToken);
+  _need943_(requireAuth_(authToken), 'pass');
   if (!rawText || String(rawText).trim().length < 10) {
     return { success: false, error: "نص OCR فارغ أو قصير جداً" };
   }
@@ -22717,7 +22736,7 @@ function extractPassportFromText(authToken, rawText, nameHint, latinHint) {
 }
 
 function extractPassportDataManual(authToken, base64Image, mimeType) {
-  requireAuth_(authToken);
+  _need943_(requireAuth_(authToken), 'pass');
   if (!base64Image) return { success: false, error: "لا يوجد ملف" };
 
   var isPdf = String(mimeType || '').toLowerCase() === 'application/pdf';
@@ -22861,7 +22880,7 @@ function visionKeyStatus(authToken, test) {
   return out;
 }
 function extractPassportOcrV2(authToken, base64Image, mimeType, engine) {
-  requireAuth_(authToken);
+  _need943_(requireAuth_(authToken), 'pass');
   if (!base64Image) return { success: false, error: 'لا يوجد ملف' };
   try { return _ppOcrV2_(base64Image, mimeType, String(engine || '')); }
   catch (e) { var o = { success: false, error: 'فشل القراءة: ' + (e && e.message || e), engine: String(engine || '') }; if (e && e.quotaWait) o.quotaWait = e.quotaWait; return o; }
@@ -23697,7 +23716,7 @@ function _parsePassportMrz_(text, nameHint, latinHint) {
    الـHTML يُبنى في الواجهة (بشعار الشركة) ويُحوَّل هنا لـPDF
    ============================================================ */
 function generateHousingPdf(authToken, htmlContent, tripName) {
-  requireAuth_(authToken);
+  _need943_(requireAuth_(authToken), 'ops');
   if (!htmlContent) throw new Error("لا يوجد محتوى");
 
   try {
@@ -26070,16 +26089,6 @@ function extractRoomFeeReceiptSmart(authToken, base64Data, mimeType, aiFallback)
    💱 (V4.111) سعر بيع الريال السعودي من بنك مصر بتاريخ تسجيل الملف — استرشادي فقط
    يُقرَّب لرقمين عشريين، ويُخزَّن مؤقتاً بالكاش ليوم واحد لتقليل النداءات.
    ================================================================================== */
-// 🏨 (V4.217) فتح برنامج حجوزات الفنادق من برنامج العمرة: hbHandoff موجودة فقط بعد إضافة ملفات HB_* (المرحلة 4)؛
-// النداء المباشر لها قبل ذلك كان يُسقط الشاشة بخطأ «hbHandoff is not a function» — هنا فحص ورسالة واضحة
-function hotelsHandoff(authToken) {
-  requireAuth_(authToken);
-  if (typeof hbHandoff !== 'function') {
-    return { success: false, notInstalled: true, error: 'برنامج حجوزات الفنادق لم يُدمج بعد داخل برنامج العمرة (المرحلة 4 بدليل التركيب: ملفات HB_*). حتى ذلك الحين استخدم رابط برنامج الحجوزات الحالي كالمعتاد.' };
-  }
-  var r = hbHandoff(authToken);
-  return { success: true, url: r.url };
-}
 function fetchSarSellRate(authToken, dateStr) {
   _mfPerm_(authToken, 'view');
   var day = _mfDate_(dateStr) || _mfToday_();
@@ -29409,7 +29418,7 @@ function accHbSyncAll(authToken, dry, onlyClient) {
    • المقارنة والتقرير وملف الإكسيل كلها بالواجهة؛ الخادم لـ PDF فقط.
    ============================================================================ */
 function flightPrintExtract(authToken, base64, mimeType) {
-  requireAuth_(authToken);
+  _need943_(requireAuth_(authToken), 'pass');
   return _flightAiExtract_(base64, mimeType);
 }
 function _flightAiExtract_(base64, mimeType) {
@@ -29508,7 +29517,7 @@ function _driveOcrText_(base64, mimeType, lang) {
   } finally { if (docId) try { _driveDeleteForever_(docId); } catch (e2) {} }
 }
 function flightPrintOcr(authToken, base64, mimeType) {
-  requireAuth_(authToken);
+  _need943_(requireAuth_(authToken), 'pass');
   try { return { success: true, text: _driveOcrText_(base64, mimeType, 'en') }; }
   catch (e) { return { success: false, error: 'تعذّرت القراءة بدون ذكاء اصطناعي: ' + e.message + ' — الصق نص البرنت بدلاً من ذلك' }; }
 }
@@ -29904,6 +29913,7 @@ function _apiHook_(e) {
     var b = JSON.parse((e.postData && e.postData.contents) || '{}'), fn = String(b.fn || ''), args = Array.isArray(b.args) ? b.args : [];
     var G = (typeof globalThis !== 'undefined') ? globalThis : this, f = G[fn];
     if (!/^[A-Za-z][A-Za-z0-9]*$/.test(fn) || API_DENY_.test(fn) || typeof f !== 'function') throw new Error('دالة غير متاحة: ' + fn);
+    if (/^(supaCron|AutoOpen$|purgeShareTempFolder$|syncCustodySheets$|drainTelegramQueue$|sendArrivalAlerts$|sendTelegramArrivalAlerts$)|(Cron|CronClose|Tick|Job)$/.test(fn)) throw new Error('دالة غير متاحة: ' + fn);   // 🔐 (V4.943) مهام مجدولة بلا جلسة
     var src = ''; try { src = Function.prototype.toString.call(f._perfOrig_ || f); } catch (eS) {}
     if (src.indexOf('function ' + fn + '(') !== 0 || src.indexOf('requireScriptOwner_') >= 0) throw new Error('دالة غير متاحة: ' + fn);
     _apiCnt_(fn);

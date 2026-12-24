@@ -541,7 +541,7 @@ function realForm(main, SR, H, trace) {
   H('bm-tab-header-1').onclick = () => tabs(1);
   H('bm-tab-header-2').onclick = () => { if (!NW) return trace('newbenef'); trace('tab-new'); tabs(2); if (NW.acctReset || NW.acctBlank) otherAcc(NW.acctBlank); };
   if (NW) {
-    H('accountNumber').addEventListener('change', () => { const v = H('accountNumber').value; document.querySelector('.ae').innerHTML = NW.reject ? '<div class="error-message">رقم الحساب غير صحيح</div>' : '';
+    H('accountNumber').addEventListener('change', () => { const v = H('accountNumber').value; document.querySelector('.ae').innerHTML = NW.reject ? '<div class="error-message">رقم الحساب غير صحيح</div>' : NW.hint ? '<div class="error-message">' + NW.hint + '</div>' : '';   // (944) اسم صاحب الحساب بنجوم زي الحقيقي
       if (NW.precheck) api('POST', '/api/corporate/inside-transfer/validate-account', { a: 1 });
       if (NW.lockName) H('beneficiariesName').readOnly = true; });
     if (NW.eatAcct) H('accountNumber').maxLength = 16;

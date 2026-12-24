@@ -12,6 +12,8 @@ const cors = { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Head
 const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
 const H = { apikey: KEY, Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' };
 const SHARED_CACHE = new Map(), SNAP_CACHE = new Map();   // ذاكرة العامل بين الطلبات
+// (V4.943) المهام المجدولة بلا جلسة ما تتناديش من مستخدم (نفس قائمة _apiHook_ في Code.gs)
+const JOB_DENY = /^(supaCron|AutoOpen$|purgeShareTempFolder$|syncCustodySheets$|drainTelegramQueue$|sendArrivalAlerts$|sendTelegramArrivalAlerts$)|(Cron|CronClose|Tick|Job)$/;
 const DENY = /^(do(Get|Post)|onOpen|onEdit|store(Cutover|Rollback)|supa(Sync|Write|Issue)|gl(StoreCutover|ShadowSync)|mg[A-Z]|setup|install|uninstall)/i, DENY_X = /^(login|logout|checkSession|hbSsoLogin|hbSupaToken)$/, CRON_FNS = /^(supaCronTick|supaCronGl)$/;
 
 async function db(fn: string, args: Record<string, unknown>) {
@@ -273,7 +275,7 @@ Deno.serve(async (req) => {
     return json({ ok: true, sent, claimed: claimed.length });
   }
   const fn = String(body.fn || '');
-  if (!/^[A-Za-z][A-Za-z0-9]{2,60}$/.test(fn) || DENY.test(fn) || DENY_X.test(fn)) return json({ ok: false, error: 'دالة غير مسموحة: ' + fn, unsupported: true }, 400);
+  if (!/^[A-Za-z][A-Za-z0-9]{2,60}$/.test(fn) || DENY.test(fn) || DENY_X.test(fn) || JOB_DENY.test(fn)) return json({ ok: false, error: 'دالة غير مسموحة: ' + fn, unsupported: true }, 400);
   const A = Array.isArray(body.args) ? body.args : [];   // raw: برنامج الحجوزات يرسل رمز جلسته بنفسه كأول معامل
   // 🛡️ (V4.528) كتابة آمنة: الطلب يحمل rid ⇒ سجل إتمام بالمعاملة نفسها (136). بلا 136 ⇒ «غير مدعوم» قبل أي تنفيذ (الواجهة تبقى على مسارها)
   const rid = typeof (body as any).rid === 'string' && /^[A-Za-z0-9-]{16,64}$/.test((body as any).rid) ? String((body as any).rid) : '';
