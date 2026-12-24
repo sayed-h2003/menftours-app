@@ -39,6 +39,11 @@ insert into cloud.ddl values
        from (select string_agg(translate(encode(convert_to(p, 'UTF8'), 'base64'), E'+/=\n', '-_'), '.' order by o) h
                from unnest(array['{"alg":"HS256","typ":"JWT"}', jsonb_build_object('role', 'authenticated', 'app_user', who.name, 'perms', '["admin"]'::jsonb, 'exp', until_s)::text]) with ordinality u (p, o)) x;
      return jsonb_build_object('success', true, 'username', who.name, 'fullName', who.title, 'permissionsRaw', '["admin"]', 'token', body, 'expiresAt', until_s * 1000); end $f$;$d$),
+ -- زي دالة حقيقية مسحوبة من كل المستخدمين على السحابة: مالهاش سطر acl ⇒ لازم تبقى مقفولة على الجهاز
+ ('fn', 'demo_hidden()', $d$create or replace function public.demo_hidden() returns text language sql stable security definer set search_path = public as $f$ select 'سري' $f$;$d$),
+ ('acl', 'f:app_login(text,text)', '{"anon": ["EXECUTE"], "authenticated": ["EXECUTE"]}'), ('acl', 'f:demo_count()', '{"authenticated": ["EXECUTE"]}'),
+ ('acl', 'f:demo_phone(bigint)', '{"anon": ["EXECUTE"], "authenticated": ["EXECUTE"]}'), ('acl', 'f:demo_visit()', '{"authenticated": ["EXECUTE"]}'),
+ ('acl', 't:demo_notes', '{"authenticated": ["SELECT"]}'), ('acl', 't:demo_totals', '{"authenticated": ["SELECT"], "inv": true}'),
  ('trg', 'demo_people.demo_stamp', $d$do $x$ begin if not exists (select 1 from pg_trigger where tgname = 'demo_stamp') then create trigger demo_stamp before insert or update on public.demo_people for each row execute function public.demo_stamp(); end if; end $x$;$d$);
 
 -- ── البيانات المخترعة (ليلة امبارح) ──
@@ -61,8 +66,9 @@ create function mirror_login(p_user text, p_hash text) returns jsonb language pl
   if not exists (select 1 from cloud.setting a, cloud.setting b where a.k = 'user' and a.v = p_user and b.k = 'hash' and b.v = p_hash) then return '{"success": false}'; end if;
   select string_agg(translate(encode(convert_to(p, 'UTF8'), 'base64'), E'+/=\n', '-_'), '.' order by o) into h from unnest(array['{"alg":"HS256","typ":"JWT"}', jsonb_build_object('role', 'mirror', 'exp', t)::text]) with ordinality u (p, o);
   return jsonb_build_object('success', true, 'token', h || '.' || translate(encode(hmac(h, (select v from cloud.setting where k = 'jwt'), 'sha256'), 'base64'), E'+/=\n', '-_')); end $$;
-create function mirror_schema(p_kind text, p_after text, p_size int) returns jsonb language sql stable security definer as $$
-  with p as (select n, d from cloud.ddl where kind = p_kind and n > p_after order by n limit p_size) select jsonb_build_object('items', coalesce(jsonb_agg(jsonb_build_object('n', n, 'd', d) order by n), '[]'), 'next', case when count(*) = p_size then max(n) end) from p $$;
+create function mirror_schema(p_kind text, p_after text, p_size int) returns jsonb language plpgsql stable security definer as $$ begin
+  if not exists (select 1 from cloud.ddl where kind = p_kind) then raise exception 'p_kind' using errcode = '22023'; end if;   -- زي السحابة لما ما تعرفش النوع
+  return (with p as (select n, d from cloud.ddl where kind = p_kind and n > p_after order by n limit p_size) select jsonb_build_object('items', coalesce(jsonb_agg(jsonb_build_object('n', n, 'd', d) order by n), '[]'), 'next', case when count(*) = p_size then max(n) end) from p); end $$;
 create function mirror_seed_tables() returns jsonb language sql stable security definer as $$
   select jsonb_build_object('as_of', (select max(d) from cloud.nights), 'tables', (select jsonb_agg(jsonb_build_object('t', tbl, 'n', c)) from (select tbl, count(*) c from cloud.versions where died is null group by 1) x)) $$;
 create function mirror_seed(p_tbl text, p_after text, p_size int) returns jsonb language sql stable security definer as $$

@@ -2,10 +2,10 @@
 //   GET  /                         ⇒ index_web.html محقون فيه window.__SUPA_PUB={url:'http://127.0.0.1:<Port>', anon:'<JWT anon محلي>'} + __AS_EXEC__=''
 //                                    (نفس حقنة دالة Edge «app» حرفياً: قبل أول <title>) وروابط الـCDN العشرة متبدّلة بنسخ محلية /vendor/…
 //   GET  /vendor/{jsdelivr|cdnjs}/… ⇒ الملفات من mirror/vendor/files (fetch.mjs) · /vendor/fonts/css2?family=X ⇒ خطوط جوجل المحلية
-//   *    /rest/v1/…                ⇒ PostgREST المحلي (127.0.0.1:<PostgrestPort>) زي ما هو
+//   *    /rest/v1/…                ⇒ PostgREST المحلي (127.0.0.1:<PostgrestPort>) — بس برمز مستخدم موقّع محلياً وساري (أو واحدة من PreLogin) والبوابة بتوقّعه بسرها
 //   *    /functions/v1/… /storage/v1/… ⇒ متصل: تمرير للسحابة (المفتاح العام المحلي يتبدّل بمفتاح السحابة) · أوفلاين: 503 {offline:true}
 //   GET  /_mirror/status           ⇒ حالة الخدمات (من غير أسرار)
-// كل حاجة على 127.0.0.1 بس + Host لازم 127.0.0.1/localhost (ضد DNS rebinding) زي signer.
+// كل حاجة على 127.0.0.1 بس + Refuse() قبل أي تنفيذ: Host بمنفذ البوابة (ضد DNS rebinding) · Origin غريب أو طلب جاي من موقع تاني ⇒ 403. مفيش CORS لأي موقع.
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -27,20 +27,23 @@ public sealed class GatewayState
     public string LastBackup { get; set; } = "";
     public string Note { get; set; } = "";
     public string UpdateNote { get; set; } = "";     // آخر تحديث تلقائي (واجهة/SQL) — ملاحظة قصيرة للبطاقة
+    public bool RightsKnown { get; set; } = true;    // صلاحيات الدوال وصلت من السحابة؟ لأ ⇒ الشاشات مقفولة بعد الدخول (الافتراضي المنع)
     public int SqlFailed { get; set; }               // ملفات ترحيل فاشلة في mirror.applied (تظهر في البطاقة)
 }
 
 public sealed class Gateway : IAsyncDisposable
 {
-    readonly MirrorConfig _cfg; readonly Func<GatewayState> _st; readonly string _anon; readonly Action<string> _log;
+    readonly MirrorConfig _cfg; readonly Func<GatewayState> _st; readonly LocalSecrets _sec; readonly string _anon; readonly Action<string> _log;
     WebApplication? _app; readonly HttpClient _local, _cloud;
     string _html = "", _htmlVer = ""; byte[] _htmlB = Array.Empty<byte>(); DateTime _htmlMtime; readonly object _hlk = new();
     static readonly HashSet<string> HopHeaders = new(StringComparer.OrdinalIgnoreCase) { "Host", "Connection", "Keep-Alive", "Transfer-Encoding", "TE", "Trailer", "Upgrade", "Proxy-Authorization", "Proxy-Authenticate", "Content-Length", "Accept-Encoding" };
     static readonly HashSet<string> DropResp = new(StringComparer.OrdinalIgnoreCase) { "Transfer-Encoding", "Connection", "Keep-Alive", "Content-Encoding", "Content-Length", "Server", "Alt-Svc" };
 
-    public Gateway(MirrorConfig cfg, string anonJwt, Func<GatewayState> state, Action<string> log)
+    /// <summary>المفتاح العام المحلي للصفحة (الواجهة محتاجة قيمة) — لوحده ما بيفتحش غير دوال PreLogin.</summary>
+    public static string AnonKey(LocalSecrets sec) => LocalJwt.Sign(sec.JwtSecret, "anon", TimeSpan.FromDays(3650));
+    public Gateway(MirrorConfig cfg, LocalSecrets sec, Func<GatewayState> state, Action<string> log)
     {
-        _cfg = cfg; _anon = anonJwt; _st = state; _log = log;
+        _cfg = cfg; _sec = sec; _anon = AnonKey(sec); _st = state; _log = log;
         _local = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false, AutomaticDecompression = DecompressionMethods.None }) { Timeout = TimeSpan.FromSeconds(120) };
         _cloud = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, AutomaticDecompression = DecompressionMethods.All }) { Timeout = TimeSpan.FromSeconds(120) };
     }
@@ -63,9 +66,10 @@ public sealed class Gateway : IAsyncDisposable
     {
         var req = ctx.Request; var res = ctx.Response; var path = req.Path.Value ?? "/";
         res.Headers["X-Content-Type-Options"] = "nosniff";
-        var host = req.Host.Host;
-        if (host != "127.0.0.1" && host != "localhost" && host != "[::1]") { res.StatusCode = 403; await res.WriteAsync("host"); return; }
-        res.Headers["Access-Control-Allow-Origin"] = "*";
+        res.Headers["Cross-Origin-Resource-Policy"] = "same-origin"; res.Headers["Content-Security-Policy"] = "frame-ancestors 'self'";
+        var origin = req.Headers.Origin.ToString();
+        if (Refuse(_cfg.Port, req.Headers.Host.ToString(), origin, req.Headers["Sec-Fetch-Site"].ToString()) is { } why) { res.StatusCode = 403; await res.WriteAsync(why); return; }
+        if (origin.Length > 0) { res.Headers["Access-Control-Allow-Origin"] = origin; res.Headers["Vary"] = "Origin"; }   // العنوان المحلي نفسه بس
         if (req.Method == "OPTIONS")
         {
             res.Headers["Access-Control-Allow-Headers"] = req.Headers["Access-Control-Request-Headers"].ToString() is { Length: > 0 } h ? h : "content-type, apikey, authorization, prefer, x-client-info, range";
@@ -73,13 +77,16 @@ public sealed class Gateway : IAsyncDisposable
         }
         try
         {
+            if (path == "/" && req.Host.Host == "localhost") { res.Redirect(_cfg.LocalUrl + "/"); return; }   // عنوان واحد للصفحة ⇒ كل نداءاتها same-origin
             if (path == "/" || path == "/index.html" || path == "/index_web.html") { await ServeHtml(ctx); return; }
             if (path == "/favicon.ico") { res.StatusCode = 204; return; }
             if (path.StartsWith("/vendor/")) { await ServeVendor(ctx, path[8..]); return; }
             if (path == "/_mirror/status") { await Json(res, 200, Status()); return; }
-            if (path.StartsWith("/rest/v1/") && IsWrite(req.Method, path[9..]))
+            var rest = path.StartsWith("/rest/v1/", StringComparison.Ordinal) ? RestToken(req, path) : null;
+            if (rest == "") { res.Headers["Cache-Control"] = "no-store"; await Json(res, 401, new { code = "PGRST301", message = "سجّل الدخول الأول", details = (string?)null, hint = (string?)null }); return; }
+            if (rest != null && IsWrite(req.Method, path[9..]))
             { await Json(res, 400, new { code = "P0001", message = ReadOnlyMsg, details = (string?)null, hint = (string?)null }); return; }   // P0001 = رسالة شغل ⇒ الواجهة بتعرضها زي ما هي
-            if (path.StartsWith("/rest/v1/")) { await Proxy(ctx, _local, "http://127.0.0.1:" + _cfg.PostgrestPort + path[8..], false); return; }
+            if (rest != null) { await Proxy(ctx, _local, "http://127.0.0.1:" + _cfg.PostgrestPort + req.Path.ToUriComponent()[8..], rest); return; }
             if (path.StartsWith("/functions/v1/") || path.StartsWith("/storage/v1/"))
             {
                 var st = _st();
@@ -87,7 +94,7 @@ public sealed class Gateway : IAsyncDisposable
                 { await Json(res, 200, new { v = HtmlVersion(), min = "", local = true }); return; }   // الواجهة بتسأل رقم الإصدار عند الإقلاع — أوفلاين: إصدار الملف المحلي
                 if (!st.Online || _cfg.CloudUrl.Length == 0)
                 { res.Headers["Cache-Control"] = "no-store"; await Json(res, 503, new { ok = false, offline = true, error = "offline", msg = "النسخة المحلية للعرض بس — الخدمة دي محتاجة إنترنت" }); return; }
-                await Proxy(ctx, _cloud, _cfg.CloudUrl.TrimEnd('/') + path, true); return;
+                await Proxy(ctx, _cloud, _cfg.CloudUrl.TrimEnd('/') + req.Path.ToUriComponent(), null); return;
             }
             res.StatusCode = 404; await res.WriteAsync("not found");
         }
@@ -96,6 +103,26 @@ public sealed class Gateway : IAsyncDisposable
             _log("البوابة: " + path + " ⇒ " + e.GetType().Name + " " + Trim(e.Message));
             if (!res.HasStarted) { res.StatusCode = 502; await Json(res, 502, new { ok = false, error = "upstream", msg = Trim(e.Message) }); }
         }
+    }
+    // ── مين مسموح له ──
+    /// <summary>الدوال اللي الواجهة بتناديها بالمفتاح العام قبل ما يبقى فيه رمز مستخدم (كل نداءات «Bearer + anon» في index_web.html) — نفس القائمة في db/97_lockdown.sql.</summary>
+    public static readonly string[] PreLogin = { "app_login", "app_store_info", "app_dev_resume", "app_dev_revoke" };
+    /// <summary>سبب الرفض أو null. المتصفح بيبعت Origin مع كل POST وSec-Fetch-Site مع كل طلب (حتى الصور والـscripts من غير preflight)، والصفحة نفسها ما بتبعتش غير same-origin/none.</summary>
+    public static string? Refuse(int port, string host, string origin, string fetchSite)
+    {
+        string a = "127.0.0.1:" + port, b = "localhost:" + port;
+        if (!host.Equals(a, StringComparison.Ordinal) && !host.Equals(b, StringComparison.OrdinalIgnoreCase)) return "host";
+        if (origin.Length > 0 && origin != "http://" + a && origin != "http://" + b) return "origin";
+        if (fetchSite.Length > 0 && fetchSite != "same-origin" && fetchSite != "none") return "site";
+        return null;
+    }
+    /// <summary>الرمز اللي هيروح لـPostgREST (بتوقيع سر البوابة) — "" = مرفوض.</summary>
+    string RestToken(HttpRequest req, string path)
+    {
+        var h = req.Headers.Authorization.ToString(); var tok = h.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? h[7..].Trim() : "";
+        if (LocalJwt.VerifyUser(_sec.JwtSecret, tok, out _)) return LocalJwt.Resign(_sec.GatewaySecret, tok);
+        return (h.Length == 0 || tok == _anon) && req.Method == "POST" && path.StartsWith("/rest/v1/rpc/", StringComparison.Ordinal) && PreLogin.Contains(path[13..])
+            ? LocalJwt.Sign(_sec.GatewaySecret, "anon", TimeSpan.FromMinutes(1)) : "";
     }
     // ── قراءة فقط (المرحلة 1): أي كتابة على القاعدة المحلية كانت هتبان «اتحفظت» وتضيع مع أول مزامنة ⇒ بتترفض برسالة واضحة. الكتابة أوفلاين مرحلة لاحقة (طابور). ──
     public const string ReadOnlyMsg = "النسخة المحلية للعرض بس — سجّل ده من البرنامج الأونلاين لما النت يرجع";
@@ -115,7 +142,7 @@ public sealed class Gateway : IAsyncDisposable
     object Status()
     {
         var s = _st();
-        return new { ok = true, app = "SmartManagerMirror", ver = MirrorConfig.Version, mode = _cfg.Mode, online = s.Online, pg = s.PgUp, postgrest = s.PostgrestUp, updateNote = s.UpdateNote, sqlFailed = s.SqlFailed, lastSync = s.LastSync, lastBackup = s.LastBackup, htmlVer = HtmlVersion(), note = s.Note, url = _cfg.LocalUrl };
+        return new { ok = true, app = "SmartManagerMirror", ver = MirrorConfig.Version, mode = _cfg.Mode, online = s.Online, pg = s.PgUp, postgrest = s.PostgrestUp, updateNote = s.UpdateNote, sqlFailed = s.SqlFailed, lastSync = s.LastSync, lastBackup = s.LastBackup, htmlVer = HtmlVersion(), rights = s.RightsKnown, note = s.Note, url = _cfg.LocalUrl };
     }
     static async Task Json(HttpResponse res, int status, object o)
     {
@@ -213,8 +240,8 @@ public sealed class Gateway : IAsyncDisposable
     }
 
     // ── التمرير (PostgREST محلي / السحابة) ──
-    async Task Proxy(HttpContext ctx, HttpClient client, string target, bool toCloud)
-    {
+    async Task Proxy(HttpContext ctx, HttpClient client, string target, string? restToken)
+    {   // restToken = رمز البوابة لـPostgREST المحلي · null = تمرير للسحابة
         var req = ctx.Request; var qs = req.QueryString.HasValue ? req.QueryString.Value : "";
         using var up = new HttpRequestMessage(new HttpMethod(req.Method), target + qs);
         if (req.ContentLength is > 0 || req.Headers.ContainsKey("Transfer-Encoding"))
@@ -226,11 +253,13 @@ public sealed class Gateway : IAsyncDisposable
         foreach (var h in req.Headers)
         {
             if (HopHeaders.Contains(h.Key) || h.Key.Equals("Content-Type", StringComparison.OrdinalIgnoreCase) || h.Key.StartsWith("Sec-", StringComparison.OrdinalIgnoreCase) || h.Key.Equals("Origin", StringComparison.OrdinalIgnoreCase) || h.Key.Equals("Referer", StringComparison.OrdinalIgnoreCase)) continue;
-            var vals = h.Value.ToArray();
+            var vals = h.Value.ToArray(); var toCloud = restToken == null;
+            if (!toCloud && (h.Key.Equals("apikey", StringComparison.OrdinalIgnoreCase) || h.Key.Equals("Authorization", StringComparison.OrdinalIgnoreCase))) continue;
             if (toCloud && (h.Key.Equals("apikey", StringComparison.OrdinalIgnoreCase) || (h.Key.Equals("Authorization", StringComparison.OrdinalIgnoreCase) && vals.Length == 1 && vals[0] == "Bearer " + _anon)))
                 vals = h.Key.Equals("apikey", StringComparison.OrdinalIgnoreCase) ? new[] { _cfg.CloudAnon } : new[] { "Bearer " + _cfg.CloudAnon };   // المفتاح المحلي ما يعنيش حاجة للسحابة
             if (!up.Headers.TryAddWithoutValidation(h.Key, vals) && up.Content != null) up.Content.Headers.TryAddWithoutValidation(h.Key, vals);
         }
+        if (restToken != null) up.Headers.TryAddWithoutValidation("Authorization", "Bearer " + restToken);
         using var r = await client.SendAsync(up, HttpCompletionOption.ResponseHeadersRead, ctx.RequestAborted);
         var res = ctx.Response; res.StatusCode = (int)r.StatusCode;
         foreach (var h in r.Headers.Concat(r.Content.Headers)) if (!DropResp.Contains(h.Key) && !h.Key.StartsWith("Access-Control-", StringComparison.OrdinalIgnoreCase)) res.Headers[h.Key] = h.Value.ToArray();

@@ -22,7 +22,7 @@ public sealed class CloudSync
         using var api = new CloudApi(_cfg);
         var auth = new MirrorAuth(api, _sec, secretsSave, _log);
         var src = new CloudDeltaSource(api, auth, _log);
-        bool schemaDone = false; int seedRows = 0, left = 0, days = 0; SchemaSync.Result? ss = null;
+        bool schemaDone = false; int seedRows = 0, left = 0, days = 0; SchemaSync.Result? ss = null; var rightsDone = false;
         try
         {
             if (withSchema && _cfg.SchemaFromCloud && await StateAsync("schema_seed") == null)
@@ -67,12 +67,31 @@ public sealed class CloudSync
             if (!schemaDone && withSchema && await SchemaSyncDueAsync(cloudVer, forceSchemaSync))
             {
                 ss = await new SchemaSync(_conn, _log).RunAsync(src, ct);
+                rightsDone = await PullRightsAsync(src, ct);
                 await SetStateAsync("schema_sync", new { at = DateTime.UtcNow, ver = cloudVer, changed = ss.Changed, failed = ss.Failed, failures = ss.Failures.Take(20) });
             }
+            if (!rightsDone && (schemaDone || !await new DbInit(_cfg, _sec, _log).RightsKnownAsync())) await PullRightsAsync(src, ct);
             await DbInit.EnsureLocalAsync(_cfg, _sec);
             return new Result(schemaDone, seedRows, left, days, src.Calls, null, ss);
         }
-        catch (Exception e) { _log("المزامنة السحابية: " + e.Message); return new Result(schemaDone, seedRows, left, days, src.Calls, e.Message, ss); }
+        catch (Exception e)
+        {
+            _log("المزامنة السحابية: " + e.Message);
+            try { await DbInit.EnsureLocalAsync(_cfg, _sec); } catch (Exception e2) { _log("قفل الصلاحيات: " + e2.Message); }   // وقفت في النص ⇒ اللي اتعمل ياخد نفس القفل
+            return new Result(schemaDone, seedRows, left, days, src.Calls, e.Message, ss);
+        }
+    }
+
+    /// <summary>صلاحيات الدوال والجداول الحقيقية (mirror_schema نوع acl) ⇒ mirror.acl. السحابة ما تعرفش النوع ده (22023) أو ردّت فاضي ⇒ اللي عندنا بيفضل، ولو مفيش: كل حاجة بعد الدخول مقفولة.</summary>
+    public async Task<bool> PullRightsAsync(CloudDeltaSource src, CancellationToken ct)
+    {
+        List<(string n, string d)> items;
+        try { items = await src.SchemaAsync("acl", ct, 1000); } catch (CloudApiException e) when (e.Code == "22023") { items = new(); }
+        if (items.Count == 0) { _log("⚠ السحابة لسه ما بتبعتش صلاحيات الدوال — الافتراضي المنع: الدخول شغال والشاشات مقفولة لحد ما تتضاف"); return false; }
+        await using var c = new NpgsqlConnection(_conn); await c.OpenAsync(ct); await using var tx = await c.BeginTransactionAsync(ct);
+        await using (var cmd = new NpgsqlCommand("create schema if not exists mirror; create table if not exists mirror.acl (obj text primary key, priv jsonb not null); delete from mirror.acl;", c, tx)) await cmd.ExecuteNonQueryAsync(ct);
+        await using (var cmd = new NpgsqlCommand("insert into mirror.acl (obj, priv) select o, p::jsonb from unnest($1::text[], $2::text[]) x (o, p) on conflict (obj) do nothing", c, tx)) { cmd.Parameters.AddWithValue(items.Select(i => i.n).ToArray()); cmd.Parameters.AddWithValue(items.Select(i => i.d).ToArray()); await cmd.ExecuteNonQueryAsync(ct); }
+        await tx.CommitAsync(ct); _log($"صلاحيات السحابة: {items.Count} دالة وجدول"); return true;
     }
 
     async Task<bool> SchemaSyncDueAsync(string cloudVer, bool force)

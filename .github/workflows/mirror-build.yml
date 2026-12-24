@@ -75,6 +75,7 @@ jobs:
           $env:SMM_CONFIG = "C:\fakecloud\mirror.json"; $anon = & "$env:RUNNER_TEMP\host\mirror-host.exe" anon; $env:SMM_CONFIG = ""
           $psql = "$env:APP\pgsql\bin\psql.exe"
           node mirror\tests\e2e_app.cjs --app $env:TESTAPP --cloud http://127.0.0.1:19900 --shots shots --backup "$env:RUNNER_TEMP\نسخ احتياطية" `
+            --rest "`"$env:RUNNER_TEMP\host\mirror-host.exe`" postgrest --as-cloud" --rest-config C:\fakecloud\mirror.json `
             --fake "node mirror\tests\fake_cloud.cjs --ver 4.999 --anon $anon" `
             --delta "`"$psql`" -h 127.0.0.1 -p 5933 -U postgres -d smp_local -qXAt -v ON_ERROR_STOP=1 -c `"select cloud.next_day()`""
           exit $LASTEXITCODE

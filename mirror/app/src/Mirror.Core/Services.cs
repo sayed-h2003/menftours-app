@@ -94,27 +94,27 @@ public sealed class PostgresService
     }
 }
 
-/// <summary>PostgREST الأصلي (ملف واحد): db-anon-role=anon · jwt-secret = السر المحلي · schemas = public.</summary>
+/// <summary>PostgREST الأصلي (ملف واحد): jwt-secret = سر البوابة ومن غير دور anon ⇒ اللي يناديه مباشرة على منفذه بياخد 401. (anonRole = تشغيل السحابة الوهمية في الاختبار بس)</summary>
 public sealed class PostgrestService : IDisposable
 {
     readonly MirrorConfig _cfg; readonly Action<string> _log; Process? _p; string? _confPath;
     public PostgrestService(MirrorConfig cfg, Action<string> log) { _cfg = cfg; _log = log; }
     public bool Up => Proc.PortOpen(_cfg.PostgrestPort);
-    public static string Conf(MirrorConfig cfg, string authenticatorPw, string jwtSecret) =>
+    public static string Conf(MirrorConfig cfg, string authenticatorPw, string jwtSecret, bool anonRole = false) =>
         "# Local Mirror - generated; do not edit (regenerated on every start)\n" +
         $"db-uri = \"postgres://authenticator:{Uri.EscapeDataString(authenticatorPw)}@127.0.0.1:{cfg.PgPort}/{cfg.DbName}\"\n" +
-        "db-schemas = \"public\"\ndb-anon-role = \"anon\"\ndb-extra-search-path = \"public, extensions\"\n" +
+        "db-schemas = \"public\"\n" + (anonRole ? "db-anon-role = \"anon\"\n" : "") + "db-extra-search-path = \"public, extensions\"\n" +
         $"jwt-secret = \"{jwtSecret}\"\njwt-role-claim-key = \".role\"\n" +
         $"server-host = \"127.0.0.1\"\nserver-port = {cfg.PostgrestPort}\n" +
         "db-pool = 10\ndb-pool-acquisition-timeout = 10\nlog-level = \"error\"\n";
-    public async Task<bool> StartAsync(string authenticatorPw, string jwtSecret)
+    public async Task<bool> StartAsync(string authenticatorPw, string jwtSecret, bool anonRole = false)
     {
         if (_p is { HasExited: false } && Up) return true;
         KillOrphans();
         if (Up) { var np = Proc.FreePort(_cfg.PostgrestPort + 1, _cfg.Port, _cfg.PgPort); _log($"المنفذ {_cfg.PostgrestPort} مشغول ببرنامج تاني — هنستخدم {np}"); _cfg.PostgrestPort = np; _cfg.Save(); }
         var dir = Path.Combine(_cfg.BaseDir, "data"); Directory.CreateDirectory(dir);
         _confPath = Path.Combine(dir, "postgrest.conf");
-        await File.WriteAllTextAsync(_confPath, Conf(_cfg, authenticatorPw, jwtSecret));
+        await File.WriteAllTextAsync(_confPath, Conf(_cfg, authenticatorPw, jwtSecret, anonRole));
         if (!OperatingSystem.IsWindows()) { try { File.SetUnixFileMode(_confPath, UnixFileMode.UserRead | UnixFileMode.UserWrite); } catch { } }
         var psi = new ProcessStartInfo(_cfg.PostgrestExe()) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, RedirectStandardOutput = true };
         psi.ArgumentList.Add(_cfg.Tool(_confPath));

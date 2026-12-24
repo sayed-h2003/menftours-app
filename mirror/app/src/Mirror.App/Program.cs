@@ -172,7 +172,7 @@ sealed class MainForm : Form
     readonly ListBox _log = new() { Dock = DockStyle.Fill, IntegralHeight = false, HorizontalScrollbar = true, BorderStyle = BorderStyle.None, BackColor = Theme.LogBg, ForeColor = Theme.Muted, Font = Theme.Log };
     readonly System.Windows.Forms.Timer _t = new() { Interval = 5000 };
     readonly System.Windows.Forms.Timer _verTimer = new() { Interval = 10 * 60 * 1000 };   // فحص إصدار السحابة مقابل الواجهة المحلية كل 10 دقايق
-    readonly PostgresService _pg; readonly PostgrestService _pr; readonly OnlineMonitor _online; Gateway? _gw; Scheduler? _sched; readonly string _anon; readonly GatewayState _state = new();
+    readonly PostgresService _pg; readonly PostgrestService _pr; readonly OnlineMonitor _online; Gateway? _gw; Scheduler? _sched; readonly GatewayState _state = new();
     readonly Button _bStart, _bStop, _bOpen; readonly string _logPath; AppWindow? _appWin; EventWaitHandle? _showEv;
 
     public MainForm(MirrorConfig cfg, bool startHidden)
@@ -181,7 +181,6 @@ sealed class MainForm : Form
         Text = Theme.Name + " " + MirrorConfig.Version; ClientSize = Theme.Fit(900, 740); MinimumSize = new Size(Math.Min(P(760), Width), Math.Min(P(560), Height));
         _logPath = Path.Combine(cfg.BaseDir, "mirror.log");
         _sec = LocalSecrets.LoadOrCreate(Path.Combine(cfg.BaseDir, "secrets.dat"), new Dpapi(), Log);
-        _anon = LocalJwt.Sign(_sec.JwtSecret, "anon", TimeSpan.FromDays(3650));
         _pg = new PostgresService(cfg, Log); _pr = new PostgrestService(cfg, Log);
         _online = new OnlineMonitor(cfg, on => { Log(on ? "🟢 متصل بالسحابة" : "🔴 أوفلاين — النسخة المحلية للعرض بس"); try { if (IsHandleCreated) BeginInvoke(new Action(Paint2)); } catch { }
             // الجهاز اتفتح من غير نت والمزامنة اتأجّلت ⇒ تتعمل أول ما النت يرجع (مش بكرة)
@@ -272,10 +271,10 @@ sealed class MainForm : Form
                 if (!cloud) { Log("تطبيق ملفات الترحيل (supabase/NNN_*.sql) — ممكن ياخد دقايق…"); var r = await init.ApplyNewAsync(); Log($"ملفات الترحيل: {r.Ok} اتطبّق · {r.Failed} فشل (بيتعاد تلقائياً بعد المزامنة الأولى)"); }
             }
             else if (!CloudSync.Configured(_cfg, _sec)) { var r = await init.ApplyNewAsync(); if (r.Ok + r.Failed > 0) Log($"ملفات ترحيل جديدة: {r.Ok} اتطبّق · {r.Failed} فشل"); }
-            await DbInit.EnsureLocalAsync(_cfg, _sec);
+            await DbInit.EnsureLocalAsync(_cfg, _sec); _state.RightsKnown = await init.RightsKnownAsync();
             if (_state.LastSync.Length == 0) _state.LastSync = await init.LastSyncAsync();
-            if (!await _pr.StartAsync(_sec.AuthenticatorPw, _sec.JwtSecret)) { SetupFailed(); return; }
-            if (_gw == null) { _gw = new Gateway(_cfg, _anon, State, Log); await _gw.StartAsync(); }
+            if (!await _pr.StartAsync(_sec.AuthenticatorPw, _sec.GatewaySecret)) { SetupFailed(); return; }
+            if (_gw == null) { _gw = new Gateway(_cfg, _sec, State, Log); await _gw.StartAsync(); }
             _online.Start();
             if (CloudSync.Configured(_cfg, _sec) && !await init.SchemaSeededAsync())
             {
@@ -312,7 +311,7 @@ sealed class MainForm : Form
             var bs = new BackupService(_cfg, _sec, Log); var r = await bs.RestoreAsync(file);
             if (!r.Ok) { Theme.Ask(this, "الاسترجاع ما نجحش: " + r.Msg, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
             if (Theme.Ask(this, $"النسخة سليمة: {r.Tables} جدول فيهم {r.Rows:N0} صف.\n\nتستخدمها بدل البيانات اللي على الجهاز دلوقتي؟\n(ده على الجهاز ده بس — البرنامج الأونلاين ما بيتغيّرش، والبيانات الحالية بتفضل محفوظة.)", "استرجاع نسخة") != DialogResult.Yes) { Log("الاسترجاع: النسخة سليمة واتسابت من غير تبديل"); return; }
-            _pr.Stop(); var (ok, msg) = await bs.SwapAsync(); await _pr.StartAsync(_sec.AuthenticatorPw, _sec.JwtSecret);
+            _pr.Stop(); var (ok, msg) = await bs.SwapAsync(); await _pr.StartAsync(_sec.AuthenticatorPw, _sec.GatewaySecret);
             Theme.Ask(this, ok ? "تم — النسخة المسترجعة هي اللي شغالة دلوقتي." : "التبديل ما نجحش والبيانات زي ما هي: " + msg, Text, MessageBoxButtons.OK, ok ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
         }
         catch (Exception e) { Log("الاسترجاع: " + e.Message); }
@@ -329,7 +328,7 @@ sealed class MainForm : Form
                 // المرحلة 2: السحابة عبر mirror_pull — مخطط (أول مرة) ⇒ بذرة بميزانية ⇒ فرق الأيام
                 if (!_online.Online && !await _online.CheckAsync()) { Log(manual ? "المزامنة: أوفلاين دلوقتي — هتتعمل أول ما النت يرجع" : "المزامنة الليلية: أوفلاين — اتأجّلت"); return; }
                 var r = await new CloudSync(_cfg, _sec, Log).RunAsync(SaveSecrets, seedBudget: manual ? _cfg.SeedRowsPerRun * 3 : null, cloudVer: _online.CloudVersion);
-                if (r.Error == null) { _state.LastSync = Scheduler.NowCairo().ToString("yyyy-MM-dd HH:mm"); await new DbInit(_cfg, _sec, Log).MarkSyncAsync(_state.LastSync); Log($"المزامنة ✓ بذرة {r.SeedRows} صف · {r.Days} يوم فرق · {r.Calls} نداء" + (r.SeedTablesLeft > 0 ? $" · {r.SeedTablesLeft} جدول لسه" : "") + (r.Schema != null ? $" · مخطط: {r.Schema.Changed} متغيّر/{r.Schema.Failed} فشل" : "")); if (r.Schema != null) { _state.SqlFailed = r.Schema.Failed; _state.UpdateNote = r.Schema.Failed > 0 ? "مخطط: " + string.Join(" · ", r.Schema.Failures.Take(2)) : _state.UpdateNote; } if (_cfg.BackupAfterSync && !manual) _ = RunBackupAsync(false); _ = RunUpdateAsync("بعد المزامنة"); }
+                if (r.Error == null) { _state.LastSync = Scheduler.NowCairo().ToString("yyyy-MM-dd HH:mm"); var di = new DbInit(_cfg, _sec, Log); await di.MarkSyncAsync(_state.LastSync); _state.RightsKnown = await di.RightsKnownAsync(); Log($"المزامنة ✓ بذرة {r.SeedRows} صف · {r.Days} يوم فرق · {r.Calls} نداء" + (r.SeedTablesLeft > 0 ? $" · {r.SeedTablesLeft} جدول لسه" : "") + (r.Schema != null ? $" · مخطط: {r.Schema.Changed} متغيّر/{r.Schema.Failed} فشل" : "")); if (r.Schema != null) { _state.SqlFailed = r.Schema.Failed; _state.UpdateNote = r.Schema.Failed > 0 ? "مخطط: " + string.Join(" · ", r.Schema.Failures.Take(2)) : _state.UpdateNote; } if (_cfg.BackupAfterSync && !manual) _ = RunBackupAsync(false); _ = RunUpdateAsync("بعد المزامنة"); }
                 else if (manual && !_quit) Theme.Ask(this, r.Error, "المزامنة", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
@@ -404,7 +403,7 @@ sealed class MainForm : Form
         if (InvokeRequired) { try { BeginInvoke(new Action(Paint2)); } catch { } return; }
         _cPg.Set(_pg.Up ? St.Ok : _pg.Initialized ? St.Err : St.Warn, _pg.Up ? "شغالة" : _pg.Initialized ? "واقفة" : "لسه ما اتهيّأتش", "محفوظة جنب البرنامج في فولدر data · منفذ " + _cfg.PgPort);
         _cPr.Set(_pr.Up ? St.Ok : St.Off, _pr.Up ? "شغال" : "واقف", "بتوصّل الشاشة بالبيانات · منفذ " + _cfg.PostgrestPort);
-        _cGw.Set(_gw == null ? St.Off : _state.SqlFailed > 0 ? St.Warn : St.Ok, _gw != null ? (_state.SqlFailed > 0 ? $"شغالة · {_state.SqlFailed} عنصر مخطط/SQL فاشل" : "شغالة") : "واقفة",
+        _cGw.Set(_gw == null ? St.Off : !_state.RightsKnown || _state.SqlFailed > 0 ? St.Warn : St.Ok, _gw != null ? (!_state.RightsKnown ? "شغالة · الشاشات مقفولة (صلاحياتها لسه ما وصلتش من السحابة)" : _state.SqlFailed > 0 ? $"شغالة · {_state.SqlFailed} عنصر مخطط/SQL فاشل" : "شغالة") : "واقفة",
             _cfg.LocalUrl + (_gw != null && _gw.HtmlVersion().Length > 0 ? " · واجهة " + _gw.HtmlVersion() : "") + (_online.CloudVersion.Length > 0 ? " · السحابة " + _online.CloudVersion : "") + (_state.UpdateNote.Length > 0 ? " · " + _state.UpdateNote : ""));
         _cNet.Set(_cfg.CloudUrl.Length == 0 ? St.Warn : _online.Online ? St.Ok : St.Err, _cfg.CloudUrl.Length == 0 ? "مش متضبّطة" : _online.Online ? "متصل" : "أوفلاين",
             _cfg.CloudUrl.Length == 0 ? "افتح «الإعدادات» واكتب رابط البرنامج" : _online.Online ? "بتشتغل أونلاين زي كل يوم، ونسخة الجهاز بتتحدّث كل ليلة" + (_online.CloudVersion.Length > 0 ? " · إصدار السحابة " + _online.CloudVersion : "") : "عرض بس من بيانات الجهاز لحد ما النت يرجع");

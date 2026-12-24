@@ -36,6 +36,7 @@ public sealed class DbInit
         }
         var roles = await Psql("postgres", new[] { "-v", "auth_pw=" + _sec.AuthenticatorPw, "-v", "mirror_pw=" + _sec.MirrorPw, "-f", Path.Combine(_dbDir, "00_roles.sql") }); if (!roles.Ok) { _log("الأدوار: " + roles.Tail); return false; }
         var boot = await Psql(_cfg.DbName, new[] { "-f", Path.Combine(_dbDir, "01_bootstrap.sql") }); if (!boot.Ok) { _log("01_bootstrap: " + boot.Tail); return false; }
+        try { await LockdownAsync(DeltaSync.Conn(_cfg, _sec), _cfg.BaseDir); } catch (Exception e) { _log("97_lockdown: " + e.Message); return false; }   // قبل أي بنية: اللي هيتعمل بعد كده يتولد مقفول
         if (!withBase) { _log("القاعدة المحلية اتعملت — مستنية البنية والبيانات من أول مزامنة"); return true; }
         var baseS = await Psql(_cfg.DbName, new[] { "-f", Path.Combine(_dbDir, "02_base_schema.sql") }); if (!baseS.Ok) { _log("02_base_schema: " + baseS.Tail); return false; }
         _log("القاعدة المحلية اتعملت (" + _cfg.DbName + ") — الأدوار والشيمات والبنية الأساسية");
@@ -46,6 +47,7 @@ public sealed class DbInit
     /// + PostgREST يعيد قراءة الدوال (اتعملت بعد ما اشتغل). بتتعمل بعد كل تشغيل/مزامنة/استرجاع — والكتابة بس لو القيمة مختلفة.</summary>
     public static async Task EnsureLocalAsync(MirrorConfig cfg, LocalSecrets sec)
     {
+        await LockdownAsync(DeltaSync.Conn(cfg, sec), cfg.BaseDir);   // الأول — وفشله بيوقف التشغيل (ما بنفتحش PostgREST على صلاحيات مش مقفولة)
         await using var c = new Npgsql.NpgsqlConnection(DeltaSync.Conn(cfg, sec)); await c.OpenAsync();
         await using (var q = new Npgsql.NpgsqlCommand("select to_regclass('public.app_secrets') is not null", c)) if (await q.ExecuteScalarAsync() is not true) return;
         await using (var u = new Npgsql.NpgsqlCommand("insert into public.app_secrets (k, v) values ('jwt_secret', $1) on conflict (k) do update set v = excluded.v where app_secrets.v is distinct from excluded.v", c)) { u.Parameters.AddWithValue(sec.JwtSecret); await u.ExecuteNonQueryAsync(); }
@@ -53,6 +55,15 @@ public sealed class DbInit
         if (File.Exists(ro)) await using (var g = new Npgsql.NpgsqlCommand(await File.ReadAllTextAsync(ro), c)) await g.ExecuteNonQueryAsync();
         await using (var n = new Npgsql.NpgsqlCommand("notify pgrst, 'reload schema'", c)) await n.ExecuteNonQueryAsync();
     }
+    /// <summary>db/97_lockdown.sql: يسحب كل الصلاحيات ويرجّع المعروف من السحابة (mirror.acl) بس. الملف ناقص ⇒ خطأ (مش سكوت).</summary>
+    public static async Task LockdownAsync(string conn, string baseDir)
+    {
+        var sql = await File.ReadAllTextAsync(Path.Combine(baseDir, "db", "97_lockdown.sql"));
+        await using var c = new Npgsql.NpgsqlConnection(conn); await c.OpenAsync();
+        await using var cmd = new Npgsql.NpgsqlCommand(sql, c) { CommandTimeout = 300 }; await cmd.ExecuteNonQueryAsync();
+    }
+    /// <summary>صلاحيات الدوال وصلت من السحابة؟ (من غيرها الدخول شغال والشاشات مقفولة)</summary>
+    public async Task<bool> RightsKnownAsync() { try { return await ScalarAsync("select exists (select 1 from mirror.acl)") == "t"; } catch { return false; } }
     /// <summary>المخطط جه من السحابة خلاص؟ (قبلها ملفات sql\ ما تتطبّقش فوق قاعدة فاضية)</summary>
     /// <summary>وقت آخر مزامنة ناجحة (القاهرة) — علشان الشاشة تعرضه بعد إعادة الفتح.</summary>
     public async Task<string> LastSyncAsync() { try { return await ScalarAsync("select v #>> '{}' from mirror.state where k = 'last_ok'"); } catch { return ""; } }

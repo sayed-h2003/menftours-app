@@ -19,7 +19,8 @@ public sealed class PlainFileProtector : ISecretProtector
 
 public sealed class LocalSecrets
 {
-    public string JwtSecret { get; set; } = "";        // ≥ 32 بايت hex — PostgREST jwt-secret + توقيع anon JWT المحلي
+    public string JwtSecret { get; set; } = "";        // ≥ 32 بايت hex — توقيع رموز المستخدمين (app_login) والمفتاح العام المحلي — البوابة بتتحقق منه
+    public string GatewaySecret { get; set; } = "";    // سر البوابة ⇔ PostgREST بس: رمز المستخدم لوحده ما بيفتحش منفذ PostgREST مباشرة
     public string AuthenticatorPw { get; set; } = "";  // PostgREST ⇒ Postgres
     public string MirrorPw { get; set; } = "";         // المزامنة والنسخة (دور mirror)
     public string CloudToken { get; set; } = "";       // JWT بدور mirror من mirror_login (12 ساعة) — بيتجدد تلقائياً
@@ -40,6 +41,7 @@ public sealed class LocalSecrets
         else s = new LocalSecrets();
         bool changed = false;
         if (s.JwtSecret.Length < 64) { s.JwtSecret = Hex(RandomNumberGenerator.GetBytes(48)); changed = true; }
+        if (s.GatewaySecret.Length < 64) { s.GatewaySecret = Hex(RandomNumberGenerator.GetBytes(48)); changed = true; }
         if (s.AuthenticatorPw.Length < 24) { s.AuthenticatorPw = Hex(RandomNumberGenerator.GetBytes(18)); changed = true; }
         if (s.MirrorPw.Length < 24) { s.MirrorPw = Hex(RandomNumberGenerator.GetBytes(18)); changed = true; }
         if (changed || !File.Exists(path)) s.Save(path, p);
@@ -69,6 +71,16 @@ public static class LocalJwt
         var sig = B64(HMACSHA256.HashData(Encoding.UTF8.GetBytes(secret), Encoding.ASCII.GetBytes(h + "." + p)));
         return h + "." + p + "." + sig;
     }
+    /// <summary>رمز مستخدم للواجهة: توقيع سليم + دور authenticated + مدة لسه ما خلصتش. أي حاجة تانية (المفتاح العام، دور تاني، من غير exp، نص مكسور) ⇒ false.</summary>
+    public static bool VerifyUser(string secret, string token, out JsonElement payload) => VerifyLive(secret, token, out payload) && payload.TryGetProperty("role", out var r) && r.ValueKind == JsonValueKind.String && r.GetString() == "authenticated";
+    static bool VerifyLive(string secret, string token, out JsonElement payload)
+    {
+        payload = default;
+        try { return Verify(secret, token, out payload) && payload.ValueKind == JsonValueKind.Object && payload.TryGetProperty("exp", out var e) && e.TryGetInt64(out var x) && x > DateTimeOffset.UtcNow.ToUnixTimeSeconds(); }
+        catch (Exception e) when (e is FormatException or JsonException or InvalidOperationException) { return false; }
+    }
+    /// <summary>نفس محتوى الرمز بتوقيع سر تاني (البوابة ⇒ PostgREST) — المدة والصلاحيات زي ما هي.</summary>
+    public static string Resign(string secret, string token) { var b = token[..token.LastIndexOf('.')]; return b + "." + Convert.ToBase64String(HMACSHA256.HashData(Encoding.UTF8.GetBytes(secret), Encoding.ASCII.GetBytes(b))).TrimEnd('=').Replace('+', '-').Replace('/', '_'); }
     public static bool Verify(string secret, string token, out JsonElement payload)
     {
         payload = default;

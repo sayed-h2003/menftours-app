@@ -1,4 +1,4 @@
-# Local Mirror — السحابة الوهمية على ويندوز (اختبار CI بس): Postgres على 5933 + PostgREST على 3902 في فولدر لوحده، من cloud_mini.sql (بنية وبيانات مخترعة).
+# Local Mirror — السحابة الوهمية على ويندوز (اختبار CI بس): Postgres على 5933 في فولدر لوحده (PostgREST بتاعها بيشغّله e2e_app.cjs — عملية بكونسول بتموت مع نهاية خطوة الـworkflow)، من cloud_mini.sql (بنية وبيانات مخترعة).
 param([Parameter(Mandatory)][string]$App, [Parameter(Mandatory)][string]$Dir, [Parameter(Mandatory)][string]$MirrorHost)
 $ErrorActionPreference = "Stop"; $bin = "$App\pgsql\bin"
 $env:SMM_CONFIG = "$Dir\mirror.json"; $env:PGCLIENTENCODING = "UTF8"
@@ -14,7 +14,4 @@ if (-not $p.WaitForExit(90000) -or $p.ExitCode) { Get-Content "$Dir\pg.log" -Tai
 $c = "-h", "127.0.0.1", "-p", "5933", "-U", "postgres", "-qXAt", "-v", "ON_ERROR_STOP=1"
 & "$bin\psql.exe" @c -d postgres -c "create database smp_local"; if ($LASTEXITCODE) { throw "create database" }
 & "$bin\psql.exe" @c -d smp_local -v "auth_pw=$($sec.AuthenticatorPw)" -v "jwt_secret=$($sec.JwtSecret)" -v test_user=mirror_test -v test_pw=mirror123 -f "$PSScriptRoot\cloud_mini.sql"; if ($LASTEXITCODE) { throw "cloud_mini.sql" }
-$env:PATH = "$bin;$env:PATH"
-Start-Process $MirrorHost -ArgumentList "postgrest" -WindowStyle Hidden -RedirectStandardOutput "$Dir\postgrest.out" -RedirectStandardError "$Dir\postgrest.err"
-for ($i = 0; $i -lt 60; $i++) { if ((Test-Path "$Dir\postgrest.out") -and (Get-Content "$Dir\postgrest.out" -Raw) -match "READY") { Write-Host "✔ السحابة الوهمية جاهزة"; return }; Start-Sleep 1 }
-throw "PostgREST السحابة الوهمية ما اشتغلش"
+Write-Host "✔ قاعدة السحابة الوهمية جاهزة"
