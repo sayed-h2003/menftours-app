@@ -37,6 +37,12 @@ public class OffwPureTests
         var root = Path.GetFullPath(Path.Combine(DbDir(), "..", "..")); var f = Path.Combine(root, "supabase", "804_offw.sql"); if (!File.Exists(f)) return;   // الريبو العام من غير ملفات SQL
         static string Rx(string s, string a, string b) { int i = s.IndexOf(a, StringComparison.Ordinal) + a.Length; return s[i..s.IndexOf(b, i, StringComparison.Ordinal)]; }
         Assert.Equal(Rx(File.ReadAllText(Path.Combine(root, "mirror/app/src/Mirror.Core/Offw.cs")), "Soft = new(@\"", "\""), Rx(File.ReadAllText(f), "select t ~ '", "'"));
+        var sql = File.ReadAllText(f); string[] Q(string t) => System.Text.RegularExpressions.Regex.Matches(t, "'([^']+)'").Select(m => m.Groups[1].Value).ToArray();
+        // قايمة السماح في 804 = ok + special (من غير file) في offw_policy.json، بالاسم
+        using var pj = JsonDocument.Parse(File.ReadAllText(Path.Combine(DbDir(), "offw_policy.json"))); var want = pj.RootElement.GetProperty("ok").EnumerateArray().Select(x => x.GetString()!).Concat(pj.RootElement.GetProperty("special").EnumerateObject().Where(x => x.Value.GetString() != "file").Select(x => x.Name)).OrderBy(x => x, StringComparer.Ordinal);
+        Assert.Equal(want, Q(Rx(sql, "function _offw_fns()", "$$;")).OrderBy(x => x, StringComparer.Ordinal));
+        // كل جدول ممنوع على السحابة الجهاز لازم يعرفه، وإلا ورقته تترفض للأبد
+        foreach (var t in Q(Rx(sql, "function _offw_deny(", "$$;")).Concat(Q(Rx(File.ReadAllText(Path.Combine(root, "supabase/782_mirror_live.sql")), "function _mirror_live_skip(", "$$;")))) Assert.Contains(t, Offw.Blind);
     }
     public static string DbDir([System.Runtime.CompilerServices.CallerFilePath] string f = "") => Path.GetFullPath(Path.Combine(Path.GetDirectoryName(f)!, "..", "..", "..", "db"));
     [Fact]

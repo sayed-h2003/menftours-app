@@ -52,6 +52,7 @@
   function item(x) {
     var d = D('it'), st = state(x), h = D('ofr'), p = el('span', '', st[0]); p.className = 'st ' + st[1]; add(h, p, add(D('grow'), el('b', '', '#' + x.ord + ' ' + (x.title || x.fn)))); d.appendChild(h); d.appendChild(D('mut', x.at + ' · ' + x.usr + (x.days >= 3 && x.st !== 'done' && !x.sent ? ' · منذ ' + x.days + ' أيام' : '')));
     if (x.err && !x.sent) d.appendChild(D('msg ' + (st[1] === 'no' ? 'no' : 'wa'), x.err)); (x.finals || []).forEach(function (n) { d.appendChild(D('mut', n[0] === n[1] ? 'الرقم النهائي: ' + n[1] : 'الرقم المؤقت ' + n[0] + ' أصبح ' + n[1])); });
+    if (x.extra) d.appendChild(D('msg wa', 'عدّل الخادم مع هذه الورقة سجلات غير الواردة فيها: ' + x.extra.map(function (e) { var k = (e.k || [])[0] || '', t = e.t === 'store_rows' ? ({ trips: 'رحلة', clients: 'عميل', pilgrims: 'معتمر', acc_payments: 'دفعة', acc_items: 'بند حساب', bookings: 'حجز', movements: 'حركة', gl_accounts: 'حساب' })[k.split('|')[0]] || 'سجل' : TN[e.t] || e.t; return t + (e.n > 1 ? ' (' + e.n + ')' : ''); }).join('، ') + '. راجعها في البرنامج.'));
     if (x.up && x.up.st === 'review' && S.admin) d.appendChild(pickBox(x));
     if (x.st !== 'done') { var a = D('ofr'); a.style.marginTop = '8px'; if (S.admin && x.st === 'pending') a.appendChild(B(view[x.rid] ? 'إخفاء الفروق' : 'عرض الفروق', '', function () { diff(x); }));
       if (S.admin && x.up && /conflict|failed|sending/.test(x.up.st) && S.users.length) { var r = B('إعادة المحاولة', '', function () { upload(true); }); r.disabled = busy || S.up.running; a.appendChild(r); }

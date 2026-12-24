@@ -64,7 +64,10 @@ public sealed partial class Offw
     }
     static void PairCloud(IdMap map, Paper p, Dictionary<string, string[]> pk)
     {
-        using var was = JsonDocument.Parse(p.Made.ToJsonString()); using var now = JsonDocument.Parse((p.Cloud!["made"] ?? new JsonArray()).ToJsonString()); map.Pair(Rows(was.RootElement), Rows(now.RootElement), t => pk.TryGetValue(t, out var k) ? k : Array.Empty<string>());
+        using var was = JsonDocument.Parse(p.Made.ToJsonString()); 
+        // السحابة بترجّع كل صف الأمر كتبه في الجدول، والجهاز سجّل الجديد بس ⇒ صف كان موجود واتعدّل ما يدخلش في المقارنة (العدد كان بيختلف والأرقام تطلع «محتاجة مراجعة»)
+        var born = p.Made.Select(x => x!["t"] + "\0" + x["k"]).ToHashSet(StringComparer.Ordinal); var old = p.Base.Where(b => b![2] != null).Select(b => (t: (string)b![0]!, k: (string)b[1]!)).Where(b => !born.Contains(b.t + "\0" + b.k)).Select(b => b.t + "\0" + map.Key(b.k)).ToHashSet(StringComparer.Ordinal);
+        using var now = JsonDocument.Parse(new JsonArray((p.Cloud!["made"] as JsonArray ?? new()).Where(x => !old.Contains(x!["t"] + "\0" + x["k"])).Select(x => x!.DeepClone()).ToArray()).ToJsonString()); map.Pair(Rows(was.RootElement), Rows(now.RootElement), t => pk.TryGetValue(t, out var k) ? k : Array.Empty<string>());
         using var r0 = JsonDocument.Parse(p.Res?.ToJsonString() ?? "null"); using var r1 = JsonDocument.Parse(p.Cloud["res"]?.ToJsonString() ?? "null"); map.PairRes(r0.RootElement, r1.RootElement);
     }
     /// <summary>خريطة المؤقت ⇐ النهائي من كل ورقة اترفعت (المفتوحة دلوقتي + آخر 30 يوم).</summary>
@@ -79,7 +82,7 @@ public sealed partial class Offw
     async Task<Paper> SentAsync(Paper p, JsonElement r)
     {
         static JsonNode? N(JsonElement r, string k) => r.TryGetProperty(k, out var v) && v.ValueKind is not JsonValueKind.Null ? JsonNode.Parse(v.GetRawText()) : null;
-        var cloud = new JsonObject { ["res"] = N(r, "res"), ["made"] = N(r, "made") ?? new JsonArray(), ["upd"] = N(r, "upd") ?? new JsonArray(), ["at"] = DateTimeOffset.UtcNow.ToString("o") };
+        var cloud = new JsonObject { ["res"] = N(r, "res"), ["made"] = N(r, "made") ?? new JsonArray(), ["upd"] = N(r, "upd") ?? new JsonArray(), ["extra"] = N(r, "extra") ?? new JsonArray(), ["at"] = DateTimeOffset.UtcNow.ToString("o") };
         _jr.Append(new { e = "sent", rid = p.Rid, cloud });   // الملف الأول: لو الجهاز فصل هنا المطابقة عند التشغيل بتكمّلها
         await using var c = new NpgsqlConnection(_conn); await c.OpenAsync(); await using var q = new NpgsqlCommand("update mirror.offw_q set cloud = $2::jsonb, up = null, err = null where rid = $1::uuid", c); q.Parameters.AddWithValue(p.Rid); q.Parameters.AddWithValue(cloud.ToJsonString()); await q.ExecuteNonQueryAsync();
         _log($"أوفلاين: اترفعت ورقة #{p.Ord}"); return p with { Cloud = cloud, Up = null };
@@ -100,13 +103,13 @@ public sealed partial class Offw
     }
     async Task<UpState> UploadCoreAsync(Func<CloudApi> mk, CancellationToken ct)
     {
-        using var api = mk(); int done = 0, total = 0; UpState End(string st, string msg, long ord = 0) => new(true, done, total, ord, st, msg);
+        using var api = mk(); int done = 0, total = 0; bool extra = false; UpState End(string st, string msg, long ord = 0) => new(true, done, total, ord, st, msg);
         for (int round = 0; round < 20; round++)   // ورقة اتسجّلت وإحنا بنرفع ⇒ لفة كمان
         {
             var all = await PapersAsync("st in ('pending', 'stuck')", ct); if (all.Count == 0) return End("ok", "لا توجد أوراق في انتظار الرفع.");
             if (all.FirstOrDefault(p => p.St == "stuck") is { } sk) return End("wait", "توجد أوراق تنتظر المزامنة لإعادة تطبيقها على الجهاز. نفّذ المزامنة أولاً ثم أعد الرفع.", sk.Ord);
             var left = all.Where(p => p.Cloud == null).ToList(); total = Math.Max(total, done + left.Count);
-            if (left.Count == 0) { if (await FinishAsync(ct)) return End("ok", done > 0 ? $"رُفعت {done} ورقة بنجاح." : "اكتمل الرفع."); continue; }
+            if (left.Count == 0) { if (await FinishAsync(ct)) return End("ok", done > 0 ? $"رُفعت {done} ورقة بنجاح." + (extra ? " عُدّلت معها على الخادم سجلات أخرى، راجع التنبيه على الأوراق أدناه." : "") : "اكتمل الرفع."); continue; }
             Dictionary<string, string[]> pk; await using (var c = new NpgsqlConnection(_conn)) { await c.OpenAsync(ct); pk = await PksAsync(c, ct); }
             // اللي اتبعت قبل كده والرد ضاع
             foreach (var g in left.GroupBy(p => p.Usr))
@@ -129,13 +132,13 @@ public sealed partial class Offw
                 if (Token(p.Usr) is not { } tok) return End("login", $"الورقة رقم {p.Ord} مسجّلة باسم «{p.Usr}». سجّل الدخول بحسابه لمتابعة الرفع.", p.Ord);
                 var pick = p.Up?["pick"] is JsonObject pj ? pj.ToDictionary(x => x.Key, x => x.Value!.GetValue<bool>()) : null; var (args, unsure) = map.Apply(p.Args, pick);
                 if (unsure.Count > 0) { var m = "في الورقة رقم قد يكون مؤقتاً. راجعه قبل الرفع."; await SetUpAsync(p.Rid, new { st = "review", nums = unsure.Take(50).Select(u => new { path = u.Path, old = u.Old, @new = u.New }) }, m); return End("review", m, p.Ord); }
-                var bas = new JsonArray(p.Base.Select(b => (JsonNode)new JsonArray((string)b![0]!, map.Key((string)b[1]!), b[2]?.DeepClone(), b[3]?.DeepClone())).ToArray());
-                var body = new JsonObject { ["rid"] = p.Rid, ["fn"] = p.Fn, ["args"] = args, ["base"] = bas, ["del"] = await DelsAsync(p.Rid, ct), ["tabs"] = new JsonArray(p.Made.Select(m => (string)m!["t"]!).Distinct().Select(t => (JsonNode)JsonValue.Create(t)!).ToArray()), ["at"] = p.At, ["device"] = "local", ["title"] = p.Title };
+                var bas = new JsonArray(p.Base.Where(b => !Blind.Contains((string)b![0]!)).Select(b => (JsonNode)new JsonArray((string)b![0]!, map.Key((string)b[1]!), b[2]?.DeepClone(), b[3]?.DeepClone())).ToArray());
+                var body = new JsonObject { ["rid"] = p.Rid, ["fn"] = p.Fn, ["args"] = NoVer(args), ["base"] = bas, ["del"] = await DelsAsync(p.Rid, ct), ["tabs"] = new JsonArray(p.Made.Select(m => (string)m!["t"]!).Distinct().Where(t => !Blind.Contains(t)).Select(t => (JsonNode)JsonValue.Create(t)!).ToArray()), ["at"] = p.At, ["device"] = "local", ["title"] = p.Title };
                 _jr.Append(new { e = "sending", rid = p.Rid }); await SetUpAsync(p.Rid, new { st = "sending", pick }, null);
                 try
                 {
                     using var d = await api.RpcAsync("offw_push", new { p = body }, tok, CancellationToken.None); var r = d.RootElement;
-                    if (r.TryGetProperty("ok", out var ok) && ok.ValueKind == JsonValueKind.True) { p = await SentAsync(p, r); done++; PairCloud(map, p, pk); continue; }
+                    if (r.TryGetProperty("ok", out var ok) && ok.ValueKind == JsonValueKind.True) { p = await SentAsync(p, r); done++; extra |= p.Cloud!["extra"] is JsonArray { Count: > 0 }; PairCloud(map, p, pk); continue; }
                     var cm = "تغيّر السجل على الخادم بعد كتابة الورقة. لم يُسجَّل شيء. راجع الفروق ثم ألغِ الورقة أو أعد كتابتها."; _jr.Append(new { e = "back", rid = p.Rid });
                     await SetUpAsync(p.Rid, new { st = "conflict", conflict = r.TryGetProperty("conflict", out var cf) ? JsonNode.Parse(cf.GetRawText()) : null, pick }, cm); return End("conflict", cm, p.Ord);
                 }
@@ -158,8 +161,13 @@ public sealed partial class Offw
     {
         await using var c = new NpgsqlConnection(_conn); await c.OpenAsync(ct); await using var tx = await c.BeginTransactionAsync(ct); await LockDirtyAsync(c, tx, ct);
         await using (var q = new NpgsqlCommand("select count(*) from mirror.offw_q where st in ('pending', 'stuck') and cloud is null", c, tx)) if ((long)(await q.ExecuteScalarAsync(ct))! > 0) return false;
-        var sent = await PapersAsync("st = 'pending' and cloud is not null", ct); var pk = await PksAsync(c, ct); await UndoAsync(c, tx, null, 0);
+        var sent = await PapersAsync("st = 'pending' and cloud is not null", ct); var pk = await PksAsync(c, ct);
+        // جداول السحابة ما بترجّعهاش (إعدادات) ⇒ قيمة الورقة تفضل على الجهاز لحد المزامنة، بدل ما ترجع للقديم
+        var keep = new List<(string t, string? a)>(); await using (var q = new NpgsqlCommand("select distinct on (x.t, x.k) x.t, x.a::text from mirror.offw_chg x join mirror.offw_q q using (rid) where q.st = 'pending' and x.t = any ($1) order by x.t, x.k, x.id desc", c, tx))
+        { q.Parameters.AddWithValue(Blind.Except(_cfg.ExcludeTables).ToArray()); await using var r = await q.ExecuteReaderAsync(ct); while (await r.ReadAsync(ct)) keep.Add((r.GetString(0), r.IsDBNull(1) ? null : r.GetString(1))); }
+        await UndoAsync(c, tx, null, 0);
         await Exec(c, tx, "set local session_replication_role = replica; set local search_path = public, extensions; set local timezone = 'UTC'", ct); var ds = new DeltaSync(_conn, _cfg.ExcludeTables, _log); var map = new IdMap(); var notes = new List<string>();
+        foreach (var g in keep.Where(x => x.a != null).GroupBy(x => x.t)) if (await ds.MetaPublicAsync(c, tx, g.Key) is { pk.Length: > 0 } km) { using var d = JsonDocument.Parse("[" + string.Join(",", g.Select(x => x.a)) + "]"); await ds.UpsertPublicAsync(c, tx, g.Key, km, d.RootElement.EnumerateArray().ToList(), notes); }
         foreach (var p in sent)
         {
             var put = p.Cloud!["made"]!.AsArray().Concat(p.Cloud["upd"] as JsonArray ?? new()).Where(x => x!["a"] is JsonObject && !IsSoft((string)x["t"]!, (string)x["k"]!)).GroupBy(x => (string)x!["t"]!).ToDictionary(g => g.Key, g => g.GroupBy(x => (string)x!["k"]!).Select(x => x.Last()).ToList());   // صف اتمسح واتكتب تاني بيظهر في الاتنين
