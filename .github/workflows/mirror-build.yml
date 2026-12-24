@@ -26,6 +26,8 @@ jobs:
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: 8.0.x }
       - uses: actions/cache@v4
@@ -63,6 +65,10 @@ jobs:
           $env:SMM_TEST_CONN = "Host=127.0.0.1;Port=5933;Database=unit_t;Username=postgres"
           dotnet test mirror\app\tests\Mirror.Tests\Mirror.Tests.csproj
           exit $LASTEXITCODE
+      - name: فتح منفذ فحص WebView2 (جهاز الاختبار بس — البرنامج نفسه مفيهوش)
+        run: |
+          $k = "HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments"
+          New-Item -Force $k | Out-Null; New-ItemProperty -Force $k -Name "SmartManagerMirror.exe" -Value "--remote-debugging-port=9222 --remote-allow-origins=*" | Out-Null
       - name: تشغيل البرنامج فعلاً (أول تشغيل، مزامنة، نسخة واسترجاع، أوفلاين، خروج)
         timeout-minutes: 15
         run: |
