@@ -97,8 +97,26 @@ public sealed class CloudDeltaSource : IDeltaSource
     {
         while (true)
         {
-            try { var d = await _api.RpcAsync(fn, args(PageSize), tok, ct); Calls++; return d; }
+            try { return PageSize > 25 ? await RetryAsync(fn, args(PageSize), tok, ct, timeoutToo: false) : await RetryAsync(fn, args(PageSize), tok, ct); }
             catch (CloudApiException e) when (e.Code == "57014" && PageSize > 25) { _cur = Math.Max(25, PageSize / 2); _log($"{fn}: مهلة السحابة — الصفحة بقت {_cur}"); }
+        }
+    }
+
+    /// <summary>(0.2.5) إعادة المحاولة على الأعطال المؤقتة: مهلة السحابة 57014 · 429 · 5xx · انقطاع الشبكة — 3 إعادات بانتظار متزايد. الأخطاء الحقيقية (42501، 22023…) بترجع على طول.</summary>
+    public int RetryBaseMs { get; set; } = 3000;
+    static bool Transient(Exception e, CancellationToken ct, bool timeoutToo) => e switch
+    {
+        CloudApiException c => c.Code == "57014" ? timeoutToo : c.Status == 429 || c.Status is 502 or 503 or 504 or 520 or 521 or 522 or 524,
+        HttpRequestException or IOException => true,
+        OperationCanceledException => !ct.IsCancellationRequested,   // مهلة HttpClient
+        _ => false
+    };
+    async Task<JsonDocument> RetryAsync(string fn, object args, string tok, CancellationToken ct, bool timeoutToo = true)
+    {
+        for (int i = 0; ; i++)
+        {
+            try { var d = await _api.RpcAsync(fn, args, tok, ct); Calls++; return d; }
+            catch (Exception e) when (i < 3 && Transient(e, ct, timeoutToo)) { var ms = RetryBaseMs * (1 << i); _log($"{fn}: السحابة مشغولة — محاولة تانية بعد {ms / 1000} ث"); await Task.Delay(ms, ct); }
         }
     }
 
@@ -130,37 +148,35 @@ public sealed class CloudDeltaSource : IDeltaSource
         return JsonDocument.Parse("{\"day\":\"" + day.ToString("yyyy-MM-dd") + "\",\"put\":" + put.Append(']') + ",\"end\":" + end.Append(']') + "}");
     }
 
+    public bool SeedMore { get; private set; }
     public async Task<JsonDocument> SeedPageAsync(string table, string afterKey, int limit, CancellationToken ct)
     {
         var tok = await _auth.TokenAsync(ct);
         using var doc = await PagedAsync("mirror_seed", sz => new { p_tbl = table, p_after = afterKey, p_size = Math.Min(Math.Clamp(limit, 1, 1000), sz) }, tok, ct);
         var r = doc.RootElement;
         if (r.ValueKind == JsonValueKind.Object && r.TryGetProperty("off", out _)) throw new InvalidOperationException("مفتاح mirror_pull مقفول من السحابة");
-        return JsonDocument.Parse(r.ValueKind == JsonValueKind.Object && r.TryGetProperty("rows", out var rows) ? rows.GetRawText() : "[]");
+        // (0.2.5) next = فيه صفوف بعد الصفحة. سحابة ما بتبعتش next ⇒ الصفحة المليانة بالحجم اللي اتطلب فعلاً (بعد التصغير) معناها فيه تاني
+        var got = r.ValueKind == JsonValueKind.Object && r.TryGetProperty("rows", out var rs) && rs.ValueKind == JsonValueKind.Array ? rs.GetArrayLength() : 0;
+        SeedMore = got > 0 && (r.TryGetProperty("next", out var nx) ? nx.ValueKind == JsonValueKind.String : got >= Math.Min(Math.Clamp(limit, 1, 1000), PageSize));
+        return JsonDocument.Parse(got > 0 ? r.GetProperty("rows").GetRawText() : "[]");
     }
 
+    /// <summary>عدد صفوف كل جدول في آخر نسخة ليلية على السحابة (من آخر SeedTablesAsync).</summary>
+    public Dictionary<string, long> Counts { get; } = new(StringComparer.Ordinal);
     public async Task<string[]> SeedTablesAsync(CancellationToken ct)
     {
         var tok = await _auth.TokenAsync(ct);
-        using var doc = await _api.RpcAsync("mirror_seed_tables", new { }, tok, ct); Calls++;
+        using var doc = await RetryAsync("mirror_seed_tables", new { }, tok, ct);
         var r = doc.RootElement;
         if (r.ValueKind != JsonValueKind.Object) return Array.Empty<string>();
         if (r.TryGetProperty("off", out _)) throw new InvalidOperationException("مفتاح mirror_pull مقفول من السحابة");
         if (r.TryGetProperty("error", out var er)) throw new InvalidOperationException("mirror_seed_tables: " + er.GetString());
         if (r.TryGetProperty("as_of", out var a) && a.ValueKind == JsonValueKind.String && DateOnly.TryParse(a.GetString(), out var d)) AsOf = d;
+        Counts.Clear();
+        if (r.TryGetProperty("tables", out var tn) && tn.ValueKind == JsonValueKind.Array) foreach (var x in tn.EnumerateArray()) if (x.TryGetProperty("n", out var nn) && nn.ValueKind == JsonValueKind.Number) Counts[x.GetProperty("t").GetString() ?? ""] = nn.GetInt64();
         return r.TryGetProperty("tables", out var ts) && ts.ValueKind == JsonValueKind.Array
             ? ts.EnumerateArray().Select(x => x.GetProperty("t").GetString() ?? "").Where(x => x.Length > 0).OrderBy(x => x, StringComparer.Ordinal).ToArray() : Array.Empty<string>();
     }
-    public async Task<Dictionary<string, long>> SeedCountsAsync(CancellationToken ct)
-    {
-        var tok = await _auth.TokenAsync(ct);
-        using var doc = await _api.RpcAsync("mirror_seed_tables", new { }, tok, ct); Calls++;
-        var r = doc.RootElement; var res = new Dictionary<string, long>(StringComparer.Ordinal);
-        if (r.ValueKind == JsonValueKind.Object && r.TryGetProperty("tables", out var ts) && ts.ValueKind == JsonValueKind.Array)
-            foreach (var x in ts.EnumerateArray()) res[x.GetProperty("t").GetString() ?? ""] = x.GetProperty("n").GetInt64();
-        return res;
-    }
-
     /// <summary>mirror_hot: بصمات data_versions — null = نفس اللي عندنا ({same}).</summary>
     public async Task<(Dictionary<string, string> ver, string[] changed)?> HotAsync(Dictionary<string, string> known, CancellationToken ct)
     {

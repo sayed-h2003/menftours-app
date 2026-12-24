@@ -15,6 +15,8 @@ public interface IDeltaSource
 {
     Task<JsonDocument> DeltaAsync(DateOnly day, CancellationToken ct);                                   // رد bak.delta(day)
     Task<JsonDocument> SeedPageAsync(string table, string afterKey, int limit, CancellationToken ct);  // [{"k":…,"r":{…}}…] من bak.ver المفتوحة مرتّبة بـ k
+    /// <summary>(0.2.5) آخر SeedPageAsync وراها صفوف تانية؟ السحابة بتقصّ الصفحة عند ≈2 MB وبعد المهلة بنصغّرها ⇒ صفحة أصغر من المطلوب مش معناها إن الجدول خلص.</summary>
+    bool SeedMore => false;
     Task<string[]> SeedTablesAsync(CancellationToken ct);                                             // أسماء الجداول اللي عندها نسخ مفتوحة في bak.ver
 }
 
@@ -133,11 +135,34 @@ public sealed class DeltaSync
             after = rows[^1].GetProperty("k").GetString() ?? "";
             await SetStateAsync(c, tx, "seed:" + table, JsonSerializer.Serialize(new { k = after, n = total, at = DateTime.UtcNow }));
             await tx.CommitAsync(ct);
-            if (rows.Count < page) { done = true; break; }
+            if (rows.Count < page && !src.SeedMore) { done = true; break; }
         }
-        if (done) { await using var tx = await c.BeginTransactionAsync(ct); await SetStateAsync(c, tx, "seed:" + table, JsonSerializer.Serialize(new { k = "\uffff", done = true, at = DateTime.UtcNow })); await tx.CommitAsync(ct); }
+        if (done) { await using var tx = await c.BeginTransactionAsync(ct); await SetStateAsync(c, tx, "seed:" + table, JsonSerializer.Serialize(new { k = "\uffff", done = true, v = 2, at = DateTime.UtcNow })); await tx.CommitAsync(ct); }
         _log($"بذرة {table}: {total} صف" + (done ? " ✓ خلصت" : " (تكمل الليلة الجاية)"));
         return (total, done);
+    }
+
+    /// <summary>(0.2.5) إعادة بذرة جدول من الأول. wipe = فيه صفوف زيادة محلياً ⇒ يتفضّى الأول (في نفس معاملة تصفير المؤشر).</summary>
+    public async Task ResetSeedAsync(string table, bool wipe, CancellationToken ct = default)
+    {
+        await using var c = new NpgsqlConnection(_conn); await c.OpenAsync(ct); await using var tx = await c.BeginTransactionAsync(ct);
+        await Exec(c, tx, "set local session_replication_role = replica; set local search_path = public, extensions;");
+        if (wipe && await MetaAsync(c, tx, table) != null) await Exec(c, tx, "delete from public." + Q(table));
+        await SetStateAsync(c, tx, "seed:" + table, JsonSerializer.Serialize(new { k = "", at = DateTime.UtcNow }));
+        await tx.CommitAsync(ct);
+    }
+    /// <summary>عدد صفوف كل جدول على الجهاز — الجدول اللي مش موجود = -1.</summary>
+    public async Task<Dictionary<string, long>> LocalCountsAsync(IEnumerable<string> tables, CancellationToken ct = default)
+    {
+        var res = new Dictionary<string, long>(StringComparer.Ordinal);
+        await using var c = new NpgsqlConnection(_conn); await c.OpenAsync(ct);
+        foreach (var t in tables)
+        {
+            await using var ex = new NpgsqlCommand("select exists (select 1 from pg_class where relnamespace = 'public'::regnamespace and relkind = 'r' and relname = $1)", c); ex.Parameters.AddWithValue(t);
+            if (!(bool)(await ex.ExecuteScalarAsync(ct))!) { res[t] = -1; continue; }
+            await using var cmd = new NpgsqlCommand("select count(*) from public." + Q(t), c) { CommandTimeout = 120 }; res[t] = (long)(await cmd.ExecuteScalarAsync(ct))!;
+        }
+        return res;
     }
 
     // ── داخلي ──

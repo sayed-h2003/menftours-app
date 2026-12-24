@@ -9,6 +9,12 @@ public sealed class CloudSync
     readonly MirrorConfig _cfg; readonly LocalSecrets _sec; readonly Action<string> _log; readonly string _conn;
     public CloudSync(MirrorConfig cfg, LocalSecrets sec, Action<string> log) { _cfg = cfg; _sec = sec; _log = log; _conn = DeltaSync.Conn(cfg, sec); }
 
+    /// <summary>للاختبار: قاعدة وسحابة من بره.</summary>
+    public CloudSync(MirrorConfig cfg, LocalSecrets sec, Action<string> log, string conn, Func<CloudApi> api) { _cfg = cfg; _sec = sec; _log = log; _conn = conn; _api = api; _test = true; }
+    readonly Func<CloudApi>? _api; readonly bool _test; CloudApi Api() => _api?.Invoke() ?? new CloudApi(_cfg);
+    CloudDeltaSource Source(CloudApi api, Action save) => Source(api, new MirrorAuth(api, _sec, save, _log));
+    CloudDeltaSource Source(CloudApi api, MirrorAuth auth) => new(api, auth, _log) { RetryBaseMs = _test ? 1 : 3000 };
+
     public static bool Configured(MirrorConfig cfg, LocalSecrets sec) => (cfg.CloudUrl.Length > 0 || cfg.CloudRestUrl.Length > 0) && cfg.CloudAnon.Length > 0 && sec.CloudReady;
 
     async Task<string?> StateAsync(string k) { await using var c = new NpgsqlConnection(_conn); await c.OpenAsync(); await using var cmd = new NpgsqlCommand("select v::text from mirror.state where k = $1", c); cmd.Parameters.AddWithValue(k); return await cmd.ExecuteScalarAsync() as string; }
@@ -19,9 +25,9 @@ public sealed class CloudSync
     /// <summary>المزامنة الكاملة (ليلية أو يدوية). secretsSave = حفظ التوكن المتجدد.</summary>
     public async Task<Result> RunAsync(Action secretsSave, bool withSchema = true, bool withSeed = true, bool withDays = true, int? seedBudget = null, CancellationToken ct = default, string cloudVer = "", bool forceSchemaSync = false)
     {
-        using var api = new CloudApi(_cfg);
+        using var api = Api();
         var auth = new MirrorAuth(api, _sec, secretsSave, _log);
-        var src = new CloudDeltaSource(api, auth, _log);
+        var src = Source(api, auth);
         bool schemaDone = false; int seedRows = 0, left = 0, days = 0; SchemaSync.Result? ss = null; var rightsDone = false; var seedErr = new List<string>();
         try
         {
@@ -35,7 +41,16 @@ public sealed class CloudSync
                 schemaDone = true;
             }
             rightsDone = await PullRightsAsync(src, ct);   // (0.2.3) قبل البيانات: لو البذرة أو الفرق وقفوا، الصلاحيات تكون وصلت والشاشات تفتح باللي موجود
-            var tables = await src.SeedTablesAsync(ct);
+            // تطابق المخطط من كتالوج السحابة (بدل ملفات SQL): لما الإصدار يتغيّر أو كل 7 أيام أو يدوياً — (0.2.5) قبل البيانات علشان العمود الجديد يستقبل بياناته، ومهلة السحابة هنا ما توقفش البيانات
+            if (!schemaDone && withSchema && await SchemaSyncDueAsync(cloudVer, forceSchemaSync))
+                try
+                {
+                    ss = await new SchemaSync(_conn, _log).RunAsync(src, ct);
+                    rightsDone = await PullRightsAsync(src, ct);
+                    await SetStateAsync("schema_sync", new { at = DateTime.UtcNow, ver = cloudVer, changed = ss.Changed, failed = ss.Failed, failures = ss.Failures.Take(20) });
+                }
+                catch (CloudApiException e) { _log("تطابق المخطط اتأجّل للمزامنة الجاية: " + e.Message); }
+            var tables = await TablesAsync(src, ct);
             if (await StateAsync("sync_cursor") == null && src.AsOf is DateOnly asOf)
             {
                 // أول مرة: المؤشر = ليلة البذرة (الحالة المفتوحة في bak.ver = نهاية الليلة دي) ⇒ الفرق يبدأ من اليوم اللي بعدها
@@ -49,8 +64,14 @@ public sealed class CloudSync
                 {
                     ct.ThrowIfCancellationRequested();
                     if (_cfg.ExcludeTables.Contains(t)) continue;
-                    var st = await StateAsync("seed:" + t);
-                    if (st != null && st.Contains("\"done\":true")) continue;
+                    var (sdone, sv) = SeedState(await StateAsync("seed:" + t));
+                    if (sdone && sv >= 2) continue;
+                    if (sdone)   // اتعلّم «خلص» بنسخة أقدم من 0.2.5 (كانت بتقف عند صفحة مقصوصة) ⇒ بنعدّ: ناقص ⇒ من الأول
+                    {
+                        var have = (await ds.LocalCountsAsync(new[] { t }, ct))[t];
+                        if (have < 0 || (src.Counts.TryGetValue(t, out var want) && have >= want)) { await SetStateAsync("seed:" + t, new { k = "\uffff", done = true, v = 2, at = DateTime.UtcNow }); continue; }
+                        _log($"بذرة {t}: ناقصة من نسخة قديمة ({have}) — بتتكمّل"); await ds.ResetSeedAsync(t, false, ct);
+                    }
                     if (budget - seedRows <= 0) { left++; continue; }
                     try { var (n, done) = await ds.SeedTableAsync(src, t, Math.Max(1, budget - seedRows), 500, ct); seedRows += n; if (!done) left++; }
                     catch (PostgresException e) { left++; seedErr.Add(t + ": " + e.SqlState + " " + e.MessageText); _log("بذرة " + t + " وقفت (نكمل الباقي): " + e.SqlState + " " + e.MessageText); }   // جدول واحد ما يوقفش الباقي — والفرق اليومي يفضل مستني لحد ما يخلص
@@ -62,17 +83,11 @@ public sealed class CloudSync
                 var ds = new DeltaSync(_conn, _cfg.ExcludeTables, _log);
                 var res = await ds.CatchUpAsync(src, DateOnly.FromDateTime(Scheduler.NowCairo()), null, ct);
                 days = res.Count;
+                await VerifyAsync(src, ds, ct);
             }
             else if (withDays) _log("الفرق اليومي مستني البذرة تخلص الأول");
-            // تطابق المخطط من كتالوج السحابة (بدل ملفات SQL): لما الإصدار يتغيّر أو كل 7 أيام أو يدوياً
-            if (!schemaDone && withSchema && await SchemaSyncDueAsync(cloudVer, forceSchemaSync))
-            {
-                ss = await new SchemaSync(_conn, _log).RunAsync(src, ct);
-                rightsDone = await PullRightsAsync(src, ct);
-                await SetStateAsync("schema_sync", new { at = DateTime.UtcNow, ver = cloudVer, changed = ss.Changed, failed = ss.Failed, failures = ss.Failures.Take(20) });
-            }
             if (!rightsDone) await PullRightsAsync(src, ct);   // كل مزامنة (نداء واحد): صلاحية اتسحبت أونلاين ما تفضلش مفتوحة هنا لحد تطابق البنية
-            await DbInit.EnsureLocalAsync(_cfg, _sec);
+            if (!_test) await DbInit.EnsureLocalAsync(_cfg, _sec);
             return new Result(schemaDone, seedRows, left, days, src.Calls, seedErr.Count == 0 ? null : $"{seedErr.Count} جدول ما اتنقلش: " + string.Join(" · ", seedErr.Take(3)), ss);
         }
         catch (Exception e)
@@ -94,6 +109,61 @@ public sealed class CloudSync
         await using (var cmd = new NpgsqlCommand("create schema if not exists mirror; create table if not exists mirror.acl (obj text primary key, priv jsonb not null); delete from mirror.acl;", c, tx)) await cmd.ExecuteNonQueryAsync(ct);
         await using (var cmd = new NpgsqlCommand("insert into mirror.acl (obj, priv) select o, p::jsonb from unnest($1::text[], $2::text[]) x (o, p) on conflict (obj) do nothing", c, tx)) { cmd.Parameters.AddWithValue(items.Select(i => i.n).ToArray()); cmd.Parameters.AddWithValue(items.Select(i => i.d).ToArray()); await cmd.ExecuteNonQueryAsync(ct); }
         await tx.CommitAsync(ct); _log($"صلاحيات السحابة: {items.Count} دالة وجدول"); return true;
+    }
+
+    static (bool done, int v) SeedState(string? json)
+    {
+        if (json == null) return (false, 0);
+        try { using var j = JsonDocument.Parse(json); var r = j.RootElement; return (r.TryGetProperty("done", out var d) && d.ValueKind == JsonValueKind.True, r.TryGetProperty("v", out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt32() : 1); } catch { return (false, 0); }
+    }
+    /// <summary>أسماء الجداول من السحابة. (0.2.5) لو العدّ هناك وقف بالمهلة بعد كل المحاولات وعندنا بداية مزامنة قبل كده ⇒ نفس قايمة المرة اللي فاتت (المزامنة تكمل من غير فحص التطابق).</summary>
+    async Task<string[]> TablesAsync(CloudDeltaSource src, CancellationToken ct)
+    {
+        try { return await src.SeedTablesAsync(ct); }
+        catch (CloudApiException e) when (e.Code == "57014")
+        {
+            if (await StateAsync("sync_cursor") == null) throw;
+            var known = new List<string>(); await using var c = new NpgsqlConnection(_conn); await c.OpenAsync(ct);
+            await using var cmd = new NpgsqlCommand("select substr(k, 6) from mirror.state where k like 'seed:%' order by 1", c); await using var rd = await cmd.ExecuteReaderAsync(ct);
+            while (await rd.ReadAsync(ct)) known.Add(rd.GetString(0));
+            if (known.Count == 0) throw;
+            _log("قايمة الجداول: السحابة مشغولة — هنكمّل بقايمة المرة اللي فاتت (" + known.Count + ")"); return known.ToArray();
+        }
+    }
+
+    // ── (0.2.5) فحص التطابق: عدد صفوف كل جدول على الجهاز مقابل آخر نسخة ليلية على السحابة ──
+    public sealed record Diff(string Table, long Cloud, long Local);
+    /// <summary>Stale = الجهاز لسه ما وصلش لنفس ليلة السحابة ⇒ الفروق ممكن تكون فرق الأيام بس.</summary>
+    public sealed record Check(string AsOf, bool Stale, int Tables, long Rows, List<Diff> Bad, List<string> Missing);
+    async Task<Check?> VerifyAsync(CloudDeltaSource src, DeltaSync ds, CancellationToken ct)
+    {
+        if (src.AsOf is not DateOnly asOf || src.Counts.Count == 0) return null;
+        var want = src.Counts.Where(x => !_cfg.ExcludeTables.Contains(x.Key)).OrderBy(x => x.Key, StringComparer.Ordinal).ToList();
+        var have = await ds.LocalCountsAsync(want.Select(x => x.Key), ct);
+        var bad = want.Where(x => have[x.Key] >= 0 && have[x.Key] != x.Value).Select(x => new Diff(x.Key, x.Value, have[x.Key])).ToList();
+        var missing = want.Where(x => have[x.Key] < 0).Select(x => x.Key).ToList();   // جدول في النسخة الليلية وبنيته مش على الجهاز (اتمسح من السحابة أو لسه ما اتعملش) — بيتقال لوحده
+        var res = new Check(asOf.ToString("yyyy-MM-dd"), await ds.CursorAsync() != asOf, want.Count - missing.Count, have.Values.Where(x => x > 0).Sum(), bad, missing);
+        await SetStateAsync("verify", new { at = Scheduler.NowCairo().ToString("yyyy-MM-dd HH:mm"), as_of = res.AsOf, stale = res.Stale, tables = res.Tables, rows = res.Rows, missing = missing.Count, bad = bad.Count, list = bad.Take(50) });
+        _log(bad.Count == 0 ? $"فحص التطابق ✓ {res.Tables} جدول · {res.Rows:N0} صف — زي نسخة السحابة ليلة {res.AsOf}" : $"فحص التطابق ⚠ {bad.Count} جدول مختلف من {res.Tables}: " + string.Join(" · ", bad.Take(5).Select(b => $"{b.Table} {b.Local}/{b.Cloud}")));
+        if (missing.Count > 0) _log($"فحص التطابق: {missing.Count} جدول مش موجود على الجهاز: " + string.Join(" · ", missing.Take(8)));
+        return res;
+    }
+    public async Task<Check?> CheckAsync(Action secretsSave, CancellationToken ct = default)
+    {
+        using var api = Api(); var src = Source(api, secretsSave);
+        await src.SeedTablesAsync(ct); return await VerifyAsync(src, new DeltaSync(_conn, _cfg.ExcludeTables, _log), ct);
+    }
+    /// <summary>إصلاح الجداول المختلفة بس: الناقص يتكمّل · الزيادة يتفضّى ويتنقل من جديد — وبعدها فحص تاني.</summary>
+    public async Task<Check?> RepairAsync(IEnumerable<Diff> bad, Action secretsSave, CancellationToken ct = default)
+    {
+        using var api = Api(); var src = Source(api, secretsSave);
+        var ds = new DeltaSync(_conn, _cfg.ExcludeTables, _log);
+        foreach (var b in bad.Where(b => b.Local >= 0 && !_cfg.ExcludeTables.Contains(b.Table)))
+        {
+            await ds.ResetSeedAsync(b.Table, b.Local > b.Cloud, ct);
+            while (!(await ds.SeedTableAsync(src, b.Table, 100000, 500, ct)).done) ct.ThrowIfCancellationRequested();
+        }
+        await src.SeedTablesAsync(ct); return await VerifyAsync(src, ds, ct);
     }
 
     async Task<bool> SchemaSyncDueAsync(string cloudVer, bool force)
@@ -121,7 +191,7 @@ public sealed class CloudSync
     /// <summary>التحديث الساخن: بصمات data_versions — {same} غالباً؛ لو اتغيّرت: تحديث data_versions المحلي وتسجيل المجموعات.</summary>
     public async Task<string[]?> HotAsync(Action secretsSave, CancellationToken ct = default)
     {
-        using var api = new CloudApi(_cfg); var auth = new MirrorAuth(api, _sec, secretsSave, _log); var src = new CloudDeltaSource(api, auth, _log);
+        using var api = Api(); var auth = new MirrorAuth(api, _sec, secretsSave, _log); var src = new CloudDeltaSource(api, auth, _log);
         var known = new Dictionary<string, string>(StringComparer.Ordinal);
         await using (var c = new NpgsqlConnection(_conn))
         {

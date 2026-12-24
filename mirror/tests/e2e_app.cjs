@@ -44,6 +44,7 @@ async function exitApp(tag) { await ui.click('خروج'); await sleep(1500); awa
   const cnt = async want => { const r = await rpc('rpc/demo_count', {}, tok); return r[0] === 200 && +r[1] === want; }; ok('عدد الصفوف بعد البذرة = 1200', await cnt(1200));
   let n = readLog().length; const d = spawnSync(arg('delta'), { shell: true, encoding: 'utf8' }); ok('السحابة الوهمية: تغييرات اليوم', d.status === 0, (d.stderr || '').slice(-200));
   await ui.click('مزامنة الآن'); ok('فرق اليوم وصل', await waitLog(/المزامنة ✓ .* 1 يوم فرق.*/, 90, n));
+  n = readLog().length; await ui.click('فحص التطابق'); ok('فحص التطابق: كل الجداول زي السحابة', await waitLog(/فحص التطابق ✓ .*/, 60, n)); await sleep(1500); await ui.shot('05b-verify'); await ui.msg('ok');
   const dir = backup || path.join(app, 'backups'), file = fs.readdirSync(dir).filter(f => f.endsWith('.dump')).sort().pop(); ok('ملف النسخة موجود', !!file, file + ' ' + (fs.statSync(path.join(dir, file)).size / 1048576).toFixed(1) + ' MB');
   n = readLog().length; await ui.click('استرجاع نسخة…'); await sleep(2500); await ui.file(path.join(dir, file)); ok('الاسترجاع', await waitLog(/الاسترجاع ✓.*/, 240, n)); await sleep(1500); await ui.shot('06-restore'); const phone = async id => { const r = await rpc('rpc/demo_phone', { p_id: id }, tok); if (r[0] !== 200) throw new Error('demo_phone ' + r); return JSON.parse(r[1]); };
   ok('قبل التبديل: صف متعدّل ومحذوف زي السحابة', await phone(7) === '0111111111' && await phone(9) === '' && await phone(5001) === '0122222222');

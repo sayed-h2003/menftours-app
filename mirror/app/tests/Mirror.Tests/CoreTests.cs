@@ -76,6 +76,8 @@ public class SchedulerTests
         Assert.False(s.SyncDue(new DateTime(2026, 12, 23, 2, 0, 0)));
         Assert.True(s.SyncDue(new DateTime(2026, 12, 23, 3, 16, 0)));
         Assert.True(s.SyncDue(new DateTime(2026, 12, 23, 14, 0, 0)));   // الجهاز كان قافل الساعة 3 ⇒ عند أول فتح
+        int runs = 0; var sr = new Scheduler(new MirrorConfig { SyncTime = "00:00", BackupAfterSync = false }, () => { runs++; return Task.CompletedTask; }, () => Task.CompletedTask, null, _ => { }) { SyncOk = () => false };
+        sr.TickAsync().Wait(); sr.TickAsync().Wait(); Assert.Equal(1, runs); Assert.Null(sr.LastSyncDay);   // (0.2.5) فشلت ⇒ مستنية 10 دقايق ولسه مستحقة
         var s2 = new Scheduler(cfg, () => Task.CompletedTask, () => Task.CompletedTask, null, _ => { }, lastSync: new DateOnly(2026, 12, 23));
         Assert.False(s2.SyncDue(new DateTime(2026, 12, 23, 14, 0, 0)));
     }
@@ -184,6 +186,40 @@ public class DeltaSyncDbTests : IAsyncLifetime
         Assert.Equal("x:v1:bank,y:new:local,z:-:local", await Scalar<string>("select string_agg(a || ':' || coalesce(v, '-') || ':' || src, ',' order by a) from public.t_sync_pk2"));
         await ds.ApplyDeltaAsync(d, new DateOnly(2026, 12, 20));
         Assert.Equal(1L, await Scalar<long>("select count(*) from public.t_sync_nopk where code = 'c9' and not f"));
+    }
+
+    // (0.2.5) كل المسار بسحابة وهمية: الصفحات المقصوصة ما بتوقفش البذرة · جدول «خلص» ناقص من نسخة قديمة بيتكمّل · الباقي بس بيتنقل · الفرق اليومي وفحص التطابق بيشتغلوا · الإصلاح
+    [SkippableFact]
+    public async Task UpgradeResumesRepairsAndVerifies()
+    {
+        Skip.If(Conn == null, "SMM_TEST_CONN not set");
+        await Scalar<int>("create table if not exists mirror.acl (obj text primary key, priv jsonb not null); delete from mirror.state where k in ('schema_sync', 'schema_seed', 'verify'); insert into public.t_sync_pk2 (a, b, v) values ('a001', 1, 'x'); insert into public.t_sync_ident2 (code) values ('s1'); insert into mirror.state (k, v) values ('sync_cursor', '{\"day\": \"2026-12-20\"}'), ('seed:t_sync_pk2', '{\"k\": \"\uffff\", \"done\": true}'), ('seed:t_sync_ident2', '{\"k\": \"\uffff\", \"done\": true}'); select 1");
+        var cb = new NpgsqlConnectionStringBuilder(Conn); var seeded = new List<string>(); bool seedTimeout = false;
+        string Ans(string fn, JsonElement a)
+        {
+            if (fn == "mirror_login") return "{\"success\":true,\"token\":\"" + LocalJwt.Sign("s", "mirror", TimeSpan.FromHours(1)) + "\"}";
+            if (fn == "mirror_schema") return "{\"items\":[],\"next\":null}";
+            if (fn == "mirror_seed_tables") return seedTimeout ? "ERR57014" : "{\"as_of\":\"2026-12-21\",\"tables\":[{\"t\":\"t_sync_pk\",\"n\":3},{\"t\":\"t_sync_pk2\",\"n\":7},{\"t\":\"t_sync_ident2\",\"n\":1},{\"t\":\"t_gone\",\"n\":4}]}";
+            if (fn == "mirror_pull") return a.GetProperty("p_day").GetString() == "2026-12-21" ? "{\"day\":\"2026-12-21\",\"end\":[],\"put\":[{\"t\":\"t_sync_pk\",\"k\":\"3\",\"r\":{\"id\":3,\"name\":\"جديد\"}}],\"next\":null}" : "{\"pending\":true}";
+            var t = a.GetProperty("p_tbl").GetString()!; var after = a.GetProperty("p_after").GetString()!; if (after == "") seeded.Add(t);
+            var all = t == "t_sync_pk2" ? Enumerable.Range(1, 7).Select(i => (k: $"a{i:000}|1", r: $"{{\"a\":\"a{i:000}\",\"b\":1,\"v\":\"n\"}}")) : t == "t_sync_pk" ? Enumerable.Range(1, 3).Select(i => (k: i.ToString(), r: $"{{\"id\":{i},\"name\":\"n\"}}")) : Enumerable.Empty<(string k, string r)>();
+            var pg = all.Where(x => string.CompareOrdinal(x.k, after) > 0).ToList(); var two = pg.Take(2).ToList();   // السحابة بتقصّ كل صفحة لصفين
+            return "{\"rows\":[" + string.Join(",", two.Select(x => $"{{\"k\":\"{x.k}\",\"r\":{x.r}}}")) + "],\"next\":" + (pg.Count > 2 ? $"\"{two[^1].k}\"" : "null") + "}";
+        }
+        var api = () => new CloudApi("https://x.example/rest/v1", "anon-key", new FakeRpc { Answer = Ans });
+        var sec = new LocalSecrets { MirrorUser = "u", MirrorHash = new string('a', 64) };
+        var cs = new CloudSync(new MirrorConfig(), sec, _log.Add, Conn!, api);
+        var r = await cs.RunAsync(() => { }, withSchema: false);
+        Assert.Null(r.Error); Assert.Equal(0, r.SeedTablesLeft); Assert.Equal(1, r.Days);
+        Assert.Equal(7L, await Scalar<long>("select count(*) from public.t_sync_pk2")); Assert.Equal(3L, await Scalar<long>("select count(*) from public.t_sync_pk"));
+        Assert.DoesNotContain("t_sync_ident2", seeded);   // كامل ⇒ ما اتنقلش تاني
+        Assert.Equal("0", await Scalar<string>("select v ->> 'bad' from mirror.state where k = 'verify'")); Assert.Equal("1", await Scalar<string>("select v ->> 'missing' from mirror.state where k = 'verify'"));
+        // ناقص في جدول وزيادة في جدول ⇒ الفحص يمسكهم، والإصلاح يظبطهم هما بس
+        await Scalar<int>("delete from public.t_sync_pk2 where a > 'a005'; set session_replication_role = replica; insert into public.t_sync_pk (id) values (99); select 1"); seeded.Clear();
+        var c = await cs.CheckAsync(() => { }); Assert.Equal(new[] { "t_sync_pk", "t_sync_pk2" }, c!.Bad.Select(b => b.Table)); Assert.False(c.Stale);
+        var c2 = await cs.RepairAsync(c.Bad, () => { }); Assert.Empty(c2!.Bad); Assert.Equal(new[] { "t_sync_pk", "t_sync_pk2" }, seeded);
+        // العدّ في السحابة واقف بالمهلة ⇒ المزامنة تكمل بقايمة المرة اللي فاتت
+        seedTimeout = true; r = await cs.RunAsync(() => { }, withSchema: false); Assert.Null(r.Error); Assert.Equal(0, r.SeedTablesLeft);
     }
 
     // (0.2.3) 428C9: جداول identity GENERATED ALWAYS كانت بتوقف البذرة والفرق

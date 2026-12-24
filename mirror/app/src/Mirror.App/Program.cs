@@ -201,6 +201,7 @@ sealed class MainForm : Form
         _bStop = Theme.Btn("إيقاف الخدمات", BtnKind.Secondary, () => _ = StopServicesAsync(), 130);
         btns.Controls.Add(_bOpen); btns.Controls.Add(_bStart); btns.Controls.Add(_bStop);
         btns.Controls.Add(Theme.Btn("مزامنة الآن", BtnKind.Secondary, () => _ = RunSyncAsync(true), 110));
+        btns.Controls.Add(Theme.Btn("فحص التطابق", BtnKind.Secondary, () => _ = RunCheckAsync(), 110));
         btns.Controls.Add(Theme.Btn("نسخة احتياطية الآن", BtnKind.Secondary, () => _ = RunBackupAsync(true), 150));
         btns.Controls.Add(Theme.Btn("استرجاع نسخة…", BtnKind.Secondary, () => _ = RestoreAsync(), 120));
         btns.Controls.Add(Theme.Btn("الإعدادات", BtnKind.Secondary, () => { using var f = new SettingsForm(_cfg, _sec, SaveSecrets); if (f.ShowDialog(this) == DialogResult.OK) { _cfg.Save(); Log("الإعدادات اتحفظت — بعض التغييرات (المنافذ) محتاجة إعادة تشغيل الخدمات"); Paint2(); } }, 100));
@@ -272,7 +273,7 @@ sealed class MainForm : Form
             }
             else if (!CloudSync.Configured(_cfg, _sec)) { var r = await init.ApplyNewAsync(); if (r.Ok + r.Failed > 0) Log($"ملفات ترحيل جديدة: {r.Ok} اتطبّق · {r.Failed} فشل"); }
             await DbInit.EnsureLocalAsync(_cfg, _sec); _state.RightsKnown = await init.RightsKnownAsync();
-            if (_state.LastSync.Length == 0) _state.LastSync = await init.LastSyncAsync();
+            if (_state.LastSync.Length == 0) _state.LastSync = await init.LastSyncAsync(); _verify = await VerifyTextAsync();
             if (!await _pr.StartAsync(_sec.AuthenticatorPw, _sec.GatewaySecret)) { SetupFailed(); return; }
             if (_gw == null) { _gw = new Gateway(_cfg, _sec, State, Log); await _gw.StartAsync(); }
             _online.Start();
@@ -284,7 +285,7 @@ sealed class MainForm : Form
             }
             if (_sched == null && !_quit)
             {
-                _sched = new Scheduler(_cfg, () => RunSyncAsync(false), () => RunBackupAsync(false), RunHotAsync, Log, lastBackup: LastBackupDay());
+                _sched = new Scheduler(_cfg, () => RunSyncAsync(false), () => RunBackupAsync(false), RunHotAsync, Log, lastBackup: LastBackupDay()) { SyncOk = () => !_syncErr };
                 _sched.Start();
             }
         }
@@ -317,7 +318,39 @@ sealed class MainForm : Form
         catch (Exception e) { Log("الاسترجاع: " + e.Message); }
         finally { Interlocked.Exchange(ref _syncing, 0); Paint2(); }
     }
-    int _syncing;
+    int _syncing; volatile bool _syncOk = true, _syncErr; string _verify = "";
+    /// <summary>آخر فحص تطابق متسجّل ⇒ سطر على كارت «آخر مزامنة».</summary>
+    async Task<string> VerifyTextAsync()
+    {
+        try
+        {
+            await using var c = new Npgsql.NpgsqlConnection(DeltaSync.Conn(_cfg, _sec)); await c.OpenAsync(); await using var cmd = new Npgsql.NpgsqlCommand("select v ->> 'bad', v ->> 'tables', v ->> 'as_of', v ->> 'missing' from mirror.state where k = 'verify'", c); await using var r = await cmd.ExecuteReaderAsync();
+            if (!await r.ReadAsync()) return "";
+            return r.GetString(0) == "0" ? $"✓ متطابقة مع السحابة ({r.GetString(1)} جدول) — نسخة ليلة {r.GetString(2)}" + (r.GetString(3) == "0" ? "" : $" · {r.GetString(3)} جدول مش موجود هنا") : $"⚠ {r.GetString(0)} جدول مختلف — اضغط «فحص التطابق»";
+        }
+        catch { return ""; }
+    }
+    /// <summary>زر «فحص التطابق»: عدد صفوف كل جدول هنا مقابل آخر نسخة ليلية على السحابة، وإصلاح المختلف بس.</summary>
+    async Task RunCheckAsync()
+    {
+        if (!CloudSync.Configured(_cfg, _sec) || !_pg.Up) { Theme.Ask(this, "شغّل الخدمات واكتب بيانات السحابة في الإعدادات الأول.", "فحص التطابق", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+        if (!_online.Online && !await _online.CheckAsync()) { Theme.Ask(this, "الفحص محتاج نت.", "فحص التطابق", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+        if (Interlocked.Exchange(ref _syncing, 1) == 1) { Theme.Ask(this, "المزامنة شغالة دلوقتي — استنى تخلص وجرّب تاني.", "فحص التطابق", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+        try
+        {
+            Log("فحص التطابق: بنعدّ الجداول…"); var cs = new CloudSync(_cfg, _sec, Log); var r = await cs.CheckAsync(SaveSecrets);
+            if (r == null) { Theme.Ask(this, "السحابة ما ردّتش بالأعداد — جرّب بعد شوية.", "فحص التطابق", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+            if (r.Bad.Count == 0) { Theme.Ask(this, Same(r), "فحص التطابق", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+            if (r.Stale) { Theme.Ask(this, $"الجهاز لسه ما وصلش لنسخة ليلة {r.AsOf}.\n\nاضغط «مزامنة الآن» الأول، وبعدها افحص تاني.", "فحص التطابق", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+            var list = string.Join("\n", r.Bad.Take(12).Select(b => $"• {b.Table}: هنا {Math.Max(0, b.Local):N0} — السحابة {b.Cloud:N0}")) + (r.Bad.Count > 12 ? $"\n… و{r.Bad.Count - 12} كمان" : "");
+            if (Theme.Ask(this, $"{r.Tables - r.Bad.Count} جدول متطابق، و{r.Bad.Count} مختلف:\n\n{list}\n\nتصلّح المختلف دلوقتي؟", "فحص التطابق") != DialogResult.Yes) return;
+            var r2 = await cs.RepairAsync(r.Bad, SaveSecrets);
+            Theme.Ask(this, r2 != null && r2.Bad.Count == 0 ? "اتصلّح. " + Same(r2) : "لسه فيه اختلاف — ابعت ملف mirror.log للدعم.", "فحص التطابق", MessageBoxButtons.OK, r2 != null && r2.Bad.Count == 0 ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+        }
+        catch (Exception e) { Log("فحص التطابق: " + e.Message); if (!_quit) Theme.Ask(this, "الفحص ما كملش: " + e.Message, "فحص التطابق", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+        finally { _verify = await VerifyTextAsync(); Interlocked.Exchange(ref _syncing, 0); Paint2(); }
+        static string Same(CloudSync.Check c) => $"كل حاجة متطابقة ✓\n\n{c.Tables} جدول · {c.Rows:N0} صف — زي نسخة السحابة ليلة {c.AsOf}." + (c.Missing.Count == 0 ? "" : $"\n\nو{c.Missing.Count} جدول مش موجود على الجهاز: " + string.Join("، ", c.Missing.Take(8)));
+    }
     async Task RunSyncAsync(bool manual)
     {
         if (Interlocked.Exchange(ref _syncing, 1) == 1) { if (manual) Log("المزامنة شغّالة بالفعل"); return; }
@@ -327,9 +360,12 @@ sealed class MainForm : Form
             {
                 // المرحلة 2: السحابة عبر mirror_pull — مخطط (أول مرة) ⇒ بذرة بميزانية ⇒ فرق الأيام
                 if (!_online.Online && !await _online.CheckAsync()) { Log(manual ? "المزامنة: أوفلاين دلوقتي — هتتعمل أول ما النت يرجع" : "المزامنة الليلية: أوفلاين — اتأجّلت"); return; }
-                var r = await new CloudSync(_cfg, _sec, Log).RunAsync(SaveSecrets, seedBudget: manual ? _cfg.SeedRowsPerRun * 3 : null, cloudVer: _online.CloudVersion);
-                if (r.Error == null) { _state.LastSync = Scheduler.NowCairo().ToString("yyyy-MM-dd HH:mm"); var di = new DbInit(_cfg, _sec, Log); await di.MarkSyncAsync(_state.LastSync); _state.RightsKnown = await di.RightsKnownAsync(); Log($"المزامنة ✓ بذرة {r.SeedRows} صف · {r.Days} يوم فرق · {r.Calls} نداء" + (r.SeedTablesLeft > 0 ? $" · {r.SeedTablesLeft} جدول لسه" : "") + (r.Schema != null ? $" · مخطط: {r.Schema.Changed} متغيّر/{r.Schema.Failed} فشل" : "")); if (r.Schema != null) { _state.SqlFailed = r.Schema.Failed; _state.UpdateNote = r.Schema.Failed > 0 ? "مخطط: " + string.Join(" · ", r.Schema.Failures.Take(2)) : _state.UpdateNote; } if (_cfg.BackupAfterSync && !manual) _ = RunBackupAsync(false); _ = RunUpdateAsync("بعد المزامنة"); }
-                else { try { _state.RightsKnown = await new DbInit(_cfg, _sec, Log).RightsKnownAsync(); } catch { } if (manual && !_quit) Theme.Ask(this, r.Error, "المزامنة", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+                _syncOk = false; _syncErr = true; var cs = new CloudSync(_cfg, _sec, Log);
+                var r = await cs.RunAsync(SaveSecrets, seedBudget: manual ? _cfg.SeedRowsPerRun * 3 : null, cloudVer: _online.CloudVersion);
+                for (int i = 0; manual && i < 3 && r.Error == null && r.SeedTablesLeft > 0 && !_quit; i++) { await Task.Delay(5000); r = await cs.RunAsync(SaveSecrets, cloudVer: _online.CloudVersion); }   // (0.2.5) الزر اليدوي بيكمّل لحد 3 جولات — التلقائي بميزانية ليلة واحدة علشان حصة الخروج
+                _syncErr = r.Error != null; _syncOk = r.Error == null && r.SeedTablesLeft == 0; _verify = await VerifyTextAsync();
+                if (_syncOk) { _state.LastSync = Scheduler.NowCairo().ToString("yyyy-MM-dd HH:mm"); var di = new DbInit(_cfg, _sec, Log); await di.MarkSyncAsync(_state.LastSync); _state.RightsKnown = await di.RightsKnownAsync(); Log($"المزامنة ✓ بذرة {r.SeedRows} صف · {r.Days} يوم فرق · {r.Calls} نداء" + (r.SeedTablesLeft > 0 ? $" · {r.SeedTablesLeft} جدول لسه" : "") + (r.Schema != null ? $" · مخطط: {r.Schema.Changed} متغيّر/{r.Schema.Failed} فشل" : "")); if (r.Schema != null) { _state.SqlFailed = r.Schema.Failed; _state.UpdateNote = r.Schema.Failed > 0 ? "مخطط: " + string.Join(" · ", r.Schema.Failures.Take(2)) : _state.UpdateNote; } if (_cfg.BackupAfterSync && !manual) _ = RunBackupAsync(false); _ = RunUpdateAsync("بعد المزامنة"); }
+                else { try { _state.RightsKnown = await new DbInit(_cfg, _sec, Log).RightsKnownAsync(); } catch { } if (manual && !_quit) Theme.Ask(this, r.Error ?? "لسه فيه بيانات ما اتنقلتش — اضغط «مزامنة الآن» تاني، أو سيبها تكمل لوحدها بالليل.", "المزامنة", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
                 return;
             }
             await RunFileSyncAsync(manual);
@@ -407,7 +443,7 @@ sealed class MainForm : Form
             _cfg.LocalUrl + (_gw != null && _gw.HtmlVersion().Length > 0 ? " · واجهة " + _gw.HtmlVersion() : "") + (_online.CloudVersion.Length > 0 ? " · السحابة " + _online.CloudVersion : "") + (_state.UpdateNote.Length > 0 ? " · " + _state.UpdateNote : ""));
         _cNet.Set(_cfg.CloudUrl.Length == 0 ? St.Warn : _online.Online ? St.Ok : St.Err, _cfg.CloudUrl.Length == 0 ? "مش متضبّطة" : _online.Online ? "متصل" : "أوفلاين",
             _cfg.CloudUrl.Length == 0 ? "افتح «الإعدادات» واكتب رابط البرنامج" : _online.Online ? "بتشتغل أونلاين زي كل يوم، ونسخة الجهاز بتتحدّث كل ليلة" + (_online.CloudVersion.Length > 0 ? " · إصدار السحابة " + _online.CloudVersion : "") : "عرض بس من بيانات الجهاز لحد ما النت يرجع");
-        _cSync.Set(_state.LastSync.Length > 0 ? St.Ok : St.Warn, _state.LastSync.Length > 0 ? "حتى " + _state.LastSync : "لسه", "لوحدها كل ليلة الساعة " + _cfg.SyncTime + "، أو أول ما تفتح الجهاز");
+        _cSync.Set(_state.LastSync.Length > 0 ? St.Ok : St.Warn, _state.LastSync.Length > 0 ? "حتى " + _state.LastSync : "لسه", _verify.Length > 0 ? _verify : "لوحدها كل ليلة الساعة " + _cfg.SyncTime + "، أو أول ما تفتح الجهاز");
         var lb = LastBackupDay();
         _cBk.Set(lb == null ? St.Warn : lb == DateOnly.FromDateTime(DateTime.Now) ? St.Ok : St.Warn, lb?.ToString("yyyy-MM-dd") ?? "لسه مفيش", _cfg.BackupDirR);
         _bStop.Enabled = _gw != null || _pg.Up; _bOpen.Enabled = _gw != null;

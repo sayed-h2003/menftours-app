@@ -93,6 +93,29 @@ public class CloudSourceTests
         Assert.Equal(250, src.PageSize);
     }
 
+    // (0.2.5) مهلة/عطل مؤقت في السحابة ⇒ إعادة محاولة · الخطأ الحقيقي بيرجع على طول
+    [Fact]
+    public async Task TransientTimeoutRetriesTableListAndSchema()
+    {
+        int a1 = 0, a2 = 0;
+        var (src, _, _, _) = Make((fn, _) => fn == "mirror_login" ? "{\"success\":true,\"token\":\"" + Jwt(3600) + "\"}"
+            : fn == "mirror_seed_tables" ? (++a1 < 3 ? "ERR57014" : "{\"as_of\":\"2026-12-19\",\"tables\":[{\"t\":\"a\",\"n\":7}]}")
+            : (++a2 < 8 ? "ERR57014" : "{\"items\":[{\"n\":\"a\",\"d\":\"x\"}],\"next\":null}"));
+        src.RetryBaseMs = 1;
+        Assert.Equal(new[] { "a" }, await src.SeedTablesAsync(default)); Assert.Equal(7, src.Counts["a"]);
+        Assert.Single(await src.SchemaAsync("fn", default));   // 500→250→125→62→31→25 وبعدها إعادات بنفس الحجم
+        a1 = -99; await Assert.ThrowsAsync<CloudApiException>(() => src.SeedTablesAsync(default)); Assert.Equal(-95, a1);   // 4 محاولات وبس
+    }
+
+    [Fact]
+    public async Task ShortSeedPageWithNextIsNotTheEnd()
+    {
+        var next = "\"k1\"";
+        var (src, _, _, _) = Make((fn, _) => fn == "mirror_login" ? "{\"success\":true,\"token\":\"" + Jwt(3600) + "\"}" : "{\"rows\":[{\"k\":\"k1\",\"r\":{}}],\"next\":" + next + "}");
+        using (await src.SeedPageAsync("a", "", 500, default)) Assert.True(src.SeedMore);
+        next = "null"; using (await src.SeedPageAsync("a", "k1", 500, default)) Assert.False(src.SeedMore);
+    }
+
     [Fact]
     public async Task LoginFailureIsExplained()
     {
