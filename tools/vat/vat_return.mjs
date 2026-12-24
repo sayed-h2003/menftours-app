@@ -229,13 +229,25 @@ async function findText(rx, { scope = null, danger = DANGER, sel = CLICKABLE } =
 async function clickText(key, rx, opts = {}) {
   const t0 = Date.now(), wait = (opts.wait || 15000) * MS;
   while (Date.now() - t0 < wait && !timedOut) {
-    const f = await findText(rx, opts); if (f) { await f.el.click({ timeout: 8000 }); R.ui[key] = f.text; return true; }
+    const f = await findText(rx, opts); if (f) {
+      // (947) Timeout = الموقع بطيء والضغطة غالباً وصلت ⇒ ما بنعيدهاش أبداً (ممكن تكون تحقق/حفظ) ونسيب الخطوة اللي بعدها تتأكد من النتيجة
+      try { await f.el.click({ timeout: 15000 * MS }); } catch (e) { if (!/Timeout/i.test(String((e && (e.name + ' ' + e.message)) || e))) throw e; (R.ui.slow = R.ui.slow || []).push(key); }
+      R.ui[key] = f.text; return true; }
     await sleep(500);
   }
   R.ui[key] = null; return false;
 }
 async function lastDialog() { const l = page.locator('[role="dialog"], [role="alertdialog"], .sapMDialog'); const n = await l.count().catch(() => 0); for (let i = n - 1; i >= 0; i--) if (await l.nth(i).isVisible().catch(() => false)) return l.nth(i); return null; }
 async function waitFor(fn, ms) { const t0 = Date.now(); while (Date.now() - t0 < ms * MS && !timedOut) { const v = await fn(); if (v) return v; await sleep(300); } return null; }
+// (947 · #24) الموقع بيبطّأ: الضغطة بتوصل والصفحة بتشتغل عليها، بس Playwright بيرجّع Timeout بعد 5 ث والمهمة كانت بتقف والإقرار مفتوح فعلاً.
+//  ⇒ Timeout على زرار تنقّل/رد على نافذة = نشوف النتيجة (done) الأول، ومفيش ضغطة تانية إلا لو النتيجة ما حصلتش ولسه الزرار نفسه ظاهر. مش بيتستعمل مع التحقق/الحفظ.
+async function clickSettle(el, done, key) {
+  try { await el.click({ timeout: 10000 * MS }); return true; } catch (e) { if (!/Timeout/i.test(String((e && (e.name + ' ' + e.message)) || e))) throw e; }
+  (R.ui.slow = R.ui.slow || []).push(key);
+  if (await waitFor(done, 30000)) return true;
+  if (await el.isVisible().catch(() => false)) { R.ui.slow.push(key + '-retry'); await el.click({ timeout: 10000 * MS }).catch(() => {}); }
+  return !!(await waitFor(done, 20000));
+}
 const normDigits = (s) => String(s || '').replace(/[٠-٩]/g, (c) => String(c.charCodeAt(0) - 0x660)).replace(/[۰-۹]/g, (c) => String(c.charCodeAt(0) - 0x6f0));
 
 // ===== الدخول (Keycloak) =====
@@ -446,7 +458,7 @@ async function switchOblFilterAll() {
   return it.text;
 }
 // (942) نافذة «أختر النموذج» (AddFormObligationDialog) بعد الضغط على الصف: Select (ICR_FormsSet) لازم يبان فيه نموذج 10 ⇒ «موافق» · أي حاجة تانية ⇒ وقف من غير ضغط
-async function chooseFormDialog() {
+async function chooseFormDialog(toForm) {
   const d = await waitFor(lastDialog, 6000); if (!d) return false;
   const txt = G.normText(normDigits((await d.innerText({ timeout: 2000 }).catch(() => '')) || ''));
   const html = (await d.evaluate((e) => e.innerHTML).catch(() => '')) || '';
@@ -464,7 +476,7 @@ async function chooseFormDialog() {
   if (!FORM10_RX.test(selTxt)) throw new Stop('unexpected', 'form-choice:' + C.sel.slice(0, 20));
   const okB = await findText(/^(موافق|OK)$/i, { scope: d, danger: null });
   if (!okB) throw new Stop('unexpected', 'form-choice-no-ok');
-  await okB.el.click({ timeout: 5000 }); R.ui.form_choice = okB.text;
+  await clickSettle(okB.el, async () => (await toForm()) || !(await d.isVisible().catch(() => false)), 'form-ok'); R.ui.form_choice = okB.text;
   return true;
 }
 // (942) بعد «موافق» ممكن تظهر رسالة (مثلاً «برجاء تجديد الخدمة») أو قايمة أكتر من نموذج للفترة (MsgDialog/FormBundleList): المسودة الوحيدة بتتختار، وغير كده وقف واضح من غير ضغط
@@ -479,12 +491,18 @@ async function afterChoiceDialog(toForm) {
 }
 // (942) نافذة «يرجى الإنتباه» وقت فتح النموذج من غير مسودة: «نعم» = طريقة المرفقات بس (A_205_SUB_ISIC=X وبتخفي تبويبات المشتريات/المبيعات) ⇒ السكربت بيدوس «لا» دايماً
 async function attentionDialog() {
-  const d = await waitFor(lastDialog, 8000); if (!d) { R.ui.attn = 'none'; return; }
+  // (947) ممكن تتأخر لحد ما النموذج يخلص تحميل: 8 ث على الأقل، ولحد 30 ث طول ما التبويبات لسه ما ظهرتش أو فيه مؤشر تحميل
+  const t0 = Date.now(), ready = () => page.evaluate(() => { const v = (e) => !!(e.offsetWidth || e.offsetHeight);
+    return [...document.querySelectorAll('[role="tab"], .sapMITBFilter')].some((e) => v(e) && /المبيعات|المشتريات/.test(e.innerText || '')) && ![...document.querySelectorAll('.sapUiLocalBusyIndicator, .sapMBusyIndicator, .sapMBusyDialog')].some(v); }).catch(() => false);
+  let d = await waitFor(lastDialog, 8000);
+  while (!d && Date.now() - t0 < 30000 * MS && !(await ready())) d = await waitFor(lastDialog, 1500);
+  if (!d) d = await lastDialog();
+  if (!d) { R.ui.attn = 'none'; return; }
   const t = G.normText((await d.innerText({ timeout: 2000 }).catch(() => '')) || '');
   if (!/الانتباه|المرفقات|خاصيه المرفقات/.test(t)) { R.ui.attn = 'other:' + scrubText(t).slice(0, 60); return; }
   const no = await findText(/^(لا|No)$/i, { scope: d, danger: null });
   if (!no) throw new Stop('unexpected', 'attn-no-button');
-  await no.el.click({ timeout: 5000 }); R.ui.attn = no.text;
+  await clickSettle(no.el, async () => !(await d.isVisible().catch(() => false)), 'attn-no'); R.ui.attn = no.text;
   await waitFor(async () => !(await d.isVisible().catch(() => false)), 5000);
 }
 async function openPeriod() {
@@ -556,8 +574,8 @@ async function openPeriod() {
   const toForm = () => page.evaluate((h0) => { const h = location.hash.split('?')[0]; if (/Form|VTF|Bundle/i.test(h) && h !== h0) return true;
     return h !== h0 && [...document.querySelectorAll('[role="tab"], .sapMITBFilter')].some((e) => /المبيعات|المشتريات|sales|purchases/i.test(e.innerText || '')); }, oblHash).catch(() => false);
   await row.click({ timeout: 8000 }).catch(() => {}); R.ui.open = 'row';
-  const chosen = await chooseFormDialog();
-  if (chosen) { if (!(await waitFor(toForm, 15000))) await afterChoiceDialog(toForm); }
+  const chosen = await chooseFormDialog(toForm);
+  if (chosen) { if (!(await waitFor(toForm, 25000))) await afterChoiceDialog(toForm); }
   else if (!(await waitFor(toForm, 8000))) {
     const a = await firstVisible(['a', '.sapMLnk'], row); if (a) { await a.el.click({ timeout: 5000 }).catch(() => {}); R.ui.open = 'link'; }
     if (!(await waitFor(toForm, 8000))) { const b = await findText(/فتح|عرض|إنشاء|ملء|الإقرار|open|display|create|edit|تعديل/i, { scope: row, danger: /حذف|delete|إلغاء|cancel/i }); if (b) { await b.el.click({ timeout: 5000 }).catch(() => {}); R.ui.open = 'btn:' + b.text; } }

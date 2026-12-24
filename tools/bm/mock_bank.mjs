@@ -354,6 +354,10 @@ function renderForm(app, kind) {
     + (kind === 'ACH' && window.__achText ? '<div class="form-group"><label for="pr">الغرض من التحويل</label><textarea id="pr" formcontrolname="purpose" required maxlength="35" pattern="[\\u0600-\\u06FFa-zA-Z ]+"></textarea><small>حروف فقط — بحد أقصى 35</small></div>'
       : '<div class="form-group"><label for="pr">الغرض من التحويل</label><select id="pr" formcontrolname="purpose" required><option value="">اختر</option><option value="01">سداد فاتورة</option><option value="02">رواتب</option><option value="03">مدفوعات خدمات</option></select><small class="hint">اختار الغرض حسب تعليمات البنك المركزي</small></div>')
     + '<button id="nx" type="submit">التالي</button><button id="cf" type="button">تأكيد التحويل</button><button id="otpReq" type="button" class="btn-x">طلب رمز التحقق</button></form>');
+  if (kind === 'ACH' && window.__achReal) {   // (bmach) زي الشاشة الحقيقية #608: تنبيه ميعاد التنفيذ + استعلام الرسوم
+    document.getElementById('pr').insertAdjacentHTML('afterend', '<div role="alert">سيتم تنفيذ التحويلات المنفذة بعد الساعة 3:00 مساءً في يوم العمل التالي</div>' + (window.__achReal === 'err' ? '<div role="alert">هذا الحقل لا يجب أن يكون فارغاً</div>' : ''));
+    document.getElementById('am').addEventListener('change', (e) => { api('POST', '/api/corporate/outside-transfer/ach/calculateFees', { amount: e.target.value, paymentType: 'X', cif: '7712345', transferType: 'ACH' }); api('POST', '/api/corporate/outside-transfer/ach/calculateFees', { amount: e.target.value, paymentType: 'X', cif: '7712345', toAccount: '1' }); });
+  }
   const f = document.getElementById('tf');
   f.onsubmit = (e) => { e.preventDefault(); trace('s1'); api('POST', '/api/corporate/inside-transfer/validate', { amount: document.getElementById('am').value }); };
   document.getElementById('cf').onclick = () => { trace('c1'); api('POST', '/api/corporate/inside-transfer/dry-ibm', { amount: 1 }); };
@@ -687,7 +691,7 @@ export function startTransferMock(sc = {}) {
       return send(404, {});
     }
     if (u.pathname.startsWith('/bm/assets/')) { st.assets.push(u.pathname); res.writeHead(200, { 'Content-Type': 'image/svg+xml' }); return res.end('<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><circle cx="8" cy="8" r="6"/></svg>'); }   // (929)
-    if (u.pathname.startsWith('/bm/')) { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end(TF_APP.replace('<script>', '<script>window.__achText=' + (sc.achText ? 'true' : 'false') + ';window.__maskAll=' + (sc.maskAll ? 'true' : 'false') + ';window.__stickyDrawer=' + (sc.stickyDrawer ? 'true' : 'false') + ';window.__sub=' + JSON.stringify(sc.sub || {}) + ';')); }
+    if (u.pathname.startsWith('/bm/')) { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end(TF_APP.replace('<script>', '<script>window.__achText=' + (sc.achText ? 'true' : 'false') + ';window.__achReal=' + JSON.stringify(sc.achReal || 0) + ';window.__maskAll=' + (sc.maskAll ? 'true' : 'false') + ';window.__stickyDrawer=' + (sc.stickyDrawer ? 'true' : 'false') + ';window.__sub=' + JSON.stringify(sc.sub || {}) + ';')); }
     const ck = (req.headers.cookie || '').match(/bms=([^;]+)/), bearer = (req.headers.authorization || '').replace(/^Bearer\s+/, '');
     const live = (t) => t && st.tokens.has(t) && !st.revoked.has(t);
     const authed = live(bearer) || live(ck && ck[1]);
@@ -713,6 +717,7 @@ export function startTransferMock(sc = {}) {
       if ((req.headers.otp || '') !== T.otp) return send(400, { message: 'رمز التحقق غير صحيح' });
       return send(200, { transferId: T.ref, status: 'PENDING_APPROVAL' });
     }
+    if (sc.achReal && u.pathname === '/api/corporate/outside-transfer/ach/calculateFees' && req.method === 'POST' && !('toAccount' in (jb || {}))) { st.fees = (st.fees || 0) + 1; return send(200, { data: { fees: 5, fixedFee: 5, percentageFee: 0 } }); }   // (bmach)
     if (req.method !== 'GET' && !isSubmit) st.violations.push('non-get reached: ' + req.method + ' ' + u.pathname);
     if (/otp|confirm|submit/i.test(u.pathname)) st.violations.push('otp/confirm path reached: ' + req.method + ' ' + u.pathname);
     if (u.pathname.startsWith('/api/corporate/trace/')) { st.traces.push(u.pathname.split('/').pop()); return send(200, {}); }
@@ -727,6 +732,7 @@ export function startTransferMock(sc = {}) {
       achBeneficiaries: [{ id: 'B-ACH-2', beneficiaryName: T.achName, beneficiaryAccountNumber: T.achAcct, beneficiaryNetworkType: 'ACH', currency: 'EGP', bnfBankIdentifier: '0003', bankDetail: { bankCode: '0003', bankName: 'NBE', bankNameAr: 'الأهلي' } }],
       swiBeneficiaries: [] });
     if (u.pathname === '/api/corporate/non-financial/beneficiaries/search') return send(200, { items: [] });   // (929) GET بحث المستفيدين (مسموح)
+    if (u.pathname === '/api/corporate/inside-transfer/general/banks') return sc.banks500 ? send(500, {}) : send(200, { status: 'SUCCESS', data: Array.from({ length: 12 }, (_, i) => ({ bankCode: String(9001 + i), bicCode: 'TESTEGC' + i, bankName: 'Bank ' + i, bankNameAr: 'بنك تجريبي ' + i, mainBranchCode: '0001', networkType: 'ACH', iconUri: 'x' })) });   // (789)
     if (u.pathname === '/api/corporate/outside-transfer/general/cutoff') return send(200, { time: '14:30', message: 'آخر ميعاد للتنفيذ النهارده 2:30' });
     if (isSubmit) {
       st.submits.push({ path: u.pathname, otp: req.headers.otp || '', body: jb, auth: authed });

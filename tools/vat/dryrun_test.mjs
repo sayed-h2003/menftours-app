@@ -61,6 +61,10 @@ async function scenario(name, opts, check) {
     ok(f.p_st === 'done' && rep.sig.on === false && rep.sig.set.join() === 'A_258_TAXP_AME2' && rep.msgs.filter((m) => /SIG_|SIG$/.test(m.f)).length === 4, 'أربع رسايل فضلت والمسودة اتحفظت'); ok(/مش متسجلة/.test(f.p_sum), 'الملخص بيقول');
   });
   await scenario('nosigctl: الخانات مش موجودة ⇒ يكمل ويسجل الناقص', { mode: 'nosigctl', sig: SIGV }, ({ rep, f }) => { ok(f.p_st === 'done' && rep.sig.miss.length === 6, JSON.stringify(rep.sig)); });
+  await scenario('slowform: #24 — «موافق» Timeout والنموذج فتح فعلاً ⇒ يكمّل بضغطة واحدة', { mode: 'slowform' }, ({ st, rep, f }) => {
+    ok(f.p_st === 'done' && rep.save.st === 'DRAFT', 'المسودة اتحفظت (' + f.p_st + ':' + f.p_stop + ')');
+    ok(JSON.stringify(rep.ui.slow) === '["form-ok"]' && st.ev.filter((e) => e === 'ok_click').length === 1, 'اتسجّل البطء ومفيش ضغطة تانية ' + JSON.stringify(rep.ui.slow));
+  });
   await scenario('ok: full path ⇒ DRAFT saved + fields + messages', { mode: 'ok' }, ({ r, st, rep, f }) => {
     ok(f.p_st === 'done' && r.code === 0, 'الحالة done (' + f.p_st + ' ' + (f.p_stop || '') + ' code=' + r.code + ')');
     ok(st.saved && st.saved.st === 'DRAFT' && st.saved.mode === 'create', 'المسودة اتحفظت DRAFT (إنشاء) على السيرفر ' + JSON.stringify(st.saved));

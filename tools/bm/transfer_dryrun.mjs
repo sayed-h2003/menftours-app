@@ -468,6 +468,15 @@ async function scenario(name, sc, env, check) {
     ok(rr.kind === 'list' && rr.req === true && JSON.stringify(rr.options) === JSON.stringify(['سداد فاتورة', 'رواتب', 'مدفوعات خدمات']) && rr.help.some((h) => /البنك المركزي/.test(h)), '(929) شروط السبب المحلي اتقرت: قايمة + إجباري + الاختيارات + نص المساعدة (' + JSON.stringify(rr) + ')');
     ok(rs.st === 'needs-input' && rs.why === 'not-in-list', '(929) وصف الطلب مش من القايمة ⇒ needs-input (' + JSON.stringify(rs) + ')');
   });
+  await scenario('🧪 (bmach) محلي زي الشاشة الحقيقية: تنبيه الميعاد مش خطأ + استعلام الرسوم بس اللي بيعدّي', { dry: true, kind: 'ach', achText: true, achReal: 1 }, DRYENV, ({ st, f, rep }) => {
+    ok(f.p_st === 'ok' && rep.dry.pre.ok && rep.dry.pre.notices === 1 && rep.dry.steps.some((x) => x.s === 'stop' && x.st === 'before-confirm'), 'وقف قبل «استمر» (' + JSON.stringify(rep.dry.pre) + ')');
+    ok(st.fees >= 1 && rep.guard.allowed.some((g) => g.rule === 'fees-query') && rep.guard.blocked.some((g) => /calculateFees/.test(g.p)), 'استعلام الرسوم عدّى، ونفس المسار بحقل زيادة اتمنع (' + st.fees + ')');
+    ok(!st.submits.length && !st.traces.length, 'مفيش تقديم');
+  });
+  await scenario('🧪 (bmach) محلي: خطأ حقيقي جنب التنبيه ⇒ لسه بيوقف', { dry: true, kind: 'ach', achText: true, achReal: 'err' }, DRYENV, ({ f, rep }) => ok(f.p_stop === 'dry-form-not-ready' && rep.dry.pre.errors.length === 1, 'form-not-ready (' + f.p_stop + ')'));
+  await scenario('🏦 (789) قايمة البنوك بتوصل القاعدة وقت التجربة الجافة', { dry: true, kind: 'ach', achText: true }, DRYENV, ({ st, rep }) => ok(st.fns.includes('bm_banks_store') && rep.banks && rep.banks.n === 12, 'n=12 (' + JSON.stringify(rep.banks || {}) + ')'));
+  await scenario('🏦 (789) البنك رد 500 على القايمة ⇒ التجربة بتكمّل', { dry: true, kind: 'ach', achText: true, banks500: true }, DRYENV, ({ st, f, rep }) => ok(f.p_st === 'ok' && !st.fns.includes('bm_banks_store') && rep.banks.err, 'كمّلت (' + f.p_st + ')'));
+  await scenario('🧪 (bmach) BM_TF_FEESQ=0 ⇒ الرسوم ممنوعة زي الأول', { dry: true, kind: 'ach', achText: true, achReal: 1 }, { ...DRYENV, BM_TF_FEESQ: '0' }, ({ st }) => ok(!st.fees, 'ما وصلتش'));
   await scenario('🧪 تجربة جافة — محلي (ACH) والسبب خانة نص بشروط', { dry: true, kind: 'ach', achText: true }, DRYENV, (x) => {
     const { st, rep } = x, rr = rep.dry.reason_rules || {}, rs = (rep.dry.steps || []).find((q) => q.s === 'reason') || {};
     ok(rr.kind === 'text' && rr.req === true && rr.max === 35 && rr.pattern && rr.help.some((h) => /حروف فقط/.test(h)), '(929) شروط النص: maxlength + pattern + إجباري + المساعدة (' + JSON.stringify(rr) + ')');

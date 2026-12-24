@@ -149,6 +149,7 @@ function app(CFG) {
     dlg('<div class="sapMDialog" role="dialog" id="AddFormObligationDialog--dlg"><header class="sapMDialogTitle"><h1 class="sapMTitle">أختر النموذج</h1></header><div class="sapMDialogScroll"><label>النموذج</label><div id="AddFormObligationDialog--SelectForm" class="sapMSlt" role="combobox" tabindex="0"><span class="sapMSltLabel">' + (forms[0] ? forms[0].DescForm : '') + '</span></div></div><footer>'
       + btn('AddFormObligationDialog--cancel', 'إلغاء') + ' ' + btn('AddFormObligationDialog--ok', 'موافق', 'sapMBtnEmphasized') + '</footer></div>');
     document.getElementById('AddFormObligationDialog--cancel').onclick = () => { ev('choose_cancel'); closeDlg(); };
+    if (CFG.mode === 'slowform') document.getElementById('AddFormObligationDialog--ok').addEventListener('click', () => { ev('ok_click'); const t = Date.now(); while (Date.now() - t < 11500); });   // (947 · #24) الصفحة بتتقفل وقت المعالجة ⇒ Timeout والضغطة وصلت
     document.getElementById('AddFormObligationDialog--ok').onclick = async () => {
       await fetch(SUB + '$metadata').catch(() => null);
       const t = await batch(SUB, [{ m: 'GET', u: "TINSet('" + CFG.acct + "')" }, { m: 'GET', u: "ZAPI_INDICTSet?$filter=Indict%20eq%20'X'" }]).catch(() => null);

@@ -76,6 +76,19 @@ export function dryNet(method, url, origin) {
   return { block: false, rule: '' };
 }
 
+// (bmach · 24/12) استعلام رسوم «بنك محلي»: الاستثناء الوحيد من منع الكتابة قبل «استمر» — مساران بالظبط، POST، من غير query، وكل أسماء الحقول من القايمة (استعلام بيرجّع الرسوم، مش تقديم)
+//  عادي: ach/calculateFees {amount, paymentType, cif, transferType} · لحظي: ipn/calculateSwiftFees {amount, paymentType, cif, swiftCode}
+export const FEES_RX = /^(?:\/[\w-]+)?\/api\/corporate\/outside-transfer\/(?:ach\/calculateFees|ipn\/calculateSwiftFees)$/;
+export function feesQuery(method, url, origin, body) {
+  let u, b; try { u = new URL(url); b = JSON.parse(String(body || '')); } catch { return false; }
+  if (String(method || '').toUpperCase() !== 'POST' || !origin || u.origin !== origin || u.search || u.hash || !FEES_RX.test(u.pathname)) return false;
+  if (!b || typeof b !== 'object' || Array.isArray(b)) return false;
+  const k = Object.keys(b); if (k.includes(/\/ach\//.test(u.pathname) ? 'swiftCode' : 'transferType')) return false;   // كل مسار بحقوله
+  return ['amount', 'paymentType', 'cif'].every((x) => k.includes(x)) && k.every((x) => /^(amount|paymentType|cif|transferType|swiftCode)$/.test(x) && (b[x] === null || typeof b[x] !== 'object'));
+}
+// (bmach) سطر البنك عن ميعاد التنفيذ («سيتم تنفيذ التحويلات المنفذة بعد الساعة … في يوم العمل التالي») = تنبيه مش خطأ (تجربة #608)
+export const isNotice = (t) => /^\s*سيتم\s+تنفيذ\s+التحويلات\s[^\n]{0,80}يوم\s+العمل\s+التالي\s*\.?\s*$/.test(String(t || ''));
+
 // أسماء الحقول + الأنواع بس (من غير أي قيمة) — لجسم الطلب/الرد: ['amount:num', 'transferDetails.toAccount:str', 'items[]:obj', …]
 export function keyShape(v, pre = '', out = [], d = 0) {
   if (out.length >= 60 || d > 4) return out;

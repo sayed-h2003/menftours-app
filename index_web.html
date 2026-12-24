@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V4.946  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V4.947  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -15945,7 +15945,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "4.946";
+var CLIENT_APP_VERSION = "4.947";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -63800,7 +63800,7 @@ var BMTF_ERR_ = { off: 'زر التحويل مقفول (bm_tf)', 'dry-off': 'ا�
   'review-not-found': 'شاشة المراجعة ما ظهرتش بعد «استمر» — ما اتقدّمش', 'sync-busy': 'المزامنة شغالة بنفس الدخول — استنى دقايق وجرّب تاني (ما اتقدّمش)', 'continue-invalid': 'البنك شايف خانة ناقصة بعد «استمر» — ما اتقدّمش', 'continue-msg': 'البنك طلّع رسالة بعد «استمر» — ما اتقدّمش', 'continue-no-effect': '«استمر» ما عملش حاجة في البنك (ولا طلب ولا رسالة) حتى بعد محاولة تانية — ما اتقدّمش', 'no-otp-field': 'خانة الرمز ما ظهرتش بعد «تأكيد» — ما اتقدّمش', 'bank-reject': 'البنك رفض (غالباً الرمز غلط) — ما اتقدّمش',
   // (943 · 778) المستفيدين المحليين
   'benef-local-off': 'قايمة المستفيدين المسجلين على البرنامج فقط مقفولة', 'benef-inactive': 'المستفيد موقوف', 'benef-linked': 'المستفيد بقى متسجّل في البنك — استخدم المسجّل من القايمة', 'benef-changed': 'بيانات المستفيد اتغيّرت — محتاج موافقة تاني', 'benef-not-yours': 'التعديل لصاحب الإضافة أو المدير بس',
-  'benef-name': 'اكتب اسم المستفيد (3 حروف على الأقل)', 'benef-bank': 'اكتب اسم البنك', 'iban-format': 'الآيبان المصري لازم EG وبعدها 27 رقم', 'iban-check': 'الآيبان فيه رقم غلط (رقم التحقق مش مطابق) — راجعه', 'iban-bank': 'الآيبان ده مش تبع نوع البنك اللي اخترته', 'acct-format': 'رقم الحساب مش مظبوط',
+  'benef-name': 'اكتب اسم المستفيد (3 حروف على الأقل)', 'benef-bank-list': 'اختر البنك من القائمة', 'iban-bank-pick': 'رقم الآيبان يخص بنكًا آخر غير البنك المختار', 'reason-req': 'سبب التحويل إجباري عند التحويل إلى بنك آخر', 'reason-long': 'سبب التحويل يجب ألا يزيد على 100 حرف', 'benef-bank': 'اكتب اسم البنك', 'iban-format': 'الآيبان المصري لازم EG وبعدها 27 رقم', 'iban-check': 'الآيبان فيه رقم غلط (رقم التحقق مش مطابق) — راجعه', 'iban-bank': 'الآيبان ده مش تبع نوع البنك اللي اخترته', 'acct-format': 'رقم الحساب مش مظبوط',
   'dup-bank': 'الحساب ده متسجّل أصلاً في قايمة البنك — استخدمه من هناك', 'dup-local': 'الحساب ده متضاف قبل كده في قائمة المستفيدين المسجلين على البرنامج فقط', 'own-acct': 'ده حساب من حسابات شركتك', 'benef-in-use': 'عليه تحويل شغال أو اتقدّم — ضيف مستفيد جديد بالرقم الجديد', 'changed-now': 'البيانات اتغيّرت بعد ما فتحتها — راجعها تاني', 'use-local': 'وافق عليه من «📒 مستفيدين مسجلين على البرنامج فقط»', 'bad-login': 'الشركة مش موجودة',
   'ach-off': 'التحويل إلى بنك محلي (غير بنك مصر) غير متاح بعد — مستني تسجيل الشاشة من البنك', 'ach-off-env': 'التحويل إلى بنك محلي (غير بنك مصر) غير متاح بعد (BM_TF_ACH)', 'newbene-off-env': 'التحويل لمستفيد مش متسجّل مقفول (BM_TF_NEWBENE)',
   'benef-new-acct-rejected': 'البنك رفض رقم الحساب — ما اتقدّمش', 'benef-new-name-rejected': 'البنك رفض اسم المستفيد — ما اتقدّمش', 'benef-new-acct-field': 'رقم الحساب في شاشة البنك طلع مختلف عن المكتوب — وقف من غير تقديم', 'benef-new-name-diff': 'الاسم الذي يعرضه البنك لصاحب الحساب لا يطابق الاسم المكتوب — توقف البرنامج ولم يُحوَّل شيء. راجع رقم الحساب، واكتب الاسم كاملاً كما هو في البنك.', 'benef-new-name-field': 'الاسم في شاشة البنك طلع مختلف عن المكتوب — وقف من غير تقديم',
@@ -64040,17 +64040,35 @@ function bmnbForm_(id) {
     + (b ? '<label class="small mb-2 d-block"><input type="checkbox" id="bmnbAct"' + (b.active ? ' checked' : '') + '> شغّال (شيل العلامة لإيقافه)</label>' : '')
     + (b && b.appr === 'approved' ? '<div class="alert alert-warning py-1 small mb-2">تغيير الاسم أو اللقب أو البنك أو الرقم بيلغي الموافقة ويستنى المدير من جديد.</div>' : '')
     + '<div class="d-flex gap-2"><button class="btn btn-success fw-bold" id="bmnbSave" onclick="bmnbSave_(' + (b ? Number(b.id) : 0) + ')">💾 حفظ</button><button class="btn btn-outline-secondary" onclick="bmtfClose_()">إلغاء</button></div><div id="bmnbMsg" class="small mt-2"></div>');
-  bmnbLive_();
+  bmnbLive_(); bmbkFill_(b && b.kind === 'ach' ? b.bank || '' : '');
 }
+// (V4.947 · 789) قائمة البنوك من بنك مصر نفسه: اختيار بدل الكتابة + سبب التحويل إجباري لبنك آخر — الإيقاف: localStorage.v947_off_bmbanks='1' (والقاعدة p2.bm_banks / p2.bm_ach_reason)
+function bmbkOn_() { try { return localStorage.getItem('v947_off_bmbanks') !== '1'; } catch (e) { return true; } }
+function bmbkFill_(cur) {   // cur = اسم البنك المحفوظ (تعديل)
+  if (!bmbkOn_()) return;
+  var put = function () {
+    var w = document.getElementById('bmnbBankW'), R = (BMTF.banks && BMTF.banks.on !== false && BMTF.banks.rows) || [], E = vzEsc; if (!w || document.getElementById('bmnbBankS') || (BMTF.banks && BMTF.banks.on === false)) return;
+    if (!R.length) { w.insertAdjacentHTML('beforeend', '<div class="small text-muted mb-2" id="bmnbBankE">لاختيار البنك من القائمة: اضغط «تحديث المستفيدين» مرة واحدة لجلبها من بنك مصر.</div>'); return; }
+    var hit = R.filter(function (b) { return b.ar === cur; })[0], t = document.getElementById('bmnbBank'); t.style.display = 'none';
+    t.insertAdjacentHTML('beforebegin', '<select class="form-select form-select-sm" id="bmnbBankS" onchange="bmnbLive_()"><option value="">' + (cur && !hit ? E(cur) + ' — غير موجود في القائمة، يلزم الاختيار' : '— اختيار البنك —') + '</option>' + R.map(function (b) {
+      return '<option value="' + E(b.c) + '"' + (hit === b ? ' selected' : '') + '>' + E(b.ar) + (b.en ? ' — ' + E(b.en) : '') + '</option>'; }).join('') + '</select>');
+    bmnbLive_();
+  };
+  if (BMTF.banks && BMTF.banks.rows && BMTF.banks.rows.length) { put(); return; }
+  vzMasarRpc_('bm_banks_list', {}, function (res) { BMTF.banks = res && res.ok === true ? res : null; put(); });
+}
+function bmbkIban_(v) { var s = document.getElementById('bmnbBankS'), c = /^EG\d{27}$/.test(v) ? v.slice(4, 8) : ''; if (!s || !c) return ''; if (!s.value) { if ([].some.call(s.options, function (o) { return o.value === c; })) s.value = c; return ''; } return s.value === c ? '' : 'iban-bank-pick'; }
 function bmnbLive_() {
   var g = function (i) { return document.getElementById(i); }, k = g('bmnbKind').value, v = bmnbClean_(g('bmnbAcct').value), o = g('bmnbAc'); g('bmnbBankW').style.display = k === 'ach' ? '' : 'none';
-  if (!v) { o.innerHTML = ''; return; } var e = bmnbChk_(k, v);
+  if (!v) { o.innerHTML = ''; return; } var e = bmnbChk_(k, v) || (k === 'ach' ? bmbkIban_(v) : '');
   o.innerHTML = e ? '<span class="text-danger">' + vzEsc(bmtfErr_(e)) + (/^EG/.test(v) && v.length !== 29 ? ' (' + v.length + ' من 29)' : '') + '</span>' : '<span class="text-success">✓ ' + (/^EG/.test(v) ? 'آيبان صحيح' : 'الشكل مظبوط — الآيبان أضمن لأن له رقم تحقق') + '</span> <span dir="ltr" class="text-muted">' + vzEsc(bmnbGrp_(v)) + '</span>';
 }
 function bmnbSave_(id) {
   var g = function (i) { var e = document.getElementById(i); return e ? e.value : ''; }, msg = document.getElementById('bmnbMsg'), bt = document.getElementById('bmnbSave'), ac = document.getElementById('bmnbAct');
   var p = { login: Number(g('bmnbCo') || 0), kind: g('bmnbKind'), name: g('bmnbName').trim(), nick: g('bmnbNick').trim(), bank: g('bmnbBank').trim(), acct: bmnbClean_(g('bmnbAcct')), notes: g('bmnbNote').trim(), active: ac ? ac.checked : true }; if (id) p.id = id;
-  var e = p.name.length < 3 ? 'benef-name' : p.kind === 'ach' && p.bank.length < 2 ? 'benef-bank' : !id || p.acct ? bmnbChk_(p.kind, p.acct) : '';
+  var bs = p.kind === 'ach' ? document.getElementById('bmnbBankS') : null;   // (789) الاسم من القائمة بالحرف
+  if (bs && bs.value) { p.bank_code = bs.value; var bk = ((BMTF.banks && BMTF.banks.rows) || []).filter(function (x) { return x.c === bs.value; })[0]; if (bk) p.bank = bk.ar; }
+  var e = p.name.length < 3 ? 'benef-name' : bs && !bs.value && !id ? 'benef-bank-list' : p.kind === 'ach' && p.acct && bs && bmbkIban_(p.acct) ? 'iban-bank-pick' : p.kind === 'ach' && p.bank.length < 2 ? 'benef-bank' : !id || p.acct ? bmnbChk_(p.kind, p.acct) : '';
   if (e) { delete bt.dataset.lastGuardedClick; msg.innerHTML = '<span class="text-danger">' + vzEsc(bmtfErr_(e)) + '</span>'; return; }   // حارس الضغط المتكرر: التصحيح والحفظ على طول
   bt.disabled = true; msg.innerHTML = '';
   vzMasarRpc_('bm_benef_local_save', { p: p }, function (res, why) {
@@ -64097,6 +64115,7 @@ function bmnbOpts_(lid) {   // اختيارات «إلى مستفيد»: الم�
 }
 function bmnbBenHint_() {   // تنبيه تحت الاختيار: مستفيد مسجل على البرنامج فقط / بنك تاني
   var s = document.getElementById('bmtfBen'), o = document.getElementById('bmnbHint'); if (!s || !o) return; var id = Number(s.value), l = bmnbRow_(id), r = l || ((BMTF.ben && BMTF.ben.rows) || []).filter(function (b) { return Number(b.id) === id; })[0];
+  var wl = document.getElementById('bmtfWhyL'); if (wl && bmbkOn_()) wl.innerHTML = 'السبب / البيان' + (r && r.kind === 'ach' ? ' <span class="text-danger">* إجباري (بحد أقصى 100 حرف)</span>' : '');   // (789)
   o.innerHTML = !r ? '' : bmnbAchOff_(r.kind) ? '<div class="alert alert-warning py-1 small mb-2">🔒 التحويل إلى بنك محلي (غير بنك مصر) غير متاح بعد (مستني تسجيل الشاشة من البنك) — الطلب هيتحفظ مسودة بس.</div>' : l ? '<div class="alert alert-info py-1 small mb-2">📒 مستفيد مش متسجّل في البنك: البرنامج هيكتب رقم الحساب في البنك، ومش هيأكّد إلا لو شاشة المراجعة عرضت <b>الرقم كامل</b> مطابق.</div>' : '';
 }
 function bmnbAchOff_(kind) { return bmnbOn_() && kind === 'ach' && BMTF.ben.ach_on === false; }
@@ -64256,7 +64275,7 @@ function bmtfNew_() {
       + '<div class="small text-muted mb-2">المستفيد الجديد بيظهر رمادي «مستني موافقة المدير» لحد ما المدير يوافق عليه من «👥 المستفيدين».</div>'
       + '<div class="d-flex gap-2 mb-2"><div class="flex-grow-1"><label class="small fw-bold">المبلغ</label><input class="form-control form-control-sm" id="bmtfAmt" dir="ltr" inputmode="decimal" placeholder="0.00"></div>'
       + '<div style="width:110px"><label class="small fw-bold">العملة</label><input class="form-control form-control-sm" id="bmtfCur" readonly></div></div>'
-      + '<label class="small fw-bold">السبب / البيان</label><input class="form-control form-control-sm mb-3" id="bmtfWhy" maxlength="140" placeholder="مثلاً: دفعة فندق">'
+      + '<label class="small fw-bold" id="bmtfWhyL">السبب / البيان</label><input class="form-control form-control-sm mb-3" id="bmtfWhy" maxlength="140" placeholder="مثلاً: دفعة فندق">'
       + '<div class="d-flex gap-2"><button class="btn btn-success fw-bold" id="bmtfSave" onclick="bmtfSave_()">مراجعة وتأكيد ←</button><button class="btn btn-outline-secondary" onclick="bmtfClose_()">إلغاء</button></div><div id="bmtfFMsg" class="small mt-2"></div></div></div></div>';
     bmtfCur_();
   };
@@ -64270,6 +64289,8 @@ function bmtfSave_() {
   if (!acc) { msg.innerHTML = '<span class="text-danger">اختار الحساب</span>'; return; }
   if (!ben) { msg.innerHTML = '<span class="text-danger">اختار مستفيد معتمد</span>'; return; }
   if (!/^\d+(\.\d{1,2})?$/.test(amt) || !(Number(amt) > 0)) { msg.innerHTML = '<span class="text-danger">اكتب المبلغ صح (رقم بحد أقصى قرشين)</span>'; return; }
+  var bR = bmnbRow_(ben) || ((BMTF.ben && BMTF.ben.rows) || []).filter(function (b) { return String(b.id) === String(ben); })[0], wh = g('bmtfWhy').replace(/\s+/g, ' ').trim();   // (789)
+  if (bmbkOn_() && bR && bR.kind === 'ach' && (wh.length < 2 || wh.length > 100)) { msg.innerHTML = '<span class="text-danger">' + vzEsc(bmtfErr_(wh.length < 2 ? 'reason-req' : 'reason-long')) + '</span>'; return; }
   var btn = document.getElementById('bmtfSave'); if (btn) btn.disabled = true;
   vzMasarRpc_('bm_tx_out_save', { p: { idem: BMTF.idem, login: Number(BMTF.nl || 0), acct_id: Number(acc), benef_id: Number(ben), amount: amt, reason: g('bmtfWhy') } }, function (res, why) {
     if (btn) btn.disabled = false;

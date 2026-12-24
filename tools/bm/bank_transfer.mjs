@@ -66,6 +66,7 @@ async function rpcR(fn, body, tries = 3) {
 // ===== الحالة =====
 let ORIGIN = '', API_PREFIX = '', CIF = '', curPage = 'start', BYPASS = '';
 let ctx = null, page = null, browser = null, timedOut = false, LOGGED_IN = false, AUTH_SENT = false;
+let TF_KIND = '', FEES_N = 0;   // (bmach) نوع التحويل + عدد استعلامات الرسوم المسموحة (بنك محلي بس)
 let ARM = null;               // التسليح الحالي (طلب التقديم بس)
 const AUTH_HDR = {}, PROTO = {};
 const GUARD = new Map();
@@ -83,6 +84,10 @@ function guardBump(kind, method, url, rule) {
 }
 async function guardRoute(route) {
   const rq = route.request(), m = String(rq.method()).toUpperCase(), u = rq.url();
+  // (bmach) بنك محلي: استعلام الرسوم مسموح قبل «استمر» بس (من غيره الشاشة مش بتكمّل) · BM_TF_FEESQ=0 يوقفه
+  if (TF_KIND === 'ach' && (DRY_MODE || (SUB.on && ['fill', 'continue'].includes(SUB.stage))) && env.BM_TF_FEESQ !== '0' && FEES_N < 8 && D.feesQuery(m, u, ORIGIN, rq.postData())) {
+    FEES_N++; if (guardBump('allowed', m, u, 'fees-query')) log('FEES-ALLOW ' + L.maskUrlForLog(u)); return route.continue();
+  }
   if (SUB.on && sameOrigin(u) && !['GET', 'HEAD', 'OPTIONS'].includes(m)) {   // (930) وضع التقديم من الشاشة: كتابة الصفحة بالمرحلة (الدخول/الخروج زي ما هم)
     const g0 = L.guard(m, u, ORIGIN);
     if (!(g0.ok && NONGET_OK.has(g0.rule))) {
@@ -253,6 +258,18 @@ function mapBenef(x, kind) {
   if (!row.id || !row.acct) return null;
   for (const k of ['id', 'nick', 'name', 'acct']) addSecret(row[k]);
   return row;
+}
+// (789) قايمة البنوك المحلية (GET عام — أكواد وأسماء بنوك بس) ⇒ bm_banks_store. فشل القراية ما بيوقفش المهمة (الحارس/انتهاء الوقت بس بيوقفوا). BM_TF_BANKS=0 يوقفها
+async function readBanks(login) {
+  if (env.BM_TF_BANKS === '0') return;
+  try {
+    const r = await apiGet('inside-transfer/general/banks'), a = r.j && (Array.isArray(r.j.data) ? r.j.data : Array.isArray(r.j) ? r.j : null);
+    if (r.st >= 400 || !a) { R.banks = { err: 'http-' + r.st }; return; }
+    const rows = a.slice(0, 500).filter((x) => x && typeof x === 'object').map((x) => ({ code: s_(x.bankCode, 10), bic: s_(x.bicCode, 20), ar: s_(x.bankNameAr, 120), en: s_(x.bankName, 120), net: s_(x.networkType, 10) }));
+    const sr = await rpcR('bm_banks_store', { p_job: JOB, p_login: login, p_rows: rows });
+    R.banks = { n: rows.length, ...(sr.data && sr.data.ok ? { chg: sr.data.chg, gone: sr.data.gone } : { err: String((sr.data && (sr.data.err || sr.data.code)) || sr.status).slice(0, 30) }) };
+    log('banks n=' + rows.length);
+  } catch (e) { if (e instanceof Stop && e.reason !== 'unexpected') throw e; R.banks = { err: 'read' }; }
 }
 async function readBenef() {
   if (!CIF) throw new Stop('unexpected', 'no-cif');
@@ -904,6 +921,7 @@ async function formReadyCheck(tx, RRX) {
   }
   // (944) اسم صاحب الحساب بنجوم تحت خانة الرقم = تأكيد من البنك مش خطأ (المقارنة بالاسم في newBenefCheck)
   if (isNew(tx)) { const h = pre.errors.filter((x) => (x.f === 'accountNumber' || (x.ctl && x.ctl.id === 'accountNumber')) && N.isMaskedName(x.t)); if (h.length) { pre.errors = pre.errors.filter((x) => !h.includes(x)); pre.name_hint = h.length; } }
+  { const n = pre.errors.filter((x) => D.isNotice(x.t)); if (n.length) { pre.errors = pre.errors.filter((x) => !D.isNotice(x.t)); pre.notices = n.length; } }   // (bmach · #608) ميعاد التنفيذ تنبيه مش خطأ
   pre.ok = !pre.backdrop && !pre.errors.length && !/click-fail/.test(pre.schedule_set);   // (936) «الان» ما اتداسش ⇒ مش جاهز (ده كان سبب continue-invalid:field)
   return pre;
 }
@@ -1322,7 +1340,7 @@ async function afterContinue(u0, n0) {
     const step = [...document.querySelectorAll('mat-step-header[aria-selected="true"], .mat-step-header[aria-selected="true"], [role="tab"][aria-selected="true"], .step.active, .stepper .active')].filter(vis).map((e) => nT(e.innerText).slice(0, 30)).slice(0, 2);
     return { u: location.pathname + location.hash, invalid, msgs, step };
   }).catch(() => ({ u: '', invalid: [], msgs: [], step: [] }));
-  const errors = (await formErrors().catch(() => [])) || [];
+  const errors = ((await formErrors().catch(() => [])) || []).filter((x) => !D.isNotice(x.t));
   const api = API_SEQ.slice(n0).map((x) => x.m + ' ' + x.p).slice(0, 10);
   return { api, url_changed: !!pg.u && pg.u !== u0, invalid: pg.invalid, errors, msgs: pg.msgs.map((m) => scrubOut(m)), step: pg.step };
 }
@@ -1618,6 +1636,7 @@ async function main() {
   ORIGIN = base.origin; R.host = base.host;
   const user = String(cfg.user || ''), pw = String(cfg.pw || ''); cfg.user = null; cfg.pw = null; addSecret(user); addSecret(pw);
   const tx = cfg.tx || null;
+  TF_KIND = tx ? String(tx.kind || '') : '';
   if (tx) { if (R.dry) R.dry.kind = tx.kind; SHOT_SEC = [user, tx.from, String(tx.amount), Number(tx.amount).toFixed(2), Number(tx.amount).toLocaleString('en-US'), tx.reason, ...(tx.benef ? [tx.benef.acct, tx.benef.nick, tx.benef.name] : [])].map((x) => String(x == null ? '' : x).trim()).filter((x) => x.length >= 3); }
   if (tx) { addSecret(tx.from); addSecret(String(tx.amount)); addSecret(Number(tx.amount).toFixed(2)); if (tx.benef) for (const k of ['acct', 'id', 'nick', 'name']) addSecret(tx.benef[k]); if (tx.reason) addSecret(tx.reason);
     if (tx.benef) for (const x of N.acctForms(tx.benef.acct)) { addSecret(x); SHOT_SEC.push(x); } }   // (943) الآيبان ورقم الحساب شكلين لنفس السر
@@ -1671,6 +1690,7 @@ async function main() {
       R.benef.store = sr.data && sr.data.ok ? { new: sr.data.new, chg: sr.data.chg, re: sr.data.re, gone: sr.data.gone } : { err: String((sr.data && (sr.data.err || sr.data.code)) || sr.status).slice(0, 30) };
     }
     R.benef.st = 'ok'; log('benef rows=' + rows.length);
+    if (R.mode !== 'tx' && !(R.mode === 'dry' && TF_KIND !== 'ach')) await readBanks(Number(cfg.login_id || 0));   // (789) مش وقت تقديم حقيقي
     // (761) 🧪 التجربة الجافة: فتح الشاشة + التعبئة + وقوف قبل التأكيد (من غير OTP ولا تقديم ولا تغيير حالة الطلب)
     if (R.mode === 'dry') {
       curPage = 'dry';
