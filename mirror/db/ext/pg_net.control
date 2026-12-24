@@ -1,0 +1,6 @@
+# Local Mirror shim — NOT the real pg_net. net.http_post/http_get write the request into net.local_outq
+# (the local outbound queue a later phase will drain) and return its id; net._http_response stays empty.
+comment = 'Local Mirror shim for pg_net (queues requests in net.local_outq, never sends)'
+default_version = '0.20.4'
+relocatable = false
+schema = net

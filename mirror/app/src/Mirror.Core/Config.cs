@@ -1,0 +1,99 @@
+// Smart Manager Local Mirror — الإعدادات (ملف mirror.json جنب البرنامج، زي signer.json)
+// مفيش أي سر هنا: سر JWT المحلي وكلمات سر Postgres في secrets.dat (DPAPI على ويندوز — Secrets.cs)
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Mirror;
+
+public sealed class MirrorConfig
+{
+    public const string Version = "0.2.0";
+    public int Port { get; set; } = 18766;                         // البوابة المحلية (الواجهة بتفتح http://127.0.0.1:18766)
+    public int PgPort { get; set; } = 5433;                        // Postgres المحمول
+    public int PostgrestPort { get; set; } = 3001;                 // PostgREST المحلي
+    public string CloudUrl { get; set; } = "";                     // https://<project>.supabase.co — بيتكتب من الإعدادات (مش سر)
+    public string AppPageUrl { get; set; } = "";                   // رابط البرنامج اللي بيتفتح كل يوم (صفحة الغلاف) — نافذة «متصل» بتفتحه، ومنه بنعرف CloudUrl/CloudAnon (CloudDiscovery)
+    public string CloudAnon { get; set; } = "";                    // المفتاح العام anon (عام بطبيعته — نفس اللي الصفحة بتحقنه)
+    public string CloudRestUrl { get; set; } = "";                 // فاضي = CloudUrl + /rest/v1 (للاختبار: PostgREST محلي مباشرة)
+    public int SeedRowsPerRun { get; set; } = 80000;               // ميزانية صفوف البذرة الأولى في المزامنة الواحدة (الباقي الليلة الجاية) — رفقاً بالخروج (egress)
+    public bool SchemaFromCloud { get; set; } = true;              // أول مزامنة: سحب مخطط القاعدة كامل من pg_catalog (mirror_schema) قبل البذرة
+    public string Mode { get; set; } = "auto";                     // auto: متصل ⇒ السحابة زي النهاردة · أوفلاين ⇒ المحلي | local: المحلي دايماً | cloud: السحابة دايماً
+    public string BackupDir { get; set; } = "";                    // فولدر النسخة اليومية (داخلي/هارد خارجي) — فاضي = <base>\backups
+    public int RetentionDays { get; set; } = 30;                   // الاحتفاظ بالنسخ اليومية
+    public int MonthlyKeepMonths { get; set; } = 12;               // نسخة أول الشهر بتتحفظ المدة دي
+    public string SyncTime { get; set; } = "03:15";                // وقت المزامنة الليلية (القاهرة) — بعد bak.run (02:40)
+    public bool SyncOnStartIfMissed { get; set; } = true;          // الجهاز كان قافل وقت المزامنة ⇒ تتعمل عند أول فتح
+    public bool BackupAfterSync { get; set; } = true;
+    public bool HotRefresh { get; set; } = true;                   // تحديث ساخن كل ساعة: بصمات data_versions من السحابة (mirror_hot ⇒ {same} غالباً) — الصفوف نفسها ليلياً
+    public int HotRefreshMinutes { get; set; } = 60;
+    public string PgBinDir { get; set; } = "";                     // فاضي = <base>\pgsql\bin (ويندوز) أو من PATH (لينكس)
+    public string PostgrestPath { get; set; } = "";                // فاضي = <base>\postgrest\postgrest.exe أو من PATH
+    public string DataDir { get; set; } = "";                      // فاضي = <base>\data\pg
+    public string AppHtmlPath { get; set; } = "";                  // فاضي = <base>\app\index_web.html
+    public string VendorDir { get; set; } = "";                    // فاضي = <base>\vendor\files
+    public string MigrationsDir { get; set; } = "";                // فاضي = <base>\sql (نسخة من supabase/NNN_*.sql)
+    public string DbName { get; set; } = "smp_local";
+    public bool AutoStart { get; set; } = true;
+    public bool FirstRunDone { get; set; }
+    // الجداول اللي ما بتتنسخش من السحابة (القياس والأداء مستبعدين) — الأسرار والطوابير والكاش برضه
+    public List<string> ExcludeTables { get; set; } = new()
+    {
+        "app_secrets", "gas_props", "app_devices", "login_attempts",
+        "perf_hist", "perf_agg", "perf_usr", "perf_daily", "slow_ops", "csn_runs", "aud_trail", "diag_reports", "db_load", "tg_edge_log", "gle_run_log", "gle_js_dump",
+        "read_cache", "rx_cache", "rx_cache2", "aci_cache",
+        "app_outbox", "gl_outbox", "wake_state", "bm_jobs", "vat_jobs", "hb_led", "app_presence",
+    };
+
+    [JsonIgnore] public string Path { get; private set; } = "";
+    [JsonIgnore] public string BaseDir => System.IO.Path.GetDirectoryName(Path) ?? AppContext.BaseDirectory;
+    public string Resolve(string v, params string[] dflt) => string.IsNullOrWhiteSpace(v) ? System.IO.Path.Combine(new[] { BaseDir }.Concat(dflt).ToArray()) : v;
+    [JsonIgnore] public string BackupDirR => Resolve(BackupDir, "backups");
+    [JsonIgnore] public string DataDirR => Resolve(DataDir, "data", "pg");
+    [JsonIgnore] public string AppHtmlR => Resolve(AppHtmlPath, "app", "index_web.html");
+    [JsonIgnore] public string VendorDirR => Resolve(VendorDir, "vendor", "files");
+    [JsonIgnore] public string MigrationsDirR => Resolve(MigrationsDir, "sql");
+    [JsonIgnore] public string LocalUrl => "http://127.0.0.1:" + Port;
+    public string PgBin(string exe)
+    {
+        var d = string.IsNullOrWhiteSpace(PgBinDir) ? System.IO.Path.Combine(BaseDir, "pgsql", "bin") : PgBinDir;
+        var p = System.IO.Path.Combine(d, exe + (OperatingSystem.IsWindows() ? ".exe" : ""));
+        return File.Exists(p) ? Tool(p) : exe;   // مش موجود جنب البرنامج ⇒ من PATH (لينكس: /usr/lib/postgresql/16/bin في PATH)
+    }
+    /// <summary>مسار يصلح لأدوات Postgres حتى لو فولدر البرنامج اسمه عربي (WinPath).</summary>
+    public string Tool(string path) => WinPath.Map(path, BaseDir);
+    public string PgBinPath => Tool(string.IsNullOrWhiteSpace(PgBinDir) ? System.IO.Path.Combine(BaseDir, "pgsql", "bin") : PgBinDir);
+    public string PostgrestExe()
+    {
+        if (!string.IsNullOrWhiteSpace(PostgrestPath)) return PostgrestPath;
+        var p = System.IO.Path.Combine(BaseDir, "postgrest", OperatingSystem.IsWindows() ? "postgrest.exe" : "postgrest");
+        return File.Exists(p) ? Tool(p) : "postgrest";
+    }
+    public TimeOnly SyncAt => TimeOnly.TryParse(SyncTime, out var t) ? t : new TimeOnly(3, 15);
+
+    static readonly JsonSerializerOptions J = new() { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+    public static string DefaultPath()
+    {
+        var env = Environment.GetEnvironmentVariable("SMM_CONFIG");
+        if (!string.IsNullOrEmpty(env)) return env;
+        var exeDir = AppContext.BaseDirectory;
+        try { var probe = System.IO.Path.Combine(exeDir, ".write_probe"); File.WriteAllText(probe, "x"); File.Delete(probe); return System.IO.Path.Combine(exeDir, "mirror.json"); }
+        catch
+        {
+            var la = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.Create);
+            if (string.IsNullOrEmpty(la)) la = System.IO.Path.GetTempPath();
+            var d = System.IO.Path.Combine(la, "SmartManagerMirror"); Directory.CreateDirectory(d); return System.IO.Path.Combine(d, "mirror.json");
+        }
+    }
+    public static MirrorConfig Load(string? path = null)
+    {
+        path ??= DefaultPath();
+        MirrorConfig c;
+        try { c = File.Exists(path) ? JsonSerializer.Deserialize<MirrorConfig>(File.ReadAllText(path), J) ?? new MirrorConfig() : new MirrorConfig(); }
+        catch { c = new MirrorConfig(); }
+        c.Path = path;
+        if (!File.Exists(path)) c.Save();
+        return c;
+    }
+    readonly object _lk = new();
+    public void Save() { lock (_lk) { var tmp = Path + ".tmp"; File.WriteAllText(tmp, JsonSerializer.Serialize(this, J)); File.Move(tmp, Path, true); } }
+}

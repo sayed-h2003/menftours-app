@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Smart Manager Local Mirror — مُشغّل سطر أوامر (net8.0، لينكس/ويندوز) لاختبار المنطق المشترك من غير WinForms:
+       dotnet run - - gateway | init | replay | sync-file <dir> | seed-file <dir> <tbl> | backup | status  (الإعدادات: SMM_CONFIG=path/mirror.json) -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Mirror.Host</RootNamespace>
+    <AssemblyName>mirror-host</AssemblyName>
+    <InvariantGlobalization>false</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Mirror.Core/Mirror.Core.csproj" />
+  </ItemGroup>
+</Project>

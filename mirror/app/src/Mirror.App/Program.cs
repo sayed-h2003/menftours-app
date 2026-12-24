@@ -1,0 +1,599 @@
+// Smart Manager Local Mirror — برنامج ويندوز: نافذة الحالة + أيقونة جنب الساعة + الإعدادات + نافذة البرنامج (WebView2) على البوابة المحلية
+// نفس أسلوب برنامج التوقيع (signer/src/SmartSigner.App/Program.cs): WinForms بس، Mutex نسخة واحدة، RightToLeft، كحلي/دهبي، DPAPI للأسرار.
+// (0.1.0 · المرحلة 1) قراءة فقط: Postgres محمول + PostgREST + البوابة ⇒ الواجهة زي ما هي أوفلاين · مزامنة ليلية من bak.delta · نسخة يومية pg_dump
+//   untested-here: المشروع ده بيتبني على ويندوز (أو بـ SDK مايكروسوفت على لينكس) — المنطق كله في Mirror.Core واتبنى واتاختبر على لينكس.
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Windows.Forms;
+using Microsoft.Web.WebView2.WinForms;
+using Mirror;
+
+namespace Mirror.App;
+
+static class Program
+{
+    public const string ShowEvent = "SmartManagerMirror.Show";
+    [STAThread]
+    static void Main(string[] args)
+    {
+        bool quiet = args.Any(a => a == "--tray");
+        using var mx = new Mutex(true, "SmartManagerMirror.Single", out var first);
+        if (!first) { if (!quiet) { try { using var ev = EventWaitHandle.OpenExisting(ShowEvent); ev.Set(); } catch { } } return; }
+        // التواريخ في أسماء الملفات والسجل ميلادي دايماً مهما كانت لغة ويندوز (بعض الإعدادات العربي تقويمها هجري)
+        System.Globalization.CultureInfo.DefaultThreadCurrentCulture = System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
+        ApplicationConfiguration.Initialize();
+        var home = AppContext.BaseDirectory;
+        if (!Directory.Exists(Path.Combine(home, "db")) || !File.Exists(Path.Combine(home, "app", "index_web.html")) || !File.Exists(Path.Combine(home, "pgsql", "bin", "postgres.exe")))
+        {
+            // أشهر غلطة: فتح البرنامج من جوه الملف المضغوط من غير فك
+            MessageBox.Show("ملفات البرنامج مش كاملة جنبه.\n\nغالباً البرنامج اتفتح من جوه الملف المضغوط. اقفل الرسالة دي، واضغط على الملف المضغوط بزرار الماوس اليمين واختار «استخراج الكل» (Extract All)، وبعدين افتح البرنامج من الفولدر الجديد.",
+                Theme.Name, MessageBoxButtons.OK, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button1, MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign);
+            return;
+        }
+        var cfg = MirrorConfig.Load();
+        Application.Run(new MainForm(cfg, quiet));
+    }
+}
+
+// DPAPI (CurrentUser) من crypt32 مباشرة — زي signer (1.0.2): الأسرار المحلية ما تتفكش إلا لمستخدم ويندوز ده على الجهاز ده
+sealed class Dpapi : ISecretProtector
+{
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    struct Blob { public int Len; public IntPtr Ptr; }
+    [System.Runtime.InteropServices.DllImport("crypt32.dll", SetLastError = true, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    static extern bool CryptProtectData(ref Blob dataIn, string? desc, ref Blob entropy, IntPtr reserved, IntPtr prompt, int flags, out Blob dataOut);
+    [System.Runtime.InteropServices.DllImport("crypt32.dll", SetLastError = true, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    static extern bool CryptUnprotectData(ref Blob dataIn, IntPtr desc, ref Blob entropy, IntPtr reserved, IntPtr prompt, int flags, out Blob dataOut);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern IntPtr LocalFree(IntPtr h);
+    static byte[] Run(byte[] data, byte[] ent, bool protect)
+    {
+        var hd = System.Runtime.InteropServices.GCHandle.Alloc(data, System.Runtime.InteropServices.GCHandleType.Pinned); var he = System.Runtime.InteropServices.GCHandle.Alloc(ent, System.Runtime.InteropServices.GCHandleType.Pinned);
+        try
+        {
+            var i = new Blob { Len = data.Length, Ptr = hd.AddrOfPinnedObject() }; var e = new Blob { Len = ent.Length, Ptr = he.AddrOfPinnedObject() };
+            var ok = protect ? CryptProtectData(ref i, "SmartManagerMirror secrets", ref e, IntPtr.Zero, IntPtr.Zero, 1, out var o) : CryptUnprotectData(ref i, IntPtr.Zero, ref e, IntPtr.Zero, IntPtr.Zero, 1, out o);
+            if (!ok) throw new System.ComponentModel.Win32Exception(System.Runtime.InteropServices.Marshal.GetLastWin32Error());
+            try { var r = new byte[o.Len]; System.Runtime.InteropServices.Marshal.Copy(o.Ptr, r, 0, o.Len); return r; } finally { LocalFree(o.Ptr); }
+        }
+        finally { hd.Free(); he.Free(); }
+    }
+    public byte[] Protect(byte[] data, byte[] entropy) => Run(data, entropy, true);
+    public byte[] Unprotect(byte[] data, byte[] entropy) => Run(data, entropy, false);
+}
+
+static class WinReg
+{
+    const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run", RunName = "SmartManagerMirror";
+    static string Exe => Environment.ProcessPath ?? Application.ExecutablePath;
+    public static void AutoStart(bool on)
+    {
+        try
+        {
+            using var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(RunKey); var v = "\"" + Exe + "\" --tray";
+            if (on) { if (k.GetValue(RunName) as string != v) k.SetValue(RunName, v); } else if (k.GetValue(RunName) != null) k.DeleteValue(RunName, false);
+        }
+        catch { }
+    }
+}
+
+enum St { Ok, Warn, Err, Busy, Off, None }
+enum BtnKind { Primary, Secondary, Danger }
+
+// ألوان وخطوط Smart Manager Pro — نفس Theme بتاع signer
+static class Theme
+{
+    static Color C(int v) => Color.FromArgb((v >> 16) & 255, (v >> 8) & 255, v & 255);
+    public static readonly Color Navy = C(0x0f2a4a), Navy2 = C(0x1d4673), Gold = C(0xd4af37), GoldSoft = C(0xeadbb0), Bg = C(0xf3f5f9), Line = C(0xdfe5ee),
+        Ink = C(0x1e293b), Muted = C(0x64748b), Ok = C(0x16a34a), Warn = C(0xd97706), Err = C(0xdc2626), Busy = C(0x2563eb), Off = C(0x94a3b8), LogBg = C(0xf8fafc);
+    public static readonly float S;
+    static Theme() { try { using var g = Graphics.FromHwnd(IntPtr.Zero); S = g.DpiX / 96f; } catch { S = 1; } }
+    public static int P(int v) => (int)Math.Round(v * S);
+    static bool Has(string fam) { try { using var f = new FontFamily(fam); return true; } catch { return false; } }
+    static readonly string Fam = Has("Segoe UI") ? "Segoe UI" : "Tahoma", Semi = Has("Segoe UI Semibold") ? "Segoe UI Semibold" : Fam;
+    static Font F(float pt, FontStyle st = FontStyle.Regular) => new(Fam, pt, st);
+    static Font SB(float pt) => Semi != Fam ? new Font(Semi, pt) : new Font(Fam, pt, FontStyle.Bold);
+    public static readonly Font Body = F(10f), Bold = SB(10f), Small = F(9.5f), Title = SB(15f), Sub = F(9.5f), CardT = F(10f), CardV = SB(11.5f), Big = SB(13f), Log = F(9f);
+    public static readonly Image? Logo = Res(s => Image.FromStream(s), "sh_tile.png");
+    public const string Name = "S.H Smart Manager — النسخة المحلية", Brand = "Smart Software Solutions", Copy = "© S.H — Smart Software Solutions";
+    public static readonly Icon AppIcon = Res(s => new Icon(s), "app.ico") ?? SystemIcons.Application;
+    public static Icon TrayIcon => new(AppIcon, SystemInformation.SmallIconSize);
+    static T? Res<T>(Func<Stream, T> mk, string n) where T : class { try { using var s = typeof(Theme).Assembly.GetManifestResourceStream(n); if (s == null) return null; var ms = new MemoryStream(); s.CopyTo(ms); ms.Position = 0; return mk(ms); } catch { return null; } }
+    public static Color Of(St s) => s switch { St.Ok => Ok, St.Warn => Warn, St.Err => Err, St.Busy => Busy, _ => Off };
+    public static GraphicsPath Round(Rectangle r, int rad)
+    {
+        var p = new GraphicsPath(); int d = rad * 2;
+        p.AddArc(r.X, r.Y, d, d, 180, 90); p.AddArc(r.Right - d, r.Y, d, d, 270, 90); p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90); p.AddArc(r.X, r.Bottom - d, d, d, 90, 90); p.CloseFigure(); return p;
+    }
+    public const TextFormatFlags R = TextFormatFlags.Right | TextFormatFlags.RightToLeft | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
+    public static void Text(Graphics g, string t, Font f, Rectangle r, Color c, TextFormatFlags x = 0) => TextRenderer.DrawText(g, t, f, r, c, R | x);
+    public static void Rtl(Form f) { f.RightToLeft = RightToLeft.Yes; f.RightToLeftLayout = false; f.Font = Body; f.BackColor = Bg; f.ForeColor = Ink; f.StartPosition = FormStartPosition.CenterScreen; f.Icon = AppIcon; f.AutoScaleMode = AutoScaleMode.None; }
+    /// <summary>حجم النافذة ما يزيدش عن الشاشة (لابتوب 1366×768 أو تكبير 125%) — الزراير اللي تحت كانت هتستخبى.</summary>
+    public static Size Fit(int w, int h) { var a = Screen.PrimaryScreen?.WorkingArea.Size ?? new Size(1366, 728); return new Size(Math.Min(P(w), a.Width - P(20)), Math.Min(P(h), a.Height - P(48))); }
+    public static Button Btn(string text, BtnKind k, Action? a = null, int minW = 120)
+    {
+        var b = new Button { Text = text, FlatStyle = FlatStyle.Flat, Font = Bold, Height = P(38), Cursor = Cursors.Hand, Margin = new Padding(P(6), P(4), 0, P(4)), UseVisualStyleBackColor = false, Padding = new Padding(P(8), 0, P(8), 0) };
+        b.Width = Math.Max(P(minW), TextRenderer.MeasureText(text, Bold).Width + P(32));
+        var (bg, fg, bd, hv) = k switch { BtnKind.Primary => (Navy, Color.White, Navy, Navy2), BtnKind.Danger => (Color.White, Err, C(0xf3c4c4), C(0xfef2f2)), _ => (Color.White, Navy, Line, C(0xeef2f7)) };
+        b.BackColor = bg; b.ForeColor = fg; b.FlatAppearance.BorderColor = bd; b.FlatAppearance.BorderSize = 1; b.FlatAppearance.MouseOverBackColor = hv; b.FlatAppearance.MouseDownBackColor = hv;
+        if (a != null) b.Click += (_, _) => a();
+        b.EnabledChanged += (_, _) => { b.BackColor = b.Enabled ? bg : C(0xe5e7eb); };   // زر مقفول بلون واضح (النص الغامق على الكحلي ما كانش بيتقري)
+        return b;
+    }
+    public static DialogResult Ask(IWin32Window o, string msg, string title, MessageBoxButtons b = MessageBoxButtons.YesNo, MessageBoxIcon i = MessageBoxIcon.Question) => MessageBox.Show(o, msg, title, b, i, b == MessageBoxButtons.OK ? MessageBoxDefaultButton.Button1 : MessageBoxDefaultButton.Button2, MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign);
+}
+
+sealed class Header : Control
+{
+    readonly string _t, _s, _chip;
+    public Header(string title, string sub, string chip) { _t = title; _s = sub; _chip = chip; Dock = DockStyle.Top; Height = Theme.P(78); DoubleBuffered = true; SetStyle(ControlStyles.ResizeRedraw, true); }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; int P(int v) => Theme.P(v); var r = ClientRectangle; if (r.Width < 2) return;
+        using (var br = new LinearGradientBrush(r, Theme.Navy2, Theme.Navy, LinearGradientMode.Horizontal)) g.FillRectangle(br, r);
+        using (var gb = new SolidBrush(Theme.Gold)) g.FillRectangle(gb, 0, r.Bottom - P(3), r.Width, P(3));
+        int h = r.Height - P(3), tile = h - P(20), x = r.Right - P(16) - tile, y = (h - tile) / 2;
+        if (Theme.Logo != null) { g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.DrawImage(Theme.Logo, new Rectangle(x, y, tile, tile)); }
+        int tr = x - P(14), chipW = TextRenderer.MeasureText(_chip, Theme.Small).Width + P(18), tl = P(16) + chipW + P(10);
+        int th = Theme.Title.Height, sh = Theme.Sub.Height, top = (h - th - sh - P(2)) / 2;
+        Theme.Text(g, _t, Theme.Title, new Rectangle(tl, top, tr - tl, th), Color.White, TextFormatFlags.EndEllipsis);
+        Theme.Text(g, _s, Theme.Sub, new Rectangle(tl, top + th + P(2), tr - tl, sh), Theme.GoldSoft, TextFormatFlags.EndEllipsis);
+        var cr = new Rectangle(P(16), (h - P(24)) / 2, chipW, P(24));
+        using var path = Theme.Round(cr, P(12)); using var pen = new Pen(Theme.Gold, Math.Max(1, P(1))); g.DrawPath(pen, path);
+        TextRenderer.DrawText(g, _chip, Theme.Small, cr, Theme.Gold, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+    }
+}
+
+sealed class Card : Control
+{
+    readonly string _title; string _val = "", _det = ""; St _st = St.Off;
+    public Card(string title) { _title = title; DoubleBuffered = true; Dock = DockStyle.Fill; BackColor = Theme.Bg; Margin = new Padding(Theme.P(6)); SetStyle(ControlStyles.ResizeRedraw, true); }
+    public void Set(St st, string val, string det) { if (st == _st && val == _val && det == _det) return; _st = st; _val = val; _det = det; Invalidate(); }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; int P(int v) => Theme.P(v);
+        var r = new Rectangle(0, 0, Width - 1, Height - 1); if (r.Width < 20 || r.Height < 20) return;
+        using (var path = Theme.Round(r, P(10))) { g.FillPath(Brushes.White, path); using var pen = new Pen(Theme.Line); g.DrawPath(pen, path); }
+        using (var acc = new SolidBrush(Theme.Of(_st))) g.FillRectangle(acc, r.Right - P(4), r.Y + P(12), P(3), r.Height - P(24));
+        var inner = Rectangle.FromLTRB(r.X + P(16), r.Y + P(12), r.Right - P(20), r.Bottom - P(10)); int y = inner.Y, d = P(10);
+        using (var b = new SolidBrush(Theme.Of(_st))) g.FillEllipse(b, inner.Right - d, y + (Theme.CardT.Height - d) / 2, d, d);
+        Theme.Text(g, _title, Theme.CardT, new Rectangle(inner.X, y, inner.Width - d - P(8), Theme.CardT.Height), Theme.Muted, TextFormatFlags.EndEllipsis);
+        y += Theme.CardT.Height + P(6);
+        Theme.Text(g, _val, Theme.CardV, new Rectangle(inner.X, y, inner.Width, Theme.CardV.Height), _st is St.Err or St.Warn ? Theme.Of(_st) : Theme.Ink, TextFormatFlags.EndEllipsis);
+        y += Theme.CardV.Height + P(4);
+        if (y < inner.Bottom) Theme.Text(g, _det, Theme.Small, Rectangle.FromLTRB(inner.X, y, inner.Right, inner.Bottom), Theme.Muted, TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis);
+    }
+}
+
+/// <summary>النافذة الرئيسية: كروت (Postgres · PostgREST · البوابة · السحابة · آخر مزامنة · آخر نسخة) + أزرار + سجل — وبتشغّل/تقفل الخدمات.</summary>
+sealed class MainForm : Form
+{
+    readonly MirrorConfig _cfg; readonly LocalSecrets _sec; readonly NotifyIcon _tray; readonly bool _startHidden; bool _quit, _shownOnce;
+    readonly Card _cPg = new("بيانات الجهاز"), _cPr = new("خدمة البيانات"), _cGw = new("شاشة البرنامج على الجهاز"), _cNet = new("البرنامج الأونلاين"), _cSync = new("آخر مزامنة"), _cBk = new("آخر نسخة يومية");
+    readonly ListBox _log = new() { Dock = DockStyle.Fill, IntegralHeight = false, HorizontalScrollbar = true, BorderStyle = BorderStyle.None, BackColor = Theme.LogBg, ForeColor = Theme.Muted, Font = Theme.Log };
+    readonly System.Windows.Forms.Timer _t = new() { Interval = 5000 };
+    readonly System.Windows.Forms.Timer _verTimer = new() { Interval = 10 * 60 * 1000 };   // فحص إصدار السحابة مقابل الواجهة المحلية كل 10 دقايق
+    readonly PostgresService _pg; readonly PostgrestService _pr; readonly OnlineMonitor _online; Gateway? _gw; Scheduler? _sched; readonly string _anon; readonly GatewayState _state = new();
+    readonly Button _bStart, _bStop, _bOpen; readonly string _logPath; AppWindow? _appWin; EventWaitHandle? _showEv;
+
+    public MainForm(MirrorConfig cfg, bool startHidden)
+    {
+        _cfg = cfg; _startHidden = startHidden; Theme.Rtl(this); int P(int v) => Theme.P(v);
+        Text = Theme.Name + " " + MirrorConfig.Version; ClientSize = Theme.Fit(900, 740); MinimumSize = new Size(Math.Min(P(760), Width), Math.Min(P(560), Height));
+        _logPath = Path.Combine(cfg.BaseDir, "mirror.log");
+        _sec = LocalSecrets.LoadOrCreate(Path.Combine(cfg.BaseDir, "secrets.dat"), new Dpapi(), Log);
+        _anon = LocalJwt.Sign(_sec.JwtSecret, "anon", TimeSpan.FromDays(3650));
+        _pg = new PostgresService(cfg, Log); _pr = new PostgrestService(cfg, Log);
+        _online = new OnlineMonitor(cfg, on => { Log(on ? "🟢 متصل بالسحابة" : "🔴 أوفلاين — النسخة المحلية للعرض بس"); try { if (IsHandleCreated) BeginInvoke(new Action(Paint2)); } catch { }
+            // الجهاز اتفتح من غير نت والمزامنة اتأجّلت ⇒ تتعمل أول ما النت يرجع (مش بكرة)
+            if (on && _sched != null && !_quit && !_state.LastSync.StartsWith(Scheduler.NowCairo().ToString("yyyy-MM-dd"))) _ = Task.Run(() => RunSyncAsync(false)); });
+        WinPath.Warn = Log;
+        if (cfg.FirstRunDone) WinReg.AutoStart(cfg.AutoStart);
+        try { _showEv = new EventWaitHandle(false, EventResetMode.AutoReset, Program.ShowEvent); var ev = _showEv; new Thread(() => { while (true) { try { ev.WaitOne(); } catch { return; } try { if (IsHandleCreated) BeginInvoke(new Action(ShowMe)); } catch { } } }) { IsBackground = true }.Start(); } catch { }
+
+        var body = new Panel { Dock = DockStyle.Fill, Padding = new Padding(P(14), P(10), P(14), P(14)), BackColor = Theme.Bg };
+        var grid = new TableLayoutPanel { Dock = DockStyle.Top, Height = P(3 * 112 + 6), ColumnCount = 2, RowCount = 3, BackColor = Theme.Bg, RightToLeft = RightToLeft.Yes };
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50)); grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        for (int i = 0; i < 3; i++) grid.RowStyles.Add(new RowStyle(SizeType.Absolute, P(112)));
+        grid.Controls.Add(_cPg, 0, 0); grid.Controls.Add(_cPr, 1, 0); grid.Controls.Add(_cGw, 0, 1); grid.Controls.Add(_cNet, 1, 1); grid.Controls.Add(_cSync, 0, 2); grid.Controls.Add(_cBk, 1, 2);
+
+        var btns = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, FlowDirection = FlowDirection.LeftToRight, RightToLeft = RightToLeft.Yes, Padding = new Padding(0, P(6), 0, P(10)), BackColor = Theme.Bg, WrapContents = true };
+        _bOpen = Theme.Btn("فتح البرنامج (النسخة المحلية)", BtnKind.Primary, OpenApp, 200);
+        _bStart = Theme.Btn("تشغيل الخدمات", BtnKind.Secondary, () => _ = StartServicesAsync(), 130);
+        _bStop = Theme.Btn("إيقاف الخدمات", BtnKind.Secondary, () => _ = StopServicesAsync(), 130);
+        btns.Controls.Add(_bOpen); btns.Controls.Add(_bStart); btns.Controls.Add(_bStop);
+        btns.Controls.Add(Theme.Btn("مزامنة الآن", BtnKind.Secondary, () => _ = RunSyncAsync(true), 110));
+        btns.Controls.Add(Theme.Btn("نسخة احتياطية الآن", BtnKind.Secondary, () => _ = RunBackupAsync(true), 150));
+        btns.Controls.Add(Theme.Btn("استرجاع نسخة…", BtnKind.Secondary, () => _ = RestoreAsync(), 120));
+        btns.Controls.Add(Theme.Btn("الإعدادات", BtnKind.Secondary, () => { using var f = new SettingsForm(_cfg, _sec, SaveSecrets); if (f.ShowDialog(this) == DialogResult.OK) { _cfg.Save(); Log("الإعدادات اتحفظت — بعض التغييرات (المنافذ) محتاجة إعادة تشغيل الخدمات"); Paint2(); } }, 100));
+        btns.Controls.Add(Theme.Btn("فولدر النسخ", BtnKind.Secondary, () => { try { Directory.CreateDirectory(_cfg.BackupDirR); System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", "\"" + _cfg.BackupDirR + "\"") { UseShellExecute = true }); } catch { } }, 110));
+        btns.Controls.Add(Theme.Btn("خروج", BtnKind.Secondary, () => { if (Theme.Ask(this, "تقفل البرنامج خالص؟\n\nلو قفلته، المزامنة الليلية والنسخة الاحتياطية مش هيشتغلوا لحد ما تفتحه تاني.", "خروج") == DialogResult.Yes) { _quit = true; Close(); } }, 80));
+
+        var logHead = new Label { Dock = DockStyle.Top, Height = P(24), Text = "سجل التشغيل — من غير بيانات ولا أسرار", Font = Theme.Small, ForeColor = Theme.Muted, TextAlign = ContentAlignment.MiddleLeft, BackColor = Theme.Bg };
+        var logBox = new Panel { Dock = DockStyle.Fill, Padding = new Padding(1), BackColor = Theme.Line }; var logIn = new Panel { Dock = DockStyle.Fill, Padding = new Padding(P(8), P(6), P(8), P(6)), BackColor = Theme.LogBg };
+        logIn.Controls.Add(_log); logBox.Controls.Add(logIn);
+        body.Controls.Add(logBox); body.Controls.Add(logHead); body.Controls.Add(btns); body.Controls.Add(grid);
+        Controls.Add(body);
+        Controls.Add(new Label { Dock = DockStyle.Bottom, Height = P(26), Text = Theme.Copy, Font = Theme.Small, ForeColor = Theme.GoldSoft, BackColor = Theme.Navy, TextAlign = ContentAlignment.MiddleCenter, RightToLeft = RightToLeft.No });
+        Controls.Add(new Header(Theme.Name, "نسخة من البرنامج على الجهاز ده — تفتح بياناتك لو النت قطع", "v" + MirrorConfig.Version));
+
+        _tray = new NotifyIcon { Icon = Theme.TrayIcon, Text = Theme.Name, Visible = true, ContextMenuStrip = new ContextMenuStrip { RightToLeft = RightToLeft.Yes, Font = Theme.Body } };
+        _tray.ContextMenuStrip.Items.Add("فتح البرنامج", null, (_, _) => OpenApp());
+        _tray.ContextMenuStrip.Items.Add("لوحة الحالة", null, (_, _) => ShowMe());
+        _tray.ContextMenuStrip.Items.Add(new ToolStripSeparator());
+        _tray.ContextMenuStrip.Items.Add("خروج", null, (_, _) => { _quit = true; Close(); });
+        _tray.DoubleClick += (_, _) => OpenApp();
+        _verTimer.Tick += (_, _) => { if (_online.Online && _gw != null && _online.CloudVersion.Length > 0 && UpdateService.CompareVer(_online.CloudVersion, _gw.HtmlVersion()) > 0) _ = RunUpdateAsync("إصدار جديد " + _online.CloudVersion); }; _verTimer.Start();
+        _t.Tick += (_, _) => Paint2(); _t.Start();
+        Shown += (_, _) => { Paint2(); if (!FirstRun()) return; _ = StartServicesAsync(); };
+        Log("البرنامج اشتغل · الإعدادات: " + cfg.Path);
+    }
+
+    public void Log(string s)
+    {
+        var line = DateTime.Now.ToString("HH:mm:ss") + "  " + s;
+        void Add() { _log.Items.Add(line); while (_log.Items.Count > 400) _log.Items.RemoveAt(0); _log.TopIndex = _log.Items.Count - 1; }
+        try { if (IsHandleCreated && InvokeRequired) BeginInvoke(new Action(Add)); else if (!IsDisposed) Add(); } catch { }
+        try { var fi = new FileInfo(_logPath); if (fi.Exists && fi.Length > 2_000_000) File.Move(_logPath, _logPath + ".1", true); File.AppendAllText(_logPath, DateTime.Now.ToString("yyyy-MM-dd ") + line + Environment.NewLine); } catch { }
+    }
+    GatewayState State() { _state.Online = _online.Online; _state.PgUp = _pg.Up; _state.PostgrestUp = _pr.Up; return _state; }
+
+    /// <summary>أول تشغيل: شاشة التجهيز. «بعدين» ⇒ البرنامج بيشتغل من غير سحابة وبتظهر تاني المرة الجاية. false = المستخدم اختار الخروج.</summary>
+    bool FirstRun()
+    {
+        if (_cfg.FirstRunDone) return true;
+        using var f = new FirstRunForm(_cfg, _sec, SaveSecrets);
+        if (f.ShowDialog(this) != DialogResult.OK) { _quit = true; BeginInvoke(new Action(Close)); return false; }
+        _cfg.FirstRunDone = true; _cfg.Save(); WinReg.AutoStart(_cfg.AutoStart); Log("التجهيز خلص — السحابة متضبّطة وفولدر النسخ اتحدد"); Paint2();
+        return true;
+    }
+
+    /// <summary>فشل في التشغيل لازم يبان — مش سطر في السجل بس.</summary>
+    void SetupFailed() { if (!_quit) Theme.Ask(this, "البرنامج ما قدرش يشغّل قاعدة البيانات على الجهاز.\n\nاقفله من «خروج» وافتحه تاني. لو اتكررت ابعت ملف mirror.log اللي جنب البرنامج للدعم (مفيش فيه بيانات ولا كلمات سر).", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+    int _starting;
+    async Task StartServicesAsync()
+    {
+        if (Interlocked.Exchange(ref _starting, 1) == 1) return;
+        try
+        {
+            _bStart.Enabled = false;
+            if (!_pg.Initialized)
+            {
+                Log("أول تشغيل: تهيئة Postgres المحلي (initdb)…");
+                if (!await _pg.InitAsync(_sec.MirrorPw, Path.Combine(_cfg.BaseDir, "db", "postgresql.mirror.conf"))) { SetupFailed(); return; }
+            }
+            if (!await _pg.StartAsync()) { SetupFailed(); return; }
+            var init = new DbInit(_cfg, _sec, Log);
+            if (!await init.DbExistsAsync())
+            {
+                Log("أول تشغيل: إنشاء القاعدة المحلية + الأدوار + الشيمات + البنية الأساسية…");
+                // السحابة متضبّطة ⇒ البنية كلها من السحابة في أول مزامنة (ملفات الترحيل على قاعدة فاضية نصها بيفشل — REPLAY_NOTES)
+                var cloud = CloudSync.Configured(_cfg, _sec);
+                if (!await init.CreateAsync(withBase: !cloud)) { SetupFailed(); return; }
+                if (!cloud) { Log("تطبيق ملفات الترحيل (supabase/NNN_*.sql) — ممكن ياخد دقايق…"); var r = await init.ApplyNewAsync(); Log($"ملفات الترحيل: {r.Ok} اتطبّق · {r.Failed} فشل (بيتعاد تلقائياً بعد المزامنة الأولى)"); }
+            }
+            else if (!CloudSync.Configured(_cfg, _sec)) { var r = await init.ApplyNewAsync(); if (r.Ok + r.Failed > 0) Log($"ملفات ترحيل جديدة: {r.Ok} اتطبّق · {r.Failed} فشل"); }
+            await DbInit.EnsureLocalAsync(_cfg, _sec);
+            if (_state.LastSync.Length == 0) _state.LastSync = await init.LastSyncAsync();
+            if (!await _pr.StartAsync(_sec.AuthenticatorPw, _sec.JwtSecret)) { SetupFailed(); return; }
+            if (_gw == null) { _gw = new Gateway(_cfg, _anon, State, Log); await _gw.StartAsync(); }
+            _online.Start();
+            if (CloudSync.Configured(_cfg, _sec) && !await init.SchemaSeededAsync())
+            {
+                Log("أول مزامنة: بننقل شكل القاعدة ثم أول دفعة بيانات من السحابة — ممكن تاخد كام دقيقة، سيب البرنامج مفتوح…"); Paint2();
+                await RunSyncAsync(false);
+                Log(await init.SchemaSeededAsync() ? "أول مزامنة خلصت ✓ — تقدر تفتح البرنامج" : "أول مزامنة ما كملتش — هتتعاد لوحدها، أو اضغط «مزامنة الآن»");
+            }
+            if (_sched == null && !_quit)
+            {
+                _sched = new Scheduler(_cfg, () => RunSyncAsync(false), () => RunBackupAsync(false), RunHotAsync, Log, lastBackup: LastBackupDay());
+                _sched.Start();
+            }
+        }
+        catch (Exception e) { Log("تشغيل الخدمات: " + e.Message); }
+        finally { Interlocked.Exchange(ref _starting, 0); _bStart.Enabled = true; Paint2(); }
+    }
+    async Task StopServicesAsync()
+    {
+        try { _sched?.Dispose(); _sched = null; var gw = _gw; _gw = null; if (gw != null) await gw.DisposeAsync(); _pr.Stop(); await _pg.StopAsync(); } catch (Exception e) { Log("إيقاف: " + e.Message); }
+        Paint2();
+    }
+    DateOnly? LastBackupDay() { var f = new BackupService(_cfg, _sec, Log).LastFile(); return f != null && DateOnly.TryParseExact(Path.GetFileNameWithoutExtension(f)[4..], "yyyy-MM-dd", out var d) ? d : null; }
+
+    void SaveSecrets() { try { _sec.Save(Path.Combine(_cfg.BaseDir, "secrets.dat"), new Dpapi()); } catch (Exception e) { Log("حفظ الأسرار: " + e.Message); } }
+    /// <summary>استرجاع ملف نسخة: الأول في قاعدة جانبية ونقول فيها كام جدول وصف، وبعد الموافقة بس تبقى هي الحالية (الحالية بتفضل محفوظة).</summary>
+    async Task RestoreAsync()
+    {
+        if (!_pg.Up) { Theme.Ask(this, "شغّل الخدمات الأول.", Text, MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+        string file; using (var d = new OpenFileDialog { Title = "اختار ملف النسخة", Filter = "نسخة (smp_*.dump)|*.dump", InitialDirectory = Directory.Exists(_cfg.BackupDirR) ? _cfg.BackupDirR : "" }) { if (d.ShowDialog(this) != DialogResult.OK) return; file = d.FileName; }
+        if (Interlocked.Exchange(ref _syncing, 1) == 1) { Theme.Ask(this, "المزامنة شغالة دلوقتي — استنى تخلص وجرّب تاني.", Text, MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+        try
+        {
+            Log("الاسترجاع: بنفتح " + Path.GetFileName(file) + " ونراجعه…");
+            var bs = new BackupService(_cfg, _sec, Log); var r = await bs.RestoreAsync(file);
+            if (!r.Ok) { Theme.Ask(this, "الاسترجاع ما نجحش: " + r.Msg, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+            if (Theme.Ask(this, $"النسخة سليمة: {r.Tables} جدول فيهم {r.Rows:N0} صف.\n\nتستخدمها بدل البيانات اللي على الجهاز دلوقتي؟\n(ده على الجهاز ده بس — البرنامج الأونلاين ما بيتغيّرش، والبيانات الحالية بتفضل محفوظة.)", "استرجاع نسخة") != DialogResult.Yes) { Log("الاسترجاع: النسخة سليمة واتسابت من غير تبديل"); return; }
+            _pr.Stop(); var (ok, msg) = await bs.SwapAsync(); await _pr.StartAsync(_sec.AuthenticatorPw, _sec.JwtSecret);
+            Theme.Ask(this, ok ? "تم — النسخة المسترجعة هي اللي شغالة دلوقتي." : "التبديل ما نجحش والبيانات زي ما هي: " + msg, Text, MessageBoxButtons.OK, ok ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+        }
+        catch (Exception e) { Log("الاسترجاع: " + e.Message); }
+        finally { Interlocked.Exchange(ref _syncing, 0); Paint2(); }
+    }
+    int _syncing;
+    async Task RunSyncAsync(bool manual)
+    {
+        if (Interlocked.Exchange(ref _syncing, 1) == 1) { if (manual) Log("المزامنة شغّالة بالفعل"); return; }
+        try
+        {
+            if (CloudSync.Configured(_cfg, _sec))
+            {
+                // المرحلة 2: السحابة عبر mirror_pull — مخطط (أول مرة) ⇒ بذرة بميزانية ⇒ فرق الأيام
+                if (!_online.Online && !await _online.CheckAsync()) { Log(manual ? "المزامنة: أوفلاين دلوقتي — هتتعمل أول ما النت يرجع" : "المزامنة الليلية: أوفلاين — اتأجّلت"); return; }
+                var r = await new CloudSync(_cfg, _sec, Log).RunAsync(SaveSecrets, seedBudget: manual ? _cfg.SeedRowsPerRun * 3 : null, cloudVer: _online.CloudVersion);
+                if (r.Error == null) { _state.LastSync = Scheduler.NowCairo().ToString("yyyy-MM-dd HH:mm"); await new DbInit(_cfg, _sec, Log).MarkSyncAsync(_state.LastSync); Log($"المزامنة ✓ بذرة {r.SeedRows} صف · {r.Days} يوم فرق · {r.Calls} نداء" + (r.SeedTablesLeft > 0 ? $" · {r.SeedTablesLeft} جدول لسه" : "") + (r.Schema != null ? $" · مخطط: {r.Schema.Changed} متغيّر/{r.Schema.Failed} فشل" : "")); if (r.Schema != null) { _state.SqlFailed = r.Schema.Failed; _state.UpdateNote = r.Schema.Failed > 0 ? "مخطط: " + string.Join(" · ", r.Schema.Failures.Take(2)) : _state.UpdateNote; } if (_cfg.BackupAfterSync && !manual) _ = RunBackupAsync(false); _ = RunUpdateAsync("بعد المزامنة"); }
+                else if (manual && !_quit) Theme.Ask(this, r.Error, "المزامنة", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            await RunFileSyncAsync(manual);
+        }
+        finally { Interlocked.Exchange(ref _syncing, 0); Paint2(); }
+    }
+    int _updating;
+    /// <summary>التطابق التلقائي: بعد المزامنة الليلية وعند اكتشاف إصدار سحابي جديد — واجهة + ملفات SQL (الفشل يظهر في بطاقة البوابة والسجل).</summary>
+    async Task RunUpdateAsync(string why)
+    {
+        if (_cfg.CloudUrl.Length == 0 || !_online.Online || Interlocked.Exchange(ref _updating, 1) == 1) return;
+        try
+        {
+            using var up = new UpdateService(_cfg, Log, DeltaSync.Conn(_cfg, _sec));
+            var r = await up.RunAsync(new DbInit(_cfg, _sec, Log), _online.CloudVersion);
+            var (nf, files) = await UpdateService.FailedMigrationsAsync(DeltaSync.Conn(_cfg, _sec));
+            _state.SqlFailed = Math.Max(nf, _state.SqlFailed); _state.UpdateNote = (r.HtmlChanged ? "الواجهة ⇒ " + r.HtmlVer + " · " : "") + (r.SqlAdded > 0 ? $"SQL يدوي {r.SqlAdded} (✓{r.SqlOk} ✖{r.SqlFailed}) · " : "") + r.Note;
+            if (nf > 0) Log($"⚠ {nf} ملف ترحيل فاشل في القاعدة المحلية: " + string.Join(" · ", files.Take(3)) + (nf > 3 ? " …" : ""));
+            if (r.HtmlChanged && _appWin != null && !_appWin.IsDisposed) Log("الواجهة المحلية اتحدّثت — اقفل نافذة البرنامج وافتحها تاني علشان تاخد الإصدار الجديد");
+        }
+        catch (Exception e) { Log("التحديث التلقائي (" + why + "): " + e.Message); }
+        finally { Interlocked.Exchange(ref _updating, 0); Paint2(); }
+    }
+    async Task RunHotAsync()
+    {
+        if (!CloudSync.Configured(_cfg, _sec) || !_online.Online || _syncing == 1) return;
+        try { await new CloudSync(_cfg, _sec, Log).HotAsync(SaveSecrets); } catch (Exception e) { Log("تحديث ساخن: " + e.Message); }
+    }
+    async Task RunFileSyncAsync(bool manual)
+    {
+        // بديل بدون سحابة: ملفات delta_*.json في data\delta (شكل bak.delta) — للاختبار أو نسخة اتسحبت باليد
+        var dir = Path.Combine(_cfg.BaseDir, "data", "delta");
+        if (!Directory.Exists(dir) || Directory.GetFiles(dir, "delta_*.json").Length == 0) { Log(manual ? "المزامنة: اكتب مستخدم المزامنة وكلمة سره في الإعدادات (أو حط ملفات delta في data\\delta)" : "المزامنة الليلية: مفيش مصدر — اتعدّت"); return; }
+        try
+        {
+            var ds = new DeltaSync(DeltaSync.Conn(_cfg, _sec), _cfg.ExcludeTables, Log);
+            var res = await ds.CatchUpAsync(new FileDeltaSource(dir), DateOnly.FromDateTime(Scheduler.NowCairo()));
+            if (res.Count > 0) { _state.LastSync = res[^1].day.ToString("yyyy-MM-dd"); Log($"المزامنة: {res.Count} يوم اتطبّق — آخر يوم {_state.LastSync}"); }
+        }
+        catch (Exception e) { Log("المزامنة فشلت: " + e.Message); }
+    }
+    async Task RunBackupAsync(bool manual)
+    {
+        var (ok, msg) = await new BackupService(_cfg, _sec, Log).RunAsync(force: manual);
+        if (ok) _state.LastBackup = DateTime.Now.ToString("yyyy-MM-dd HH:mm");
+        if (manual && !ok && !_quit) Theme.Ask(this, msg, "النسخة الاحتياطية", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        Paint2();
+    }
+    void OpenApp()
+    {
+        if (_gw == null) { Theme.Ask(this, "الخدمات لسه ما اشتغلتش — استنى شوية أو اضغط «تشغيل الخدمات».", Text, MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+        if (_appWin == null || _appWin.IsDisposed) { _appWin = new AppWindow(_cfg, _online); _appWin.Show(); } else { _appWin.WindowState = FormWindowState.Normal; _appWin.Activate(); }
+    }
+    public void ShowMe() { _shownOnce = true; Show(); WindowState = FormWindowState.Normal; Activate(); }
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        if (!_quit && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); _tray.ShowBalloonTip(3000, Theme.Name, "البرنامج لسه شغال جنب الساعة — المزامنة الليلية والنسخة اليومية بيشتغلوا من هنا.", ToolTipIcon.Info); return; }
+        _quit = true; _t.Stop(); _verTimer.Stop(); _tray.Visible = false; try { _appWin?.Close(); } catch { } Hide(); _online.Dispose();
+        // على خيط تاني: الانتظار على خيط النافذة نفسه كان بيقفل على بعضه (deadlock) ⇒ postgres كان بيفضل شغال بعد الخروج
+        try { Task.Run(StopServicesAsync).Wait(45000); } catch { }
+        base.OnFormClosing(e);
+    }
+    protected override void SetVisibleCore(bool value)
+    {
+        if (_startHidden && !_shownOnce && value) { if (!IsHandleCreated) CreateHandle(); value = false; BeginInvoke(new Action(() => { Paint2(); _ = StartServicesAsync(); })); }
+        base.SetVisibleCore(value);
+    }
+    void Paint2()
+    {
+        if (IsDisposed || Disposing) return;
+        if (InvokeRequired) { try { BeginInvoke(new Action(Paint2)); } catch { } return; }
+        _cPg.Set(_pg.Up ? St.Ok : _pg.Initialized ? St.Err : St.Warn, _pg.Up ? "شغالة" : _pg.Initialized ? "واقفة" : "لسه ما اتهيّأتش", "محفوظة جنب البرنامج في فولدر data · منفذ " + _cfg.PgPort);
+        _cPr.Set(_pr.Up ? St.Ok : St.Off, _pr.Up ? "شغال" : "واقف", "بتوصّل الشاشة بالبيانات · منفذ " + _cfg.PostgrestPort);
+        _cGw.Set(_gw == null ? St.Off : _state.SqlFailed > 0 ? St.Warn : St.Ok, _gw != null ? (_state.SqlFailed > 0 ? $"شغالة · {_state.SqlFailed} عنصر مخطط/SQL فاشل" : "شغالة") : "واقفة",
+            _cfg.LocalUrl + (_gw != null && _gw.HtmlVersion().Length > 0 ? " · واجهة " + _gw.HtmlVersion() : "") + (_online.CloudVersion.Length > 0 ? " · السحابة " + _online.CloudVersion : "") + (_state.UpdateNote.Length > 0 ? " · " + _state.UpdateNote : ""));
+        _cNet.Set(_cfg.CloudUrl.Length == 0 ? St.Warn : _online.Online ? St.Ok : St.Err, _cfg.CloudUrl.Length == 0 ? "مش متضبّطة" : _online.Online ? "متصل" : "أوفلاين",
+            _cfg.CloudUrl.Length == 0 ? "افتح «الإعدادات» واكتب رابط البرنامج" : _online.Online ? "بتشتغل أونلاين زي كل يوم، ونسخة الجهاز بتتحدّث كل ليلة" + (_online.CloudVersion.Length > 0 ? " · إصدار السحابة " + _online.CloudVersion : "") : "عرض بس من بيانات الجهاز لحد ما النت يرجع");
+        _cSync.Set(_state.LastSync.Length > 0 ? St.Ok : St.Warn, _state.LastSync.Length > 0 ? "حتى " + _state.LastSync : "لسه", "لوحدها كل ليلة الساعة " + _cfg.SyncTime + "، أو أول ما تفتح الجهاز");
+        var lb = LastBackupDay();
+        _cBk.Set(lb == null ? St.Warn : lb == DateOnly.FromDateTime(DateTime.Now) ? St.Ok : St.Warn, lb?.ToString("yyyy-MM-dd") ?? "لسه مفيش", _cfg.BackupDirR);
+        _bStop.Enabled = _gw != null || _pg.Up; _bOpen.Enabled = _gw != null;
+    }
+}
+
+/// <summary>نافذة البرنامج نفسه: WebView2 على البوابة المحلية (أوفلاين) أو على رابط السحابة (متصل) حسب Mode — مع شريط حالة فوق.</summary>
+sealed class AppWindow : Form
+{
+    readonly MirrorConfig _cfg; readonly OnlineMonitor _online; readonly WebView2 _web = new() { Dock = DockStyle.Fill }; readonly Label _bar; bool _onCloud; readonly System.Windows.Forms.Timer _t = new() { Interval = 5000 };
+    public AppWindow(MirrorConfig cfg, OnlineMonitor online)
+    {
+        _cfg = cfg; _online = online; Theme.Rtl(this); int P(int v) => Theme.P(v);
+        Text = "Smart Manager Pro — " + Theme.Name; ClientSize = Theme.Fit(1280, 820); WindowState = FormWindowState.Maximized;
+        _bar = new Label { Dock = DockStyle.Top, Height = P(28), TextAlign = ContentAlignment.MiddleCenter, Font = Theme.Small, RightToLeft = RightToLeft.Yes };
+        Controls.Add(_web); Controls.Add(_bar);
+        Load += async (_, _) =>
+        {
+            try
+            {
+                var env = await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(null, Path.Combine(cfg.BaseDir, "data", "webview2"));
+                await _web.EnsureCoreWebView2Async(env);
+                _web.CoreWebView2.Settings.IsStatusBarEnabled = false;
+                _web.CoreWebView2.NavigationCompleted += (_, e) => { if (!e.IsSuccess && _onCloud && !_online.Online) Navigate(false); };   // الصفحة ما فتحتش والنت مقطوع ⇒ المحلي
+                Navigate();
+            }
+            catch (Exception)
+            {
+                // ويندوز من غير WebView2 ⇒ نفس الصفحة في المتصفح العادي
+                _bar.Text = "مكوّن العرض (WebView2) مش موجود على الجهاز — البرنامج اتفتح في المتصفح. لتثبيته: ابحث عن Microsoft Edge WebView2 Runtime"; _bar.BackColor = Theme.Err; _bar.ForeColor = Color.White;
+                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(ShouldUseCloud() ? _cfg.AppPageUrl : _cfg.LocalUrl + "/") { UseShellExecute = true }); } catch { }
+            }
+        };
+        // التحويل بين الأونلاين والمحلي بإيد المستخدم (ضغطة على الشريط): التحويل التلقائي كان ممكن يضيّع شاشة نصها مكتوب مع أي قطعة نت قصيرة
+        _bar.Cursor = Cursors.Hand; _bar.Click += (_, _) => { if (ShouldUseCloud() != _onCloud) Navigate(ShouldUseCloud()); };
+        _t.Tick += (_, _) => PaintBar(); _t.Start(); FormClosed += (_, _) => _t.Dispose();
+    }
+    bool ShouldUseCloud() => _cfg.AppPageUrl.Length > 0 && (_cfg.Mode == "cloud" || (_cfg.Mode == "auto" && _online.Online));
+    void Navigate() => Navigate(ShouldUseCloud());
+    void Navigate(bool cloud)
+    {
+        if (_web.CoreWebView2 == null) return;
+        _onCloud = cloud;
+        // «متصل» ⇒ نفس صفحة البرنامج اللي بتتفتح كل يوم (دالة app نفسها بترجّع نص مش صفحة) · «أوفلاين» ⇒ البوابة المحلية
+        _web.CoreWebView2.Navigate(_onCloud ? _cfg.AppPageUrl : _cfg.LocalUrl + "/");
+        PaintBar();
+    }
+    void PaintBar()
+    {
+        if (_web.CoreWebView2 == null) return;
+        if (ShouldUseCloud() != _onCloud)
+        {
+            _bar.Text = _onCloud ? "🔴 النت مقطوع — اضغط هنا للتحويل للنسخة المحلية (عرض بس)" : "🟢 النت رجع — اضغط هنا للرجوع للبرنامج الأونلاين";
+            _bar.BackColor = _onCloud ? Color.FromArgb(0xfe, 0xe2, 0xe2) : Color.FromArgb(0xdc, 0xfc, 0xe7); _bar.ForeColor = _onCloud ? Theme.Err : Theme.Ok; return;
+        }
+        if (_onCloud) { _bar.Text = "🟢 متصل — بتشتغل على السحابة · النسخة المحلية بتتحدّث في الخلفية"; _bar.BackColor = Color.FromArgb(0xdc, 0xfc, 0xe7); _bar.ForeColor = Theme.Ok; }
+        else { _bar.Text = (_online.Online ? "🟡 النسخة المحلية (وضع محلي)" : "🔴 أوفلاين") + " — للعرض بس من بيانات الجهاز · التسجيل من البرنامج الأونلاين"; _bar.BackColor = Color.FromArgb(0xfe, 0xf3, 0xc7); _bar.ForeColor = Theme.Warn; }
+    }
+}
+
+/// <summary>الإعدادات: فولدر النسخة اليومية (داخلي/هارد خارجي)، الاحتفاظ، وقت المزامنة، رابط السحابة والمفتاح العام، الوضع، التشغيل مع ويندوز.</summary>
+sealed class SettingsForm : Form
+{
+    readonly MirrorConfig _cfg; readonly LocalSecrets _sec; readonly Action _saveSec;
+    readonly TextBox _dir = new(), _page = new(), _url = new(), _anon = new(), _time = new(), _muser = new(), _mpw = new() { UseSystemPasswordChar = true }; readonly NumericUpDown _days = new() { Minimum = 3, Maximum = 3650 }, _months = new() { Minimum = 0, Maximum = 120 };
+    readonly ComboBox _mode = new() { DropDownStyle = ComboBoxStyle.DropDownList }; readonly CheckBox _auto = new() { Text = "تشغيل تلقائي مع ويندوز (جنب الساعة)", AutoSize = true }, _missed = new() { Text = "لو الجهاز كان قافل وقت المزامنة ⇒ اعملها عند أول فتح", AutoSize = true }, _bkAfter = new() { Text = "النسخة اليومية بعد المزامنة مباشرة", AutoSize = true };
+    public SettingsForm(MirrorConfig cfg, LocalSecrets sec, Action saveSec)
+    {
+        _cfg = cfg; _sec = sec; _saveSec = saveSec; Theme.Rtl(this); int P(int v) => Theme.P(v);
+        Text = "إعدادات النسخة المحلية"; FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = MinimizeBox = false; ClientSize = Theme.Fit(700, 640);
+        var g = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, Padding = new Padding(P(16)), RightToLeft = RightToLeft.Yes, AutoScroll = true };
+        g.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, P(170))); g.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); g.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, P(90)));
+        void Row(string label, Control c, Control? extra = null, string? hint = null)
+        {
+            int r = g.RowCount++; g.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            g.Controls.Add(new Label { Text = label, AutoSize = true, Font = Theme.Bold, Margin = new Padding(P(4), P(10), P(4), 0) }, 0, r);
+            c.Dock = DockStyle.Fill; c.Margin = new Padding(P(4), P(6), P(4), 0); g.Controls.Add(c, 1, r);
+            if (extra != null) { extra.Margin = new Padding(P(4), P(4), P(4), 0); g.Controls.Add(extra, 2, r); }
+            if (hint != null) { int r2 = g.RowCount++; g.RowStyles.Add(new RowStyle(SizeType.AutoSize)); var l = new Label { Text = hint, AutoSize = true, Font = Theme.Small, ForeColor = Theme.Muted, Margin = new Padding(P(4), 0, P(4), P(4)) }; g.Controls.Add(l, 1, r2); g.SetColumnSpan(l, 2); }
+        }
+        _dir.Text = cfg.BackupDir; _page.Text = cfg.AppPageUrl; _url.Text = cfg.CloudUrl; _anon.Text = cfg.CloudAnon; _time.Text = cfg.SyncTime; _days.Value = Math.Clamp(cfg.RetentionDays, 3, 3650); _months.Value = Math.Clamp(cfg.MonthlyKeepMonths, 0, 120);
+        _mode.Items.AddRange(new object[] { "auto — متصل: السحابة · أوفلاين: المحلي", "local — المحلي دايماً (قراءة فقط)", "cloud — السحابة دايماً" }); _mode.SelectedIndex = cfg.Mode == "local" ? 1 : cfg.Mode == "cloud" ? 2 : 0;
+        _auto.Checked = cfg.AutoStart; _missed.Checked = cfg.SyncOnStartIfMissed; _bkAfter.Checked = cfg.BackupAfterSync;
+        var browse = Theme.Btn("اختيار…", BtnKind.Secondary, () => { using var d = new FolderBrowserDialog { Description = "فولدر النسخة اليومية (داخلي أو هارد خارجي)", UseDescriptionForTitle = true, SelectedPath = Directory.Exists(_dir.Text) ? _dir.Text : "" }; if (d.ShowDialog(this) == DialogResult.OK) _dir.Text = d.SelectedPath; }, 80);
+        Row("فولدر النسخة اليومية", _dir, browse, "فاضي = فولدر backups جنب البرنامج · هارد خارجي: لو مش متوصل بيتسجّل تنبيه وبنعيد المحاولة");
+        Row("الاحتفاظ (يوم)", _days, null, "النسخ الأقدم بتتمسح — عدا نسخة أول كل شهر");
+        Row("نسخة أول الشهر (شهر)", _months);
+        Row("وقت المزامنة (القاهرة)", _time, null, "بعد النسخة الليلية في السحابة (02:40) — الافتراضي 03:15");
+        Row("رابط البرنامج", _page, null, "الرابط اللي بتفتح منه البرنامج كل يوم — ومنه بيتعرف الباقي لوحده");
+        Row("عنوان السحابة", _url, null, "للدعم الفني بس — بيتكتب لوحده من رابط البرنامج");
+        Row("المفتاح العام", _anon, null, "للدعم الفني بس — بيتكتب لوحده من رابط البرنامج");
+        _muser.Text = sec.MirrorUser; _mpw.PlaceholderText = sec.MirrorHash.Length == 64 ? "محفوظة ✓ — اكتب بس لو عايز تغيّرها" : "";
+        Row("مستخدم المزامنة", _muser, null, "مستخدم من البرنامج عنده صلاحية mirror (أو admin) — بيسحب الفرق اليومي بس (دالة mirror_pull، قراءة فقط)");
+        Row("كلمة سره", _mpw, null, "بتتخزن بصمتها (sha256) بس، مشفّرة بحساب ويندوز (DPAPI) — ما بتتبعتش لأي مكان غير دالة الدخول");
+        Row("وضع التشغيل", _mode);
+        Row("", _auto); Row("", _missed); Row("", _bkAfter);
+        var ok = Theme.Btn("حفظ", BtnKind.Primary, () => _ = SaveAsync(), 120); var no = Theme.Btn("إلغاء", BtnKind.Secondary, null, 100); no.DialogResult = DialogResult.Cancel;
+        var bar = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = P(62), FlowDirection = FlowDirection.LeftToRight, RightToLeft = RightToLeft.Yes, Padding = new Padding(P(18), P(10), P(18), P(10)), BackColor = Color.White };
+        bar.Controls.Add(ok); bar.Controls.Add(no);
+        Controls.Add(g); Controls.Add(bar); Controls.Add(new Header("الإعدادات", Theme.Name, "v" + MirrorConfig.Version));
+        CancelButton = no;
+    }
+    async Task SaveAsync()
+    {
+        if (!TimeOnly.TryParse(_time.Text.Trim(), out _)) { Theme.Ask(this, "وقت المزامنة لازم يكون بالشكل HH:mm", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+        if (_page.Text.Trim() != _cfg.AppPageUrl && _page.Text.Trim().Length > 0)
+        {
+            try { UseWaitCursor = true; var f = await CloudDiscovery.FindAsync(_page.Text); _page.Text = f.PageUrl; _url.Text = f.CloudUrl; _anon.Text = f.Anon; }
+            catch (Exception e) { Theme.Ask(this, e.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+            finally { UseWaitCursor = false; }
+        }
+        var url = _url.Text.Trim().TrimEnd('/');
+        if (url.Length > 0 && !CloudDiscovery.UrlOk(url)) { Theme.Ask(this, "عنوان السحابة لازم يبدأ بـ https://", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+        var an = _anon.Text.Trim();
+        // رفض مفتاح service_role حتى لو المالك لصقه بالغلط
+        if (CloudDiscovery.IsServiceRole(an)) { Theme.Ask(this, "ده المفتاح السري للسيرفر — ممنوع يتحط على الجهاز. امسحه واكتب رابط البرنامج بس.", Text, MessageBoxButtons.OK, MessageBoxIcon.Error); return; }
+        if (!FirstRunForm.FolderOk(_dir.Text.Trim(), out var why)) { Theme.Ask(this, why, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+        _cfg.BackupDir = _dir.Text.Trim(); _cfg.RetentionDays = (int)_days.Value; _cfg.MonthlyKeepMonths = (int)_months.Value; _cfg.SyncTime = _time.Text.Trim();
+        _cfg.AppPageUrl = _page.Text.Trim(); _cfg.CloudUrl = url; _cfg.CloudAnon = an; _cfg.Mode = _mode.SelectedIndex == 1 ? "local" : _mode.SelectedIndex == 2 ? "cloud" : "auto";
+        _cfg.AutoStart = _auto.Checked; _cfg.SyncOnStartIfMissed = _missed.Checked; _cfg.BackupAfterSync = _bkAfter.Checked;
+        var mu = _muser.Text.Trim(); var mp = _mpw.Text;
+        if (mu != _sec.MirrorUser || mp.Length > 0) { _sec.MirrorUser = mu; if (mp.Length > 0) _sec.MirrorHash = LocalSecrets.Sha256Hex(mp); if (mu.Length == 0) _sec.MirrorHash = ""; _sec.CloudToken = ""; _saveSec(); }
+        WinReg.AutoStart(_cfg.AutoStart);
+        DialogResult = DialogResult.OK; Close();
+    }
+}
+
+/// <summary>أول تشغيل: 3 خانات بس — رابط البرنامج، اسم المستخدم وكلمة السر، فولدر النسخ. بيتأكد إن كله شغال قبل ما يكمّل.</summary>
+sealed class FirstRunForm : Form
+{
+    readonly MirrorConfig _cfg; readonly LocalSecrets _sec; readonly Action _saveSec;
+    readonly TextBox _link = new() { Name = "link", RightToLeft = RightToLeft.No }, _user = new() { Name = "user" }, _pw = new() { Name = "pw", UseSystemPasswordChar = true, RightToLeft = RightToLeft.No }, _dir = new() { Name = "dir" };
+    readonly Label _msg; readonly Button _go;
+    public FirstRunForm(MirrorConfig cfg, LocalSecrets sec, Action saveSec)
+    {
+        _cfg = cfg; _sec = sec; _saveSec = saveSec; Theme.Rtl(this); int P(int v) => Theme.P(v);
+        Text = "تجهيز أول مرة"; FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = MinimizeBox = false; StartPosition = FormStartPosition.CenterParent; ClientSize = Theme.Fit(680, 570);
+        var g = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Padding = new Padding(P(22), P(10), P(22), P(6)), RightToLeft = RightToLeft.Yes, BackColor = Theme.Bg, AutoScroll = true };
+        g.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); g.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, P(100)));
+        void Line(Control c, int span = 2, int col = 0) { if (col == 0) { g.RowCount++; g.RowStyles.Add(new RowStyle(SizeType.AutoSize)); } g.Controls.Add(c, col, g.RowCount - 1); if (span > 1) g.SetColumnSpan(c, span); }
+        Label L(string t, Font f, Color c, int top) => new() { Text = t, AutoSize = true, MaximumSize = new Size(P(630), 0), Font = f, ForeColor = c, Margin = new Padding(P(2), P(top), P(2), P(2)) };
+        void Box(TextBox t, string name) { t.Dock = DockStyle.Fill; t.Font = Theme.Body; t.Margin = new Padding(P(2), P(2), P(2), P(2)); t.AccessibleName = name; }
+        Box(_link, "رابط البرنامج"); Box(_user, "اسم المستخدم"); Box(_pw, "كلمة السر"); Box(_dir, "فولدر النسخ");
+        Line(L("١) رابط البرنامج", Theme.Bold, Theme.Navy, 6)); Line(_link);
+        Line(L("افتح البرنامج في المتصفح زي كل يوم، وانسخ الرابط من فوق والصقه هنا.", Theme.Small, Theme.Muted, 0));
+        Line(L("٢) اسمك وكلمة السر في البرنامج", Theme.Bold, Theme.Navy, 12)); Line(L("اسم المستخدم (حساب المدير)", Theme.Small, Theme.Muted, 0)); Line(_user); Line(L("كلمة السر", Theme.Small, Theme.Muted, 2)); Line(_pw);
+        Line(L("كلمة السر نفسها ما بتتحفظش على الجهاز — بصمتها بس، ومشفّرة.", Theme.Small, Theme.Muted, 0));
+        Line(L("٣) تتحفظ النسخة الاحتياطية فين؟", Theme.Bold, Theme.Navy, 12)); Line(_dir, 1);
+        var br = Theme.Btn("اختيار…", BtnKind.Secondary, () => { using var d = new FolderBrowserDialog { Description = "فولدر النسخة الاحتياطية", UseDescriptionForTitle = true, SelectedPath = Directory.Exists(_dir.Text) ? _dir.Text : "" }; if (d.ShowDialog(this) == DialogResult.OK) _dir.Text = d.SelectedPath; }, 90); br.Height = P(30); br.Margin = new Padding(P(2), P(1), P(2), 0); Line(br, 1, 1);
+        Line(L("الأحسن هارد خارجي أو قرص تاني. لو مش متأكد سيبها زي ما هي.", Theme.Small, Theme.Muted, 0));
+        _msg = L("", Theme.Bold, Theme.Err, 10); _msg.Name = "msg"; Line(_msg);
+        _link.Text = cfg.AppPageUrl; _user.Text = sec.MirrorUser; _dir.Text = cfg.BackupDirR;
+        _go = Theme.Btn("ابدأ", BtnKind.Primary, () => _ = GoAsync(), 150); var no = Theme.Btn("خروج", BtnKind.Secondary, null, 100); no.DialogResult = DialogResult.Cancel;
+        var bar = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = P(60), FlowDirection = FlowDirection.LeftToRight, RightToLeft = RightToLeft.Yes, Padding = new Padding(P(18), P(8), P(18), P(8)), BackColor = Color.White };
+        bar.Controls.Add(_go); bar.Controls.Add(no);
+        Controls.Add(g); Controls.Add(bar); Controls.Add(new Header("أهلاً بيك — تجهيز أول مرة", "٣ حاجات بس وبعدها البرنامج بيكمّل لوحده", "v" + MirrorConfig.Version));
+        AcceptButton = _go; CancelButton = no; Shown += (_, _) => _link.Focus();
+    }
+    /// <summary>فولدر النسخ بيتكتب فيه فعلاً (فاضي = الافتراضي جنب البرنامج).</summary>
+    public static bool FolderOk(string dir, out string why)
+    {
+        why = ""; if (dir.Length == 0) return true;
+        try { if (!Path.IsPathFullyQualified(dir)) throw new IOException(); Directory.CreateDirectory(dir); var p = Path.Combine(dir, ".smm_test"); File.WriteAllText(p, "x"); File.Delete(p); return true; }
+        catch { why = "الفولدر ده مش قادر أحفظ فيه: " + dir + "\nاختار فولدر تاني (ولو هارد خارجي اتأكد إنه متوصل)."; return false; }
+    }
+    async Task GoAsync()
+    {
+        void Say(string t, bool err) { _msg.ForeColor = err ? Theme.Err : Theme.Busy; _msg.Text = t; }
+        if (_link.Text.Trim().Length == 0) { Say("اكتب رابط البرنامج الأول.", true); _link.Focus(); return; }
+        if (_user.Text.Trim().Length == 0 || _pw.Text.Length == 0) { Say("اكتب اسم المستخدم وكلمة السر.", true); (_user.Text.Trim().Length == 0 ? _user : _pw).Focus(); return; }
+        if (!FolderOk(_dir.Text.Trim(), out var why)) { Say(why, true); return; }
+        _go.Enabled = false; UseWaitCursor = true;
+        try
+        {
+            Say("بنوصل للبرنامج…", false);
+            var f = await CloudDiscovery.FindAsync(_link.Text);
+            Say("بنتأكد من الاسم وكلمة السر…", false);
+            var probe = new MirrorConfig { CloudUrl = f.CloudUrl, CloudAnon = f.Anon }; var sec = new LocalSecrets { MirrorUser = _user.Text.Trim(), MirrorHash = LocalSecrets.Sha256Hex(_pw.Text) };
+            using (var api = new CloudApi(probe)) await new MirrorAuth(api, sec, () => { }, _ => { }).TokenAsync();
+            _sec.MirrorUser = sec.MirrorUser; _sec.MirrorHash = sec.MirrorHash; _sec.CloudToken = sec.CloudToken; _saveSec();
+            _cfg.AppPageUrl = f.PageUrl; _cfg.CloudUrl = f.CloudUrl; _cfg.CloudAnon = f.Anon;
+            var dir = _dir.Text.Trim(); _cfg.BackupDir = dir == Path.Combine(_cfg.BaseDir, "backups") ? "" : dir; _cfg.Save();
+            DialogResult = DialogResult.OK; Close();
+        }
+        catch (Exception e) { Say(e is InvalidOperationException ? e.Message : "ما قدرناش نكمّل: " + (e is HttpRequestException or TaskCanceledException ? "النت أو السيرفر مش بيرد — جرّب بعد دقيقة." : e.Message), true); }
+        finally { if (!IsDisposed) { _go.Enabled = true; UseWaitCursor = false; } }
+    }
+}

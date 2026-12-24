@@ -1,0 +1,7 @@
+# Local Mirror shim — NOT the real pg_cron. Lets `create extension if not exists pg_cron` succeed on a
+# portable Windows Postgres (no pg_cron build exists there). cron.schedule/unschedule/alter_job only record
+# the job in cron.job; nothing runs. Install: copy this folder's files into <pgsql>/share/extension/.
+comment = 'Local Mirror shim for pg_cron (records jobs, never runs them)'
+default_version = '1.6.4'
+relocatable = false
+schema = cron

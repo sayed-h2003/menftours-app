@@ -1,0 +1,85 @@
+# النسخة المحلية — بناء البرنامج المحمول لويندوز + تشغيله فعلاً على سحابة وهمية (بيانات مخترعة) + رفعه كملف مضغوط.
+# من غير أي أسرار ولا اتصال بقاعدة حقيقية. اللوج عام: ما يتطبعش فيه غير نتايج الاختبار.
+name: Mirror (Windows) build + test
+on:
+  workflow_dispatch:
+  push:
+    branches: [mirror-build]
+permissions: { contents: read }
+concurrency: { group: mirror-build, cancel-in-progress: true }
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    defaults: { run: { shell: pwsh } }
+    env:
+      PG_VER: '17.12-1'
+      PG_SHA: a2cd8a774389347b70be7748ac4a37ef43cb6ee539c5fc3e85ae264b15e4a04c
+      PGRST_VER: v12.2.12
+      PGRST_SHA: 4e7c92f1c89babf91f580d5012b9f2f20944da34bfd64521615297bf7ac780eb
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+      PGCLIENTENCODING: UTF8
+      NUGET_PACKAGES: ${{ github.workspace }}\.nuget
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - name: صفحة البرنامج من فرع main
+        uses: actions/checkout@v4
+        with: { ref: main, path: _app, persist-credentials: false, sparse-checkout: index_web.html, sparse-checkout-cone-mode: false }
+      - run: Move-Item _app\index_web.html index_web.html; Remove-Item -Recurse -Force _app
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 8.0.x }
+      - uses: actions/cache@v4
+        with:
+          path: |
+            .dl
+            .nuget
+            mirror/vendor/files
+          key: mirror-${{ env.PG_VER }}-${{ env.PGRST_VER }}-${{ hashFiles('mirror/vendor/manifest.json', 'mirror/**/*.csproj') }}
+      - name: Postgres + PostgREST الرسميين (نسخة ثابتة + SHA-256)
+        run: |
+          New-Item -ItemType Directory -Force .dl | Out-Null
+          function Get-Pinned($url, $file, $sha) {
+            if (-not (Test-Path $file)) { curl.exe -fsSL --retry 3 -o $file $url; if ($LASTEXITCODE) { throw "تنزيل $file فشل" } }
+            if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $sha) { Remove-Item $file; throw "بصمة $file مش مطابقة" }
+            Write-Host "✔ $file"
+          }
+          Get-Pinned "https://get.enterprisedb.com/postgresql/postgresql-$env:PG_VER-windows-x64-binaries.zip" .dl\pg.zip $env:PG_SHA
+          Get-Pinned "https://github.com/PostgREST/postgrest/releases/download/$env:PGRST_VER/postgrest-$env:PGRST_VER-windows-x86-64.zip" .dl\pgrst.zip $env:PGRST_SHA
+      - name: build.ps1
+        run: |
+          $skip = Test-Path mirror\vendor\files\VERSIONS.txt
+          .\mirror\build.ps1 -PgZip .dl\pg.zip -PostgrestZip .dl\pgrst.zip -NoZip -SkipVendor:$skip
+          dotnet build mirror\app\src\Mirror.Host\Mirror.Host.csproj -c Release -o "$env:RUNNER_TEMP\host" -v q
+          if ($LASTEXITCODE) { exit 1 }
+          # نسخة الاختبار في مسار فيه عربي ومسافات — النسخة اللي بتترفع ما بتتشغّلش
+          $t = "$env:RUNNER_TEMP\برنامج المدير الذكي\Smart Manager"; New-Item -ItemType Directory -Force (Split-Path $t) | Out-Null; Copy-Item -Recurse dist\mirror\SmartManagerMirror $t
+          "APP=$((Resolve-Path dist\mirror\SmartManagerMirror).Path)" >> $env:GITHUB_ENV; "TESTAPP=$t" >> $env:GITHUB_ENV
+      - name: السحابة الوهمية — تشغيل
+        run: .\mirror\tests\cloud_windows.ps1 -App $env:APP -Dir C:\fakecloud -MirrorHost "$env:RUNNER_TEMP\host\mirror-host.exe"
+      - name: اختبارات الوحدات
+        run: |
+          $psql = "$env:APP\pgsql\bin\psql.exe"; $c = "-h", "127.0.0.1", "-p", "5933", "-U", "postgres", "-qX"
+          & $psql @c -d postgres -c "create database unit_t"; & $psql @c -d unit_t -v ON_ERROR_STOP=1 -f mirror\db\01_bootstrap.sql; if ($LASTEXITCODE) { exit 1 }
+          $env:SMM_TEST_CONN = "Host=127.0.0.1;Port=5933;Database=unit_t;Username=postgres"
+          dotnet test mirror\app\tests\Mirror.Tests\Mirror.Tests.csproj
+          exit $LASTEXITCODE
+      - name: تشغيل البرنامج فعلاً (أول تشغيل، مزامنة، نسخة واسترجاع، أوفلاين، خروج)
+        timeout-minutes: 15
+        run: |
+          npm i --no-save --prefix "$env:RUNNER_TEMP\pw" playwright@1.56.0 --ignore-scripts --silent; if ($LASTEXITCODE) { exit 1 }
+          $env:NODE_PATH = "$env:RUNNER_TEMP\pw\node_modules"
+          $env:CHROMIUM = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Google\Chrome\Application\chrome.exe" | Where-Object { Test-Path $_ })[0]
+          $env:SMM_CONFIG = "C:\fakecloud\mirror.json"; $anon = & "$env:RUNNER_TEMP\host\mirror-host.exe" anon; $env:SMM_CONFIG = ""
+          $psql = "$env:APP\pgsql\bin\psql.exe"
+          node mirror\tests\e2e_app.cjs --app $env:TESTAPP --cloud http://127.0.0.1:19900 --shots shots --backup "$env:RUNNER_TEMP\نسخ احتياطية" `
+            --fake "node mirror\tests\fake_cloud.cjs --ver 4.999 --anon $anon" `
+            --delta "`"$psql`" -h 127.0.0.1 -p 5933 -U postgres -d smp_local -qXAt -v ON_ERROR_STOP=1 -c `"select cloud.next_day()`""
+          exit $LASTEXITCODE
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: screenshots, path: shots, retention-days: 7, if-no-files-found: ignore }
+      - uses: actions/upload-artifact@v4
+        with: { name: SmartManagerMirror, path: dist/mirror/SmartManagerMirror, retention-days: 7, compression-level: 9, if-no-files-found: error }

@@ -1,0 +1,240 @@
+// Smart Manager Local Mirror — البوابة المحلية على 127.0.0.1:<Port> (Kestrel جوه نفس العملية — من غير URL ACL ولا صلاحيات مدير)
+//   GET  /                         ⇒ index_web.html محقون فيه window.__SUPA_PUB={url:'http://127.0.0.1:<Port>', anon:'<JWT anon محلي>'} + __AS_EXEC__=''
+//                                    (نفس حقنة دالة Edge «app» حرفياً: قبل أول <title>) وروابط الـCDN العشرة متبدّلة بنسخ محلية /vendor/…
+//   GET  /vendor/{jsdelivr|cdnjs}/… ⇒ الملفات من mirror/vendor/files (fetch.mjs) · /vendor/fonts/css2?family=X ⇒ خطوط جوجل المحلية
+//   *    /rest/v1/…                ⇒ PostgREST المحلي (127.0.0.1:<PostgrestPort>) زي ما هو
+//   *    /functions/v1/… /storage/v1/… ⇒ متصل: تمرير للسحابة (المفتاح العام المحلي يتبدّل بمفتاح السحابة) · أوفلاين: 503 {offline:true}
+//   GET  /_mirror/status           ⇒ حالة الخدمات (من غير أسرار)
+// كل حاجة على 127.0.0.1 بس + Host لازم 127.0.0.1/localhost (ضد DNS rebinding) زي signer.
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+
+namespace Mirror;
+
+public sealed class GatewayState
+{
+    public bool Online { get; set; }            // السحابة متاحة (Online.cs)
+    public bool PgUp { get; set; }
+    public bool PostgrestUp { get; set; }
+    public string LastSync { get; set; } = "";  // آخر يوم فرق اتطبّق
+    public string LastBackup { get; set; } = "";
+    public string Note { get; set; } = "";
+    public string UpdateNote { get; set; } = "";     // آخر تحديث تلقائي (واجهة/SQL) — ملاحظة قصيرة للبطاقة
+    public int SqlFailed { get; set; }               // ملفات ترحيل فاشلة في mirror.applied (تظهر في البطاقة)
+}
+
+public sealed class Gateway : IAsyncDisposable
+{
+    readonly MirrorConfig _cfg; readonly Func<GatewayState> _st; readonly string _anon; readonly Action<string> _log;
+    WebApplication? _app; readonly HttpClient _local, _cloud;
+    string _html = "", _htmlVer = ""; byte[] _htmlB = Array.Empty<byte>(); DateTime _htmlMtime; readonly object _hlk = new();
+    static readonly HashSet<string> HopHeaders = new(StringComparer.OrdinalIgnoreCase) { "Host", "Connection", "Keep-Alive", "Transfer-Encoding", "TE", "Trailer", "Upgrade", "Proxy-Authorization", "Proxy-Authenticate", "Content-Length", "Accept-Encoding" };
+    static readonly HashSet<string> DropResp = new(StringComparer.OrdinalIgnoreCase) { "Transfer-Encoding", "Connection", "Keep-Alive", "Content-Encoding", "Content-Length", "Server", "Alt-Svc" };
+
+    public Gateway(MirrorConfig cfg, string anonJwt, Func<GatewayState> state, Action<string> log)
+    {
+        _cfg = cfg; _anon = anonJwt; _st = state; _log = log;
+        _local = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false, AutomaticDecompression = DecompressionMethods.None }) { Timeout = TimeSpan.FromSeconds(120) };
+        _cloud = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, AutomaticDecompression = DecompressionMethods.All }) { Timeout = TimeSpan.FromSeconds(120) };
+    }
+    public int Port => _cfg.Port;
+
+    public async Task StartAsync()
+    {
+        if (Proc.PortOpen(_cfg.Port)) { var np = Proc.FreePort(_cfg.Port + 1, _cfg.PgPort, _cfg.PostgrestPort); _log($"المنفذ {_cfg.Port} مشغول ببرنامج تاني — هنستخدم {np}"); _cfg.Port = np; _cfg.Save(); }
+        var b = WebApplication.CreateBuilder(new WebApplicationOptions { Args = Array.Empty<string>(), ContentRootPath = _cfg.BaseDir });
+        b.Logging.ClearProviders();
+        b.WebHost.ConfigureKestrel(o => { o.Listen(IPAddress.Loopback, _cfg.Port); o.Limits.MaxRequestBodySize = 64L * 1024 * 1024; o.AddServerHeader = false; });
+        _app = b.Build();
+        _app.Run(Handle);
+        await _app.StartAsync();
+        _log("البوابة شغالة على " + _cfg.LocalUrl);
+    }
+    public async ValueTask DisposeAsync() { if (_app != null) { try { await _app.StopAsync(TimeSpan.FromSeconds(3)); } catch { } await _app.DisposeAsync(); } _local.Dispose(); _cloud.Dispose(); }
+
+    async Task Handle(HttpContext ctx)
+    {
+        var req = ctx.Request; var res = ctx.Response; var path = req.Path.Value ?? "/";
+        res.Headers["X-Content-Type-Options"] = "nosniff";
+        var host = req.Host.Host;
+        if (host != "127.0.0.1" && host != "localhost" && host != "[::1]") { res.StatusCode = 403; await res.WriteAsync("host"); return; }
+        res.Headers["Access-Control-Allow-Origin"] = "*";
+        if (req.Method == "OPTIONS")
+        {
+            res.Headers["Access-Control-Allow-Headers"] = req.Headers["Access-Control-Request-Headers"].ToString() is { Length: > 0 } h ? h : "content-type, apikey, authorization, prefer, x-client-info, range";
+            res.Headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, PATCH, DELETE, OPTIONS"; res.Headers["Access-Control-Max-Age"] = "86400"; res.StatusCode = 204; return;
+        }
+        try
+        {
+            if (path == "/" || path == "/index.html" || path == "/index_web.html") { await ServeHtml(ctx); return; }
+            if (path == "/favicon.ico") { res.StatusCode = 204; return; }
+            if (path.StartsWith("/vendor/")) { await ServeVendor(ctx, path[8..]); return; }
+            if (path == "/_mirror/status") { await Json(res, 200, Status()); return; }
+            if (path.StartsWith("/rest/v1/") && IsWrite(req.Method, path[9..]))
+            { await Json(res, 400, new { code = "P0001", message = ReadOnlyMsg, details = (string?)null, hint = (string?)null }); return; }   // P0001 = رسالة شغل ⇒ الواجهة بتعرضها زي ما هي
+            if (path.StartsWith("/rest/v1/")) { await Proxy(ctx, _local, "http://127.0.0.1:" + _cfg.PostgrestPort + path[8..], false); return; }
+            if (path.StartsWith("/functions/v1/") || path.StartsWith("/storage/v1/"))
+            {
+                var st = _st();
+                if (path == "/functions/v1/app" && req.Query.ContainsKey("v") && (!st.Online || _cfg.CloudUrl.Length == 0))
+                { await Json(res, 200, new { v = HtmlVersion(), min = "", local = true }); return; }   // الواجهة بتسأل رقم الإصدار عند الإقلاع — أوفلاين: إصدار الملف المحلي
+                if (!st.Online || _cfg.CloudUrl.Length == 0)
+                { res.Headers["Cache-Control"] = "no-store"; await Json(res, 503, new { ok = false, offline = true, error = "offline", msg = "النسخة المحلية للعرض بس — الخدمة دي محتاجة إنترنت" }); return; }
+                await Proxy(ctx, _cloud, _cfg.CloudUrl.TrimEnd('/') + path, true); return;
+            }
+            res.StatusCode = 404; await res.WriteAsync("not found");
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException)
+        {
+            _log("البوابة: " + path + " ⇒ " + e.GetType().Name + " " + Trim(e.Message));
+            if (!res.HasStarted) { res.StatusCode = 502; await Json(res, 502, new { ok = false, error = "upstream", msg = Trim(e.Message) }); }
+        }
+    }
+    // ── قراءة فقط (المرحلة 1): أي كتابة على القاعدة المحلية كانت هتبان «اتحفظت» وتضيع مع أول مزامنة ⇒ بتترفض برسالة واضحة. الكتابة أوفلاين مرحلة لاحقة (طابور). ──
+    public const string ReadOnlyMsg = "النسخة المحلية للعرض بس — سجّل ده من البرنامج الأونلاين لما النت يرجع";
+    static readonly Regex WriteRx = new(@"(^|_)(save|del|delete|set|add|approve|reject|cancel|req|purge|stop|clear|put|import|post|apply|undo|link|unlink|restore|decide|register|redate|create|fix|run|step|act|push|lease|manual|retry|autolink|close|upd|update|insert|merge|move|send)(_u)?(_|$)", RegexOptions.Compiled);
+    static readonly Regex ReadEndRx = new(@"_(get|list|info|status|stat|find|bal|cfg|log|cnt|count|counts)(_u)?$", RegexOptions.Compiled);
+    static readonly HashSet<string> WriteOk = new(StringComparer.Ordinal) { "app_save_ui_pref", "perf_put" };   // تفضيلات شاشة/قياس محلي
+    /// <summary>rest = اللي بعد /rest/v1/ — جدول مباشر بغير GET، أو rpc اسمها كتابة.</summary>
+    public static bool IsWrite(string method, string rest)
+    {
+        if (method is "GET" or "HEAD" or "OPTIONS") return false;
+        if (!rest.StartsWith("rpc/", StringComparison.Ordinal)) return true;
+        var fn = rest[4..].TrimEnd('/'); if (WriteOk.Contains(fn)) return false;
+        return fn == "rw_call" || (WriteRx.IsMatch(fn) && !ReadEndRx.IsMatch(fn));
+    }
+    static string Trim(string s) => s.Length > 160 ? s[..160] : s;
+
+    object Status()
+    {
+        var s = _st();
+        return new { ok = true, app = "SmartManagerMirror", ver = MirrorConfig.Version, mode = _cfg.Mode, online = s.Online, pg = s.PgUp, postgrest = s.PostgrestUp, updateNote = s.UpdateNote, sqlFailed = s.SqlFailed, lastSync = s.LastSync, lastBackup = s.LastBackup, htmlVer = HtmlVersion(), note = s.Note, url = _cfg.LocalUrl };
+    }
+    static async Task Json(HttpResponse res, int status, object o)
+    {
+        res.StatusCode = status; res.ContentType = "application/json; charset=utf-8";
+        await res.WriteAsync(JsonSerializer.Serialize(o));
+    }
+
+    // ── الواجهة ──
+    public string HtmlVersion() { LoadHtml(); return _htmlVer; }
+    void LoadHtml()
+    {
+        var p = _cfg.AppHtmlR; var fi = new FileInfo(p);
+        if (!fi.Exists) { lock (_hlk) { _html = ""; _htmlVer = ""; } return; }
+        lock (_hlk)
+        {
+            if (_html.Length > 0 && fi.LastWriteTimeUtc == _htmlMtime) return;
+            var raw = File.ReadAllText(p, Encoding.UTF8);
+            _html = PrepareHtml(raw, _cfg.LocalUrl, _anon); _htmlB = Encoding.UTF8.GetBytes(_html); _htmlMtime = fi.LastWriteTimeUtc;
+            var m = Regex.Match(raw, "var (?:CLIENT_)?APP_VERSION = \"([0-9.]+)\""); _htmlVer = m.Success ? m.Groups[1].Value : "";
+            _log("الواجهة: " + fi.Name + " (" + (fi.Length / 1024) + " KB، إصدار " + _htmlVer + ") اتجهّزت للعرض المحلي");
+        }
+    }
+    /// <summary>نفس حقنة دالة Edge «app» (قبل أول &lt;title&gt; بس — زي String.replace في JS) + تبديل روابط الـCDN بالنسخ المحلية.</summary>
+    public static string PrepareHtml(string html, string localUrl, string anonJwt)
+    {
+        var pub = JsonSerializer.Serialize(new { url = localUrl.TrimEnd('/'), anon = anonJwt }, new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }).Replace("<", "\\u003c");
+        var inj = "<script>window.__SUPA_PUB=" + pub + ";window.__AS_EXEC__=\"\";window.__MIRROR_LOCAL__=true;</script>";
+        var i = html.IndexOf("<title>", StringComparison.Ordinal);
+        html = i >= 0 ? html[..i] + inj + html[i..] : inj + html;
+        var v = localUrl.TrimEnd('/') + "/vendor/";
+        return html
+            .Replace("https://cdn.jsdelivr.net/npm/", v + "jsdelivr/")
+            .Replace("https://cdnjs.cloudflare.com/ajax/libs/", v + "cdnjs/")
+            .Replace("https://fonts.googleapis.com/css2?", v + "fonts/css2?")
+            .Replace("https://fonts.googleapis.com", v + "fonts")
+            .Replace("https://fonts.gstatic.com", v + "fonts");
+    }
+    async Task ServeHtml(HttpContext ctx)
+    {
+        LoadHtml();
+        if (_html.Length == 0) { await Json(ctx.Response, 503, new { ok = false, error = "no_html", msg = "ملف الواجهة مش موجود: " + _cfg.AppHtmlR }); return; }
+        ctx.Response.ContentType = "text/html; charset=utf-8"; ctx.Response.Headers["Cache-Control"] = "no-store";
+        // 10MB: البايتات جاهزة ودفعات بطول معروف (WriteAsync للنص كله كان بيطلع آلاف القطع في نداء واحد)
+        var b = _htmlB; ctx.Response.ContentLength = b.Length;
+        for (var i = 0; i < b.Length; i += 131072) { await ctx.Response.Body.WriteAsync(b.AsMemory(i, Math.Min(131072, b.Length - i)), ctx.RequestAborted); await ctx.Response.Body.FlushAsync(ctx.RequestAborted); }
+    }
+
+    // ── الملفات المحلية بدل الـCDN ──
+    static readonly Dictionary<string, string> Mime = new(StringComparer.OrdinalIgnoreCase)
+    { [".js"] = "application/javascript; charset=utf-8", [".css"] = "text/css; charset=utf-8", [".woff2"] = "font/woff2", [".woff"] = "font/woff", [".ttf"] = "font/ttf", [".svg"] = "image/svg+xml", [".png"] = "image/png", [".map"] = "application/json", [".json"] = "application/json", [".wasm"] = "application/wasm", [".mjs"] = "application/javascript; charset=utf-8" };
+    public string? VendorFile(string rel)
+    {
+        // rel = "jsdelivr/bootstrap@5.3.2/dist/css/bootstrap.rtl.min.css" | "cdnjs/font-awesome/6.4.0/webfonts/fa-solid-900.woff2" | "fonts/css2" | "fonts/woff2/x.woff2"
+        var root = Path.GetFullPath(_cfg.VendorDirR);
+        var slash = rel.IndexOf('/'); if (slash <= 0) return null;
+        var cdn = rel[..slash]; var key = Uri.UnescapeDataString(rel[(slash + 1)..]).TrimEnd('/');
+        if (key.Contains("..") || cdn.Contains("..")) return null;
+        string? cand = null;
+        if (cdn == "fonts") cand = Path.Combine(root, "fonts", key.Replace('/', Path.DirectorySeparatorChar));
+        else
+        {
+            var f = Path.Combine(root, cdn, key.Replace('/', '~'));
+            if (File.Exists(f)) cand = f;
+            else
+            {
+                var seg = key.Split('/');
+                for (int i = seg.Length - 1; i >= 1 && cand == null; i--)
+                {
+                    var dir = Path.Combine(root, cdn, string.Join('~', seg[..i]));
+                    if (Directory.Exists(dir)) cand = Path.Combine(dir, Path.Combine(seg[i..]));
+                }
+            }
+        }
+        if (cand == null) return null;
+        var full = Path.GetFullPath(cand);
+        return full.StartsWith(root, StringComparison.Ordinal) && File.Exists(full) ? full : null;
+    }
+    async Task ServeVendor(HttpContext ctx, string rel)
+    {
+        var res = ctx.Response;
+        if (rel == "fonts" || rel == "fonts/") { res.StatusCode = 204; return; }   // preconnect
+        if (rel.StartsWith("fonts/css2"))
+        {
+            var fam = (ctx.Request.Query["family"].FirstOrDefault() ?? "").Split(':')[0].Replace('+', ' ').Trim();
+            var f = fam.Length > 0 && !fam.Contains("..") ? Path.Combine(_cfg.VendorDirR, "fonts", fam + ".css") : null;
+            if (f == null || !File.Exists(f)) { res.StatusCode = 404; res.ContentType = "text/css"; await res.WriteAsync("/* local mirror: font family not bundled: " + fam + " */"); return; }
+            res.ContentType = "text/css; charset=utf-8"; res.Headers["Cache-Control"] = "public, max-age=86400"; await res.SendFileAsync(f); return;
+        }
+        var file = VendorFile(rel);
+        if (file == null) { res.StatusCode = 404; await res.WriteAsync("vendor file not bundled: " + rel); _log("⚠ ملف CDN مش محزوم: " + rel); return; }
+        // من غير امتداد (sweetalert2@11, flatpickr = ملف الحزمة الافتراضي على jsdelivr) ⇒ جافاسكربت
+        res.ContentType = Mime.TryGetValue(Path.GetExtension(file), out var m) ? m : Path.GetExtension(file).Length == 0 ? Mime[".js"] : "application/octet-stream";
+        res.Headers["Cache-Control"] = "public, max-age=604800";
+        await res.SendFileAsync(file);
+    }
+
+    // ── التمرير (PostgREST محلي / السحابة) ──
+    async Task Proxy(HttpContext ctx, HttpClient client, string target, bool toCloud)
+    {
+        var req = ctx.Request; var qs = req.QueryString.HasValue ? req.QueryString.Value : "";
+        using var up = new HttpRequestMessage(new HttpMethod(req.Method), target + qs);
+        if (req.ContentLength is > 0 || req.Headers.ContainsKey("Transfer-Encoding"))
+        {
+            var ms = new MemoryStream(); await req.Body.CopyToAsync(ms); ms.Position = 0;
+            up.Content = new StreamContent(ms);
+            if (req.ContentType != null) up.Content.Headers.TryAddWithoutValidation("Content-Type", req.ContentType);
+        }
+        foreach (var h in req.Headers)
+        {
+            if (HopHeaders.Contains(h.Key) || h.Key.Equals("Content-Type", StringComparison.OrdinalIgnoreCase) || h.Key.StartsWith("Sec-", StringComparison.OrdinalIgnoreCase) || h.Key.Equals("Origin", StringComparison.OrdinalIgnoreCase) || h.Key.Equals("Referer", StringComparison.OrdinalIgnoreCase)) continue;
+            var vals = h.Value.ToArray();
+            if (toCloud && (h.Key.Equals("apikey", StringComparison.OrdinalIgnoreCase) || (h.Key.Equals("Authorization", StringComparison.OrdinalIgnoreCase) && vals.Length == 1 && vals[0] == "Bearer " + _anon)))
+                vals = h.Key.Equals("apikey", StringComparison.OrdinalIgnoreCase) ? new[] { _cfg.CloudAnon } : new[] { "Bearer " + _cfg.CloudAnon };   // المفتاح المحلي ما يعنيش حاجة للسحابة
+            if (!up.Headers.TryAddWithoutValidation(h.Key, vals) && up.Content != null) up.Content.Headers.TryAddWithoutValidation(h.Key, vals);
+        }
+        using var r = await client.SendAsync(up, HttpCompletionOption.ResponseHeadersRead, ctx.RequestAborted);
+        var res = ctx.Response; res.StatusCode = (int)r.StatusCode;
+        foreach (var h in r.Headers.Concat(r.Content.Headers)) if (!DropResp.Contains(h.Key) && !h.Key.StartsWith("Access-Control-", StringComparison.OrdinalIgnoreCase)) res.Headers[h.Key] = h.Value.ToArray();
+        res.Headers["Access-Control-Expose-Headers"] = "content-range, x-app-version";
+        await r.Content.CopyToAsync(res.Body, ctx.RequestAborted);
+    }
+}

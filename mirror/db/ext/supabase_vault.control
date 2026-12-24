@@ -1,0 +1,6 @@
+# Local Mirror shim — NOT the real supabase_vault. vault.secrets stores values as-is (no TCE); the
+# `decrypted_secrets` view returns the same text. Nothing is copied from the cloud vault.
+comment = 'Local Mirror shim for supabase_vault (plain local storage, no cloud secrets)'
+default_version = '0.3.1'
+relocatable = false
+schema = vault

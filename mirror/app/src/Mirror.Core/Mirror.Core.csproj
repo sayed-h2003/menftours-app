@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Smart Manager Local Mirror — المنطق المشترك (net8.0: بيشتغل على ويندوز ولينكس للاختبار)
+       البوابة المحلية (Kestrel) + تشغيل postgres/postgrest + تهيئة القاعدة وإعادة تطبيق ملفات الترحيل + مزامنة bak.delta + النسخة اليومية pg_dump -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Mirror</RootNamespace>
+    <Version>0.2.0</Version>
+    <InvariantGlobalization>false</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Npgsql" Version="8.0.6" />
+  </ItemGroup>
+</Project>

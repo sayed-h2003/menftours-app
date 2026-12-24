@@ -1,0 +1,13 @@
+index_web.html
+dist/
+shots/
+_app/
+.dl/
+.nuget/
+mirror/**/bin/
+mirror/**/obj/
+mirror/vendor/files/
+mirror/vendor/.tmp/
+mirror/app/src/Mirror.App/assets/
+secrets.dat
+mirror.json

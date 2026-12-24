@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Smart Manager Local Mirror — برنامج ويندوز 10/11 (x64): نافذة حالة عربي + أيقونة جنب الساعة + نافذة الإعدادات + نافذة البرنامج (WebView2)
+       البناء: على ويندوز `dotnet publish -c Release` (SDK مايكروسوفت فيه Microsoft.NET.Sdk.WindowsDesktop) — mirror/build.ps1 · من لينكس بـ DOTNET_ROOT لـ SDK مايكروسوفت زي signer/build.sh
+       (الـSDK المبني من مصدر أوبونتو ما فيهوش WindowsDesktop؛ البناء والاختبار على ويندوز: .github/workflows/mirror-build.yml) -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>SmartManagerMirror</AssemblyName>
+    <RootNamespace>Mirror.App</RootNamespace>
+    <Version>0.2.0</Version>
+    <ApplicationIcon>assets\app.ico</ApplicationIcon>
+    <Product>S.H Smart Manager — النسخة المحلية</Product>
+    <AssemblyTitle>S.H Smart Manager Local Mirror — النسخة المحلية من البرنامج</AssemblyTitle>
+    <Copyright>© S.H Smart Software Solutions</Copyright>
+    <Company>S.H Smart Software Solutions</Company>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>false</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <DebugType>none</DebugType>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- نفس شعار وأيقونة برنامج التوقيع (signer/src/SmartSigner.App/assets) — بينسخهم build.ps1/build.sh قبل البناء -->
+    <EmbeddedResource Include="assets\sh_tile.png" LogicalName="sh_tile.png" Condition="Exists('assets\sh_tile.png')" />
+    <EmbeddedResource Include="assets\app.ico" LogicalName="app.ico" Condition="Exists('assets\app.ico')" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- WebView2 Evergreen موجود في ويندوز 10/11 (التحديثات) — الحزمة بتجيب الـloader بس -->
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />
+    <ProjectReference Include="../Mirror.Core/Mirror.Core.csproj" />
+  </ItemGroup>
+</Project>

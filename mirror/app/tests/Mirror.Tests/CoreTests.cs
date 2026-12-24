@@ -1,0 +1,170 @@
+// Smart Manager Local Mirror — اختبارات: حقنة الواجهة (زي دالة Edge «app»)، تبديل الـCDN، JWT المحلي، الاحتفاظ بالنسخ، والمزامنة على قاعدة محلية حقيقية
+// اختبارات المزامنة بتتعدّى لو SMM_TEST_CONN مش متضبّط (قاعدة Postgres محلية فيها schema mirror من 01_bootstrap.sql)
+using System.Text.Json;
+using Mirror;
+using Npgsql;
+using Xunit;
+
+public class HtmlTests
+{
+    [Fact]
+    public void InjectsSupaPubBeforeFirstTitleOnly()
+    {
+        var html = "<html><head><link rel=\"stylesheet\" href=\"https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.rtl.min.css\"><title>A</title></head><body><script>var s='<title>x</title>';</script></body></html>";
+        var out1 = Gateway.PrepareHtml(html, "http://127.0.0.1:18766/", "tok<en");
+        Assert.Contains("<script>window.__SUPA_PUB={\"url\":\"http://127.0.0.1:18766\",\"anon\":\"tok\\u003cen\"};window.__AS_EXEC__=\"\";", out1);
+        var ti = out1.IndexOf("<title>"); Assert.True(ti > 0 && out1[..ti].EndsWith("</script>") && out1.IndexOf("<script>window.__SUPA_PUB") < ti);   // لازقة قبل أول <title> بالظبط
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(out1, "window.__SUPA_PUB="));          // مرة واحدة بس (String.replace في JS)
+        Assert.Contains("http://127.0.0.1:18766/vendor/jsdelivr/bootstrap@5.3.2/dist/css/bootstrap.rtl.min.css", out1);
+        Assert.DoesNotContain("cdn.jsdelivr.net", out1);
+    }
+    [Fact]
+    public void RewritesAllCdnHosts()
+    {
+        var html = "<title></title>" + string.Join("\n", new[] { "https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js", "https://fonts.googleapis.com/css2?family=Cairo:wght@400;600&display=swap", "<link rel=\"preconnect\" href=\"https://fonts.gstatic.com\">", "var CDN = 'https://cdnjs.cloudflare.com/ajax/libs/';" });
+        var o = Gateway.PrepareHtml(html, "http://127.0.0.1:1", "a");
+        foreach (var h in new[] { "cdn.jsdelivr.net", "cdnjs.cloudflare.com", "fonts.googleapis.com", "fonts.gstatic.com" }) Assert.DoesNotContain(h, o);
+        Assert.Contains("http://127.0.0.1:1/vendor/fonts/css2?family=Cairo", o);
+        Assert.Contains("var CDN = 'http://127.0.0.1:1/vendor/cdnjs/';", o);
+    }
+}
+
+public class JwtTests
+{
+    [Fact]
+    public void SignAndVerifyRoundTrip()
+    {
+        var t = LocalJwt.Sign("0123456789abcdef0123456789abcdef0123456789abcdef", "anon", TimeSpan.FromDays(1));
+        Assert.True(LocalJwt.Verify("0123456789abcdef0123456789abcdef0123456789abcdef", t, out var p));
+        Assert.Equal("anon", p.GetProperty("role").GetString());
+        Assert.False(LocalJwt.Verify("wrong-secret-wrong-secret-wrong-secret-wrong", t, out _));
+    }
+    [Fact]
+    public void SecretsAreGeneratedOnceAndReloaded()
+    {
+        var p = Path.Combine(Path.GetTempPath(), "smm_test_" + Guid.NewGuid().ToString("N") + ".dat");
+        var a = LocalSecrets.LoadOrCreate(p, new PlainFileProtector()); var b = LocalSecrets.LoadOrCreate(p, new PlainFileProtector());
+        Assert.Equal(a.JwtSecret, b.JwtSecret); Assert.True(a.JwtSecret.Length >= 64); Assert.NotEqual(a.AuthenticatorPw, a.MirrorPw);
+        File.Delete(p);
+    }
+}
+
+public class BackupRetentionTests
+{
+    [Fact]
+    public void KeepsRecentDaysAndMonthlyFirsts()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "smm_bk_" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(dir);
+        var cfgPath = Path.Combine(dir, "mirror.json"); var cfg = MirrorConfig.Load(cfgPath); cfg.BackupDir = dir; cfg.RetentionDays = 30; cfg.MonthlyKeepMonths = 12;
+        var today = new DateOnly(2026, 12, 23);
+        foreach (var d in new[] { today, today.AddDays(-29), today.AddDays(-31), new DateOnly(2026, 11, 1), new DateOnly(2026, 6, 1), new DateOnly(2025, 11, 1), new DateOnly(2026, 6, 2) }) File.WriteAllText(Path.Combine(dir, BackupService.FileName(d)), "x");
+        var n = new BackupService(cfg, new LocalSecrets(), _ => { }).Prune(today);
+        var left = Directory.GetFiles(dir, "*.dump").Select(Path.GetFileName).OrderBy(x => x).ToArray();
+        Assert.Equal(3, n);
+        Assert.Equal(new[] { "smp_2026-06-01.dump", "smp_2026-11-01.dump", "smp_2026-11-24.dump", "smp_2026-12-23.dump" }, left);
+        Directory.Delete(dir, true);
+    }
+}
+
+public class SchedulerTests
+{
+    [Fact]
+    public void SyncDueOnlyAfterTimeAndOncePerDay()
+    {
+        var cfg = new MirrorConfig { SyncTime = "03:15" };
+        var s = new Scheduler(cfg, () => Task.CompletedTask, () => Task.CompletedTask, null, _ => { });
+        Assert.False(s.SyncDue(new DateTime(2026, 12, 23, 2, 0, 0)));
+        Assert.True(s.SyncDue(new DateTime(2026, 12, 23, 3, 16, 0)));
+        Assert.True(s.SyncDue(new DateTime(2026, 12, 23, 14, 0, 0)));   // الجهاز كان قافل الساعة 3 ⇒ عند أول فتح
+        var s2 = new Scheduler(cfg, () => Task.CompletedTask, () => Task.CompletedTask, null, _ => { }, lastSync: new DateOnly(2026, 12, 23));
+        Assert.False(s2.SyncDue(new DateTime(2026, 12, 23, 14, 0, 0)));
+    }
+}
+
+/// <summary>المزامنة على Postgres حقيقي: جدولين تجريبيين (بمفتاح أساسي ومن غيره) + جدول مستبعد — شكل bak.delta بالظبط.</summary>
+public class DeltaSyncDbTests : IAsyncLifetime
+{
+    static readonly string? Conn = Environment.GetEnvironmentVariable("SMM_TEST_CONN");
+    readonly List<string> _log = new();
+    public async Task InitializeAsync()
+    {
+        if (Conn == null) return;
+        await using var c = new NpgsqlConnection(Conn); await c.OpenAsync();
+        await new NpgsqlCommand(@"create schema if not exists mirror;
+            create table if not exists mirror.state (k text primary key, v jsonb not null, at timestamptz not null default now());
+            create table if not exists mirror.sync_log (id bigserial primary key, at timestamptz not null default now(), day date, kind text, puts int, dels int, skipped int, ms int, note text);
+            drop table if exists public.t_sync_pk, public.t_sync_nopk, public.t_sync_excl, public.t_sync_pk2;
+            create table public.t_sync_pk (id bigint primary key, name text, amt numeric(18,2), tags jsonb, updated_at timestamptz default now());
+            create table public.t_sync_pk2 (a text not null, b int not null, v text, primary key (a, b));
+            create table public.t_sync_nopk (code text, label text);
+            create table public.t_sync_excl (id int primary key, v text);
+            create or replace function public.t_sync_boom() returns trigger language plpgsql as $$ begin raise exception 'trigger must not fire under replica'; end $$;
+            create trigger t_sync_boom before insert or update or delete on public.t_sync_pk for each row execute function public.t_sync_boom();
+            delete from mirror.state where k like 'sync_cursor' or k like 'seed:t_sync%'; delete from mirror.sync_log where day between '2026-12-20' and '2026-12-21';", c).ExecuteNonQueryAsync();
+    }
+    public async Task DisposeAsync()
+    {
+        if (Conn == null) return;
+        await using var c = new NpgsqlConnection(Conn); await c.OpenAsync();
+        await new NpgsqlCommand("drop table if exists public.t_sync_pk, public.t_sync_nopk, public.t_sync_excl, public.t_sync_pk2; drop function if exists public.t_sync_boom(); delete from mirror.state where k = 'sync_cursor' or k like 'seed:t_sync%'", c).ExecuteNonQueryAsync();
+    }
+    static JsonElement J(string s) => JsonDocument.Parse(s).RootElement;
+    async Task<T> Scalar<T>(string sql) { await using var c = new NpgsqlConnection(Conn); await c.OpenAsync(); return (T)(await new NpgsqlCommand(sql, c).ExecuteScalarAsync())!; }
+
+    [SkippableFact]
+    public async Task AppliesPutsAndEndsLikeBakDelta()
+    {
+        Skip.If(Conn == null, "SMM_TEST_CONN not set");
+        var ds = new DeltaSync(Conn!, new[] { "t_sync_excl" }, _log.Add);
+        // اليوم 1: صفين + صف مركّب + صف من غير مفتاح + جدول مستبعد + جدول مش موجود
+        var d1 = J(@"{""put"":[
+            {""t"":""t_sync_pk"",""k"":""1"",""r"":{""id"":1,""name"":""أحمد"",""amt"":10.5,""tags"":[""a""],""updated_at"":""2026-12-20T10:00:00+02:00""}},
+            {""t"":""t_sync_pk"",""k"":""2"",""r"":{""id"":2,""name"":""منى"",""amt"":null,""tags"":null,""updated_at"":""2026-12-20T11:00:00+02:00""}},
+            {""t"":""t_sync_pk2"",""k"":""x|7"",""r"":{""a"":""x"",""b"":7,""v"":""v1""}},
+            {""t"":""t_sync_nopk"",""k"":""" + Md5("{\"code\": \"c1\", \"label\": \"l1\"}") + @"#1"",""r"":{""code"":""c1"",""label"":""l1""}},
+            {""t"":""t_sync_excl"",""k"":""1"",""r"":{""id"":1,""v"":""secret-ish""}},
+            {""t"":""t_sync_missing"",""k"":""1"",""r"":{""id"":1}}],
+          ""end"":[]}");
+        var s1 = await ds.ApplyDeltaAsync(d1, new DateOnly(2026, 12, 20));
+        Assert.Equal(4, s1.Puts); Assert.Equal(0, s1.Deletes); Assert.Equal(2, s1.Skipped);
+        Assert.Equal(2L, await Scalar<long>("select count(*) from public.t_sync_pk"));
+        Assert.Equal(0L, await Scalar<long>("select count(*) from public.t_sync_excl"));
+        Assert.Equal("أحمد", await Scalar<string>("select name from public.t_sync_pk where id = 1"));
+        Assert.Equal(new DateOnly(2026, 12, 20), await ds.CursorAsync());
+        // اليوم 2: الصف 1 اتغيّر (end للقديم + put للجديد بنفس k) · الصف 2 اتحذف (end من غير put) · صف جديد 3 · حذف الصف من غير مفتاح
+        var d2 = J(@"{""put"":[
+            {""t"":""t_sync_pk"",""k"":""1"",""r"":{""id"":1,""name"":""أحمد علي"",""amt"":99,""tags"":{""x"":1},""updated_at"":""2026-12-21T09:00:00+02:00""}},
+            {""t"":""t_sync_pk"",""k"":""3"",""r"":{""id"":3,""name"":""سعيد"",""amt"":1,""tags"":[],""updated_at"":""2026-12-21T09:00:00+02:00""}}],
+          ""end"":[{""t"":""t_sync_pk"",""k"":""1""},{""t"":""t_sync_pk"",""k"":""2""},{""t"":""t_sync_pk2"",""k"":""x|7""},
+                   {""t"":""t_sync_nopk"",""k"":""" + Md5("{\"code\": \"c1\", \"label\": \"l1\"}") + @"#1""}]}");
+        var s2 = await ds.ApplyDeltaAsync(d2, new DateOnly(2026, 12, 21));
+        Assert.Equal(2, s2.Puts); Assert.Equal(4, s2.Deletes);   // end قبل put لنفس المفتاح (1) ⇒ بيتحسب حذف ثم كتابة
+        Assert.Equal("أحمد علي", await Scalar<string>("select name from public.t_sync_pk where id = 1"));
+        Assert.Equal(0L, await Scalar<long>("select count(*) from public.t_sync_pk where id = 2"));
+        Assert.Equal(2L, await Scalar<long>("select count(*) from public.t_sync_pk"));
+        Assert.Equal(0L, await Scalar<long>("select count(*) from public.t_sync_pk2"));
+        Assert.Equal(0L, await Scalar<long>("select count(*) from public.t_sync_nopk"));
+        // إعادة تطبيق نفس اليوم = نفس النتيجة (idempotent)
+        var s3 = await ds.ApplyDeltaAsync(d2, new DateOnly(2026, 12, 21));
+        Assert.Equal(2L, await Scalar<long>("select count(*) from public.t_sync_pk")); Assert.Equal(2, s3.Puts);
+        Assert.Equal(2L, await Scalar<long>("select count(*) from mirror.sync_log where day = '2026-12-21'"));
+    }
+
+    [SkippableFact]
+    public async Task SeedPagesOverNightsWithCursor()
+    {
+        Skip.If(Conn == null, "SMM_TEST_CONN not set");
+        var dir = Path.Combine(Path.GetTempPath(), "smm_seed_" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(dir);
+        var rows = Enumerable.Range(1, 45).Select(i => $"{{\"k\":\"{i:D4}\",\"r\":{{\"id\":{i},\"name\":\"n{i}\",\"amt\":{i}.5,\"tags\":null,\"updated_at\":\"2026-12-01T00:00:00Z\"}}}}");
+        File.WriteAllText(Path.Combine(dir, "seed_t_sync_pk.json"), "[" + string.Join(",", rows) + "]");
+        var src = new FileDeltaSource(dir); var ds = new DeltaSync(Conn!, Array.Empty<string>(), _log.Add);
+        var (n1, done1) = await ds.SeedTableAsync(src, "t_sync_pk", maxRows: 20, page: 10);   // الليلة الأولى: ميزانية 20 صف
+        Assert.Equal(20, n1); Assert.False(done1); Assert.Equal(20L, await Scalar<long>("select count(*) from public.t_sync_pk"));
+        var (n2, done2) = await ds.SeedTableAsync(src, "t_sync_pk", maxRows: 1000, page: 10);  // الليلة التانية: الباقي
+        Assert.Equal(25, n2); Assert.True(done2); Assert.Equal(45L, await Scalar<long>("select count(*) from public.t_sync_pk"));
+        var (n3, done3) = await ds.SeedTableAsync(src, "t_sync_pk", maxRows: 1000, page: 10);  // خلصت ⇒ ولا حاجة
+        Assert.Equal(0, n3); Assert.True(done3);
+        Directory.Delete(dir, true);
+    }
+    static string Md5(string s) => Convert.ToHexString(System.Security.Cryptography.MD5.HashData(System.Text.Encoding.UTF8.GetBytes(s))).ToLowerInvariant();
+}
