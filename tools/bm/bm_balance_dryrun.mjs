@@ -55,6 +55,9 @@ let fails = 0;
 const ok = (c, m) => { if (!c) { fails++; console.log('  ✖ ' + m); } else console.log('  ✔ ' + m); };
 
 const fresh = () => ({ stmtMode: 'none', stmtCreated: [], stmtPosts: [], stmtState: 0, stmtStore: null, stmtReqPut: null, stmtFiles: 0, bellMode: 'api', bellList: 0, bellstore: null, dashMode: 'ar', extra: false, dashCalls: 0, tokenLive: false, logout: 0, store: null, finish: null, jobStart: 0, violations: [], detailCalls: 0, summaryCalls: 0, alive: 0, stopAt: 0 });
+// BM_DRY_SHARD=main | i/n (V4.949): الجزء الأساسي لوحده، أو السيناريوهات المستقلة بالدور ⇒ تشغيل متوازي (من غيره = الكل، و916 لوحده بـ BM_DRY_ONLY=916)
+const SHS = process.env.BM_DRY_SHARD || '', SHM = SHS === 'main', SH = /^\d+\/\d+$/.test(SHS) ? SHS.split('/').map(Number) : null; let shN = -1;
+const sh_ = (peek) => { if (peek) shN++; return !SH || shN % SH[1] === SH[0]; };
 let st = fresh(); if (process.env.BM_DRY_MODE) st.stmtMode = process.env.BM_DRY_MODE;   // (V4.878) سيناريوهات: عادي · يدوي (nav:false) · إيقاف من المستخدم
 
 const SPA = (origin) => `<!doctype html><html dir="rtl"><head><meta charset="utf-8"><title>BM mock</title></head><body><div id="app"></div>
@@ -421,6 +424,7 @@ const main = async () => {
   console.log('▶ bank_balance dry-run (mock بنك + قاعدة)');
   if (!XL_OK) console.log('  ⚠ xlsx غير متاح (' + XL_WHY + ') — سيناريو الكشف المكتمل (تنزيل + قراءة) هيتخطّى؛ الطلب/المعلق/الإيقاف/الحارس بيتفحصوا عادي. للفحص الكامل: XLSX_MODULE=<مسار xlsx> أو npm i xlsx في .bm_pw');
   if (process.env.BM_DRY_FORM) { await new Promise((r) => setTimeout(r, 3600e3)); }
+  if (!SH) {
   const { code, out } = await run(port, process.env.BM_DRY_FAST ? { BM_RUN_PREFIX: 'manual:', BM_DASH: '0', BM_BELL: '0', BM_CARDS: '0', BM_RCPT: '0' } : {});
   if (process.env.BM_DRY_RAW) { console.log(out.slice(-3000)); process.exit(0); }
   await new Promise((r) => server.close(r));
@@ -512,10 +516,12 @@ const main = async () => {
     ok(!st.stmtStore && st.stmtFiles === 0 && (sm.eps || []).some((e) => /statements\/requests/.test(e.ep) && e.m === 'GET' && e.n === 0) && (sm.accts || []).every((a) => /^\d{4}$/.test(a.tail)) && /stmt ok n=2 created=2 .*manual=1/.test(out), '(676) من غير تنزيل (معلق) · التقرير: مسارات مقنّعة + أسماء حقول + آخر 4 أرقام بس');
     const pl = st.postLog || [];
     ok(pl.length === 2 && pl.every((x) => x.logged) && pl[0].p_acct === ACCTS[0].accountNumber && pl[0].p_http === 200 && pl[0].p_src === 'auto' && pl[0].p_req === 'SRN017781' && pl[1].p_src === 'manual' && pl[1].p_req === 'SRN117781' && pl[1].p_job === 1 && (sm.accts || []).every((a) => Array.isArray(a.cap) && a.attempted === true), '(676/cap) كل POST اتحجز قبله (bm_stmt_post_reserve) واتسجّل بعده (bm_stmt_post_log بالرقم: حساب/كود/مصدر/رقم) ' + JSON.stringify(pl.map((x) => [x.p_http, x.p_src, !!x.p_req, x.logged]))); }
+  } else await new Promise((r) => server.close(r));
+  if (SHM) { console.log(fails ? `\n✖ فشل ${fails}` : '\n✔ كل الفحوص نجحت'); process.exit(fails ? 1 : 0); }
   // ── (666) BM_TXPEND=0 ⇒ زي قبل كده بالظبط: من غير صفحة «المطلوب تصريحها» ومن غير حقل sec
   st = fresh(); await new Promise((r) => server.listen(port, '127.0.0.1', r));
-  console.log('▶ مفتاح الإيقاف BM_TXPEND=0');
-  { const { code: c4, out: o4 } = await run(port, { BM_TXPEND: '0', BM_BELL: '0', BM_CARDS: '0', BM_STMT: '0' }); const tr = (st.txstore && st.txstore.p_rows) || [], cl = ((st.finish && st.finish.p_report && st.finish.p_report.txnav) || {}).clicks || [];
+  if (sh_(1)) console.log('▶ مفتاح الإيقاف BM_TXPEND=0');
+  if (sh_()) { const { code: c4, out: o4 } = await run(port, { BM_TXPEND: '0', BM_BELL: '0', BM_CARDS: '0', BM_STMT: '0' }); const tr = (st.txstore && st.txstore.p_rows) || [], cl = ((st.finish && st.finish.p_report && st.finish.p_report.txnav) || {}).clicks || [];
     ok(c4 === 0 && /finish ok/.test(o4) && !cl.some((c) => /pending/.test(c)) && !(st.dash || []).some((d) => /^pending/.test(d)) && tr.length && tr.every((x) => !('sec' in x)) && !(st.txmeta || []).length, 'BM_TXPEND=0: من غير «المطلوب تصريحها» ومن غير sec (' + tr.length + ' تحويل)');
     const b4 = (st.finish && st.finish.p_report && st.finish.p_report.bell) || {}; ok(b4.st === 'off' && !st.bellstore && !st.bellList && /bell off/.test(o4), '(668) BM_BELL=0: من غير جرس ولا bm_bell_store');
     const c4r = (st.finish && st.finish.p_report && st.finish.p_report.cards) || {}; ok(c4r.st === 'off' && !st.cardstore && !st.cardList && /cards off/.test(o4), '(672) BM_CARDS=0: من غير صفحات البطاقات ولا bm_card_store');
@@ -524,8 +530,8 @@ const main = async () => {
 
   // ── (V4.878) يدوي ⇒ من غير شاشات التحويلات (nav:false) · الباقي زي ما هو · (V4.896) اللوحة بالإنجليزي + حسابين جنيه
   st = fresh(); st.dashMode = 'en'; st.extra = true; st.bellMode = 'dom'; st.cardTab = true; st.stmtMode = 'pending'; await new Promise((r) => server.listen(port, '127.0.0.1', r));
-  console.log('▶ يدوي (BM_RUN_PREFIX=manual:)');
-  { const { code: c2, out: o2 } = await run(port, { BM_RUN_PREFIX: 'manual:', BM_ALIVE_MS: '1000' });
+  if (sh_(1)) console.log('▶ يدوي (BM_RUN_PREFIX=manual:)');
+  if (sh_()) { const { code: c2, out: o2 } = await run(port, { BM_RUN_PREFIX: 'manual:', BM_ALIVE_MS: '1000' });
     { const tn2 = (st.finish && st.finish.p_report && st.finish.p_report.txnav) || {}, cl2 = tn2.clicks || [];   // (V4.917) يدوي ⇒ قسمي التصريح بس (مش الشاشات كلها)
       ok(c2 === 0 && /txnav wait-only \(manual\)/.test(o2) && tn2.mode === 'manual-wait' && cl2.includes('nav-submitted:ok') && !cl2.some((c) => /^nav-(done|scheduled|rejected)/.test(c)) && /finish ok/.test(o2), 'يدوي: شاشات التحويلات كاملة اتخطّت وقسمي التصريح اتقروا ' + JSON.stringify(cl2.filter((c) => c.startsWith('nav-')))); }
     const all2 = (st.store && st.store.p_rows) || [], r2 = all2.filter((r) => !r.kind), d2 = all2.filter((r) => r.kind === 'dash'), rep2 = (st.finish && st.finish.p_report && st.finish.p_report.dash) || {};
@@ -545,8 +551,8 @@ const main = async () => {
     const hit2 = SECRET_STRINGS.filter((v) => o2.includes(v) || JSON.stringify(st.finish || {}).includes(v)); ok(hit2.length === 0, 'يدوي: مفيش قيم في stdout/التقرير' + (hit2.length ? ' ' + hit2.slice(0, 3).join(',') : '')); }
   // ── (V4.896) لوحة من غير العناوين المعروفة ⇒ تحذير بس، والقراءة القديمة كمّلت عادي (من غير settle ولا صفوف لوحة)
   st = fresh(); st.dashMode = 'broken'; st.bellMode = 'eager'; st.stmtMode = 'completed';
-  console.log('▶ لوحة متغيّرة (من غير عناوين)');
-  { const { code: c4, out: o4 } = await run(port, { BM_RUN_PREFIX: 'manual:', BM_ALIVE_MS: '1000' });
+  if (sh_(1)) console.log('▶ لوحة متغيّرة (من غير عناوين)');
+  if (sh_()) { const { code: c4, out: o4 } = await run(port, { BM_RUN_PREFIX: 'manual:', BM_ALIVE_MS: '1000' });
     const all4 = (st.store && st.store.p_rows) || [], rep4 = (st.finish && st.finish.p_report && st.finish.p_report.dash) || {};
     ok(c4 === 0 && /finish ok/.test(o4) && rep4.st === 'none' && (rep4.warn || []).includes('no-card'), 'اللوحة المتغيّرة: المهمة ok + تحذير no-card ' + JSON.stringify({ c4, st: rep4.st, warn: rep4.warn }));
     ok(all4.length === ACCTS.length && all4.every((r) => !r.kind && !('settle' in r) && !('dash_amt' in r)) && Number((all4[0] || {}).total) === ACCTS[0].total, 'اللوحة المتغيّرة: الصفوف زي القديم بالظبط (من غير settle/صفوف لوحة)');
@@ -565,8 +571,8 @@ const main = async () => {
   // ── (V4.878) إيقاف من المستخدم ⇒ الخطوة بتقف بسرعة + الخروج بيحصل ويتأكد + finish stopped/user + كود 10
   // ── (676/cap) حلقة: الرد من غير رقم والقائمة ما بتتغيّرش ⇒ صف بديل فريد كل مرة · 5 محاولات مسجّلة قبلها ⇒ السادسة تتعمل وتتسجّل ⇒ المزامنة الجاية: القاعدة بترجّع wait:cap ⇒ ولا POST
   st = fresh(); st.stmtMode = 'loop'; st.postSeed = 5;
-  console.log('▶ حلقة طلب الكشف (من غير رقم) ⇒ الحد اليومي');
-  { const { code: c6, out: o6 } = await run(port, { BM_ALIVE_MS: '1000' }); const sm = (st.finish && st.finish.p_report && st.finish.p_report.stmt) || {}, rp = (st.stmtReqPut && st.stmtReqPut.p_rows) || [], pl = st.postLog || [];
+  if (sh_(1)) console.log('▶ حلقة طلب الكشف (من غير رقم) ⇒ الحد اليومي');
+  if (sh_()) { const { code: c6, out: o6 } = await run(port, { BM_ALIVE_MS: '1000' }); const sm = (st.finish && st.finish.p_report && st.finish.p_report.stmt) || {}, rp = (st.stmtReqPut && st.stmtReqPut.p_rows) || [], pl = st.postLog || [];
     ok(c6 === 0 && sm.st === 'ok' && sm.created === 1 && sm.posts === 1 && (sm.accts || [])[0].st === 'created-pending' && (sm.accts || [])[0].id === false && rp.length === 1 && /^pending:\d{4}-\d{2}-\d{2}:\d{4}-\d{2}-\d{2}:\d{10,}$/.test(rp[0].req_id) && rp[0].status === 'pending' && pl.length === 1 && pl[0].logged && pl[0].p_http === 200 && !pl[0].p_req && JSON.stringify((sm.accts || [])[0].cap) === '[6,6]',
       '(676/cap) حلقة 1: POST من غير رقم ⇒ صف بديل فريد pending:from:to:ms + المحاولة السادسة اتسجّلت (6/6) ' + JSON.stringify({ c6, st: sm.st, created: sm.created, posts: sm.posts, acct: (sm.accts || [])[0], rp: rp.map((x) => x.req_id.replace(/\d{10,}$/, 'ms')) }));
     const { code: c7, out: o7 } = await run(port, { BM_ALIVE_MS: '1000' }); const sm2 = (st.finish && st.finish.p_report && st.finish.p_report.stmt) || {};
@@ -574,23 +580,23 @@ const main = async () => {
       '(676/cap) حلقة 2: القاعدة بترجّع create:false wait:cap ⇒ ولا POST ولا تسجيل جديد — الحلقة وقفت عند الحد ' + JSON.stringify({ c7, st: sm2.st, posts: sm2.posts, acct: (sm2.accts || [])[0], attempts: pl.length })); }
   // ── (676/fail-closed) الحجز بيرجّع 500 ⇒ ولا POST ولا صف failed (مش محاولة) · الحساب st=reserve-err
   st = fresh(); st.reserveFail = true;
-  console.log('▶ حجز POST فاشل (500) ⇒ ولا ضغطة');
-  { const { code: c8, out: o8 } = await run(port, { BM_ALIVE_MS: '1000' }); const sm = (st.finish && st.finish.p_report && st.finish.p_report.stmt) || {}, rp = (st.stmtReqPut && st.stmtReqPut.p_rows) || [];
+  if (sh_(1)) console.log('▶ حجز POST فاشل (500) ⇒ ولا ضغطة');
+  if (sh_()) { const { code: c8, out: o8 } = await run(port, { BM_ALIVE_MS: '1000' }); const sm = (st.finish && st.finish.p_report && st.finish.p_report.stmt) || {}, rp = (st.stmtReqPut && st.stmtReqPut.p_rows) || [];
     ok(c8 === 0 && sm.st === 'ok' && sm.posts === 0 && sm.created === 0 && st.stmtPosts.filter((b) => !b.probe).length === 0 && (st.reserveCalls || 0) === 2 && (sm.accts || []).length === 2 && (sm.accts || []).every((a) => a.st === 'reserve-err' && a.attempted !== true) && rp.length === 0 && !(st.postLog || []).length && /finish ok/.test(o8),
       '(676/fail-closed) الحجز 500 ⇒ ولا POST وصل البنك · ولا صف failed/pending (مش محاولة) · st=reserve-err ' + JSON.stringify({ c8, posts: sm.posts, bank: st.stmtPosts.filter((b) => !b.probe).length, reserve: st.reserveCalls, accts: (sm.accts || []).map((a) => a.st), rp: rp.length }));
     const hit8 = SECRET_STRINGS.filter((v) => o8.includes(v) || JSON.stringify(sm).includes(v)); ok(hit8.length === 0, '(676/fail-closed) مفيش قيم في stdout/التقرير'); }
   // ── (676/I-A) الإعداد متوقف + تنزيل المكتمل فشل ⇒ صف القائمة (completed) وصف dl_fail لنفس الطلب بيتدمجوا في صف واحد (dl_fail:true) — القاعدة بتعدّ محاولة
   st = fresh(); st.stmtMode = 'completed'; st.dlFail = true;
-  console.log('▶ تنزيل المكتمل فاشل ⇒ صف مدموج dl_fail');
-  { const { code: c9 } = await run(port, { BM_ALIVE_MS: '1000' }); const sm = (st.finish && st.finish.p_report && st.finish.p_report.stmt) || {}, rp = (st.stmtReqPut && st.stmtReqPut.p_rows) || [];
+  if (sh_(1)) console.log('▶ تنزيل المكتمل فاشل ⇒ صف مدموج dl_fail');
+  if (sh_()) { const { code: c9 } = await run(port, { BM_ALIVE_MS: '1000' }); const sm = (st.finish && st.finish.p_report && st.finish.p_report.stmt) || {}, rp = (st.stmtReqPut && st.stmtReqPut.p_rows) || [];
     const r1 = rp.filter((x) => x.req_id === 'SRC7781');
     ok(c9 === 0 && sm.st === 'ok' && sm.posts === 0 && (sm.accts || [])[0].st === 'dl-fail' && rp.length === 2 && r1.length === 1 && r1[0].status === 'completed' && r1[0].dl_fail === true && r1[0].from === addDays(cairoToday(), -90) && !rp.find((x) => x.req_id === 'SRC7700').dl_fail && !st.stmtStore,
       '(676/I-A) صفوف bm_stmt_req_put مدموجة: SRC7781 صف واحد completed + dl_fail (الفترة من القائمة محفوظة) · SRC7700 من غير dl_fail · ولا POST (الإعداد متوقف) ' + JSON.stringify({ c9, st: (sm.accts || [])[0].st, rp: rp.map((x) => [x.status, !!x.dl_fail]) })); }
 
   // ── (V4.898) الجرس بـGET مباشر (من غير ضغط) · مفيش بطاقات (قائمة فاضية + «لا توجد بطاقات») · صفحة الكشف القديمة من غير نموذج ⇒ تشخيص + ولا POST
   st = fresh(); st.bellMode = 'direct'; st.noCards = true; st.stmtNoForm = 'none';
-  console.log('▶ (898) جرس مباشر · مفيش بطاقات · الكشف من غير نموذج');
-  { const { code: cA, out: oA } = await run(port, { BM_ALIVE_MS: '1000' }); const R = (st.finish && st.finish.p_report) || {}, b = R.bell || {}, C = R.cards || {}, S = R.stmt || {}, D = S.diag || {};
+  if (sh_(1)) console.log('▶ (898) جرس مباشر · مفيش بطاقات · الكشف من غير نموذج');
+  if (sh_()) { const { code: cA, out: oA } = await run(port, { BM_ALIVE_MS: '1000' }); const R = (st.finish && st.finish.p_report) || {}, b = R.bell || {}, C = R.cards || {}, S = R.stmt || {}, D = S.diag || {};
     ok(cA === 0 && b.src === 'api' && b.direct === 200 && b.clicked === 0 && b.n === 3 && !b.nonget && !(b.ng || []).length && st.violations.length === 0, '(898) الجرس: GET مباشر لمسار القائمة ⇒ من غير أي ضغطة ولا محاولة كتابة ' + JSON.stringify({ src: b.src, direct: b.direct, clicked: b.clicked, n: b.n, nonget: b.nonget }));
     ok(C.st === 'none' && C.verdict === 'empty' && ['api-0', 'page-text'].includes(C.why) && (C.net || []).some((k) => /^GET \/api\/corporate\/cards\/debit-cards\/list\/:n:200$/.test(k)) && (C.diag || []).some((d) => (d.empty || []).some((t) => /لا توجد بطاقات/.test(t)) && /cards\/debit-cards/.test(d.route)),
       '(898) البطاقات: قائمة فاضية + «لا توجد بطاقات» ⇒ verdict=empty + المسارات المقنّعة + نص الصفحة في التشخيص ' + JSON.stringify({ st: C.st, verdict: C.verdict, why: C.why, net: (C.net || []).slice(0, 3) }));
@@ -601,8 +607,8 @@ const main = async () => {
     const hitA = SECRET_STRINGS.filter((v) => oA.includes(v) || JSON.stringify(R).includes(v)); ok(hitA.length === 0, '(898) مفيش قيم في stdout/التقرير (التشخيص كمان)' + (hitA.length ? ' ' + hitA.slice(0, 3).join(',') : '')); }
   // ── (V4.898) البطاقات بشكل البوابة الحقيقي: القائمة GET cards/debit/cif + الحركات POST transaction/log (استعلام مسموح جوه خطوة البطاقات بس) ⇒ المعلّقة pending
   st = fresh(); st.cardsReal = true;
-  console.log('▶ (898) البطاقات: cards/debit/cif + POST transaction/log ⇒ معلّقة');
-  { const { code: cC, out: oC } = await run(port, { BM_ALIVE_MS: '1000' }); const R = (st.finish && st.finish.p_report) || {}, C = R.cards || {}, cs = (st.cardstore && st.cardstore.p_rows) || [], by = (id) => cs.find((x) => x.id === id) || {};
+  if (sh_(1)) console.log('▶ (898) البطاقات: cards/debit/cif + POST transaction/log ⇒ معلّقة');
+  if (sh_()) { const { code: cC, out: oC } = await run(port, { BM_ALIVE_MS: '1000' }); const R = (st.finish && st.finish.p_report) || {}, C = R.cards || {}, cs = (st.cardstore && st.cardstore.p_rows) || [], by = (id) => cs.find((x) => x.id === id) || {};
     const al = ((R.guard || {}).allowed || []), bl = ((R.guard || {}).blocked || []);
     ok(cC === 0 && C.st === 'ok' && C.n_cards === 1 && C.n_tx === 3 && C.pend === 2 && C.post >= 1 && (st.cardPosts || []).length >= 1 && cs.length === 3 && by('P1').status === 'pending' && by('P1').amount === -400000 && by('P2').status === 'pending' && by('S1').status === 'accepted' && by('P1').card === '************1854',
       '(898) البطاقات: القائمة (رقم مقنّع من غير أول 6) + الحركات من رد POST الاستعلام ⇒ 2 معلّقة (414,854) + 1 متسوّية ' + JSON.stringify({ st: C.st, n_cards: C.n_cards, n_tx: C.n_tx, pend: C.pend, post: C.post, nav: C.nav, rows: cs.map((x) => [x.id, x.status, x.amount]) }));
@@ -611,15 +617,15 @@ const main = async () => {
     const hitC = SECRET_STRINGS.filter((v) => oC.includes(v) || JSON.stringify(R).includes(v)); ok(hitC.length === 0, '(898) البطاقات: مفيش قيم في stdout/التقرير'); }
   // ── (V4.898) النموذج اتنقل: القائمة «التقارير والمتابعة ⇐ كشف حساب» ⇒ النموذج ⇒ الطلب بيكمّل عادي (POST واحد مسلّح)
   st = fresh(); st.stmtNoForm = 'menu';
-  console.log('▶ (898) الكشف من القائمة البديلة');
-  { const { code: cB } = await run(port, { BM_ALIVE_MS: '1000' }); const S = ((st.finish && st.finish.p_report) || {}).stmt || {}, D = S.diag || {};
+  if (sh_(1)) console.log('▶ (898) الكشف من القائمة البديلة');
+  if (sh_()) { const { code: cB } = await run(port, { BM_ALIVE_MS: '1000' }); const S = ((st.finish && st.finish.p_report) || {}).stmt || {}, D = S.diag || {};
     ok(cB === 0 && D.form === 'menu' && (S.nav || []).some((n) => /^menu:sub/.test(n)) && (D.steps || [])[0] && D.steps[0].at === 'page' && !S.need && S.created === 2 && st.stmtPosts.filter((x) => !x.probe).length === 2 && st.violations.length === 0,
       '(898) الكشف: المسار القديم فاضي ⇒ القائمة ⇒ النموذج اتلقى ⇒ طلب واحد لكل حساب (2 حساب = 2 زي المسار العادي) ' + JSON.stringify({ form: D.form, nav: S.nav, need: S.need, created: S.created, posts: st.stmtPosts.filter((x) => !x.probe).length })); }
 
   // ── (V4.903) مكتمل لسه ما اتنزّلش + يدوي منتظر + صفحة من غير نموذج: القائمة من الـAPI الموثّق ⇒ تنزيل (GET) + تخزين · اليدوي اتغطّى ⇒ downloaded · التاني form-miss ⇒ failed (مش «في الانتظار» على طول)
   st = fresh(); st.stmtMode = 'dl902'; st.stmtNoForm = 'none';
-  console.log('▶ (903) الكشف الجاهز بيتنزّل حتى مع طلب يدوي منتظر والتلقائي متوقف');
-  { const { code: cD, out: oD } = await run(port, { BM_ALIVE_MS: '1000', BM_STMT_APIPOST: '0' }); const R = (st.finish && st.finish.p_report) || {}, S = R.stmt || {}, A0 = (S.accts || [])[0] || {}, A1 = (S.accts || [])[1] || {}, rp = (st.stmtReqPut && st.stmtReqPut.p_rows) || [], by = (id) => rp.find((x) => x.req_id === id) || {};
+  if (sh_(1)) console.log('▶ (903) الكشف الجاهز بيتنزّل حتى مع طلب يدوي منتظر والتلقائي متوقف');
+  if (sh_()) { const { code: cD, out: oD } = await run(port, { BM_ALIVE_MS: '1000', BM_STMT_APIPOST: '0' }); const R = (st.finish && st.finish.p_report) || {}, S = R.stmt || {}, A0 = (S.accts || [])[0] || {}, A1 = (S.accts || [])[1] || {}, rp = (st.stmtReqPut && st.stmtReqPut.p_rows) || [], by = (id) => rp.find((x) => x.req_id === id) || {};
     if (!XL_OK) skipXl('(903) تنزيل المكتمل — الحالة من غير مكتبة: ' + JSON.stringify(S.accts)); else {
     ok(cD === 0 && S.st === 'ok' && S.api_list === 200 && S.downloaded === 2 && S.posts === 0 && (st.apiDl || []).join() === 'SRD5501,SRD5502' && (st.stmtStores || []).length === 2 && (st.stmtStores || []).map((x) => x.p_meta.req_id).join() === 'SRD5501,SRD5502' && (st.stmtStores || []).every((x) => x.p_rows.length === 26)
       && A0.st === 'stored' && A0.dl === 'api' && A0.ready === 2 && A0.new === 26 && A0.manual_by === 'ready' && st.stmtFiles === 0,
@@ -630,22 +636,22 @@ const main = async () => {
     const hitD = SECRET_STRINGS.filter((v) => oD.includes(v) || JSON.stringify(R).includes(v)); ok(hitD.length === 0 && !/SRD55/.test(JSON.stringify(S)), '(903) مفيش قيم ولا أرقام طلبات في stdout/التقرير'); }
   // ── (V4.903) المكتمل معروف في القاعدة بس (القائمة مش متاحة: الصفحة من غير نموذج والـAPI 500) ⇒ بيتنزّل بالرابط الموثّق برضه (قبل كده كان بيتعدّى)
   st = fresh(); st.stmtMode = 'dl902'; st.stmtNoForm = 'none'; st.dbOnly = true;
-  console.log('▶ (903) مكتمل معروف في القاعدة بس ⇒ تنزيل');
-  { const { code: cE } = await run(port, { BM_ALIVE_MS: '1000' }); const S = ((st.finish && st.finish.p_report) || {}).stmt || {}, A0 = (S.accts || [])[0] || {};
+  if (sh_(1)) console.log('▶ (903) مكتمل معروف في القاعدة بس ⇒ تنزيل');
+  if (sh_()) { const { code: cE } = await run(port, { BM_ALIVE_MS: '1000' }); const S = ((st.finish && st.finish.p_report) || {}).stmt || {}, A0 = (S.accts || [])[0] || {};
     if (!XL_OK) skipXl('(903) db-only'); else
     ok(cE === 0 && S.api_list === 500 && S.downloaded === 1 && (st.apiDl || []).join() === 'SRD5501' && A0.st === 'stored' && A0.dl === 'api' && S.posts === 0 && st.violations.length === 0,
       '(903) القائمة مش متاحة ⇒ المكتمل المسجّل في القاعدة اتنزّل واتخزّن (التلقائي متوقف — تنزيل بس) ' + JSON.stringify({ api_list: S.api_list, dl: st.apiDl, st: A0.st, d: A0.dl })); }
   // ── مفتاح الإيقاف BM_STMT_DL2=0 ⇒ السلوك القديم (اليدوي بيمنع تنزيل المكتمل ⇒ ولا تنزيل · اليدوي بيفضل منتظر) — ده سبب المشكلة
   st = fresh(); st.stmtMode = 'dl902'; st.stmtNoForm = 'none';
-  console.log('▶ (903) BM_STMT_DL2=0 ⇒ السلوك القديم');
-  { const { code: cF } = await run(port, { BM_ALIVE_MS: '1000', BM_STMT_DL2: '0', BM_STMT_APIPOST: '0' }); const S = ((st.finish && st.finish.p_report) || {}).stmt || {}, rp = (st.stmtReqPut && st.stmtReqPut.p_rows) || [];
+  if (sh_(1)) console.log('▶ (903) BM_STMT_DL2=0 ⇒ السلوك القديم');
+  if (sh_()) { const { code: cF } = await run(port, { BM_ALIVE_MS: '1000', BM_STMT_DL2: '0', BM_STMT_APIPOST: '0' }); const S = ((st.finish && st.finish.p_report) || {}).stmt || {}, rp = (st.stmtReqPut && st.stmtReqPut.p_rows) || [];
     ok(cF === 0 && S.downloaded === 0 && !(st.apiDl || []).length && !S.api_list && !rp.some((x) => x.qid) && (S.accts || []).every((a) => a.st === 'form-miss'),
       '(903) الإيقاف: السلوك القديم بالظبط (المكتمل ما اتنزّلش واليدوي فضل منتظر) ' + JSON.stringify({ dl: S.downloaded, accts: (S.accts || []).map((a) => a.st) })); }
 
   // ── (V4.905) شكل البوابة الحقيقي (job 259): مكتمل PDF + مكتمل Excel إنجليزي (التنزيل JSON فيه data-URI base64) + النموذج بقوائم مخصّصة وخانات تاريخ مخفية + POST non-financial/statement
   st = fresh(); st.stmtMode = 'dl905'; st.stmtNoForm = 'combo';
-  console.log('▶ (905) الكشف: PDF ⇒ failed fmt-pdf من غير تنزيل · Excel إنجليزي ⇒ اتخزّن · الطلب اليدوي من النموذج الحقيقي');
-  { const { code: cG, out: oG } = await run(port, { BM_ALIVE_MS: '1000' }); const R = (st.finish && st.finish.p_report) || {}, S = R.stmt || {}, A0 = (S.accts || [])[0] || {}, rp = (st.stmtReqPut && st.stmtReqPut.p_rows) || [], by = (id) => rp.filter((x) => x.req_id === id);
+  if (sh_(1)) console.log('▶ (905) الكشف: PDF ⇒ failed fmt-pdf من غير تنزيل · Excel إنجليزي ⇒ اتخزّن · الطلب اليدوي من النموذج الحقيقي');
+  if (sh_()) { const { code: cG, out: oG } = await run(port, { BM_ALIVE_MS: '1000' }); const R = (st.finish && st.finish.p_report) || {}, S = R.stmt || {}, A0 = (S.accts || [])[0] || {}, rp = (st.stmtReqPut && st.stmtReqPut.p_rows) || [], by = (id) => rp.filter((x) => x.req_id === id);
     const posts = st.stmtPosts.filter((b) => b.accountNumber), P0 = posts[0] || {}, t = cairoToday(), dmy = (iso) => iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(0, 4);
     if (!XL_OK) skipXl('(905) ' + JSON.stringify(S.accts)); else {
     ok(cG === 0 && S.downloaded === 1 && (st.apiDl || []).join() === 'SRF6602' && (st.stmtStores || []).length === 1 && st.stmtStores[0].p_rows.length === 26 && st.stmtStores[0].p_meta.req_id === 'SRF6602' && A0.fmts && A0.fmts['PDF/AR'] === 1 && A0.fmts['EXCEL/EN'] === 1,
@@ -661,21 +667,21 @@ const main = async () => {
     const hitG = SECRET_STRINGS.filter((v) => oG.includes(v) || JSON.stringify(R).includes(v)); ok(hitG.length === 0 && !/SRF66|SRN9/.test(JSON.stringify(S)), '(905) مفيش قيم ولا أرقام طلبات في stdout/التقرير' + (hitG.length ? ' ' + hitG.slice(0, 3).join(',') : '')); }
   // ── (V4.905) البطاقات زي البوابة (job 259/260): debit-cards فاضية + «/cards» Access Denied ⇒ القائمة من GET cards/debit/cif (ما بنفتحش /cards) · التطبيق ما جابش الحركات ⇒ الاستعلام مباشرة (ISO اترفض ⇒ DD/MM/YYYY) + المرفوضة
   st = fresh(); st.cardsBlank = true; st.cardsReal = true; st.cardsDmy = true;
-  console.log('▶ (905) البطاقات: الصفحة فاضية ⇒ الـAPI الموثّق');
-  { const { code: cH, out: oH } = await run(port, { BM_ALIVE_MS: '1000' }); const R = (st.finish && st.finish.p_report) || {}, C = R.cards || {}, cs = (st.cardstore && st.cardstore.p_rows) || [], by = (id) => cs.find((x) => x.id === id) || {};
+  if (sh_(1)) console.log('▶ (905) البطاقات: الصفحة فاضية ⇒ الـAPI الموثّق');
+  if (sh_()) { const { code: cH, out: oH } = await run(port, { BM_ALIVE_MS: '1000' }); const R = (st.finish && st.finish.p_report) || {}, C = R.cards || {}, cs = (st.cardstore && st.cardstore.p_rows) || [], by = (id) => cs.find((x) => x.id === id) || {};
     ok(cH === 0 && C.st === 'ok' && C.api_list === 200 && C.n_cards === 1 && C.tx_fmt === 'dmy' && (C.tx_api || []).length >= 3 && cs.length === 4 && by('P1').status === 'pending' && by('R1').status === 'rejected' && !(st.deniedHits || 0) && st.violations.length === 0,
       '(905) البطاقات: القائمة من الـAPI · الحركات بالاستعلام المباشر (ISO⇒dmy) + المرفوضة · ما فتحناش /cards ' + JSON.stringify({ st: C.st, api: C.api_list, nav: C.nav, tx_api: C.tx_api, tx_fmt: C.tx_fmt, tx_err: C.tx_err, rows: cs.map((x) => [x.id, x.status]), denied: st.deniedHits || 0 }));
     const hitH = SECRET_STRINGS.filter((v) => oH.includes(v) || JSON.stringify(R).includes(v)); ok(hitH.length === 0, '(905) البطاقات: مفيش قيم في stdout/التقرير' + (hitH.length ? ' ' + hitH.slice(0, 3).join(',') : '')); }
   st = fresh(); st.cardsBlank = true; st.cards403 = true;
-  console.log('▶ (905) البطاقات: الـAPI 403 ⇒ الحكم api-403 + رجوع للرئيسية ودوّرنا في القائمة');
-  { const { code: cI } = await run(port, { BM_ALIVE_MS: '1000' }); const C = (((st.finish && st.finish.p_report) || {}).cards) || {};
+  if (sh_(1)) console.log('▶ (905) البطاقات: الـAPI 403 ⇒ الحكم api-403 + رجوع للرئيسية ودوّرنا في القائمة');
+  if (sh_()) { const { code: cI } = await run(port, { BM_ALIVE_MS: '1000' }); const C = (((st.finish && st.finish.p_report) || {}).cards) || {};
     ok(cI === 0 && C.st === 'none' && C.api_list === 403 && C.verdict === 'unknown' && C.why === 'api-403' && (C.nav || []).includes('home') && /not authorized/.test(C.api_err || '') && !/4421/.test(C.api_err || '') && !(st.deniedHits || 0),
       '(905) 403 ⇒ unknown:api-403 (+ رسالة البنك من غير أرقام) ' + JSON.stringify({ st: C.st, api: C.api_list, why: C.why, nav: C.nav, err: C.api_err, menu: ((C.diag || [])[0] || {}).menu })); }
 
   // ── (V4.906) زي الريبو العام قبل الإصلاح: bank_balance.mjs + lib.mjs من غير bm_stmt_parse.mjs ⇒ ولا تنزيل ولا dl_try (الكشوف الجاهزة تفضل «جاهزة») + S.lib='no-parser'
   st = fresh(); st.stmtMode = 'dl902'; st.stmtNoForm = 'none';
-  console.log('▶ (906) قارئ الكشف مش موجود (الريبو العام) ⇒ ولا تنزيل ولا dl_try');
-  { const tdir = fs.mkdtempSync(path.join(os.tmpdir(), 'bm906-')); for (const f of ['bank_balance.mjs', 'lib.mjs']) fs.copyFileSync(path.join(HERE, f), path.join(tdir, f));
+  if (sh_(1)) console.log('▶ (906) قارئ الكشف مش موجود (الريبو العام) ⇒ ولا تنزيل ولا dl_try');
+  if (sh_()) { const tdir = fs.mkdtempSync(path.join(os.tmpdir(), 'bm906-')); for (const f of ['bank_balance.mjs', 'lib.mjs']) fs.copyFileSync(path.join(HERE, f), path.join(tdir, f));
     const { code: cJ, out: oJ } = await run(port, { BM_ALIVE_MS: '1000', BM_STMT_APIPOST: '0' }, path.join(tdir, 'bank_balance.mjs')); fs.rmSync(tdir, { recursive: true, force: true });
     const R = (st.finish && st.finish.p_report) || {}, S = R.stmt || {}, A0 = (S.accts || [])[0] || {}, rp = (st.stmtReqPut && st.stmtReqPut.p_rows) || [];
     ok(cJ === 0 && S.lib === 'no-parser' && A0.lib === 'no-parser' && !(st.apiDl || []).length && !(st.stmtStores || []).length && !rp.some((x) => x.dl_fail) && !rp.some((x) => x.status === 'failed' && /^SRD/.test(x.req_id)) && st.violations.length === 0,
@@ -683,42 +689,42 @@ const main = async () => {
     const hitJ = SECRET_STRINGS.filter((v) => oJ.includes(v) || JSON.stringify(R).includes(v)); ok(hitJ.length === 0, '(906) مفيش قيم في stdout/التقرير'); }
   // ── (V4.906) قائمة البطاقات من غير «cardId» (رقم داخلي باسم تاني) ⇒ الاستعلام بالاسم التاني · بطاقة من غير أي رقم داخلي ⇒ noid_keys (أسماء حقول بس)
   st = fresh(); st.cardsBlank = true; st.cardsReal = true; st.cardsAltId = true;
-  console.log('▶ (906) البطاقات: رقم البطاقة الداخلي باسم حقل تاني + مبلغ باسم تاني');
-  { const { code: cK, out: oK } = await run(port, { BM_ALIVE_MS: '1000' }); const R = (st.finish && st.finish.p_report) || {}, C = R.cards || {}, cs = (st.cardstore && st.cardstore.p_rows) || [];
+  if (sh_(1)) console.log('▶ (906) البطاقات: رقم البطاقة الداخلي باسم حقل تاني + مبلغ باسم تاني');
+  if (sh_()) { const { code: cK, out: oK } = await run(port, { BM_ALIVE_MS: '1000' }); const R = (st.finish && st.finish.p_report) || {}, C = R.cards || {}, cs = (st.cardstore && st.cardstore.p_rows) || [];
     ok(cK === 0 && C.st === 'ok' && C.n_cards === 2 && (st.cardPosts || []).length >= 1 && cs.some((x) => x.id === 'B1' && x.amount === -321.5) && (C.noid_keys || []).includes('maskedCardNumber') && C.noid === 1 && !(C.noid_keys || []).some((k) => /\d{4}/.test(k)) && st.violations.length === 0,
       '(906) cardSerialNumber ⇒ :cardId · billingAmount ⇒ مبلغ · بطاقة من غير رقم ⇒ noid_keys ' + JSON.stringify({ st: C.st, n: C.n_cards, cards: C.cards, noid: C.noid_keys, posts: (st.cardPosts || []).length, rows: cs.map((x) => [x.id, x.amount, x.status]) }));
     const hitK = SECRET_STRINGS.filter((v) => oK.includes(v) || JSON.stringify(R).includes(v)); ok(hitK.length === 0, '(906) البطاقات: مفيش قيم في stdout/التقرير' + (hitK.length ? ' ' + hitK.slice(0, 3).join(',') : '')); }
 
   // ── (V4.911) البطاقات بشكل البوابة الحقيقي: المقنّع جوه cardDetails + pan ⇒ القائمة اتعرفت والاستعلام بـpan · المبلغ كائن {amount,currency}
   st = fresh(); st.cardsBlank = true; st.cardsNested = true;
-  console.log('▶ (911) البطاقات: data.debitCardList + cardDetails.maskedCardNumber + pan');
-  { const { code: cL, out: oL } = await run(port, { BM_ALIVE_MS: '1000' }); const R = (st.finish && st.finish.p_report) || {}, C = R.cards || {}, cs = (st.cardstore && st.cardstore.p_rows) || [];
+  if (sh_(1)) console.log('▶ (911) البطاقات: data.debitCardList + cardDetails.maskedCardNumber + pan');
+  if (sh_()) { const { code: cL, out: oL } = await run(port, { BM_ALIVE_MS: '1000' }); const R = (st.finish && st.finish.p_report) || {}, C = R.cards || {}, cs = (st.cardstore && st.cardstore.p_rows) || [];
     ok(cL === 0 && C.st === 'ok' && C.n_cards === 1 && (st.cardPosts || []).length >= 1 && cs.some((x) => x.id === 'N1' && x.amount === -900 && x.card === '507811******3344' && x.network === 'VISA') && (C.id_shape || [])[0] === 'len20:b64' && !C.noid && st.violations.length === 0,
       '(911) القائمة اتعرفت (cardDetails) · :cardId = pan · الحركة اتقرت ' + JSON.stringify({ st: C.st, why: C.why, n: C.n_cards, shape: C.id_shape, posts: (st.cardPosts || []).length, rows: cs.map((x) => [x.id, x.amount, x.network]) }));
     const hitL = SECRET_STRINGS.concat(['QkVOQ0FSRDAwOTkxMjM0']).filter((v) => oL.includes(v) || JSON.stringify(R).includes(v)); ok(hitL.length === 0, '(911) البطاقات: مفيش قيم (ولا pan) في stdout/التقرير' + (hitL.length ? ' ' + hitL.slice(0, 3).join(',') : '')); }
   st = fresh(); st.cardsBlank = true; st.cardsNested = true;
-  console.log('▶ (911) BM_CARDS_FLAT=0 ⇒ زي الأول (القائمة ما اتعرفتش)');
-  { const { code: cM } = await run(port, { BM_ALIVE_MS: '1000', BM_CARDS_FLAT: '0' }); const C = (((st.finish && st.finish.p_report) || {}).cards) || {};
+  if (sh_(1)) console.log('▶ (911) BM_CARDS_FLAT=0 ⇒ زي الأول (القائمة ما اتعرفتش)');
+  if (sh_()) { const { code: cM } = await run(port, { BM_ALIVE_MS: '1000', BM_CARDS_FLAT: '0' }); const C = (((st.finish && st.finish.p_report) || {}).cards) || {};
     ok(cM === 0 && C.st === 'none' && C.why === 'api-shape' && !(st.cardPosts || []).length, '(911) الإيقاف ⇒ api-shape زي job 370 ' + JSON.stringify({ st: C.st, why: C.why })); }
   // ── (V4.911) طلب كشف جديد: زرار الحساب في النموذج ما بيفتحش (job 372 form-miss) ⇒ نفس الطلب بالـAPI الموثّق (POST واحد بعد الحجز) بقيم طلب Excel موجود
   st = fresh(); st.stmtMode = 'dl905'; st.stmtNoForm = 'combo0';
-  console.log('▶ (911) الطلب اليدوي: النموذج ما اتملاش ⇒ POST non-financial/statement بالـAPI');
-  { const { code: cN, out: oN } = await run(port, { BM_ALIVE_MS: '1000' }); const R = (st.finish && st.finish.p_report) || {}, S = R.stmt || {}, A0 = (S.accts || [])[0] || {}, rp = (st.stmtReqPut && st.stmtReqPut.p_rows) || [];
+  if (sh_(1)) console.log('▶ (911) الطلب اليدوي: النموذج ما اتملاش ⇒ POST non-financial/statement بالـAPI');
+  if (sh_()) { const { code: cN, out: oN } = await run(port, { BM_ALIVE_MS: '1000' }); const R = (st.finish && st.finish.p_report) || {}, S = R.stmt || {}, A0 = (S.accts || [])[0] || {}, rp = (st.stmtReqPut && st.stmtReqPut.p_rows) || [];
     const posts = st.stmtPosts.filter((b) => b.accountNumber), P0 = posts[0] || {}, t = cairoToday(), al = ((R.guard || {}).allowed || []);
     ok(cN === 0 && posts.length === 1 && P0.accountNumber === ACCTS[0].accountNumber && P0.format === 'EXCEL' && P0.startDate === addDays(t, -20) && P0.endDate === t && P0.statementType === 'BANK' && A0.via === 'api' && S.posts === 1 && (st.reserveCalls || 0) === 1
       && rp.some((x) => x.qid === 31 && x.status === 'pending') && st.violations.length === 0 && al.some((g) => g.m === 'POST' && /non-financial\/statement$/.test(g.p) && g.rule === 'stmt-post'),
       '(911) form-miss ⇒ POST واحد بالـAPI بعد الحجز ⇒ اليدوي pending ' + JSON.stringify({ posts: posts.map((b) => [b.format, b.language, b.statementType, b.startDate === addDays(t, -20)]), A0: { st: A0.st, via: A0.via, miss: A0.form_miss, http: A0.http }, rp: rp.map((x) => [String(x.req_id).replace(/\d{3,}/, '#'), x.status, x.qid || '']) }));
     const hitN = SECRET_STRINGS.filter((v) => oN.includes(v) || JSON.stringify(R).includes(v)); ok(hitN.length === 0 && !/SRN9|SRF66/.test(JSON.stringify(S)), '(911) الطلب بالـAPI: مفيش قيم في stdout/التقرير'); }
   st = fresh(); st.stmtMode = 'dl905'; st.stmtNoForm = 'combo0';
-  console.log('▶ (911) BM_STMT_APIPOST=0 ⇒ form-miss زي الأول');
-  { const { code: cO } = await run(port, { BM_ALIVE_MS: '1000', BM_STMT_APIPOST: '0' }); const S = (((st.finish && st.finish.p_report) || {}).stmt) || {}, A0 = (S.accts || [])[0] || {}, rp = (st.stmtReqPut && st.stmtReqPut.p_rows) || [];
+  if (sh_(1)) console.log('▶ (911) BM_STMT_APIPOST=0 ⇒ form-miss زي الأول');
+  if (sh_()) { const { code: cO } = await run(port, { BM_ALIVE_MS: '1000', BM_STMT_APIPOST: '0' }); const S = (((st.finish && st.finish.p_report) || {}).stmt) || {}, A0 = (S.accts || [])[0] || {}, rp = (st.stmtReqPut && st.stmtReqPut.p_rows) || [];
     ok(cO === 0 && st.stmtPosts.filter((b) => b.accountNumber).length === 0 && A0.st === 'form-miss' && (st.reserveCalls || 0) === 0 && rp.some((x) => x.qid === 31 && x.status === 'failed'), '(911) الإيقاف ⇒ ولا POST · اليدوي failed form-miss ' + JSON.stringify({ st: A0.st, rp: rp.map((x) => [x.qid || '', x.status]) })); }
 
-  await case916(port);
+  if (!SH) await case916(port);
 
   st = fresh(); st.stopMode = true;
-  console.log('▶ إيقاف من المستخدم (bm_job_alive ⇒ stop)');
-  { const t0 = Date.now(); const { code: c3, out: o3 } = await run(port, { BM_ALIVE_MS: '1000' }); const f = st.finish || {};
+  if (sh_(1)) console.log('▶ إيقاف من المستخدم (bm_job_alive ⇒ stop)');
+  if (sh_()) { const t0 = Date.now(); const { code: c3, out: o3 } = await run(port, { BM_ALIVE_MS: '1000' }); const f = st.finish || {};
     ok(c3 === 10 && /stop requested by user/.test(o3), 'الإيقاف: السكربت شاف الطلب وخرج بكود 10 (' + c3 + ')');
     ok(f.p_st === 'stopped' && f.p_stop === 'user' && /^أوقفها المستخدم/.test(f.p_sum || ''), 'الإيقاف: bm_job_finish(stopped, user, «أوقفها المستخدم…») ' + JSON.stringify({ st: f.p_st, stop: f.p_stop, sum: f.p_sum }));
     ok(st.logout >= 1 && /logout http=200/.test(o3), 'الإيقاف: الخروج من البنك اتنادى (' + st.logout + ') ' + ((o3.match(/logout http=\S+ verified=\S+/) || [''])[0]));

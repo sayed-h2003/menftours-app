@@ -4934,7 +4934,7 @@ input[type="date"]:not(:focus):not(:valid) {
       <button class="btn btn-outline-light btn-sm" onclick="_tripAcctSummaryOpen_()" title="اختر رحلة واحدة وشاهد ملخص حسابات كل عملائها في جدول واحد قابل للطباعة">📈 ملخص حسابات الرحلة</button>
       <button class="btn btn-outline-light btn-sm" onclick="_accPrintAllPick_(null)">🖨️ كشف شامل</button>
       <button class="btn btn-sm fw-bold" style="background:#25D366;border-color:#25D366;color:#fff;" onclick="_accPrintAllPick_('pdf')" title="حفظ الكشف الشامل PDF أو مشاركته واتساب مباشرة"><i class="fab fa-whatsapp"></i> PDF</button>
-      <button class="btn btn-outline-light btn-sm" onclick="_accPrintAllPick_('image')" title="صورة بجودة 4K — تُنزَّل وتُنسخ إلى الحافظة">📸 صورة 4K</button>
+      <button class="btn btn-outline-light btn-sm" onclick="_accPrintAllPick_('image')" title="صورة عالية الدقة — نسخ إلى الحافظة أو حفظ أو مشاركة">📸 صورة</button>
       <button class="btn btn-outline-light btn-sm" onclick="stOpen_()" title="قوالب كشف الحساب: تصميمات متعددة، دمج الأجزاء، ترتيب الأعمدة، العملات، قالب افتراضي لكل حساب">🧾 قوالب الكشف</button>
     </div>
     <div class="card-body" style="background:#f8fafc;">
@@ -32423,15 +32423,15 @@ function _imgBridgeSend_(action, payload, cb, timeoutMs) {
   for (var k in payload) msg[k] = payload[k];
   try { window.top.postMessage(msg, '*'); } catch (e) { done = true; delete _IMG_BRIDGE_.pending[id]; cb({ ok: false, err: 'nobridge' }); }
 }
-function _imageActionSheet_(files) {
+function _imageActionSheet_(files, info) {   // (V4.949) info: {dims, seq} — صور جاهزة من غير canvas أخير (كشف عملاء العمرة)
   var prev = document.getElementById('_imgActOv'); if (prev) prev.remove();
-  window.__imgActFiles = files;
-  var cv = window.__lastCaptureCanvas;
+  window.__imgActFiles = files; window.__imgActSeq = (info && info.seq && files.length > 1) ? 0 : null;
+  var cv = info ? null : window.__lastCaptureCanvas;
   window.__imgActFullBlob = null;
   if (files.length > 1 && cv && cv.toBlob) cv.toBlob(function (b) { window.__imgActFullBlob = b; }, 'image/png');
   // فحص وجود الجسر مسبقاً (قبل أن يضغط المستخدم) كي يُنفَّذ الإجراء فوراً لحظة الضغط
   _imgBridgeSend_('ping', {}, function (r) { _IMG_BRIDGE_.ok = !!(r && r.ok); }, 1200);
-  var dims = (cv && cv.width) ? (cv.width + '×' + cv.height + ' بكسل') : '';
+  var dims = (cv && cv.width) ? (cv.width + '×' + cv.height + ' بكسل') : ((info && info.dims) ? info.dims + ' بكسل' : '');
   var url = URL.createObjectURL(files[0]);
   var ov = document.createElement('div');
   ov.id = '_imgActOv'; ov.dir = 'rtl';
@@ -32444,7 +32444,7 @@ function _imageActionSheet_(files) {
       '<div style="border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;max-height:260px;background:#f8fafc;"><img id="_imgActPrev" src="' + url + '" style="width:100%;display:block;"></div>' +
       '<div style="font-size:11px;color:#64748b;margin:6px 0 12px;text-align:center;">' + (dims ? dims + ' · ' : '') +
         (files.length > 1 ? ('الكشف طويل فقُسِّم إلى ' + files.length + ' صور') : 'صورة واحدة') + '</div>' +
-      '<button type="button" style="' + btnSt + 'background:#1e3d59;color:#fff;" onclick="_imgActCopy_(this)">📋 نسخ إلى الحافظة' + (files.length > 1 ? ' (الكشف كاملاً)' : '') + '</button>' +
+      '<button type="button" style="' + btnSt + 'background:#1e3d59;color:#fff;" onclick="_imgActCopy_(this)">📋 نسخ إلى الحافظة' + (files.length > 1 ? (window.__imgActSeq === 0 ? ' (الصورة 1 من ' + files.length + ')' : ' (الكشف كاملاً)') : '') + '</button>' +
       '<button type="button" style="' + btnSt + 'background:#0f766e;color:#fff;" onclick="_imgActSave_()">💾 حفظ ' + (files.length > 1 ? 'الصور' : 'الصورة') + '</button>' +
       '<button type="button" style="' + btnSt + 'background:#25D366;color:#fff;margin-bottom:0;" onclick="_imgActShare_(this)">📤 مشاركة كصورة</button>' +
       '<div id="_imgActMsg" style="font-size:12px;font-weight:700;text-align:center;margin-top:8px;min-height:16px;"></div>' +
@@ -32461,7 +32461,7 @@ function _imgActClose_() {
 function _imgActCopy_(btn) {
   var files = window.__imgActFiles || []; if (!files.length) return;
   if (btn && btn._busy) return;
-  var blob = (files.length > 1 && window.__imgActFullBlob) ? window.__imgActFullBlob : files[0];
+  var sq = window.__imgActSeq, blob = typeof sq === 'number' ? files[sq] : (files.length > 1 && window.__imgActFullBlob) ? window.__imgActFullBlob : files[0];
   // (V4.199) رد فعل مرئي فوري: الزر يتحول «⏳ جاري النسخ…» ثم «✅ تم النسخ» (أخضر) لحظة قبل الإغلاق
   var orig = btn ? btn.innerHTML : '', origBg = btn ? btn.style.background : '';
   var finished = false;
@@ -32469,6 +32469,11 @@ function _imgActCopy_(btn) {
   _imgActMsg_('');
   var ok = function () {
     if (finished) return; finished = true;
+    if (typeof sq === 'number' && sq + 1 < files.length) {   // (V4.949) كشف مقسّم ⇒ الزر ينتقل إلى الصورة التالية
+      window.__imgActSeq = sq + 1; if (btn) { btn._busy = false; btn.style.opacity = '1'; btn.innerHTML = '📋 نسخ إلى الحافظة (الصورة ' + (sq + 2) + ' من ' + files.length + ')'; }
+      var pv = document.getElementById('_imgActPrev'), pov = document.getElementById('_imgActOv'); if (pv && pov) { try { URL.revokeObjectURL(pov._url); } catch (eP) {} pov._url = URL.createObjectURL(files[sq + 1]); pv.src = pov._url; }
+      _imgActMsg_('✅ نُسخت الصورة ' + (sq + 1) + ' من ' + files.length + ' — الصقها ثم انسخ التالية'); return;
+    }
     if (btn) { btn.innerHTML = '✅ تم النسخ إلى الحافظة'; btn.style.background = '#16a34a'; btn.style.opacity = '1'; }
     _imgActMsg_('✅ نُسخت الصورة — الصقها في واتساب أو أي برنامج (Ctrl+V)');
     setTimeout(function () { _imgActClose_(); showToast('📋 تم النسخ إلى الحافظة — الصق الصورة بـ Ctrl+V'); }, 1100);
@@ -38741,7 +38746,7 @@ function _accRender_() {
     (canEdit && !isGen ? '<button class="btn btn-outline-dark btn-sm" onclick="_accCfModal_(\'' + jsT + '\')" title="ترحيل رصيد هذه الرحلة (مدين أو دائن) إلى رحلة أخرى — قابل للتعديل أو الحذف في أي وقت، والحذف يعيد الرصيد لرحلته الأصلية">🔁 ترحيل رصيد</button>' : '') +
     (!isGen ? '<button class="btn btn-outline-secondary btn-sm" onclick="_accPrint_(\'trip\', \'' + jsT + '\')">🖨️ كشف الرحلة</button>' +
     '<button class="btn btn-sm fw-bold" style="background:#25D366;color:#fff;" onclick="_accPrint_(\'trip\', \'' + jsT + '\', \'pdf\')"><i class="fab fa-whatsapp"></i> PDF</button>' +
-    '<button class="btn btn-outline-dark btn-sm" onclick="_accPrint_(\'trip\', \'' + jsT + '\', \'image\', null, null, null, null, this)" title="صورة بجودة 4K — تُنزَّل وتُنسخ إلى الحافظة">📸 صورة 4K</button>' : '') +
+    '<button class="btn btn-outline-dark btn-sm" onclick="_accPrint_(\'trip\', \'' + jsT + '\', \'image\', null, null, null, null, this)" title="صورة عالية الدقة — نسخ إلى الحافظة أو حفظ أو مشاركة">📸 صورة</button>' : '') +
     '</div>';
 
   var numOrBlank = function(n) { return (Number(n) || 0) ? _accFmt_(n) : ''; };
@@ -43948,7 +43953,7 @@ function _accPrint_(scope, tripOnly, mode, tripFilter, merge, summaryOnly, showS
     var _o4k = false; try { _o4k = localStorage.getItem('v833_off_acc4k') === '1'; } catch (e4) {}
     if (!_o4k && typeof hbnImg4k_ === 'function' && (window.__h2cStandalone || window.html2canvas)) {
       var _d4k = doc.replace(/<script[\s\S]*?<\/script>/gi, '').replace(/<\/head>/i, '<style>body{-webkit-font-smoothing:antialiased;text-rendering:geometricPrecision}table{font-size:13px!important}th,td{padding:6px 7px!important;line-height:1.55!important}</style></head>');
-      hbnImg4k_(_d4k, fileName, btn || { }, { w: 960 });
+      hbnImg4k_(_d4k, fileName, btn || { }, { w: 960, ask: !_accImgAskOff_() });   // (V4.949) نافذة: نسخ / حفظ / مشاركة
       return;
     }
     exportReportAsImageFHD(function() { return doc; }, fileName, btn || null);
@@ -45388,7 +45393,7 @@ var CACC_TB_ = [
   { l: '📈 ملخص حسابات الرحلة', f: '_tripAcctSummaryOpen_', a: [] },
   { l: '🖨️ كشف شامل', f: '_accPrintAllPick_', a: [null] },
   { l: 'PDF', f: '_accPrintAllPick_', a: ['pdf'], c: 'wa' },
-  { l: '📸 صورة 4K', f: '_accPrintAllPick_', a: ['image'] },
+  { l: '📸 صورة', f: '_accPrintAllPick_', a: ['image'] },
   { l: '🧾 قوالب الكشف', f: 'stOpen_', a: [] }
 ];
 function caccToolbar_() {
@@ -45399,7 +45404,7 @@ function caccToolbar_() {
     var dis = b.dis && document.getElementById(b.dis) ? document.getElementById(b.dis).disabled : false;
     return '<button type="button" data-tb="' + i + '"' + (b.c ? ' class="' + b.c + '"' : '') + (dis ? ' disabled' : '') + ' onclick="caccTb_(' + i + ')">' + b.l + '</button>';
   }).join('') + (tpdOn_() && tpdCan_() ? '<button type="button" class="hl" onclick="tpdOpenCacc_()" title="إعداد تاريخ تسجيل قيود إيرادات الرحلات (تاريخ السفر / اكتمال التأشيرات) — نفس بطاقة إعدادات الحسابات">📅 تاريخ القيد</button>' : '') +   // (V4.941 · tpd775)
-    '<button type="button" class="hl" onclick="caccPrintPick_()" title="طباعة/PDF/صورة 4K بنطاق: الكل · مجموعة · رحلة · المحدد">🗂️ طباعة وتصدير…</button>';
+    '<button type="button" class="hl" onclick="caccPrintPick_()" title="طباعة/PDF/صورة بنطاق: الكل · مجموعة · رحلة · المحدد">🗂️ طباعة وتصدير…</button>';
 }
 function caccTb_(i) { var b = CACC_TB_[i]; if (!b) return; var fn = window[b.f]; if (typeof fn !== 'function') return; try { fn.apply(null, b.a); } catch (e) { console.error(e); } setTimeout(caccToolbar_, 50); }
 /* صندوق «تغييرات كشف الرحلة المقترحة» و«دفعات بانتظار الاعتماد» بتاعين الشاشة القديمة — بنعرضهم هنا هما نفسهم (نفس العناصر) */
@@ -46032,7 +46037,7 @@ function caccPrintPick_(scope) {
       opt('trip', 'الرحلة: ' + caccE_(CACC.sel.k === 'T' && M.byKey[CACC.sel.id] ? (M.byKey[CACC.sel.id].ref || M.byKey[CACC.sel.id].label) : 'اختر رحلة أولاً'), !(CACC.sel.k === 'T' && M.byKey[CACC.sel.id])) +
       opt('picked', 'الرحلات المحددة (' + ids.length + ')', !ids.length) + '</div>' +
       '<div class="cacc-lbl">الشكل</div><div style="display:flex;gap:14px;flex-wrap:wrap">' +
-      ['print|🖨️ طباعة', 'pdf|PDF / واتساب', 'image|📸 صورة 4K'].map(function (x, i) { var p = x.split('|'); return '<label style="display:flex;gap:6px;align-items:center;font-weight:700"><input type="radio" name="caccPrM" value="' + p[0] + '"' + (i ? '' : ' checked') + '> ' + p[1] + '</label>'; }).join('') + '</div>' +
+      ['print|🖨️ طباعة', 'pdf|PDF / واتساب', 'image|📸 صورة'].map(function (x, i) { var p = x.split('|'); return '<label style="display:flex;gap:6px;align-items:center;font-weight:700"><input type="radio" name="caccPrM" value="' + p[0] + '"' + (i ? '' : ' checked') + '> ' + p[1] + '</label>'; }).join('') + '</div>' +
       '<div style="color:#4b6461">القالب: يُطبَّق تلقائياً قالب الكشف الافتراضي للحساب (من «🧾 قوالب الكشف»).</div>',
     buttons: [{ l: 'تنفيذ', p: 1, fn: function () {
       var sc = (document.querySelector('input[name=caccPrS]:checked') || {}).value, md = (document.querySelector('input[name=caccPrM]:checked') || {}).value, mode = md === 'print' ? undefined : md;
@@ -93995,12 +94000,15 @@ function hbnBalOut_(what, kind, btn) {
   (what === 'cards' ? Promise.resolve(doc) : hbnPaginate_(doc.replace('<body>', '<body><div id="rptRoot">').replace('</body>', '</div></body>'))).then(function (pd) { return window.pdfText_(pd, name); }).then(function (r) { try { btn.disabled = false; } catch (e) {} hbnPdfOut_(r, name, false); }, function (e) { try { btn.disabled = false; } catch (e2) {} showToast('تعذّر إنشاء PDF: ' + ((e && e.message) || e), true); });
 }
 /* 🖼️ (V4.723) أي تقرير HTML ⇒ صورة PNG بعرض 3840 بكسل: يُرسم بإطار مخفي بعرض 1100px بخطوط الصفحة ثم html2canvas المستقلة (بلا تقطيع للحروف العربية) */
+// (V4.949) إيقاف نافذة الاختيار بعد تجهيز صورة كشف عملاء العمرة: localStorage.v949_off_accimgask='1' ⇒ تنزيل + نسخ تلقائي كالسابق
+function _accImgAskOff_() { try { return localStorage.getItem('v949_off_accimgask') === '1'; } catch (e) { return false; } }
 function hbnImg4k_(docHtml, name, btn, opts) {
+  var ask = !!(opts && opts.ask && typeof _imageActionSheet_ === 'function');
   var h2c = window.__h2cStandalone || window.html2canvas; if (!h2c) return showToast('مكتبة الصور لم تُحمَّل', true);
-  try { btn.disabled = true; } catch (e) {} showToast('⏳ جارٍ تجهيز صورة 4K…');
+  try { btn.disabled = true; } catch (e) {} showToast(ask ? '⏳ جارٍ تجهيز الصورة…' : '⏳ جارٍ تجهيز صورة 4K…');
   // (V4.724) نسخ للحافظة: يُطلب الآن (داخل ضغطة الزر) بوعد الصورة — يكتمل عند جهوزها
-  var clipRes = null, clipP = new Promise(function (res) { clipRes = res; }), clipOk = false;
-  try { if (navigator.clipboard && window.ClipboardItem) navigator.clipboard.write([new ClipboardItem({ 'image/png': clipP })]).then(function () { clipOk = true; }, function () {}); } catch (eC) {}
+  var clipRes = null, clipP = new Promise(function (res) { clipRes = res; }), clipOk = false, clipDone = Promise.resolve();
+  try { if (!ask && navigator.clipboard && window.ClipboardItem) clipDone = navigator.clipboard.write([new ClipboardItem({ 'image/png': clipP })]).then(function () { clipOk = true; }, function () {}); } catch (eC) {}
   var W = (opts && opts.w) || 1100, fr = document.createElement('iframe'); if (opts && opts.fw) fr.style.cssText = 'position:fixed;left:-20000px;top:0;width:' + W + 'px;height:2000px;border:0';   // (V4.833) عرض اختياري (كشف العميل 960 ⇒ خط أكبر) fr.style.cssText = 'position:fixed;left:-20000px;top:0;width:' + W + 'px;height:2000px;border:0;visibility:hidden';
   document.body.appendChild(fr);
   var fin = function (msg, bad) { try { btn.disabled = false; } catch (e) {} try { fr.remove(); } catch (e2) {} try { if (bad) clipRes(new Blob([], { type: 'image/png' })); } catch (e3) {} if (msg) showToast(msg, bad); };
@@ -94031,7 +94039,11 @@ function hbnImg4k_(docHtml, name, btn, opts) {
       setTimeout(function () {
         one(0).then(function () {
           try { clipRes(blobs[0]); } catch (eR) {}
+          // (V4.949) ننتظر انتهاء النسخ (3 ث بحد أقصى) قبل التنزيل: نافذة «حفظ باسم» تسحب التركيز فيرفض المتصفح النسخ
+          return ask ? null : Promise.race([clipDone, new Promise(function (r) { setTimeout(r, 3000); })]);
+        }).then(function () {
           var base = String(name || 'تقرير').replace(/[\\/:*?"<>|]+/g, ' '), files = blobs.map(function (bl, i) { var nm = base + (total > 1 ? ' (' + (i + 1) + ' من ' + total + ')' : '') + '.png'; return (typeof File === 'function') ? new File([bl], nm, { type: 'image/png' }) : null; });
+          if (ask && files[0]) { try { window.__hbnImg4kLast = { n: total, dims: dims, notes: notes, blobs: blobs }; } catch (eA) {} fin(notes.join(' · ')); _imageActionSheet_(files, { dims: dims[0], seq: true }); return; }
           var mob = /Android|iPhone|iPad/i.test(navigator.userAgent);
           if (files[0] && mob && navigator.canShare && navigator.canShare({ files: files })) navigator.share({ files: files, title: base }).catch(function () {});
           else blobs.forEach(function (bl, i) { setTimeout(function () { var u = URL.createObjectURL(bl), a = document.createElement('a'); a.href = u; a.download = files[i] ? files[i].name : base + '.png'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(u); }, 10000); }, i * 500); });
