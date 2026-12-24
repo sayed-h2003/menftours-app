@@ -174,7 +174,7 @@ async function scenario(name, opts, check) {
 
   await scenario('noperiod: period not in obligations', { mode: 'noperiod' }, ({ st, rep, f }) => {
     ok(f.p_st === 'failed' && f.p_stop === 'period_not_found', 'period_not_found (' + f.p_stop + ')');
-    ok(rep.obl.periods.join() === '0926' && rep.obl.in_data === 0 && rep.ui.obl_filter === 'الكل' && st.ev.includes('oblfilter:all'), 'الفلتر اتحوّل لـ«الكل» والفترات اللي على الموقع اتسجلت ' + JSON.stringify(rep.obl.periods));
+    ok(rep.obl.periods.join() === '0926,1126' && rep.obl.near[0] === 'PYM1/PY01' && rep.obl.in_data === 0 && rep.ui.obl_filter === 'الكل' && st.ev.includes('oblfilter:all'), 'الفلتر اتحوّل لـ«الكل» والفترات اللي على الموقع اتسجلت ' + JSON.stringify(rep.obl.periods));
     ok(!st.writes.some((w) => w.ent !== 'UnlockObjects') && !st.ev.some((e) => /^up_/.test(e)), 'مفيش رفع ولا كتابة');
     ok(rep.logout.verified === 'yes', 'خرج');
   });

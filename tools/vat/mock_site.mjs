@@ -280,8 +280,10 @@ export async function startMock(opts = {}) {
   if (mode === 'draft') st.bundles.push({ FormBundleID: 'FB-DRAFT-77', PeriodID: period, StatusID: 'DRAFT', FormBundleTypeID: 'VTF1', __metadata: { etag: 'W/"20261201"' } });
   // (942) شكل FilingObligations الحقيقي ($expand=Period): FormBundleSubmitted '' = لم يتم التقديم · 'X' = متقدّم (الفلتر الافتراضي بيخفيه) — مفيش حقل status
   const AR_M = ['', 'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
-  const oblRow = (pid, filed) => { const mm = pid.slice(0, 2), yy = '20' + pid.slice(2); return { FormBundleTypeID: 'VTF1', FormBundleTypeDescription: 'نموذج 10 - إقرار ضريبة القيمة المضافة', PeriodID: pid, RevenueType: 'VT01', RevenueTypeDescription: 'ضريبة القيمة المضافة', DueDate: yy + '/' + mm + '/30', ReceiptDate: filed ? yy + '/' + mm + '/20' : null, FormBundleSubmitted: filed ? 'X' : '', ClearingReason: '', Period: { Description: AR_M[+mm] + ' ' + yy, StartDate: yy + '/' + mm + '/01', EndDate: yy + '/' + mm + '/30' } }; };
-  const obl = mode === 'noperiod' ? [oblRow('0926', true)] : [oblRow('1026', true), oblRow(period, mode === 'filed')];
+  const oblRow = (pid, filed) => { const mm = pid.slice(0, 2), yy = '20' + pid.slice(2); return { FormBundleTypeID: 'VATS', FormBundleTypeDescription: 'الإقرار الشهري لضريبة القيمة المضافة', PeriodID: pid, RevenueType: 'VT01', RevenueTypeDescription: 'ضريبة القيمة المضافة', DueDate: yy + '/' + mm + '/30', ReceiptDate: filed ? yy + '/' + mm + '/20' : null, FormBundleSubmitted: filed ? 'X' : '', ClearingReason: '', Period: { Description: AR_M[+mm] + ' ' + yy, StartDate: yy + '/' + mm + '/01', EndDate: yy + '/' + mm + '/30' } }; };
+  // (944) زي الحقيقي: نفس الفترة ليها كمان إقرار مرتبات (PYM1) فوق صف القيمة المضافة (VATS)
+  const pay = { ...oblRow(period, false), FormBundleTypeID: 'PYM1', FormBundleTypeDescription: 'الإقرار الشهري لضريبة المرتبات', RevenueType: 'PY01', RevenueTypeDescription: 'ضريبة المرتبات' };
+  const obl = mode === 'noperiod' ? [oblRow('0926', true), pay] : [pay, oblRow('1026', true), oblRow(period, mode === 'filed')];
   const ACS = mode === 'register' || mode === 'acsstuck' || mode === 'relaypost' || mode === 'relaybad' ? '/sap/saml2/sp/register/300' : mode === 'regblock' ? '/sap/saml2/sp/newacs/300' : '/sap/saml2/sp/acs/100';   // (931) الموقع الحقيقي: register/300
   let port = 0;
   const SITE = () => 'http://127.0.0.1:' + port, AUTH = () => 'http://localhost:' + port;

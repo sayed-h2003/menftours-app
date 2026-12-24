@@ -431,7 +431,8 @@ function oblFiled(o) {
   if (o && Object.prototype.hasOwnProperty.call(o, 'FormBundleSubmitted')) { const v = String(o.FormBundleSubmitted == null ? '' : o.FormBundleSubmitted).trim(); return v ? { k: 'FormBundleSubmitted', v: v.slice(0, 8) } : null; }
   const s = statusOf(o); return s && filedSt(s.v) ? { k: s.k, v: s.v.slice(0, 20) } : null;
 }
-const isMineObl = (o) => oblKey(o) === PID && (!o.FormBundleTypeID || /VTF1/i.test(String(o.FormBundleTypeID))) && (!o.RevenueType || String(o.RevenueType) === 'VT01');
+// (944) نوع الالتزام في القايمة VATS (الإقرار الشهري لضريبة القيمة المضافة) — VTF1 اسم النموذج اللي بيفتح بعد «أختر النموذج» (المهمة #20 وقفت period_not_found والصف ظاهر)
+const isMineObl = (o) => oblKey(o) === PID && (!o.FormBundleTypeID || /^(VATS|VTF1)$/i.test(String(o.FormBundleTypeID).trim())) && (!o.RevenueType || String(o.RevenueType) === 'VT01');
 // (942) Select الفلتر فوق القايمة (#__xmlview1--filingObligationFilter): «لم يتم التقديم» (الافتراضي) ⇒ «الكل» — عشان الفترة المتقدّمة تبان ونفرّق already_filed عن period_not_found
 async function switchOblFilterAll() {
   const sel = await vis('[id$="filingObligationFilter"], [id$="filingObligationFilter-label"], [id$="filingObligationFilter-arrow"]');
@@ -511,6 +512,7 @@ async function openPeriod() {
     R.obl.periods = [...new Set(NET.obl.map(oblKey).filter((x) => /^\d{4}$/.test(x)))].slice(0, 24);
     mine = NET.obl.filter(isMineObl);
     R.obl.in_data = mine.length;
+    if (!mine.length) R.obl.near = NET.obl.filter((o) => oblKey(o) === PID).slice(0, 5).map((o) => String(o.FormBundleTypeID || '').slice(0, 8) + '/' + String(o.RevenueType || '').slice(0, 8));   // (944) تشخيص: الفترة موجودة بنوع تاني
     for (const o of mine) { const f = oblFiled(o); if (f) { R.obl.status = f; throw new Stop('already_filed', 'obligation:' + f.k + '=' + f.v); } const s = statusOf(o); R.obl.status = s ? { k: s.k, v: s.v.slice(0, 20) } : Object.prototype.hasOwnProperty.call(o, 'FormBundleSubmitted') ? { k: 'FormBundleSubmitted', v: '' } : null; }
     if (!ACCT) pinAcctFromObl(mine);   // (935) القايمة بتيجي من FilingObligations على المستوى الأعلى (مش Accounts('…')/…) ⇒ الحساب من صف الفترة
   };
