@@ -140,3 +140,34 @@ export function reviewNew(text, p) {
   r.ok = !r.why.length;
   return r;
 }
+
+// ═══ (V4.948 · ach949) 🏦 تحويل لبنك محلي (ACH) لمستفيد **مسجّل** — مسار التقديم الحقيقي لسه ما اتسجّلش (المعروف submit-payment بتاع اللحظي) ⇒ أي حاجة مش مفهومة = وقوف ═══
+// المراجعة: رقم الحساب/الآيبان هو الحَكَم (كامل، أو نجوم + آخر 4 من غير أي آيبان تاني) — الاسم لوحده ما يكفيش واختلافه ما بيوقفش · المبلغ بالقاعدة الصارمة
+const achKey = (v) => acctNum(v) || cleanAcct(v).replace(/\D/g, '').replace(/^0+/, '');   // رقم حساب بنك تاني ممكن يكون بطول غير قياسي
+export function reviewAch(text, { acct, from, amount }) {
+  const t = normDigits(text), tk = tokens(t), bn = achKey(acct), me = acctNum(from), t4 = (x) => String(x).slice(-4), am = amtStrict(t, amount), ib = cleanAcct(acct);
+  const isB = (k) => (/^EG\d{27}$/.test(k.v) && /^EG\d{27}$/.test(ib) ? k.v === ib : !!bn && achKey(k.v) === bn);
+  const other = tk.filter((k) => k.v.replace(/\D/g, '').length >= 20 && !k.masked && !isB(k) && acctNum(k.v) !== me).length;   // آيبان تاني كامل ظاهر
+  const full = tk.some((k) => !k.masked && k.v.length >= 8 && isB(k)), tail = bn.length >= 4 && t4(bn) !== t4(me) && tk.some((k) => k.masked && t4(k.v) === t4(bn));   // آخر 4 للمستفيد = آخر 4 للمرسل ⇒ لازم الرقم كامل
+  return { amount: am.ok, amount_how: am.how, benef: other ? '' : full ? 'full' : tail ? 'tail' : '', benef_other: other || undefined };
+}
+// كل كتابة من الصفحة وقت تحويل ACH (فوق حدود العدد في subGuard) ⇒ { ok, why } — why من غير أي قيم
+//  continue/confirm: ممنوع أي طلب شكله تقديم أو معاه رمز · final: POST على outside-transfer معاه الرمز، ومبلغه = مبلغ الطلب، ومفيهوش حساب غير المرسل/المستفيد
+const PAY_RX = /(^|\/)(submit[\w-]*|[\w-]*-submit|pay|payment|payments|execute[\w-]*|transfer|ach|ipn)$/i;
+export function achWrite({ stage, method, path, otp, body, amount, acct, from }) {
+  let j = null; try { j = JSON.parse(String(body || '')); } catch { /* */ }
+  const am = [], ac = [], keys = []; let badKey = false;
+  const walk = (v, k, d) => { if (d > 6) return; if (Array.isArray(v)) return v.forEach((x) => walk(x, k, d + 1)); if (v && typeof v === 'object') return Object.keys(v).forEach((q) => { keys.push(q); walk(v[q], q, d + 1); });
+    if (v == null || v === '') return; if (/^amount$/i.test(k)) am.push(v); const c = cleanAcct(v);
+    if (/^EG\d{20,30}$/.test(c) || (/acc(oun)?t|iban/i.test(k) && /^\d{10,30}$/.test(c))) ac.push(c); if (/^(otp|otpcode|token|softtoken)$/i.test(k)) badKey = true; };
+  walk(j, '', 0);
+  const hasOtp = !!otp || badKey, p = String(path || '').replace(/\/+$/, '');
+  if (stage !== 'final') return hasOtp ? { ok: false, why: 'otp-early' } : PAY_RX.test(p) ? { ok: false, why: 'submit-early' } : { ok: true, why: '' };
+  if (String(method).toUpperCase() !== 'POST' || !/\/outside-transfer\//.test(p)) return { ok: false, why: 'final-path' };
+  if (/calculate|fees|validate|cutoff/i.test(p.split('/').pop()) || !hasOtp) return { ok: false, why: 'final-not-submit' };
+  if (!am.length) return { ok: false, why: 'final-no-amount' };
+  if (!am.every((x) => Math.abs(Number(normDigits(x).replace(/,/g, '')) - Number(amount)) < 0.005)) return { ok: false, why: 'final-amount' };
+  const mine = [achKey(acct), achKey(from)].filter(Boolean);
+  if (ac.some((x) => !mine.includes(achKey(x)) || (/^EG/.test(x) && /^EG\d{27}$/.test(cleanAcct(acct)) && achKey(x) === mine[0] && x !== cleanAcct(acct)))) return { ok: false, why: 'final-acct' };
+  return { ok: true, why: '' };
+}

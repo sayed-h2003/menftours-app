@@ -75,7 +75,7 @@ jobs:
           BM_TF_NEWBENE: ${{ vars.BM_TF_NEWBENE || '' }}   # (943) '0' يقفل التحويل لمستفيد مش متسجّل في البنك
           BM_TF_NEWNAME: ${{ vars.BM_TF_NEWNAME || '' }}   # (943) '0' = البنك ما بيعرضش اسم صاحب الحساب في المراجعة ⇒ ما نوقفش (اسم مختلف ظاهر بيوقف برضه)
           BM_TF_ACCTCHK: ${{ vars.BM_TF_ACCTCHK || '' }}   # (943) '0' = ما نوقفش تحويل المستفيد المسجّل لو الفورم عارض حساب خصم تاني (غير المسجّل بيوقف دايماً)
-          BM_TF_ACH: ${{ vars.BM_TF_ACH || '' }}   # (943) لازم '1' عشان تحويل لبنك تاني يتقدّم (مستني تسجيل الشاشة)
+          BM_TF_ACH: ${{ vars.BM_TF_ACH || '1' }}   # (V4.948) التحويل لبنك محلي لمستفيد مسجّل · القفل: المتغير BM_TF_ACH = 0 أو p2.bm_tf_ach = false
         run: node tools/bm/bank_transfer.mjs
       - name: Mark job failed if the script crashed before writing its result
         if: failure() || cancelled()

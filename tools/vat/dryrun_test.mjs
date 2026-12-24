@@ -49,6 +49,28 @@ async function scenario(name, opts, check) {
 }
 
 (async () => {
+  // ── (948) المسودة فيها صفوف قبل الرفع (المهمة #25: الفواتير اتكررت) ──
+  const cmpOk = (rep) => rep.cmp && rep.cmp.s.ok && rep.cmp.p.ok && rep.cmp.s.site.rows === 3 && rep.cmp.s.ours.inv === 3 && rep.cmp.s.ours.net === 1400 && rep.cmp.s.site.tax === 196 && rep.cmp.p.site.rows === 1 && rep.cmp.p.site.tax === 42;
+  await scenario('draft rows: old rows deleted first ⇒ nothing doubled', { mode: 'draft' }, ({ st, rep, f }) => {
+    ok(f.p_st === 'done' && rep.save.st === 'DRAFT', 'المسودة اتحفظت (' + f.p_st + ':' + f.p_stop + ')');
+    ok(rep.upload.p.before === 1 && rep.upload.p.cleared === 1 && rep.upload.s.before === 3 && rep.upload.s.cleared === 3 && rep.upload.p.model_n === 1 && rep.upload.s.model_n === 3, 'اتمسح القديم والعدد = الملف ' + JSON.stringify(rep.upload));
+    ok(st.ev.filter((e) => /^tb_/.test(e)).join() === 'tb_del:1,tb_del:3', 'زرار «حذف» بتاع الجدول بس'); ok(rep.site.main.A_300_TOT_SAL_TAX === 196 && rep.site.main.A_310_TOT_PUR_TAX === 42, 'الضريبة ما اتضاعفتش');
+    ok(cmpOk(rep) && rep.cmp.s.cleared === 3, 'المقارنة ' + JSON.stringify(rep.cmp)); ok(/3 صف \/ 3 فاتورة ✓/.test(f.p_sum) && /اتمسح 3 صف قديم/.test(f.p_sum), f.p_sum);
+  });
+  await scenario('delpage: delete removes a page at a time ⇒ repeats until 0', { mode: 'delpage' }, ({ rep, f }) => ok(f.p_st === 'done' && rep.upload.s.cleared === 3 && cmpOk(rep), f.p_stop + ' ' + JSON.stringify(rep.upload.s)));
+  for (const [md, why] of [['delfail', 'no-effect'], ['deldis', 'disabled'], ['nomodel', 'model']]) await scenario(md + ': cannot clear ⇒ clear_failed, no upload/validate/save', { mode: md }, ({ st, rep, f }) =>
+    ok(f.p_stop === 'clear_failed' && rep.stop.detail === 'p:' + why && !st.ev.some((e) => /^up_/.test(e)) && !st.saved && !st.writes.some((w) => w.rid === '01'), f.p_stop + ' ' + rep.stop.detail));
+  await scenario('short: site took fewer rows ⇒ count_mismatch before validate/save', { mode: 'short' }, ({ st, rep, f }) => ok(f.p_stop === 'count_mismatch' && rep.stop.detail === 's:2/3' && !st.saved && !st.writes.some((w) => w.rid === '01'), f.p_stop + ' ' + rep.stop.detail));
+  await scenario('late: rows appear after the upload ⇒ count_mismatch before validate', { mode: 'late' }, ({ st, rep, f }) => ok(f.p_stop === 'count_mismatch' && /^validate-p/.test(rep.stop.detail) && !st.saved && !st.writes.some((w) => w.rid === '01'), f.p_stop + ' ' + rep.stop.detail));
+  // ── (948) الإقرارات المقدّمة + PDF — قراءة بس ──
+  const ro = (st) => !st.saved && !st.writes.some((w) => w.ent !== 'UnlockObjects') && !st.ev.some((e) => /^(up_|tile:t_forms)/.test(e));
+  await scenario('pdf: submitted returns listed + PDFs saved (missing only, newest first)', { mode: 'pdf', have: ['100000000003'] }, ({ st, rep, f }) => {
+    ok(f.p_st === 'done' && rep.kind === 'pdf' && rep.pdf.n === 3 && rep.pdf.got === 2 && !rep.pdf.left, f.p_st + ':' + f.p_stop + ' ' + JSON.stringify(rep.pdf)); ok(ro(st), 'ولا كتابة على الموقع');
+    ok(st.filed.map((x) => x.ym + x.id.slice(-1)).join() === '2026-102,2026-091,2026-083' && st.filed[0].at === '2026-11-30' && !st.filed.some((x) => /draft/i.test(x.st)), 'القايمة من غير المسودة، الأحدث الأول ' + JSON.stringify(st.filed.map((x) => x.ym + ' ' + x.at)));
+    ok(st.pdfGet.join() === 'GET 100000000002,GET 100000000001', 'اللي ناقص بس ' + st.pdfGet); ok(/إقرارات متقدّمة 3 · PDF جديد 2/.test(f.p_sum) && !JSON.stringify(rep).includes('1000000000'), f.p_sum); ok(rep.logout.verified === 'yes', 'خرج');
+  });
+  await scenario('pdfbad: one reply is not a PDF ⇒ not stored, the rest is', { mode: 'pdfbad' }, ({ st, rep, f }) => ok(f.p_st === 'done' && rep.pdf.got === 2 && rep.pdf.fail === 1 && !st.pdfs['100000000001'] && rep.pdf.list.some((x) => x.why === 'not-pdf') && ro(st), JSON.stringify(rep.pdf)));
+  await scenario('pdfnone: nothing submitted ⇒ no_filed', { mode: 'pdfnone' }, ({ st, f }) => ok(f.p_stop === 'no_filed' && ro(st) && !st.filed, f.p_stop));
   const SIGV = { rep: '2', nm: 'موقّع تجريبي وهمي', idt: '1', id: '299' + '01010100001', sg: 'موقّع تجريبي وهمي', aut: '' };
   await scenario('sig: نوع الإقرار + بيانات الموقّع اتملوا قبل التحقق', { mode: 'sig', sig: SIGV }, ({ st, rep, f }) => {
     ok(f.p_st === 'done' && rep.save.st === 'DRAFT', 'المسودة اتحفظت');

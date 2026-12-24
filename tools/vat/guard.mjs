@@ -385,6 +385,7 @@ const decodeSafe = (s) => { try { return decodeURIComponent(s); } catch { return
 
 // ═════════ عملية OData واحدة ⇒ {ok, rule, m, ent, rid?, st?, names} ═════════
 //  op: {method, url (نسبي للخدمة), headers, body} · ctx: {srv, batch:boolean, cfg:{draftId, created}}
+const PDF_RE = /^FormPDFSet\(FormNo='([A-Za-z0-9]{1,12})'\)\/\$value$/;
 export function checkOp(op, ctx) {
   const cfg = ctx.cfg || {}, m0 = String(op.method || '');
   const o = { m: m0, ent: '', ok: false, rule: '', names: [] };
@@ -406,6 +407,12 @@ export function checkOp(op, ctx) {
       const meth = cfg.fim && cfg.fim[ctx.srv] ? cfg.fim[ctx.srv][fiM[1]] : undefined;
       if (m !== 'GET' || meth !== 'GET') return no('fi-method', ctx.srv + '/' + fiM[1] + ':' + (meth || 'unknown'));
       o.ok = true; o.rule = 'fi-read'; return o;
+    }
+    if (/FormPDF/i.test(rawPath)) {   // (948) «طباعة النموذج (PDF)»: GET بالشكل المضبوط بس، في مهمة الطباعة بس، ولرقم نموذج من القايمة المقروءة
+      o.ent = 'FormPDFSet/$value'; const pm = PDF_RE.exec(rawPath);
+      if (ctx.srv !== SRV_SH || m !== 'GET' || ctx.batch || q || !pm) return no('pdf-shape');
+      if (cfg.pdf !== true || !(cfg.pdfIds && cfg.pdfIds.has(pm[1]))) return no('pdf-mode');
+      o.ok = true; o.rule = 'pdf-read'; return o;
     }
     const rr = parseReadPath(rawPath); if (!rr) return no('bad-path', 'shape:' + pathShape(rawPath));
     o.ent = rr.segs[rr.segs.length - 1].name + (rr.suffix ? '/' + rr.suffix : '');
@@ -437,6 +444,7 @@ export function checkOp(op, ctx) {
     if (!b.ok) return no('unlock-' + b.rule);
     o.ok = true; o.rule = 'unlock'; return o;
   }
+  if (cfg.pdf === true) return no('pdf-readonly', ctx.srv + '/' + ent);   // (948) مهمة الطباعة قراءة بس — ولا حتى مسودة
   if (ent !== 'FormBundleRules' && ent !== 'FormBundles') return no('not-allowed', ctx.srv + '/' + ent);
   if (cfg.requireAcct !== false && !cfg.acct) return no('no-acct');   // أي كتابة قبل ما رقم الحساب يتثبت (من FilingObligations/FormBundles تحت Accounts) ⇒ منع
   if (ctx.srv !== SRV_ERP) return no('write-srv', ctx.srv + '/' + ent);

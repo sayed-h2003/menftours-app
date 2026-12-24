@@ -33,7 +33,13 @@ function app(CFG) {
   const KEYS = { A_258_TAXP_AME2: ['A', 'Z', 'G'], A_148_SIG_REP: ['1', '2', '3'], A_152_SIG_TYPE: ['1', '2'] };
   const ctl = (id) => { const m = /^_VTF3_(A_\w+)_input$/.exec(id); if (!m || !/SIG|TAXP_AME2/.test(m[1]) || CFG.mode === 'nosigctl') return undefined; const f = m[1], V = () => (M.VTF3Model = M.VTF3Model || {}); const g = () => String(V()[f] || ''), s = (v) => { V()[f] = v; };
     return { getEnabled: () => true, getItems: () => (KEYS[f] || []).map((k) => ({ getKey: () => k, getText: () => 't' + k })), getSelectedKey: g, setSelectedKey: s, getValue: g, setValue: s, fireChange: () => { ev('sigchg', f); } }; };
-  window.sap = { ui: { getCore: () => ({ byId: ctl, getModel: (n) => (M[n] ? { getData: () => M[n] } : undefined) }) } };
+  // (948) sap.m.Table بتاع الشيت: الموديل في المكان + شريط الجدول فيه زرار «حذف» من غير id (deleteRowsPress: الكل متحدد ⇒ يمسح كل oData)
+  let selAll = false;
+  const tbl = (id) => { const m = /^_(ZVTF1_(?:SALES|PURCHASES))_table$/.exec(id); if (!m || !document.getElementById(id)) return undefined; const mn = m[1] + 'Model';
+    const B = (icon, press) => ({ getIcon: () => icon, getEnabled: () => CFG.mode !== 'deldis', firePress: press });
+    return { getModel: (n) => (n === mn && M[mn] && CFG.mode !== 'nomodel' ? { getData: () => M[mn] } : undefined), selectAll: () => { selAll = true; }, isAllSelectableSelected: () => selAll,
+      getHeaderToolbar: () => ({ getContent: () => [{}, B('sap-icon://upload', () => ev('tb_upload')), B('sap-icon://duplicate', () => ev('tb_dup')), B('sap-icon://delete', () => { ev('tb_del', M[mn].length); if (CFG.mode === 'delfail' || !selAll) return; if (CFG.mode === 'delpage') M[mn].splice(0, 2); else M[mn].splice(0); selAll = false; })] }) }; };
+  window.sap = { ui: { getCore: () => ({ byId: (id) => tbl(id) || ctl(id), getModel: (n) => (M[n] && !(CFG.mode === 'nomodel' && /^ZVTF1/.test(n)) ? { getData: () => M[n] } : undefined) }) } };
   const ev = (k, x) => fetch('/_mock/ev?k=' + encodeURIComponent(k) + (x != null ? '&x=' + encodeURIComponent(x) : '')).catch(() => {});
   const $ = (h) => { document.getElementById('app').innerHTML = h; };
   const btn = (id, t, cls) => '<button type="button" id="' + id + '" class="sapMBtn' + (cls ? ' ' + cls : '') + '"><span class="sapMBtnInner"><span class="sapMBtnContent"><bdi>' + t + '</bdi></span></span></button>';
@@ -61,6 +67,7 @@ function app(CFG) {
     return JSON.stringify(items);
   };
   const applyFD = (d) => { const fd = d && (d.FormData || d.XFormData); if (!fd) return; let a = []; try { a = JSON.parse(fd); } catch { return; }   // XFormData: وضع nofd (الموديلات بس)
+    if (d.RuleID === '21') for (const [mn, id] of [['ZVTF1_SALESModel', 'ZVTF1_SALES'], ['ZVTF1_PURCHASESModel', 'ZVTF1_PURCHASES']]) { const L = a.filter((x) => x.FormId === id); if (L.length) M[mn] = L.map((x) => Object.fromEntries(x.Data.map((y) => [y.FieldName, y.FieldValue]))); }   // (948) صفوف المسودة المحفوظة
     for (const it of a) { const g = it.TABLEFORM || it.FORMID; const o = {}; (it.DATA || []).forEach((x) => { o[x.FIELDNAME] = x.FIELDVALUE; });
       if (g === 'VTF3') M.VTF3Model = Object.assign(M.VTF3Model || {}, o); else if (/^VTF3T_/.test(g)) { (M[g] = M[g] || [])[Number(it.FIELDINDEX) - 1] = o; } } };
   const head = '<div class="sapMBar" id="hdr"><span class="sapMTitle">بوابة الإقرارات</span> ' + btn('logout', 'خروج') + '</div><div id="app"></div><div id="dlg"></div>';
@@ -180,14 +187,14 @@ function app(CFG) {
       + '<div id="tc"></div><div id="msgs"></div><div class="sapMBar sapMFooter">' + btn('__xmlview2--idFormValidate', 'التحقق') + ' ' + btn('__xmlview2--idFormSave', 'حفظ المسودة', 'sapMBtnEmphasized') + ' ' + btn('__xmlview2--idFormSubmit', 'تقديم', 'sapMBtnAccept') + '</div>');
     let onlyAtt = false;
     const show = (k) => { const c = document.getElementById('tc');
-      if ((k === 's' || k === 'p') && !onlyAtt) { const mn = k === 's' ? 'ZVTF1_SALESModel' : 'ZVTF1_PURCHASESModel', T = k === 's' ? 'ZVTF1_SALES' : 'ZVTF1_PURCHASES';
+      if ((k === 's' || k === 'p') && !onlyAtt) { const mn = k === 's' ? 'ZVTF1_SALESModel' : 'ZVTF1_PURCHASESModel', T = k === 's' ? 'ZVTF1_SALES' : 'ZVTF1_PURCHASES'; M[mn] = M[mn] || [];
         c.innerHTML = '<div class="sapMTB"><label id="' + T + '_count">' + (M[mn] || []).length + ' سطر</label> ' + btn('tpl_' + k, 'تنزيل الاكسل') + btn('up_' + k, 'تحميل') + btn('add_' + k, 'إضافة') + btn('_' + T + '_EditToggleBtn', 'تحرير') + btn('dup_' + k, 'تكرار') + btn('del_' + k, 'حذف') + '</div><table id="_' + T + '_table" class="sapMListTbl"></table>';
         document.getElementById('up_' + k).onclick = () => {
           dlg('<div class="sapMDialog" role="dialog"><header class="sapMDialogTitle"><h1 class="sapMTitle">تحديد ملف</h1></header><div class="sapUiFup" id="__uploader0"><input type="file" id="__uploader0-fu" name="__uploader0" accept=".csv" class="sapUiFupInputMask" style="opacity:0;position:absolute;width:1px"><input type="text" class="sapUiFupInput" readonly placeholder="تحديد ملف"><button type="button" class="sapMBtn sapUiFupBrowse">استعراض...</button></div><footer>' + btn('do_up', 'تحميل') + btn('cancel_up', 'إلغاء') + '</footer></div>');
           document.getElementById('cancel_up').onclick = () => { ev('up_cancel'); closeDlg(); };
           document.getElementById('do_up').onclick = () => { const f = document.querySelector('#dlg input[type=file]').files[0]; if (!f) return; const rd = new FileReader();
             rd.onload = () => { if (CFG.mode === 'badenc' && k === 'p') { ev('up_badenc'); dlg('<div class="sapMDialog sapMMessageBox" role="alertdialog"><header><h1 class="sapMTitle">خطأ</h1></header><div>يجب أن تكون ملفات CSV بتنسيق UTF-8</div>' + btn('enc_ok', 'موافق') + '</div>'); document.getElementById('enc_ok').onclick = closeDlg; return; }
-              M[mn] = csvJSON(rd.result); ev('up_' + k, M[mn].length); closeDlg(); show(k); }; rd.readAsText(f); };
+              const add = csvJSON(rd.result); ev('up_' + k, add.length); M[mn] = M[mn] || []; M[mn].push(...(CFG.mode === 'short' && k === 's' ? add.slice(1) : add)); if (CFG.mode === 'late' && k === 's') M.ZVTF1_PURCHASESModel.push({ INVNUM: 'LATE' }); closeDlg(); show(k); }; rd.readAsText(f); };
         }; }
       else if (k === 'att') { c.innerHTML = '<div>المرفقات</div>' + btn('att_add', 'إضافة مرفق'); document.getElementById('att_add').onclick = () => ev('att_click'); }
       else c.innerHTML = '<div>بيانات النموذج</div>';
@@ -287,7 +294,7 @@ export async function startMock(opts = {}) {
   const mode = opts.mode || 'ok', period = opts.period || '1126';
   const st = { mode, atk: [], claimed: 0, cred: 0, done: null, ev: [], writes: [], violations: [], ops: [], login: 0, logoff: 0, sess: false, saved: null, bundles: [], acs: 0 };
   if (mode === 'filed' || mode === 'filedb') st.bundles.push({ FormBundleID: 'FB-SUB-1', PeriodID: period, StatusID: 'SUBMITTED', FormBundleTypeID: 'VTF1' });
-  if (mode === 'draft') st.bundles.push({ FormBundleID: 'FB-DRAFT-77', PeriodID: period, StatusID: 'DRAFT', FormBundleTypeID: 'VTF1', __metadata: { etag: 'W/"20261201"' } });
+  if (['draft', 'delfail', 'deldis', 'delpage', 'nomodel'].includes(mode)) st.bundles.push({ FormBundleID: 'FB-DRAFT-77', PeriodID: period, StatusID: 'DRAFT', FormBundleTypeID: 'VTF1', __metadata: { etag: 'W/"20261201"' } });
   // (942) شكل FilingObligations الحقيقي ($expand=Period): FormBundleSubmitted '' = لم يتم التقديم · 'X' = متقدّم (الفلتر الافتراضي بيخفيه) — مفيش حقل status
   const AR_M = ['', 'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
   const oblRow = (pid, filed) => { const mm = pid.slice(0, 2), yy = '20' + pid.slice(2); return { FormBundleTypeID: 'VATS', FormBundleTypeDescription: 'الإقرار الشهري لضريبة القيمة المضافة', PeriodID: pid, RevenueType: 'VT01', RevenueTypeDescription: 'ضريبة القيمة المضافة', DueDate: yy + '/' + mm + '/30', ReceiptDate: filed ? yy + '/' + mm + '/20' : null, FormBundleSubmitted: filed ? 'X' : '', ClearingReason: '', Period: { Description: AR_M[+mm] + ' ' + yy, StartDate: yy + '/' + mm + '/01', EndDate: yy + '/' + mm + '/30' } }; };
@@ -310,6 +317,14 @@ export async function startMock(opts = {}) {
       else o += '--' + bb + '\r\nContent-Type: application/http\r\nContent-Transfer-Encoding: binary\r\n\r\nHTTP/1.1 ' + p.code + ' OK\r\nContent-Type: application/json\r\n\r\n' + JSON.stringify(p.j) + '\r\n';
     }
     return { body: o + '--' + bb + '--\r\n', ct: 'multipart/mixed; boundary=' + bb }; };
+  // (948) المسودة الموجودة فيها صفوف نفس الشهر (زي المهمة #25): نفس الملفين محفوظين قبل كده
+  const draftFD = () => { if (!st.bundles.some((x) => x.FormBundleID === 'FB-DRAFT-77')) return '[]'; const it = [];
+    for (const [t, id] of [[opts.csv_s, 'ZVTF1_SALES'], [opts.csv_p, 'ZVTF1_PURCHASES']]) { const L = String(t || '').replace(/^\ufeff/, '').split(/\r?\n/).filter(Boolean), H = L[1].split(','); L.slice(2).forEach((ln, i) => { const v = ln.split(','); it.push({ FormNo: '1', FormId: id, FieldIndex: String(i + 1), TableForm: '', Data: H.map((h, j) => ({ FieldName: h, FieldValue: v[j] || '' })) }); }); }
+    return JSON.stringify(it); };
+  // (948) النماذج المتقدّمة + PDF
+  const PDFS = mode.startsWith('pdf') ? [['100000000001', '0926'], ['100000000002', '1026'], ['100000000003', '0826']] : [];
+  if (PDFS.length && mode !== 'pdfnone') { for (const [id, pid] of PDFS) st.bundles.push({ FormBundleID: id, PeriodID: pid, StatusID: 'SUBMITTED', StatusText: 'مقدم', FormBundleTypeID: 'VTF1', ReceiptDate: '/Date(1795996800000)/', AccountID: S.acct }); st.bundles.push({ FormBundleID: '100000000009', PeriodID: '1126', StatusID: 'Draft', FormBundleTypeID: 'VTF1', AccountID: S.acct }); }
+  st.filed = null; st.pdfs = {}; st.pdfGet = [];
   function op(o) {
     const path = o.url.split('?')[0], ent = path.split('/').pop().replace(/\(.*\)$/, ''), ov = (Object.entries(o.headers || {}).find(([k]) => k.toLowerCase() === 'x-http-method') || [])[1];
     const m = (ov || o.method).toUpperCase(); let b = {}; try { b = o.body ? JSON.parse(o.body) : {}; } catch { /* */ } const d = b.d || {};
@@ -327,11 +342,11 @@ export async function startMock(opts = {}) {
     if ((ent === 'ZAPI_INDICTSet' || ent === 'ExcludedFormSet' || ent === 'ZDIGITAL_SIGNATURESet') && m === 'GET') return { code: 200, j: { d: { results: [] } } };
     if (ent === 'GetEnable' && m === 'GET') return { code: 200, j: { d: { Enabled: false } } };
     if (ent === 'ErrorMessageSet' && m === 'GET') return { code: 200, j: { d: { results: mode === 'errdlg' ? [{ FileName: 'purchases.csv', SerialNo: '1', IvInvNo: 'B-77', MsgTxt: 'المورد ' + S.sup + ' رقم تسجيل 333333333 غير صحيح' }, { FileName: 'purchases.csv', SerialNo: '2', IvInvNo: 'B-77', MsgTxt: 'سعر الوحدة مطلوب' }] : [] } } };
-    if (ent === 'FormBundles' && m === 'GET') return { code: 200, j: { d: { results: st.bundles.filter((x) => x.PeriodID === period) } } };
+    if (ent === 'FormBundles' && m === 'GET') return { code: 200, j: { d: { results: /FormBundles\?/.test(o.url) && !/PeriodID%20eq/.test(o.url) ? st.bundles : st.bundles.filter((x) => x.PeriodID === period) } } };
     if (ent === 'FormBundleTypes' || ent === 'VATVHSet' || ent === 'DomainSet') return { code: 200, j: { d: { results: [{ Id: 'VTF1', Text: 'نموذج 10' }] } } };
     if (ent === 'UnlockObjects') return { code: 200, j: { d: { ok: true } } };
     if (['GetAgentUserGroup', 'GetForms', 'GetFormData', 'CurrentUser', 'GetAccounts'].includes(ent) && m === 'GET') return { code: 200, j: { d: { ok: 'x' } } };   // (934)
-    if (ent === 'FormBundleRules') { const v = d.RuleID === '01' ? validate(d.FormData, mode, d.PeriodID) : { FormData: '[]', MessageData: '[]' }; return { code: 201, j: { d: { ...d, ...v } } }; }
+    if (ent === 'FormBundleRules') { const v = d.RuleID === '01' ? validate(d.FormData, mode, d.PeriodID) : { FormData: draftFD(), MessageData: '[]' }; return { code: 201, j: { d: { ...d, ...v } } }; }
     if (ent === 'FormBundles') {
       const key = (/\('([^']*)'\)$/.exec(path) || [])[1];
       if (key) { const x = st.bundles.find((y) => y.FormBundleID === key); if (!x) return { code: 404, j: { error: 'nf' } }; x.StatusID = d.StatusID; st.saved = { mode: 'update', id: key, st: d.StatusID }; return { code: 204, j: { d: { FormBundleID: key, StatusID: d.StatusID } } }; }
@@ -349,8 +364,10 @@ export async function startMock(opts = {}) {
       const fn = p.slice(13), b = body ? JSON.parse(body) : {};
       if (req.headers.apikey !== 'mock-service-key') return send(res, 401, '{}');
       if (fn === 'vat_job_claim') { st.claimed++; if (st.claimed > 1) return json(res, { ok: false, err: 'state:running' });
-        return json(res, { ok: true, id: b.p_id, rin: S.rin, ym: '20' + period.slice(2) + '-' + period.slice(0, 2), period_id: period, csv_s: opts.csv_s, csv_p: opts.csv_p }); }
+        return json(res, { ok: true, id: b.p_id, rin: S.rin, ym: '20' + period.slice(2) + '-' + period.slice(0, 2), ...(PDFS.length ? { kind: 'pdf', period_id: 'pdf' } : { kind: 'draft', period_id: period, csv_s: opts.csv_s, csv_p: opts.csv_p }) }); }
       if (fn === 'vat_cred') { st.cred++; return json(res, st.cred > 1 ? { ok: false, err: 'used' } : { ok: true, user: S.user, pw: S.pw, sig: opts.sig || null }); }
+      if (fn === 'vat_filed_put') { st.filed = b.p_rows; return json(res, { ok: true, n: b.p_rows.length, have: opts.have || [] }); }
+      if (fn === 'vat_filed_pdf') { const t = Buffer.from(b.p_b64, 'base64'); st.pdfs[b.p_form] = t.length; return json(res, { ok: true }); }
       if (fn === 'vat_job_done') { st.done = b; return json(res, { ok: true, st: b.p_st }); }
       return send(res, 404, '{}');
     }
@@ -401,6 +418,8 @@ export async function startMock(opts = {}) {
       if (p.endsWith('/ZGW_SUBSCRIPTION_SPRINT3_SRV/$metadata')) return send(res, 200, '<edmx><EntityContainer><EntitySet Name="TINSet" EntityType="x"/><EntitySet Name="ZAPI_INDICTSet" EntityType="x"/><EntitySet Name="ExcludedFormSet" EntityType="x"/><EntitySet Name="ZDIGITAL_SIGNATURESet" EntityType="x"/><EntitySet Name="ZAPI_GET_INVOICESSet" EntityType="x"/><FunctionImport Name="GetEnable" ReturnType="x" m:HttpMethod="GET"/></EntityContainer></edmx>', { 'Content-Type': 'application/xml' });   // (942)
       if (/^\/sap\/opu\/odata\/IWFND\/CATALOGSERVICE;v=2\/Annotations\(/.test(p) && req.method === 'GET') { st.anno = (st.anno || 0) + 1; return send(res, 200, '<edmx:Edmx/>', { 'Content-Type': 'application/xml' }); }   // (942)
       if (p.endsWith('/$metadata')) return send(res, 200, '<edmx/>', { 'Content-Type': 'application/xml' });
+      const pm = /FormPDFSet\(FormNo='([^']+)'\)\/\$value$/.exec(p); if (pm) { st.pdfGet.push(req.method + ' ' + pm[1]); if (mode === 'pdfbad' && pm[1] === '100000000001') return send(res, 200, '<html>error</html>'); return send(res, 200, Buffer.from('%PDF-1.4\nmock ' + pm[1] + '\n%%EOF'), { 'Content-Type': 'application/pdf' }); }
+      if (req.method === 'GET' && /\/Accounts\('[^']+'\)\/FormBundles$/.test(p)) { const r = op({ method: 'GET', url: p.replace(/^\/sap\/opu\/odata\/sap\/[^/]+\//, '') + u.search, headers: req.headers, body: '' }); return send(res, r.code, JSON.stringify(r.j), { 'Content-Type': 'application/json' }); }
       if (p.endsWith('/$batch') && req.method === 'POST') {
         const ct = req.headers['content-type'] || ''; const bb = /boundary=([^;\s]+)/.exec(ct); if (!bb) return send(res, 400, 'nb');
         // نفس الترتيب: GET برّه + changeset جوه

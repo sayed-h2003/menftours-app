@@ -616,17 +616,79 @@ async function readModel(name) {
     } catch (e) { return null; }
   }, name).then((t) => { try { return t ? JSON.parse(t) : null; } catch { return null; } }).catch(() => null);
 }
-const countOf = (d) => (Array.isArray(d) ? d.length : d && typeof d === 'object' ? (Object.values(d).find(Array.isArray) || []).length : 0);
+
+// (948) صفوف الشيت من موديل الجدول نفسه (اللي زرار «حذف» والتحقق والحفظ بيشتغلوا عليه) ⇒ مصفوفة، أو null لو مش مقروء
+const SHEET = { p: 'ZVTF1_PURCHASES', s: 'ZVTF1_SALES' };
+async function sheetRows(k) {
+  const t = await page.evaluate((T) => { try { const c = sap.ui.getCore().byId('_' + T + '_table'), m = c && c.getModel && c.getModel(T + 'Model'), d = m && m.getData ? m.getData() : null; return Array.isArray(d) ? JSON.stringify(d) : null; } catch (e) { return null; } }, SHEET[k]).catch(() => null);
+  if (t) { try { return JSON.parse(t); } catch { return null; } }
+  const d = await readModel(SHEET[k] + 'Model'); return Array.isArray(d) ? d : null;
+}
+const sheetN = async (k) => { const a = await sheetRows(k); return a ? a.length : null; };
+const busyUi = () => page.evaluate(() => [...document.querySelectorAll('.sapUiLocalBusyIndicator, .sapMBusyIndicator, .sapMBusyDialog')].some((e) => e.offsetWidth || e.offsetHeight)).catch(() => false);
+// صفوف المسودة ممكن توصل بعد فتح التبويب ⇒ نستنى العدد يثبت 4 قراءات ورا بعض ومفيش مؤشر تحميل
+async function stableN(k, ms = 15000) {
+  let last = -1, same = 0;
+  await waitFor(async () => { const n = await sheetN(k); if (n !== last || (await busyUi())) { last = n; same = 0; } else same++; return same >= 3; }, ms);
+  return last < 0 ? null : last;
+}
+// (948 · طلب المالك 24/12 — المهمة #25) التطبيق **بيضيف** صفوف الملف على اللي في المسودة (push) ⇒ الفواتير اتكررت والضريبة اتضاعفت.
+//  ⇒ قبل الرفع: تحديد الكل + زرار «حذف» بتاع شريط الجدول نفسه (deleteRowsPress بيشيل من نفس المصفوفة اللي بتتحفظ) لحد ما العدد يبقى 0 — وإلا وقف من غير رفع.
+async function clearSheet(k, U) {
+  let n0 = await stableN(k);
+  if (n0 === 0 && R.bundle.mode === 'update') { await waitFor(async () => (await sheetN(k)) > 0, 8000); n0 = await stableN(k); }   // مسودة موجودة وصفوفها لسه ما ظهرتش ⇒ 8 ث كمان
+  if (n0 === null) { if (R.bundle.mode === 'update') throw new Stop('clear_failed', k + ':model'); return; }   // مسودة موجودة ومش عارفين فيها إيه ⇒ وقف · إقرار جديد ⇒ العدد بيتأكد بعد الرفع
+  U.before = n0; if (!n0) return;
+  let left = n0, r = '';
+  for (let i = 0; i < 30 && left > 0 && !timedOut; i++) {
+    r = await page.evaluate((T) => { try {
+      const t = sap.ui.getCore().byId('_' + T + '_table'); if (!t || !t.selectAll) return 'no-table';
+      const tb = t.getHeaderToolbar && t.getHeaderToolbar(), B = ((tb && tb.getContent()) || []).filter((c) => c.getIcon && c.getIcon() === 'sap-icon://delete' && c.firePress);
+      if (B.length !== 1) return 'no-button'; if (!B[0].getEnabled()) return 'disabled';
+      t.selectAll(); B[0].firePress(); return 'ok'; } catch (e) { return 'err'; } }, SHEET[k]).catch(() => 'err');
+    if (r !== 'ok') break;
+    const was = left; await waitFor(async () => { const n = await sheetN(k); return n === 0 || (n !== null && n < was); }, 5000);
+    const n = await sheetN(k); if (n === null) { r = 'model'; break; } if (n >= was) { r = 'no-effect'; break; } left = n;
+  }
+  if (left === 0) left = await stableN(k, 6000);
+  U.cleared = n0 - (left || 0);
+  if (left !== 0) throw new Stop('clear_failed', k + ':' + (r === 'ok' ? 'left' : r));
+  step('clear_' + k, true, { n: n0 }); log('cleared ' + k + ' ' + n0);
+}
+async function recheckCounts(at) {   // الشيتين لسه زي ما رفعناهم (مفيش صفوف مسودة وصلت متأخرة) ⇒ وإلا وقف
+  for (const k of ['p', 's']) { const U = R.upload[k] || {}; await waitFor(async () => (await sheetN(k)) === U.rows, 12000); const n = await sheetN(k); if (n !== U.rows && !(n === null && !U.rows)) { U.model_n = n; throw new Stop('count_mismatch', at + '-' + k + ':' + (n === null ? 'model' : n + '/' + U.rows)); } }
+}
+// أعداد وإجماليات شيت (أرقام بس): صفوف · فواتير (رقم الفاتورة + رقم تسجيل الطرف) · صافي وضريبة — إشعار الدائن (نوع 3) بيتطرح
+const numOf = (v) => Number(String(v == null ? '' : v).replace(/,/g, '')) || 0;
+function sheetStat(rows) {
+  const inv = new Set(); let net = 0, tax = 0;
+  for (const o of rows) { const sg = String(o.DOC_TYP_S || o.DOC_TYP_P || '').trim() === '3' ? -1 : 1; if (String(o.INVNUM || '').trim()) inv.add(String(o.INVNUM).trim() + '|' + String(o.CUST_REG_NO || '').trim()); net += sg * numOf(o.NET_AMM); tax += sg * numOf(o.TAX_VAL); }
+  const r2 = (x) => Math.round(x * 100) / 100; return { rows: rows.length, inv: inv.size, net: r2(net), tax: r2(tax) };
+}
+function csvObjs(txt) {   // CSV (بعلامات تنصيص) ⇒ صفوف بأسماء أكواد السطر التاني
+  const L = []; let row = [], f = '', q = false; const t = String(txt || '').replace(/^\ufeff/, '');
+  for (let i = 0; i < t.length; i++) { const c = t[i]; if (q) { if (c === '"') { if (t[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; } else if (c === '"') q = true; else if (c === ',') { row.push(f); f = ''; } else if (c === '\n') { row.push(f); L.push(row); row = []; f = ''; } else if (c !== '\r') f += c; }
+  if (f || row.length) { row.push(f); L.push(row); }
+  const D = L.filter((r) => r.some((x) => x !== '')), H = D[1] || []; return D.slice(2).map((r) => Object.fromEntries(H.map((h, i) => [h, r[i] || ''])));
+}
+async function compareSheets() {   // بعد الحفظ: اللي على الموقع قدّام اللي عندنا
+  R.cmp = {};
+  for (const k of ['s', 'p']) {
+    const ours = sheetStat(csvObjs(k === 'p' ? JOBD.csv_p : JOBD.csv_s)), a = await sheetRows(k), site = a ? sheetStat(a) : !ours.rows ? ours : null;
+    R.cmp[k] = { ours, site, cleared: (R.upload[k] && R.upload[k].cleared) || 0, ok: !!site && site.rows === ours.rows && site.inv === ours.inv && Math.abs(site.net - ours.net) <= 0.01 && Math.abs(site.tax - ours.tax) <= 0.01 };
+  }
+}
 
 // ===== الرفع =====
 async function upload(k) {   // k: 'p' (المشتريات) | 's' (المبيعات)
   curPage = 'upload-' + k; const U = R.upload[k] = {};
-  const csv = k === 'p' ? JOBD.csv_p : JOBD.csv_s, model = k === 'p' ? 'ZVTF1_PURCHASESModel' : 'ZVTF1_SALESModel';
+  const csv = k === 'p' ? JOBD.csv_p : JOBD.csv_s;
   U.rows = Math.max(0, String(csv || '').replace(/^\ufeff/, '').split(/\r?\n/).filter((x) => x.length).length - 2);
   U.tab = await clickText('tab_' + k, k === 'p' ? /^(?:\S+\s)?(المشتريات|Purchases?)(?:\s\S+)?$/i : /^(?:\S+\s)?(المبيعات|Sales)(?:\s\S+)?$/i, { sel: '[role="tab"], .sapMITBFilter, .sapMITBItem, button, a', wait: 15000 });
   if (!U.tab) throw new Stop('no_tab', k);
   await sleep(800 * MS);
-  const before = countOf(await readModel(model));
+  await clearSheet(k, U);
+  const before = (await sheetN(k)) || 0;
   U.btn = await clickText('up_' + k, /^(تحميل|Upload|استيراد|Import)$/i, { wait: 10000 });
   if (!U.btn) throw new Stop('no_upload_btn', k);
   const dlg = await waitFor(lastDialog, 10000);
@@ -646,9 +708,10 @@ async function upload(k) {   // k: 'p' (المشتريات) | 's' (المبيع�
     return dlg && !(await dlg.isVisible().catch(() => false)) ? { closed: true } : null; }, 20000);
   if (res && res.enc) { U.rejected = res.enc; const ld = await lastDialog(); const cb = ld && (await findText(/^(موافق|OK|إغلاق|Close)$/i, { scope: ld, danger: null })); if (cb) await cb.el.click({ timeout: 4000 }).catch(() => {}); throw new Stop('upload_rejected', k + ':' + res.enc.slice(0, 50)); }
   U.closed = !!(res && res.closed);
-  const after = await waitFor(async () => { const c = countOf(await readModel(model)); return c !== before || c === U.rows ? { c } : null; }, 8000);
-  U.model_n = after ? after.c : null;   // null = الموديل مش متاح بالاسم ده (التأكيد في أول تشغيل)
-  if (U.model_n !== null && U.model_n !== U.rows) U.warn = 'count-mismatch';
+  // (948) لازم عدد صفوف الموقع = صفوف الملف، ويفضل ثابت ⇒ وإلا وقف قبل «التحقق» والحفظ
+  await waitFor(async () => { const n = await sheetN(k); return n === U.rows || (n !== null && n > before && n !== U.rows); }, 20000);
+  U.model_n = await stableN(k, 8000);
+  if (U.model_n !== U.rows && !(U.model_n === null && !U.rows)) throw new Stop('count_mismatch', k + ':' + (U.model_n === null ? 'model' : U.model_n + '/' + U.rows));
   step('upload_' + k, true, { n: U.rows, m: U.model_n });
 }
 
@@ -688,6 +751,7 @@ async function fillSigner(sig) {
 // ===== التحقق + الحفظ =====
 async function validate() {
   curPage = 'validate'; NET.rule01 = null;
+  await recheckCounts('validate');
   const ok = await clickText('validate', /^(التحقق|تحقق|التحقق من البيانات|Validate|Check)$/i, { wait: 10000 });
   if (!ok) throw new Stop('no_validate_btn');
   const r = await waitFor(() => NET.rule01, 60000);
@@ -725,6 +789,7 @@ async function confirmIfAsked() {   // تأكيد الحفظ (MessageBox) — م
   await y.el.click({ timeout: 5000 }).catch(() => {}); R.ui.confirm = y.text; return true;
 }
 async function saveDraft() {
+  await recheckCounts('save');
   curPage = 'save'; NET.save = null; NET.saveErr = null; const wb0 = WRITE_BLOCKED; SAVE_WAIT.on = true;
   try {
     const ok = await clickText('save', /^(حفظ|حفظ كمسودة|حفظ مسودة|حفظ المسودة|Save|Save as draft|Save draft)$/i, { wait: 10000 });
@@ -755,7 +820,8 @@ function parseFD(arr) {
     const it = lc(it0), g = String(it.TABLEFORM || it.FORMID || '').slice(0, 40); if (!/^VTF3/i.test(g)) continue;   // سطور ZVTF1_* (فيها بيانات العملاء) ما بتتقريش
     const data = Array.isArray(it.DATA) ? it.DATA : [];
     const f = {}; for (const d0 of data.slice(0, 200)) { const d = lc(d0); const k = String(d.FIELDNAME || '').slice(0, 40); if (!/^[\w.-]+$/.test(k)) continue; f[k] = PRIV_RX.test(k) ? { filled: String(d.FIELDVALUE == null ? '' : d.FIELDVALUE).trim() !== '' } : fieldVal(d.FIELDVALUE); n++; }
-    if (!it.TABLEFORM || g === String(it.FORMID || '')) Object.assign(out.main, f);
+    if ((!it.TABLEFORM || g === String(it.FORMID || '')) && !/^VTF3T_/i.test(g)) for (const [k, v] of Object.entries(f)) {   // (948) الموقع الحقيقي بيرجّع خانات الجداول جوه VTF3 نفسه — أكتر من فئة ⇒ نفس الخانة بتتكرر ⇒ بتتجمع
+      if (typeof v === 'number' && typeof out.main[k] === 'number' && /^A_0(20|22|24|26|34|36|38|40)_/.test(k)) out.main[k] = Math.round((out.main[k] + v) * 100) / 100; else out.main[k] = v; }
     else (out.tables[g] = out.tables[g] || []).push({ i: String(it.FIELDINDEX || '').slice(0, 6), f });
   }
   out.n = n; return out;
@@ -810,6 +876,47 @@ async function doLogout() {
   log('logout verified=' + R.logout.verified);
 }
 
+// ===== (948) «الإقرارات المقدّمة»: قايمة النماذج VTF1 المتقدّمة + PDF كل واحد (زرار «طباعة النموذج (PDF)» = GET FormPDFSet(FormNo='…')/$value) — قراءة بس =====
+const PDF_MAX = 12, PDF_BYTES = 2500000;
+const sapDate = (v) => { const m = /^\/Date\((-?\d+)/.exec(String(v || '')); const d = m ? new Date(Number(m[1])) : /^\d{4}[-\/]\d{2}[-\/]\d{2}/.test(String(v || '')) ? new Date(String(v).slice(0, 10).replace(/\//g, '-') + 'T00:00:00Z') : null; return d && !isNaN(d) ? d.toISOString().slice(0, 10) : null; };
+async function pageGet(url, bin) {   // GET من جوه الصفحة (بيعدّي على الحارس) ⇒ {st, t} أو {st, len, b64}
+  return page.evaluate(async ([u, b, mx]) => { try { const r = await fetch(u, { headers: { Accept: b ? 'application/pdf' : 'application/json' }, credentials: 'same-origin' }); if (!b) return { st: r.status, t: await r.text() };
+    const a = new Uint8Array(await r.arrayBuffer()); if (r.status !== 200 || a.length > mx) return { st: r.status, len: a.length };
+    let s = ''; for (let i = 0; i < a.length; i += 0x8000) s += String.fromCharCode.apply(null, a.subarray(i, i + 0x8000)); return { st: 200, len: a.length, b64: btoa(s) }; } catch (e) { return { st: 0 }; } }, [url, !!bin, PDF_BYTES]).catch(() => ({ st: 0 }));
+}
+async function filedPdfs() {
+  curPage = 'filed'; const P = R.pdf = { n: 0, got: 0, fail: 0, left: 0, list: [] };
+  if (!(await waitFor(() => ACCT, 8000))) {   // الحساب: من عدّادات الصفحة الرئيسية، وإلا من كارت الالتزامات (الحساب واحد لكل الصفوف)
+    if (!(await clickOblTile())) throw new Stop('unexpected', 'no-obligations-tile');
+    await waitFor(() => NET.obl, 30000); if (!ACCT) pinAcctFromObl(NET.obl);
+    if (!ACCT) { await switchOblFilterAll(); if (!ACCT) pinAcctFromObl(NET.obl); }
+    if (!ACCT) throw new Stop('unexpected', 'no-account');
+  }
+  const base = "/sap/opu/odata/sap/ERP_FMCA_MC_SRV/Accounts('" + ACCT + "')/FormBundles?$format=json&$filter=FormBundleTypeID%20eq%20%27VTF1%27", F = '&$select=FormBundleID,FormBundleTypeID,PeriodID,StatusID,StatusText,ReceiptDate,AccountID';
+  let r = await pageGet(base + F); if (r.st !== 200) { P.sel = r.st; r = await pageGet(base); }
+  const d = r.st === 200 ? odataD(r.t) : null; if (!d || !Array.isArray(d.results)) throw new Stop('pdf_list', 'http-' + r.st);
+  P.seen = d.results.length; P.sts = [...new Set(d.results.map((b) => String(b.StatusID || '').slice(0, 16)))].slice(0, 10);
+  const L = d.results.filter((b) => String(b.FormBundleTypeID || 'VTF1').toUpperCase() === 'VTF1' && b.StatusID && !/DRAFT/i.test(b.StatusID) && /^[A-Za-z0-9]{1,12}$/.test(String(b.FormBundleID || '')) && /^(0[1-9]|1[0-2])\d{2}$/.test(String(b.PeriodID || '')) && (!b.AccountID || String(b.AccountID) === ACCT))
+    .map((b) => ({ id: String(b.FormBundleID), ym: '20' + String(b.PeriodID).slice(2) + '-' + String(b.PeriodID).slice(0, 2), st: String(b.StatusID).slice(0, 30), txt: String(b.StatusText || '').slice(0, 60), at: sapDate(b.ReceiptDate) }))
+    .sort((a, b) => (a.ym === b.ym ? (a.id < b.id ? 1 : -1) : a.ym < b.ym ? 1 : -1)).slice(0, 200);
+  P.n = L.length; if (!L.length) throw new Stop('no_filed', '');
+  const put = await rpcR('vat_filed_put', { p_job: JOB, p_rows: L }); if (!put || !put.data || put.data.ok !== true) throw new Stop('error', 'put:' + String((put && put.data && put.data.err) || (put && put.status)).slice(0, 20));
+  step('filed_list', true, { n: L.length });
+  const have = new Set((put.data.have || []).map(String)), todo = L.filter((x) => !have.has(x.id)); GCFG.pdfIds = new Set(L.map((x) => x.id));
+  for (const x of todo.slice(0, PDF_MAX)) {
+    if (timedOut || Date.now() - T0 > 8 * 60e3) break;
+    const g = await pageGet("/sap/opu/odata/sap/ZGW_SEARCHHELPS_MCF_SRV/FormPDFSet(FormNo='" + x.id + "')/$value", true);
+    let why = g.st !== 200 ? 'http-' + g.st : !g.b64 ? 'too-big' : Buffer.from(g.b64.slice(0, 12), 'base64').toString('latin1').startsWith('%PDF') ? '' : 'not-pdf';
+    if (!why) { const w = await rpcR('vat_filed_pdf', { p_job: JOB, p_form: x.id, p_b64: g.b64 }); if (!w || !w.data || w.data.ok !== true) why = 'db-' + String((w && w.data && w.data.err) || (w && w.status)).slice(0, 12); }
+    P.list.push({ ym: x.ym, kb: Math.round((g.len || 0) / 1024), ...(why ? { why } : {}) }); if (why) P.fail++; else P.got++;
+    if (why === 'db-quota') break;
+    await sleep(500 * MS);
+  }
+  P.left = Math.max(0, todo.length - P.got - P.fail);
+  step('filed_pdf', !P.fail, { n: P.got });
+  if (todo.length && !P.got) throw new Stop('pdf_failed', (P.list[0] && P.list[0].why) || '');
+}
+
 // ===== التقرير =====
 function scrubDeep(obj) {
   let n = 0; const list = [...SECRETS].filter((x) => x && x.length >= 4).sort((a, b) => b.length - a.length);
@@ -830,12 +937,15 @@ const STOP_AR = { login_failed: 'الدخول فشل — الموقع قال ا�
   guard_blocked: 'الحارس منع طلب كتابة مش مسموح — وقف', confirm_danger: 'رسالة على الموقع مش رسالة حفظ مسودة (أو فيها تقديم/إرسال/اعتماد) — ما اتداسش عليها ووقف', no_tab: 'تبويب المبيعات/المشتريات مش ظاهر', no_upload_btn: 'زرار «تحميل» مش ظاهر', no_file_input: 'خانة اختيار الملف مش ظاهرة', no_rise_btn: 'زرار «تحميل» جوه نافذة «تحديد ملف» مش ظاهر',
   upload_rejected: 'الموقع رفض ملف الشيت (الترميز/الشكل) — وقف قبل التحقق', site_message: 'الموقع عرض رسالة بعد اختيار النموذج (تجديد الخدمة / أكتر من نموذج للفترة) — وقف من غير ضغط',
   no_validate_btn: 'زرار «التحقق» مش ظاهر', validate_timeout: 'رد «التحقق» ما وصلش', validate_failed: '«التحقق» رجع خطأ', no_save_btn: 'زرار «حفظ» مش ظاهر', save_timeout: 'رد الحفظ ما وصلش', save_failed: 'الحفظ فشل', save_status: 'الحفظ رجع حالة غير المسودة',
+  clear_failed: 'المسودة على الموقع فيها صفوف قديمة وما اتمسحتش كلها — وقف من غير رفع ولا حفظ', count_mismatch: 'عدد الصفوف على الموقع مش زي الملف بعد الرفع — وقف قبل الحفظ', no_filed: 'مفيش إقرارات ض.ق.م متقدّمة ظاهرة على الموقع', pdf_list: 'قايمة النماذج ما اتقريتش من الموقع', pdf_failed: 'ولا ملف PDF اتجاب من الموقع',
   unexpected: 'شكل الموقع مختلف عن المتوقع', timeout: 'المهلة خلصت', error: 'خطأ غير متوقع' };
 function summary(st, stop) {
   const lo = R.logout.verified === 'yes' ? 'خرج ✓' : 'خرج (' + (R.logout.verified || '?') + ')';
-  if (st === 'done') return ['دخل ✓', 'رفع المشتريات ' + (R.upload.p ? R.upload.p.rows : 0) + ' + المبيعات ' + (R.upload.s ? R.upload.s.rows : 0), '«التحقق» ✓ (' + R.msgs.length + ' رسالة)',
+  if (R.kind === 'pdf' && st === 'done') return ['دخل ✓', 'إقرارات متقدّمة ' + R.pdf.n, 'PDF جديد ' + R.pdf.got, R.pdf.fail ? 'ما اتجابش ' + R.pdf.fail : '', R.pdf.left ? 'باقي ' + R.pdf.left + ' (اضغط «تحديث» تاني)' : '', lo].filter(Boolean).join(' · ');
+  const cs = (k, n) => { const c = R.cmp && R.cmp[k]; return c ? n + ' ' + c.ours.rows + ' صف / ' + c.ours.inv + ' فاتورة ' + (c.ok ? '✓ زي الموقع' : '⚠ مختلف عن الموقع') + (c.cleared ? ' (اتمسح ' + c.cleared + ' صف قديم)' : '') : ''; };
+  if (st === 'done') return ['دخل ✓', cs('s', 'المبيعات'), cs('p', 'المشتريات'), '«التحقق» ✓ (' + R.msgs.length + ' رسالة)',
     R.sig && R.sig.on ? (R.sig.miss.length ? 'بيانات الموقّع ناقص منها ' + R.sig.miss.length : 'بيانات الموقّع اتكتبت ✓') : 'بيانات الموقّع مش متسجلة في البرنامج',
-    'اتحفظت مسودة ✓' + (R.save.mode === 'update' ? ' (تعديل المسودة الموجودة)' : ''), lo, 'التقديم خطوتك على الموقع'].join(' · ');
+    'اتحفظت مسودة ✓' + (R.save.mode === 'update' ? ' (تعديل المسودة الموجودة)' : ''), lo, 'التقديم خطوتك على الموقع'].filter(Boolean).join(' · ');
   return [(STOP_AR[stop] || stop) + (R.stop && R.stop.detail && stop !== 'already_filed' ? ' (' + String(R.stop.detail).slice(0, 40) + ')' : ''), R.login.st === 'ok' ? 'دخل ✓' : '', lo].filter(Boolean).join(' · ');
 }
 
@@ -844,7 +954,8 @@ async function main() {
   if (!SB_URL || !SB_KEY || !(JOB > 0)) { log('missing env'); return 2; }
   const c = await rpc('vat_job_claim', { p_id: JOB, p_run: 'gh:' + String(env.GITHUB_RUN_ID || 'local').slice(0, 40) });
   if (!c.ok || !c.data || c.data.ok !== true) { log('skip: ' + String((c.data && c.data.err) || c.status).slice(0, 40)); return 1; }
-  JOBD = c.data; PID = String(JOBD.period_id || ''); GCFG.period = PID; R.period_id = PID; R.ym = String(JOBD.ym || ''); R.rin = tail4(JOBD.rin); addSecret(JOBD.rin);
+  JOBD = c.data; R.kind = JOBD.kind === 'pdf' ? 'pdf' : 'vat'; const PDF = R.kind === 'pdf'; GCFG.pdf = PDF;   // (948) pdf = قراءة بس: الحارس بيمنع أي كتابة
+  PID = String(JOBD.period_id || ''); GCFG.period = PID; R.period_id = PID; R.ym = String(JOBD.ym || ''); R.rin = tail4(JOBD.rin); addSecret(JOBD.rin);
   // قيم العملاء/الموردين من الملفين ⇒ بتتشال من أي نص (اسم · تسجيل · ملف · عنوان · هوية · موبيل)
   for (const csv of [JOBD.csv_s, JOBD.csv_p]) String(csv || '').split(/\r?\n/).slice(2).forEach((ln) => { const v = ln.split(','); [4, 5, 6, 7, 8, 9].forEach((i) => addSecret((v[i] || '').replace(/^"|"$/g, ''), 5)); });
   let st = 'done', stop = '';
@@ -853,7 +964,7 @@ async function main() {
   const hard = setTimeout(() => { log('hard timeout'); process.exit(3); }, LIMIT + 120e3);
   process.on('SIGTERM', () => { timedOut = true; }); process.on('SIGINT', () => { timedOut = true; });
   try {
-    if (!/^\d{4}$/.test(PID) || !/^\d{4}-\d{2}$/.test(R.ym)) throw new Stop('unexpected', 'bad-period');
+    if ((!PDF && !/^\d{4}$/.test(PID)) || !/^\d{4}-\d{2}$/.test(R.ym)) throw new Stop('unexpected', 'bad-period');
     const cr = await rpc('vat_cred', { p_job: JOB });
     if (!cr.data || cr.data.ok !== true) throw new Stop('no_cred', String((cr.data && cr.data.err) || cr.status).slice(0, 20));
     const user = String(cr.data.user || ''), pw = String(cr.data.pw || ''); cr.data.user = null; cr.data.pw = null; const SIG = cr.data.sig && typeof cr.data.sig === 'object' ? cr.data.sig : null; cr.data.sig = null;
@@ -874,6 +985,8 @@ async function main() {
     const gate = () => { if (WRITE_BLOCKED) throw new Stop('guard_blocked', TRIP || curPage); };   // أي كتابة اتمنعت ⇒ وقف قبل الخطوة الجاية
     await doLogin(user, pw); step('login', true);
     await appReady(); gate();
+    if (PDF) { await filedPdfs(); gate(); R.result = 'pdf_done'; }
+    else {
     await openPeriod(); gate();
     await checkBundle(); gate();
     await upload('p'); gate();
@@ -881,8 +994,10 @@ async function main() {
     await fillSigner(SIG); gate();
     await validate(); gate();
     await saveDraft();
+    await compareSheets();
     await readSite();
     R.result = 'draft_saved';
+    }
     if (WRITE_BLOCKED) throw new Stop('guard_blocked', TRIP || 'after');
   } catch (e) {
     st = 'failed';

@@ -585,5 +585,16 @@ console.log('▶ (V4.942 · vat942) تسجيل المالك 23/12 — قراءا
   ok(!get(ANNO.replace('$value', '$value/x')).ok && !G.check({ method: 'GET', url: SITE + ANNO, headers: { 'X-HTTP-Method': 'DELETE' }, body: null }).ok, 'لاحقة/X-HTTP-Method على annotations ⇒ ممنوع');
 }
 
+{ // (948) FormPDFSet: GET بالشكل المضبوط · مهمة الطباعة بس · ومهمة الطباعة ما بتكتبش
+  const SHp = '/sap/opu/odata/sap/ZGW_SEARCHHELPS_MCF_SRV/', ERPp = '/sap/opu/odata/sap/ERP_FMCA_MC_SRV/', F = "FormPDFSet(FormNo='100000000001')/$value";
+  const C = { site: G.SITE_HOSTS, auth: G.AUTH_HOSTS, requireAcct: true, acct: '7000123456', period: '1126', pdf: true, pdfIds: new Set(['100000000001']), sets: { ZGW_SEARCHHELPS_MCF_SRV: new Set(['FormPDFSet']), ERP_FMCA_MC_SRV: new Set(['FormPDFSet']) } };
+  const c = (m, u, cfg = C, body = null, headers = {}) => G.check({ method: m, url: 'https://' + G.SITE_HOSTS[0] + (G.SITE_HOSTS[0].includes(':') ? '' : ':44300') + u, headers, body }, cfg);
+  ok(c('GET', SHp + F).ok && c('GET', SHp + F).rule === 'direct:pdf-read', 'PDF النموذج GET مسموح في مهمة الطباعة ' + c('GET', SHp + F).rule);
+  ok(!c('GET', SHp + F, { ...C, pdf: false }).ok && !c('GET', SHp + F, { ...C, pdfIds: new Set() }).ok, 'برّه مهمة الطباعة أو رقم مش في القايمة ⇒ ممنوع');
+  for (const [m, u] of [['HEAD', SHp + F], ['POST', SHp + F], ['GET', ERPp + F], ['GET', SHp + F + '?x=1'], ['GET', SHp + 'FormPDFSet'], ['GET', SHp + "FormPDFSet('100000000001')/$value"], ['GET', SHp + "FormPDFSet(FormNo='100000000001')"], ['GET', SHp + "FormPDFSet(FormNo='1000000000011')/$value"]]) ok(!c(m, u).ok, m + ' ' + u.slice(-45) + ' ⇒ ممنوع');
+  const w = c('POST', ERPp + "Accounts('7000123456')/FormBundles", C, JSON.stringify({ d: { FormBundleID: '', FormData: '[]', AccountID: '7000123456', FormBundleTypeID: 'VTF1', StatusID: 'DRAFT', PeriodID: '1126' } }), { 'content-type': 'application/json' });
+  ok(!w.ok && /pdf-readonly/.test(w.rule), 'مهمة الطباعة: حتى حفظ مسودة ⇒ ممنوع ' + w.rule);
+}
+
 console.log(fails ? 'FAIL ' + fails + '/' + n : 'ALL OK (' + n + ')');
 process.exit(fails ? 1 : 0);
