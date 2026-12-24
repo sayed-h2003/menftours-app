@@ -22,7 +22,7 @@ public sealed class CloudSync
         using var api = new CloudApi(_cfg);
         var auth = new MirrorAuth(api, _sec, secretsSave, _log);
         var src = new CloudDeltaSource(api, auth, _log);
-        bool schemaDone = false; int seedRows = 0, left = 0, days = 0; SchemaSync.Result? ss = null; var rightsDone = false;
+        bool schemaDone = false; int seedRows = 0, left = 0, days = 0; SchemaSync.Result? ss = null; var rightsDone = false; var seedErr = new List<string>();
         try
         {
             if (withSchema && _cfg.SchemaFromCloud && await StateAsync("schema_seed") == null)
@@ -34,6 +34,7 @@ public sealed class CloudSync
                 await SetStateAsync("schema_sync", new { at = DateTime.UtcNow, ver = cloudVer });
                 schemaDone = true;
             }
+            rightsDone = await PullRightsAsync(src, ct);   // (0.2.3) قبل البيانات: لو البذرة أو الفرق وقفوا، الصلاحيات تكون وصلت والشاشات تفتح باللي موجود
             var tables = await src.SeedTablesAsync(ct);
             if (await StateAsync("sync_cursor") == null && src.AsOf is DateOnly asOf)
             {
@@ -51,8 +52,8 @@ public sealed class CloudSync
                     var st = await StateAsync("seed:" + t);
                     if (st != null && st.Contains("\"done\":true")) continue;
                     if (budget - seedRows <= 0) { left++; continue; }
-                    var (n, done) = await ds.SeedTableAsync(src, t, Math.Max(1, budget - seedRows), 500, ct);
-                    seedRows += n; if (!done) left++;
+                    try { var (n, done) = await ds.SeedTableAsync(src, t, Math.Max(1, budget - seedRows), 500, ct); seedRows += n; if (!done) left++; }
+                    catch (PostgresException e) { left++; seedErr.Add(t + ": " + e.SqlState + " " + e.MessageText); _log("بذرة " + t + " وقفت (نكمل الباقي): " + e.SqlState + " " + e.MessageText); }   // جدول واحد ما يوقفش الباقي — والفرق اليومي يفضل مستني لحد ما يخلص
                 }
                 if (left > 0) _log($"البذرة: {seedRows} صف في الجولة دي · {left} جدول لسه (تكمل في المزامنة الجاية)");
             }
@@ -72,11 +73,12 @@ public sealed class CloudSync
             }
             if (!rightsDone) await PullRightsAsync(src, ct);   // كل مزامنة (نداء واحد): صلاحية اتسحبت أونلاين ما تفضلش مفتوحة هنا لحد تطابق البنية
             await DbInit.EnsureLocalAsync(_cfg, _sec);
-            return new Result(schemaDone, seedRows, left, days, src.Calls, null, ss);
+            return new Result(schemaDone, seedRows, left, days, src.Calls, seedErr.Count == 0 ? null : $"{seedErr.Count} جدول ما اتنقلش: " + string.Join(" · ", seedErr.Take(3)), ss);
         }
         catch (Exception e)
         {
             _log("المزامنة السحابية: " + e.Message);
+            if (!rightsDone && e is PostgresException) try { await PullRightsAsync(src, ct); } catch (Exception e3) { _log("صلاحيات السحابة: " + e3.Message); }
             try { await DbInit.EnsureLocalAsync(_cfg, _sec); } catch (Exception e2) { _log("قفل الصلاحيات: " + e2.Message); }   // وقفت في النص ⇒ اللي اتعمل ياخد نفس القفل
             return new Result(schemaDone, seedRows, left, days, src.Calls, e.Message, ss);
         }

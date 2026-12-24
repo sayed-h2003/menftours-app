@@ -93,7 +93,9 @@ public class DeltaSyncDbTests : IAsyncLifetime
         await new NpgsqlCommand(@"create schema if not exists mirror;
             create table if not exists mirror.state (k text primary key, v jsonb not null, at timestamptz not null default now());
             create table if not exists mirror.sync_log (id bigserial primary key, at timestamptz not null default now(), day date, kind text, puts int, dels int, skipped int, ms int, note text);
-            drop table if exists public.t_sync_pk, public.t_sync_nopk, public.t_sync_excl, public.t_sync_pk2;
+            drop table if exists public.t_sync_pk, public.t_sync_nopk, public.t_sync_excl, public.t_sync_pk2, public.t_sync_ident, public.t_sync_ident2;
+            create table public.t_sync_ident (id bigint generated always as identity primary key, name text);
+            create table public.t_sync_ident2 (code text primary key, n bigint generated always as identity, name text);
             create table public.t_sync_pk (id bigint primary key, name text, amt numeric(18,2), tags jsonb, updated_at timestamptz default now());
             create table public.t_sync_pk2 (a text not null, b int not null, v text, primary key (a, b));
             create table public.t_sync_nopk (code text, label text);
@@ -106,7 +108,7 @@ public class DeltaSyncDbTests : IAsyncLifetime
     {
         if (Conn == null) return;
         await using var c = new NpgsqlConnection(Conn); await c.OpenAsync();
-        await new NpgsqlCommand("drop table if exists public.t_sync_pk, public.t_sync_nopk, public.t_sync_excl, public.t_sync_pk2; drop function if exists public.t_sync_boom(); delete from mirror.state where k = 'sync_cursor' or k like 'seed:t_sync%'", c).ExecuteNonQueryAsync();
+        await new NpgsqlCommand("drop table if exists public.t_sync_pk, public.t_sync_nopk, public.t_sync_excl, public.t_sync_pk2, public.t_sync_ident, public.t_sync_ident2; drop function if exists public.t_sync_boom(); delete from mirror.state where k = 'sync_cursor' or k like 'seed:t_sync%'", c).ExecuteNonQueryAsync();
     }
     static JsonElement J(string s) => JsonDocument.Parse(s).RootElement;
     async Task<T> Scalar<T>(string sql) { await using var c = new NpgsqlConnection(Conn); await c.OpenAsync(); return (T)(await new NpgsqlCommand(sql, c).ExecuteScalarAsync())!; }
@@ -164,6 +166,23 @@ public class DeltaSyncDbTests : IAsyncLifetime
         Assert.Equal(25, n2); Assert.True(done2); Assert.Equal(45L, await Scalar<long>("select count(*) from public.t_sync_pk"));
         var (n3, done3) = await ds.SeedTableAsync(src, "t_sync_pk", maxRows: 1000, page: 10);  // خلصت ⇒ ولا حاجة
         Assert.Equal(0, n3); Assert.True(done3);
+        Directory.Delete(dir, true);
+    }
+    // (0.2.3) 428C9: جداول identity GENERATED ALWAYS كانت بتوقف البذرة والفرق
+    [SkippableFact]
+    public async Task IdentityAlwaysTablesSeedAndDelta()
+    {
+        Skip.If(Conn == null, "SMM_TEST_CONN not set");
+        var dir = Path.Combine(Path.GetTempPath(), "smm_ident_" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(dir);
+        File.WriteAllText(Path.Combine(dir, "seed_t_sync_ident.json"), @"[{""k"":""7"",""r"":{""id"":7,""name"":""س""}},{""k"":""9"",""r"":{""id"":9,""name"":""ص""}}]");
+        File.WriteAllText(Path.Combine(dir, "seed_t_sync_ident2.json"), @"[{""k"":""a"",""r"":{""code"":""a"",""n"":55,""name"":""س""}}]");
+        var ds = new DeltaSync(Conn!, Array.Empty<string>(), _log.Add); var src = new FileDeltaSource(dir);
+        Assert.Equal((2, true), await ds.SeedTableAsync(src, "t_sync_ident")); Assert.Equal((1, true), await ds.SeedTableAsync(src, "t_sync_ident2"));
+        Assert.Equal("7,9", await Scalar<string>("select string_agg(id::text, ',' order by id) from public.t_sync_ident")); Assert.Equal(55L, await Scalar<long>("select n from public.t_sync_ident2"));
+        var s = await ds.ApplyDeltaAsync(J(@"{""put"":[{""t"":""t_sync_ident"",""k"":""7"",""r"":{""id"":7,""name"":""جديد""}},{""t"":""t_sync_ident"",""k"":""12"",""r"":{""id"":12,""name"":""ع""}},
+            {""t"":""t_sync_ident2"",""k"":""a"",""r"":{""code"":""a"",""n"":55,""name"":""جديد""}}],""end"":[{""t"":""t_sync_ident"",""k"":""9""}]}"), new DateOnly(2026, 12, 21));
+        Assert.Equal(3, s.Puts); Assert.Equal("7جديد,12ع", await Scalar<string>("select string_agg(id || name, ',' order by id) from public.t_sync_ident"));
+        Assert.Equal("55جديد", await Scalar<string>("select n || name from public.t_sync_ident2"));   // upsert من غير end ما بيلمسش عمود always
         Directory.Delete(dir, true);
     }
     static string Md5(string s) => Convert.ToHexString(System.Security.Cryptography.MD5.HashData(System.Text.Encoding.UTF8.GetBytes(s))).ToLowerInvariant();

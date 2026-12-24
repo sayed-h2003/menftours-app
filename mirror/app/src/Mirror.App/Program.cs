@@ -329,7 +329,7 @@ sealed class MainForm : Form
                 if (!_online.Online && !await _online.CheckAsync()) { Log(manual ? "المزامنة: أوفلاين دلوقتي — هتتعمل أول ما النت يرجع" : "المزامنة الليلية: أوفلاين — اتأجّلت"); return; }
                 var r = await new CloudSync(_cfg, _sec, Log).RunAsync(SaveSecrets, seedBudget: manual ? _cfg.SeedRowsPerRun * 3 : null, cloudVer: _online.CloudVersion);
                 if (r.Error == null) { _state.LastSync = Scheduler.NowCairo().ToString("yyyy-MM-dd HH:mm"); var di = new DbInit(_cfg, _sec, Log); await di.MarkSyncAsync(_state.LastSync); _state.RightsKnown = await di.RightsKnownAsync(); Log($"المزامنة ✓ بذرة {r.SeedRows} صف · {r.Days} يوم فرق · {r.Calls} نداء" + (r.SeedTablesLeft > 0 ? $" · {r.SeedTablesLeft} جدول لسه" : "") + (r.Schema != null ? $" · مخطط: {r.Schema.Changed} متغيّر/{r.Schema.Failed} فشل" : "")); if (r.Schema != null) { _state.SqlFailed = r.Schema.Failed; _state.UpdateNote = r.Schema.Failed > 0 ? "مخطط: " + string.Join(" · ", r.Schema.Failures.Take(2)) : _state.UpdateNote; } if (_cfg.BackupAfterSync && !manual) _ = RunBackupAsync(false); _ = RunUpdateAsync("بعد المزامنة"); }
-                else if (manual && !_quit) Theme.Ask(this, r.Error, "المزامنة", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                else { try { _state.RightsKnown = await new DbInit(_cfg, _sec, Log).RightsKnownAsync(); } catch { } if (manual && !_quit) Theme.Ask(this, r.Error, "المزامنة", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
                 return;
             }
             await RunFileSyncAsync(manual);

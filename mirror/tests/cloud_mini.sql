@@ -21,7 +21,7 @@ insert into cloud.ddl values
  ('tables', 'app_secrets', E'create table if not exists public.app_secrets (\n  k text not null,\n  v text,\n  constraint app_secrets_pkey primary key (k)\n);\nalter table public.app_secrets enable row level security;'),
  ('tables', 'data_versions', E'create table if not exists public.data_versions (\n  group_name text not null primary key,\n  token text,\n  updated_at timestamp with time zone default now()\n);'),
  ('tables', 'demo_login', E'create table if not exists public.demo_login (\n  name text not null primary key,\n  title text,\n  hash text not null\n);\nalter table public.demo_login enable row level security;'),
- ('tables', 'demo_people', E'create table if not exists public.demo_people (\n  id bigint not null primary key,\n  name text not null,\n  phone text,\n  kind demo_kind default ''a''::demo_kind not null\n);'),
+ ('tables', 'demo_people', E'create table if not exists public.demo_people (\n  id bigint generated always as identity not null primary key,\n  name text not null,\n  phone text,\n  kind demo_kind default ''a''::demo_kind not null\n);'),
  ('tables', 'demo_notes', E'create table if not exists public.demo_notes (\n  id bigint default nextval(''demo_note_seq''::regclass) not null primary key,\n  person_id bigint not null,\n  body text,\n  amount numeric(12,2) default 0 not null\n);'),
  ('idx', 'demo_people_name', 'create index if not exists demo_people_name on public.demo_people using btree (name);'),
  ('views', 'demo_totals', 'create or replace view public.demo_totals as select person_id, sum(amount) as total from public.demo_notes group by person_id'),

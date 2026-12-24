@@ -42,7 +42,7 @@ public sealed record SyncStats(int Puts, int Deletes, int Skipped, int Tables, i
 public sealed class DeltaSync
 {
     readonly string _conn; readonly HashSet<string> _exclude; readonly Action<string> _log;
-    readonly Dictionary<string, (string[] pk, string[] cols)> _meta = new();
+    readonly Dictionary<string, (string[] pk, string[] cols, string[] ident)> _meta = new();
     public DeltaSync(string connString, IEnumerable<string> excludeTables, Action<string> log) { _conn = connString; _exclude = new(excludeTables, StringComparer.Ordinal); _log = log; }
 
     public static string Conn(MirrorConfig cfg, LocalSecrets sec) => $"Host=127.0.0.1;Port={cfg.PgPort};Database={cfg.DbName};Username=mirror;Password={sec.MirrorPw};Include Error Detail=true;Command Timeout=600";
@@ -145,21 +145,23 @@ public sealed class DeltaSync
     static async Task Exec(NpgsqlConnection c, NpgsqlTransaction tx, string sql) { await using var cmd = new NpgsqlCommand(sql, c, tx); await cmd.ExecuteNonQueryAsync(); }
     static string Q(string ident) => "\"" + ident.Replace("\"", "\"\"") + "\"";
 
-    async Task<(string[] pk, string[] cols)?> MetaAsync(NpgsqlConnection c, NpgsqlTransaction tx, string t)
+    async Task<(string[] pk, string[] cols, string[] ident)?> MetaAsync(NpgsqlConnection c, NpgsqlTransaction tx, string t)
     {
         if (_meta.TryGetValue(t, out var m)) return m;
         await using var cmd = new NpgsqlCommand(@"select coalesce((select array_agg(a.attname::text order by array_position(i.indkey::int2[], a.attnum)) from pg_index i join pg_attribute a on a.attrelid = i.indrelid and a.attnum = any (i.indkey) where i.indrelid = c.oid and i.indisprimary), '{}'),
-                 (select array_agg(a.attname::text order by a.attnum) from pg_attribute a where a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped and a.attgenerated = '')
+                 (select array_agg(a.attname::text order by a.attnum) from pg_attribute a where a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped and a.attgenerated = ''),
+                 coalesce((select array_agg(a.attname::text) from pg_attribute a where a.attrelid = c.oid and a.attidentity = 'a' and not a.attisdropped), '{}')
             from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and c.relname = $1", c, tx);
         cmd.Parameters.AddWithValue(t);
         await using var r = await cmd.ExecuteReaderAsync();
         if (!await r.ReadAsync()) return null;
-        var meta = ((string[])r[0], (string[])r[1]); _meta[t] = meta; return meta;
+        var meta = ((string[])r[0], (string[])r[1], (string[])r[2]); _meta[t] = meta; return meta;
     }
 
     /// <summary>upsert بالجملة: jsonb_populate_recordset على مصفوفة الصفوف (بس الأعمدة الموجودة محلياً — الزيادة بتتجاهل) + on conflict (pk) do update.</summary>
-    static async Task<int> UpsertAsync(NpgsqlConnection c, NpgsqlTransaction tx, string t, (string[] pk, string[] cols) meta, IEnumerable<JsonElement> rows, List<string> notes)
+    static async Task<int> UpsertAsync(NpgsqlConnection c, NpgsqlTransaction tx, string t, (string[] pk, string[] cols, string[] ident) meta, IEnumerable<JsonElement> rows, List<string> notes)
     {
+        // overriding system value (0.2.3): 28 جدول معرّفهم generated always as identity ⇒ من غيرها 428C9 والمزامنة بتقف. مالهاش تأثير على باقي الجداول
         int n = 0; var list = rows.ToList(); if (list.Count == 0) return 0;
         var cols = meta.cols; var colSet = new HashSet<string>(cols);
         // تحذير مرة واحدة لو السحابة عندها أعمدة مش عندنا (ملف ترحيل لسه ما اتطبّقش محلياً)
@@ -169,12 +171,12 @@ public sealed class DeltaSync
         string sql;
         if (meta.pk.Length > 0)
         {
-            var upd = cols.Where(x => !meta.pk.Contains(x)).ToArray();
-            sql = $"insert into public.{Q(t)} ({colList}) select {colList} from jsonb_populate_recordset(null::public.{Q(t)}, $1::jsonb) on conflict ({string.Join(", ", meta.pk.Select(Q))}) do "
+            var upd = cols.Where(x => !meta.pk.Contains(x) && !meta.ident.Contains(x)).ToArray();   // generated always ما بيقبلش update
+            sql = $"insert into public.{Q(t)} ({colList}) overriding system value select {colList} from jsonb_populate_recordset(null::public.{Q(t)}, $1::jsonb) on conflict ({string.Join(", ", meta.pk.Select(Q))}) do "
                 + (upd.Length == 0 ? "nothing" : "update set " + string.Join(", ", upd.Select(x => Q(x) + " = excluded." + Q(x))));
         }
         else   // من غير مفتاح أساسي (einv_item_codes): الصف موجود لو to_jsonb متطابق — وإلا إدراج
-            sql = $"insert into public.{Q(t)} ({colList}) select {colList} from jsonb_populate_recordset(null::public.{Q(t)}, $1::jsonb) s where not exists (select 1 from public.{Q(t)} x where to_jsonb(x) = to_jsonb(s))";
+            sql = $"insert into public.{Q(t)} ({colList}) overriding system value select {colList} from jsonb_populate_recordset(null::public.{Q(t)}, $1::jsonb) s where not exists (select 1 from public.{Q(t)} x where to_jsonb(x) = to_jsonb(s))";
         for (int i = 0; i < list.Count; i += 500)
         {
             var chunk = "[" + string.Join(",", list.Skip(i).Take(500).Select(r => r.GetRawText())) + "]";
@@ -184,7 +186,7 @@ public sealed class DeltaSync
         return n;
     }
     /// <summary>حذف بالمفتاح k زي ما bak.one بيبنيه: concat_ws('|', coalesce(pk::text,'')…) — ومن غير مفتاح: md5(to_jsonb)#n ⇒ أول صف بنفس البصمة.</summary>
-    static async Task<int> DeleteAsync(NpgsqlConnection c, NpgsqlTransaction tx, string t, (string[] pk, string[] cols) meta, List<string> keys)
+    static async Task<int> DeleteAsync(NpgsqlConnection c, NpgsqlTransaction tx, string t, (string[] pk, string[] cols, string[] ident) meta, List<string> keys)
     {
         int n = 0;
         if (meta.pk.Length > 0)
