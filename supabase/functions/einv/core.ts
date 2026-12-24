@@ -1163,7 +1163,7 @@ export async function runDraftWrite(ctx: Ctx, op: DraftWOp, who: string, body: a
   if (!all.length && String(flowOf(cred).taxpayer_rin || '') && String(flowOf(cred).taxpayer_rin) !== co) return { status: 400, json: { ok: false, err: 'co' } };
   const S = c ? coSession(ctx, E, cred, c, map, all.length, ctx.now(), 0) : new Session(ctx, E, cred);
   if (!S.bff) return { status: 409, json: { ok: false, err: 'bff' } };
-  const t0 = ctx.now(), out: any[] = [], env = String(cred.env || '');
+  const t0 = ctx.now(), out: any[] = [], env = String(cred.env || ''); let dtR: DtRule | null | 'err' | undefined;
   const link = async (p: any) => { try { const r = await ctx.rpc('einv_draft_link_set', { p: { rin: co, env, by: who, ...p } }); if (r && r.ok === false) out[out.length - 1].link = r.err || 'link'; } catch { /* الربط مش بيوقف العملية */ } };
   for (const it of items) {
     const R: any = { key: String(it?.key || '').slice(0, 60), iid: String(it?.iid || it?.doc?.internalID || '').slice(0, 60), ok: false };
@@ -1186,6 +1186,12 @@ export async function runDraftWrite(ctx: Ctx, op: DraftWOp, who: string, body: a
       }
     } else {
       const bad = draftDocCheck(it?.doc, co); if (bad) { R.err = 'doc'; R.msg = bad; continue; }
+      if (it.dt_man !== true && cairoDay(msOf(it.doc.dateTimeIssued)) < cairoDay(ctx.now())) {   // (777) تلقائي بتاريخ قديم (نافذة مفتوحة من امبارح) ⇒ النهارده · تبويب قديم من غير علامة ⇒ «حدّث الصفحة»
+        if (dtR === undefined) dtR = await dtRuleOf(ctx, co);
+        if (dtR === 'err') { R.err = 'dt_db'; R.msg = ISSUE_AR.dt_db; continue; }
+        if (dtR && it.dt_man !== false) { R.err = 'dt_old'; R.msg = ISSUE_AR.dt_old; continue; }
+        if (dtR) it.doc = { ...it.doc, dateTimeIssued: isoMin(ctx.now()) };
+      }
       R.iid = String(it.doc.internalID); R.hash = String(it?.hash || '').slice(0, 64);
       const payload: any = { tags: draftTags(it.doc, ctx.now()), document: it.doc }; pl = payload;
       if (op === 'update') { const id = String(it?.id || ''); if (!DRAFT_ID_RE.test(id)) { R.err = 'id'; continue; } R.id = id; payload.clientsidevalidationresult = true; payload.lineItemCodes = lineItemCodesOf(it.doc); r = await S.write('PUT', '/api/v1/documents/drafts/' + id, payload); }
@@ -1205,7 +1211,7 @@ export async function runDraftWrite(ctx: Ctx, op: DraftWOp, who: string, body: a
       if ((op === 'update' || op === 'ready') && r.j && typeof r.j === 'object') { if (typeof r.j.isSubmissionReady === 'boolean') R.rd = r.j.isSubmissionReady; const es = Array.isArray(r.j.errors) ? r.j.errors : []; if (es.length) R.warn = es.slice(0, 12).map((e: any) => String((e && typeof e === 'object' ? e.error || e.message : e) || '').slice(0, 300)); }
       R.ok = true;
       if (op === 'ready') await link({ id: R.id, st: 'updated', keep: true, err: '' });   // (einvhub899) نفس المستند ⇒ الربط زي ما هو (بيمسح آخر خطأ بس، وما بيضيفش مسودة البوابة اليدوية)
-      else await link({ id: R.id, iid: R.iid, key: R.key, hash: R.hash, st: op === 'create' ? 'draft' : op === 'update' ? 'updated' : 'deleted', err: '' });
+      else await link({ id: R.id, iid: R.iid, key: R.key, hash: R.hash, st: op === 'create' ? 'draft' : op === 'update' ? 'updated' : 'deleted', err: '', ...(op !== 'delete' && typeof it?.dt_man === 'boolean' ? { dt_man: it.dt_man } : {}) });   // (777)
     } else {
       const pe = portalErr(r); R.err = 'portal'; R.st = r.st; R.msg = pe.msg; if (pe.det) R.det = pe.det;
       if (R.id) await link({ id: R.id, ...(op === 'ready' ? {} : { iid: R.iid, key: R.key, hash: R.hash }), st: op === 'delete' ? 'deleted' : 'updated', keep: true, err: ('st ' + r.st + ' ' + pe.msg).slice(0, 300) });   // الحالة القديمة بتفضل (keep) والخطأ في last_err
@@ -1423,6 +1429,9 @@ export function cairoDay(ms: number): string {
 export const ISSUE_AR: Record<string, string> = {
   future: 'تاريخ الإصدار في المستقبل — البوابة بترفضه (IssuedDateInFuture). صحّح التاريخ', late_max: 'تاريخ الإصدار أقدم من المسموح على البوابة', date: 'تاريخ الإصدار مش مفهوم',
   ldb: 'ملف القاعدة 692 (المسودات المحلية) لسه ما اتطبقش', loff: 'المسودات المحلية موقوفة من مفاتيح الإيقاف (einv_localdraft)', lgone: 'المسودة المحلية مش موجودة أو اتبعتت/اتمسحت — حدّث القائمة',
+  dt_db: 'ما قدرناش نتأكد من تاريخ الإصدار (تلقائي ولا يدوي) من القاعدة — جرّب تاني بعد شوية',
+  dt_day: 'اليوم اتغيّر بعد التوقيع وتاريخ الفاتورة تلقائي (يوم الإرسال) — ما اتبعتتش. اضغط «توقيع وإرسال» تاني',
+  dt_old: 'الصفحة المفتوحة قديمة وتاريخ الإصدار فيها يوم سابق — حدّث الصفحة (Ctrl+Shift+R) واحفظ تاني',
 };
 export function issueCheck(doc: any, nowMs: number, cfg: LateCfg): string {
   const t = Date.parse(String(doc?.dateTimeIssued || '')); if (!isFinite(t)) return 'date';
@@ -1433,6 +1442,22 @@ export function issueCheck(doc: any, nowMs: number, cfg: LateCfg): string {
     return 'late_max';
   }
   return '';
+}
+// (777 · einvdate942) تاريخ الإصدار التلقائي = يوم الإرسال الفعلي (طلب المالك 24/12): المسودة اللي المستخدم ما حددش تاريخها بإيده بتاخد وقت دلوقتي
+//   في sign_prepare **قبل** النص المعياري والبصمة والـmac — بعد التوقيع التاريخ عمره ما بيتغيّر (تغييره بيبطّل التوقيع): لو اليوم اتغيّر بين التجهيز والإرسال ⇒ dt_day «وقّع تاني».
+//   einv_dt_srv (service_role): علامة «يدوي» لكل مسودة. 777 مش متطبّق (404) أو p2.einv_autodate مقفول ⇒ null = زي الأول بالظبط · أي خطأ تاني ⇒ 'err' ⇒ مفيش تجهيز (أحسن من تاريخ غلط).
+export type DtRule = { lids: Record<string, any>; ids: Record<string, any> };
+export async function dtRuleOf(ctx: Ctx, co: string, lids: string[] = [], ids: string[] = []): Promise<DtRule | null | 'err'> {
+  let r: any = null; try { r = await ctx.rpc('einv_dt_srv', { p: { rin: co, lids, ids } }); } catch { return 'err'; }
+  if (r && r.ok === true) return r.on === true ? { lids: r.lids || {}, ids: r.ids || {} } : null;
+  return r?.code === 404 || /PGRST202|Could not find/.test(String(r?.err || '')) ? null : 'err';
+}
+export const isoMin = (ms: number) => new Date(Math.floor(ms / 60000) * 60000).toISOString().slice(0, 19) + 'Z';
+// مسودة بوابة من غير علامة (قديمة أو معمولة على موقع البوابة): يوم الإصدار = يوم إنشائها عندنا أو يوم آخر حفظ لها ⇒ تلقائي · غير كده ⇒ حد حدد التاريخ ⇒ يدوي (نفس قاعدة الواجهة einvDa942Man_)
+export function dtManOf(mark: any, issued: any, created: any, modified: any): boolean {
+  if (typeof mark === 'boolean') return mark;
+  const D = (v: any) => { const t = msOf(v); return isFinite(t) ? cairoDay(t) : ''; }, d = D(issued);
+  return !(d && (d === D(created) || d === D(modified)));
 }
 const issueMsg = (k: string, cfg: LateCfg) => (ISSUE_AR[k] || k) + (k === 'late_max' && cfg.days != null ? ' (' + cfg.days + ' يوم من دلوقتي) — اختار تاريخ أحدث، أو قدّم «⏰ طلب إرسال متأخر» على البوابة وسجّل الموافقة عليه' : '');
 // (707 · V911) الإشعار الدائن/المدين: فحص المرجع والسقف في القاعدة (einv_cd_srv — service_role) قبل التوقيع وقبل الإرسال.
@@ -1475,18 +1500,21 @@ export async function runSignPrepare(ctx: Ctx, who: string, body: any): Promise<
     else ldErr = r?.err === 'off' ? 'loff' : (r?.code === 404 || /PGRST202|Could not find/.test(String(r?.err || ''))) ? 'ldb' : 'ldb';
   }
   const LC = await lateCfgOf(ctx);
+  const DT = await dtRuleOf(ctx, co, lids, items.map((it) => String(it?.draftId || '')).filter((x) => DRAFT_ID_RE.test(x)));   // (777)
+  if (DT === 'err') return { status: 503, json: { ok: false, err: 'dt_db', msg: ISSUE_AR.dt_db } };
   let z: any = null;
   if (needPortal) { const r = await signSess(ctx, co); if ('err' in r) return r.err as any; z = r; }
   const out: any[] = [];
   for (const it of items) {
     const R: any = { key: String(it?.key || '').slice(0, 60), ok: false }; out.push(R);
-    let doc: any = null;
+    let doc: any = null, man = true;   // (777) man = التاريخ يدوي ⇒ زي ما هو
     if (it?.lid != null && it?.lid !== '') {   // (692) مسودة محلية
       const lid = String(it.lid); if (!LID_RE.test(lid)) { R.err = 'id'; continue; } R.lid = lid;
       if (!LD) { R.err = ldErr || 'ldb'; R.msg = ISSUE_AR[R.err]; continue; }
       const x = LD.get(lid); if (!x || !x.doc || typeof x.doc !== 'object') { R.err = 'lgone'; R.msg = ISSUE_AR.lgone; continue; }
       doc = x.doc; R.dk = DK_RE.test(String(x.dk || '')) ? String(x.dk) : '';
       if (String(doc.internalID || '') !== String(x.iid || '')) { R.err = 'doc'; R.msg = 'internalID'; continue; }
+      man = !DT || DT.lids[lid] !== false;
     } else if (it?.draftId) {
       const id = String(it.draftId); if (!DRAFT_ID_RE.test(id)) { R.err = 'id'; continue; } R.draftId = id;
       if (z.S.failed) { R.err = z.S.failed.co ? 'co' : z.S.failed.stop || z.S.failed.err || 'login'; continue; }
@@ -1495,7 +1523,9 @@ export async function runSignPrepare(ctx: Ctx, who: string, body: any): Promise<
       if (r.st !== 200) { R.err = 'portal'; R.st = r.st; R.msg = portalErr(r).msg; continue; }
       doc = docOfDraft(r.j?.result && typeof r.j.result === 'object' && !Array.isArray(r.j.result) && !r.j.document ? r.j.result : r.j);
       if (!doc) { R.err = 'shape'; R.msg = keysOf(r.j); continue; }
-    } else doc = it?.doc;
+      man = !DT || dtManOf(DT.ids[id]?.m, doc.dateTimeIssued, DT.ids[id]?.c, normDraft(r.j?.result && typeof r.j.result === 'object' && !Array.isArray(r.j.result) && !r.j.document ? { id, ...r.j.result } : { id, ...r.j })?.lm);
+    } else { doc = it?.doc; man = !DT || it?.dt_man === true; }
+    if (!man && doc && typeof doc === 'object' && !Array.isArray(doc)) { doc = { ...doc, dateTimeIssued: isoMin(ctx.now()) }; R.dta = true; }   // (777) قبل أي فحص أو نص موقّع
     const bad = draftDocCheck(doc && typeof doc === 'object' && !Array.isArray(doc.signatures) ? { ...doc, signatures: [] } : doc, co);
     if (bad) { R.err = 'doc'; R.msg = bad; continue; }
     const ic = issueCheck(doc, ctx.now(), LC); if (ic) { R.err = ic; R.msg = issueMsg(ic, LC); continue; }   // (692)
@@ -1570,6 +1600,8 @@ export async function runSubmit(ctx: Ctx, who: string, body: any, opt: { path?: 
     if (!v.ok) { R.err = v.why; R.msg = SIGNERR_AR[v.why.split(' ')[0]] || v.why; continue; }
     if (v.lid) { R.lid = v.lid; R.dk = v.dk || ''; R.draftId = ''; }   // (692) المحلية: مفيش مسودة بوابة تتمسح
     { const ic = issueCheck(v.doc, ctx.now(), LC); if (ic) { R.err = ic; R.msg = issueMsg(ic, LC); continue; } }   // (692) نفس الحدود وقت الإرسال
+    // (777) التوقيع قبل نص الليل والإرسال بعده: المستند التلقائي وقته = لحظة التجهيز (exp − SIGN_TTL، وهي جوه الـmac) ⇒ ما بنغيّرش التاريخ بعد التوقيع، بنطلب توقيع جديد
+    { const t = msOf(v.doc.dateTimeIssued); if (cairoDay(t) < cairoDay(ctx.now()) && Math.abs(Number(it.exp) - SIGN_TTL - t) < 5 * 60000 && (await dtRuleOf(ctx, co)) !== null) { R.err = 'dt_day'; R.msg = ISSUE_AR.dt_day; continue; } }
     if (seen.has(R.iid)) { R.err = 'dup'; R.msg = 'نفس الرقم الداخلي مكرر في الدفعة'; continue; } seen.add(R.iid);
     good.push({ R, doc: { ...v.doc, signatures: [{ signatureType: 'I', value: String(it.sig) }] }, cert: v.chk });
   }
@@ -1586,6 +1618,7 @@ export async function runSubmit(ctx: Ctx, who: string, body: any, opt: { path?: 
     return { status: 409, json: { ok: false, err: bg?.err || 'begin', iid: bg?.iid, msg, cap: bg?.cap, left: bg?.left, res: out } };
   }
   const ids: any[] = Array.isArray(bg.ids) ? bg.ids : []; good.forEach((g, i) => { g.R.rid = ids[i]; g.R.st = 'pending'; });
+  { const L = good.filter((g) => g.R.lid); if (L.length) { try { await ctx.rpc('einv_dt_stamp', { p: { rin: co, rows: L.map((g) => ({ lid: g.R.lid, at: String(g.doc.dateTimeIssued) })) } }); } catch { /* السجل بس — مش بيوقف الإرسال */ } } }   // (777) التاريخ الموقّع فعلاً على المسودة المحلية (السجل والتنبيهات)
   const payload = path.endsWith('/ui') ? { submission: { documents: good.map((g) => g.doc) } } : { documents: good.map((g) => g.doc) };
   const r = await z.S.write('POST', path, payload, 'submit');
   let sub = '';

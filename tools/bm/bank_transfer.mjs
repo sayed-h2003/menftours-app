@@ -1170,8 +1170,9 @@ const tailEnd = (t, x) => !!x && (tailIn(t, x) || (process.env.BM_TF_TAILRUN !==
 const runsMasked = (t) => (String(t).replace(/[\s-]/g, '').match(/\d{6,}/g) || []).slice(0, 12).map((d) => d.length + ':' + d.slice(-4));
 function amtIn(t, amt) {
   const s = t.replace(/,/g, ''), a = Number(amt); if (!(a > 0)) return false;
-  const vs = [a.toFixed(2)]; if (Number.isInteger(a)) vs.push(String(a)); else if (a.toFixed(2) !== String(a)) vs.push(String(a));
-  return vs.some((v) => new RegExp('(^|[^\\d.])' + v.replace('.', '\\.') + '(?![\\d])').test(s));
+  // (24/12) القيمة بالظبط: 100 ما تطابقش 100.50 (كانت بتعدّي) — الأصفار الزيادة بس مسموحة (100 / 100.0 / 100.00)
+  const f = a.toFixed(2), whole = f.endsWith('.00'), v = whole ? f.slice(0, -3) : f.replace(/0$/, '');
+  return new RegExp('(^|[^\\d.])' + v.replace('.', '\\.') + (whole ? '(?:\\.0+)?' : '0*') + '(?!\\d|\\.\\d)').test(s);
 }
 const numAfter = (t, rx) => { const m = rx.exec(t.replace(/,/g, '')); if (!m) return null; const v = Number(m[m.length - 2] || m[m.length - 1]); return isFinite(v) ? v : null; };
 async function readReview(tx) {
