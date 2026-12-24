@@ -37,7 +37,7 @@ function tokens(t) {
   }
   return out;
 }
-const FEE = '(?:رسوم|مصاريف|عمول[هة]|fees?|charges?|commission)', TOT = '(?:[إا]جمالي|total)';
+const FEE = '(?:رسوم|مصاريف|عمول[هة]|fees?|charges?|commission)', TOT = '(?:[إأا]جمال[يى]|total)';   // (V4.949) البنك بيكتبها «اجمالى المبلغ» كمان
 export function amtStrict(t, amt) {
   const a = Number(amt); if (!(a > 0)) return { ok: false };
   const s = normDigits(t).replace(/٫/g, '.').replace(/[,٬،](?=\d{3}(\D|$))/g, '');
@@ -133,7 +133,7 @@ export function reviewNew(text, p) {
   r.acct = otherOwn ? false : shown ? true : p.formOk && (p.own || []).length ? 'form' : false;
   const num = (rx) => { const m = rx.exec(t.replace(/[,٬](?=\d{3})/g, '')); return m ? Number(m[1]) : null; };
   r.fees = num(/(?:الرسوم|رسوم|المصاريف|مصاريف|العمولة|fees?|charges?)[^\d\n]{0,30}(\d+(?:\.\d+)?)/i);
-  const tot = num(/(?:[إا]جمالي|total)[^\d\n]{0,30}(\d+(?:\.\d+)?)/i);
+  const tot = num(/(?:[إأا]جمال[يى]|total)[^\d\n]{0,30}(\d+(?:\.\d+)?)/i);
   r.total_ok = tot == null ? null : Math.abs(tot - Number(p.amount) - (r.fees || 0)) < 0.01 || Math.abs(tot - Number(p.amount)) < 0.01;
   const nm = nameShown(t, p.name); r.name = nm.st; if (nm.shown) r.shown = nm.shown;
   r.why = [!r.amount && 'amount', !r.acct && (otherOwn ? 'acct-other' : 'acct'), !r.benef && 'benef-not-full', others.length && 'benef-other', r.total_ok === false && 'total', p.nameStop && (nm.st === 'diff' || (nm.st === 'none' && !p.nameOpt)) && 'benef-name'].filter(Boolean);
@@ -141,6 +141,32 @@ export function reviewNew(text, p) {
   return r;
 }
 
+// (V4.949) مبلغ مراجعة البنك المحلي — تجربة #618: المستفيد والحساب ظهروا والرسوم 57.5، بس فيه رقم تاني تحت كلمة «المبلغ» ⇒ amtStrict وقف.
+//  القاعدة: المبلغ المطلوب لازم يظهر بالظبط كمبلغ (تحت «المبلغ» أو جنب عملة أو بخانتين) — أو المجموع (مبلغ + الرسوم المكتوبة) لو هو اللي معروض بس. أي قيمة تانية بتتسجّل في التقرير بنوعها من غير الرقم.
+//  مش بديل عن achWrite: طلب التقديم نفسه لسه لازم يكون بنفس المبلغ بالظبط وإلا بيتمنع قبل ما يوصل البنك.
+const AMT_WORDS = /(?:ال)?(?:مبلغ|رسوم|[إأا]جمال[يى]|تحويل|خصم|مصاريف|عمول[هة]|رصيد|متاح|حد|يومي|مستفيد|مرسل|ضريب[هة]|دمغ[هة]|سعر|صرف|صافي|مستحق|عادي|لحظي)|amount|fees?|total|balance|available|limit|charges?|tax|net|debit|credit/gi;
+export function amtAch(text, amt) {
+  const a = Number(amt); if (!(a > 0)) return { ok: false, how: '', seen: [] };
+  const s = normDigits(text).replace(/٫/g, '.').replace(/[,٬،](?=\d{3}(\D|$))/g, ''), near = (x, y) => Math.abs(x - y) < 0.005;
+  const C = '(?:EGP|جنيه|جم(?![\\u0600-\\u06ff])|ج\\.?\\s?م|L\\.?E)', L = '(?:المبلغ|مبلغ|amount)', all = [];
+  for (const m of s.matchAll(/(?<![\d.*•])\d+(?:\.\d+)?(?![\d*•]|\.\d)/g)) {
+    const v = m[0], i = m.index, pre = s.slice(Math.max(0, i - 48), i), post = s.slice(i + v.length, i + v.length + 14);
+    if (/\.\d{3,}$/.test(v) || v.replace(/\..*/, '').length > 9 || /[\/:-]$/.test(pre) || /^[\/:]\d|^-\d/.test(post)) continue;                                       // تاريخ/وقت/رقم حساب
+    if (/^(?:[,٬،]\d|[ \u00a0]\d{3}(?!\d)|[ \u00a0]{0,3}(?:[أا]لف|آلاف|الاف|مليون|ملايين|مليار|(?:k|m|thousand|million)(?![a-z])))/i.test(post)) continue;             // رقم مش مقروء كامل
+    if (/^\d{3}(?!\d)/.test(v) && /(?:^|[^\d.,])\d{1,3}(?:[ \u00a0]\d{3})*[ \u00a0]$/.test(pre)) continue;
+    const lb = (/[^\d]{0,40}$/.exec(pre) || [''])[0], cur = new RegExp('^\\s{0,3}' + C, 'i').test(post) || new RegExp(C + '\\s{0,3}$', 'i').test(pre);
+    const fee = new RegExp(FEE, 'i').test(lb), tot = new RegExp(TOT, 'i').test(lb), bal = /رصيد|متاح|balance|available|limit|الحد/i.test(lb), lab = new RegExp(L, 'i').test(lb);
+    if (!(cur || lab || fee || tot || /\.\d{2}$/.test(v))) continue;
+    all.push({ v: Number(v), fee, tot, bal, lab, w: (lb.match(AMT_WORDS) || []).slice(-3).join(' ') });
+  }
+  const fees = all.filter((x) => x.fee && !x.bal && x.v > 0).map((x) => x.v), sum = fees.reduce((p, x) => p + x, 0);
+  const isSum = (v) => fees.some((f) => near(v, a + f)) || (sum > 0 && near(v, a + sum));
+  const kind = (x) => (x.bal ? 'bal' : near(x.v, a) ? 'amt' : isSum(x.v) ? 'sum' : x.fee ? 'fee' : 'other');
+  const seen = all.slice(0, 12).map((x) => kind(x) + (x.w ? ':' + x.w : ''));
+  if (all.some((x) => kind(x) === 'amt' && !x.fee && !x.tot)) return { ok: true, how: 'amt', seen };
+  if (all.some((x) => kind(x) === 'sum') && !all.some((x) => x.lab && kind(x) === 'other')) return { ok: true, how: 'sum', seen };
+  return { ok: false, how: all.length ? 'other' : '', seen };
+}
 // ═══ (V4.948 · ach949) 🏦 تحويل لبنك محلي (ACH) لمستفيد **مسجّل** — مسار التقديم الحقيقي لسه ما اتسجّلش (المعروف submit-payment بتاع اللحظي) ⇒ أي حاجة مش مفهومة = وقوف ═══
 // المراجعة: رقم الحساب/الآيبان هو الحَكَم (كامل، أو نجوم + آخر 4 من غير أي آيبان تاني) — الاسم لوحده ما يكفيش واختلافه ما بيوقفش · المبلغ بالقاعدة الصارمة
 const achKey = (v) => acctNum(v) || cleanAcct(v).replace(/\D/g, '').replace(/^0+/, '');   // رقم حساب بنك تاني ممكن يكون بطول غير قياسي
@@ -149,16 +175,17 @@ export function reviewAch(text, { acct, from, amount }) {
   const isB = (k) => (/^EG\d{27}$/.test(k.v) && /^EG\d{27}$/.test(ib) ? k.v === ib : !!bn && achKey(k.v) === bn);
   const other = tk.filter((k) => k.v.replace(/\D/g, '').length >= 20 && !k.masked && !isB(k) && acctNum(k.v) !== me).length;   // آيبان تاني كامل ظاهر
   const full = tk.some((k) => !k.masked && k.v.length >= 8 && isB(k)), tail = bn.length >= 4 && t4(bn) !== t4(me) && tk.some((k) => k.masked && t4(k.v) === t4(bn));   // آخر 4 للمستفيد = آخر 4 للمرسل ⇒ لازم الرقم كامل
-  return { amount: am.ok, amount_how: am.how, benef: other ? '' : full ? 'full' : tail ? 'tail' : '', benef_other: other || undefined };
+  if (!am.ok && process.env.BM_TF_ACHAMT !== '0') { const w = amtAch(t, amount); am.ok = w.ok; am.how = 'ach-' + w.how; am.seen = w.seen; }   // (V4.949)
+  return { amount: am.ok, amount_how: am.how, benef: other ? '' : full ? 'full' : tail ? 'tail' : '', benef_other: other || undefined, amount_seen: am.seen };
 }
 // كل كتابة من الصفحة وقت تحويل ACH (فوق حدود العدد في subGuard) ⇒ { ok, why } — why من غير أي قيم
 //  continue/confirm: ممنوع أي طلب شكله تقديم أو معاه رمز · final: POST على outside-transfer معاه الرمز، ومبلغه = مبلغ الطلب، ومفيهوش حساب غير المرسل/المستفيد
 const PAY_RX = /(^|\/)(submit[\w-]*|[\w-]*-submit|pay|payment|payments|execute[\w-]*|transfer|ach|ipn)$/i;
-export function achWrite({ stage, method, path, otp, body, amount, acct, from }) {
+export function achWrite({ stage, method, path, otp, body, amount, acct, from, feeBy }) {
   let j = null; try { j = JSON.parse(String(body || '')); } catch { /* */ }
-  const am = [], ac = [], keys = []; let badKey = false;
+  const am = [], ac = [], fp = [], keys = []; let badKey = false;
   const walk = (v, k, d) => { if (d > 6) return; if (Array.isArray(v)) return v.forEach((x) => walk(x, k, d + 1)); if (v && typeof v === 'object') return Object.keys(v).forEach((q) => { keys.push(q); walk(v[q], q, d + 1); });
-    if (v == null || v === '') return; if (/^amount$/i.test(k)) am.push(v); const c = cleanAcct(v);
+    if (v == null || v === '') return; if (/^amount$/i.test(k)) am.push(v); if (/^fees?paidbyus$/i.test(k)) fp.push(String(v).toLowerCase()); const c = cleanAcct(v);
     if (/^EG\d{20,30}$/.test(c) || (/acc(oun)?t|iban/i.test(k) && /^\d{10,30}$/.test(c))) ac.push(c); if (/^(otp|otpcode|token|softtoken)$/i.test(k)) badKey = true; };
   walk(j, '', 0);
   const hasOtp = !!otp || badKey, p = String(path || '').replace(/\/+$/, '');
@@ -167,7 +194,28 @@ export function achWrite({ stage, method, path, otp, body, amount, acct, from })
   if (/calculate|fees|validate|cutoff/i.test(p.split('/').pop()) || !hasOtp) return { ok: false, why: 'final-not-submit' };
   if (!am.length) return { ok: false, why: 'final-no-amount' };
   if (!am.every((x) => Math.abs(Number(normDigits(x).replace(/,/g, '')) - Number(amount)) < 0.005)) return { ok: false, why: 'final-amount' };
+  if (feeBy && fp.some((x) => x !== (feeBy === 'benef' ? 'false' : 'true'))) return { ok: false, why: 'final-fee-by' };   // (V4.949) من يدفع العمولة في الطلب نفسه لازم = اختيار صاحب الطلب
   const mine = [achKey(acct), achKey(from)].filter(Boolean);
   if (ac.some((x) => !mine.includes(achKey(x)) || (/^EG/.test(x) && /^EG\d{27}$/.test(cleanAcct(acct)) && achKey(x) === mine[0] && x !== cleanAcct(acct)))) return { ok: false, why: 'final-acct' };
   return { ok: true, why: '' };
+}
+// ═══ (V4.949 · طلب المالك) ملخص شاشة المراجعة زي ما البنك عارضه — الشكل الحقيقي (24/12): «رصيد الحساب بعد EGP n» · «مبلغ التحويل / EGP n» · «تحويل عادي / العمولة المطبقة : EGP 57.5» · «من سيدفع / سأدفع العمولة» · «اجمالي المبلغ / EGP n» · سبب/تاريخ التحويل ═══
+//  القيم دي بتروح للقاعدة بس (bm_tx_out.review لصاحب الطلب) — ممنوع تتحط في R/التقرير/السجل (غير fees و fee_by زي الأول).
+const foldT = (x) => String(x || '').replace(/[\u200e\u200f\u0640\u064b-\u065f]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/\s+/g, ' ').trim();
+export const PAYER = { us: 'سادفع العموله', benef: 'المستفيد سيدفع العموله' };   // بعد foldT
+export function payerIn(text) {   // us | benef | both | '' — من سطور كاملة (زي ما البنك كاتبها)
+  const L = String(text || '').split(/\n+/).map(foldT), h = (k) => L.some((x) => x === PAYER[k] || x === 'من سيدفع ' + PAYER[k] || x === 'من سيدفع: ' + PAYER[k]);
+  return h('us') ? (h('benef') ? 'both' : 'us') : h('benef') ? 'benef' : '';
+}
+export function reviewSummary(text) {
+  const t = normDigits(text).replace(/[\u200e\u200f]/g, '').replace(/٫/g, '.').replace(/[,٬،](?=\d{3}(\D|$))/g, ''), C = '(?:EGP|USD|EUR|SAR|GBP|جنيه|ج\\.?\\s?م|L\\.?E)', o = {};
+  // العنوان ثم (باقي السطر من غير أرقام) ثم رقم — في نفس السطر أو السطر اللي بعده لو بادئ بعملة/رقم
+  const num = (lb) => { const m = new RegExp('(?:' + lb + ')[^\\d\\n]{0,30}(?:\\n\\s*(?:' + C + ')?[\\s:]*)?(?<![\\d.])(\\d{1,12}(?:\\.\\d{1,3})?)(?![\\d.]*\\d|[\\/:-]\\d)', 'i').exec(t); return m ? Number(m[1]) : null; };
+  const line = (lb) => { const L = t.split(/\n+/).map((x) => x.replace(/\s+/g, ' ').trim()).filter(Boolean), i = L.findIndex((x) => foldT(x).startsWith(foldT(lb))); if (i < 0) return ''; const r = L[i].slice(lb.length).replace(/^\s*[:：]?\s*/, ''); return (r || L[i + 1] || '').slice(0, 60); };
+  o.amount = num('مبلغ\\s+التحويل'); o.fees = num('العمولة\\s+المطبقة|(?:ال)?رسوم|(?:ال)?مصاريف|(?<!دفع\\s{1,3})العمولة|fees?'); o.total = num(TOT + '(?:\\s+المبلغ|\\s+مبلغ\\s+(?:التحويل|الخصم))?'); o.after = num('رصيد\\s+الحساب\\s+بعد|الرصيد\\s+بعد(?:\\s+التحويل)?');
+  const p = payerIn(t); o.fee_by = p === 'both' ? '' : p;
+  o.mode = /(^|\n)\s*تحويل\s+لحظي/.test(t) ? 'instant' : /(^|\n)\s*تحويل\s+عادي/.test(t) ? 'normal' : '';
+  const d = line('تاريخ التحويل'); o.date = /\d/.test(d) || /^(الان|الآن|اليوم)$/.test(d) ? d.slice(0, 40) : '';
+  for (const k of Object.keys(o)) if (o[k] == null || o[k] === '') delete o[k];
+  return o;
 }

@@ -534,9 +534,17 @@ function realForm(main, SR, H, trace, AC) {
     + '<div id="bkR" class="cdk-overlay-backdrop bm-legacy-sidepanel-backdrop cdk-overlay-backdrop-showing" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:50"></div>'
     + '<bm-legacy-side-panel id="spR" class="legacy-side-panel" style="display:none;position:fixed;left:0;top:0;bottom:0;width:420px;background:#fff;z-index:60;padding:8px;overflow:auto"><button id="legacy-side-panel-close" type="button" aria-label="close">x</button><h3 id="spT"></h3>'
     + '<input id="from-account-list-search-input" type="text" aria-label="بحث"><div id="spL"></div></bm-legacy-side-panel>';
-  if (AC) { const d5 = document.querySelector('.d5'); d5.innerHTML = '<label><input type="radio" name="instantNormalMode"' + (SR.achInstant ? '' : ' checked') + '> تحويل عادي</label><label><input type="radio" name="instantNormalMode"' + (SR.achInstant ? ' checked' : '') + '> تحويل لحظي</label><br><label><input type="radio" name="whopay" checked> سأدفع العمولة</label><label><input type="radio" name="whopay"> المستفيد سيدفع العمولة</label><br><label><input type="radio" name="isSchedule" checked> الان</label><div role="alert">سيتم تنفيذ التحويلات المنفذة بعد الساعة 3:00 مساءً في يوم العمل التالي</div>';
+  // (V4.949) «من سيدفع العمولة»: feeRadio: undefined = راديو عادي · custom = .bm-radio من غير input · none = مش موجود · stuck = الضغط ما بيغيّرش · back = بيرجع للافتراضي بعد شوية
+  const fr = SR.feeRadio || '', cust = fr === 'custom', crc = (on) => '<div class="circle radio-' + (on ? 'checked' : 'unchecked') + '" style="display:inline-block;width:16px;height:16px;border:1px solid #333;border-radius:50%"><span class="dot"></span></div>';
+  let payer = 'us';
+  const payHtml = fr === 'none' ? '' : '<div class="cm"><b>عمولة التحويل</b><div>العمولة المطبقة : EGP 57.5</div>' + (cust ? '<label class="bm-radio" data-fee="us">' + crc(true) + '<p>سأدفع العمولة</p></label><label class="bm-radio" data-fee="benef">' + crc(false) + '<p>المستفيد سيدفع العمولة</p></label>'
+    : '<label data-fee="us"><input type="radio" name="whopay" checked> سأدفع العمولة</label><label data-fee="benef"><input type="radio" name="whopay"> المستفيد سيدفع العمولة</label>') + '</div>';
+  if (AC) { const d5 = document.querySelector('.d5'); d5.innerHTML = '<label><input type="radio" name="instantNormalMode"' + (SR.achInstant ? '' : ' checked') + '> تحويل عادي</label><label><input type="radio" name="instantNormalMode"' + (SR.achInstant ? ' checked' : '') + '> تحويل لحظي</label><br>' + payHtml + '<label><input type="radio" name="isSchedule" checked> الان</label><div role="alert">سيتم تنفيذ التحويلات المنفذة بعد الساعة 3:00 مساءً في يوم العمل التالي</div>';
     document.querySelector('.d4').innerHTML = '<div class="form-group"><label for="rot">سبب التحويل</label><input id="rot" name="reasonOfTransfer" type="text" maxlength="100"></div>'; }
   const feeQ = () => api('POST', '/api/corporate/outside-transfer/ach/calculateFees', { amount: H('amount') ? H('amount').value : 1, paymentType: 'X', cif: '7712345', transferType: 'ACH' });
+  document.querySelectorAll('[data-fee]').forEach((l) => l.addEventListener('click', (e) => { const k = l.dataset.fee; if (fr === 'stuck') { e.preventDefault(); return; } if (payer === k) return; trace('fee-' + k); payer = k; feeQ();
+    if (cust) document.querySelectorAll('[data-fee] .circle').forEach((c) => { c.className = 'circle radio-' + (c.closest('[data-fee]').dataset.fee === payer ? 'checked' : 'unchecked'); });
+    if (fr === 'back') setTimeout(() => { payer = 'us'; const u = document.querySelector('[data-fee="us"] input'); if (u) u.checked = true; }, 1500); }));
   const sel = { a: null, b: null, now: !!SR.nowPre || !!AC, later: false };
   const rads = [...document.querySelectorAll('fieldset .bm-radio')];
   const drawRad = () => rads.forEach((l, i) => { const c = l.querySelector('.circle'); c.className = 'circle ' + ((i === 0 ? sel.now : sel.later) ? 'radio-checked' : 'radio-unchecked'); });
@@ -593,11 +601,16 @@ function realForm(main, SR, H, trace, AC) {
     if (AC) return api('POST', '/api/corporate/outside-transfer/ach/validate', { amount: amt }).then((j) => {
       H('stepD').style.display = 'none'; const R = H('stepR'); R.style.display = '';
       const ib = sel.b.no, wr = ib.slice(0, -5) + (ib.slice(-5, -4) === '7' ? '8' : '7') + ib.slice(-4), v = SR.achRv || 'full';
-      R.innerHTML = '<h3>مراجعة التحويل</h3><p>إلى: ' + (v === 'nm' ? 'Another Holder Co' : sel.b.nm) + '</p>' + (v === 'name' ? '' : '<p>رقم الحساب: ' + (v === 'tail' ? '**** ' + ib.slice(-4) : v === 'wrong' ? wr : ib) + '</p>')
-        + '<p>المبلغ: ' + money(amt + (SR.amtOff || 0)) + ' EGP</p><p>الرسوم: ' + money(j.fees || 0) + ' EGP</p><p>الإجمالي: ' + money(amt + (SR.amtOff || 0) + (j.fees || 0)) + ' EGP</p>' + (SR.achNoBtn ? '<button type="button">التالي</button>' : '<button id="transfer-review-make-tansfer" type="button"><span>تنفيذ التحويل</span></button>');
+      // (V4.949) الشكل الحقيقي من لقطة المالك 24/12 (achLay = 'old' ⇒ الشكل القديم) · totSp: كتابة «إجمالي» · rvFee: us/benef/none بدل اختيار الفورم · totOff: الإجمالي غلط
+      const fv = SR.rvFee || payer, B = (l, v2) => '<div class="bx"><div>' + l + '</div><div>' + v2 + '</div></div>', A2 = amt + (SR.amtOff || 0), TT = A2 + (payer === 'us' ? 57.5 : 0) + (SR.totOff || 0);
+      const RL = '<h3>مراجعة</h3><div>من</div><div>حساب جاري</div><div><b>شركة تجربة</b> EGP 98,765.40</div><div>' + mask(sel.a) + ' - EGP</div><div>رصيد الحساب بعد <span>EGP 98,457.90</span></div><div>إلى</div><div>حساب - البنك التجريبي المصري</div><div>' + (v === 'nm' ? 'Another Holder Co' : sel.b.nm) + '</div>'
+        + (v === 'name' ? '' : '<div>' + (v === 'tail' ? '**** ' + ib.slice(-4) : v === 'wrong' ? wr : ib) + ' - EGP</div>') + '<h4>تفاصيل التحويل</h4>' + B('مبلغ التحويل', '<b>EGP</b> <b>' + money(A2) + '</b>') + B('تحويل عادي', 'العمولة المطبقة : EGP 57.5') + (fv === 'none' ? '' : B('من سيدفع', fv === 'us' ? 'سأدفع العمولة' : 'المستفيد سيدفع العمولة'))
+        + B((SR.totSp || 'اجمالى') + ' المبلغ', 'EGP ' + money(TT)) + B('سبب التحويل', H('rot') ? H('rot').value : '') + B('تاريخ التحويل', '24/12/2026') + (SR.achNoBtn ? '<button type="button">التالي</button>' : '<button id="transfer-review-make-tansfer" type="button"><span>تنفيذ التحويل</span></button>');
+      R.innerHTML = SR.achLay !== 'old' && SR.achAmt !== 'two' ? RL : '<h3>مراجعة التحويل</h3><p>إلى: ' + (v === 'nm' ? 'Another Holder Co' : sel.b.nm) + '</p>' + (v === 'name' ? '' : '<p>رقم الحساب: ' + (v === 'tail' ? '**** ' + ib.slice(-4) : v === 'wrong' ? wr : ib) + '</p>')
+        + (SR.achAmt === 'two' ? '<p>إجمالي مبلغ الخصم</p><p>المبلغ المخصوم: ' + money(amt + (SR.amtOff || 0) + (j.fees || 0)) + ' EGP</p>' : '') + '<p>المبلغ: ' + money(amt + (SR.amtOff || 0)) + ' EGP</p><p>الرسوم: ' + money(j.fees || 0) + ' EGP</p><p>الإجمالي: ' + money(amt + (SR.amtOff || 0) + (j.fees || 0)) + ' EGP</p>' + (SR.achNoBtn ? '<button type="button">التالي</button>' : '<button id="transfer-review-make-tansfer" type="button"><span>تنفيذ التحويل</span></button>');
       H('bm-stepper-back-btn-label').onclick = () => { trace('back'); R.style.display = 'none'; H('stepD').style.display = ''; };
       const send = (o) => fetch('/api/corporate/outside-transfer/ach/submit-payment', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok(), ...(o ? { otp: o } : {}) },
-        body: JSON.stringify({ account: sel.a, amount: String(amt + (SR.achBody === 'amt' ? 1 : 0)), cif: '7712345', feesPaidByUs: true, paymentBankDetails: { beneficiaryAccountNumber: SR.achBody === 'acct' ? wr : ib, bicCode: 'X' }, reason: 'r' }) });
+        body: JSON.stringify({ account: sel.a, amount: String(amt + (SR.achBody === 'amt' ? 1 : 0)), cif: '7712345', feesPaidByUs: SR.achBody === 'fee' ? payer !== 'us' : payer === 'us', paymentBankDetails: { beneficiaryAccountNumber: SR.achBody === 'acct' ? wr : ib, bicCode: 'X' }, reason: 'r' }) });
       if (H('transfer-review-make-tansfer')) H('transfer-review-make-tansfer').onclick = async () => { trace('ok1'); if (SR.achEarly) { await send('').catch(() => {}); return; }
         await api('POST', '/api/corporate/outside-transfer/ach/initiate', { amount: amt });
         R.innerHTML = '<div role="form"><h3>أدخل رمز التحقق</h3>' + [0, 1, 2, 3, 4, 5].map((i) => '<input id="bm-otp-input-' + i + '" type="text" inputmode="numeric" maxlength="1" style="width:24px">').join('') + ' <button id="bm-otp-primary-btn" type="button" disabled>تنفيذ التحويل</button><div id="rmsg"></div></div>';
@@ -670,7 +683,7 @@ export function startTransferMock(sc = {}) {
           : { id: 'B-ACH-2', kind: 'ach', acct: T.achAcct, nick: '', name: T.achName, bank_code: '0003', cur: 'EGP' };
         if (sc.local) Object.assign(benef, benefNew(sc));
         return send(200, { ok: true, id: jb.p_job, mode: sc.dryMode || 'dry', login_id: 1, base: `http://127.0.0.1:${srv.address().port}/bm/login`, user: T.user, pw: T.pw, submit_on: sc.submitOn !== false,
-          tx: { id: 5, kind: k, amount: T.amount, cur: 'EGP', reason: sc.noReason ? '' : T.reason, from: sc.fromOther ? '1009998887771' : T.from, benef } });
+          tx: { id: 5, kind: k, amount: T.amount, cur: 'EGP', reason: sc.noReason ? '' : T.reason, ...(sc.feeBy ? { fee_by: sc.feeBy } : {}), from: sc.fromOther ? '1009998887771' : T.from, benef } });
       }
       if (fn === 'bm_tx_out_claim') {
         st.claimed++; if (st.claimed > 1) return send(200, { ok: false, err: 'state' });
@@ -680,7 +693,7 @@ export function startTransferMock(sc = {}) {
         if (sc.local) Object.assign(benef, benefNew(sc));
         if (sc.benefMissing) benef.id = 'B-GONE-9';
         return send(200, { ok: true, id: jb.p_job, mode: sc.mode || 'tx', login_id: 1, base: `http://127.0.0.1:${srv.address().port}/bm/login`, user: T.user, pw: sc.badPw ? 'wrong-pw-x' : T.pw, submit_on: sc.submitOn !== false,
-          ...(sc.cap ? { cap: sc.cap } : {}), tx: sc.mode === 'benef' ? null : { id: 5, kind: k, amount: T.amount, cur: 'EGP', reason: sc.noReason ? '' : T.reason, from: T.from, benef } });
+          ...(sc.cap ? { cap: sc.cap } : {}), tx: sc.mode === 'benef' ? null : { id: 5, kind: k, amount: T.amount, cur: 'EGP', reason: sc.noReason ? '' : T.reason, ...(sc.feeBy ? { fee_by: sc.feeBy } : {}), from: T.from, benef } });
       }
       if (fn === 'bm_benef_store') { st.benef = jb; return send(200, { ok: true, new: (jb.p_rows || []).length, chg: 0, re: 0, gone: 0 }); }
       if (fn === 'bm_tx_out_state') {

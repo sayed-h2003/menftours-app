@@ -44,7 +44,9 @@ function run(port, extraEnv = {}) {
     p.on('exit', (code) => done({ code, out }));
   });
 }
+let SCN = 0;   // (V4.949) TF_SHARD=i/n ⇒ تقسيم السيناريوهات على عمليات متوازية
 async function scenario(name, sc, env, check) {
+  { const m = /^(\d+)\/(\d+)$/.exec(process.env.TF_SHARD || ''); if (m && SCN++ % Number(m[2]) !== Number(m[1])) return; }
   if (process.env.TF_ONLY && !new RegExp(process.env.TF_ONLY).test(name)) return;   // تشغيل جزئي وقت التطوير
   console.log('▶ ' + name);
   const m = await startTransferMock(sc);
@@ -247,9 +249,39 @@ async function scenario(name, sc, env, check) {
   await scenario('🏦 (ach949) محلي كامل: فورم #612 ⇒ مراجعة برقم الحساب ⇒ رمز التوكين ⇒ تقديم واحد ⇒ مرجع', AX({}), AENV, ({ st, f, rep, states }) => {
     ok(f.p_st === 'ok' && rep.tx.st === 'submitted' && JSON.stringify(states) === '["otp_wait","submitted"]' && st.states[1].ref === T.ref, 'submitted + المرجع (' + f.p_stop + ' ' + rep.tx.why + ')');
     ok(st.uiSubmits === 1 && st.uiPath === '/api/corporate/outside-transfer/ach/submit-payment' && st.uiOtp === T.otp && Number(st.uiBody.amount) === Number(T.amount) && st.uiBody.paymentBankDetails.beneficiaryAccountNumber === T.achAcct, 'طلب واحد بالمبلغ والآيبان والرمز الصح');
-    ok(rep.tx.review.ok && rep.tx.review.benef === 'full' && rep.tx.review.fees === 5 && rep.tx.review.total_ok === true && st.states[0].info.fees === '5' && rep.tx.ach_mode === 'normal' && rep.tx.fees_ep === 'ach', 'المراجعة + الرسوم + «تحويل عادي» (' + JSON.stringify(rep.tx.review) + ')');
+    ok(rep.tx.review.ok && rep.tx.review.benef === 'full' && rep.tx.review.fees === 57.5 && rep.tx.review.total_ok === true && st.states[0].info.fees === '57.5' && rep.tx.ach_mode === 'normal' && rep.tx.fees_ep === 'ach', 'المراجعة + الرسوم + «تحويل عادي» (' + JSON.stringify(rep.tx.review) + ')');
     ok(st.fees >= 1 && /^cont,ok1,final$/.test(tr(st)), 'الضغطات: ' + tr(st)); });
+  // ═══ (V4.949) المراجعة الحقيقية + من يدفع العمولة + الملخص قبل الرمز ═══
+  { const RX = (o = {}) => ['رصيد الحساب بعد EGP 98,457.90', 'إلى', 'حساب - البنك التجريبي', T.achAcct + ' - EGP', 'تفاصيل التحويل', 'مبلغ التحويل', 'EGP ' + (o.a || '250.00'), 'تحويل عادي', 'العمولة المطبقة : EGP 57.5', 'من سيدفع', o.p || 'سأدفع العمولة', (o.w || 'اجمالى') + ' المبلغ', 'EGP ' + (o.t || '307.50'), 'سبب التحويل', 'دفعة 12', 'تاريخ التحويل', '24/12/2026'].join('\n'), Q = { acct: T.achAcct, from: T.from, amount: 250 };
+    console.log('▶ (V4.949) المراجعة الحقيقية — دوال صافية');
+    for (const w of ['اجمالى', 'إجمالي', 'اجمالي', 'إجمالى']) { const v = NBN.reviewAch(RX({ w }), Q), m = NBN.reviewSummary(RX({ w })); ok(v.amount && v.benef === 'full' && m.amount === 250 && m.fees === 57.5 && m.total === 307.5 && m.after === 98457.9 && m.fee_by === 'us' && m.mode === 'normal' && m.date === '24/12/2026', '«' + w + ' المبلغ» ⇒ المبلغ والعمولة والإجمالي والرصيد (' + JSON.stringify([v, m]) + ')'); }
+    ok(!NBN.reviewAch(RX({ a: '251.00', t: '308.50' }), Q).amount && !NBN.reviewAch(RX({ a: '2,500.00', t: '2,557.50' }), Q).amount, 'مبلغ مختلف في الشكل الحقيقي ⇒ وقوف');
+    ok(NBN.reviewSummary(RX({ p: 'المستفيد سيدفع العمولة', t: '250.00' })).fee_by === 'benef' && NBN.payerIn('سأدفع العمولة\nالمستفيد سيدفع العمولة') === 'both' && NBN.payerIn('العمولة 5') === '', 'من يدفع العمولة من النص');
+    const m0 = NBN.reviewSummary('من سيدفع\nسأدفع العمولة\n2026/12/24\nاجمالي المبلغ\nتاريخ 24-12-2026'); ok(m0.fees == null && m0.total == null, 'التاريخ مش عمولة ولا إجمالي (' + JSON.stringify(m0) + ')');
+    const B = (v, f) => NBN.achWrite({ stage: 'final', method: 'POST', path: '/api/corporate/outside-transfer/ach/submit-payment', otp: '1', body: JSON.stringify({ amount: 250, ...(v === undefined ? {} : { feesPaidByUs: v }) }), ...Q, feeBy: f });
+    ok(B(true, 'us').ok && B(false, 'benef').ok && B(undefined, 'us').ok && B('false', 'benef').ok && B(false, 'us').why === 'final-fee-by' && B(true, 'benef').why === 'final-fee-by', 'feesPaidByUs في الطلب لازم يطابق الاختيار'); }
+  const RVI = (st) => ((st.states.find((x) => x.s === 'otp_wait') || {}).info || {}).review || {};
+  await scenario('🏦 (V4.949) سأدفع العمولة (الافتراضي) ⇒ الملخص مع otp_wait والقيم مش في التقرير', AX({}), AENV, ({ st, rep }) => { const v = RVI(st), a = Number(T.amount);
+    ok(rep.tx.st === 'submitted' && st.uiBody.feesPaidByUs === true && !/fee-/.test(tr(st)), rep.tx.st + ' ' + rep.tx.why);
+    ok(v.amount === a && v.fees === 57.5 && v.total === a + 57.5 && v.after === 98457.9 && v.fee_by === 'us' && v.mode === 'normal' && v.date === '24/12/2026' && /3:00 مساءً في يوم العمل التالي/.test(v.note), 'الملخص (' + JSON.stringify(v) + ')');
+    ok(!/98457|98,457|24\/12\/2026/.test(JSON.stringify(rep)) && !JSON.stringify(rep).includes(String(a + 57.5)), 'الرصيد والإجمالي والتاريخ مش في التقرير'); });
+  for (const [n, x] of [['راديو عادي', {}], ['راديو مخصّص', { feeRadio: 'custom' }]])
+    await scenario('🏦 (V4.949) المستفيد سيدفع العمولة — ' + n + ' ⇒ اتختار واتأكد واتقدّم', AX(x, { feeBy: 'benef' }), AENV, ({ st, rep }) => ok(rep.tx.st === 'submitted' && st.uiBody.feesPaidByUs === false && /fee-benef/.test(tr(st)) && rep.dry.fee_by.st === 'ok' && rep.tx.review.fee_by === 'benef' && RVI(st).fee_by === 'benef' && RVI(st).total === Number(T.amount), rep.tx.st + ' ' + rep.tx.why + ' ' + tr(st) + ' ' + JSON.stringify(rep.dry.fee_by)));
+  for (const [n, x, o, w] of [['الخانة مش موجودة والمطلوب المستفيد', { feeRadio: 'none' }, { feeBy: 'benef' }, /^fee-by-not-found$/], ['الاختيار ما بيتغيّرش', { feeRadio: 'stuck' }, { feeBy: 'benef' }, /^fee-by-not-set$/], ['الاختيار رجع للافتراضي قبل «استمر»', { feeRadio: 'back' }, { feeBy: 'benef' }, /^(fee-by-changed|review-mismatch:fee-by)$/], ['المراجعة بتقول المستفيد والمطلوب نحن', { rvFee: 'benef' }, {}, /^review-mismatch:fee-by$/], ['المراجعة من غير الاختيار والمطلوب المستفيد', { rvFee: 'none' }, { feeBy: 'benef' }, /^review-mismatch:fee-by$/], ['الإجمالي غلط', { totOff: 3 }, {}, /^review-mismatch:total$/]])
+    await scenario('🏦 (V4.949) ' + n + ' ⇒ وقوف قبل الرمز', AX(x, o), AENV, ({ st, rep }) => ok(rep.tx.st === 'failed' && w.test(rep.tx.why) && noPay(st) && !/ok1|final/.test(tr(st)), rep.tx.why + ' · ' + tr(st)));
+  await scenario('🏦 (V4.949) الخانة مش موجودة والمطلوب الافتراضي ⇒ يكمّل', AX({ feeRadio: 'none' }), AENV, ({ st, rep }) => ok(rep.tx.st === 'submitted' && st.uiSubmits === 1 && rep.dry.fee_by.st === 'default', rep.tx.st + ' ' + rep.tx.why));
+  await scenario('🏦 (V4.949) طلب التقديم فيه من يدفع غير المختار ⇒ ما بيوصلش البنك', AX({ achBody: 'fee' }), AENV, ({ st, rep }) => ok(!st.uiSubmits && rep.tx.why === 'no-final-request:final-fee-by', rep.tx.why));
+  await scenario('🏦 (V4.949) شكل المراجعة القديم ⇒ لسه شغال', AX({ achLay: 'old' }), AENV, ({ st, rep }) => ok(rep.tx.st === 'submitted' && st.uiSubmits === 1 && rep.tx.review.fees === 5, rep.tx.st + ' ' + rep.tx.why));
+  await scenario('🚀 (V4.949) داخل بنك مصر: مفيش اختيار عمولة ⇒ يتجاهل، والملخص بيتبعت', RC({}, { feeBy: 'benef' }), SUBENV, ({ st, rep }) => ok(rep.tx.st === 'submitted' && !rep.dry.fee_by && RVI(st).fees === 5 && RVI(st).fee_by === undefined, rep.tx.st + ' ' + rep.tx.why + ' ' + JSON.stringify(RVI(st))));
   await scenario('🏦 (ach949) المراجعة بآخر 4 ونجوم ⇒ تقديم', AX({ achRv: 'tail' }), AENV, ({ st, rep }) => ok(rep.tx.st === 'submitted' && st.uiSubmits === 1 && rep.tx.review.benef === 'tail', rep.tx.st + ' ' + rep.tx.why));
+  {
+    const A = (t, m) => NBN.amtAch(t, m || '10'), F = '\nالرسوم: 57.50 EGP';
+    ok([ 'المبلغ المخصوم\n67.50 EGP\nمبلغ التحويل\n10.00 EGP' + F, 'المبلغ الإجمالي 67.50 جنيه\nالمبلغ 10 جنيه' + F, 'المبلغ\nالرصيد المتاح 5,000.00\n10.00 EGP' + F, 'المبلغ المخصوم 67.50 EGP' + F ].every((t) => A(t).ok), '(V4.949) المبلغ + المجموع + الرصيد ⇒ مقبول');
+    ok([ 'المبلغ: 11.00 EGP' + F, 'المبلغ 100.00 EGP' + F, 'المبلغ 10,000.00 EGP' + F, 'المبلغ 10 ألف' + F, 'المبلغ 68.50 EGP' + F, 'التاريخ 10/12/2026 10:10' + F, 'حساب ****10', 'الرسوم: 10.00 EGP', 'الرصيد المتاح: 10.00 EGP', '' ].every((t) => !A(t).ok), '(V4.949) مبلغ مختلف/تاريخ/رسوم/رصيد ⇒ وقوف');
+    ok(!/\d/.test(JSON.stringify(A('المبلغ: 11.00 EGP' + F).seen)), 'التقرير من غير أرقام');
+  }
+  await scenario('🏦 (V4.949) مبلغين في المراجعة (#618): المخصوم بالرسوم + المبلغ ⇒ تقديم', AX({ achAmt: 'two' }), AENV, ({ st, rep }) => ok(rep.tx.st === 'submitted' && st.uiSubmits === 1 && /^ach-amt/.test(rep.tx.review.amount_how), rep.tx.st + ' ' + rep.tx.why + ' ' + JSON.stringify(rep.tx.review)));
+  await scenario('🏦 (V4.949) مبلغين والاتنين غلط ⇒ وقوف', AX({ achAmt: 'two', amtOff: 1 }), AENV, ({ st, rep }) => ok(/^review-mismatch:amount/.test(rep.tx.why) && noPay(st), rep.tx.why));
   await scenario('🏦 (ach949) اسم مختلف والرقم صح ⇒ ما بيوقفش', AX({ achRv: 'nm' }), AENV, ({ rep }) => ok(rep.tx.st === 'submitted' && rep.tx.review.name !== 'ok', rep.tx.st + ' name=' + rep.tx.review.name));
   for (const [n, x, w] of [['مبلغ مختلف', { amtOff: 1 }, /^review-mismatch:amount/], ['حساب مختلف بنفس آخر 4', { achRv: 'wrong' }, /^review-mismatch:benef$/], ['الاسم بس من غير رقم', { achRv: 'name' }, /^review-mismatch:benef$/], ['شاشة مراجعة مش معروفة', { achNoBtn: 1 }, /^review-not-found$/], ['«تحويل لحظي» هو المختار', { achInstant: 1 }, /^ach-instant$/]])
     await scenario('🏦 (ach949) ' + n + ' ⇒ وقوف قبل الرمز', AX(x), AENV, ({ st, f, rep, states }) => ok(f.p_st === 'failed' && w.test(rep.tx.why) && noPay(st) && JSON.stringify(states) === '["failed"]' && !/ok1|final/.test(tr(st)), rep.tx.why + ' · ' + tr(st)));

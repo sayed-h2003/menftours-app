@@ -1554,7 +1554,7 @@ async function stmtCreate(w, S, A) {   // النموذج الحقيقي ⇒ زر
   if (!resp) { A.st = armed.n > 0 ? 'post-noresp' : 'post-none'; if (armed.n > 0) await stmtPostLog(JOB_OF(S), w, 0, null, A); return false; }   // POST اتعمل والرد ما وصلش ⇒ الصف المحجوز بيتسجّل http=0 (ولو ما اتعملش ضغط الحجز بيفضل -1 وبيتحسب برضه)
   A.http = resp.status(); let j = null; try { j = await resp.json(); } catch { /* */ }
   S.posts++; S.post_ep = STMT.post.p;
-  if (resp.status() >= 400) { A.st = 'post-' + resp.status(); await stmtPostLog(JOB_OF(S), w, resp.status(), null, A); return false; }
+  if (resp.status() >= 400) { A.st = 'post-' + resp.status(); if (j && typeof j === 'object') A.api_err = cardsErrMsg(j); await stmtPostLog(JOB_OF(S), w, resp.status(), null, A); return false; }
   let id = ''; if (j && typeof j === 'object') { noteValues(j); const r = stmtReqOf(j.data && typeof j.data === 'object' && !Array.isArray(j.data) ? j.data : j); id = r.id; if (!id) { const fa = findArr(j); if (fa && fa.a[0] && typeof fa.a[0] === 'object') id = stmtReqOf(fa.a[0]).id; } }
   if (id) addSecret(id);
   await sleep(1200); await stmtReload();
@@ -1775,7 +1775,7 @@ async function stmtDl2(JOB, w, A, S, mine, byDb, pend, putRows, budget, tryCreat
     if (X.st === 'stored') { stored++; if (stmtCovers(r, w) && !cover) cover = r; }   // (bm_stmt_store نفسها بتعلّم الطلب downloaded)
     else if (X.st === 'fmt-pdf') putRows.push({ acct: w.acct, req_id: r.id, from: r.from || null, to: r.to || null, status: 'failed', err: 'fmt-pdf' });   // (V4.905) الملف PDF ⇒ مش هيتقري أبداً ⇒ failed فوراً (الواجهة: «اطلب Excel»)
     else if (STMT_LIB_ERR(X.st) && env.BM_STMT_LIBCHK !== '0') S.lib = X.st;   // (V4.906) عيب في التشغيل مش في الكشف ⇒ من غير dl_try
-    else putRows.push({ acct: w.acct, req_id: r.id, from: r.from || null, to: r.to || null, status: 'completed', dl_fail: true });   // dl_try++ في القاعدة؛ بعد 3 ⇒ failed
+    else putRows.push({ acct: w.acct, req_id: r.id, from: r.from || null, to: r.to || null, status: 'completed', dl_fail: true, dl_err: ('dl:' + (X.st !== 'dl-fail' && X.st ? X.st : [X.dl, X.dl_api, X.dl_kind].filter(Boolean).join('/') || 'fail')).slice(0, 60) });   // dl_try++ في القاعدة؛ بعد 3 ⇒ failed · (V4.949) dl_err = سبب الفشل (كود بس)
     if (first || (A.st !== 'stored' && X.st === 'stored')) Object.assign(A, X);   // التقرير: أول تنزيل (أو أول نجاح) — نفس الحقول القديمة
     else (A.more = A.more || []).push(STMT.fmt ? [X.st, X.dl || '', X.kind || X.dl_kind || '', X.err ? String(X.err).slice(0, 60) : '', X.hint || ''].join('|') : X.st);   // (V4.905) التفاصيل كمان (من غير قيم)
     first = false;
@@ -1805,13 +1805,15 @@ async function stmtAuto(JOB, cfg) {
   if (timedOut || !LOGGED_IN) { R.stmt = { st: 'skip' }; log('stmt skip'); return; }
   const t0 = Date.now(), S = R.stmt = { st: 'run', n: 0, created: 0, downloaded: 0, pending: 0, skipped: 0, posts: 0, rows_new: 0, nav: [], accts: [] };
   Object.defineProperty(S, 'posted', { value: new Set(), enumerable: false }); Object.defineProperty(S, 'job', { value: JOB, enumerable: false });   // (مش في التقرير) الحسابات اللي اتعمل لها POST في اللفة دي
-  const budget = () => Date.now() - t0 < (Number(env.BM_STMT_MS) || (SCOPE === 'cards' ? 160000 : 90000)) && !timedOut;   // (V4.914) زرار البطاقات والكشوف ⇒ ميزانية أكبر
+  const budget = () => Date.now() - t0 < (Number(env.BM_STMT_MS) || (SCOPE === 'cards' || SCOPE === 'stmt' ? 160000 : 90000)) && !timedOut;   // (V4.914) زرار البطاقات والكشوف ⇒ ميزانية أكبر · (V4.949) نطاق الكشف زيه
   let stRes = null;
   if (SCOPE === 'cards' && env.BM_STMT_FORCE !== '0') { stRes = await rpc('bm_stmt_force_state', { p_job: JOB }); S.forced = !!(stRes.ok && stRes.data && stRes.data.forced === true); if (!stRes.ok) stRes = null; }   // (V4.916 · 724) زرار البطاقات والكشوف ⇒ الكشف حتى لو التلقائي مقفول
   if (!stRes) stRes = await rpc('bm_stmt_auto_state', { p_login: Number(cfg.login_id || 0) });
   if (!stRes.ok || !stRes.data || stRes.data.ok !== true) { S.st = 'db-err'; S.err = String((stRes.data && (stRes.data.err || stRes.data.code || stRes.data.message)) || stRes.status).slice(0, 40); log('stmt db-err'); return; }
   if (stRes.data.on === false) { S.st = 'off-db'; log('stmt off-db'); return; }
   const D = stRes.data, today = cairoToday(), back = Number(D.back_days) || 90, overlap = Number(D.overlap_days) || 3, maxDays = Number(D.max_days) || 90;   // (back/overlap احتياطي لقاعدة قديمة بس — مفيش تخطّي بـ min_gap_h: الخطة من القاعدة)
+  // (V4.949 · 803) الدخول ده لمتابعة طلبات مفتوحة بس (stmt_open من غير نطاق البطاقات ولا طلب يدوي قديم المسار) ⇒ ولا طلب تلقائي جديد على حسابات تانية: فحص/تنزيل المفتوح + اليدوي المنتظر
+  const openOnly = SCOPE === 'stmt' || ((LITE || SCOPE === 'manual') && cfg.stmt_pending !== true && cfg.stmt_open === true); if (openOnly) S.open_only = true;
   const work = [];
   for (const a of (D.accts || []).slice(0, 20)) {
     const acct = String(a.acct || '').replace(/\D/g, ''); if (acct.length < 6) continue; addSecret(acct);
@@ -1819,8 +1821,9 @@ async function stmtAuto(JOB, cfg) {
     if (a.skip && !(S.forced && /^(nochg|off|nobal)$/.test(String(a.skip)))) { A.st = String(a.skip).slice(0, 12); S.skipped++; continue; }   // (V4.916) الزرار ⇒ «الرصيد ما اتغيّرش/مقفول» مش سبب نستنى   // skip = مفيش حاجة مفتوحة ومفيش طلب جديد ('nochg' الرصيد ما اتغيّرش · 'nobal' مفيش رصيد · 'off' الإعداد متوقف) ⇒ الحساب يتعدّى خالص
     const manual = a.manual && typeof a.manual === 'object' && a.manual.id != null ? a.manual : null;   // طلب يدوي من الشاشة (bm_stmt_req_manual) ⇒ بيتنفّذ حتى لو التلقائي مقفول من الإعدادات
     if (manual) { A.manual = true; S.manual = (S.manual || 0) + 1; }
+    if (openOnly && !manual && !(a.reqs || []).length) { A.st = 'no-open'; S.skipped++; continue; }
     // (B1/B2) create:false + wait ('pending'|'nochg'|'off'|'nobal') = ما نعملش طلب جديد، لكن لسه بنقرا قائمة البوابة وننزّل المكتمل للحساب. إعداد المدير متوقف (D.cfg=false) ⇒ مفيش طلب جديد إلا اليدوي.
-    const create = (S.forced && !(a.reqs || []).some((q) => q && q.st === 'pending')) || (a.create !== false && (D.cfg !== false || !!manual));   // (V4.916) الزرار ⇒ طلب جديد لو مفيش طلب معلّق
+    const create = openOnly ? !!manual && a.create !== false : (S.forced && !(a.reqs || []).some((q) => q && q.st === 'pending')) || (a.create !== false && (D.cfg !== false || !!manual));   // (V4.916) الزرار ⇒ طلب جديد لو مفيش طلب معلّق
     if (!create) A.wait = String(a.wait || (D.cfg === false ? 'off' : 'nocreate')).slice(0, 12);
     let from = stmtDay(a.from), to = today;
     if (manual) { from = stmtDay(manual.from) || from; to = stmtDay(manual.to) || today; }   // اليدوي: الفترة اللي المستخدم حدّدها بالظبط (≤ سنة من القاعدة) — من غير قصّ على 90 يوم ولا نهاية = النهارده
@@ -1863,8 +1866,8 @@ async function stmtAuto(JOB, cfg) {
         S.skipped++;
         const attempted = A.attempted === true;   // (I-B) الحارس سمح بـPOST فعلاً — cap/reserve-err/form-miss مش محاولة ⇒ مفيش صف failed
         if (attempted) {
-          let err = A.st;
-          if (w.manual && /^post-4\d\d$/.test(A.st) && A.http !== 401 && A.http !== 403) { A.err = A.st; A.st = 'range-rejected'; S.rejected = (S.rejected || 0) + 1; err = 'range-rejected:' + A.http; }   // البنك رفض الطلب اليدوي (غالباً الفترة) ⇒ الواجهة «البنك رفض الفترة» — من غير تقسيم ولا محاولة تانية
+          let err = A.st; const why = String(A.api_err || '').replace(/[|·]/g, ' ').replace(/\d{6,}/g, '#').trim().slice(0, 80);   // (V4.949) رسالة البنك نفسها (من غير أرقام طويلة) ⇒ الشاشة تقول السبب
+          if (w.manual && /^post-4\d\d$/.test(A.st) && A.http !== 401 && A.http !== 403) { A.err = A.st; A.st = 'range-rejected'; S.rejected = (S.rejected || 0) + 1; err = 'range-rejected:' + A.http; } if (why && env.BM_STMT_WHY !== '0') err += ' | ' + why;   // البنك رفض الطلب اليدوي (غالباً الفترة) ⇒ الواجهة «البنك رفض الفترة» — من غير تقسيم ولا محاولة تانية
           putRows.push({ acct: w.acct, req_id: w.manual ? 'manual-' + w.manual.id : 'failed:' + w.from + ':' + w.to + ':' + Date.now(), from: w.from, to: w.to, status: 'failed', ...(w.manual ? { qid: w.manual.id } : {}), err });
         }
         return null;
@@ -1883,7 +1886,7 @@ async function stmtAuto(JOB, cfg) {
         }
       }
     }
-    if (putRows.length) {
+    if (putRows.length || (cfg.stmt_open === true && work.some((w) => w.reqs.length && w.A.st !== 'budget'))) {   // (V4.949 · 803) حتى لو مفيش جديد: القاعدة تسجّل «آخر فحص» للطلب المعلق
       // (I-A) نفس (الحساب، الطلب) أكتر من مرة ⇒ صف واحد مدموج والأحدث بيغلب (status/qid/dl_fail/err) — مثلاً صف القائمة completed + فشل تنزيله dl_fail
       const mp = new Map(); for (const r of putRows) { const k = r.acct + '|' + r.req_id; mp.set(k, Object.assign(mp.get(k) || {}, Object.fromEntries(Object.entries(r).filter(([, v]) => v != null)))); }
       const rows = [...mp.values()].slice(0, 200);
@@ -2171,7 +2174,7 @@ async function main() {
   }
   const cfg = start.data, JOB = Number(cfg.id || 0);
   LITE = cfg.lite === true && env.BM_LITE !== '0'; if (LITE) log('lite mode');
-  SCOPE = cfg.scope === 'cards' ? 'cards' : (cfg.scope === 'full' && cfg.nav === false ? 'manual' : ''); if (SCOPE) log('scope ' + SCOPE);   // (V4.914 · 721) cards = زرار «البطاقات والكشوف» (ميزانية أكبر) · manual = «مزامنة الآن» (من غير بطاقات/كشوف إلا طلب كشف يدوي مفتوح)   // (V4.914 · 721) المجدولة خفيفة: أرصدة + تحويلات بالـAPI بس (الجلسة أقصر)؛ البطاقات/الكشوف/شاشات التحويلات للطلب اليدوي
+  SCOPE = cfg.scope === 'cards' ? 'cards' : cfg.scope === 'stmt' ? 'stmt' : (cfg.scope === 'full' && cfg.nav === false ? 'manual' : ''); if (SCOPE) log('scope ' + SCOPE);   // (V4.914 · 721) cards = زرار «البطاقات والكشوف» (ميزانية أكبر) · manual = «مزامنة الآن» (من غير بطاقات/كشوف إلا طلب كشف يدوي مفتوح)   // (V4.914 · 721) المجدولة خفيفة: أرصدة + تحويلات بالـAPI بس (الجلسة أقصر)؛ البطاقات/الكشوف/شاشات التحويلات للطلب اليدوي
   if (!(JOB > 0)) { log('bad job'); return 1; }
   let base = null; try { base = new URL(cfg.base); } catch { /* */ }
   const local = base && DRY && ['127.0.0.1', 'localhost'].includes(base.hostname) && base.protocol === 'http:';
@@ -2215,12 +2218,14 @@ async function main() {
     // (V4.878 · 639) المزامنة اليدوية من غير شاشات التحويلات (≈75 ث لكل شركة) — القاعدة بترجّع nav:false (p2.bm_fast_manual)؛ المجدولة زي ما هي
     if (cfg.nav !== false && !LITE) { try { await txNav(); } catch (eNv) { if (eNv instanceof Stop) throw eNv; R.txnav = { err: safeErr(eNv) }; } }   // (V4.867) شاشات التحويلات زي تسجيل المالك — قراءة بس
     // (V4.917) طلب المالك 20/12: «تحويلات في انتظار التصريح ومش ظاهرة» — «داخل بنك مصر» والأقسام دي من الشاشات بس ⇒ نقرا قسمي التصريح (≈20–30 ث). الإيقاف: BM_TXNAV_WAIT=0
-    else if (env.BM_TXNAV_WAIT !== '0' && SCOPE !== 'cards') { try { await txNav(TXPEND ? ['submitted', 'pending'] : ['submitted']); } catch (eNv) { if (eNv instanceof Stop) throw eNv; R.txnav = { err: safeErr(eNv) }; } R.txnav = { ...(R.txnav || {}), mode: LITE ? 'lite-wait' : 'manual-wait' }; log('txnav wait-only (' + (LITE ? 'lite' : 'manual') + ')'); }
-    else { R.txnav = { skip: LITE ? 'lite' : SCOPE === 'cards' ? 'cards' : 'manual' }; log('txnav skipped (' + (LITE ? 'lite' : 'manual') + ')'); }
+    else if (env.BM_TXNAV_WAIT !== '0' && SCOPE !== 'cards' && SCOPE !== 'stmt') { try { await txNav(TXPEND ? ['submitted', 'pending'] : ['submitted']); } catch (eNv) { if (eNv instanceof Stop) throw eNv; R.txnav = { err: safeErr(eNv) }; } R.txnav = { ...(R.txnav || {}), mode: LITE ? 'lite-wait' : 'manual-wait' }; log('txnav wait-only (' + (LITE ? 'lite' : 'manual') + ')'); }
+    else { R.txnav = { skip: LITE ? 'lite' : SCOPE === 'cards' || SCOPE === 'stmt' ? SCOPE : 'manual' }; log('txnav skipped (' + (LITE ? 'lite' : 'manual') + ')'); }
     // (V4.896 · 672) حركات البطاقات — قراءة بس بميزانية ≈40 ث؛ أي فشل ⇒ في التقرير بس (ما يوقّعش المهمة)
-    if (LITE || SCOPE === 'manual') R.cards = { st: LITE ? 'lite' : 'manual-skip' }; else try { await cardsRead(); } catch (eC) { if (eC instanceof Stop) throw eC; R.cards = { ...(R.cards || {}), st: 'err', err: safeErr(eC) }; }
+    if (LITE || SCOPE === 'manual' || SCOPE === 'stmt') R.cards = { st: LITE ? 'lite' : SCOPE === 'stmt' ? 'stmt-skip' : 'manual-skip' }; else try { await cardsRead(); } catch (eC) { if (eC instanceof Stop) throw eC; R.cards = { ...(R.cards || {}), st: 'err', err: safeErr(eC) }; }
     // (V4.896 · 676) كشف الحساب تلقائياً (المرحلة 2 بقرار المالك) — طلب/تنزيل/تخزين؛ أي فشل ⇒ في التقرير بس
-    if ((LITE || SCOPE === 'manual') && cfg.stmt_pending !== true) R.stmt = { st: LITE ? 'lite' : 'manual-skip' }; else try { await stmtAuto(JOB, cfg); } catch (eS) { if (eS instanceof Stop) throw eS; R.stmt = { ...(R.stmt || {}), st: 'err', err: safeErr(eS) }; }
+    // (V4.949 · 803) stmt_open = أي طلب كشف مفتوح (تلقائي أو يدوي، معلق أو جاهز) ⇒ يتفحص ويتنزّل في أي مزامنة — كان بيتعدّى (job 619: manual-skip والكشف جاهز على البنك). الإيقاف: BM_STMT_OPEN=0 أو p2.bm_stmt_flow
+    if (env.BM_STMT_OPEN === '0') cfg.stmt_open = false;
+    if ((LITE || SCOPE === 'manual') && cfg.stmt_pending !== true && cfg.stmt_open !== true) R.stmt = { st: LITE ? 'lite' : 'manual-skip' }; else try { await stmtAuto(JOB, cfg); } catch (eS) { if (eS instanceof Stop) throw eS; R.stmt = { ...(R.stmt || {}), st: 'err', err: safeErr(eS) }; }
   } catch (e) {
     if (e instanceof Stop) { st = 'stopped'; stop = e.reason; R.stop = { reason: e.reason, detail: String(e.detail || '').slice(0, 60), page: curPage }; if (R.login.st === 'not-run') R.login.st = e.reason; }
     else { st = 'failed'; stop = timedOut ? 'timeout' : 'error'; R.stop = { reason: stop, detail: safeErr(e), page: curPage }; if (R.login.st === 'not-run') R.login.st = 'error'; }

@@ -172,7 +172,7 @@ const server = http.createServer((req, res) => {
 
     // ===== Supabase RPC =====
     if (p === '/rest/v1/rpc/bm_balance_job_start' && req.method === 'POST' && st.skip) { st.jobStart++; return json(200, { ok: false, skip: st.skip, wait: st.skipWait }); }   // (938)
-    if (p === '/rest/v1/rpc/bm_balance_job_start' && req.method === 'POST') { st.jobStart++; let man = false; try { man = String(JSON.parse(body).p_run || '').startsWith('manual:'); } catch { /* */ } return json(200, { ok: true, id: 1, nav: !man, base: origin + '/corporate/login', label: 'mock', pages: {}, user: USER, pw: PW, ...(st.scopeCards ? { scope: 'cards' } : {}) }); }
+    if (p === '/rest/v1/rpc/bm_balance_job_start' && req.method === 'POST') { st.jobStart++; let man = false; try { man = String(JSON.parse(body).p_run || '').startsWith('manual:'); } catch { /* */ } return json(200, { ok: true, id: 1, nav: !man, base: origin + '/corporate/login', label: 'mock', pages: {}, user: USER, pw: PW, ...(st.scopeCards ? { scope: 'cards' } : {}), ...(st.jobX || {}) }); }
     // (V4.878) مراقب الإيقاف: في سيناريو الإيقاف بيرجع stop بعد ما الدخول يتم وملخّص الحسابات يتقري
     if (p === '/rest/v1/rpc/bm_job_alive' && req.method === 'POST') { st.alive++; const stp = !!(st.stopMode && st.tokenLive && st.summaryCalls >= 1); if (stp && !st.stopAt) st.stopAt = Date.now(); return json(200, { ok: true, stop: stp, st: 'running' }); }
     if (p === '/rest/v1/rpc/bm_rcpt_want' && req.method === 'POST') { st.want = (st.want || 0) + 1; return json(200, { ok: true, login: 3, rows: [{ kind: 'outside', id: 'OUT1', tab: 3 }] }); }
@@ -198,6 +198,10 @@ const server = http.createServer((req, res) => {
         ...(st.dbOnly ? [] : [{ acct: ACCTS[1].accountNumber, cur: 'USD', from: addDays(t, -30), to: t, create: true, wait: null, skip: null, manual: { id: 22, by: 'u1', at: new Date().toISOString(), from: addDays(t, -30), to: t, custom: false }, dl: [], reqs: [] }])] }); }
     if (p === '/rest/v1/rpc/bm_stmt_force_state' && req.method === 'POST') { st.forceCalls = (st.forceCalls || 0) + 1; if (!st.forceOn) return json(404, { code: 'PGRST202' }); const t = cairoToday();   // (V4.916 · 724) الإعداد مقفول بس لفة الزرار ⇒ forced
       return json(200, { ok: true, on: true, cfg: true, forced: true, back_days: 90, overlap_days: 3, min_gap_h: 20, max_days: 90, max_acct_day: 6, max_login_day: 30, accts: [{ acct: ACCTS[0].accountNumber, cur: 'EGP', from: addDays(t, -30), skip: 'nochg', create: false, wait: 'nochg', dl: [], reqs: [] }] }); }
+    if (p === '/rest/v1/rpc/bm_stmt_auto_state' && req.method === 'POST' && st.open949) { st.stmtState++; const t = cairoToday();   // (V4.949) الأول: طلب مفتوح · التاني: رصيده اتغيّر (create:true) من غير أي طلب ⇒ لازم ما يتطلبش
+      return json(200, { ok: true, on: true, cfg: true, back_days: 90, overlap_days: 3, min_gap_h: 20, max_days: 90, accts: [
+        { acct: ACCTS[0].accountNumber, cur: 'EGP', from: addDays(t, -90), to: t, create: false, wait: 'nochg', skip: null, manual: null, dl: ['SRC7700'], reqs: [{ req_id: st.stmtMode === 'pending' ? 'SRP7781' : 'SRC7781', from: addDays(t, -90), to: t, st: st.stmtMode === 'pending' ? 'pending' : 'completed', at: new Date().toISOString() }] },
+        { acct: ACCTS[1].accountNumber, cur: 'USD', from: addDays(t, -30), to: t, create: true, wait: null, skip: null, manual: null, dl: [], reqs: [] }] }); }
     if (p === '/rest/v1/rpc/bm_stmt_auto_state' && req.method === 'POST') { st.stmtState++; return json(200, { ok: true, on: st.stmtOn !== false, cfg: st.stmtMode !== 'completed', back_days: 90, overlap_days: 3, min_gap_h: 20, max_days: 90,   // (B2) سيناريو completed: الإعداد متوقف ⇒ تنزيل بس
       // قاعدة الفترة (من القاعدة): الحساب الأول أول مرة ⇒ from=today−90 (أو من آخر كشف −1 في سيناريو completed: last_to=today−9 ⇒ from=today−10) · متى يتطلب: تغيّر الرصيد (bal≠bal_prev) أو أول مرة
       // الأول: عادي ⇒ create · «يدوي»(pending) ⇒ معلق على البوابة (create:false wait:pending — لسه بيتقرا) · completed ⇒ الإعداد متوقف ⇒ create:false wait:'off' لكن المكتمل بيتنزّل (B1/B2)
@@ -361,6 +365,21 @@ async function case916(port) {
   { await run(port, { BM_ALIVE_MS: '1000', BM_CARDS: '0' }); const S = (((st.finish && st.finish.p_report) || {}).stmt) || {};
     ok(!st.forceCalls && S.st === 'off-db', '(916) من غير الزرار ⇒ العادي ' + JSON.stringify({ st: S.st, fc: st.forceCalls || 0 })); }
 }
+async function case949(port) {   // (V4.949 · 803) BM_DRY_ONLY=949 — الطلب المفتوح (تلقائي) يتفحص ويتنزّل في أي مزامنة، من غير أي طلب جديد لحساب تاني
+  const go = async (nm, o, env) => { st = fresh(); Object.assign(st, { open949: true }, o); console.log('▶ (949) ' + nm); const { code, out } = await run(port, { BM_ALIVE_MS: '1000', ...(env || {}) }); const R = (st.finish && st.finish.p_report) || {};
+    const hit = SECRET_STRINGS.filter((v) => out.includes(v) || JSON.stringify(R).includes(v)); ok(code === 0 && hit.length === 0 && st.violations.length === 0, '(949) كود 0 · مفيش قيم في stdout/التقرير · مفيش مخالفة للحارس'); return { R, S: R.stmt || {}, put: ((st.stmtReqPut || {}).p_rows) || null }; };
+  const MAN = { BM_RUN_PREFIX: 'manual:' }, full = { scope: 'full', nav: false };
+  { const { S } = await go('قبل 803: يدوي والكشف جاهز ⇒ بيتعدّى (العيب)', { stmtMode: 'completed', jobX: { ...full, stmt_pending: false } }, MAN); ok(S.st === 'manual-skip' && !st.stmtStore && st.stmtState === 0, '(949) manual-skip ' + JSON.stringify(S)); }
+  if (XL_OK) { const { S } = await go('يدوي + stmt_open ⇒ الجاهز اتنزّل واتخزّن', { stmtMode: 'completed', jobX: { ...full, stmt_pending: false, stmt_open: true } }, MAN);
+    ok(S.st === 'ok' && S.open_only === true && S.downloaded === 1 && !!st.stmtStore && st.stmtPosts.length === 0 && (S.accts[1] || {}).st === 'no-open', '(949) نزّل واحد · ولا POST · الحساب التاني no-open ' + JSON.stringify({ d: S.downloaded, a: S.accts.map((x) => x.st), posts: st.stmtPosts.length })); } else skipXl('949 التنزيل');
+  { const { S, put } = await go('مجدولة خفيفة + stmt_open ⇒ المعلق اتفحص والقاعدة اتبلّغت', { stmtMode: 'pending', jobX: { scope: 'full', nav: true, lite: true, stmt_pending: false, stmt_open: true } });
+    ok(S.st === 'ok' && (S.accts[0] || {}).st === 'pending' && Array.isArray(put) && st.stmtPosts.length === 0, '(949) pending · bm_stmt_req_put اتنادت · ولا POST ' + JSON.stringify({ a: S.accts.map((x) => x.st), put: (put || []).map((x) => x.status) })); }
+  { const { R, S } = await go('نطاق stmt ⇒ من غير بطاقات ولا شاشات تحويلات', { stmtMode: 'pending', jobX: { scope: 'stmt', nav: false, stmt_pending: false, stmt_open: true } }, MAN);
+    ok((R.cards || {}).st === 'stmt-skip' && (R.txnav || {}).skip === 'stmt' && S.st === 'ok' && !!st.store && st.stmtPosts.length === 0, '(949) scope stmt ' + JSON.stringify({ c: R.cards, t: R.txnav, s: S.st })); }
+  { const { put } = await go('فشل التنزيل ⇒ السبب بيوصل القاعدة (dl_err)', { stmtMode: 'completed', dlFail: true, jobX: { scope: 'stmt', nav: false, stmt_open: true } }, MAN); const f = (put || []).find((x) => x.dl_fail);
+    ok(!!f && /^dl:/.test(f.dl_err || '') && !/\d{6,}/.test(f.dl_err), '(949) dl_err ' + JSON.stringify(f && f.dl_err)); }
+  { const { S } = await go('BM_STMT_OPEN=0 ⇒ زي الأول', { stmtMode: 'completed', jobX: { ...full, stmt_open: true } }, { ...MAN, BM_STMT_OPEN: '0' }); ok(S.st === 'manual-skip', '(949) الإيقاف ' + JSON.stringify(S)); }
+}
 async function case938(port) {   // (938) BM_DRY_ONLY=938 — أرصدة الريال/الدولار null: قيمة صفر بشكل Number() بيقراه والقاعدة لأ
   for (const fix of ['1', '0']) {
     st = fresh(); st.weird = true;
@@ -396,6 +415,7 @@ const main = async () => {
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const port = server.address().port; if (process.env.BM_DRY_FORM) console.log('PORT', port);
   if (process.env.BM_DRY_ONLY === '905') { await case905(port); await new Promise((r) => server.close(r)); console.log(fails ? `\n✖ فشل ${fails}` : '\n✔ كل الفحوص نجحت'); process.exit(fails ? 1 : 0); }
+  if (process.env.BM_DRY_ONLY === '949') { await case949(port); await new Promise((r) => server.close(r)); console.log(fails ? `\n✖ فشل ${fails}` : '\n✔ كل الفحوص نجحت'); process.exit(fails ? 1 : 0); }
   if (process.env.BM_DRY_ONLY === '938') { await case938(port); await new Promise((r) => server.close(r)); console.log(fails ? `\n✖ فشل ${fails}` : '\n✔ كل الفحوص نجحت'); process.exit(fails ? 1 : 0); }
   if (process.env.BM_DRY_ONLY === '916') { await case916(port); await new Promise((r) => server.close(r)); console.log(fails ? `\n✖ فشل ${fails}` : '\n✔ كل الفحوص نجحت'); process.exit(fails ? 1 : 0); }
   console.log('▶ bank_balance dry-run (mock بنك + قاعدة)');
@@ -521,7 +541,7 @@ const main = async () => {
     { const sm = (st.finish && st.finish.p_report && st.finish.p_report.stmt) || {}, rp = (st.stmtReqPut && st.stmtReqPut.p_rows) || [];
       const rj = rp.find((x) => x.status === 'failed') || {};
       ok(sm.st === 'ok' && sm.created === 0 && sm.posts === 1 && st.stmtPosts.filter((b) => !b.probe).length === 1 && (sm.accts || [])[0].st === 'pending' && rp.length === 2 && rp[0].req_id === 'SRP7781' && rp[0].status === 'pending' && (sm.accts || [])[1].st === 'range-rejected' && (sm.accts || [])[1].err === 'post-400' && (sm.accts || [])[1].to === addDays(cairoToday(), -30) && sm.rejected === 1 && sm.pending === 1
-        && rj.req_id === 'manual-6' && rj.qid === 6 && rj.err === 'range-rejected:400' && rj.from === addDays(cairoToday(), -400) && rj.to === addDays(cairoToday(), -30) && (st.postLog || []).length === 1 && st.postLog[0].p_http === 400 && st.postLog[0].p_src === 'manual', '(676/B1) طلب معلق على البوابة ⇒ مفيش POST تاني (نستنى اللفة الجاية) · يدوي 370 يوم ⇒ POST واحد بفترته بالظبط ⇒ البنك رفض (400) ⇒ failed/range-rejected + qid (من غير تقسيم ولا إعادة) ' + JSON.stringify({ st: sm.st, pending: sm.pending, posts: sm.posts, accts: sm.accts })); }
+        && rj.req_id === 'manual-6' && rj.qid === 6 && rj.err === 'range-rejected:400 | Invalid statement period' && rj.from === addDays(cairoToday(), -400) && rj.to === addDays(cairoToday(), -30) && (st.postLog || []).length === 1 && st.postLog[0].p_http === 400 && st.postLog[0].p_src === 'manual', '(676/B1) طلب معلق على البوابة ⇒ مفيش POST تاني (نستنى اللفة الجاية) · يدوي 370 يوم ⇒ POST واحد بفترته بالظبط ⇒ البنك رفض (400) ⇒ failed/range-rejected + qid (من غير تقسيم ولا إعادة) ' + JSON.stringify({ st: sm.st, pending: sm.pending, posts: sm.posts, accts: sm.accts })); }
     const hit2 = SECRET_STRINGS.filter((v) => o2.includes(v) || JSON.stringify(st.finish || {}).includes(v)); ok(hit2.length === 0, 'يدوي: مفيش قيم في stdout/التقرير' + (hit2.length ? ' ' + hit2.slice(0, 3).join(',') : '')); }
   // ── (V4.896) لوحة من غير العناوين المعروفة ⇒ تحذير بس، والقراءة القديمة كمّلت عادي (من غير settle ولا صفوف لوحة)
   st = fresh(); st.dashMode = 'broken'; st.bellMode = 'eager'; st.stmtMode = 'completed';
