@@ -1286,6 +1286,8 @@ async function uiSubmit(tx, base, cut) {
   const c2 = await subClick(SUB_CONFIRM, 'confirm', REC.confirm);
   if (c2.st !== 'ok') { await subBack('confirm-' + c2.st); return { st: 'failed', why: 'confirm-' + c2.st }; }
   let oi = null; for (let w = 0; w < 50 && !(oi = await otpInputs()); w++) await sleep(500);
+  // (24/12) سباق: الـ6 خانات ظهرت بين عدّ الخانات وفحص «خانة واحدة» ⇒ اتقرت 'one' والرمز كله اتكتب في أول خانة (final-disabled) ⇒ نتأكد تاني بعد ما الصفحة تستقر
+  if (oi && oi.kind === 'one') { await sleep(800); oi = (await otpInputs()) || oi; }
   SUB.stage = 'otp';   // مفيش كتابة لحد ما الرمز يتكتب
   await shot('otp');
   if (!oi) { R.tx.otp_field = false; R.tx.page_msg = await pageMsg(); await subBack('no-otp-field'); return { st: 'failed', why: 'no-otp-field' }; }
@@ -1321,6 +1323,9 @@ async function uiSubmit(tx, base, cut) {
   { const fb = await findRec(REC.otpBtn, SUB_FINAL);   // (939) لسه مقفول بعد الملء؟ ⇒ Tab لآخر خانة (بعض المكوّنات بتتحقق على blur) ثم انتظار قصير
     if (fb && fb.dis && oi.kind === 'boxes') { R.tx.otp_blur = 1; await oi.loc.nth(oi.n - 1).focus().catch(() => {}); await page.keyboard.press('Tab').catch(() => {}); for (let w = 0; w < 6; w++) { const f2 = await findRec(REC.otpBtn, SUB_FINAL); if (!f2 || f2.bad || !f2.dis) break; await sleep(400); } } }
   let c3 = await subClick(SUB_FINAL, 'final', REC.otpBtn);
+  // (مراجعة 24/12) الضغطة رجّعت خطأ/مقفول لكن الطلب النهائي طلع فعلاً (الزرار بيتقفل وهو بيعالج) ⇒ نكمّل ونقرا رد البنك — عمرها ما تتحسب «فشل قبل الإرسال»
+  const sentAnyway = async () => { for (let w = 0; w < 6 && !SUB.final; w++) await sleep(500); if (SUB.final) { R.tx.final_note = c3.st; c3 = { st: 'ok' }; } };
+  if (c3.st !== 'ok') await sentAnyway();
   // (939د · قرار المالك 24/12) الزرار باين مقفول لكن الرمز اتكتب كامل ⇒ نجرّب برضه: ضغطة بالقوة ثم Enter من آخر خانة (زي المستخدم). الحارس لسه بيمنع أي كتابة غير الطلب النهائي الواحد.
   //  BM_TF_FORCEFINAL=0 يوقفه. لو البنك ما بعتش طلب ⇒ no-final-request (مفيش ضرر).
   if (c3.st === 'disabled' && oi.kind === 'boxes' && R.tx.otp_filled === oi.n && process.env.BM_TF_FORCEFINAL !== '0') {
@@ -1343,7 +1348,7 @@ async function uiSubmit(tx, base, cut) {
         const cut = (t) => String(t || '').replace(/\s+/g, ' ').replace(/\d{2,}/g, '#').trim().slice(0, 40); const vis = (e) => !!(e.offsetWidth || e.offsetHeight);
         return { btns: [...f.querySelectorAll('button')].filter(vis).map((x) => ({ t: cut(x.innerText), d: !!x.disabled, a: x.getAttribute('aria-disabled') })).slice(0, 8), errs: [...f.querySelectorAll('[class*="error" i], [class*="invalid" i], [role="alert"]')].filter(vis).map((x) => cut(x.innerText)).filter(Boolean).slice(0, 5), chk: [...f.querySelectorAll('input[type="checkbox"], input[type="radio"]')].map((x) => (x.checked ? 1 : 0)) }; }).catch(() => null);
     } catch (e) { /* */ }
-    SUB.stage = 'done'; return { st: 'failed', why: 'final-' + c3.st }; }
+    if (!SUB.final) { SUB.stage = 'done'; return { st: 'failed', why: 'final-' + c3.st }; } }   // طلع وقت التشخيص ⇒ نكمّل للنتيجة
   for (let w = 0; w < 30 && !SUB.final; w++) await sleep(500);
   if (SUB.stage === 'final') SUB.stage = 'done';
   if (!SUB.final) { R.tx.page_msg = await pageMsg(); return { st: 'failed', why: 'no-final-request' }; }
@@ -1360,9 +1365,10 @@ async function uiSubmit(tx, base, cut) {
   await shot('result');
   if (REC_ON && !(await otpInputs())) { const x = await vis('#bm-stepper-close-btn-label'); if (x && /^\s*(اغلاق|إغلاق)\s*$/.test(await x.innerText().catch(() => ''))) { await x.click({ timeout: 4000 }).catch(() => {}); R.tx.closed = 1; await sleep(800); } }   // (936) التسجيل: «اغلاق» بعد النتيجة (قبل الخروج)
   if (!rs || http === 0 || http >= 500) return { st: 'unknown', why: 'bank-http-' + http };
+  if ([408, 409, 425, 429].includes(http)) return { st: 'unknown', why: 'bank-http-' + http };   // مش رفض مؤكد
   if (http >= 400) return { st: 'failed', why: 'bank-reject' + (R.tx.result.msg ? ':' + R.tx.result.msg.slice(0, 80) : '') };
   if (ref || pend) return { st: 'submitted', ref };
-  if (await otpInputs()) return { st: 'failed', why: 'bank-reject' + (R.tx.result.msg ? ':' + R.tx.result.msg.slice(0, 80) : '') };   // الرمز غلط والخانة لسه ظاهرة
+  if (await otpInputs() && /(غير\s*(صحيح|صالح)|خطأ|خاطئ|منتهي|invalid|incorrect|wrong|expired)/i.test(String(msg || ''))) return { st: 'failed', why: 'bank-reject' + (R.tx.result.msg ? ':' + R.tx.result.msg.slice(0, 80) : '') };   // الرمز غلط والخانة لسه ظاهرة
   return { st: 'unknown', why: 'no-result' };
 }
 // اختبار الحارس (محلي بس — BM_DRY=1): كل طبقة لوحدها لازم تمنع

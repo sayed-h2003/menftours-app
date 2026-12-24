@@ -1,9 +1,11 @@
 // (V4.926 · vat926 · 747) ⬆ «جهّز الإقرار على الموقع» — نموذج 10 ض.ق.م على «موقع الإقرارات الضريبية» (SAP UI5 · ZETA_MCFAPP). قرار المالك 22/12 (الخطوة 4).
 //  بيتشغّل من vat-return.yml (workflow_dispatch بـ job_id من دالة الحافة bm — kind 'vat'). على نمط tools/bm/bank_transfer.mjs.
 //  الخطوات: vat_job_claim (الفترة + الملفين) ⇒ vat_cred(p_job) (مرة واحدة) ⇒ Chromium headless + **الحارس على كل طلب** (guard.mjs — fail-closed)
-//   ⇒ الدخول (التحويل لـKeycloak auth.eta.gov.eg — الخانات من الصفحة) ⇒ #/filing_obligations ⇒ صف «نموذج 10» للفترة (مقدّم قبل كده ⇒ وقوف من غير أي حاجة)
-//   ⇒ #/Form/VTF1 (مسودة موجودة ⇒ التعديل على نفس FormBundleID بس) ⇒ «تحميل» المشتريات ثم المبيعات (FileUploader + «رفع») ⇒ «التحقق» (RuleID 01)
-//   ⇒ «حفظ» = **مسودة بس** (الحارس بيمنع أي StatusID غير DRAFT) ⇒ الخانات (FormData من رد التحقق، والموديلات احتياطي) + رسائل التحقق ⇒ الخروج (دايماً) ⇒ vat_job_done.
+//   ⇒ الدخول (التحويل لـKeycloak auth.eta.gov.eg — الخانات من الصفحة) ⇒ كارت «التزامات التقديم» ⇒ #/filing_obligations ⇒ صف «نموذج 10» للفترة (مقدّم قبل كده ⇒ وقوف من غير أي حاجة)
+//   ⇒ (V4.942 · تسجيل المالك 23/12 — tools/vat/PORTAL_MAP.md) الصف بالـindex من الداتا (__item…-idFilingObligationsTable-N) · الفترة مش في «لم يتم التقديم» ⇒ الفلتر «الكل» عشان نفرّق متقدّم/مش موجود
+//   ⇒ نافذة «أختر النموذج» (Select فيه نموذج 10 ⇒ «موافق») ⇒ #/Form/VTF1 ⇒ نافذة «يرجى الإنتباه» ⇒ **«لا»** دايماً («نعم» = طريقة المرفقات وبتخفي تبويبات الجداول)
+//   ⇒ (مسودة موجودة ⇒ التعديل على نفس FormBundleID بس) ⇒ تبويب «المشتريات» ثم «المبيعات»: «تحميل» ⇒ نافذة «تحديد ملف» (FileUploader csv) ⇒ «تحميل» جواها ⇒ «التحقق» (RuleID 01؛ أخطاء الشيت ⇒ نافذة بتتقري متخفية وتتقفل)
+//   ⇒ «حفظ المسودة» = **مسودة بس** (الحارس بيمنع أي StatusID غير DRAFT) ⇒ الخانات (FormData من رد التحقق، والموديلات احتياطي) + رسائل التحقق ⇒ الخروج (دايماً) ⇒ vat_job_done.
 //  ممنوع: «تقديم» · تبويب المرفقات (إضافة مرفق بتحفظ مسودة لوحدها) · أي DELETE/كيان تاني. التقديم خطوة المالك بنفسه على الموقع.
 //  تقوية المتصفح (المراجعة الأمنية): G.launchCtx (preload مقفول + DNS للموقع/الدخول بس) · G.hardenCtx (beacon/keepalive/fetchLater + WebSocket) · الكتابة بـroute.fetch
 //   من غير تحويلات (3xx ⇒ منع إلا تحويل الدخول لـGET مسموح) · طلب محوَّل مش GET / كتابة من غير route ⇒ وقف · رسالة تأكيد فيها «تقديم» ⇒ وقف confirm_danger.
@@ -398,8 +400,8 @@ async function clickOblTile() {
   if (!best) return null;
   // الكارت نفسه (لو العنصر نص جوه الكارت ⇒ أقرب أب قابل للضغط)
   const tile = (await best.evaluate((x) => !!x.closest('.sapMGT, .sapMTile, .sapUshellTile')).catch(() => false)) ? best.locator('xpath=ancestor-or-self::*[contains(concat(" ", normalize-space(@class), " "), " sapMGT ") or contains(@class, "sapMTile") or contains(@class, "sapUshellTile")][1]') : best;
+  const txt = ((await best.innerText().catch(() => '')) || '').replace(/\s+/g, ' ').replace(/\d+/g, '#').trim().slice(0, 50);   // (942) النص قبل الضغط (بعده الـlocator بيتحل على عنصر تاني في الصفحة الجديدة)
   await tile.click({ timeout: 8000 }).catch(async () => { await best.click({ timeout: 8000 }).catch(() => {}); });
-  const txt = ((await best.innerText().catch(() => '')) || '').replace(/\s+/g, ' ').replace(/\d+/g, '#').trim().slice(0, 50);
   R.ui.obl_tile = txt; step('obl_tile', true); log('clicked obligations tile');
   return txt || 'tile';
 }
@@ -423,6 +425,67 @@ function statusOf(o) {   // أي حقل اسمه فيه status وقيمته نص
   for (const k of Object.keys(o || {})) { const v = o[k]; if (/status/i.test(k) && typeof v === 'string' && v.length <= 30) return { k, v }; }
   return null;
 }
+// (942) الشكل الحقيقي (تسجيل 23/12): مفيش حقل status — FormBundleSubmitted '' = لم يتم التقديم · أي قيمة = متقدّم (والفلتر الافتراضي بيخفيه) · الحقل القديم ObligationStatus لسه بيتفحص
+const oblKey = (o) => String((o && (o.PeriodID || o.PeriodId)) || (o && typeof o.Period === 'string' ? o.Period : '') || '');
+function oblFiled(o) {
+  if (o && Object.prototype.hasOwnProperty.call(o, 'FormBundleSubmitted')) { const v = String(o.FormBundleSubmitted == null ? '' : o.FormBundleSubmitted).trim(); return v ? { k: 'FormBundleSubmitted', v: v.slice(0, 8) } : null; }
+  const s = statusOf(o); return s && filedSt(s.v) ? { k: s.k, v: s.v.slice(0, 20) } : null;
+}
+const isMineObl = (o) => oblKey(o) === PID && (!o.FormBundleTypeID || /VTF1/i.test(String(o.FormBundleTypeID))) && (!o.RevenueType || String(o.RevenueType) === 'VT01');
+// (942) Select الفلتر فوق القايمة (#__xmlview1--filingObligationFilter): «لم يتم التقديم» (الافتراضي) ⇒ «الكل» — عشان الفترة المتقدّمة تبان ونفرّق already_filed عن period_not_found
+async function switchOblFilterAll() {
+  const sel = await vis('[id$="filingObligationFilter"], [id$="filingObligationFilter-label"], [id$="filingObligationFilter-arrow"]');
+  if (!sel) return '';
+  await sel.click({ timeout: 5000 }).catch(() => {}); await sleep(400 * MS);
+  const it = await findText(/^(الكل|All)$/i, { sel: '[role="option"], .sapMSelectListItem, .sapMSelectListItemBase, li', danger: null });
+  if (!it) { await page.keyboard.press('Escape').catch(() => {}); return ''; }
+  NET.obl = null;
+  await it.el.click({ timeout: 5000 }).catch(() => {});
+  await waitFor(() => NET.obl, 15000);
+  return it.text;
+}
+// (942) نافذة «أختر النموذج» (AddFormObligationDialog) بعد الضغط على الصف: Select (ICR_FormsSet) لازم يبان فيه نموذج 10 ⇒ «موافق» · أي حاجة تانية ⇒ وقف من غير ضغط
+async function chooseFormDialog() {
+  const d = await waitFor(lastDialog, 6000); if (!d) return false;
+  const txt = G.normText(normDigits((await d.innerText({ timeout: 2000 }).catch(() => '')) || ''));
+  const html = (await d.evaluate((e) => e.innerHTML).catch(() => '')) || '';
+  if (!/اختر النموذج|choose.*form|select.*form/i.test(txt) && !/SelectForm/.test(html)) return false;
+  const C = R.ui.choose = {};
+  const sel = await vis('[id$="SelectForm"], [id$="SelectForm-label"], .sapMSlt', d);
+  let selTxt = sel ? normDigits(((await sel.innerText().catch(() => '')) || '').replace(/\s+/g, ' ').trim()) : '';
+  if (sel && !FORM10_RX.test(selTxt)) {   // النموذج الظاهر مش 10 ⇒ افتح القايمة واختار نموذج 10
+    await sel.click({ timeout: 5000 }).catch(() => {}); await sleep(400 * MS);
+    const it = await findText(FORM10_RX, { sel: '[role="option"], .sapMSelectListItem, .sapMSelectListItemBase, li', danger: null });
+    if (!it) { C.pick = 'none'; const cb = await findText(/^(إلغاء|Cancel)$/i, { scope: d, danger: null }); if (cb) await cb.el.click({ timeout: 4000 }).catch(() => {}); throw new Stop('unexpected', 'form-choice-no-form10'); }
+    await it.el.click({ timeout: 5000 }).catch(() => {}); C.pick = it.text; selTxt = it.text;
+  }
+  C.sel = selTxt.replace(/\d{4,}/g, '#').slice(0, 40);
+  if (!FORM10_RX.test(selTxt)) throw new Stop('unexpected', 'form-choice:' + C.sel.slice(0, 20));
+  const okB = await findText(/^(موافق|OK)$/i, { scope: d, danger: null });
+  if (!okB) throw new Stop('unexpected', 'form-choice-no-ok');
+  await okB.el.click({ timeout: 5000 }); R.ui.form_choice = okB.text;
+  return true;
+}
+// (942) بعد «موافق» ممكن تظهر رسالة (مثلاً «برجاء تجديد الخدمة») أو قايمة أكتر من نموذج للفترة (MsgDialog/FormBundleList): المسودة الوحيدة بتتختار، وغير كده وقف واضح من غير ضغط
+async function afterChoiceDialog(toForm) {
+  const d = await lastDialog(); if (!d) return;
+  const items = d.locator('.sapMLIB, [role="option"], [role="listitem"], li');
+  const n = Math.min(await items.count().catch(() => 0), 20); const drafts = [];
+  for (let i = 0; i < n; i++) { const e = items.nth(i); const t = ((await e.innerText().catch(() => '')) || '').replace(/\s+/g, ' '); if (/مسودة|مسوده|DRAFT/i.test(t) && !filedText(t)) drafts.push(e); }
+  R.ui.after_choice = { items: n, drafts: drafts.length, txt: scrubText(await d.innerText().catch(() => '')).slice(0, 100) };
+  if (n && drafts.length === 1) { await drafts[0].click({ timeout: 5000 }).catch(() => {}); R.ui.after_choice.picked = 'draft'; if (await waitFor(toForm, 15000)) return; }
+  throw new Stop('site_message', (n ? 'bundle-list:' + n : 'dialog') + ':' + R.ui.after_choice.txt.slice(0, 40));
+}
+// (942) نافذة «يرجى الإنتباه» وقت فتح النموذج من غير مسودة: «نعم» = طريقة المرفقات بس (A_205_SUB_ISIC=X وبتخفي تبويبات المشتريات/المبيعات) ⇒ السكربت بيدوس «لا» دايماً
+async function attentionDialog() {
+  const d = await waitFor(lastDialog, 8000); if (!d) { R.ui.attn = 'none'; return; }
+  const t = G.normText((await d.innerText({ timeout: 2000 }).catch(() => '')) || '');
+  if (!/الانتباه|المرفقات|خاصيه المرفقات/.test(t)) { R.ui.attn = 'other:' + scrubText(t).slice(0, 60); return; }
+  const no = await findText(/^(لا|No)$/i, { scope: d, danger: null });
+  if (!no) throw new Stop('unexpected', 'attn-no-button');
+  await no.el.click({ timeout: 5000 }); R.ui.attn = no.text;
+  await waitFor(async () => !(await d.isVisible().catch(() => false)), 5000);
+}
 async function openPeriod() {
   curPage = 'obligations';
   await setHash('#/filing_obligations');
@@ -441,40 +504,63 @@ async function openPeriod() {
   R.ui.obl_hash = await page.evaluate(() => location.hash.split('?')[0].replace(/'[^']*'/g, "':k'").slice(0, 40)).catch(() => '');
   await sleep(1200 * MS); texts = await rowsOf();
   // من الداتا (OData): الفترات المتاحة + حالة الفترة المطلوبة (أسماء الحقول بس للتقرير)
-  if (NET.obl) {
+  let mine = [];
+  const scanData = () => {
+    if (!NET.obl) return;
     R.obl.n = NET.obl.length; R.obl.keys = [...new Set(NET.obl.flatMap((o) => Object.keys(o || {})))].filter((k) => k !== '__metadata').slice(0, 30);
-    R.obl.periods = [...new Set(NET.obl.map((o) => String(o.PeriodID || o.PeriodId || o.Period || '')).filter((x) => /^\d{4}$/.test(x)))].slice(0, 24);
-    const mine = NET.obl.filter((o) => String(o.PeriodID || o.PeriodId || o.Period || '') === PID);
+    R.obl.periods = [...new Set(NET.obl.map(oblKey).filter((x) => /^\d{4}$/.test(x)))].slice(0, 24);
+    mine = NET.obl.filter(isMineObl);
     R.obl.in_data = mine.length;
-    for (const o of mine) { const s = statusOf(o); if (s) { R.obl.status = { k: s.k, v: s.v.slice(0, 20) }; if (filedSt(s.v)) throw new Stop('already_filed', 'obligation:' + s.v.slice(0, 20)); } }
+    for (const o of mine) { const f = oblFiled(o); if (f) { R.obl.status = f; throw new Stop('already_filed', 'obligation:' + f.k + '=' + f.v); } const s = statusOf(o); R.obl.status = s ? { k: s.k, v: s.v.slice(0, 20) } : Object.prototype.hasOwnProperty.call(o, 'FormBundleSubmitted') ? { k: 'FormBundleSubmitted', v: '' } : null; }
     if (!ACCT) pinAcctFromObl(mine);   // (935) القايمة بتيجي من FilingObligations على المستوى الأعلى (مش Accounts('…')/…) ⇒ الحساب من صف الفترة
-  }
+  };
+  scanData();
   R.obl.rows = texts.length; R.obl.form10_rows = texts.filter((t) => FORM10_RX.test(normDigits(t))).length;
   if (!found && !texts.length) throw new Stop('unexpected', 'no-obligations-page');
-  // الصف: نموذج 10 + الفترة
+  // (942) الفترة مش في قايمة «لم يتم التقديم» ⇒ الفلتر «الكل»: لو ظهرت متقدّمة ⇒ already_filed، ولو مش موجودة خالص ⇒ period_not_found
+  if (NET.obl && !mine.length) {
+    R.ui.obl_filter = await switchOblFilterAll();
+    if (R.ui.obl_filter) { await sleep(1500 * MS); texts = await rowsOf(); scanData(); R.obl.rows_all = texts.length; }
+    if (!mine.length) { R.obl.match = 'none'; throw new Stop('period_not_found', PID); }
+  }
+  // الصف: بالـindex من الداتا (id الصف بينتهي بـ-idFilingObligationsTable-N · N = مكانه في results) ⇒ وإلا بالنص (نموذج 10 + الفترة)
   const loc = page.locator(rowSel);
-  const n = Math.min(await loc.count(), 400); let row = null, rowTxt = '';
-  for (let i = 0; i < n; i++) {
-    const e = loc.nth(i); if (!(await e.isVisible().catch(() => false))) continue;
-    const t = normDigits(((await e.innerText().catch(() => '')) || '').replace(/\s+/g, ' ').trim()); if (!t || t.length > 400) continue;
-    if (FORM10_RX.test(t) && rx.test(t)) { row = e; rowTxt = t; if (/^(tr|li)$/i.test(await e.evaluate((x) => x.tagName).catch(() => ''))) break; }
+  let row = null, rowTxt = '';
+  if (NET.obl && mine.length === 1) {
+    const i = NET.obl.indexOf(mine[0]); const cand = page.locator('[id$="-idFilingObligationsTable-' + i + '"]');
+    if ((await cand.count().catch(() => 0)) && (await cand.first().isVisible().catch(() => false))) {
+      const t = normDigits(((await cand.first().innerText().catch(() => '')) || '').replace(/\s+/g, ' ').trim());
+      if (FORM10_RX.test(t) && rx.test(t)) { row = cand.first(); rowTxt = t; R.obl.match = 'index'; } else R.obl.index_mismatch = t.replace(/\d{4,}/g, '#').slice(0, 60);
+    }
+  }
+  if (!row) {
+    const n = Math.min(await loc.count(), 400);
+    for (let i = 0; i < n; i++) {
+      const e = loc.nth(i); if (!(await e.isVisible().catch(() => false))) continue;
+      const t = normDigits(((await e.innerText().catch(() => '')) || '').replace(/\s+/g, ' ').trim()); if (!t || t.length > 400) continue;
+      if (FORM10_RX.test(t) && rx.test(t)) { row = e; rowTxt = t; if (/^(tr|li)$/i.test(await e.evaluate((x) => x.tagName).catch(() => ''))) break; }
+    }
+    if (row) R.obl.match = 'text';
   }
   if (!row) { R.obl.match = 'none'; throw new Stop('period_not_found', PID); }
-  R.obl.match = 'text';
   if (filedText(rowTxt.replace(FORM10_RX, ''))) { R.obl.row_status = (rowTxt.replace(NOT_FILED_G, ' ').match(FILED_RX) || [''])[0]; throw new Stop('already_filed', 'row'); }
   R.obl.row_actions = await row.locator('button, a, [role="button"], [role="link"], .sapMBtn, .sapMLnk').evaluateAll((els) => els.filter((e) => e.offsetWidth || e.offsetHeight).map((e) => String(e.innerText || e.getAttribute('aria-label') || e.title || '').replace(/\s+/g, ' ').trim().slice(0, 30)).filter(Boolean).slice(0, 8)).catch(() => []);   // (935) للتشخيص لو الفتح فشل
-  // فتح النموذج: الصف نفسه ⇒ رابط جواه ⇒ زرار جواه (مش خطر)
+  // فتح النموذج: الصف نفسه ⇒ نافذة «أختر النموذج» ⇒ «موافق» · (احتياطي) رابط جواه ⇒ زرار جواه (مش خطر)
   const oblHash = await page.evaluate(() => location.hash.split('?')[0]).catch(() => '');
   // (935) الفتح: hash فيه Form/VTF/Bundle، أو hash اتغيّر وظهرت تبويبات المبيعات/المشتريات
   const toForm = () => page.evaluate((h0) => { const h = location.hash.split('?')[0]; if (/Form|VTF|Bundle/i.test(h) && h !== h0) return true;
     return h !== h0 && [...document.querySelectorAll('[role="tab"], .sapMITBFilter')].some((e) => /المبيعات|المشتريات|sales|purchases/i.test(e.innerText || '')); }, oblHash).catch(() => false);
   await row.click({ timeout: 8000 }).catch(() => {}); R.ui.open = 'row';
-  if (!(await waitFor(toForm, 8000))) {
+  const chosen = await chooseFormDialog();
+  if (chosen) { if (!(await waitFor(toForm, 15000))) await afterChoiceDialog(toForm); }
+  else if (!(await waitFor(toForm, 8000))) {
     const a = await firstVisible(['a', '.sapMLnk'], row); if (a) { await a.el.click({ timeout: 5000 }).catch(() => {}); R.ui.open = 'link'; }
     if (!(await waitFor(toForm, 8000))) { const b = await findText(/فتح|عرض|إنشاء|ملء|الإقرار|open|display|create|edit|تعديل/i, { scope: row, danger: /حذف|delete|إلغاء|cancel/i }); if (b) { await b.el.click({ timeout: 5000 }).catch(() => {}); R.ui.open = 'btn:' + b.text; } }
   }
   if (!(await waitFor(toForm, 20000))) throw new Stop('unexpected', 'form-not-opened');
+  curPage = 'form';   // (942) طلبات فتح النموذج تتسجّل على صفحة «form»
   R.ui.form_hash = await page.evaluate(() => location.hash.split('?')[0].slice(0, 30)).catch(() => '');
+  await attentionDialog();   // (942) «يرجى الإنتباه» ⇒ «لا»
   step('form', true);
 }
 
@@ -528,10 +614,15 @@ async function upload(k) {   // k: 'p' (المشتريات) | 's' (المبيع�
   U.input = await inp.getAttribute('name').catch(() => '') || 'file';
   await inp.setInputFiles({ name: (k === 'p' ? 'purchases' : 'sales') + '.csv', mimeType: 'text/csv', buffer: Buffer.from(String(csv || ''), 'utf8') });
   await sleep(500 * MS);
-  U.rise = await clickText('rise_' + k, /^(رفع|Upload|تحميل الملف|موافق|OK)$/i, { scope: dlg || null, wait: 8000 });
+  // (942) زرار الرفع جوه نافذة «تحديد ملف» اسمه «تحميل» (DOCUMENTS.UPLOAD) زي زرار الفتح — الرفع كله على المتصفح (csvJSON) من غير أي طلب
+  U.rise = await clickText('rise_' + k, /^(تحميل|رفع|Upload)$/i, { scope: dlg || null, wait: 8000 });
   if (!U.rise) throw new Stop('no_rise_btn', k);
-  const closed = await waitFor(async () => !(dlg && (await dlg.isVisible().catch(() => false))), 20000);
-  U.closed = !!closed;
+  // النافذة اتقفلت ⇒ تمام · رسالة ترميز/شكل («يجب أن تكون ملفات CSV بتنسيق UTF-8») ⇒ وقف upload_rejected من غير ما نكمل
+  const ENC_RX = /utf-?8|تنسيق|ترميز|encoding|غير صالح|invalid/i;
+  const res = await waitFor(async () => { const ld = await lastDialog(); if (ld) { const t = G.normText((await ld.innerText({ timeout: 1500 }).catch(() => '')) || ''); if (ENC_RX.test(t) && !/تحديد ملف/.test(t)) return { enc: scrubText(t).slice(0, 80) }; }
+    return dlg && !(await dlg.isVisible().catch(() => false)) ? { closed: true } : null; }, 20000);
+  if (res && res.enc) { U.rejected = res.enc; const ld = await lastDialog(); const cb = ld && (await findText(/^(موافق|OK|إغلاق|Close)$/i, { scope: ld, danger: null })); if (cb) await cb.el.click({ timeout: 4000 }).catch(() => {}); throw new Stop('upload_rejected', k + ':' + res.enc.slice(0, 50)); }
+  U.closed = !!(res && res.closed);
   const after = await waitFor(async () => { const c = countOf(await readModel(model)); return c !== before || c === U.rows ? { c } : null; }, 8000);
   U.model_n = after ? after.c : null;   // null = الموديل مش متاح بالاسم ده (التأكيد في أول تشغيل)
   if (U.model_n !== null && U.model_n !== U.rows) U.warn = 'count-mismatch';
@@ -548,7 +639,23 @@ async function validate() {
   R.validate = { http: r.st, has_fd: !!(r.d && r.d.FormData), has_msgs: !!(r.d && r.d.MessageData) };
   if (r.st >= 400) throw new Stop('validate_failed', 'http-' + r.st);
   await sleep(800 * MS);
+  // (942) رسالة FIELDNAME = ERROR_PURCHASES/ERROR_SALES ⇒ التطبيق بيفتح نافذة أخطاء الشيت (SalesPurchasesErrorDialog من ErrorMessageSet) ⇒ تتقري متخفية وتتقفل (مش خطر)
+  let ms = []; try { ms = r.d && r.d.MessageData ? JSON.parse(r.d.MessageData) : []; } catch { ms = []; }
+  const em = (Array.isArray(ms) ? ms : []).find((m) => /^ERROR_(PURCHASES|SALES)$/i.test(String((m && (m.FIELDNAME || m.FieldName)) || '')));
+  if (em) await sheetErrorDialog(String(em.FIELDNAME || em.FieldName));
   step('validate', true);
+}
+async function sheetErrorDialog(field) {
+  const d = await waitFor(lastDialog, 10000);
+  const E = R.validate.sheet_err = { form: field.slice(0, 20), dialog: !!d };
+  if (!d) return;
+  const rows = d.locator('tbody tr, tr.sapMLIB, .sapMLIB');
+  const n = Math.min(await rows.count().catch(() => 0), 500); E.rows = n; E.sample = [];
+  for (let i = 0; i < Math.min(n, 3); i++) E.sample.push(scrubText((await rows.nth(i).innerText().catch(() => '')) || '').slice(0, 100));
+  E.title = scrubText((await d.locator('.sapMTitle, header').first().innerText().catch(() => '')) || '').slice(0, 60);
+  const cb = await findText(/^(إغلاق|اغلاق|Close|موافق|OK)$/i, { scope: d, danger: null });
+  if (cb) { await cb.el.click({ timeout: 5000 }).catch(() => {}); E.closed_by = cb.text; } else { await page.keyboard.press('Escape').catch(() => {}); E.closed_by = 'esc'; }
+  await waitFor(async () => !(await d.isVisible().catch(() => false)), 5000);
 }
 async function dialogGate(d, key) {   // نص الرسالة بعد التطبيع: لازم فيه «حفظ»/«مسودة» ومفيهوش تقديم/إرسال/اعتماد/نهائي… ⇒ وإلا وقف من غير ضغط
   const txt = ((await d.innerText({ timeout: 2000 }).catch(() => '')) || '');
@@ -663,7 +770,8 @@ function buildReport() {
   return out;
 }
 const STOP_AR = { login_failed: 'الدخول فشل — الموقع قال البيانات غلط', sso_blocked: 'الموقع قبل البيانات لكن الحارس منع خطوة استقبال الدخول — مش غلط في البيانات', login_unknown: 'الدخول ما كملش من غير رسالة من الموقع (حالة مش معروفة — مش بالضرورة البيانات)', login_action: 'الموقع طالب إجراء على الحساب (تغيير كلمة المرور/رمز)', period_not_found: 'الفترة مش موجودة في الالتزامات', already_filed: 'الإقرار متقدّم قبل كده للفترة دي — ما اتعملش حاجة',
-  guard_blocked: 'الحارس منع طلب كتابة مش مسموح — وقف', confirm_danger: 'رسالة على الموقع مش رسالة حفظ مسودة (أو فيها تقديم/إرسال/اعتماد) — ما اتداسش عليها ووقف', no_tab: 'تبويب المبيعات/المشتريات مش ظاهر', no_upload_btn: 'زرار «تحميل» مش ظاهر', no_file_input: 'خانة اختيار الملف مش ظاهرة', no_rise_btn: 'زرار «رفع» مش ظاهر',
+  guard_blocked: 'الحارس منع طلب كتابة مش مسموح — وقف', confirm_danger: 'رسالة على الموقع مش رسالة حفظ مسودة (أو فيها تقديم/إرسال/اعتماد) — ما اتداسش عليها ووقف', no_tab: 'تبويب المبيعات/المشتريات مش ظاهر', no_upload_btn: 'زرار «تحميل» مش ظاهر', no_file_input: 'خانة اختيار الملف مش ظاهرة', no_rise_btn: 'زرار «تحميل» جوه نافذة «تحديد ملف» مش ظاهر',
+  upload_rejected: 'الموقع رفض ملف الشيت (الترميز/الشكل) — وقف قبل التحقق', site_message: 'الموقع عرض رسالة بعد اختيار النموذج (تجديد الخدمة / أكتر من نموذج للفترة) — وقف من غير ضغط',
   no_validate_btn: 'زرار «التحقق» مش ظاهر', validate_timeout: 'رد «التحقق» ما وصلش', validate_failed: '«التحقق» رجع خطأ', no_save_btn: 'زرار «حفظ» مش ظاهر', save_timeout: 'رد الحفظ ما وصلش', save_failed: 'الحفظ فشل', save_status: 'الحفظ رجع حالة غير المسودة',
   unexpected: 'شكل الموقع مختلف عن المتوقع', timeout: 'المهلة خلصت', error: 'خطأ غير متوقع' };
 function summary(st, stop) {

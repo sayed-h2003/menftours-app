@@ -208,7 +208,7 @@ async function scenario(name, sc, env, check) {
     ok(rep.tx.st === 'submitted' && /^click/.test(rep.tx.final_forced || '') && st.uiSubmits === 1 && st.uiOtp === T.otp, 'submitted بالقوة (' + rep.tx.why + ' · ' + rep.tx.final_forced + ')');
   });
   await scenario('🚀 (939د) BM_TF_FORCEFINAL=0 ⇒ final-disabled زي الأول', RC({ otpLocked: true, rvNoAcct: true }), { ...SUBENV, BM_TF_FORCEFINAL: '0' }, ({ st, rep }) => {
-    ok(rep.tx.st === 'failed' && rep.tx.why === 'final-disabled' && st.uiSubmits === 0 && rep.tx.final_diag, 'المفتاح مقفول (' + rep.tx.why + ' · diag=' + !!rep.tx.final_diag + ')');
+    ok(rep.tx.st === 'failed' && rep.tx.why === 'final-disabled' && !st.uiSubmits && rep.tx.final_diag, 'المفتاح مقفول (' + rep.tx.why + ' · diag=' + !!rep.tx.final_diag + ')');
   });
   // ═══ (938) المراجعة من غير حساب المرسل (زي #557) ═══
   await scenario('🚀 (938) المراجعة من غير حساب المرسل (مرجع 19 + التاريخ) ⇒ الحساب اتأكد في الفورم ⇒ acct:form ⇒ تقديم', RC({ rvNoAcct: true }), SUBENV, ({ st, rep }) => {

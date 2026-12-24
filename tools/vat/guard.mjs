@@ -14,6 +14,13 @@
 //    أي مفتاح فيه status/action (في أي مستوى) لازم قيمته draft · أي مفتاح فيه rule لازم 21/01.
 //  • المسار: regex صارم (خدمة + كيان + مفتاح ('…') أو (Name='…') + navigation واحد بالكتير) · مفيش % \ .. ; # // · مسارات جوه الـbatch نسبية بس.
 //  التسجيل: الأسماء بس (الكيان/الفعل/RuleID/StatusID/أسماء المفاتيح) — مفيش قيم ولا مفاتيح (Accounts('…') بتتخفى).
+//  (V4.942 · vat942 — تسجيل المالك 23/12 على الموقع الحقيقي، tools/vat/PORTAL_MAP.md): قراءات زيادة الموقع محتاجها عشان يرسم الشاشات —
+//   • READ_SETS اتوسّعت بأسماء اتشافت في التسجيل (ICR_FormsSet · TRMNotificationSet · AccountAlerts · ContractAccounts · UserCollection) + ErrorMessageSet (من كود نافذة أخطاء الشيت).
+//   • خدمة الاشتراك ZGW_SUBSCRIPTION_SPRINT3_SRV قراءة بس بقائمة صريحة (RO_SERVICES: TINSet · ZAPI_INDICTSet · ExcludedFormSet · ZDIGITAL_SIGNATURESet + FI GetEnable بـGET) —
+//     أي كتابة عليها (ومنها إنشاء ZDIGITAL_SIGNATURESet = التوقيع الإلكتروني) ⇒ ممنوع ro-srv-write.
+//   • 4 خدمات بيطلب التطبيق $metadata بتاعها بس وقت الفتح (META_ONLY_SERVICES) ⇒ الجذر و$metadata بس · CATALOGSERVICE;v=2/Annotations(…)/$value بـGET بس (catalog-anno).
+//   • تعديل المسودة: الموقع بيبعت MERGE على Accounts('<الحساب>')/FormBundles('<المسودة>') (مش FormBundles('…') لوحدها) ⇒ الشكلين مسموحين والحساب مثبّت.
+//   الكتابة لسه زي ما هي: UnlockObjects · FormBundleRules 21/01 · FormBundles DRAFT بس — مفيش أي endpoint تقديم/اعتماد (SUBMITTED/StatusID غير draft ممنوع دايماً).
 
 export const SITE_HOSTS = ['fpascs.eta.gov.eg'];
 export const AUTH_HOSTS = ['auth.eta.gov.eg'];
@@ -21,7 +28,19 @@ export const RULES_OK = new Set(['21', '01']);
 export const SRV_ERP = 'ERP_FMCA_MC_SRV', SRV_SH = 'ZGW_SEARCHHELPS_MCF_SRV';
 export const SERVICES = new Set([SRV_ERP, SRV_SH]);
 // EntitySets/navigation المعروفة للقراءة — أي اسم تاني ⇒ ممنوع ومتسجّل (names) ⇒ نوسّع القائمة بعد أول تشغيل حقيقي
-export const READ_SETS = new Set(['FilingObligations', 'FormBundles', 'FormBundleTypes', 'Accounts', 'VATVHSet', 'DomainSet']);
+export const READ_SETS = new Set(['FilingObligations', 'FormBundles', 'FormBundleTypes', 'Accounts', 'VATVHSet', 'DomainSet',
+  // (942 · تسجيل 23/12) القايمة العليا/الصفحة الرئيسية/اختيار النموذج: ICR_FormsSet (نافذة «أختر النموذج») · TRMNotificationSet (الإشعارات) · AccountAlerts/$count · ContractAccounts (الأرصدة) · UserCollection('…') (USERMANAGEMENT)
+  'ICR_FormsSet', 'TRMNotificationSet', 'AccountAlerts', 'ContractAccounts', 'UserCollection',
+  // (942) نافذة أخطاء شيت المبيعات/المشتريات (SalesPurchasesErrorDialog) بتقرا SeahlpsModel>/ErrorMessageSet — من كود التطبيق (ما ظهرتش في التسجيل لأن مفيش أخطاء شيت حصلت)
+  'ErrorMessageSet']);
+// (942 · تسجيل 23/12) خدمات قراءة بس بقائمة صريحة (مش من $metadata): زرار «موافق» في «أختر النموذج» بيقرا TINSet('…') (حالة الاشتراك) + ZAPI_INDICTSet (المخالفات)،
+//  وفتح النموذج بيقرا ExcludedFormSet + ZDIGITAL_SIGNATURESet (حالة التوقيع) + GetEnable (FI بـGET). أي كتابة على الخدمة دي ⇒ ro-srv-write (التوقيع الإلكتروني POST ZDIGITAL_SIGNATURESet ممنوع).
+export const SRV_SUB = 'ZGW_SUBSCRIPTION_SPRINT3_SRV';
+export const RO_SERVICES = { [SRV_SUB]: new Set(['TINSet', 'ZAPI_INDICTSet', 'ExcludedFormSet', 'ZDIGITAL_SIGNATURESet']) };
+// (942) خدمات التطبيق بيطلب $metadata بتاعها بس وقت الفتح (موديلات Component.init: التحقق/الجغرافيا/الرفع الموسّع/مجموعات القيم) ⇒ الجذر و$metadata بس، أي كيان/كتابة ⇒ service
+export const META_ONLY_SERVICES = new Set(['ZMCF_FORMS_VALIDATION_SRV', 'ZCDS_GEO_ALLOCATION_CDS', 'ZMCF_UPLOAD_EXT_SRV', 'ZMCF_VALUE_SET_SRV']);
+// (942) ملف annotations لموديل الجغرافيا: GET بالظبط على CATALOGSERVICE;v=2/Annotations(TechnicalName='…',Version='…')/$value (المسار فيه ; فمش بيعدّي على BAD_PATH — regex كامل بدله)
+const CATALOG_ANNO_RE = /^\/sap\/opu\/odata\/IWFND\/CATALOGSERVICE;v=2\/Annotations\(TechnicalName='[A-Za-z0-9_]{1,80}',Version='[A-Za-z0-9_]{1,10}'\)\/\$value$/;
 export const STATIC_PREFIXES = ['/sap/bc/ui5_ui5/', '/sap/public/', '/sap/saml2/'];
 const BUNDLE_KEYS = ['FormBundleID', 'AccountID', 'RevenueType', 'FormBundleTypeID', 'FormProcess', 'PeriodID', 'FormData', 'MessageData', 'StatusID'];
 export const BODY_KEYS = {
@@ -324,6 +343,7 @@ export function entitySets(xml) {
 }
 const DANGER_NAME = /submit|send|approve|delete|remove|request|change|unlock|lock|create|update|post|file|cancel|sign/i;
 export function readNameOk(srv, name, cfg = {}) {
+  if (has(RO_SERVICES, srv)) return RO_SERVICES[srv].has(name);   // (942) خدمة قراءة بس: القايمة الصريحة بس (مش $metadata)
   if (READ_SETS.has(name)) return true;
   const sets = cfg.sets && cfg.sets[srv], fi = cfg.fi && cfg.fi[srv];
   return !!(sets && sets.has(name) && !(fi && fi.has(name)) && !DANGER_NAME.test(name));
@@ -334,7 +354,8 @@ const UM_RE = /^\/sap\/opu\/odata\/IWBEP\/(USERMANAGEMENT)\/(.+)$/;   // (934) �
 // (V4.934 · vat934) FunctionImports قراءة بقائمة صريحة (المهمة #16: GetAgentUserGroup اتمنع ⇒ التطبيق ما بناش صفحة البداية):
 //  GET بس (مباشر أو جوه batch) · على الخدمة دي بس · و$metadata الخدمة لازم معلنها m:HttpMethod="GET" (POST/غير معروف ⇒ منع)
 //  RequestChange / UnlockObjects (GET) / أي FI تاني ⇒ ممنوع.
-export const FI_GET_OK = { ERP_FMCA_MC_SRV: new Set(['GetAgentUserGroup', 'GetUserGroups', 'GetAccounts', 'GetAllowedCommunicationMethods', 'GetForms', 'GetFormData']), USERMANAGEMENT: new Set(['CurrentUser']) };
+export const FI_GET_OK = { ERP_FMCA_MC_SRV: new Set(['GetAgentUserGroup', 'GetUserGroups', 'GetAccounts', 'GetAllowedCommunicationMethods', 'GetForms', 'GetFormData']), USERMANAGEMENT: new Set(['CurrentUser']),
+  [SRV_SUB]: new Set(['GetEnable']) };   // (942 · تسجيل 23/12) GetEnable (حالة تفعيل التوقيع) — $metadata الاشتراك معلنها GET
 export function functionImportMethods(xml) {
   const out = {}; const re = /<(?:\w+:)?FunctionImport\b([^>]*)>/g; let x, n = 0;
   while ((x = re.exec(String(xml || ''))) && n++ < 120) {
@@ -442,7 +463,9 @@ export function checkOp(op, ctx) {
     o.ok = true; o.rule = 'draft-create'; return o;
   }
   if (!UPD_VERBS.has(m)) return no('bundle-verb');
-  if (segs.length !== 1 || last.key === null || (last.kname && last.kname !== 'FormBundleID')) return no('update-path');
+  // (942 · تسجيل 23/12) الموقع بيعدّل المسودة على Accounts('<الحساب>')/FormBundles('<المسودة>') (getAccountPath()+"FormBundles"+id) — الحساب بيتفحص في pinCheck
+  const updColl = segs.length === 1 || (segs.length === 2 && segs[0].name === 'Accounts' && segs[0].key !== null && !segs[0].kname);
+  if (!updColl || last.key === null || (last.kname && last.kname !== 'FormBundleID')) return no('update-path');
   if (!cfg.draftId) return no('no-draft');
   if (last.key !== cfg.draftId || (bid !== '' && bid !== cfg.draftId)) return no('other-draft');
   o.ok = true; o.rule = 'draft-update'; return o;
@@ -531,6 +554,7 @@ export function check(req, cfg = {}) {
     const op = checkOp({ method: m, url: um[2] + u.search, headers: h, body }, { srv: srvU, batch: false, cfg }); out.ops.push(op); out.names.push(...op.names);
     out.ok = op.ok; out.rule = 'um:' + op.rule; return out;
   }
+  if (read && CATALOG_ANNO_RE.test(path) && queryOk(u.search.slice(1), false)) { out.ok = true; out.rule = 'catalog-anno'; return out; }   // (942)
   const od = ODATA_RE.exec(path);
   if (!od) {
     if (read && !BAD_PATH.test(path) && STATIC_PREFIXES.some((x) => path.startsWith(x))) { out.ok = true; out.rule = 'static'; return out; }
@@ -538,7 +562,12 @@ export function check(req, cfg = {}) {
     return no(read ? 'not-allowed-path' : 'not-odata', 'path:' + path.split('/').slice(0, 4).join('/'));
   }
   const srv = od[1];
-  if (!SERVICES.has(srv)) {   // (934) خدمة مش معروفة: ممنوع دايماً — بس الـbatch بيتفك للتسجيل (أسماء) وعشان لو كله قراءة يبقى منع هادي
+  if (META_ONLY_SERVICES.has(srv)) {   // (942) الجذر و$metadata بس (GET/HEAD) — أي حاجة تانية ⇒ service
+    if (read && (od[2] === '' || od[2] === '$metadata') && queryOk(u.search.slice(1), false)) { out.ok = true; out.rule = od[2] ? 'meta-only' : 'service-root'; return out; }
+    return no('service', 'srv:' + srv);
+  }
+  const ro = has(RO_SERVICES, srv);   // (942) خدمة قراءة بس: نفس مسار الفحص، بس أي كتابة (مباشر أو جوه batch) ⇒ ro-srv-write
+  if (!SERVICES.has(srv) && !ro) {   // (934) خدمة مش معروفة: ممنوع دايماً — بس الـbatch بيتفك للتسجيل (أسماء) وعشان لو كله قراءة يبقى منع هادي
     if (od[2] === '$batch' && m === 'POST' && xm === null) { const ops = parseBatch(body, hdr(h, 'content-type')); if (ops && ops.length) { out.readOnly = ops.every((o) => o.method === 'GET' || o.method === 'HEAD'); for (const o of ops.slice(0, 8)) out.names.push(nm(srv + '/' + o.method + ':' + pathShape(splitQuery(o.url)[0]))); } }
     return no('service', 'srv:' + srv);
   }
@@ -550,11 +579,15 @@ export function check(req, cfg = {}) {
     if (!ops) return no('bad-batch');
     if (!ops.length) return no('empty-batch');
     let cfgL = cfg;   // أكتر من إنشاء مسودة في نفس الطلب ⇒ التاني بيتمنع (draft-exists)
-    for (const op of ops) { const r = checkOp(op, { srv, batch: true, cfg: cfgL }); out.ops.push(r); out.names.push(...r.names); if (r.ok && r.rule === 'draft-create') cfgL = { ...cfgL, created: true }; }
+    for (const op of ops) {
+      const w = !(op.method === 'GET' || op.method === 'HEAD') || hdr(op.headers || {}, 'x-http-method') !== null;
+      const r = ro && w ? { m: String(op.method || ''), ent: '', ok: false, rule: 'ro-srv-write', names: [nm(srv + '/' + pathShape(splitQuery(op.url)[0]))] } : checkOp(op, { srv, batch: true, cfg: cfgL });
+      out.ops.push(r); out.names.push(...r.names); if (r.ok && r.rule === 'draft-create') cfgL = { ...cfgL, created: true }; }
     const bad = out.ops.find((x) => !x.ok);
     out.readOnly = out.ops.every((x) => x.m === 'GET' || x.m === 'HEAD');   // (933) batch قراءة بس ⇒ لو اتمنع يتسجّل من غير وقف
     out.ok = !bad; out.rule = bad ? 'batch:' + bad.rule : 'batch'; return out;
   }
+  if (ro && !read) return no('ro-srv-write', srv + '/' + pathShape(od[2]));   // (942)
   const op = checkOp({ method: m, url: od[2] + u.search, headers: h, body }, { srv, batch: false, cfg }); out.ops.push(op); out.names.push(...op.names);
   out.ok = op.ok; out.rule = 'direct:' + op.rule; return out;
 }

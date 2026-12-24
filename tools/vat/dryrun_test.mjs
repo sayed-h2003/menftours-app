@@ -67,9 +67,14 @@ async function scenario(name, opts, check) {
     const lm = rep.msgs.find((m) => m.form === 'ZVTF1_SALES');
     ok(lm && lm.line === '1' && /«محذوف»/.test(lm.t) && !lm.t.includes(S.custReg), 'رسالة السطر: رقم السطر + اسم/تسجيل العميل اتشالوا من النص ' + JSON.stringify(lm && lm.t));
     ok(rep.login.st === 'ok' && rep.login.sel.user === 'input#username' && rep.login.sel.pw === 'input#password' && rep.login.sel.submit === 'input#kc-login' && rep.login.form.names.includes('username') && /login-actions\/authenticate/.test(rep.login.form.action), 'الدخول: الـselectors + أسماء خانات الفورم + المسار (من غير قيم) ' + JSON.stringify(rep.login.sel));
-    ok(rep.obl.match === 'text' && rep.obl.in_data === 1 && rep.obl.periods.includes('1126') && rep.obl.keys.includes('ObligationStatus'), 'الالتزامات: الصف اتلقى + أسماء الحقول ' + JSON.stringify(rep.obl.keys));
-    ok(rep.ui.tab_p && rep.ui.up_p === 'تحميل' && rep.ui.rise_p === 'رفع' && rep.ui.validate === 'التحقق' && rep.ui.save === 'حفظ' && rep.ui.confirm === 'نعم', 'نصوص الأزرار اللي اتداست اتسجلت ' + JSON.stringify(rep.ui));
-    ok(rep.upload.p.model_n === 1 && rep.upload.s.model_n === 3 && rep.upload.p.input === 'myFileUpload', 'عدد صفوف الموديل بعد الرفع = الملف + اسم خانة الملف');
+    // (942) شكل التسجيل 23/12: الصف بالـindex من الداتا · FormBundleSubmitted بدل status · «أختر النموذج» ⇒ «موافق» · «يرجى الإنتباه» ⇒ «لا» · زرار الرفع جوه النافذة «تحميل» · «حفظ المسودة» من غير تأكيد
+    ok(rep.obl.match === 'index' && rep.obl.in_data === 1 && rep.obl.periods.includes('1126') && rep.obl.keys.includes('FormBundleSubmitted') && rep.obl.keys.includes('Period') && !rep.obl.index_mismatch, 'الالتزامات: الصف اتلقى بالـindex + أسماء الحقول ' + JSON.stringify(rep.obl.keys));
+    ok(rep.ui.tab_p && rep.ui.up_p === 'تحميل' && rep.ui.rise_p === 'تحميل' && rep.ui.validate === 'التحقق' && rep.ui.save === 'حفظ المسودة' && rep.ui.confirm === undefined && rep.ui.form_choice === 'موافق' && rep.ui.attn === 'لا' && rep.ui.choose && /نموذج 10/.test(rep.ui.choose.sel) && !rep.ui.obl_filter, 'نصوص الأزرار اللي اتداست اتسجلت ' + JSON.stringify(rep.ui));
+    ok(st.ev.includes('attn_no') && !st.ev.includes('attn_yes') && !st.ev.includes('choose_cancel') && !st.ev.includes('up_cancel'), '«لا» على «يرجى الإنتباه» و«موافق» على «أختر النموذج» (مش إلغاء) ' + st.ev.filter((e) => /attn|choose|cancel/.test(e)).join(','));
+    ok(st.ops.includes('GET ICR_FormsSet') && st.ops.includes('GET TINSet') && st.ops.includes('GET ZAPI_INDICTSet') && st.ops.includes('GET GetEnable') && st.ops.includes('GET ExcludedFormSet') && st.ev.includes('tin:200') && st.anno >= 1, 'قراءات التسجيل (ICR_FormsSet · TINSet · ZAPI_INDICTSet · GetEnable · ExcludedFormSet · annotations) وصلت');
+    ok(rep.guard.allowed['site:meta-only'] >= 4 && rep.guard.allowed['site:catalog-anno'] >= 1 && rep.guard.allowed['site:direct:draft-create'] === 1 && st.writes.find((w) => w.ent === 'FormBundles').batch === false, '$metadata الخدمات الأربعة + annotations مسموحين · إنشاء المسودة POST مباشر (من غير batch) ' + JSON.stringify(rep.guard.allowed));
+    ok(rep.upload.p.model_n === 1 && rep.upload.s.model_n === 3 && /^__uploader/.test(rep.upload.p.input) && rep.upload.p.closed === true && !rep.upload.p.rejected, 'عدد صفوف الموديل بعد الرفع = الملف + اسم خانة الملف ' + JSON.stringify(rep.upload.p));
+    ok(!rep.validate.sheet_err, 'مفيش نافذة أخطاء شيت في المسار العادي');
     ok(rep.reqs['POST FormBundles st=DRAFT'] === 1 && rep.reqs['POST FormBundleRules rule=01'] === 1, 'أسماء الطلبات اتسجلت (من غير قيم) ' + JSON.stringify(rep.reqs));
     ok(rep.acct === '…3456' && rep.rin === '…6001', 'الحساب ورقم التسجيل: آخر 4 بس');
     ok(st.logoff === 1 && rep.logout.called && rep.logout.verified === 'yes' && rep.logout.ui === 'btn', 'الخروج بزرار الصفحة واتأكد (' + JSON.stringify(rep.logout) + ')');
@@ -84,9 +89,9 @@ async function scenario(name, opts, check) {
     ok(Array.isArray(rep.trail) && rep.trail.some((x) => x.r === 'batch' && (x.ops || []).some((o) => /GetAgentUserGroup/.test(o))) && rep.trail.some((x) => x.r === 'um-batch') && !JSON.stringify(rep.trail).includes('7000123456'), 'سجل طلبات الموقع بالترتيب (من غير قيم) ' + rep.trail.length);
     ok(rep.guard.quiet_blocked >= 3 && rep.guard.sets && rep.guard.sets.ZGW_SEARCHHELPS_MCF_SRV === 3, 'المنع الهادي اتعدّ (' + rep.guard.quiet_blocked + ') + أسماء الكيانات من $metadata ' + JSON.stringify(rep.guard.sets));
     // (V4.935) زي #17: الصفحة الرئيسية كروت ⇒ ضغط كارت «التزامات التقديم» ⇒ FilingObligations (القايمة العليا) ⇒ الحساب من صف الفترة ⇒ «لم يتم التقديم»/NOT_SUBMITTED مش متقدّم
-    ok(st.ev.includes('tile:obl') && !st.ev.some((e) => /^tile:t_/.test(e)) && rep.ui.obl_tile && /التزامات التقديم/.test(rep.ui.obl_tile) && rep.ui.obl_tiles === 1 && rep.ui.obl_hash === '#/obligations_list', 'كارت الالتزامات بس اتضغط (مش «تقديم المستندات») ' + JSON.stringify({ t: rep.ui.obl_tile, n: rep.ui.obl_tiles, h: rep.ui.obl_hash }));
+    ok(st.ev.includes('tile:obl') && !st.ev.some((e) => /^tile:t_/.test(e)) && rep.ui.obl_tile && /التزامات التقديم/.test(rep.ui.obl_tile) && rep.ui.obl_tiles === 1 && rep.ui.obl_hash === '#/filing_obligations', 'كارت الالتزامات بس اتضغط (مش «تقديم المستندات») ' + JSON.stringify({ t: rep.ui.obl_tile, n: rep.ui.obl_tiles, h: rep.ui.obl_hash }));
     ok(st.ops.includes('GET FilingObligations/$count') || st.ops.some((o) => /\$count/.test(o)), 'عدّادات الصفحة الرئيسية اتطلبت');
-    ok(rep.obl.acct_from === 'AccountID' && rep.acct === '…3456' && rep.obl.status && rep.obl.status.v === 'NOT_SUBMITTED', 'الحساب اتثبت من صف الفترة + NOT_SUBMITTED مش «متقدّم» ' + JSON.stringify({ a: rep.obl.acct_from, s: rep.obl.status }));
+    ok(rep.obl.acct_from === 'AccountID' && rep.acct === '…3456' && rep.obl.status && rep.obl.status.k === 'FormBundleSubmitted' && rep.obl.status.v === '', 'الحساب اتثبت من صف الفترة + FormBundleSubmitted فاضي = مش متقدّم ' + JSON.stringify({ a: rep.obl.acct_from, s: rep.obl.status }));
     ok(!rep.trail.some((x) => x.pg === 'login' && /\/sap\/opu\//.test(x.p)) && rep.trail.some((x) => x.pg === 'app') && rep.trail.some((x) => x.pg === 'obligations') && rep.trail.some((x) => x.pg === 'form'), 'الصفحة في السجل (app/obligations/form) ' + [...new Set(rep.trail.map((x) => x.pg))].join(','));
     ok(st.cred === 1 && rep.leak_fixed >= 0 && JSON.stringify(rep).length < 60000, 'cred مرة واحدة + حجم التقرير ' + JSON.stringify(rep).length);
   });
@@ -95,8 +100,8 @@ async function scenario(name, opts, check) {
     ok(f.p_st === 'failed' && f.p_stop === 'guard_blocked' && r.code === 1, 'فشل بوضوح: guard_blocked (' + f.p_stop + ')');
     ok(!st.writes.some((w) => w.ent === 'FormBundles') && !st.saved, 'ولا طلب حفظ وصل للسيرفر');
     const b = rep.guard.blocked.find((x) => /FormBundles st=SUBMITTED/.test((x.ops || []).join()));
-    ok(b && b.m === 'POST' && /\$batch/.test(b.p) && b.rule === 'batch:status', 'الحارس سجّل: ' + JSON.stringify(b));
-    ok(/BLOCK POST .*\$batch \(batch:status\)/.test(r.out), 'سطر BLOCK في السجل');
+    ok(b && b.m === 'POST' && /Accounts\(':k'\)\/FormBundles$/.test(b.p) && b.rule === 'direct:status', 'الحارس سجّل (POST مباشر · الحساب متخفي): ' + JSON.stringify(b));
+    ok(/BLOCK POST .*FormBundles \(direct:status\)/.test(r.out), 'سطر BLOCK في السجل');
     ok(/الحارس منع/.test(f.p_sum) && rep.logout.verified === 'yes' && st.logoff === 1, 'الملخص + الخروج حصل برضه: ' + f.p_sum);
     ok(rep.msgs.length === 4 && rep.site && rep.site.n > 0, 'نتيجة «التحقق» (قبل الحفظ) اتقرت برضه');
   });
@@ -169,13 +174,13 @@ async function scenario(name, opts, check) {
 
   await scenario('noperiod: period not in obligations', { mode: 'noperiod' }, ({ st, rep, f }) => {
     ok(f.p_st === 'failed' && f.p_stop === 'period_not_found', 'period_not_found (' + f.p_stop + ')');
-    ok(rep.obl.periods.join() === '0926' && rep.obl.in_data === 0, 'الفترات اللي على الموقع اتسجلت ' + JSON.stringify(rep.obl.periods));
+    ok(rep.obl.periods.join() === '0926' && rep.obl.in_data === 0 && rep.ui.obl_filter === 'الكل' && st.ev.includes('oblfilter:all'), 'الفلتر اتحوّل لـ«الكل» والفترات اللي على الموقع اتسجلت ' + JSON.stringify(rep.obl.periods));
     ok(!st.writes.some((w) => w.ent !== 'UnlockObjects') && !st.ev.some((e) => /^up_/.test(e)), 'مفيش رفع ولا كتابة');
     ok(rep.logout.verified === 'yes', 'خرج');
   });
 
   await scenario('filed: return already submitted ⇒ nothing done', { mode: 'filed' }, ({ st, rep, f }) => {
-    ok(f.p_st === 'failed' && f.p_stop === 'already_filed' && /obligation:FILED/.test(rep.stop.detail), 'already_filed من الالتزامات (' + rep.stop.detail + ')');
+    ok(f.p_st === 'failed' && f.p_stop === 'already_filed' && /obligation:FormBundleSubmitted=X/.test(rep.stop.detail) && rep.ui.obl_filter === 'الكل', 'already_filed من الالتزامات بعد الفلتر «الكل» (' + rep.stop.detail + ')');
     ok(!st.writes.some((w) => w.ent !== 'UnlockObjects') && !st.ev.some((e) => /^up_/.test(e)), 'ولا رفع ولا تحقق ولا حفظ');
     ok(/متقدّم قبل كده/.test(f.p_sum) && rep.logout.verified === 'yes', 'الملخص: ' + f.p_sum);
   });
@@ -188,7 +193,8 @@ async function scenario(name, opts, check) {
   await scenario('draft: existing DRAFT ⇒ update same FormBundleID', { mode: 'draft' }, ({ st, rep, f }) => {
     ok(f.p_st === 'done', 'done (' + f.p_stop + ')');
     const w = st.writes.find((x) => x.ent === 'FormBundles');
-    ok(w && w.m === 'MERGE' && w.key === 'FB-DRAFT-77' && w.st === 'DRAFT' && w.ifm === 'W/"20261201"', 'MERGE على نفس المعرّف + If-Match ' + JSON.stringify(w));
+    ok(w && w.m === 'MERGE' && w.key === 'FB-DRAFT-77' && w.st === 'DRAFT' && w.ifm === 'W/"20261201"' && w.path === "Accounts(':k')/FormBundles(':k')" && w.batch === true, "MERGE على Accounts('…')/FormBundles(نفس المعرّف) + If-Match " + JSON.stringify(w));
+    ok(rep.ui.attn === 'none' && st.ops.includes('GET ZDIGITAL_SIGNATURESet'), 'مسودة موجودة ⇒ مفيش نافذة «يرجى الإنتباه» + قراءة حالة التوقيع');
     ok(st.bundles.length === 1 && st.saved.mode === 'update', 'مفيش مسودة جديدة اتعملت');
     ok(rep.bundle.mode === 'update' && rep.bundle.draft_id === 'FB-DRAFT-77' && rep.save.mode === 'update' && rep.save.id === 'FB-DRAFT-77', 'التقرير: update ' + JSON.stringify(rep.save));
     ok(/تعديل المسودة الموجودة/.test(f.p_sum), 'الملخص: ' + f.p_sum);
@@ -199,6 +205,20 @@ async function scenario(name, opts, check) {
     ok(rep.site.src === 'model' && rep.site.models.includes('VTF3Model'), 'المصدر: الموديلات ' + JSON.stringify(rep.site.models));
     const t = rep.site.tables.VTF3T_FORM10_SALES; ok(t && t[0].f.A_018_SAL_TAXRAT === 14 && t[0].f.A_026_SAL_PTAX === 196 && rep.site.main.A_300_TOT_SAL_TAX === 196 && rep.site.main.A_401_SIGN_NAME.filled, 'خانات المبيعات من الموديل ' + JSON.stringify(t && t[0].f));
     ok(rep.msgs.length === 4, 'الرسائل من رد التحقق برضه');
+  });
+
+  // (942) نافذة أخطاء الشيت (SalesPurchasesErrorDialog): بتتقري متخفية وتتقفل، والمسار يكمل لحد المسودة
+  await scenario('errdlg: validation returns ERROR_PURCHASES ⇒ sheet-error dialog read (masked) + closed ⇒ draft saved', { mode: 'errdlg' }, ({ st, rep, f }) => {
+    ok(f.p_st === 'done', 'done (' + (f.p_stop || '') + ')');
+    const e = rep.validate.sheet_err || {};
+    ok(e.form === 'ERROR_PURCHASES' && e.dialog === true && e.rows === 2 && e.closed_by === 'إغلاق' && st.ev.includes('errdlg:2') && st.ev.includes('err_close') && !st.ev.includes('err_export'), 'النافذة اتقرت (صفّين) واتقفلت بـ«إغلاق» من غير تصدير ' + JSON.stringify(e));
+    ok(Array.isArray(e.sample) && e.sample.length === 2 && e.sample.some((x) => /«محذوف»/.test(x)) && !JSON.stringify(e).includes(S.sup) && !JSON.stringify(e).includes('333333333'), 'عيّنة الصفوف متخفية (المورد/التسجيل) ' + JSON.stringify(e.sample));
+    ok(rep.msgs.some((m) => m.f === 'ERROR_PURCHASES') && st.ops.includes('GET ErrorMessageSet') && st.saved && st.saved.st === 'DRAFT', 'رسالة ERROR_PURCHASES في التقرير + ErrorMessageSet اتقرا + المسودة اتحفظت');
+  });
+  await scenario('badenc: purchases file rejected («UTF-8») ⇒ upload_rejected, no validate/save', { mode: 'badenc' }, ({ st, rep, f }) => {
+    ok(f.p_st === 'failed' && f.p_stop === 'upload_rejected' && /^p:/.test(rep.stop.detail) && /UTF-8/i.test(rep.stop.detail), 'upload_rejected (' + rep.stop.detail + ')');
+    ok(st.ev.includes('up_badenc') && !st.writes.some((w) => w.rid === '01' || w.ent === 'FormBundles') && rep.upload.p.rejected, 'ولا تحقق ولا حفظ بعد الرفض ' + JSON.stringify(rep.upload.p));
+    ok(/رفض ملف الشيت/.test(f.p_sum) && rep.logout.verified === 'yes', 'الملخص + الخروج: ' + f.p_sum);
   });
 
   console.log(fails ? 'FAIL ' + fails : 'ALL OK');

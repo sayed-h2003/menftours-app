@@ -40,7 +40,7 @@ const D77 = { draftId: 'FB77' };
 console.log('▶ الدومينات والمسارات الثابتة');
 // (V4.933) فتح التطبيق زي المهمة #15: قراءات بس — والكتابة/الـFI لسه ممنوعة
 {
-  const MD = { sets: { ZGW_SEARCHHELPS_MCF_SRV: new Set(G.entitySets('<EntitySet Name="TRMNotificationSet"/><EntitySet Name="UnlockObjectsSet"/><EntitySet Name="VATVHSet"/>')), ERP_FMCA_MC_SRV: new Set(['Accounts', 'RequestChange']) },
+  const MD = { sets: { ZGW_SEARCHHELPS_MCF_SRV: new Set(G.entitySets('<EntitySet Name="TRMNotificationSet"/><EntitySet Name="NoteSet"/><EntitySet Name="UnlockObjectsSet"/><EntitySet Name="VATVHSet"/>')), ERP_FMCA_MC_SRV: new Set(['Accounts', 'RequestChange']) },
     fi: { ZGW_SEARCHHELPS_MCF_SRV: new Set(['UnlockObjects']), ERP_FMCA_MC_SRV: new Set(['GetAccounts', 'RequestChange']) } };
   ok(G.check({ method: 'GET', url: SITE + '/sap/opu/odata/IWBEP/USERMANAGEMENT/$metadata' }).rule === 'ro-meta' && G.check({ method: 'HEAD', url: SITE + '/sap/opu/odata/IWBEP/USERMANAGEMENT/' }).ok, 'USERMANAGEMENT: $metadata + الجذر (قراءة) مسموحين');
   ok(!G.check({ method: 'GET', url: SITE + '/sap/opu/odata/IWBEP/USERMANAGEMENT/Users' }).ok && !G.check({ method: 'POST', url: SITE + '/sap/opu/odata/IWBEP/USERMANAGEMENT/$batch', headers: { 'content-type': 'multipart/mixed; boundary=b' }, body: '--b--' }).ok && !G.check({ method: 'POST', url: SITE + '/sap/opu/odata/IWBEP/USERMANAGEMENT/$metadata', body: '' }).ok, 'USERMANAGEMENT: كيانات/batch/POST ممنوعين');
@@ -48,7 +48,7 @@ console.log('▶ الدومينات والمسارات الثابتة');
   ok(G.check({ method: 'POST', url: SITE + SH, headers: { 'content-type': J }, body: '{}' }).rule === 'root-write', 'POST على جذر الخدمة ممنوع');
   let rb = post(SH + '$batch', batch([{ m: 'GET', u: 'TRMNotificationSet/$count' }, { m: 'GET', u: "TRMNotificationSet?$filter=Status%20eq%20'N'&$top=5" }, { m: 'GET', u: "TRMNotificationSet(guid'0050-56a1')" }]), {}, MD);
   ok(rb.ok && rb.rule === 'batch' && rb.readOnly === true, 'batch قراءة على EntitySet من $metadata (TRMNotificationSet + $count + مفتاح guid) مسموح ' + rb.rule);
-  rb = post(SH + '$batch', batch([{ m: 'GET', u: 'TRMNotificationSet/$count' }]));
+  rb = post(SH + '$batch', batch([{ m: 'GET', u: 'NoteSet/$count' }]));   // (942) TRMNotificationSet بقت في READ_SETS ⇒ الاختبار باسم من $metadata بس
   ok(!rb.ok && rb.rule === 'batch:unknown-name' && rb.readOnly === true, 'من غير $metadata ⇒ ممنوع (readOnly ⇒ منع هادي) ' + rb.rule);
   rb = post(SRV + '$batch', batch([{ m: 'GET', u: 'GetAccounts' }]), {}, MD);
   ok(!rb.ok && rb.rule === 'batch:fi-method' && rb.readOnly, 'GET على FunctionImport (GetAccounts) من غير HttpMethod=GET في $metadata ⇒ ممنوع ' + rb.rule);
@@ -78,7 +78,7 @@ console.log('▶ الدومينات والمسارات الثابتة');
   ok(!rb.ok && rb.readOnly === false, 'batch فيه كتابة ⇒ ممنوع ومش readOnly (يوقف)');
   rb = post(SH + '$batch', batch([{ m: 'GET', u: 'TRMNotificationSet/a/b/c' }, { m: 'GET', u: 'TRMNotificationSet(1)/$links/x' }]), {}, MD);
   ok(!rb.ok && rb.ops[0].rule === 'bad-path' && rb.names.some((n) => /^shape:TRMNotificationSet\/a\/b\/c/.test(n)), 'مسار أعمق ⇒ bad-path وشكل المسار (من غير قيم) في names ' + JSON.stringify(rb.names));
-  ok(get(SH + 'TRMNotificationSet(1)', {}, MD).ok && !get(SH + 'TRMNotificationSet(1)', {}, {}).ok, 'GET مباشر: مفتاح رقمي مسموح بعد $metadata بس');
+  ok(get(SH + 'NoteSet(1)', {}, MD).ok && !get(SH + 'NoteSet(1)', {}, {}).ok, 'GET مباشر: مفتاح رقمي مسموح بعد $metadata بس');
   ok(post(SH + '$batch', batch([{ cs: [{ m: 'POST', u: "UnlockObjects?ObjectType='FB'", b: {} }] }]), {}, MD).ok, 'UnlockObjects (الكتابة الوحيدة على البحث) زي ما هي');
 }
 ok(get('/sap/bc/ui5_ui5/sap/ZETA_MCFAPP/index.html').ok, 'GET صفحة التطبيق (ui5_ui5) مسموح');
@@ -517,6 +517,72 @@ console.log('▶ الجولة 4 — المراجعة التالتة (poc_unit_r3
   ok(AP("/sap/opu/odata/sap/ERP_FMCA_MC_SRV/Accounts('7000')/FilingObligations") === '7000' && AP("/sap/opu/odata/sap/ERP_FMCA_MC_SRV/Accounts('7000')/FormBundles") === '7000', 'تثبيت الحساب: من FilingObligations/FormBundles تحت ERP_FMCA_MC_SRV');
   for (const [l, x] of [['ZGW_SEARCHHELPS', "/sap/opu/odata/sap/ZGW_SEARCHHELPS_MCF_SRV/Accounts('EVIL')/FilingObligations"], ['Accounts لوحده', "/sap/opu/odata/sap/ERP_FMCA_MC_SRV/Accounts('EVIL')"], ['navigation تاني', "/sap/opu/odata/sap/ERP_FMCA_MC_SRV/Accounts('EVIL')/Contracts"], ['مسار نسبي', "Accounts('EVIL')/FilingObligations"], ['FilingObligationsX', "/sap/opu/odata/sap/ERP_FMCA_MC_SRV/Accounts('EVIL')/FilingObligationsX"]]) ok(AP(x) === '', 'poc_r3: ما بيثبتش الحساب من ' + l);
   ok(/Worklet blocked by guard/.test(G.INIT_JS) && /rec\('Worklet'\)/.test(G.INIT_JS), 'INIT_JS: Worklet.addModule ⇒ رفض + تسجيل');
+}
+
+console.log('▶ (V4.942 · vat942) تسجيل المالك 23/12 — قراءات الموقع الحقيقي + مسار تعديل المسودة');
+{
+  const SUB = '/sap/opu/odata/sap/ZGW_SUBSCRIPTION_SPRINT3_SRV/';
+  const MS = { fim: { ZGW_SUBSCRIPTION_SPRINT3_SRV: { GetEnable: 'GET' } }, sets: { ZGW_SUBSCRIPTION_SPRINT3_SRV: new Set(['TINSet', 'ZAPI_INDICTSet', 'ExcludedFormSet', 'ZDIGITAL_SIGNATURESet', 'ZAPI_GET_INVOICESSet', 'EnableSet']) } };
+  // تعديل المسودة على Accounts('…')/FormBundles('…') (زي getAccountPath()+"FormBundles"+id)
+  r = post(SRV + '$batch', batch([{ cs: [bundle('DRAFT', { FormBundleID: 'FB77' }, 'MERGE', "Accounts('7000123456')/FormBundles('FB77')")] }]), {}, D77);
+  ok(r.ok && r.ops[0].rule === 'draft-update', "MERGE Accounts('الحساب')/FormBundles('المسودة') بـ DRAFT مسموح");
+  r = post(SRV + '$batch', batch([{ cs: [{ ...bundle('DRAFT', { FormBundleID: 'FB77' }, 'POST', "Accounts('7000123456')/FormBundles('FB77')"), h: { 'X-HTTP-Method': 'MERGE', 'If-Match': 'W/"x"' } }] }]), {}, D77);
+  ok(r.ok && r.ops[0].m === 'MERGE' && r.ops[0].rule === 'draft-update', 'POST + X-HTTP-Method: MERGE على نفس المسار مسموح');
+  r = direct(SRV + "Accounts('7000123456')/FormBundles('FB77')", JSON.stringify(bundle('DRAFT', { FormBundleID: 'FB77' }).b), {}, 'MERGE', D77);
+  ok(r.ok && r.rule === 'direct:draft-update', 'MERGE مباشر (من غير batch — بعد setUseBatch(false)) مسموح');
+  r = post(SRV + '$batch', batch([{ cs: [bundle('DRAFT', { FormBundleID: 'FB77' }, 'MERGE', "Accounts('7000999999')/FormBundles('FB77')")] }]), {}, D77);
+  ok(!r.ok && r.ops[0].rule === 'pin:Accounts', 'حساب تاني في المسار ⇒ ممنوع');
+  r = post(SRV + '$batch', batch([{ cs: [bundle('DRAFT', { FormBundleID: 'FB99' }, 'MERGE', "Accounts('7000123456')/FormBundles('FB99')")] }]), {}, D77);
+  ok(!r.ok && r.ops[0].rule === 'other-draft', 'مسودة تانية تحت الحساب ⇒ ممنوع');
+  r = post(SRV + '$batch', batch([{ cs: [bundle('DRAFT', { FormBundleID: 'FB77' }, 'MERGE', "Other('7000123456')/FormBundles('FB77')")] }]), {}, D77);
+  ok(!r.ok && r.ops[0].rule === 'update-path', 'كيان أب غير Accounts ⇒ ممنوع');
+  r = post(SRV + '$batch', batch([{ cs: [bundle('SUBMITTED', { FormBundleID: 'FB77' }, 'MERGE', "Accounts('7000123456')/FormBundles('FB77')")] }]), {}, D77);
+  ok(!r.ok && r.ops[0].rule === 'status', 'SUBMITTED على المسار الجديد ⇒ ممنوع برضه');
+  r = direct(SRV + "Accounts('7000123456')/FormBundles", JSON.stringify(bundle('DRAFT').b));
+  ok(r.ok && r.rule === 'direct:draft-create', 'إنشاء المسودة POST مباشر (createEntitySync بـsetUseBatch(false)) مسموح');
+  // قراءات اتشافت في التسجيل من غير $metadata
+  r = post(SH + '$batch', batch([{ m: 'GET', u: 'ICR_FormsSet/$count' }, { m: 'GET', u: "ICR_FormsSet?$filter=RevenueType%20eq%20'VT01'" }, { m: 'GET', u: 'TRMNotificationSet/$count' }]));
+  ok(r.ok && r.rule === 'batch', 'ICR_FormsSet (نافذة «أختر النموذج») + TRMNotificationSet مسموحين من غير $metadata');
+  r = post(SRV + '$batch', batch([{ m: 'GET', u: "Accounts('7000123456')/AccountAlerts/$count" }, { m: 'GET', u: "Accounts('7000123456')/ContractAccounts?$expand=ContractAccountBalance" }, { m: 'GET', u: "Accounts('7000123456')/FilingObligations?$expand=Period&$filter=FormBundleSubmitted%20eq%20''" }]));
+  ok(r.ok && r.rule === 'batch', 'الصفحة الرئيسية: AccountAlerts/$count + ContractAccounts + FilingObligations?$expand=Period مسموحين');
+  r = post('/sap/opu/odata/IWBEP/USERMANAGEMENT/$batch', batch([{ m: 'GET', u: "UserCollection('u1')" }]));
+  ok(r.ok && r.rule === 'um-batch', "USERMANAGEMENT UserCollection('…') مسموح");
+  r = post(SH + '$batch', batch([{ m: 'GET', u: "ErrorMessageSet?$filter=FbTyp%20eq%20'VTF1'" }]));
+  ok(r.ok, 'ErrorMessageSet (نافذة أخطاء الشيت) قراءة مسموحة');
+  ok(!post(SH + '$batch', batch([{ cs: [{ m: 'POST', u: 'ErrorMessageSet', b: { d: {} } }] }])).ok && !post(SH + '$batch', batch([{ cs: [{ m: 'POST', u: 'ICR_FormsSet', b: { d: {} } }] }])).ok, 'كتابة على الأسماء الجديدة ⇒ ممنوعة');
+  // خدمة الاشتراك: قراءة بس بقائمة صريحة
+  ok(get(SUB + '$metadata').rule === 'direct:metadata' && get(SUB).rule === 'service-root', 'ZGW_SUBSCRIPTION_SPRINT3_SRV: $metadata + الجذر مسموحين');
+  r = post(SUB + '$batch', batch([{ m: 'GET', u: "TINSet('x')" }, { m: 'GET', u: "ZAPI_INDICTSet?$filter=Indict%20eq%20'X'" }, { m: 'GET', u: 'ExcludedFormSet' }, { m: 'GET', u: "ZDIGITAL_SIGNATURESet?$filter=FormBundleId%20eq%20'F1'" }]));
+  ok(r.ok && r.rule === 'batch' && r.readOnly === true, 'TINSet/ZAPI_INDICTSet/ExcludedFormSet/ZDIGITAL_SIGNATURESet قراءة مسموحة (من غير $metadata)');
+  ok(get(SUB + "TINSet('x')").rule === 'direct:read', 'GET مباشر TINSet مسموح');
+  r = post(SUB + '$batch', batch([{ m: 'GET', u: 'GetEnable' }]), {}, MS);
+  ok(r.ok && r.ops[0].rule === 'fi-read', 'GetEnable (FI بـGET في $metadata) مسموح');
+  r = post(SUB + '$batch', batch([{ m: 'GET', u: 'GetEnable' }]));
+  ok(!r.ok && r.rule === 'batch:fi-method' && r.readOnly, 'GetEnable من غير $metadata ⇒ منع هادي');
+  r = post(SUB + '$batch', batch([{ m: 'GET', u: 'ZAPI_GET_INVOICESSet' }]), {}, MS);
+  ok(!r.ok && r.rule === 'batch:unknown-name' && r.readOnly, 'كيان في $metadata الاشتراك بس مش في القائمة الصريحة ⇒ ممنوع (readOnly)');
+  r = post(SUB + '$batch', batch([{ cs: [{ m: 'POST', u: 'ZDIGITAL_SIGNATURESet', b: { d: { FormBundleTypeId: 'VTF1', PeriodId: '1126', FormData: 'x' } } }] }]), {}, MS);
+  ok(!r.ok && r.rule === 'batch:ro-srv-write' && r.readOnly === false && r.names.some((x) => /ZDIGITAL_SIGNATURESet/.test(x)), 'التوقيع الإلكتروني (POST ZDIGITAL_SIGNATURESet) ⇒ ممنوع ومش هادي ' + r.rule);
+  r = direct(SUB + 'ZDIGITAL_SIGNATURESet', '{"d":{}}');
+  ok(!r.ok && r.rule === 'ro-srv-write', 'POST مباشر على خدمة الاشتراك ⇒ ممنوع');
+  r = post(SUB + '$batch', batch([{ m: 'GET', u: "TINSet('x')" }, { cs: [{ m: 'POST', u: "TINSet('x')", b: { d: {} }, h: { 'X-HTTP-Method': 'MERGE' } }] }]));
+  ok(!r.ok && r.rule === 'batch:ro-srv-write', 'MERGE جوه batch الاشتراك ⇒ ممنوع');
+  r = post(SUB + '$batch', batch([{ m: 'GET', u: "TINSet('x')", h: { 'X-HTTP-Method': 'DELETE' } }]));
+  ok(!r.ok && r.rule === 'batch:ro-srv-write', 'GET + X-HTTP-Method جوه batch الاشتراك ⇒ ممنوع');
+  ok(!direct(SUB + "FormBundles('FB77')", JSON.stringify(bundle('DRAFT', { FormBundleID: 'FB77' }).b), {}, 'MERGE', D77).ok, 'FormBundles على خدمة الاشتراك ⇒ ممنوع');
+  // خدمات $metadata بس
+  for (const sv of ['ZMCF_FORMS_VALIDATION_SRV', 'ZCDS_GEO_ALLOCATION_CDS', 'ZMCF_UPLOAD_EXT_SRV', 'ZMCF_VALUE_SET_SRV']) {
+    const base = '/sap/opu/odata/sap/' + sv + '/';
+    ok(get(base + '$metadata').rule === 'meta-only' && get(base).rule === 'service-root', sv + ': $metadata + الجذر مسموحين');
+    ok(!get(base + 'AnySet').ok && get(base + 'AnySet').rule === 'service' && !post(base + '$batch', batch([{ m: 'GET', u: 'AnySet' }])).ok && !direct(base + 'AnySet', '{"d":{}}').ok, sv + ': أي كيان/batch/كتابة ⇒ ممنوع');
+  }
+  ok(!G.check({ method: 'POST', url: SITE + '/sap/opu/odata/sap/ZMCF_UPLOAD_EXT_SRV/$metadata', headers: {}, body: '' }).ok, 'POST على $metadata خدمة meta-only ⇒ ممنوع');
+  // CATALOGSERVICE;v=2 annotations
+  const ANNO = "/sap/opu/odata/IWFND/CATALOGSERVICE;v=2/Annotations(TechnicalName='ZCDS_GEO_ALLOCATION_CDS_VAN',Version='0001')/$value";
+  ok(get(ANNO).ok && get(ANNO).rule === 'catalog-anno', 'annotations الجغرافيا GET مسموح');
+  ok(!G.check({ method: 'POST', url: SITE + ANNO, headers: {}, body: '' }).ok, 'POST على annotations ⇒ ممنوع');
+  ok(!get("/sap/opu/odata/IWFND/CATALOGSERVICE;v=2/Annotations(TechnicalName='../x',Version='0001')/$value").ok && !get('/sap/opu/odata/IWFND/CATALOGSERVICE;v=2/ServiceCollection').ok && !get("/sap/opu/odata/IWFND/CATALOGSERVICE;v=2/Annotations(TechnicalName='A',Version='0001')").ok, 'أي مسار تاني على CATALOGSERVICE ⇒ ممنوع');
+  ok(!get(ANNO.replace('$value', '$value/x')).ok && !G.check({ method: 'GET', url: SITE + ANNO, headers: { 'X-HTTP-Method': 'DELETE' }, body: null }).ok, 'لاحقة/X-HTTP-Method على annotations ⇒ ممنوع');
 }
 
 console.log(fails ? 'FAIL ' + fails + '/' + n : 'ALL OK (' + n + ')');
