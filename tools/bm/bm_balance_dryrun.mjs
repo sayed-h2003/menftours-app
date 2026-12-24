@@ -334,7 +334,7 @@ async function case916(port) {
   st = fresh(); st.scopeCards = true; st.forceOn = true; st.stmtOn = false; st.stmtMode = 'dl905'; st.stmtNoForm = 'combo0';
   console.log('▶ (916) زرار الكشوف والتلقائي مقفول ⇒ طلب كشف');
   { const { code: c4, out: o4 } = await run(port, { BM_ALIVE_MS: '1000', BM_CARDS: '0' }); const R = (st.finish && st.finish.p_report) || {}, S = R.stmt || {}, A0 = (S.accts || [])[0] || {}, posts = st.stmtPosts.filter((b) => b.accountNumber);
-    ok(c4 === 0 && st.forceCalls === 1 && S.forced === true && posts.length === 1 && posts[0].accountNumber === ACCTS[0].accountNumber && /^created/.test(A0.st || '') && (st.reserveCalls || 0) === 1 && st.violations.length === 0,
+    ok(c4 === 0 && st.forceCalls === 1 && S.forced === true && (XL_OK && A0.st === 'stored' ? posts.length === 0 && (st.reserveCalls || 0) === 0 : posts.length === 1 && posts[0].accountNumber === ACCTS[0].accountNumber && /^created/.test(A0.st || '') && (st.reserveCalls || 0) === 1) && st.violations.length === 0,   // (V4.949) كشف جاهز على البنك + SheetJS متاحة ⇒ يتنزّل من غير طلب جديد
       '(916) forced ⇒ POST واحد ' + JSON.stringify({ forced: S.forced, st: S.st, A0: { st: A0.st, via: A0.via }, posts: posts.length, fc: st.forceCalls, state: st.stmtState }));
     const hit = SECRET_STRINGS.filter((v) => o4.includes(v) || JSON.stringify(R).includes(v)); ok(hit.length === 0, '(916) الكشف: مفيش قيم في stdout/التقرير'); }
   st = fresh(); st.scopeCards = true; st.forceOn = false; st.stmtOn = false;

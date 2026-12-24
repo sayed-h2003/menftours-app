@@ -75666,7 +75666,7 @@ function einvDrRows_() {
   einvDrSel_().forEach(function (r) { var x = EIVD.d[r]; (x && x.rows || []).forEach(function (w) { out.push(einvDa942Row_(Object.assign({ co: r }, w))); }); });
   if (q) out = out.filter(function (w) { return [w.iid, w.rn, w.ri, w.id, w.ty, einvTy_(w.ty), w.ver, w.by, w.co ? einvCoNm_(w.co) : ''].join(' ').toLowerCase().indexOf(q) >= 0; });
   var k = EIVD.sk, d = EIVD.sd, v = function (w) { var x = k === 'co' ? einvCoNm_(w.co) : w[k]; if (k === 'it' || k === 'lm') x = einvMs_(x); return x == null || x !== x ? '' : x; };
-  return out.sort(function (a, b) { var x = v(a), y = v(b); if (x === y) return 0; if (x === '') return 1; if (y === '') return -1; return (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'ar')) * d; });
+  return out.sort(function (a, b) { var x = v(a), y = v(b); if (x === y) return 0; if (x === '') return 1; if (y === '') return -1; return (typeof x === 'number' && typeof y === 'number' ? x - y : einvNatCmp_(x, y, 1)) * d; });   // (V4.949) ترتيب رقمي للرقم الداخلي: 476 قبل 1755
 }
 function einvDrCols_(rows, multi) {
   var T = einvT_, C = [];
