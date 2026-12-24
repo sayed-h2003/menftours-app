@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V4.941  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V4.942  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -3052,7 +3052,7 @@ input[type="date"]:not(:focus):not(:valid) {
   <div class="card shadow-sm border-0">
     <div class="card-body p-3">
 
-      <div class="d-flex justify-content-between align-items-center mb-3">
+      <div class="d-flex justify-content-between align-items-center mb-3" id="usrHead942">
         <h5 class="fw-bold mb-0">👥 إدارة المستخدمين</h5>
         <button type="button" class="btn btn-sm btn-outline-primary ms-auto me-2" onclick="cdAdminOpen_()" title="تحديد عهدة كل مسؤول وإعدادات صفحته المستقلة">🧰 صفحات العهد</button>
         <button type="button" class="btn btn-sm btn-success" onclick="showAddUserForm()">
@@ -3101,8 +3101,8 @@ input[type="date"]:not(:focus):not(:valid) {
       </div>
 
       <!-- 📊 مصفوفة الصلاحيات تظهر تلقائياً أسفل الجدول -->
-      <div class="mt-4">
-        <h6 class="fw-bold mb-2">📊 مصفوفة صلاحيات المستخدمين</h6>
+      <div class="mt-4" id="usrMx942">
+        <h6 class="fw-bold mb-2" onclick="usrMob942Mx_(this)">📊 مصفوفة صلاحيات المستخدمين</h6>
         <div id="permMatrixInline"></div>
       </div>
 
@@ -12655,6 +12655,7 @@ function _sideGroupsSync_() {
   var css = function () {
     if (document.getElementById('mob929Css')) return;
     var st = document.createElement('style'); st.id = 'mob929Css';
+    var onlOff = function () { try { return localStorage.getItem('v942_off_mobonl') === '1'; } catch (e) { return false; } };
     var B = 'body.mob-beta ';
     st.textContent =
       // ⓪ شاشة الاختيار (عنصر النسخة نفسها — بتظهر قبل أي اختيار)
@@ -12672,8 +12673,11 @@ function _sideGroupsSync_() {
       // ① الشريط اللي فوق مضغوط: سطر واحد (اسم الشاشة + تجريبي + بحث/رسائل/جرس/المستخدم) وتحته شاشات القسم شرايح بتتسحب
       B + 'nav.navbar.sticky-top{min-height:0!important;padding-top:6px!important}' +
       B + 'nav.navbar.sticky-top>.container-fluid{flex-wrap:nowrap!important;gap:4px!important;padding:0 10px!important;row-gap:0!important}' +
-      'body.mob-beta.mob-tb #sidebarToggleBtn,' + B + '#appVersionBadge,' + B + 'nav.navbar h6.text-white,' + B + '#tb928Sec,' + B + '#tb928Sp,' + B + '#onlineUsersWrap,' + B + '#openNewTabBtn,' + B + '#tb928Gear,' +
+      'body.mob-beta.mob-tb #sidebarToggleBtn,' + B + '#appVersionBadge,' + B + 'nav.navbar h6.text-white,' + B + '#tb928Sec,' + B + '#tb928Sp,' + (onlOff() ? B + '#onlineUsersWrap,' : '') + B + '#openNewTabBtn,' + B + '#tb928Gear,' +
       'body.mob-beta.mob-tb #appSidebar,body.mob-beta.mob-tb #appSidebarBackdrop,' + B + '#globalSearchBtn .tb928-sl{display:none!important}' +
+      // 🟢 (V4.942 · mobonl) المتصلون الآن ظاهرة في الشريط اللي فوق: نقطة خضرا + العدد بس — طلب المالك 24/12 (كانت متخبية) · الإيقاف v942_off_mobonl='1'
+      (onlOff() ? '' : B + '#onlineUsersBtn{flex-direction:column;justify-content:center!important;gap:2px!important;min-width:38px;min-height:44px;padding:0 6px!important;border:0!important;border-radius:12px!important;background:rgba(255,255,255,.14)!important;font-size:0!important}' +
+        B + '#onlineUsersCount{font-size:14px;font-weight:800;line-height:1.1;color:#fff}' + B + '#onlineUsersList span:last-child{font-size:15px}' + 'body.mob-beta.mob-bk #onlineUsersBtn{min-width:32px;min-height:40px;padding:0 4px!important}') +
       B + '#mobTitle{display:flex;align-items:center;gap:6px;flex:1 1 auto;min-width:0;margin:0;color:#fff;font-size:17px;font-weight:800;line-height:1.2}' +
       B + '#mobTitle .t{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
       B + '#globalSearchBtn,' + B + '#mcBellBtn,' + B + '#notifBellBtn,' + B + '#navBackBtn,' + B + '#sidebarToggleBtn{min-width:44px;min-height:44px;border-radius:12px!important;border:0!important;background:rgba(255,255,255,.14)!important;display:inline-flex;align-items:center;justify-content:center;padding:0 8px!important}' +
@@ -12804,7 +12808,7 @@ function _sideGroupsSync_() {
     }
     if (!document.getElementById('mobTitle')) {
       var cf = document.querySelector('nav.navbar.sticky-top > .container-fluid');
-      if (cf) { var h = document.createElement('h2'); h.id = 'mobTitle'; h.innerHTML = '<span class="t">Smart Manager Pro</span><span class="mob-bt">تجريبي</span>'; var f = cf.firstElementChild; if (f && f.nextSibling) cf.insertBefore(h, f.nextSibling); else cf.appendChild(h); }
+      if (cf) { var h = document.createElement('h2'); h.id = 'mobTitle'; h.innerHTML = '<span class="t">Smart Manager Pro</span><span class="mob-bt" id="mobVer" title="رقم الإصدار — Smart Mobile (تجريبي)">تجريبي</span>'; h.querySelector('#mobVer').onclick = function () { if (typeof srcPanel_ === 'function') srcPanel_(); }; var f = cf.firstElementChild; if (f && f.nextSibling) cf.insertBefore(h, f.nextSibling); else cf.appendChild(h); }
     }
   };
   var secs = function () {
@@ -12822,6 +12826,9 @@ function _sideGroupsSync_() {
     x.S.forEach(function (s) { if (s.k === cur) sec = s; });
     if (sec) { document.body.style.setProperty('--mbc', sec.c); document.body.style.setProperty('--mbl', sec.l); }
     var t = act && act.v ? act.t : (sec ? sec.t : 'Smart Manager Pro');
+    // 🏷️ (V4.942 · mobver) رقم الإصدار جنب اسم الشاشة (كان في آخر «المزيد» بس) — طلب المالك 24/12 · الإيقاف v942_off_mobver='1' ⇒ «تجريبي» زي الأول
+    var vb = document.getElementById('appVersionBadge'), mv = document.getElementById('mobVer'), vt = vb ? (vb.textContent || '').trim() : ''; try { if (localStorage.getItem('v942_off_mobver') === '1') vt = ''; } catch (e) {}
+    if (mv && vt && mv.textContent !== vt) mv.textContent = vt;
     var tt = document.querySelector('#mobTitle .t'); if (tt && tt.textContent !== t) tt.textContent = t;
     var dots = {}; x.L.forEach(function (it) { if (it.v && it.bt) dots[it.sec] = (dots[it.sec] || 0) + 1; });
     var sig = cur + '|' + x.S.map(function (s) { return s.k + ':' + s.t + ':' + (dots[s.k] || 0); }).join(',');   // (V4.934) اسم القسم كمان (إعادة التسمية)
@@ -15933,7 +15940,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "4.941";
+var CLIENT_APP_VERSION = "4.942";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -17815,7 +17822,65 @@ function p1UnlockUser_(username) {
     showToast(r && r.cleared ? '🔓 اتفك قفل الدخول لـ ' + username + ' (' + r.cleared + ' محاولة خاطئة اتمسحت)' : 'مفيش محاولات خاطئة مسجلة لـ ' + username);
   }, function (e) { var m = String((e && e.message) || e || ''); _showPopup(/app_login_unlock_u|PGRST202|404/.test(m) ? 'فك القفل محتاج ملف 555 — لسه ما اتطبقش' : m, 'error'); });
 }
+/* 📱👥 (V4.942 · usrmob) «إدارة المستخدمين» على الموبايل (≤767px): كل مستخدم كارت (الاسم + الحالة + ملخص الصلاحيات + أزرار كبيرة) بدل جدول الكمبيوتر —
+   طلب المالك 24/12. CSS بس على نفس الصفوف والأزرار (نفس الدوال والصلاحيات) + بحث + «👁 تفاصيل الصلاحيات» لكل مستخدم بدل المصفوفة العريضة (بتتفتح بالضغط) +
+   نموذج الصلاحيات ونافذة 🏨 بعرض الشاشة. الكمبيوتر زي ما هو. الإيقاف: localStorage.v942_off_usrmob='1' */
+var USRMOB942_ = { u: {} };
+function usrMob942On_() { try { return localStorage.getItem('v942_off_usrmob') !== '1'; } catch (e) { return true; } }
+function usrMob942Btn_(u) {
+  if (!usrMob942On_()) return '';
+  USRMOB942_.u[u.row] = u;
+  return '<button type="button" class="usr942-dt" aria-expanded="false" onclick="usrMob942Dt_(this,' + (+u.row || 0) + ')">👁 تفاصيل الصلاحيات</button><div class="usr942-box" hidden></div>';
+}
+function usrMob942Dt_(btn, row) {
+  var bx = btn.nextElementSibling, u = USRMOB942_.u[row], open = bx.hidden; bx.hidden = !open; btn.setAttribute('aria-expanded', open ? 'true' : 'false'); if (!open || !u) return;
+  var set = _expandPerms(String(u.permissions || '').split(',')), adm = !!(set['admin'] || set['all']), E = escapeHtml_;
+  if (adm) { bx.innerHTML = '<div class="usr942-l"><b>👑 مدير</b><span>كل الشاشات والصلاحيات</span></div>'; return; }
+  var L = PERM_SCREENS.map(function (s) {
+    var c = PERM_CAPS.filter(function (c) { return _permCapOk_(s, c.key) && set[s.key + '.' + c.key]; }).map(function (c) { return c.label; });
+    return c.length ? '<div class="usr942-l"><b>' + s.label + '</b><span>' + c.join(' · ') + '</span></div>' : ''; }).join('');
+  var X = PERM_EXTRAS_.filter(function (x) { return _pmxExtraHas_(set, x[0], false); }).map(function (x) { return '<i>' + x[1] + '</i>'; }).join('');
+  bx.innerHTML = (L || '<div class="usr942-l"><span>بلا شاشات</span></div>') + (X ? '<div class="usr942-x"><b>⭐ صلاحيات خاصة</b><div>' + X + '</div></div>' : '') + '<div class="usr942-l"><b>🏨 الحجوزات والفنادق</b><span>' + E(hbuChip_(u.permissions)) + '</span></div>';
+}
+function usrMob942Mx_(h) { if (usrMob942On_() && window.matchMedia('(max-width:767.98px)').matches) h.parentNode.classList.toggle('open'); }
+function usrMob942Find_(q) {
+  var k = function (s) { return String(s || '').toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').trim(); }, v = k(q);
+  [].forEach.call(document.querySelectorAll('#usersTableBody>tr'), function (tr) { var c = tr.cells; tr.classList.toggle('usr942-no', !!v && c.length > 2 && k(c[0].textContent + ' ' + c[1].textContent).indexOf(v) < 0); });
+}
+function usrMob942Init_() {
+  var on = usrMob942On_(); document.documentElement.classList.toggle('usr942', on); if (!on) return;
+  var hd = document.getElementById('usrHead942'), f = document.getElementById('usrFind942');
+  if (hd && !f) { f = document.createElement('input'); f.id = 'usrFind942'; f.type = 'search'; f.className = 'form-control'; f.placeholder = '🔎 ابحث باسم المستخدم'; f.oninput = function () { usrMob942Find_(this.value); }; hd.parentNode.insertBefore(f, hd.nextSibling); }
+  if (f && f.value) usrMob942Find_(f.value);
+  if (document.getElementById('usrMob942Css')) return;
+  var st = document.createElement('style'); st.id = 'usrMob942Css'; var T = 'html.usr942 #section-users ', C = T + '#usersTableBody';
+  st.textContent = '#usrFind942,.usr942-dt,.usr942-box{display:none}@media (max-width:767.98px){' +
+    T + '#usrHead942{flex-wrap:wrap;gap:8px}' + T + '#usrHead942 h5{flex:1 1 100%;font-size:18px}' + T + '#usrHead942 .btn{flex:1 1 0;margin:0!important;min-height:44px;font-size:14px;white-space:nowrap;padding:6px 8px}' +
+    'html.usr942 #usrFind942{display:block;margin-bottom:12px;min-height:44px;font-size:16px}' +
+    T + '.table-responsive:has(>table>#usersTableBody){overflow:visible;border:0}' + T + 'table:has(>#usersTableBody),' + C + '{display:block;border:0;margin:0}' + T + 'table:has(>#usersTableBody)>thead{display:none}' +
+    C + '>tr{display:grid;grid-template-columns:1fr auto;gap:4px 10px;align-items:center;border:1px solid #dbe3ec;border-radius:14px;padding:12px;margin-bottom:12px;background:#fff;box-shadow:0 1px 4px rgba(15,37,87,.07)}' + C + '>tr.usr942-no{display:none}' +
+    C + '>tr>td{display:block;border:0;padding:0;background:transparent!important;min-width:0;width:auto;max-width:none;white-space:normal;box-shadow:none}' +
+    C + '>tr>td:nth-child(1){grid-column:1;grid-row:1;font-weight:800;font-size:17px;color:#0f2557;overflow-wrap:anywhere}' + C + '>tr>td:nth-child(4){grid-column:2;grid-row:1}' +
+    C + '>tr>td:nth-child(2){grid-column:1/-1;grid-row:2;font-size:14px;color:#475569}' + C + '>tr>td:nth-child(2):empty{display:none}' + C + '>tr>td:nth-child(3){grid-column:1/-1;grid-row:3;display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:4px}' + C + ' .badge{font-size:12.5px;margin:0!important}' +
+    C + '>tr>td:nth-child(5){grid-column:1/-1;grid-row:4;display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px;padding-top:10px;border-top:1px solid #edf1f6}' + C + '>tr>td:nth-child(5)>.btn{margin:0!important;min-height:44px;width:100%;font-size:13.5px;border-radius:10px;padding:5px 6px;white-space:normal;line-height:1.35}' +
+    C + '>tr>td[colspan]{grid-column:1/-1;font-size:14px;color:#64748b}' +
+    C + ' .usr942-dt{display:inline-flex;align-items:center;border:0;background:none;color:#1d4ed8;font-weight:700;font-size:13.5px;min-height:44px;padding:0 6px;margin-inline-start:auto}' + C + ' .usr942-box:not([hidden]){display:block;flex:1 1 100%;background:#f7f9fc;border-radius:10px;padding:6px 10px}' +
+    C + ' .usr942-l{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid #e8edf4;font-size:13.5px;line-height:1.5}' + C + ' .usr942-l:last-child{border-bottom:0}' + C + ' .usr942-l span{color:#475569;text-align:left}' +
+    C + ' .usr942-x{padding:6px 0;font-size:13.5px;border-bottom:1px solid #e8edf4}' + C + ' .usr942-x div{display:flex;flex-wrap:wrap;gap:5px;margin-top:4px}' + C + ' .usr942-x i{font-style:normal;background:#fff7dd;border:1px solid #ecdca6;color:#6b5210;border-radius:999px;padding:1px 9px;font-size:12.5px}' +
+    T + '#usrMx942 h6{display:flex;align-items:center;min-height:44px;border:1px solid #dbe3ec;border-radius:12px;padding:0 12px;cursor:pointer}' + T + '#usrMx942 h6:after{content:"▾";margin-inline-start:auto}' + T + '#usrMx942:not(.open) #permMatrixInline{display:none}' +
+    // نموذج الصلاحيات (تعديل / مستخدم جديد)
+    'html.usr942 #editPermsModal .modal-dialog{margin:0;max-width:100%;width:100%;height:100%;max-height:100%}html.usr942 #editPermsModal .modal-content{height:100%;max-height:100%;border:0;border-radius:0}html.usr942 #editPermsModal .modal-body{padding:10px}' +
+    'html.usr942 #editPermsModal .modal-footer{padding-left:66px;padding-bottom:calc(8px + env(safe-area-inset-bottom))}html.usr942 #editPermsModal .modal-footer .btn{flex:1;min-height:46px;font-size:15px}html.usr942 #editPermsModal input.form-control,html.usr942 #addUserFormBox input.form-control{min-height:44px;font-size:16px}' +
+    ['#editUserPermsBox', '#newUserPermsBox'].map(function (b) { b = 'html.usr942 ' + b + ' '; return b + '.pm-side{position:static!important}' + b + 'table{table-layout:fixed;width:100%}' + b + 'th:first-child{min-width:0!important;width:38%}' + b + 'th,' + b + 'td{padding:4px 3px;font-size:12.5px;overflow-wrap:anywhere}' + b + '.perm-chk{width:24px;height:24px;margin:6px 0}' +
+      b + '.d-flex.gap-3{display:grid!important;grid-template-columns:1fr;gap:0!important}' + b + '.form-check{display:flex;align-items:center;gap:10px;padding:0;min-height:42px}' + b + '.form-check-input{float:none;margin:0;width:22px;height:22px;flex:none}' + b + '.form-check-label{font-size:14px;flex:1}'; }).join('') +
+    'html.usr942 #addUserFormBox{padding:10px!important}html.usr942 #addUserFormBox .mt-3 .btn{flex:1;min-height:46px}' +
+    // نافذة 🏨: اسم الشاشة فوق وأزرار المستوى تحته بعرض الكارت
+    'html.usr942 #hbuDlg table tr{display:block;padding:6px 0;border-bottom:1px solid #e8edf4}html.usr942 #hbuDlg table td{display:block;width:100%!important;border:0;padding:3px 0}html.usr942 #hbuDlg .hbu-lv .btn{min-height:42px;padding:4px 2px;font-size:12px}html.usr942 #hbuDlg label{min-height:40px}' +
+    '}';
+  document.head.appendChild(st);
+}
 function renderUsersTable(users) {
+  usrMob942Init_(); setTimeout(usrMob942Init_, 0);   // 📱 (V4.942) التانية بعد الرسم: تطبّق البحث المكتوب
   var tbody = document.getElementById('usersTableBody');
   // 📊 المصفوفة أسفل الجدول تتحدّث مع كل تحميل
   _renderPermMatrix(users, 'permMatrixInline');
@@ -17840,7 +17905,7 @@ function renderUsersTable(users) {
     return '<tr>' +
       '<td>' + u.username + '</td>' +
       '<td>' + (u.fullName || '') + '</td>' +
-      '<td>' + _permsSummaryCompact(u.permissions) + '</td>' +
+      '<td>' + _permsSummaryCompact(u.permissions) + usrMob942Btn_(u) + '</td>' +
       '<td>' + activeLabel + '</td>' +
       '<td>' +
 '<button type="button" class="btn btn-sm btn-outline-primary me-1" onclick="promptChangePassword(' + u.row + ', \'' + u.username + '\')">🔑 تغيير الباسورد</button>' +
@@ -88458,6 +88523,7 @@ var KSW_DB_ = [
 var KSW_DEV_ = [
   ['v944_off_tpos', 'acc', '', 'الموقف الشامل: ملخص بنود كل عميل والتفاصيل بالضغط + تاريخ القيد المباشر بالتقويم (موقوف ⇒ الشكل القديم)'],
   ['v944_off_hstmt', 'hotels', '', 'كشف الحساب الفندقي: من أول الشهر عند فتحه من متابعة الأرصدة + التحديث في نفس المكان بعد التعديل'], ['v944_off_balfresh', 'hotels', '', 'متابعة الأرصدة: تحديث تلقائي عند الفتح + «آخر تحديث»'],
+  ['v942_off_lnkcols', 'acc', '780', 'الحسابات المرتبطة: عمود «رصيد اليوم» جنب «الرصيد النهائي» (موقوف ⇒ النهائي بس)'], ['v942_off_mobonl', 'other', '', 'Smart Mobile: أيقونة المتصلين الآن في الشريط اللي فوق'], ['v942_off_mobver', 'other', '', 'Smart Mobile: رقم الإصدار جنب اسم الشاشة (موقوف ⇒ «تجريبي»)'], ['v942_off_usrmob', 'other', '', 'إدارة المستخدمين على الموبايل: كروت بدل الجدول (موقوف ⇒ الجدول القديم)'],
   ['v944_off_einvdirty', 'other', '', 'الفاتورة الإلكترونية: تنبيه قبل الخروج من غير حفظ'],
   ['v942_off_fav', 'other', '', 'زرار «شاشاتي» العائم: الشاشات الفرعية وقائمة الاختيار بالبحث (موقوف ⇒ الشاشات الرئيسية بس زي الأول)'],
   ['v897_off_visast', 'masar', '', 'التأشيرات: زرار وشاشة التجاوزات + جدول تنبيه المعتمرين'], ['v907_off_vzreg', 'masar', '', 'التأشيرات: زرار «رحلات فاضية» وتسجيل معتمري المجموعة في الرحلة (699)'], ['v899_off_vstres', 'masar', '', 'التأشيرات: عرض تنبيه «تغيّرت حالة متجاوز» (أزرق + السابقة → الجديدة + وقت التغيير)'], ['v897_off_vzbell', 'masar', '', 'الجرس لصاحب التأشيرات بس: تنبيهات التأشيرات بس'], ['v897_off_kpi', 'masar', '', 'التأشيرات: زرار مؤشرات نسك'], ['v897_off_nroute', 'other', '', 'الإعدادات: كارت توجيه التنبيهات'],
@@ -100273,6 +100339,12 @@ function hbct2SideBind_(el) {
       '.lnk927-r .nm{flex:1;min-width:0}.lnk927-r .nm b{display:block;font-size:13.5px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.lnk927-r .nm small{color:#7b8a83;font-size:11.5px;font-weight:600}.lnk927-r .nm a{color:#1e3a8a;font-weight:800;text-decoration:none;cursor:pointer;margin-inline-start:6px}.lnk927-r .nm a:hover{text-decoration:underline}' +
       '.lnk927-tag{display:inline-block;background:#0f5c4a;color:#fff;border-radius:999px;padding:0 7px;font-size:10.5px;font-weight:800;margin-inline-start:5px}' +
       '.lnk927-v{text-align:left;white-space:nowrap;font-size:13px}.lnk927-v div{line-height:1.35}.lnk927-v b{font-weight:900;font-family:Arial,sans-serif}.lnk927-v span{font-weight:800;font-size:11.5px;margin-inline-start:3px}.lnk927-v small{color:#8a968f;font-size:11px;margin-inline-start:3px}' +
+      '.lnk942-nt{display:none}.lnk942.no-f .lnk942-nt{display:block}.lnk942.no-f .lnk942-nf,.lnk942.no-f .lnk942-f,.lnk942.no-t .lnk942-t{display:none!important}.lnk942-nh{display:block;font-weight:800;color:#8a7440;font-size:11.5px}' +
+      '.lnk942-tg{display:flex;gap:6px;align-items:center;padding:8px 14px 6px;font-size:11.5px;color:#7b8a83;font-weight:700}.lnk942-tg button{border:1px solid #cbd5e1;background:#fff;color:#64748b;border-radius:999px;padding:3px 11px;font:700 12px Tajawal,Cairo,Arial,sans-serif;cursor:pointer}.lnk942-tg button.on{background:#0f2557;border-color:#0f2557;color:#fff}' +
+      '.lnk942-hd{display:flex;gap:10px;align-items:flex-end;padding:5px 14px;background:#f8f5ec;border-block:1px solid #eee7d6;font-size:12px;font-weight:800;color:#4a3d22}.lnk942-hd>span{flex:1}.lnk942-hd>b{text-align:left}.lnk942-hd small{display:block;font-weight:600;font-size:10.5px;color:#8a7f66}' +
+      '.lnk942.two{width:min(600px,94vw)}.lnk942.two .lnk942-t,.lnk942.two .lnk942-f{flex:0 0 148px;margin-inline-start:0}.lnk942 .lnk927-t .lnk942-t{margin-inline-start:auto}.lnk942 .lnk927-r .lnk942-t{padding-inline-end:4px}' +
+      '@media (max-width:575.98px){.lnk942.two .lnk942-hd{display:none}.lnk942.two .lnk927-r{flex-wrap:wrap;row-gap:6px}.lnk942.two .lnk927-r .nm{flex:1 1 calc(100% - 60px)}.lnk942.two .lnk927-r .lnk942-t,.lnk942.two .lnk927-r .lnk942-f,.lnk942.two .lnk927-t .lnk942-t,.lnk942.two .lnk927-t .lnk942-f{align-self:stretch;flex:1 1 0;min-width:0;text-align:right;border-radius:9px;padding:5px 9px;background:#f6f8fb}.lnk942.two .lnk927-t{flex-wrap:wrap}.lnk942.two .lnk927-t>span{flex:1 1 100%}.lnk942.two .lnk927-t .lnk942-t,.lnk942.two .lnk927-t .lnk942-f{background:rgba(255,255,255,.09);margin:0}' +
+        '.lnk942.two .lnk942-t[data-l]:before,.lnk942.two .lnk942-f[data-l]:before{content:attr(data-l);display:block;font-size:11px;font-weight:700;color:#7b8a83}.lnk942.two .lnk927-t [data-l]:before{color:#a7c4b8}.lnk942-tg button{min-height:36px;padding:5px 14px}}' +
       '.lnk927-v .dr{color:#15803d}.lnk927-v .cr{color:#b91c1c}.lnk927-v .z{color:#94a3b8;font-weight:700}' +
       '.lnk927-t{margin:10px 12px 0;background:#16332a;color:#fff;border-radius:12px;padding:10px 12px;display:flex;gap:10px;align-items:center}.lnk927-t>span{font-weight:900;font-size:14px}.lnk927-t .lnk927-v{margin-inline-start:auto}.lnk927-t .lnk927-v .dr{color:#86efac}.lnk927-t .lnk927-v .cr{color:#fca5a5}.lnk927-t .lnk927-v small{color:#a7c4b8}' +
       '.lnk927-n{margin:10px 12px;background:#fdfaf3;border:1px solid #eadfc8;border-radius:12px;padding:9px 12px;font-size:12.8px;line-height:1.7;color:#4a3d22}.lnk927-n b{color:#1f2a24}' +
@@ -100331,6 +100403,19 @@ function hbct2SideBind_(el) {
     var lbl = total ? (v > 0 ? 'لنا' : 'له') : sup ? (v < 0 ? 'له' : 'لنا') : (v > 0 ? 'عليه' : 'له'), dr = total ? v > 0 : sup ? v > 0 : v < 0;
     return '<div><b class="' + (dr ? 'dr' : 'cr') + '">' + N(v) + '</b><span class="' + (dr ? 'dr' : 'cr') + '">' + lbl + '</span><small>' + CUR[cur] + '</small></div>';
   };
+  /* 📅 (V4.942 · lnkcols · 780) عمودين «رصيد اليوم» و«الرصيد النهائي» بإجمالياتهم + زرار صغير يظهر/يخفي أي واحد (محفوظ على الجهاز، ولازم واحد يفضل) — طلب المالك 24/12.
+     السيرفر من غير bt (780 مش متطبق / p2 acc_link_td=false) أو localStorage.v942_off_lnkcols='1' ⇒ اللوحة القديمة بالنهائي بس */
+  var colsOff = function () { try { return localStorage.getItem('v942_off_lnkcols') === '1'; } catch (e) { return false; } };
+  var colsGet = function () { var o = { t: 1, f: 1 }; try { var j = JSON.parse(localStorage.getItem('lnk_bal_cols') || 'null'); if (j && (j.t || j.f)) o = { t: j.t ? 1 : 0, f: j.f ? 1 : 0 }; } catch (e) {} return o; };
+  var colsApply = function (p) {
+    var o = colsGet(); p.classList.toggle('no-t', !o.t); p.classList.toggle('no-f', !o.f); p.classList.toggle('two', !!(o.t && o.f));
+    [].forEach.call(p.querySelectorAll('.lnk942-tg button'), function (b) { var on = !!o[b.dataset.c]; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+  };
+  L.col = function (k) {
+    var o = colsGet(); o[k] = o[k] ? 0 : 1; if (!o.t && !o.f) o[k === 't' ? 'f' : 't'] = 1;
+    try { localStorage.setItem('lnk_bal_cols', JSON.stringify(o)); } catch (e) {}
+    var p = document.getElementById('lnk927Pop'); if (!p) return; colsApply(p); if (L._last && L._last.el && document.body.contains(L._last.el)) place(p, L._last.el);
+  };
   var curOf = function (b) { return CURS.filter(function (c) { return b && Math.abs(+b[c] || 0) >= 0.005; }); };
   /* 🧭 (V4.929 · lnkctx) «فتح ↗» بيفتح الحساب المرتبط في نفس الشاشة اللي اللوحة اتفتحت منها — طلب المالك 22/12:
      من الكشف الفندقي / أرصدة الفنادق ⇒ الكشف الفندقي للحساب ده (الحساب العام ⇒ اسمه الفندقي من hk) · من كشف الحساب العام / أرصدة الحسابات العامة ⇒
@@ -100355,29 +100440,38 @@ function hbct2SideBind_(el) {
       if (!document.body.contains(p)) return;
       if (!r || !r.ok) { p.lastChild.outerHTML = '<div class="p-3 text-danger" style="font-size:13px">' + (r && r.off ? 'الميزة موقوفة حالياً' : r && r.err === 'gone' ? 'المجموعة اتفكّت — حدّث الشاشة' : 'تعذّر جلب الأرصدة') + '</div>'; if (r && r.err === 'gone') L.load(true).then(L.rescan); return; }
       var rows = (r.rows || []).slice(), cu = function (m) { return m.id === curId || (m.code && curId === 'gl:' + m.code) ? 1 : 0; }; rows.sort(function (a, b) { return cu(b) - cu(a); });
+      var two = !colsOff() && !!r.totT;   // 📅 lnkcols
+      var pair = function (a, b, one) { return two ? '<div class="lnk927-v lnk942-t" data-l="رصيد اليوم">' + a + '</div><div class="lnk927-v lnk942-f" data-l="الرصيد النهائي">' + b + '</div>' : '<div class="lnk927-v">' + one + '</div>'; };
       var body = rows.map(function (m) {
         var c = m.hid ? ['🔒', 'مخفي عن صلاحيتك'] : CAT[m.t === 'hb' ? 'hb' : m.cat] || ['📘', m.typ === 'REV' ? 'إيرادات' : m.typ === 'EXP' ? 'مصروفات' : 'حساب عام'], isCur = m.id === curId || (m.code && curId === 'gl:' + m.code);
         var oid = m.t === 'gl' && m.code ? 'gl:' + m.code : m.id, open = isCur ? '<span class="lnk927-tag">الحساب الحالي</span>' : m.hid ? '' : '<a data-id="' + E(oid) + '" data-nm="' + E(m.name) + '" data-code="' + E(m.code || '') + '" onclick="LNK927_.open(this.dataset.id,this)">فتح ↗</a>';
-        var v = m.hid ? '<div><small>🔒 مخفي (صلاحية ' + (m.t === 'hb' ? 'الفنادق' : 'الحسابات العامة') + ')</small></div>' : m.dup ? '<div><small>↪ محسوب مرة واحدة مع حسابه العام</small></div>' : (curOf(m.b).map(function (k) { return amt(m.b[k], k, m.sup); }).join('') || '<div><b class="z">مسدد</b></div>');
-        return '<div class="lnk927-r' + (isCur ? ' cur' : '') + '"><div class="ic">' + c[0] + '</div><div class="nm"><b title="' + E(m.name) + '">' + E(m.hid ? 'حساب مرتبط' : m.name) + '</b><small>' + E(c[1]) + (m.code ? ' · <span dir="ltr">' + E(m.code) + '</span>' : '') + (m.conv ? ' · اتربط بحساب عام' : '') + (m.gone ? ' · ⚠ الحساب اتشال' : '') + '</small>' + open + '</div><div class="lnk927-v">' + v + '</div></div>';
+        var bal = function (b) { return curOf(b).map(function (k) { return amt(b[k], k, m.sup); }).join('') || '<div><b class="z">مسدد</b></div>'; };
+        var v = m.hid ? '<div><small>🔒 مخفي (صلاحية ' + (m.t === 'hb' ? 'الفنادق' : 'الحسابات العامة') + ')</small></div>' : m.dup ? '<div><small>↪ محسوب مرة واحدة مع حسابه العام</small></div>' : '';
+        return '<div class="lnk927-r' + (isCur ? ' cur' : '') + '"><div class="ic">' + c[0] + '</div><div class="nm"><b title="' + E(m.name) + '">' + E(m.hid ? 'حساب مرتبط' : m.name) + '</b><small>' + E(c[1]) + (m.code ? ' · <span dir="ltr">' + E(m.code) + '</span>' : '') + (m.conv ? ' · اتربط بحساب عام' : '') + (m.gone ? ' · ⚠ الحساب اتشال' : '') + '</small>' + open + '</div>' + (v ? '<div class="lnk927-v">' + v + '</div>' : pair(two ? bal(m.bt) : '', bal(m.b), bal(m.b))) + '</div>';
       }).join('');
-      var tc = curOf(r.tot), tot = '<div class="lnk927-t"><span>Σ الإجمالي</span><div class="lnk927-v">' + (tc.map(function (k) { return amt(r.tot[k], k, false, true); }).join('') || '<div><b>متسددين بالظبط</b></div>') + '</div></div>';
+      var totOf = function (T) { return curOf(T).map(function (k) { return amt(T[k], k, false, true); }).join('') || '<div><b>متسددين بالظبط</b></div>'; };
+      var tot = '<div class="lnk927-t"><span>Σ الإجمالي</span>' + pair(two ? totOf(r.totT) : '', totOf(r.tot), totOf(r.tot)) + '</div>';
       // الشرح: لكل عملة — اللي لنا عنده (مقدمات/عربون) مقابل اللي له (حجوزات مسحوبة/مستحقات)
+      var noteOf = function (F, B, T, cls) {   // F = b / bt · B = base / baseT
       var notes = CURS.map(function (k) {
-        var dep = 0, use = 0; rows.forEach(function (m) { if (m.hid || m.dup || !m.b) return; var v = +m.b[k] || 0; if (v > 0.004) dep += v; else if (v < -0.004) use -= v; });
+        var dep = 0, use = 0; rows.forEach(function (m) { if (m.hid || m.dup || !m[F]) return; var v = +m[F][k] || 0; if (v > 0.004) dep += v; else if (v < -0.004) use -= v; });
         if (!dep && !use) return ''; var net = dep - use, cu = ' ' + CUR[k];
         if (dep && use) return net >= 0.005 ? '✅ بال<b>' + CUR[k] + '</b>: المقدمات والعربون اللي لنا عنده (<b>' + N(dep) + '</b>) بتغطي المسحوب/المستحق له (<b>' + N(use) + '</b>) — ويتبقى <b style="color:#15803d">' + N(net) + cu + ' لنا عنده</b>.'
           : net <= -0.005 ? '⚠️ بال<b>' + CUR[k] + '</b>: المسحوب/المستحق له (<b>' + N(use) + '</b>) أكبر من المقدمات والعربون (<b>' + N(dep) + '</b>) — ويتبقى <b style="color:#b91c1c">' + N(-net) + cu + ' له</b>.'
           : '⚖️ بال<b>' + CUR[k] + '</b>: المقدمات (<b>' + N(dep) + '</b>) بتغطي المسحوب بالظبط — الصافي صفر.';
         return dep ? '💰 بال<b>' + CUR[k] + '</b>: كله لنا عنده <b style="color:#15803d">' + N(dep) + cu + '</b> (مفيش مسحوب يتخصم منه).' : '📌 بال<b>' + CUR[k] + '</b>: كله مستحق له <b style="color:#b91c1c">' + N(use) + cu + '</b> (مفيش مقدمات تغطيه).';
       }).filter(String);
-      var base = 0, hasB = false; rows.forEach(function (m) { if (!m.hid && m.base !== null && m.base !== undefined) { base += +m.base || 0; hasB = true; } });
-      var multi = tc.length > 1 && hasB && !rows.some(function (m) { return m.t === 'hb' && !m.hid && curOf(m.b).length; });
-      p.lastChild.outerHTML = '<div>' + body + '</div>' + tot +
-        (notes.length || r.partial ? '<div class="lnk927-n">' + notes.join('<br>') + (multi ? '<br>≈ المعادل الكلي بالجنيه: <b>' + N(base) + ' ' + (base > 0 ? 'لنا' : 'له') + '</b>' : '') + (r.partial ? (notes.length ? '<br>' : '') + '🔒 الإجمالي من غير الحسابات المخفية عن صلاحيتك.' : '') + '</div>' : '') +
-        '<div class="lnk927-f"><span>الرصيد النهائي من القيود المرحّلة · ' + E(r.asOf || '') + '</span><span class="sp"></span>' +
+      var base = 0, hasB = false; rows.forEach(function (m) { if (!m.hid && m[B] !== null && m[B] !== undefined) { base += +m[B] || 0; hasB = true; } });
+      var multi = curOf(T).length > 1 && hasB && !rows.some(function (m) { return m.t === 'hb' && !m.hid && curOf(m[F]).length; });
+      return notes.length || r.partial ? '<div class="lnk927-n' + cls + '">' + (two ? '<small class="lnk942-nh">' + (F === 'bt' ? '📅 على رصيد اليوم' : '🏁 على الرصيد النهائي') + '</small>' : '') + notes.join('<br>') + (multi ? '<br>≈ المعادل الكلي بالجنيه: <b>' + N(base) + ' ' + (base > 0 ? 'لنا' : 'له') + '</b>' : '') + (r.partial ? (notes.length ? '<br>' : '') + '🔒 الإجمالي من غير الحسابات المخفية عن صلاحيتك.' : '') + '</div>' : '';
+      };
+      var bar = !two ? '' : '<div class="lnk942-tg"><span>عرض:</span><button type="button" data-c="t" onclick="LNK927_.col(\'t\')" title="إظهار / إخفاء رصيد اليوم">📅 رصيد اليوم</button><button type="button" data-c="f" onclick="LNK927_.col(\'f\')" title="إظهار / إخفاء الرصيد النهائي">🏁 الرصيد النهائي</button></div>' +
+        '<div class="lnk942-hd"><span>الحساب</span><b class="lnk942-t">رصيد اليوم<small>لحد ' + E(r.today || '') + '</small></b><b class="lnk942-f">الرصيد النهائي<small>بالحركات الجاية</small></b></div>';
+      p.lastChild.outerHTML = bar + '<div>' + body + '</div>' + tot + noteOf('b', 'base', r.tot, ' lnk942-nf') + (two ? noteOf('bt', 'baseT', r.totT, ' lnk942-nt') : '') +
+        '<div class="lnk927-f"><span>' + (two ? 'من القيود المرحّلة · ' : 'الرصيد النهائي من القيود المرحّلة · ') + E(r.asOf || '') + '</span><span class="sp"></span>' +
         (imgOff() ? '' : '<button class="lnk929-img" onclick="LNK927_.img(this)" title="نسخ للحافظة">📋 نسخ للحافظة</button>') /* 📋 V4.929 lnkimg929 */ +
         '<button onclick="LNK927_.refresh(this)" title="تحديث">↻</button>' + (r.can ? '<button onclick="LNK927_.close();LNK927_.manage(' + (+g.id) + ')">⚙ إدارة الربط</button>' : '') + '</div>';
+      if (two) { p.classList.add('lnk942'); colsApply(p); }
       place(p, el);
     }, function (e) { if (document.body.contains(p)) p.lastChild.outerHTML = '<div class="p-3 text-danger" style="font-size:13px">' + E((e && e.message) || e) + '</div>'; });
     L._last = { el: el, g: g, cur: curId, ctx: ctx };
@@ -100396,7 +100490,7 @@ function hbct2SideBind_(el) {
         if (typeof h2c !== 'function') return rej(new Error('تعذّر تحميل أداة الصور'));
         var w = Math.max(p.offsetWidth, 480), c = p.cloneNode(true);
         c.id = 'lnk929Shot'; c.removeAttribute('role');
-        [].forEach.call(c.querySelectorAll('button,.lnk927-r .nm a,.lnk927-f .sp'), function (x) { x.remove(); });
+        [].forEach.call(c.querySelectorAll('button,.lnk927-r .nm a,.lnk927-f .sp,.lnk942-tg'), function (x) { x.remove(); });
         var hd = c.querySelector('.lnk927-h'); if (hd) hd.style.position = 'static';
         [].forEach.call(c.querySelectorAll('.lnk927-tag'), function (x) { x.style.cssText = 'line-height:17px;padding:1px 8px 2px;vertical-align:middle'; });   // html2canvas بيقص الـinline-block الصغير من تحت
         var ft = c.querySelector('.lnk927-f > span'); if (ft && !/\d/.test(ft.textContent)) ft.textContent += ' ' + new Date().toLocaleString('en-GB');
