@@ -49,6 +49,18 @@ async function scenario(name, opts, check) {
 }
 
 (async () => {
+  const SIGV = { rep: '2', nm: 'موقّع تجريبي وهمي', idt: '1', id: '299' + '01010100001', sg: 'موقّع تجريبي وهمي', aut: '' };
+  await scenario('sig: نوع الإقرار + بيانات الموقّع اتملوا قبل التحقق', { mode: 'sig', sig: SIGV }, ({ st, rep, f }) => {
+    ok(f.p_st === 'done' && rep.save.st === 'DRAFT', 'المسودة اتحفظت');
+    ok(rep.sig.type === 'A' && rep.sig.set.length === 6 && !rep.sig.miss.length, 'الست خانات ' + JSON.stringify(rep.sig));
+    ok(!rep.msgs.some((m) => /SIG_|SIG$|TAXP_AME2/.test(m.f)), 'ولا رسالة من الخمسة فضلت');
+    ok(rep.site.main.A_154_SIG_NID && rep.site.main.A_154_SIG_NID.filled === true && rep.site.main.A_150_SIG_NAM.filled === true, 'الهوية والاسم «filled» بس');
+    ok(![SIGV.id, SIGV.nm].some((v) => JSON.stringify(f).includes(v)), 'ولا قيمة من بيانات الموقّع في التقرير'); ok(/بيانات الموقّع اتكتبت/.test(f.p_sum), 'الملخص');
+  });
+  await scenario('sig0: من غير بيانات موقّع ⇒ نوع الإقرار بس', { mode: 'sig' }, ({ rep, f }) => {
+    ok(f.p_st === 'done' && rep.sig.on === false && rep.sig.set.join() === 'A_258_TAXP_AME2' && rep.msgs.filter((m) => /SIG_|SIG$/.test(m.f)).length === 4, 'أربع رسايل فضلت والمسودة اتحفظت'); ok(/مش متسجلة/.test(f.p_sum), 'الملخص بيقول');
+  });
+  await scenario('nosigctl: الخانات مش موجودة ⇒ يكمل ويسجل الناقص', { mode: 'nosigctl', sig: SIGV }, ({ rep, f }) => { ok(f.p_st === 'done' && rep.sig.miss.length === 6, JSON.stringify(rep.sig)); });
   await scenario('ok: full path ⇒ DRAFT saved + fields + messages', { mode: 'ok' }, ({ r, st, rep, f }) => {
     ok(f.p_st === 'done' && r.code === 0, 'الحالة done (' + f.p_st + ' ' + (f.p_stop || '') + ' code=' + r.code + ')');
     ok(st.saved && st.saved.st === 'DRAFT' && st.saved.mode === 'create', 'المسودة اتحفظت DRAFT (إنشاء) على السيرفر ' + JSON.stringify(st.saved));

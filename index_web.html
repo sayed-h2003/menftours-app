@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V4.944  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V4.945  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -15940,7 +15940,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "4.944";
+var CLIENT_APP_VERSION = "4.945";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -76418,7 +76418,7 @@ function einvVcrLoad_(force) {
 function einvVcrHtml_() {
   var T = einvT_, E = einvE_, d = EIVC.d;
   var h = '<fieldset class="border rounded p-2"><legend class="small fw-bold w-auto px-1 mb-0 float-none">🔐 ' + T('دخول موقع الإقرارات الضريبية (نموذج 10 ض.ق.م)', 'Tax returns site login (VAT form 10)') + ' <span class="text-muted fw-normal">' + T('— المدير بس', '— admin only') + '</span></legend>' +
-    '<div class="small text-muted mb-1">' + T('اسم المستخدم وكلمة المرور لكل شركة على موقع الخدمات الضريبية. بيتحفظوا مشفّرين في خزنة القاعدة (Vault) وما بيظهروش تاني لأي حد (بيظهر «محفوظ ✓» وآخر حروف اسم المستخدم بس). المرحلة دي تخزين بس — مفيش دخول ولا رفع من البرنامج لسه.', 'Username and password per company on the tax services site. Stored encrypted in the database vault and never shown again to anyone («Saved ✓» and the last characters of the username only). This stage only stores them — no login or upload from the app yet.') + '</div>';
+    '<div class="small text-muted mb-1">' + T('اسم المستخدم وكلمة المرور لكل شركة على موقع الخدمات الضريبية. بيتحفظوا مشفّرين في خزنة القاعدة (Vault) وما بيظهروش تاني لأي حد (بيظهر «محفوظ ✓» وآخر حروف اسم المستخدم بس). بيستخدمهم «جهّز الإقرار على الموقع» بس، وبيحفظ مسودة من غير تقديم.', 'Username and password per company on the tax services site. Stored encrypted in the database vault and never shown again to anyone («Saved ✓» and the last characters of the username only). Used only by «Prepare the return on the site», which saves a draft and never files.') + '</div>';
   if (!d) return h + '<div class="text-muted small">' + T('⏳ جارٍ التحميل…', '⏳ Loading…') + '</div></fieldset>';
   if (d.err) return h + '<div class="small text-danger" id="einvVcrErr">' + E(d.err) + '</div></fieldset>';
   var rows = (d.rows || []).filter(function (r) { return r.on || r.has_user || r.has_pw; });
@@ -76433,7 +76433,39 @@ function einvVcrHtml_() {
         '<td class="small" data-vs="' + k + '">' + (sv ? '<span class="vcr-ok">' + T('محفوظ ✓', 'Saved ✓') + '</span>' + (r.user_tail ? ' <span dir="ltr">…' + E(r.user_tail) + '</span>' : '') + (r.has_user && r.has_pw ? '' : ' <span class="text-warning">' + (r.has_user ? T('(من غير كلمة مرور)', '(no password)') : T('(من غير اسم مستخدم)', '(no username)')) + '</span>') + (r.set_at ? '<div class="text-muted">' + einvDt_(r.set_at, 1) + (r.set_by ? ' · ' + E(r.set_by) : '') + '</div>' : '') : '<span class="text-muted">' + T('مش متسجل', 'Not saved') + '</span>') + '</td>' +
         '<td class="text-nowrap">' + (r.in_cos === false ? '' : '<button type="button" class="btn btn-sm btn-outline-primary py-0" data-vsave="' + k + '" onclick="einvVcrSave_(this.getAttribute(\'data-vsave\'))"' + dis + '>💾 ' + T('حفظ', 'Save') + '</button> ') +
           (sv ? '<button type="button" class="btn btn-sm btn-outline-danger py-0" data-vdel="' + k + '" onclick="einvVcrDel_(this.getAttribute(\'data-vdel\'))"' + dis + '>🗑 ' + T('مسح', 'Clear') + '</button>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>';
+  h += einvVsgHtml_(rows, dis);
   return h + '<div class="small" id="einvVcrMsg">' + (EIVC.msg || '') + '</div></fieldset>';
+}
+// (V4.945 · 783) بيانات الموقّع على الإقرار لكل شركة — بتتكتب على الموقع قبل «التحقق». رقم الهوية write-only (في الخزنة) · الإيقاف: localStorage.v945_off_vatsig='1' أو p2.vat_sig
+var EINV_VSG_REP_ = [['1', 'مالك', 'Owner'], ['2', 'مدير', 'Manager'], ['3', 'وكيل', 'Agent']], EINV_VSG_IDT_ = [['1', 'البطاقة القومية', 'National ID'], ['2', 'جواز السفر', 'Passport']];
+function einvVsgHtml_(rows, dis) {
+  var T = einvT_, E = einvE_; try { if (localStorage.getItem('v945_off_vatsig') === '1') return ''; } catch (e) { }
+  if (!EIVC.d || EIVC.d.sig_on === undefined) return '';   // ملف القاعدة 783 لم يُطبَّق
+  if (EIVC.d.sig_on === false) dis = ' disabled';
+  rows = rows.filter(function (r) { return r.has_user && r.in_cos !== false; }); if (!rows.length) return '';
+  var sel = function (a, k, L, v) { return '<select class="form-select form-select-sm" data-g="' + a + '" data-k="' + k + '"' + (a === 'rep' ? ' onchange="einvVsgRep_(this)"' : '') + dis + '><option value="">' + T('اختر', 'Choose') + '</option>' + L.map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === v ? ' selected' : '') + '>' + T(o[1], o[2]) + '</option>'; }).join('') + '</select>'; };
+  var inp = function (a, k, v, ph, max, ltr) { return '<input class="form-control form-control-sm" data-g="' + a + '" data-k="' + k + '" maxlength="' + max + '" value="' + E(v || '') + '" placeholder="' + E(ph || '') + '" autocomplete="off"' + (ltr ? ' dir="ltr"' : '') + dis + '>'; };
+  return '<div class="fw-bold small mt-2" id="einvVsgT">✍️ ' + T('بيانات الموقِّع على الإقرار', 'Return signer details') + '</div><div class="small text-muted mb-1">' + T('تُكتب في الإقرار قبل «التحقق»، ويُختار نوع الإقرار تلقائياً (قيمة مضافة، أو صفري إذا لم توجد فواتير). رقم الهوية يُحفظ مشفّراً ولا يظهر مرة أخرى. التقديم يظل خطوتك على الموقع.', 'Filled in the return before «Validate»; the return type is chosen automatically (VAT, or nil when there are no invoices). The ID number is stored encrypted and never shown again. Filing remains your step on the site.') + '</div>' +
+    rows.map(function (r) { var k = E(r.rin), s = r.sig || {}, f = function (l, x, w) { return '<label class="small d-block" style="flex:1 1 ' + w + 'px;min-width:0">' + l + x + '</label>'; };
+      return '<div class="border rounded p-2 mb-1" data-vsg="' + k + '"><div class="small fw-bold mb-1">' + E(String(r.nm || '').slice(0, 50)) + ' <small class="einv-mut" dir="ltr">' + k + '</small> ' + (r.sig ? '<span class="vcr-ok">' + T('محفوظة ✓', 'Saved ✓') + '</span>' : '<span class="text-warning">' + T('غير مسجلة', 'Not saved') + '</span>') + '</div><div class="d-flex flex-wrap gap-2 align-items-end">' +
+        f(T('الصفة', 'Capacity'), sel('rep', k, EINV_VSG_REP_, s.rep), 110) + f(T('الاسم', 'Name'), inp('nm', k, s.nm, '', 80), 200) + f(T('نوع الهوية', 'ID type'), sel('idt', k, EINV_VSG_IDT_, s.idt), 140) +
+        f(T('رقم الهوية', 'ID number'), inp('id', k, '', s.tail ? T('محفوظ ✓', 'Saved ✓') + ' …' + s.tail : '', 20, 1), 160) + '<span data-aut style="flex:1 1 140px;min-width:0' + (s.rep === '3' ? '' : ';display:none') + '">' + f(T('رقم التوكيل', 'Power of attorney no.'), inp('aut', k, s.aut, '', 40, 1), 140) + '</span>' +
+        f(T('التوقيع', 'Signature'), inp('sg', k, s.sg, T('الاسم نفسه إذا تُرك فارغاً', 'Same as the name if left empty'), 80), 200) +
+        '<button type="button" class="btn btn-sm btn-outline-primary" onclick="einvVsgSave_(this.closest(\'[data-vsg]\'))"' + dis + '>💾 ' + T('حفظ', 'Save') + '</button></div></div>'; }).join('');
+}
+function einvVsgRep_(el) { var a = el.closest('[data-vsg]').querySelector('[data-aut]'); if (a) a.style.display = el.value === '3' ? '' : 'none'; }
+function einvVsgSave_(box) {
+  if (!einvVcrOn_() || !box) return; var T = einvT_, p = { rin: box.getAttribute('data-vsg') }, b = box.querySelector('button');
+  box.querySelectorAll('[data-g]').forEach(function (x) { p[x.getAttribute('data-g')] = x.value.trim(); });
+  var s = (einvVcrRow_(p.rin) || {}).sig || {}, miss = !p.rep ? T('اختر صفة الموقِّع', 'Choose the capacity') : p.nm.length < 3 ? T('اكتب اسم الموقِّع', 'Type the signer name') : !p.idt ? T('اختر نوع الهوية', 'Choose the ID type') : !p.id && s.idt !== p.idt ? T('اكتب رقم الهوية', 'Type the ID number') : p.rep === '3' && !p.aut ? T('اكتب رقم التوكيل', 'Type the power of attorney number') : '';
+  if (miss) { _showPopup(miss, 'warning'); return; }
+  if (b) b.disabled = true;
+  einvRpc_('vat_sig_set', { p: p }).then(function (j) {
+    if (b) b.disabled = false;
+    if (j && j.ok) { var r = einvVcrRow_(p.rin); if (r) r.sig = j.sig; einvVcrDraw_(); showToast(j.changed ? T('✓ حُفظت بيانات الموقِّع', '✓ Signer details saved') : T('لا يوجد تغيير', 'No change')); return; }
+    if (j && j.off) { EIVC.d.sig_on = false; einvVcrDraw_(); return; }
+    _showPopup(T('تعذّر الحفظ: ', 'Could not save: ') + ((j && (j.msg || j.err)) || ''), 'error');
+  });
 }
 function einvVcrDraw_() { var b = document.getElementById('einvVcrBox'); if (b) b.innerHTML = einvVcrHtml_(); }
 function einvVcrRow_(rin) { return ((EIVC.d && EIVC.d.rows) || []).filter(function (r) { return r.rin === rin; })[0]; }
@@ -76646,8 +76678,8 @@ function einvVjCmpHtml_(rep, P) {
       (x.ln ? ' · ' + (x.dir === 'r' ? T('المشتريات', 'Purchases') : T('المبيعات', 'Sales')) + T(' سطر ', ' line ') + x.ln + (x.inv ? ' — <b dir="ltr">' + E(x.inv) + '</b>' : '') : '') + '</td></tr>'; }).join('') + '</tbody></table></details>';
   if (rep.result === 'draft_saved') h += '<div class="mt-1" id="einvVjYou"><b>👤 ' + T('خطوتك على الموقع (البرنامج ما بيقدّمش):', 'Your step on the site (the app never files):') + '</b><ol>' +
     '<li>' + T('افتح موقع الإقرارات ⇒ الالتزامات ⇒ نموذج 10 للشهر (المسودة المحفوظة).', 'Open the returns site ⇒ obligations ⇒ form 10 for the month (the saved draft).') + '</li>' +
-    '<li>' + T('اختار نوع الإقرار (أصلي / معدّل).', 'Choose the return type (original / amended).') + '</li>' +
-    '<li>' + T('كمّل بيانات الموقّع (الاسم، الصفة، نوع الهوية، التوقيع).', 'Complete the signer data (name, capacity, ID type, signature).') + '</li>' +
+    '<li>' + T('راجع نوع الإقرار (قيمة مضافة / صفري).', 'Check the return type (VAT / nil).') + '</li>' +
+    '<li>' + T('راجع بيانات الموقّع (الصفة، الاسم، نوع الهوية، التوقيع) — بتتكتب لوحدها لو متسجلة في ⚙️ ⇒ 🔐.', 'Check the signer data (capacity, name, ID type, signature) — filled automatically when saved in ⚙️ ⇒ 🔐.') + '</li>' +
     '<li>' + T('راجع الخانات (الجدول فوق) والرسائل.', 'Review the fields (the table above) and the messages.') + '</li>' +
     '<li>' + T('اضغط «تقديم» بنفسك.', 'Press «Submit» yourself.') + '</li></ol>' +
     '<button type="button" class="einv-btn" id="einvVjSite" onclick="einvVjSite_()">🔗 ' + T('افتح موقع الإقرارات', 'Open the returns site') + '</button></div>';
@@ -76677,8 +76709,8 @@ function einvVjGo_() {
   if (!einvVjOn_() || EIVJ.busy) return; var T = einvT_, P = einvVjPrep_(); if (P.why) { _showPopup(P.why, 'warning'); return; }
   var co = einvVtCo_() || {}, my = String(EIVV.ym).slice(5, 7) + '/' + String(EIVV.ym).slice(0, 4);
   if (!confirm(T('⬆ تجهيز إقرار القيمة المضافة (نموذج 10) على موقع الإقرارات الضريبية\n\nالشركة: ', '⬆ Prepare the VAT return (form 10) on the tax returns site\n\nCompany: ') + (co.nm || EIVV.co) + ' (' + EIVV.co + ')\n' + T('الشهر: ', 'Month: ') + my +
-    T('\n\nهيدخل الموقع بحساب الشركة ويرفع ملف المشتريات (', '\n\nIt logs in with the company account and uploads the purchases file (') + P.r.n + T(' صف) ثم المبيعات (', ' rows) then sales (') + P.i.n + T(' صف)، ويدوس «التحقق»، وبعدين يحفظ مسودة بس.', ' rows), runs «Validate», then saves a draft only.') +
-    T('\n\n⚠️ مش هيقدّم الإقرار. التقديم خطوتك أنت على الموقع (نوع الإقرار، بيانات الموقّع، المراجعة، ثم «تقديم»).\n\nتكمل؟', '\n\n⚠️ It will NOT file the return. Filing is your step on the site (return type, signer data, review, then «Submit»).\n\nContinue?'))) return;
+    T('\n\nهيدخل الموقع بحساب الشركة ويرفع ملف المشتريات (', '\n\nIt logs in with the company account and uploads the purchases file (') + P.r.n + T(' صف) ثم المبيعات (', ' rows) then sales (') + P.i.n + T(' صف)، ويكتب نوع الإقرار وبيانات الموقِّع المحفوظة، ويدوس «التحقق»، وبعدين يحفظ مسودة بس.', ' rows), fills the return type and the saved signer details, runs «Validate», then saves a draft only.') +
+    T('\n\n⚠️ مش هيقدّم الإقرار. التقديم خطوتك أنت على الموقع (المراجعة، ثم «تقديم»).\n\nتكمل؟', '\n\n⚠️ It will NOT file the return. Filing is your step on the site (review, then «Submit»).\n\nContinue?'))) return;
   // (المدير بس) آخر دخول فشل بنفس البيانات ⇒ تأكيد تاني صريح قبل force
   var force = !!(P.j && P.j.locked && P.j.admin);
   if (force && !confirm(einvVjErr_('locked') + T('\n\nأنت مدير — متأكد إن بيانات الدخول صح وعايز تجرّب تاني رغم كده؟', '\n\nYou are an admin — are you sure the login is correct and you want to try again anyway?'))) return;

@@ -634,6 +634,39 @@ async function upload(k) {   // k: 'p' (المشتريات) | 's' (المبيع�
   step('upload_' + k, true, { n: U.rows, m: U.model_n });
 }
 
+// ===== (946) نوع الإقرار + بيانات الموقّع — المهمة #22: دي الخمس رسايل اللي الموقع طلبها =====
+//  بنكتب في نفس خانات الشاشة (ComboBox/Input) وبنطلق حدث change زي الكتابة باليد. نقص خانة/اختيار ⇒ يتسجل في التقرير ونكمل (الموقع هيطلبها في رسايل التحقق).
+//  نوع الإقرار: فيه صفوف ⇒ A «قيمة مضافة» · الملفين فاضيين ⇒ Z «صفري» · المسودة فيها نوع مختار ⇒ بيفضل. بيانات الموقّع من vat_cred (783) — القيم ما بتدخلش التقرير.
+async function fillSigner(sig) {
+  curPage = 'signer'; const S = R.sig = { on: !!sig, set: [], miss: [] };
+  const rows = ((R.upload.p && R.upload.p.rows) || 0) + ((R.upload.s && R.upload.s.rows) || 0);
+  const L = [['A_258_TAXP_AME2', 'k', rows > 0 ? 'A' : 'Z', 1]];
+  if (sig) {
+    L.push(['A_148_SIG_REP', 'k', String(sig.rep || '')], ['A_150_SIG_NAM', 'v', String(sig.nm || '')], ['A_152_SIG_TYPE', 'k', String(sig.idt || '')],
+      [sig.idt === '2' ? 'A_156_SIG_PID' : 'A_154_SIG_NID', 'v', String(sig.id || '')]);
+    if (sig.rep === '3') L.push(['A_158_SIG_AUT', 'v', String(sig.aut || '')]);
+    L.push(['A_162_SIG', 'v', String(sig.sg || sig.nm || '')]);
+  }
+  for (const [f, kind, val, keep] of L) {
+    const r = !val ? 'empty' : await page.evaluate(([f, kind, val, keep]) => {
+      try {
+        const c = sap.ui.getCore().byId('_VTF3_' + f + '_input'); if (!c) return 'no-control';
+        if (c.getEnabled && !c.getEnabled()) return 'disabled';
+        if (kind === 'k') {
+          const cur = c.getSelectedKey(); if (cur === val || (keep && cur)) return 'kept:' + cur;
+          const it = c.getItems().find((x) => x.getKey() === val); if (!it) return 'no-option';
+          c.setSelectedKey(val); c.fireChange({ value: it.getText(), newValue: it.getText() }); return c.getSelectedKey() === val ? 'ok' : 'not-set';
+        }
+        if (c.getValue() === val) return 'kept:'; c.setValue(val); c.fireChange({ value: val, newValue: val }); return c.getValue() === val ? 'ok' : 'not-set';
+      } catch (e) { return 'err'; }
+    }, [f, kind, val, !!keep]).catch(() => 'err');
+    if (r === 'ok' || /^kept/.test(r)) S.set.push(f); else S.miss.push(f + ':' + r);
+    if (keep) S.type = /^kept:/.test(r) ? r.slice(5, 7) : r === 'ok' ? val : '';
+    await sleep(300 * MS);
+  }
+  step('signer', !S.miss.length, { n: S.set.length });
+}
+
 // ===== التحقق + الحفظ =====
 async function validate() {
   curPage = 'validate'; NET.rule01 = null;
@@ -696,13 +729,14 @@ async function saveDraft() {
 // ===== القراءة: الخانات + الرسائل (من غير بيانات شخصية) =====
 const NUM_RX = /^-?[\d,]+(\.\d+)?$/;
 const lc = (o) => { const x = {}; for (const k of Object.keys(o || {})) x[k.toUpperCase()] = o[k]; return x; };
+const PRIV_RX = /SIG_(NAM|NID|PID|AUT)$|^A_162_SIG$/;   // (946) هوية الموقّع: «مليانة/فاضية» بس في التقرير، ولا رقم
 function fieldVal(v) { const s = String(v == null ? '' : v).trim(); if (NUM_RX.test(s) && s.replace(/[,\-.]/g, '').length <= 15) return Number(s.replace(/,/g, '')); return { filled: s !== '' }; }
 function parseFD(arr) {
   const out = { main: {}, tables: {} }; let n = 0;
   for (const it0 of Array.isArray(arr) ? arr.slice(0, 5000) : []) {
     const it = lc(it0), g = String(it.TABLEFORM || it.FORMID || '').slice(0, 40); if (!/^VTF3/i.test(g)) continue;   // سطور ZVTF1_* (فيها بيانات العملاء) ما بتتقريش
     const data = Array.isArray(it.DATA) ? it.DATA : [];
-    const f = {}; for (const d0 of data.slice(0, 200)) { const d = lc(d0); const k = String(d.FIELDNAME || '').slice(0, 40); if (!/^[\w.-]+$/.test(k)) continue; f[k] = fieldVal(d.FIELDVALUE); n++; }
+    const f = {}; for (const d0 of data.slice(0, 200)) { const d = lc(d0); const k = String(d.FIELDNAME || '').slice(0, 40); if (!/^[\w.-]+$/.test(k)) continue; f[k] = PRIV_RX.test(k) ? { filled: String(d.FIELDVALUE == null ? '' : d.FIELDVALUE).trim() !== '' } : fieldVal(d.FIELDVALUE); n++; }
     if (!it.TABLEFORM || g === String(it.FORMID || '')) Object.assign(out.main, f);
     else (out.tables[g] = out.tables[g] || []).push({ i: String(it.FIELDINDEX || '').slice(0, 6), f });
   }
@@ -710,7 +744,7 @@ function parseFD(arr) {
 }
 function fromModels(models) {
   const out = { main: {}, tables: {} }; let n = 0;
-  const conv = (o) => { const f = {}; for (const k of Object.keys(o || {}).slice(0, 200)) { if (!/^[\w.-]+$/.test(k) || (o[k] && typeof o[k] === 'object')) continue; f[k] = fieldVal(o[k]); n++; } return f; };
+  const conv = (o) => { const f = {}; for (const k of Object.keys(o || {}).slice(0, 200)) { if (!/^[\w.-]+$/.test(k) || (o[k] && typeof o[k] === 'object')) continue; f[k] = PRIV_RX.test(k) ? { filled: String(o[k] == null ? '' : o[k]).trim() !== '' } : fieldVal(o[k]); n++; } return f; };
   for (const [name, d] of Object.entries(models)) {
     if (!d) continue;
     if (name === 'VTF3Model') Object.assign(out.main, conv(Array.isArray(d) ? d[0] : d));
@@ -762,7 +796,7 @@ async function doLogout() {
 function scrubDeep(obj) {
   let n = 0; const list = [...SECRETS].filter((x) => x && x.length >= 4).sort((a, b) => b.length - a.length);
   const fix = (s) => { let out = s; for (const b of list) if (out.includes(b)) { out = out.split(b).join('«محذوف»'); n++; } return out; };
-  const walk = (v) => (typeof v === 'string' ? fix(v) : Array.isArray(v) ? v.map(walk) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [fix(k), walk(x)])) : v);
+  const walk = (v) => (typeof v === 'string' ? fix(v) : typeof v === 'number' && list.includes(String(v)) ? (n++, '«محذوف»') : Array.isArray(v) ? v.map(walk) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [fix(k), walk(x)])) : v);
   return { out: walk(obj), n };
 }
 function buildReport() {
@@ -782,6 +816,7 @@ const STOP_AR = { login_failed: 'الدخول فشل — الموقع قال ا�
 function summary(st, stop) {
   const lo = R.logout.verified === 'yes' ? 'خرج ✓' : 'خرج (' + (R.logout.verified || '?') + ')';
   if (st === 'done') return ['دخل ✓', 'رفع المشتريات ' + (R.upload.p ? R.upload.p.rows : 0) + ' + المبيعات ' + (R.upload.s ? R.upload.s.rows : 0), '«التحقق» ✓ (' + R.msgs.length + ' رسالة)',
+    R.sig && R.sig.on ? (R.sig.miss.length ? 'بيانات الموقّع ناقص منها ' + R.sig.miss.length : 'بيانات الموقّع اتكتبت ✓') : 'بيانات الموقّع مش متسجلة في البرنامج',
     'اتحفظت مسودة ✓' + (R.save.mode === 'update' ? ' (تعديل المسودة الموجودة)' : ''), lo, 'التقديم خطوتك على الموقع'].join(' · ');
   return [(STOP_AR[stop] || stop) + (R.stop && R.stop.detail && stop !== 'already_filed' ? ' (' + String(R.stop.detail).slice(0, 40) + ')' : ''), R.login.st === 'ok' ? 'دخل ✓' : '', lo].filter(Boolean).join(' · ');
 }
@@ -803,7 +838,9 @@ async function main() {
     if (!/^\d{4}$/.test(PID) || !/^\d{4}-\d{2}$/.test(R.ym)) throw new Stop('unexpected', 'bad-period');
     const cr = await rpc('vat_cred', { p_job: JOB });
     if (!cr.data || cr.data.ok !== true) throw new Stop('no_cred', String((cr.data && cr.data.err) || cr.status).slice(0, 20));
-    const user = String(cr.data.user || ''), pw = String(cr.data.pw || ''); cr.data.user = null; cr.data.pw = null; addSecret(user, 3); addSecret(pw, 3); LOGIN_USER = user;
+    const user = String(cr.data.user || ''), pw = String(cr.data.pw || ''); cr.data.user = null; cr.data.pw = null; const SIG = cr.data.sig && typeof cr.data.sig === 'object' ? cr.data.sig : null; cr.data.sig = null;
+    if (SIG) for (const k of ['id', 'nm', 'sg', 'aut']) addSecret(SIG[k], 3);
+    addSecret(user, 3); addSecret(pw, 3); LOGIN_USER = user;
     R.host = new URL(SITE_URL).host;
     const { chromium } = require(env.PW_MODULE || 'playwright');
     ctx = await G.launchCtx(chromium, { dry: DRY });   // ملف مؤقت + preload مقفول + DNS للموقع/الدخول بس (guard.mjs)
@@ -823,6 +860,7 @@ async function main() {
     await checkBundle(); gate();
     await upload('p'); gate();
     await upload('s'); gate();
+    await fillSigner(SIG); gate();
     await validate(); gate();
     await saveDraft();
     await readSite();

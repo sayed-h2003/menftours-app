@@ -29,7 +29,11 @@ function app(CFG) {
   const SRV = '/sap/opu/odata/sap/ERP_FMCA_MC_SRV/', SH = '/sap/opu/odata/sap/ZGW_SEARCHHELPS_MCF_SRV/', SUB = '/sap/opu/odata/sap/ZGW_SUBSCRIPTION_SPRINT3_SRV/';
   const M = {}; const st = { period: null, bundleId: '', etag: '', tile: false, oblFilter: 'notFiled' };
   const dlg = (h) => { document.getElementById('dlg').innerHTML = h; }, closeDlg = () => dlg('');
-  window.sap = { ui: { getCore: () => ({ getModel: (n) => (M[n] ? { getData: () => M[n] } : undefined) }) } };
+  // (946) خانات نوع الإقرار والموقّع زي VTF3.fragment.xml: ComboBox/Input مربوطين بـVTF3Model
+  const KEYS = { A_258_TAXP_AME2: ['A', 'Z', 'G'], A_148_SIG_REP: ['1', '2', '3'], A_152_SIG_TYPE: ['1', '2'] };
+  const ctl = (id) => { const m = /^_VTF3_(A_\w+)_input$/.exec(id); if (!m || !/SIG|TAXP_AME2/.test(m[1]) || CFG.mode === 'nosigctl') return undefined; const f = m[1], V = () => (M.VTF3Model = M.VTF3Model || {}); const g = () => String(V()[f] || ''), s = (v) => { V()[f] = v; };
+    return { getEnabled: () => true, getItems: () => (KEYS[f] || []).map((k) => ({ getKey: () => k, getText: () => 't' + k })), getSelectedKey: g, setSelectedKey: s, getValue: g, setValue: s, fireChange: () => { ev('sigchg', f); } }; };
+  window.sap = { ui: { getCore: () => ({ byId: ctl, getModel: (n) => (M[n] ? { getData: () => M[n] } : undefined) }) } };
   const ev = (k, x) => fetch('/_mock/ev?k=' + encodeURIComponent(k) + (x != null ? '&x=' + encodeURIComponent(x) : '')).catch(() => {});
   const $ = (h) => { document.getElementById('app').innerHTML = h; };
   const btn = (id, t, cls) => '<button type="button" id="' + id + '" class="sapMBtn' + (cls ? ' ' + cls : '') + '"><span class="sapMBtnInner"><span class="sapMBtnContent"><bdi>' + t + '</bdi></span></span></button>';
@@ -264,7 +268,10 @@ function validate(fdTxt, mode, period) {
   pur.forEach((o, i) => out.push({ FORMNO: '1', FORMID: 'VTF3', FIELDINDEX: String(i + 1), TABLEFORM: 'VTF3T_FORM10_INPUT', DATA: [['A_118_PUR_TAXRAT', r2(o.rate)], ['A_120_PUR_GOODS', r2(o.goods)], ['A_122_PUR_SERV', r2(o.serv)], ['A_124_PUR_TOTVAL', r2(o.goods + o.serv + o.add - o.ded)], ['A_126_PUR_PTAX', r2(o.tax)]].map(([k, v]) => ({ FIELDNAME: k, FIELDVALUE: v })) }));
   // سطور المبيعات بترجع برضه في FormData (فيها أسماء العملاء — السكربت لازم يتجاهلها)
   S1.forEach((l, i) => out.push({ FORMNO: '1', FORMID: 'ZVTF1_SALES', FIELDINDEX: String(i + 1), TABLEFORM: '', DATA: Object.entries(l).map(([k, v]) => ({ FIELDNAME: k, FIELDVALUE: v })) }));
+  const v3 = lines('VTF3')[0] || {}; for (const k of Object.keys(v3)) if (/SIG|TAXP_AME2/.test(k)) main[k] = v3[k];
+  out[0].DATA = Object.entries(main).map(([k, v]) => ({ FIELDNAME: k, FIELDVALUE: v }));
   const msgs = [
+    ...[['A_148_SIG_REP', 'برجاء أدخال الصفه'], ['A_150_SIG_NAM', 'برجاء أدخال الاسم'], ['A_152_SIG_TYPE', 'برجاء أدخال نوع الهويه'], ['A_162_SIG', 'برجاء التوقيع'], ['A_258_TAXP_AME2', 'اختيار نوع الإقرار']].filter((x) => mode === 'sig' && !v3[x[0]]).map((x) => ({ MESSAGETEXT: x[1], FIELDNAME: x[0], MESSAGETYPE: 'E', FORMID: 'VTF3', FORMNO: '0001', LINE_NO: '0 ' })),
     { MESSAGETEXT: 'يجب إدخال صفة الموقّع', FIELDNAME: 'A_400_SIGN_CAP', MESSAGETYPE: 'E', FORMID: 'VTF3', FORMNO: '1', LINE_NO: '0' },
     { MESSAGETEXT: 'يجب اختيار نوع الإقرار (أصلي / معدل)', FIELDNAME: 'A_001_RET_TYPE', MESSAGETYPE: 'E', FORMID: 'VTF3', FORMNO: '1', LINE_NO: '0' },
     { MESSAGETEXT: 'نوع الهوية مطلوب', FIELDNAME: 'A_402_ID_TYPE', MESSAGETYPE: 'E', FORMID: 'VTF3', FORMNO: '1', LINE_NO: '0' },
@@ -342,7 +349,7 @@ export async function startMock(opts = {}) {
       if (req.headers.apikey !== 'mock-service-key') return send(res, 401, '{}');
       if (fn === 'vat_job_claim') { st.claimed++; if (st.claimed > 1) return json(res, { ok: false, err: 'state:running' });
         return json(res, { ok: true, id: b.p_id, rin: S.rin, ym: '20' + period.slice(2) + '-' + period.slice(0, 2), period_id: period, csv_s: opts.csv_s, csv_p: opts.csv_p }); }
-      if (fn === 'vat_cred') { st.cred++; return json(res, st.cred > 1 ? { ok: false, err: 'used' } : { ok: true, user: S.user, pw: S.pw }); }
+      if (fn === 'vat_cred') { st.cred++; return json(res, st.cred > 1 ? { ok: false, err: 'used' } : { ok: true, user: S.user, pw: S.pw, sig: opts.sig || null }); }
       if (fn === 'vat_job_done') { st.done = b; return json(res, { ok: true, st: b.p_st }); }
       return send(res, 404, '{}');
     }
