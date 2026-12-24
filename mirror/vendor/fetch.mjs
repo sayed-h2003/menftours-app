@@ -4,6 +4,7 @@
 // Nothing is committed: files/ is in .gitignore; VERSIONS.txt lists what was fetched.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync, existsSync, cpSync, rmSync, readdirSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url)), man = JSON.parse(readFileSync(join(here, 'manifest.json'), 'utf8'));
@@ -32,8 +33,9 @@ for (const [fam, axes] of Object.entries(man.fonts)) {
   const css = await (await fetch('https://fonts.googleapis.com/css2?family=' + fam + ':' + axes + '&display=swap', { headers: { 'User-Agent': UA } })).text();
   let local = css;
   for (const u of new Set([...css.matchAll(/https:\/\/fonts\.gstatic\.com\/[^)]+/g)].map(m => m[0]))) {
-    const fn = u.split('/').pop(); const p = join(out, 'fonts', 'woff2', fn);
-    if (!existsSync(p)) writeFileSync(p, Buffer.from(await (await fetch(u)).arrayBuffer()));
+    const last = u.split('/').pop(), fn = /^[\w.-]+\.woff2$/.test(last) ? last : createHash('md5').update(u).digest('hex') + '.woff2';   // «font?kit=…» isn't a legal Windows file name
+    const p = join(out, 'fonts', 'woff2', fn);
+    if (!existsSync(p)) { const b = Buffer.from(await (await fetch(u)).arrayBuffer()); if (b.subarray(0, 4).toString() !== 'wOF2') throw new Error('not woff2: ' + fam); writeFileSync(p, b); }
     local = local.split(u).join('/vendor/fonts/woff2/' + fn);
   }
   writeFileSync(join(out, 'fonts', fam + '.css'), local); versions.push('Google Fonts ' + fam + ':' + axes);
