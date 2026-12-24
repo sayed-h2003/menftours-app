@@ -19,6 +19,8 @@ public static class Dlg {
   static List<IntPtr> Tops(uint[] ids) { var o = new List<IntPtr>(); EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p); if (ids.Contains(p) && IsWindowVisible(h) && C(h) == "#32770") o.Add(h); return true; }, IntPtr.Zero); return o; }
   static List<IntPtr> Kids(IntPtr h) { var o = new List<IntPtr>(); EnumChildWindows(h, (k, l) => { o.Add(k); return true; }, IntPtr.Zero); return o; }
   public static IntPtr[] FileBox(uint[] ids) { foreach (var w in Tops(ids)) foreach (var k in Kids(w)) if (C(k) == "Edit" && C(GetParent(k)) == "ComboBox" && C(GetParent(GetParent(k))) == "ComboBoxEx32") return new[] { w, k }; return null; }
+  [DllImport("user32.dll")] static extern int GetDlgCtrlID(IntPtr h);
+  public static IntPtr MsgButton(uint[] pids, int[] ids) { foreach (var w in Tops(pids)) { var b = Kids(w).Where(k => C(k) == "Button").ToList(); if (ids.Contains(1) && b.Count != 1) continue; foreach (var k in b) if (ids.Contains(GetDlgCtrlID(k))) return k; } return IntPtr.Zero; }
   public static string Dump(uint[] ids) { return string.Join(" || ", Tops(ids).Select(w => string.Join(",", Kids(w).Select(C).Distinct()))); }
 }
 '@
@@ -36,7 +38,11 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
     switch ($c.op) {
       "fill"  { $names = @{ link = "رابط البرنامج"; user = "اسم المستخدم"; pw = "كلمة السر"; dir = "فولدر النسخ" }; $n = $names[$c.id]; $e = Find { param($x) $x.ControlType.ProgrammaticName -eq "ControlType.Edit" -and ($x.AutomationId -eq $c.id -or $x.Name -eq $n) }; if (!$e) { throw "مفيش خانة $($c.id)" }; [U]::SendMessage([IntPtr]$e.Current.NativeWindowHandle, 0x000C, [IntPtr]::Zero, [string]$c.v) | Out-Null }
       "click" { $e = Find { param($x) $x.ControlType.ProgrammaticName -eq "ControlType.Button" -and $x.Name -eq $c.name -and $x.IsEnabled }; if (!$e) { throw "مفيش زرار $($c.name)" }; Press $e }
-      "msg"   { $id = @{ yes = "6"; no = "7"; ok = "2" }[$c.btn]; $e = Find { param($x) $x.ControlType.ProgrammaticName -eq "ControlType.Button" -and ($x.AutomationId -eq $id -or ($c.btn -eq "ok" -and $x.AutomationId -eq "1")) } 60; if (!$e) { throw "مفيش رسالة $($c.btn)" }; Press $e }
+      "msg"   {   # Win32 مباشرة: MessageBox (#32770) من غير خانة ملف ⇒ رقم الزرار (نعم 6 · لا 7 · موافق 1/2)
+        $ids = @(Get-Process SmartManagerMirror | ForEach-Object Id); $n = [int[]]@{ yes = @(6); no = @(7); ok = @(1, 2) }[$c.btn]; $end = (Get-Date).AddSeconds(60); $h = [IntPtr]::Zero
+        do { $h = [Dlg]::MsgButton([uint32[]]$ids, $n); if ($h -eq [IntPtr]::Zero) { Start-Sleep -Milliseconds 300 } } while ($h -eq [IntPtr]::Zero -and (Get-Date) -lt $end)
+        if ($h -eq [IntPtr]::Zero) { throw ("مفيش رسالة $($c.btn) · " + [Dlg]::Dump([uint32[]]$ids)) }
+        Start-Sleep -Milliseconds 400; [U]::PostMessage($h, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null }
       "file"  {   # Win32 مباشرة: نافذة ويندوز القياسية (#32770) ⇒ خانة الاسم ⇒ IDOK
         $ids = @(Get-Process SmartManagerMirror | ForEach-Object Id); $end = (Get-Date).AddSeconds(30); $h = $null
         do { $h = [Dlg]::FileBox([uint32[]]$ids); if (!$h) { Start-Sleep -Milliseconds 400 } } while (!$h -and (Get-Date) -lt $end)
