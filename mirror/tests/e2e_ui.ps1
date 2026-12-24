@@ -5,6 +5,23 @@ $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
 Add-Type 'using System;using System.Runtime.InteropServices;public static class U{[DllImport("user32.dll")]public static extern bool SetProcessDPIAware();[DllImport("user32.dll")]public static extern bool SetForegroundWindow(IntPtr h);[DllImport("user32.dll")]public static extern bool PostMessage(IntPtr h,uint m,IntPtr w,IntPtr l);[DllImport("user32.dll",CharSet=CharSet.Unicode)]public static extern IntPtr SendMessage(IntPtr h,uint m,IntPtr w,string l);}'
 [U]::SetProcessDPIAware() | Out-Null
+Add-Type @'
+using System; using System.Text; using System.Linq; using System.Collections.Generic; using System.Runtime.InteropServices;
+public static class Dlg {
+  delegate bool P(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(P p, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr h, P p, IntPtr l);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr h);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  static string C(IntPtr h) { var s = new StringBuilder(128); GetClassName(h, s, 128); return s.ToString(); }
+  static List<IntPtr> Tops(uint[] ids) { var o = new List<IntPtr>(); EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p); if (ids.Contains(p) && IsWindowVisible(h) && C(h) == "#32770") o.Add(h); return true; }, IntPtr.Zero); return o; }
+  static List<IntPtr> Kids(IntPtr h) { var o = new List<IntPtr>(); EnumChildWindows(h, (k, l) => { o.Add(k); return true; }, IntPtr.Zero); return o; }
+  public static IntPtr[] FileBox(uint[] ids) { foreach (var w in Tops(ids)) foreach (var k in Kids(w)) if (C(k) == "Edit" && C(GetParent(k)) == "ComboBox" && C(GetParent(GetParent(k))) == "ComboBoxEx32") return new[] { w, k }; return null; }
+  public static string Dump(uint[] ids) { return string.Join(" || ", Tops(ids).Select(w => string.Join(",", Kids(w).Select(C).Distinct()))); }
+}
+'@
 $A = [System.Windows.Automation.AutomationElement]; $T = [System.Windows.Automation.TreeScope]
 function Wins { $ids = @(Get-Process SmartManagerMirror -ErrorAction SilentlyContinue | ForEach-Object Id); @($A::RootElement.FindAll($T::Children, [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { $ids -contains $_.Current.ProcessId }) }
 function Find([scriptblock]$f, [int]$sec = 20) {
@@ -20,7 +37,12 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
       "fill"  { $names = @{ link = "رابط البرنامج"; user = "اسم المستخدم"; pw = "كلمة السر"; dir = "فولدر النسخ" }; $n = $names[$c.id]; $e = Find { param($x) $x.ControlType.ProgrammaticName -eq "ControlType.Edit" -and ($x.AutomationId -eq $c.id -or $x.Name -eq $n) }; if (!$e) { throw "مفيش خانة $($c.id)" }; [U]::SendMessage([IntPtr]$e.Current.NativeWindowHandle, 0x000C, [IntPtr]::Zero, [string]$c.v) | Out-Null }
       "click" { $e = Find { param($x) $x.ControlType.ProgrammaticName -eq "ControlType.Button" -and $x.Name -eq $c.name -and $x.IsEnabled }; if (!$e) { throw "مفيش زرار $($c.name)" }; Press $e }
       "msg"   { $id = @{ yes = "6"; no = "7"; ok = "2" }[$c.btn]; $e = Find { param($x) $x.ControlType.ProgrammaticName -eq "ControlType.Button" -and ($x.AutomationId -eq $id -or ($c.btn -eq "ok" -and $x.AutomationId -eq "1")) } 60; if (!$e) { throw "مفيش رسالة $($c.btn)" }; Press $e }
-      "file"  { $e = Find { param($x) $x.AutomationId -eq "1148" -and $x.ControlType.ProgrammaticName -eq "ControlType.Edit" }; if (!$e) { throw "مفيش نافذة اختيار ملف" }; $e.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue([string]$c.v); $o = Find { param($x) $x.AutomationId -eq "1" -and $x.ClassName -eq "Button" }; Press $o }
+      "file"  {   # Win32 مباشرة: نافذة ويندوز القياسية (#32770) ⇒ خانة الاسم ⇒ IDOK
+        $ids = @(Get-Process SmartManagerMirror | ForEach-Object Id); $end = (Get-Date).AddSeconds(30); $h = $null
+        do { $h = [Dlg]::FileBox([uint32[]]$ids); if (!$h) { Start-Sleep -Milliseconds 400 } } while (!$h -and (Get-Date) -lt $end)
+        if (!$h) { throw ("مفيش نافذة اختيار ملف · " + [Dlg]::Dump([uint32[]]$ids)) }
+        Start-Sleep -Milliseconds 800; [U]::SendMessage($h[1], 0x000C, [IntPtr]::Zero, [string]$c.v) | Out-Null; Start-Sleep -Milliseconds 500
+        [U]::PostMessage($h[0], 0x0111, [IntPtr]1, [IntPtr]::Zero) | Out-Null }
       "has"   { $e = Find { param($x) $x.Name -like "*$($c.name)*" } ([int]($c.sec ?? 20)); $r = [string][bool]$e }
       "texts" { $r = (@(foreach ($w in Wins) { foreach ($e in $w.FindAll($T::Subtree, [System.Windows.Automation.Condition]::TrueCondition)) { try { if ($e.Current.ControlType.ProgrammaticName -in "ControlType.Text", "ControlType.Window") { $e.Current.Name } } catch { } } }) | Where-Object { $_ } | Select-Object -Unique) -join " | " -replace "\s+", " " }
       "front" { $w = @(Wins | Where-Object { $_.Current.Name -like "*$($c.name)*" })[0]; if ($w) { [U]::SetForegroundWindow([IntPtr]$w.Current.NativeWindowHandle) | Out-Null } }
