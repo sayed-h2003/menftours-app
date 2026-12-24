@@ -167,6 +167,15 @@ public sealed class DeltaSync
         // تحذير مرة واحدة لو السحابة عندها أعمدة مش عندنا (ملف ترحيل لسه ما اتطبّقش محلياً)
         var extra = list[0].EnumerateObject().Select(p => p.Name).Where(nm => !colSet.Contains(nm)).ToList();
         if (extra.Count > 0) notes.Add(t + ": أعمدة مش موجودة محلياً اتجاهلت (" + string.Join(",", extra.Take(4)) + ")");
+        // (0.2.4) العمود الناقص من صف النسخة الليلية (اتضاف للسحابة بعدها) ما يدخلش الأمر خالص: إدراج ⇒ القيمة الافتراضية · تحديث ⇒ القيمة المحلية تفضل —
+        //  jsonb_populate_recordset كانت بترجّعه NULL ⇒ 23502 على أعمدة NOT NULL. الصفوف بتتجمّع حسب الأعمدة الموجودة فيها فعلاً
+        foreach (var g in list.GroupBy(r => { var have = new HashSet<string>(r.EnumerateObject().Select(p => p.Name)); return string.Join("\u0001", cols.Where(have.Contains)); }))
+            n += await UpsertGroupAsync(c, tx, t, meta, g.Key.Length == 0 ? Array.Empty<string>() : g.Key.Split('\u0001'), g.ToList());
+        return n;
+    }
+    static async Task<int> UpsertGroupAsync(NpgsqlConnection c, NpgsqlTransaction tx, string t, (string[] pk, string[] cols, string[] ident) meta, string[] cols, List<JsonElement> list)
+    {
+        if (cols.Length == 0) return 0; int n = 0;
         var colList = string.Join(", ", cols.Select(Q));
         string sql;
         if (meta.pk.Length > 0)
@@ -176,11 +185,11 @@ public sealed class DeltaSync
                 + (upd.Length == 0 ? "nothing" : "update set " + string.Join(", ", upd.Select(x => Q(x) + " = excluded." + Q(x))));
         }
         else   // من غير مفتاح أساسي (einv_item_codes): الصف موجود لو to_jsonb متطابق — وإلا إدراج
-            sql = $"insert into public.{Q(t)} ({colList}) overriding system value select {colList} from jsonb_populate_recordset(null::public.{Q(t)}, $1::jsonb) s where not exists (select 1 from public.{Q(t)} x where to_jsonb(x) = to_jsonb(s))";
+            sql = $"insert into public.{Q(t)} ({colList}) overriding system value select {colList} from jsonb_populate_recordset(null::public.{Q(t)}, $1::jsonb) s where not exists (select 1 from public.{Q(t)} x where not exists (select 1 from unnest($2::text[]) k where to_jsonb(x) -> k is distinct from to_jsonb(s) -> k))";
         for (int i = 0; i < list.Count; i += 500)
         {
             var chunk = "[" + string.Join(",", list.Skip(i).Take(500).Select(r => r.GetRawText())) + "]";
-            await using var cmd = new NpgsqlCommand(sql, c, tx); cmd.Parameters.AddWithValue(chunk);
+            await using var cmd = new NpgsqlCommand(sql, c, tx); cmd.Parameters.AddWithValue(chunk); if (meta.pk.Length == 0) cmd.Parameters.AddWithValue(cols);
             n += await cmd.ExecuteNonQueryAsync();
         }
         return n;

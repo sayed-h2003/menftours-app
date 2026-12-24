@@ -168,6 +168,24 @@ public class DeltaSyncDbTests : IAsyncLifetime
         Assert.Equal(0, n3); Assert.True(done3);
         Directory.Delete(dir, true);
     }
+    // (0.2.4) 23502: عمود NOT NULL بقيمة افتراضية اتضاف للسحابة بعد النسخة الليلية ⇒ الصف جاي من غيره
+    [SkippableFact]
+    public async Task MissingColumnUsesDefaultAndKeepsLocalValue()
+    {
+        Skip.If(Conn == null, "SMM_TEST_CONN not set");
+        await Scalar<int>("alter table public.t_sync_pk2 add column src text not null default 'bank', add column note text; alter table public.t_sync_nopk add column f boolean not null default false; insert into public.t_sync_pk2 (a, b, v, src) values ('y', 1, 'old', 'local'); select 1;");
+        var ds = new DeltaSync(Conn!, Array.Empty<string>(), _log.Add);
+        var d = J(@"{""put"":[
+            {""t"":""t_sync_pk2"",""k"":""x|1"",""r"":{""a"":""x"",""b"":1,""v"":""v1""}},
+            {""t"":""t_sync_pk2"",""k"":""y|1"",""r"":{""a"":""y"",""b"":1,""v"":""new""}},
+            {""t"":""t_sync_pk2"",""k"":""z|1"",""r"":{""a"":""z"",""b"":1,""v"":null,""src"":""local"",""note"":""n""}},
+            {""t"":""t_sync_nopk"",""k"":""q#1"",""r"":{""code"":""c9"",""label"":null}}],""end"":[]}");
+        Assert.Equal(4, (await ds.ApplyDeltaAsync(d, new DateOnly(2026, 12, 20))).Puts);
+        Assert.Equal("x:v1:bank,y:new:local,z:-:local", await Scalar<string>("select string_agg(a || ':' || coalesce(v, '-') || ':' || src, ',' order by a) from public.t_sync_pk2"));
+        await ds.ApplyDeltaAsync(d, new DateOnly(2026, 12, 20));
+        Assert.Equal(1L, await Scalar<long>("select count(*) from public.t_sync_nopk where code = 'c9' and not f"));
+    }
+
     // (0.2.3) 428C9: جداول identity GENERATED ALWAYS كانت بتوقف البذرة والفرق
     [SkippableFact]
     public async Task IdentityAlwaysTablesSeedAndDelta()
