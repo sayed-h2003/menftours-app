@@ -72,6 +72,7 @@ const sql = (db, q) => execFileSync('psql', [db, '-X', '-At', '-q', '-v', 'ON_ER
 
   // ── 10) ورقة إعدادات: app_config ممنوع يتسأل عنه ⇒ بتترفع من غيره ──
   const wh = await post('/rest/v1/rpc/work_hours_set', { p: { from: 9, to: 23 } }); if (wh.rid) { const wu = await up(); ok(wu.st === 'ok' && sql(cdb, `select ((value ->> 'from') || '-' || (value ->> 'to')) from app_config where key = 'work_hours'`) === sql(ldb, `select ((value ->> 'from') || '-' || (value ->> 'to')) from app_config where key = 'work_hours'`), 'ورقة إعدادات اترفعت', [cdb, ldb].map(d => sql(d, `select value::text from app_config where key = 'work_hours'`))); } else ok(false, 'ورقة إعدادات', wh);
+  const ks = await post('/rest/v1/rpc/ksw_set_u', { p: { item: 'offw', on: true } }); ok(ks.s >= 400 && !ks.rid && /مفاتيح تشغيل النظام/.test(JSON.stringify(ks.j)) && !(await open()).length, 'مفتاح النظام أوفلاين ⇒ مرفوض برسالة واضحة ومن غير ورقة', ks);
   if (process.env.OFFW_UI) await ui(rw, L); process.exit();
 })().catch(e => { console.error('✘', e.stack); process.exit(1); });
 

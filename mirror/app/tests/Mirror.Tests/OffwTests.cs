@@ -51,6 +51,7 @@ public class OffwPureTests
         var p = OffwPolicy.Load(Path.Combine(DbDir(), "offw_policy.json")); Assert.True(p.Count > 350);
         foreach (var k in new[] { "rw:glsaveentry", "rw:savebookingtoserver", "rw:saveaccpayment", "payroll_save_u", "rw:deletetrip", "hbk" }) Assert.Equal(OffwKind.Run, p.Of(k).kind);
         foreach (var k in new[] { "bm_tx_out_save", "vat_job_req", "rw:changeuserpassword", "masar_push", "einv_rjob_create", "rw:glcustsheetsync" }) Assert.Equal(OffwKind.Net, p.Of(k).kind);
+        Assert.Equal((OffwKind.Net, "cfg"), p.Of("ksw_set_u")); Assert.Contains("مفاتيح تشغيل النظام", OffwPolicy.NetMsg("cfg"));
         Assert.Equal(OffwKind.File, p.Of("gl_att_add").kind); Assert.Equal(OffwKind.Sys, p.Of("app_pulse").kind); Assert.Equal(OffwKind.Unknown, p.Of("rw:newthing").kind);
         Assert.Equal("rw:glsaveentry", OffwPolicy.Key("rw_call", J("{\"p_fn\":\"glSaveEntry\"}")));
     }
