@@ -49,16 +49,24 @@ async function exitApp(tag) { await ui.click('خروج'); await sleep(1500); awa
   ok('قبل التبديل: صف متعدّل ومحذوف زي السحابة', await phone(7) === '0111111111' && await phone(9) === '' && await phone(5001) === '0122222222');
   await ui.msg('yes'); await waitLog(/القاعدة المسترجعة بقت هي الحالية/, 90, n); await sleep(3000); ok('بعد التبديل: بيانات النسخة القديمة رجعت', await phone(7) === '01000000007' && await phone(9) === '01000000009' && await phone(5001) === ''); ok('القفل ثابت بعد الاسترجاع', ...security()); await ui.msg('ok');
   n = readLog().length; await sleep(1000); await ui.click('مزامنة الآن'); ok('بعد الاسترجاع: فرق اليوم اتعوّض', await waitLog(/المزامنة ✓ .* 1 يوم فرق.*/, 90, n)); ok('الصفوف اتعوّضت صح', await phone(7) === '0111111111' && await phone(9) === '' && await phone(5001) === '0122222222'); ok('الواجهة شغالة على القاعدة المسترجعة', ...smoke('browser-restored'));
-  if (!has('no-webview')) {
-    const { chromium } = require('playwright'); await ui.click('فتح البرنامج (النسخة المحلية)'); let b; for (let i = 0; i < 40 && !b; i++) { try { b = await chromium.connectOverCDP('http://127.0.0.1:9222'); } catch { await sleep(1000); } } ok('WebView2 اشتغل', !!b);
-    const pg = () => b.contexts().flatMap(c => c.pages()).find(p => p.url().startsWith('http')); for (let i = 0; i < 30 && !pg(); i++) await sleep(1000);
-    ok('متصل ⇒ صفحة البرنامج الأونلاين', pg() && pg().url().startsWith(cloud + '/umrah'), pg() && pg().url()); await ui.shot('07-window-online');
+  let wvErr = null;
+  if (!has('no-webview')) try {
+    // CDP خام (من غير connectOverCDP: بيطلب أوامر سياقات مش موجودة في WebView2)
+    await ui.click('فتح البرنامج (النسخة المحلية)'); let last = ''; const CDP = 'http://127.0.0.1:9222';
+    const pg = async () => { try { const l = await (await fetch(CDP + '/json/list', { signal: AbortSignal.timeout(4000) })).json(); return l.find(p => p.type === 'page' && p.url.startsWith('http')) || null; } catch (e) { last = String(e.cause || e); return null; } };
+    const js = (p, x) => new Promise((res, rej) => { const w = new WebSocket(p.webSocketDebuggerUrl), t = setTimeout(() => { w.close(); rej(new Error('cdp timeout')); }, 8000); w.onopen = () => w.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: x, returnByValue: true } })); w.onmessage = m => { const d = JSON.parse(m.data); if (d.id === 1) { clearTimeout(t); w.close(); res(d.result && d.result.result && d.result.result.value); } }; w.onerror = () => { clearTimeout(t); rej(new Error('cdp ws')); }; });
+    const until = async (f, sec) => { for (let i = 0; i < sec; i++) { const p = await pg(); if (p && f(p)) return p; await sleep(1000); } return null; };
+    const p1 = await until(() => true, 40);
+    if (!p1) console.log('تشخيص WebView2: ' + last + ' · ' + spawnSync('pwsh', ['-NoProfile', '-Command', "Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" | Where-Object { $_.CommandLine -notmatch '--type=' } | ForEach-Object { $_.CommandLine }; netstat -ano | Select-String 9222"], { encoding: 'utf8' }).stdout.slice(0, 1500));
+    ok('WebView2 اشتغل', !!p1); ok('متصل ⇒ صفحة البرنامج الأونلاين', !!await until(p => p.url.startsWith(cloud + '/umrah'), 20)); await ui.shot('07-window-online');
     stopFake(); ok('الشريط بيقول النت مقطوع', await ui.has('النت مقطوع', 90)); await ui.shot('08-window-net-lost'); await ui.clickat('النت مقطوع');
-    for (let i = 0; i < 60 && !(pg() && pg().url().startsWith(GW)); i++) await sleep(1000); await pg().waitForSelector('#loginUsername', { state: 'visible', timeout: 60000 }); await sleep(1500); ok('أوفلاين ⇒ الشاشة المحلية جوه نافذة البرنامج', true, pg().url()); await ui.shot('09-window-offline'); await b.close().catch(() => { });
-  }
+    const p2 = await until(p => p.url.startsWith(GW), 60); let vis = false; for (let i = 0; p2 && i < 60 && !vis; i++) { vis = await js(await pg() || p2, "(()=>{const e=document.querySelector('#loginUsername');return !!e&&e.offsetParent!==null})()").catch(() => false); if (!vis) await sleep(1000); }
+    ok('أوفلاين ⇒ الشاشة المحلية جوه نافذة البرنامج', vis, p2 && p2.url); await sleep(1500); await ui.shot('09-window-offline');
+  } catch (e) { wvErr = e; console.error('✖ (نكمّل الباقي) ' + e.message); await ui.shot('99-webview').catch(() => { }); }
   stopFake();
   await exitApp('10-exit');
   n = readLog().length; ui.launch(); await waitLog(/البوابة شغالة/, 120, n); await sleep(4000); await ui.shot('11-reopened-offline'); ok('فتح تاني من غير نت: الواجهة والدخول شغالين', ...smoke('browser-offline')); ok('القفل ثابت أوفلاين', ...security()); ok('من غير إعادة تجهيز', !/initdb|التجهيز خلص|ملفات الترحيل/.test(readLog(n)));
   await exitApp('12-exit2');
   const secret = /eyJ[A-Za-z0-9_-]{10,}\.|mirror123/.exec(readLog()); ok('السجل من غير أسرار', !secret);
+  if (wvErr) throw wvErr;
 })().then(() => 0, async e => { console.error('✖ ' + (e.stack || e)); try { if (ui.texts) console.error('المكتوب على الشاشة: ' + (await ui.texts()).slice(0, 1500)); } catch { } try { await ui.shot('99-failure'); } catch { } return 1; }).then(async c => { stopFake(); if (rest) { fake = rest; stopFake(); } ui.end && ui.end(); fs.writeFileSync(path.join(shots, 'results.json'), JSON.stringify(results, null, 1)); try { fs.copyFileSync(log, path.join(shots, 'mirror.log')); } catch { } console.log((c ? 'E2E FAIL' : 'E2E OK') + ' — ' + results.filter(r => r[1]).length + ' فحص نجح'); process.exit(c); });
