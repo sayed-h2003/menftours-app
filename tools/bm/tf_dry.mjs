@@ -49,6 +49,9 @@ export const PAGE_GUARD = `(function () {
       if (/^key/.test(t) && e.key !== 'Enter' && e.key !== ' ' && e.key !== 'Spacebar') return;
       var el = e.target && e.target.closest ? e.target.closest(SEL) : null;
       if (!el && /^key/.test(t) && e.key === 'Enter' && e.target && e.target.form) return stop(e);   // Enter جوه خانة في فورم = تقديم ضمني
+      // (943) تاب «مستفيد جديد» جوه شاشة التحويل (id بالظبط bm-tab-header-N + النص بالظبط) — تبديل عرض بس؛ أي زرار تاني بالنص ده لسه ممنوع
+      var tb = e.target && e.target.closest ? e.target.closest('[id^="bm-tab-header-"]') : null;
+      if (tb && !/^key/.test(t) && /^bm-tab-header-\\d+$/.test(tb.id) && String(tb.innerText || '').replace(/\\s+/g, ' ').trim() === 'مستفيد جديد') return;
       if (el && RX.test(info(el))) stop(e);
     }, true);
   });

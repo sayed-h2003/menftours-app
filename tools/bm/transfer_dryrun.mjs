@@ -8,11 +8,12 @@ import path from 'node:path';
 import { startTransferMock, TSECRET as T } from './mock_bank.mjs';
 import * as L from './lib.mjs';
 import * as D from './tf_dry.mjs';
+import * as NBN from './tf_newbene.mjs';
 
 const HERE = path.dirname(new URL(import.meta.url).pathname);
 let fails = 0;
 const ok = (c, m) => { if (!c) { fails++; console.log('  ✖ ' + m); } else console.log('  ✔ ' + m); };
-const VALUES = [T.user, T.pw, T.token, T.cif, T.from, T.ibmAcct, T.ibmNick, T.ibmName, T.achAcct, T.achName, String(T.amount), T.reason, T.otp, T.ref];
+const VALUES = [T.user, T.pw, T.token, T.cif, T.from, T.ibmAcct, T.ibmNick, T.ibmName, T.achAcct, T.achName, T.newIban, T.newAcct, T.newName, T.newNick, String(T.amount), T.reason, T.otp, T.ref];
 const noValues = (txt, label) => { const hit = VALUES.filter((v) => txt.includes(v)); ok(!hit.length, label + ' — مفيهوش قيم' + (hit.length ? ' (لقى ' + hit.length + ')' : '')); };
 const EP = { BM_TF_DRY_EP_IBM: 'inside-transfer/dry-ibm', BM_TF_DRY_EP_ACH: 'outside-transfer/dry-ach' };
 // (761) التجربة الجافة: نفس الاختبار + قفل التقديم مفتوح بالكامل (env + p2 + مسار معروف) علشان نثبت إن الوضع الجاف لوحده كفاية يمنع
@@ -94,6 +95,40 @@ async function scenario(name, sc, env, check) {
   const bs = D.bodyShape(JSON.stringify({ amount: 180000, toAccount: '1002003004777', otp: '583920', d: { benefId: 'B1', list: [{ a: 1 }] } }), 'application/json');
   ok(JSON.stringify(bs) === JSON.stringify({ kind: 'json', keys: ['amount:num', 'toAccount:str', 'otp:str', 'd.benefId:str', 'd.list[]:obj', 'd.list[].a:num'] }) && !/1002003004777|583920|180000/.test(JSON.stringify(bs)), 'شكل الجسم: أسماء + أنواع من غير قيم');
 
+  console.log('▶ unit: (943) مستفيد مش متسجّل — الآيبان + مطابقة المراجعة (tf_newbene.mjs)');
+  {
+    const IB = T.newIban, A16 = T.newAcct, FR = '1002003000001111', OW = [FR, '1002003000002222'], P = { acct: IB, name: 'Vendor X', nick: '', from: FR, own: OW, formOk: true, amount: 100 };
+    const rv = (t, x) => NBN.reviewNew(t, { ...P, ...(x || {}) }), G = 'رقم العملية: 1234567890123450205\nالتاريخ: 24-12-2026\n';
+    const W16 = A16.slice(0, 5) + '9' + A16.slice(6), good = (to, amt) => G + 'إلى: Vendor X ' + to + '\nالمبلغ: ' + (amt || '100.00') + ' EGP\nالرسوم: 5.00 EGP';
+    ok(NBN.ibanOk(IB) && !NBN.ibanOk(IB.slice(0, -1) + ((Number(IB.slice(-1)) + 1) % 10)) && NBN.acctNum(IB) === A16 && NBN.newBeneBad({ acct: IB }) === '' && NBN.newBeneBad({ acct: A16 }) === '' && NBN.newBeneBad({ acct: '123' }) === 'acct' && NBN.newBeneBad({ acct: IB.slice(0, 3) + '0' + IB.slice(4) }) === 'iban', 'آيبان: رقم التحقق + رقم الحساب من الآيبان');
+    for (const [n, to] of [['آيبان كامل', IB], ['رقم 16', A16], ['17 بصفر', '0' + A16], ['متقسّم بمسافات', IB.match(/.{1,4}/g).join(' ')], ['رقم متقسّم بشرط', A16.match(/.{4}/g).join('-')]]) { const r = rv(good(to)); ok(r.ok && r.acct === 'form', n + ' ⇒ مطابق (' + r.why + ')'); }
+    ok(rv(good(A16), { acct: A16 }).ok, 'المسودة برقم حساب عادي ⇒ مطابق');
+    const bad = [['آخر 4 بس', '**** ' + A16.slice(-4), 'benef-not-full'], ['الاسم بس', '', 'benef-not-full'], ['نجوم في النص', A16.slice(0, 4) + '****' + A16.slice(-4), 'benef-not-full'], ['حساب تاني بنفس آخر 4', W16, 'benef-not-full+benef-other'], ['الصح + حساب تالت', IB + '\nحساب ' + W16, 'benef-other'],
+      ['رقم أطول فيه رقمنا', '9' + A16 + '99', 'benef-not-full'], ['نفس الحساب في فرع تاني', IB.slice(0, 8) + '0777' + IB.slice(12), 'benef-not-full']];
+    for (const [n, to, w] of bad) { const r = rv(good(to)); ok(!r.ok && r.why.join('+') === w, n + ' ⇒ وقوف (' + r.why.join('+') + ')'); }
+    for (const [n, a] of [['100.50 بدل 100', '100.50'], ['1,100.00', '1,100.00'], ['10', '10.00'], ['100,000', '100,000.00']]) ok(rv(good(IB, a)).why.includes('amount'), 'مبلغ ' + n + ' ⇒ وقوف');
+    ok(rv(good(IB, '١٠٠٫٠٠')).ok && rv(good(IB, '1,250,000.50'), { amount: 1250000.5 }).ok, 'أرقام عربي + فواصل آلاف');
+    ok(!rv(G + 'إلى ' + IB + '\nالرسوم: 5.00', { amount: 24 }).amount, 'المبلغ 24 ما يتطابقش مع يوم التاريخ');
+    ok(rv(good(IB) + '\nالإجمالي: 250.00 EGP').why.includes('total') && rv(good(IB) + '\nالإجمالي: 105.00 EGP').ok, 'الإجمالي لازم يتسق');
+    ok(rv(good(IB) + '\nمن: **** 2222').why.join() === 'acct-other' && rv(good(IB) + '\nمن: **** 1111').acct === true && rv(good(IB), { formOk: false }).why.join() === 'acct', 'حساب المرسل: تاني ⇒ وقوف · ظاهر ⇒ تمام · مش متأكد ⇒ وقوف');
+    { const f2 = '9002003000' + '00' + A16.slice(-4), r = rv(good(IB), { from: f2, own: [f2], formOk: false }); ok(!r.ok && r.why.join() === 'acct', 'آخر 4 للمرسل = آخر 4 للمستفيد ⇒ رقم المستفيد ما يتحسبش للمرسل'); }
+    ok(!JSON.stringify(rv(good(W16))).match(/\d{5,}/), 'النتيجة من غير أرقام حسابات');
+    // (مراجعة) ③ المبلغ من غير كلمة «المبلغ»
+    const am = (t, a) => NBN.amtStrict(t, a).ok;
+    ok(!am('5000 EGP\nالرسوم: 100 EGP', 100) && !am('5000 EGP + fees 100 EGP', 100) && !am('5,000.00\nfees 100 EGP', 100) && !am('5000 EGP\n100 EGP', 100) && !am('100 EGP رسوم', 100) && !am('Total amount: 105 EGP', 105), 'من غير «المبلغ»: رقم الرسوم/الإجمالي أو مبلغين مختلفين ⇒ وقوف');
+    ok(am('100.00 EGP\nالرسوم: 5.00 EGP\nالإجمالي: 105.00 EGP', 100) && am('EGP 100\nfees 5 EGP', 100) && am('المبلغ: 100 EGP\nمبلغ الرسوم: 5 EGP\nالمبلغ الإجمالي: 105 EGP', 100) && !am('المبلغ: 5000 EGP\n100 EGP', 100), 'مبلغ واحد + رسوم + إجمالي ⇒ تمام · «المبلغ» هو الحكم');
+    // ② الاسم
+    const nm = (t, n) => NBN.nameShown(t, n).st;
+    ok(nm('إلى: أحمد  عبد الله — ' + A16, 'احمد عبدالله') === 'ok' && nm('اسم المستفيد\nعبدالله احمد فاطمه', 'فاطمة أحمد عبد الله') === 'ok' && nm('اسم المستفيد: شركة النُّور ' + IB, 'شركه النور') === 'ok' && nm('Beneficiary Name: SMITH, John', 'john smith') === 'ok' && nm('اسم المستفيدمصطفى علي', 'مصطفي على') === 'ok', 'الاسم بأشكال حروف/مسافات/ترتيب ⇒ مطابق');
+    ok(nm('إلى: محمد علي حسن', 'احمد علي حسن') === 'diff' && nm('إلى: محمد علياء', 'محمد علي') === 'diff' && nm('اسم المستفيد: شركة النور للتجارة', 'شركة النور') === 'diff' && nm('Vendor X\nاسم صاحب الحساب: Vendor Y', 'Vendor X') === 'diff' && nm('إلى: ' + IB, 'احمد علي') === 'none' && nm('المبلغ: 100 EGP', 'احمد علي') === 'none', 'اسم مختلف/زيادة ⇒ diff · مش ظاهر ⇒ none');
+    { const d = rv(good(IB).replace('Vendor X', 'Other Co')), n = rv(good(IB).replace('Vendor X', '')); ok(d.why.join() === 'benef-name' && d.shown === 'Other Co' && n.why.join() === 'benef-name' && rv(good(IB).replace('Vendor X', ''), { nameOpt: true }).ok && !rv(good(IB).replace('Vendor X', 'Other Co'), { nameOpt: true }).ok, 'benef-name · مفتاح البيئة بيعدّي «مش ظاهر» بس'); }
+    // ① حساب الخصم في الفورم
+    const ss = (t, x) => NBN.senderShown(t, { from: FR, own: OW, benef: IB, strict: true, ...(x || {}) }).st;
+    ok(ss('من\n1002 **** **** 1111\nجاري 5,000.00 EGP') === 'ok' && ss(FR) === 'ok' && ss(FR.match(/.{4}/g).join(' ')) === 'ok' && ss('جاري - 1111 ١٬٢٣٤٫٥٠') === 'ok', 'حساب الخصم ظاهر (مخفي/كامل/متقسّم/آخر 4)');
+    ok(ss('1002 **** **** 2222') === 'other' && ss('**** 9999') === 'other' && ss('1111 **** **** 2222') === 'other' && ss('حدد حساب المرسل منه') === 'none' && ss('رصيد 1111.00') === 'none' && ss('**** 1111\n**** 2222') === 'mixed' && ss('9002003000001111') === 'other', 'حساب تاني/مش ظاهر/رصيد ⇒ مش مطابق');
+    ok(ss('**** 1111', { own: [...OW, '1009000000001111'] }) === 'same' && ss(FR, { own: [...OW, '1009000000001111'] }) === 'ok' && ss('إلى **** ' + A16.slice(-4), { strict: false, from: '9002003000' + '00' + A16.slice(-4) }) === 'none', 'حسابين بنفس آخر 4 ⇒ محتاج الرقم كامل · رقم المستفيد ما يتحسبش');
+  }
+
   await scenario('(939) صفحة الدخول بتفتح ناقصة أول مرة ⇒ إعادة تحميل مرة واحدة ثم الدخول عادي', { mode: 'benef', sub: { blankFirst: 1 } }, { BM_TF_SUBMIT: '1', ...EP }, ({ st, f, rep }) => {
     ok(rep.login && rep.login.reload === 1, 'اتعمل إعادة تحميل مرة واحدة (' + JSON.stringify(rep.login || {}) + ')');
     ok(f.p_st === 'ok', 'المهمة نجحت بعد إعادة التحميل (' + f.p_st + ' ' + (f.p_stop || '') + ')');
@@ -115,7 +150,7 @@ async function scenario(name, sc, env, check) {
     ok(f.p_stop === 'submit-off' && st.takes === 0 && !st.submits.length, 'submit-off من غير OTP ولا تقديم');
   });
 
-  await scenario('(930) من الشاشة: شاشة محلي (ACH) من غير مراجعة/خانة رمز ⇒ وقوف من غير OTP ولا تقديم', { mode: 'tx', kind: 'ach', otp: T.otp }, { BM_TF_SUBMIT: '1' }, ({ st, f, rep }) => {
+  await scenario('(930) من الشاشة: شاشة محلي (ACH) من غير مراجعة/خانة رمز ⇒ وقوف من غير OTP ولا تقديم', { mode: 'tx', kind: 'ach', otp: T.otp }, { BM_TF_SUBMIT: '1', BM_TF_ACH: '1' }, ({ st, f, rep }) => {
     ok(f.p_st === 'failed' && st.takes === 0 && !st.submits.length && !st.uiSubmits && rep.tx.ui === true, 'failed (' + f.p_stop + ') من غير OTP ولا تقديم');
     ok(st.benef && st.benef.p_rows.length === 2, 'المستفيدين اتحدّثوا برضه');
   });
@@ -195,6 +230,52 @@ async function scenario(name, sc, env, check) {
   });
   await scenario('🚀 (936) شاشة التسجيل: المبلغ في المراجعة مختلف ⇒ «الرجوع» ⇒ «نعم، أريد الإلغاء» من غير تنفيذ', RC({ amtOff: 1 }), SUBENV, ({ st, rep }) => {
     ok(rep.tx.st === 'failed' && /^review-mismatch:amount/.test(rep.tx.why) && /back-yes/.test(tr(st)) && !/ok1|final/.test(tr(st)) && st.otpGiven === 0 && /\+yes$/.test(rep.tx.back || ''), 'رجوع من غير تنفيذ (' + rep.tx.why + ' ' + rep.tx.back + ' ' + tr(st) + ')');
+  });
+  // ═══ (943 · 778) 📒 مستفيد مش متسجّل في البنك ═══
+  const NC = (nb, o) => ({ ...RC({ newb: { ...nb }, rvNoAcct: true }, o), local: true });
+  const never = (st, rep) => !/ok1|final/.test(tr(st)) && st.otpGiven === 0 && !st.states.some((x) => x.s === 'otp_wait') && !st.uiSubmits && !(st.ui || []).some((x) => x !== 'validate') && !!rep;
+  for (const [n, nb, o] of [['المراجعة بالآيبان كامل', {}, {}], ['المراجعة برقم الحساب 16', { rv: 'acct16' }, {}], ['المراجعة متقسّمة بمسافات', { rv: 'spaced' }, {}], ['رقم حساب عادي مش آيبان', {}, { newPlain: true }]])
+    await scenario('📒 (943) مستفيد جديد: ' + n + ' ⇒ تقديم', { ...NC(nb), ...o }, SUBENV, ({ st, f, rep, states }) => {
+      const nbf = rep.dry.new_benef || {}, rv = rep.tx.review || {};
+      ok(f.p_st === 'ok' && rep.tx.st === 'submitted' && JSON.stringify(states) === '["otp_wait","submitted"]' && st.uiSubmits === 1 && st.uiOtp === T.otp && st.takes >= 1, 'submitted (' + f.p_stop + ' ' + rep.tx.why + ')');
+      ok(nbf.st === 'ok' && nbf.chk.acct && nbf.chk.name && nbf.chk2 && !nbf.chk2.why && rv.mode === 'new' && rv.ok && rv.benef === 'full' && rv.acct === 'form' && rv.others === 0, 'الخانات اتأكدت + الرقم كامل في المراجعة (' + JSON.stringify({ nbf, rv }) + ')');
+      ok(/^(.*,)?tab-new,cont,ok1,final/.test(tr(st)) && !/newbenef/.test(tr(st)) && rep.tx.writes.filter((w) => w.stage === 'final').length === 1, 'التاب ثم المسار العادي + كتابة أخيرة واحدة (' + tr(st) + ')');
+    });
+  for (const [n, sub, nb, why] of [['المبلغ مختلف في المراجعة', { amtOff: 1 }, {}, /^review-mismatch:amount$/], ['حساب غلط (نفس آخر 4)', {}, { rv: 'wrong' }, /^review-mismatch:benef-not-full\+benef-other$/], ['آخر 4 بس', {}, { rv: 'mask' }, /^review-mismatch:benef-not-full$/], ['الاسم بس', {}, { rv: 'name' }, /^review-mismatch:benef-not-full$/], ['الصح + حساب تالت', {}, { rv: 'extra' }, /^review-mismatch:benef-other$/], ['حساب تاني للشركة', { rvOtherAcct: true }, {}, /^review-mismatch:acct-other$/]])
+    await scenario('📒 (943) مستفيد جديد: ' + n + ' ⇒ رجوع من غير تنفيذ', { ...NC(nb), sub: { ...NC(nb).sub, ...sub } }, SUBENV, ({ st, rep }) => {
+      ok(rep.tx.st === 'failed' && why.test(rep.tx.why) && /back-yes/.test(tr(st)) && never(st, rep), 'وقوف (' + rep.tx.why + ' · ' + rep.tx.back + ' · ' + tr(st) + ')');
+    });
+  // ═══ (943 · مراجعة) ① حساب الخصم اتغيّر · ② اسم صاحب الحساب · ③ مبلغ من غير عنوان ═══
+  for (const [n, nb, sub, why] of [['التاب رجّع الحساب لحساب تاني', { acctReset: 1 }, {}, 'other'], ['التاب رجّع الحساب والعرض فاضي', { acctBlank: 1 }, {}, 'unread'], ['الحساب اتغيّر بعد المبلغ', { acctLate: 1 }, {}, 'other'], ['الفورم ما بيعرضش الحساب خالص', {}, { acctHide: 1 }, 'unread']])
+    await scenario('📒 (943ر) حساب الخصم: ' + n + ' ⇒ account-changed قبل «استمر»', { ...NC(nb), sub: { ...NC(nb).sub, ...sub } }, SUBENV, ({ st, rep }) => {
+      ok(rep.tx.st === 'failed' && rep.tx.why === 'account-changed:' + why && !/cont/.test(tr(st)) && never(st, rep) && st.states[0].err === rep.tx.why, 'وقوف (' + rep.tx.why + ' · ' + tr(st) + ' ' + JSON.stringify(rep.dry.acct_shown) + ')');
+    });
+  await scenario('🧪 (943ر) جاف: التاب رجّع الحساب لحساب تاني ⇒ dry-account-changed', { dry: true, kind: 'ibm', local: true, sub: { real: true, newb: { acctReset: 1 } } }, DRYENV, ({ f }) => { ok(f.p_stop === 'dry-account-changed:other', f.p_stop); });
+  await scenario('🚀 (943ر) مسجّل: الحساب اتغيّر بعد اختيار المستفيد ⇒ account-changed', RC({ benReset: 1, rvNoAcct: true }), SUBENV, ({ st, rep }) => { ok(rep.tx.why === 'account-changed:other' && !/cont/.test(tr(st)) && never(st, rep), rep.tx.why); });
+  await scenario('🚀 (943ر) مسجّل: الفورم ما بيعرضش الحساب ⇒ يتسجّل ويكمّل زي الأول', RC({ acctHide: 1, rvNoAcct: true }), SUBENV, ({ rep }) => { ok(rep.tx.st === 'submitted' && (rep.dry.acct_shown || []).every((x) => x.st === 'none'), rep.tx.why + ' ' + JSON.stringify(rep.dry.acct_shown)); });
+  for (const [n, nm, env, why] of [['اسم تاني', 'diff', {}, 'benef-name:diff'], ['من غير اسم', 'none', {}, 'benef-name:none'], ['اسم تاني (حتى مع BM_TF_NEWNAME=0)', 'diff', { BM_TF_NEWNAME: '0' }, 'benef-name:diff']])
+    await scenario('📒 (943ر) المراجعة: ' + n + ' ⇒ benef-name من غير تأكيد', NC({ nm }), { ...SUBENV, ...env }, ({ r, st, f, rep }) => {
+      ok(rep.tx.st === 'failed' && rep.tx.why === why && /back-yes/.test(tr(st)) && never(st, rep), rep.tx.why + ' · ' + tr(st));
+      ok(st.states[0].err === why + (nm === 'diff' ? ':Another Holder Co' : '') && !/Another Holder/.test(r.out + JSON.stringify(f)), 'الاسم المختلف لصاحب الطلب بس، مش في السجل ولا التقرير (' + st.states[0].err + ')');
+    });
+  for (const [n, nb, env, sub] of [['ترتيب/مسافات/حروف مختلفة', { nm: 'order' }, {}, {}], ['من غير اسم + BM_TF_NEWNAME=0', { nm: 'none' }, { BM_TF_NEWNAME: '0' }, {}], ['المبلغ من غير عنوان + رسوم', {}, {}, { rvAmt: 'plain' }]])
+    await scenario('📒 (943ر) المراجعة: ' + n + ' ⇒ تقديم', { ...NC(nb), sub: { ...NC(nb).sub, ...sub } }, { ...SUBENV, ...env }, ({ st, rep }) => { ok(rep.tx.st === 'submitted' && st.uiSubmits === 1 && /^ok:continue$/.test((rep.dry.acct_shown || []).slice(-1).map((x) => x.st + ':' + x.at).join()), rep.tx.why + ' ' + JSON.stringify(rep.dry.acct_shown)); });
+  await scenario('📒 (943ر) المراجعة: 5000 من غير عنوان والرسوم = مبلغ الطلب ⇒ review-mismatch:amount', { ...NC({}), sub: { ...NC({}).sub, rvAmt: 'fees' } }, SUBENV, ({ st, rep }) => { ok(rep.tx.why === 'review-mismatch:amount' && /back-yes/.test(tr(st)) && never(st, rep), rep.tx.why); });
+  await scenario('📒 (943ر) القاعدة رفضت تسليم الرمز (المستفيد اتحظر) ⇒ فشل واضح من غير طلب نهائي', { ...NC({}), takeRefuse: 'benef-blocked' }, SUBENV, ({ st, rep }) => { ok(rep.tx.st === 'failed' && rep.tx.why === 'benef-blocked' && !/final/.test(tr(st)) && !st.uiSubmits && st.otpGiven === 0 && /back/.test(tr(st)), rep.tx.st + ' ' + rep.tx.why + ' ' + tr(st)); });
+  for (const [n, nb, why, cont] of [['البنك رفض الحساب في الخانة', { reject: 1 }, /^benef-new-acct-rejected$/, 0], ['البنك رفض الحساب بعد «استمر»', { rejectAfter: 1 }, /^continue-(msg|invalid)/, 1], ['الخانة قصّت الرقم', { eatAcct: 1 }, /^benef-new-acct-field$/, 0], ['الرقم اتمسح بعد المبلغ', { dropAcct: 1 }, /^benef-new-acct-field$/, 0], ['اسم المستفيد مقفول', { lockName: 1 }, /^benef-new-name-locked$/, 0], ['البنك طلب تحقق بطلب كتابة والحارس منعه', { precheck: 1 }, /^benef-new-acct-check-blocked$/, 0]])
+    await scenario('📒 (943) مستفيد جديد: ' + n + ' ⇒ وقوف', NC(nb), SUBENV, ({ st, rep }) => {
+      ok(rep.tx.st === 'failed' && why.test(rep.tx.why) && never(st, rep) && /cont/.test(tr(st)) === !!cont, 'وقوف (' + rep.tx.why + ' · ' + tr(st) + ')');
+    });
+  await scenario('📒 (943) من غير تاب «مستفيد جديد» مفتوح للكتابة (الشاشة ما فتحتش الخانات) ⇒ وقوف', { ...RC({}), local: true }, SUBENV, ({ st, rep }) => {
+    ok(rep.tx.st === 'failed' && rep.tx.why === 'benef-new-no-field' && !/cont/.test(tr(st)) && never(st, rep), 'وقوف (' + rep.tx.why + ')');
+  });
+  for (const [n, o, env, why] of [['BM_TF_NEWBENE=0', {}, { BM_TF_NEWBENE: '0' }, 'newbene-off-env'], ['الحساب بقى متسجّل في البنك', { newLinked: true }, {}, 'benef-linked'], ['محلي لبنك تاني (حتى مع BM_TF_ACH=1)', { kind: 'ach' }, { BM_TF_ACH: '1' }, 'ach-off']])
+    await scenario('📒 (943) مقفول قبل فتح الشاشة: ' + n, { ...NC({}), ...o }, { ...SUBENV, ...env }, ({ st, rep }) => { ok(rep.tx.st === 'failed' && rep.tx.why === why && !st.traces.length && never(st, rep) && st.states.map((x) => x.s).join() === 'failed', why + ' (' + rep.tx.why + ')'); });
+  await scenario('🏦 (943) تحويل لبنك تاني من غير BM_TF_ACH ⇒ وقوف قبل الشاشة', { mode: 'tx', kind: 'ach', otp: T.otp }, { BM_TF_SUBMIT: '1' }, ({ st, rep }) => { ok(rep.tx.why === 'ach-off-env' && !st.traces.length && st.takes === 0 && !st.submits.length, rep.tx.why); });
+  await scenario('🧪 (943) جاف: مستفيد جديد ⇒ الخانات اتملت ⇒ وقوف قبل «استمر»', { dry: true, kind: 'ibm', local: true, sub: { real: true, newb: {} } }, DRYENV, ({ st, f, rep }) => {
+    const d = rep.dry || {}, v = sv9(rep);
+    ok(f.p_st === 'ok' && v.benef.st === 'ok' && v.stop.st === 'before-confirm' && d.new_benef.st === 'ok' && tr(st) === 'tab-new' && !(d.shots || []).some((s) => s.leak || s.st !== 'ok'), 'وقف قبل «استمر» (' + f.p_stop + ' ' + tr(st) + ' ' + JSON.stringify((d.shots || []).map((s) => s.step + ':' + s.st)) + ')');
+    ok(!st.posts.some((p) => !/authentication\/(auth|corp-logout)$/.test(p)), 'مفيش أي كتابة وصلت البنك');
   });
   // ═══ (939) الرمز: الزرار بيتفعّل من الكيبورد بس (زي #571 final-disabled) ═══
   await scenario('🚀 (939) خانات الرمز بتتفعّل من ضغطات الكيبورد بس (زي #571) ⇒ كتابة من أول خانة ⇒ الزرار اتفعّل ⇒ تقديم', RC({ otpKeys: true, rvNoAcct: true }), SUBENV, ({ st, rep }) => {
@@ -334,7 +415,7 @@ async function scenario(name, sc, env, check) {
     ok(rep.guard.allowed.filter((g) => g.rule === 'armed-submit').length === 1 && rep.tx.posted === 1, 'التسليح اتستخدم مرة واحدة');
   });
 
-  await scenario('تحويل لبنك محلي (ACH) كامل', { mode: 'tx', kind: 'ach', otp: T.otp }, { BM_TF_SUBMIT: '1', ...EP }, ({ st, f, states }) => {
+  await scenario('تحويل لبنك محلي (ACH) كامل', { mode: 'tx', kind: 'ach', otp: T.otp }, { BM_TF_SUBMIT: '1', BM_TF_ACH: '1', ...EP }, ({ st, f, states }) => {
     ok(f.p_st === 'ok' && JSON.stringify(states) === '["otp_wait","submitted"]', 'ok + submitted');
     ok(st.submits.length === 1 && st.submits[0].path === '/api/corporate/outside-transfer/dry-ach' && st.submits[0].otp === T.otp && st.submits[0].body.bankCode === '0003', 'طلب ACH واحد برأس otp وكود البنك');
   });

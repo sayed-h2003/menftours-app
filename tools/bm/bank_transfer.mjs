@@ -17,9 +17,12 @@
 //   (حتى GET) وأي كتابة على تحويل/مستفيد. الوضع ده ما بيلمسش p2.bm_tf_submit ولا حالة الطلب (bm_tx_out_state/OTP/التقديم مقفولين فيه).
 //  (930 · bmsub · 765) 🚀 لو مفيش مسار API متسجّل (الإنتاج) ⇒ التقديم **من شاشة البنك** (uiSubmit): تعبئة زي الجاف ⇒ «استمر» ⇒ مراجعة/مطابقة ⇒ «تأكيد» ⇒ رمز تطبيق التوكين ⇒ تأكيد واحد.
 //   الحارس بالمراحل (SUB): كتابة واحدة بس في المرحلة الأخيرة · الأقفال: BM_TF_SUBMIT=1 + p2.bm_tf_submit + المدير (765) + المبلغ ≤ p2.bm_tf_cap.
+//  (V4.943 · 778) 📒 مستفيد مش متسجّل في البنك (benef.src = 'local' · داخل بنك مصر بس): تاب «مستفيد جديد» ⇒ كتابة رقم الحساب والاسم (fillNewBenef) ⇒ باقي الخطوات زي ما هي،
+//   والمراجعة بمطابقة أشد (tf_newbene.reviewNew): الرقم **كامل** واسم صاحب الحساب لازم يبانوا، وحساب الخصم بيتقرا من الفورم قبل «استمر» (senderCheck ⇒ account-changed). BM_TF_NEWBENE=0 يقفله. تحويل لبنك تاني (ACH): مقفول إلا BM_TF_ACH=1 (الشاشة لسه ما اتسجّلتش).
 import { createRequire } from 'node:module';
 import * as L from './lib.mjs';
 import * as D from './tf_dry.mjs';
+import * as N from './tf_newbene.mjs';
 
 const env = process.env;
 const require = createRequire(import.meta.url);
@@ -941,6 +944,84 @@ async function writeAmount(loc, amt) {
   return { how, ...r };
 }
 async function fillIn(c, v) { const l = ctl(c); await l.fill(''); await l.fill(String(v)); await l.blur().catch(() => {}); await sleep(500); }   // blur (مش Tab/Enter): من غير ما التركيز يروح لزرار
+// ═══ (943) 📒 «مستفيد جديد» (التسجيل: #bm-tab-header-2 ⇒ #accountNumber ⇒ #beneficiariesName) ═══
+const isNew = (tx) => !!(tx && tx.benef && tx.benef.src === 'local');
+const NB = Object.freeze({ tab: '[id^="bm-tab-header-"]', tabTxt: 'مستفيد جديد', acct: '#accountNumber', acctLbl: '#accountNumber-input label', name: '#beneficiariesName', nameLbl: '#trx-beneficiariesName-input label' });
+async function newTabMark() {   // التاب بالنص بالظبط ومعرّفه bm-tab-header-N بس (مش أي زرار «مستفيد جديد» تاني — ممكن يفتح إضافة مستفيد)
+  return page.evaluate(([S, X]) => {
+    const vis = (e) => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length), nT = (t) => String(t || '').replace(/[\u200f\u200e]/g, '').replace(/\s+/g, ' ').trim();
+    document.querySelectorAll('[data-bmdry-nt]').forEach((e) => e.removeAttribute('data-bmdry-nt'));
+    const ts = [...document.querySelectorAll(S)].filter((e) => /^bm-tab-header-\d+$/.test(e.id) && vis(e) && nT(e.innerText) === X);
+    if (ts.length !== 1) return ts.length ? 'many' : 'none';
+    const d = ts[0].querySelector(':scope > div'); (d && vis(d) ? d : ts[0]).setAttribute('data-bmdry-nt', '1'); return 'ok';
+  }, [NB.tab, NB.tabTxt]).catch(() => 'err');
+}
+// طلب تحقق من الحساب اتمنع وقت الكتابة؟ (بالمسار بس — طلبات تانية زي الرسوم ما بتوقفش)
+const blockedN = () => { const rx = /accoun|benef|valid|inquir/i; return SUB.writes.filter((w) => !w.ok && rx.test(w.p)).length + [...NET.values()].filter((x) => x.blocked && x.m !== 'GET' && rx.test(x.p)).length; };
+// اللي مكتوب في الخانات دلوقتي = المستفيد المطلوب؟ (من غير قيم في التقرير)
+async function newBenefCheck(tx) {
+  const b = tx.benef, nz = (x) => String(x || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  const a = await vis(NB.acct), n = await vis(NB.name);
+  const av = a ? N.cleanAcct(await a.inputValue().catch(() => '')) : '', nv = n ? await n.inputValue().catch(() => '') : '';
+  const errs = await page.evaluate(([A, M]) => { const v = (e) => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length);
+    const bad = (s) => { const e = document.querySelector(s); if (!e) return true; if (/\bng-invalid\b/.test(e.className) || e.getAttribute('aria-invalid') === 'true') return true;
+      const x = e.closest('#accountNumber-input, #trx-beneficiariesName-input, mat-form-field, .form-group, .form-field') || e.parentElement;
+      return !!(x && [...x.querySelectorAll('mat-error, .mat-mdc-form-field-error, .invalid-feedback, .error-message, .field-error, [role="alert"]')].some((q) => v(q) && q.textContent.trim())); };
+    return { acct: bad(A), name: bad(M) }; }, [NB.acct, NB.name]).catch(() => ({ acct: true, name: true }));
+  const r = { acct: av === N.cleanAcct(b.acct), name: nz(nv) === nz(b.name), acct_err: errs.acct, name_err: errs.name };
+  r.why = !r.acct ? 'acct-field' : errs.acct ? 'acct-rejected' : !r.name ? 'name-field' : errs.name ? 'name-rejected' : '';
+  return r;
+}
+async function fillNewBenef(tx) {
+  const o = { st: '' }; R.dry.new_benef = o;
+  let m = await newTabMark();
+  if (m === 'none') {   // التسجيل: فتح «اختار من المستفيدين» وقفله قبل التاب
+    const op = await vis(REC.benBtn); if (op) { try { await dryClick(op, 'benef-open'); await sleep(800); await recPanelClose(); } catch (e) { if (e instanceof Stop) throw e; } o.via_panel = 1; }
+    m = await newTabMark();
+  }
+  if (m !== 'ok') { o.st = 'tab-' + m; return o; }
+  try { await page.locator('[data-bmdry-nt="1"]').first().click({ timeout: 5000 }); } catch (e) { if (e instanceof Stop) throw e; o.st = 'tab-click'; return o; }
+  R.dry.allowed_clicks.push('new-benef-tab');
+  let a = null; for (let w = 0; w < 12 && !(a = await vis(NB.acct)); w++) await sleep(400);
+  if (!a) { o.st = 'no-field'; return o; }
+  const b0 = blockedN();
+  const put = async (sel, lbl, v, d) => { const l0 = await vis(lbl); if (l0) await l0.click({ timeout: 3000 }).catch(() => {}); const l = await vis(sel); if (!l) return false;
+    if (!(await l.isEditable().catch(() => false))) return false; await l.focus(); await l.fill(''); await l.pressSequentially(v, { delay: d }); await page.keyboard.press('Tab'); await page.waitForLoadState('networkidle', { timeout: 6000 }).catch(() => {}); await sleep(700); return true; };
+  try {
+    if (!(await put(NB.acct, NB.acctLbl, N.cleanAcct(tx.benef.acct), 45))) { o.st = 'acct-locked'; return o; }
+    for (let w = 0; w < 8 && !(await vis(NB.name)); w++) await sleep(400);
+    if (blockedN() > b0) { o.st = 'acct-check-blocked'; return o; }   // البنك طلب تحقق بطلب كتابة والحارس منعه ⇒ مش هنخمّن: وقوف (المسار اتسجّل في net)
+    if (!(await put(NB.name, NB.nameLbl, String(tx.benef.name || '').replace(/\s+/g, ' ').trim(), 30))) { o.st = 'name-locked'; return o; }
+  } catch (e) { if (e instanceof Stop) throw e; o.st = 'type-err'; return o; }
+  const c = await newBenefCheck(tx); o.chk = c; o.st = c.why || 'ok';
+  return o;
+}
+// (943 · مراجعة) حساب الخصم المعروض في الفورم **دلوقتي** (فتح تاب «مستفيد جديد» ممكن يرجّعه لحساب تاني، وشاشة المراجعة ما بتعرضوش) ⇒ { bad: '' | other | unread | same }
+//  مستفيد مش متسجّل: لازم يتقرا وآخر 4 تطابق، وإلا وقوف · المسجّل: وقوف بس لو حساب تاني للشركة ظاهر مكانه (ما اتقراش ⇒ يتسجّل ونكمّل زي الأول) — BM_TF_ACCTCHK=0 يوقف وقوف المسجّل بس
+async function senderCheck(tx, at) {
+  const nw = isNew(tx); let r = { st: 'none', own: false }, how = '';
+  for (let w = 0; w < (nw ? 4 : 1); w++) {
+    if (w) await sleep(500);
+    const g = await page.evaluate(([B, F, X]) => {
+      const vis = (e) => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length), op = [...document.querySelectorAll(B)].find(vis), fm = [...document.querySelectorAll(F)].find(vis);
+      const o = { box: '', form: fm ? String(fm.innerText || '') : '', ask: false };
+      if (op) {   // أكبر حاوية للزرار مفيهاش المستفيد ولا المبلغ
+        let c = op; for (let p = op.parentElement; p && p !== document.body && !p.querySelector(X); p = p.parentElement) c = p;
+        o.box = String(c.innerText || '') + '\n' + [...c.querySelectorAll('input')].filter(vis).map((e) => e.value || '').join('\n'); o.ask = /حدد\s*حساب/.test(op.innerText || '');
+      }
+      return o;
+    }, [REC.acctBtn, REC.details, [REC.benBtn, NB.tab, NB.acct, NB.name, REC.amount, REC.cont].join(', ')]).catch(() => null);
+    if (!g) continue;
+    const p = { from: tx.from, own: (DRY_ACCTS || []).map((a) => a.no), benef: tx.benef && tx.benef.acct };
+    r = N.senderShown(g.box, { ...p, strict: true }); how = 'box';
+    if (r.st === 'none' && g.form && !g.ask) { r = N.senderShown(g.form, p); how = 'form'; }
+    if (r.st !== 'none') break;
+  }
+  (R.dry.acct_shown = R.dry.acct_shown || []).push({ at, st: r.st, how });
+  const bad = r.st === 'ok' ? '' : nw ? (r.st === 'none' ? 'unread' : r.st === 'same' ? 'same' : 'other') : r.st === 'other' && r.own && how === 'box' && env.BM_TF_ACCTCHK !== '0' ? 'other' : '';
+  if (bad) log('sender account check (' + at + '): ' + bad);
+  return { bad, st: r.st };
+}
 // (929) شروط خانة السبب (المحلي): النوع (قايمة/نص) + الاختيارات + maxlength/minlength/pattern + required + نص المساعدة/التحقق جنبها — من غير قيم مكتوبة ومن غير أي طلب
 async function reasonRules(c) {
   const r = await ctl(c).evaluate((e) => {
@@ -1005,7 +1086,12 @@ async function dryRun(tx, base) {
   // ② المستفيد (اللقب/الاسم/آخر 4) — بعد اختيار الحساب الخانات ممكن تتغيّر ⇒ نقرا تاني
   cs = await controls();
   const cb = find(cs, /مستفيد|المستفيد|إلى|الى\s*حساب|to\s*account|toAccount|beneficiar|credit|payee/i, true);
-  if (cb) { const b = tx.benef || {}; const r = await pickIn(cb, [[b.nick, 2], [b.name, 2], [tail(b.acct), 3]], 'benef'); st('benef', r.st, { n: r.n, how: r.how }); }
+  if (isNew(tx)) {   // (943) 📒 مش متسجّل في البنك
+    const r = tx.kind === 'ibm' ? await fillNewBenef(tx) : { st: 'ach-off' }; st('benef', r.st === 'ok' ? 'ok' : 'new-' + r.st, { how: 'new' });
+    if (r.st !== 'ok') { await shot('benef'); R.dry.form = await page.evaluate(D.readFormShape).catch(() => null); st('stop', 'benef-new-' + r.st); R.dry.halt = 'benef-new-' + r.st; return true; }
+    const sc = await senderCheck(tx, 'new-benef'); if (sc.bad) { await shot('benef'); st('stop', 'account-changed'); R.dry.halt = 'account-changed:' + sc.bad; return true; }   // التاب رجّع حساب الخصم لحساب تاني؟
+  }
+  else if (cb) { const b = tx.benef || {}; const r = await pickIn(cb, [[b.nick, 2], [b.name, 2], [tail(b.acct), 3]], 'benef'); st('benef', r.st, { n: r.n, how: r.how }); }
   else {
     const r = await pickBenefV2(tx); st('benef', r.st, { n: r.n, how: r.via, search: r.search });   // (929) المستفيدين المسجلين ⇒ بحث ⇒ اختار
     if (r.st !== 'ok' && r.via === 'picker') {   // (932) المستفيد ما اتثبّتش ⇒ وقوف نضيف قبل المبلغ و«استمر»
@@ -1050,6 +1136,8 @@ async function dryRun(tx, base) {
   await shot('filled');
   R.dry.form = await page.evaluate(D.readFormShape).catch(() => null);
   if (!R.dry.pre.ok) { st('stop', 'form-not-ready'); R.dry.halt = 'form-not-ready'; return true; }
+  if (isNew(tx)) { const c = await newBenefCheck(tx); R.dry.new_benef.chk2 = c; if (c.why) { st('stop', 'benef-new-' + c.why); R.dry.halt = 'benef-new-' + c.why; return true; } }   // (943) لسه زي ما كتبناهم؟
+  { const sc = await senderCheck(tx, 'filled'); if (sc.bad) { st('stop', 'account-changed'); R.dry.halt = 'account-changed:' + sc.bad; return true; } }
   { const c = await findExact(D.DRY_CONTINUE); R.dry.continue = c ? { found: true, enabled: !c.dis, type: c.type || undefined } : { found: false }; }   // (929) «استمر» بنقرا حالته بس
   if (R.dry.form) R.dry.deny_buttons = R.dry.form.buttons.filter((b) => D.clickDenied(b.t + ' ' + b.type).deny).map((b) => b.t).slice(0, 10);
   // ⛔ هنا التجربة بتقف: مفيش ضغطة على «التالي/تأكيد/إرسال/طلب رمز» ولا أي طلب كتابة
@@ -1174,6 +1262,15 @@ function amtIn(t, amt) {
   const f = a.toFixed(2), whole = f.endsWith('.00'), v = whole ? f.slice(0, -3) : f.replace(/0$/, '');
   return new RegExp('(^|[^\\d.])' + v.replace('.', '\\.') + (whole ? '(?:\\.0+)?' : '0*') + '(?!\\d|\\.\\d)').test(s);
 }
+// (943) المراجعة لمستفيد مش متسجّل: نص شاشة المراجعة نفسها بس (أقرب حاوية لزرار التأكيد فيها أرقام) ⇒ مطابقة أشد (tf_newbene)
+async function readReviewNew(tx) {
+  const t = await page.evaluate((S) => { const vis = (e) => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length), b = [...document.querySelectorAll(S)].find(vis);
+    const c = b && b.closest('bm-legacy-stepper, lib-transfer-inside-bm'); return String((c || document.body).innerText || ''); }, REC.confirm).catch(() => '');
+  const ar = (R.dry && R.dry.acct_rec) || {}, stA = ((R.dry && R.dry.steps) || []).find((x) => x.s === 'account') || {}, sh = ((R.dry && R.dry.acct_shown) || []).slice(-1)[0] || {};
+  const r = N.reviewNew(t, { acct: tx.benef.acct, name: tx.benef.name, nick: tx.benef.nick, from: tx.from, amount: tx.amount, own: (DRY_ACCTS || []).map((a) => a.no), formOk: ar.st === 'ok' && ar.how === 'tail' && stA.st === 'ok' && sh.st === 'ok' && /^continue/.test(sh.at), nameOpt: env.BM_TF_NEWNAME === '0' });
+  if (r.fees === Number(tx.amount)) r.fees = null;   // مبلغ الطلب نفسه ما يدخلش التقرير
+  r.runs = runsMasked(t); return r;
+}
 const numAfter = (t, rx) => { const m = rx.exec(t.replace(/,/g, '')); if (!m) return null; const v = Number(m[m.length - 2] || m[m.length - 1]); return isFinite(v) ? v : null; };
 async function readReview(tx) {
   const t = await pageText(), b = tx.benef || {}, norm = (s) => String(s || '').replace(/\s+/g, '').toLowerCase(), tn = norm(t);
@@ -1249,6 +1346,8 @@ async function uiSubmit(tx, base, cut) {
   //  ⇒ مفيش أي أثر ⇒ محاولة تانية واحدة (تركيز على الزرار + Enter) ⇒ وإلا سبب واضح بدل review-not-found
   await page.evaluate(() => { const a = document.activeElement; if (a && a !== document.body && a.blur) a.blur(); }).catch(() => {});
   await sleep(700);
+  if (isNew(tx)) { const c = await newBenefCheck(tx); if (c.why) return { st: 'failed', why: 'benef-new-' + c.why }; }   // (943) آخر فحص قبل الضغطة
+  { const sc = await senderCheck(tx, 'continue'); if (sc.bad) return { st: 'failed', why: 'account-changed:' + sc.bad }; }
   const u0 = await page.evaluate(() => location.pathname + location.hash).catch(() => ''), n0 = API_SEQ.length;
   const c1 = await subClick(D.DRY_CONTINUE, 'continue', REC.cont);
   if (c1.st !== 'ok') return { st: 'failed', why: 'continue-' + c1.st };
@@ -1264,6 +1363,7 @@ async function uiSubmit(tx, base, cut) {
         SUB.clicks.continue2 = 1; const l2 = page.locator('[data-bmdry-b="1"]').first();
         const info = await l2.evaluate(D.elemInfo).catch(() => null);
         if (SUB_DENY_CLICK.test(JSON.stringify(info || ''))) { R.tx.refused = 'continue2'; throw new DryRefuse('continue2', 'sub-deny'); }
+        { const sc = await senderCheck(tx, 'continue2'); if (sc.bad) return { st: 'failed', why: 'account-changed:' + sc.bad }; }
         const n1 = API_SEQ.length;
         try { await l2.focus({ timeout: 3000 }); await page.keyboard.press('Enter'); R.tx.clicks = { ...(R.tx.clicks || {}), continue2: 'enter' }; log('sub continue retry via Enter'); }
         catch (e) { if (e instanceof Stop) throw e; R.tx.clicks = { ...(R.tx.clicks || {}), continue2: 'err' }; }
@@ -1280,7 +1380,9 @@ async function uiSubmit(tx, base, cut) {
     }
   }
   await shot('review');
-  const rv = await readReview(tx); R.tx.review = rv;
+  const rv0 = isNew(tx) ? await readReviewNew(tx) : await readReview(tx), { shown: nmShown, ...rv } = rv0; R.tx.review = rv;   // الاسم المختلف ما يدخلش التقرير/السجل — لصاحب الطلب بس (bm_tx_out.err)
+  if (!rv.ok && rv.mode === 'new' && rv.why.join() === 'benef-name') { await subBack('benef-name'); const w = 'benef-name:' + rv.name; return { st: 'failed', why: w, err: nmShown ? w + ':' + nmShown : w }; }
+  if (!rv.ok && rv.mode === 'new') { await subBack('mismatch'); return { st: 'failed', why: 'review-mismatch:' + rv.why.join('+') }; }
   if (!rv.ok) { await subBack('mismatch'); return { st: 'failed', why: 'review-mismatch:' + ['amount', 'acct', 'benef'].filter((k) => !rv[k]).map((k) => (k === 'acct' && rv.acct_other ? 'acct-other' : k)).concat(rv.total_ok === false ? ['total'] : []).join('+') }; }
   // ② «تأكيد» (مرة) ⇒ خانة الرمز
   SUB.stage = 'confirm'; curPage = 'sub-confirm';
@@ -1298,7 +1400,7 @@ async function uiSubmit(tx, base, cut) {
   if (!s1.ok) { await subBack('otp-wait-refused'); return { st: 'failed', why: String(s1.err || 'state').slice(0, 30), noState: true }; }
   log('waiting for OTP (soft token)');
   const otp = await waitOtp();
-  if (!otp) { await subBack('no-otp'); return R.otp.stop ? { st: 'cancelled', why: R.otp.stop, noState: true } : { st: 'otp-timeout', why: 'otp-timeout' }; }
+  if (!otp) { await subBack('no-otp'); return R.otp.stop ? { st: /^benef-/.test(R.otp.stop) ? 'failed' : 'cancelled', why: R.otp.stop, noState: true } : { st: 'otp-timeout', why: 'otp-timeout' }; }
   if (!/^[0-9]{6,8}$/.test(otp)) { await subBack('otp-format'); return { st: 'failed', why: 'otp-format' }; }
   curPage = 'sub-otp';
   try {
@@ -1466,7 +1568,7 @@ async function waitOtp() {
     const r = await rpc('bm_otp_take', { p_job: JOB }); R.otp.polls++;
     const d = r.data || {};
     if (d.ok && d.otp) { const v = String(d.otp); addSecret(v); R.otp.got = true; R.otp.s = Math.round((Date.now() - t0) / 1000); return v; }
-    if (d.ok === false) { R.otp.stop = String(d.err || 'err').slice(0, 20) + (d.st ? ':' + String(d.st).slice(0, 20) : ''); return null; }   // اتلغى / المفتاح اتقفل / الحالة اتغيّرت
+    if (d.ok === false) { R.otp.stop = String(d.err || 'err').slice(0, 20) + (d.st && !/^benef-/.test(d.err) ? ':' + String(d.st).slice(0, 20) : ''); return null; }   // اتلغى / المفتاح اتقفل / الحالة اتغيّرت
     await sleep(2000);
   }
   R.otp.got = false; R.otp.s = Math.round((Date.now() - t0) / 1000);
@@ -1512,7 +1614,8 @@ async function main() {
   const user = String(cfg.user || ''), pw = String(cfg.pw || ''); cfg.user = null; cfg.pw = null; addSecret(user); addSecret(pw);
   const tx = cfg.tx || null;
   if (tx) { if (R.dry) R.dry.kind = tx.kind; SHOT_SEC = [user, tx.from, String(tx.amount), Number(tx.amount).toFixed(2), Number(tx.amount).toLocaleString('en-US'), tx.reason, ...(tx.benef ? [tx.benef.acct, tx.benef.nick, tx.benef.name] : [])].map((x) => String(x == null ? '' : x).trim()).filter((x) => x.length >= 3); }
-  if (tx) { addSecret(tx.from); addSecret(String(tx.amount)); addSecret(Number(tx.amount).toFixed(2)); if (tx.benef) for (const k of ['acct', 'id', 'nick', 'name']) addSecret(tx.benef[k]); if (tx.reason) addSecret(tx.reason); }
+  if (tx) { addSecret(tx.from); addSecret(String(tx.amount)); addSecret(Number(tx.amount).toFixed(2)); if (tx.benef) for (const k of ['acct', 'id', 'nick', 'name']) addSecret(tx.benef[k]); if (tx.reason) addSecret(tx.reason);
+    if (tx.benef) for (const x of N.acctForms(tx.benef.acct)) { addSecret(x); SHOT_SEC.push(x); } }   // (943) الآيبان ورقم الحساب شكلين لنفس السر
   { const sw = await waitSyncFree(cfg.login_id);   // (935) قبل الدخول للبنك
     if (sw.polls > 1 || sw.err || sw.busy) R.sync_wait = sw;
     if (sw.busy) {
@@ -1566,7 +1669,8 @@ async function main() {
     // (761) 🧪 التجربة الجافة: فتح الشاشة + التعبئة + وقوف قبل التأكيد (من غير OTP ولا تقديم ولا تغيير حالة الطلب)
     if (R.mode === 'dry') {
       curPage = 'dry';
-      const okForm = await dryRun(tx, base);
+      if (tx.benef.src === 'local') { const n0 = tx.kind !== 'ibm' ? 'ach-off' : env.BM_TF_NEWBENE === '0' ? 'newbene-off-env' : N.newBeneBad(tx.benef) ? 'benef-new-bad-' + N.newBeneBad(tx.benef) : rows.some((b) => b.kind === 'ibm' && N.acctNum(b.acct) === N.acctNum(tx.benef.acct)) ? 'benef-linked' : ''; if (n0) R.dry.halt = n0; }   // (943)
+      const okForm = R.dry.halt ? true : await dryRun(tx, base);
       if (!okForm) { st = 'failed'; stop = 'dry-no-form'; }
       else if (R.dry.halt) { st = 'stopped'; stop = 'dry-' + R.dry.halt; }   // (929b) مثلاً dry-account-no-match
     }
@@ -1575,7 +1679,11 @@ async function main() {
       curPage = 'tx';
       const UI = !!(tx && SUBMIT[tx.kind] && !SUBMIT[tx.kind].ep);   // (930) مفيش مسار API متسجّل ⇒ التقديم من الشاشة (الاختبارات القديمة بمسار وهمي بتفضل على الـAPI)
       const cap = Number(cfg.cap) > 0 ? Number(cfg.cap) : 200000;
-      const why0 = !tx || !tx.benef ? 'no-tx' : !rows.some((b) => b.kind === tx.benef.kind && b.id === tx.benef.id && b.acct === tx.benef.acct) ? 'benef-not-in-bank'
+      const nb = tx && tx.benef && tx.benef.src === 'local';   // (943)
+      const why0 = !tx || !tx.benef ? 'no-tx' : tx.kind === 'ach' && env.BM_TF_ACH !== '1' ? 'ach-off-env'   // بنك تاني: مستني تسجيل الشاشة (docs/BM_REC_GUIDE_943.md)
+        : nb && (tx.kind !== 'ibm' || tx.benef.kind !== 'ibm') ? 'ach-off' : nb && env.BM_TF_NEWBENE === '0' ? 'newbene-off-env' : nb && !UI ? 'newbene-ui-only' : nb && N.newBeneBad(tx.benef) ? 'benef-new-bad-' + N.newBeneBad(tx.benef)
+        : nb && rows.some((b) => b.kind === 'ibm' && N.acctNum(b.acct) === N.acctNum(tx.benef.acct)) ? 'benef-linked'   // اتسجّل في البنك ⇒ نستخدم المسجّل
+        : !nb && !rows.some((b) => b.kind === tx.benef.kind && b.id === tx.benef.id && b.acct === tx.benef.acct) ? 'benef-not-in-bank'
         : UI ? (!SUBMIT[tx.kind] ? 'kind' : env.BM_TF_SUBMIT !== '1' ? 'submit-off-env' : cfg.submit_on !== true ? 'submit-off' : !(Number(tx.amount) > 0 && Number(tx.amount) <= cap) ? 'cap' : '')
         : submitReady(tx.kind, cfg.submit_on === true);
       R.tx.ui = UI;
@@ -1587,7 +1695,7 @@ async function main() {
           const r = await uiSubmit(tx, base, cut);
           R.tx.st = r.st === 'otp-timeout' ? 'otp-timeout' : r.st; R.tx.why = r.why || ''; R.tx.writes = SUB.writes;
           if (r.st === 'submitted') { R.tx.has_ref = !!r.ref; const s2 = await txState('submitted', r.ref || '', ''); if (!s2.ok) R.tx.state_err = String(s2.err || '').slice(0, 30); }
-          else if (!r.noState) await txState(r.st === 'unknown' ? 'unknown' : 'failed', '', r.why || r.st);
+          else if (!r.noState) await txState(r.st === 'unknown' ? 'unknown' : 'failed', '', r.err || r.why || r.st);
           txFinal = R.tx.st;
         } else {
         const s1 = await txState('otp_wait', '', '', cut ? { cutoff: cut } : null);

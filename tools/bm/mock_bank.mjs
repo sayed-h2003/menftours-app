@@ -308,9 +308,12 @@ export function startMock({ mode = 'ok', kind = 'explore', pages = [], forms } =
 export const TSECRET = {
   user: 'makerUser_K2p', pw: 'Mk-Secret-7741!', token: 'tok_tf_5c1e9a77d02b44e1', cif: '7712345', from: '1002003004005',
   ibmAcct: '1002003004777', ibmNick: 'مورد الفندق السري', ibmName: 'Supplier SecretName', achAcct: 'EG12000300040005000600070008', achName: 'Local SecretBank Co',
+  newIban: 'EG160002010000100200300400999', newAcct: '1002003004009991', newName: 'New SecretVendor LLC', newNick: 'مورد جديد سري',   // (943) مستفيد مش متسجّل — بيتحسبوا تحت
   amount: 15750.25, reason: 'دفعة فندق سرية', otp: '583920', ref: 'BMREF-99887766',
 };
 const T = TSECRET;
+{ const b = '0002' + '0100' + '0' + T.newAcct; let m = 0; for (const c of b + '141600') m = (m * 10 + Number(c)) % 97; T.newIban = 'EG' + String(98 - m).padStart(2, '0') + b; }   // (943) رقم تحقق صح لحساب اصطناعي
+const benefNew = (sc) => ({ id: 'L~77', src: 'local', kind: sc.kind || 'ibm', acct: sc.newPlain ? T.newAcct : sc.newLinked ? T.ibmAcct : T.newIban, nick: T.newNick, name: T.newName, bank_code: '0002', cur: 'EGP' });
 const TF_APP = `<!doctype html><html><head><meta charset="utf-8"></head><body><div id="app"></div><script>
 const tok = () => sessionStorage.getItem('t');
 const api = (m, p, b) => fetch(p, { method: m, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok() }, body: b ? JSON.stringify(b) : undefined }).then(r => r.json()).catch(() => ({}));
@@ -515,7 +518,8 @@ function realForm(main, SR, H, trace) {
     + '<trx-transfer-bm-details><div>'
     + '<div class="d1"><div id="trx-btn-select-credit-acc" role="button" tabindex="0"><div>حدد حساب المرسل منه</div></div><span id="asel"></span></div>'
     + '<div class="d2"><div class="tabs"><div id="bm-tab-header-1" role="tab"><div>من المستفيدين</div></div><div id="bm-tab-header-2" role="tab"><div>مستفيد جديد</div></div></div>'
-    + '<div id="bm-tab-content-1"><button id="trx-btn-select-debit-acc" type="button" aria-label="اختار من المستفيدين">المستفيدين المسجلين</button> <span id="bsel"></span></div></div>'
+    + '<div id="bm-tab-content-1"><button id="trx-btn-select-debit-acc" type="button" aria-label="اختار من المستفيدين">المستفيدين المسجلين</button> <span id="bsel"></span></div>'
+    + '<div id="bm-tab-content-2" style="display:none"><trx-inside-new-bene><div id="accountNumber-input"><label>رقم الحساب / الآيبان</label><input id="accountNumber" type="text"><div class="ae"></div></div><div id="trx-beneficiariesName-input"><label>اسم المستفيد</label><input id="beneficiariesName" type="text"></div></trx-inside-new-bene></div></div>'
     + '<div class="d3"><div id="transfers-amount-input"><div><div><label for="amount">المبلغ</label></div><input id="amount" formcontrolname="amount" type="text" inputmode="decimal"></div></div></div>'
     + '<div class="d4"><div id="trx-reason-input"><div><div><label>سبب التحويل (اختياري)</label></div><input type="text"></div></div></div>'
     + '<div class="d5"><fieldset><legend>موعد التحويل</legend><label class="bm-radio"><div class="circle radio-unchecked" style="display:inline-block;width:16px;height:16px;border:1px solid #333;border-radius:50%"><span class="dot"></span></div><p>الان</p></label><label class="bm-radio"><div class="circle radio-unchecked" style="display:inline-block;width:16px;height:16px;border:1px solid #333;border-radius:50%"><span class="dot"></span></div><p>جدولة</p></label></fieldset></div>'
@@ -529,7 +533,21 @@ function realForm(main, SR, H, trace) {
   rads[0].onclick = () => { sel.now = true; sel.later = false; drawRad(); const e = document.querySelector('.d5 .error-message'); if (e) e.remove(); };
   rads[1].onclick = () => { sel.later = true; sel.now = false; drawRad(); };
   drawRad();
-  H('bm-tab-header-2').onclick = () => trace('newbenef');
+  // (943) SR.newb: التاب شغال (زي التسجيل) — من غيره الضغط عليه فخ زي الأول
+  const NW = SR.newb || null; let isNew = false;
+  const tabs = (n) => { isNew = n === 2; H('bm-tab-content-1').style.display = isNew ? 'none' : ''; H('bm-tab-content-2').style.display = isNew ? '' : 'none'; };
+  // (943 · مراجعة) حساب الخصم بيرجع لحساب تاني من غير ما المراجعة تعرضه: acctReset (ظاهر في الفورم) · acctBlank (العرض اتمسح) · acctLate (بعد المبلغ) · SR.benReset (بعد اختيار المسجّل) · SR.acctHide (الفورم ما بيعرضش الحساب أصلاً)
+  const otherAcc = (blank) => { const o = accs.find((a) => a.accountNumber !== sel.a); if (!o) return; sel.a = o.accountNumber; window.__accSel = sel.a; H('asel').textContent = blank ? '' : mask(sel.a); };
+  H('bm-tab-header-1').onclick = () => tabs(1);
+  H('bm-tab-header-2').onclick = () => { if (!NW) return trace('newbenef'); trace('tab-new'); tabs(2); if (NW.acctReset || NW.acctBlank) otherAcc(NW.acctBlank); };
+  if (NW) {
+    H('accountNumber').addEventListener('change', () => { const v = H('accountNumber').value; document.querySelector('.ae').innerHTML = NW.reject ? '<div class="error-message">رقم الحساب غير صحيح</div>' : '';
+      if (NW.precheck) api('POST', '/api/corporate/inside-transfer/validate-account', { a: 1 });
+      if (NW.lockName) H('beneficiariesName').readOnly = true; });
+    if (NW.eatAcct) H('accountNumber').maxLength = 16;
+    if (NW.acctLate) H('amount').addEventListener('change', () => otherAcc());
+    if (NW.dropAcct) H('amount').addEventListener('change', () => { H('accountNumber').value = ''; });
+  }
   let mode = '', accs = [], bens = [];
   const panel = (on) => { H('spR').style.display = on ? 'block' : 'none'; H('bkR').style.display = on ? 'block' : 'none'; if (!on) H('from-account-list-search-input').value = ''; };
   H('legacy-side-panel-close').onclick = () => panel(false);
@@ -543,24 +561,31 @@ function realForm(main, SR, H, trace) {
   H('from-account-list-search-input').addEventListener('input', drawL);
   H('trx-btn-select-credit-acc').onclick = () => { mode = 'a'; H('spT').textContent = 'من'; panel(true);
     api('GET', '/api/corporate/account/debit-account-summary/7712345').then((j) => { accs = j.data || []; drawL(); }); };
-  H('spL').addEventListener('click', (e) => { if (mode !== 'a') return; const r = e.target.closest('.acc-item'); if (!r) return; sel.a = accs[+r.dataset.k].accountNumber; window.__accSel = sel.a; H('asel').textContent = mask(sel.a); panel(false); });
+  H('spL').addEventListener('click', (e) => { if (mode !== 'a') return; const r = e.target.closest('.acc-item'); if (!r) return; sel.a = accs[+r.dataset.k].accountNumber; window.__accSel = sel.a; H('asel').textContent = SR.acctHide ? '' : mask(sel.a); panel(false); });
   H('trx-btn-select-debit-acc').onclick = () => { mode = 'b'; H('spT').textContent = 'المستفيدين'; panel(true);
     api('GET', '/api/corporate/non-financial/beneficiaries/transfer/7712345').then((j) => {
       bens = [{ nm: 'مورد تاني', no: '1002003001234' }, { nm: 'شركة النقل', no: '1002003005678' }].concat((j.wibBeneficiaries || []).map((b) => ({ nm: b.beneficiaryNickName || b.beneficiaryName, no: String(b.beneficiaryAccountNumber), hidden: true }))); drawL(); }); };
   // الصف بيختار على pointerdown والدرج بيتقفل فوراً (الضغطة نفسها ما بتوصلش لأي عنصر — زي اللي حصل في التسجيل)
-  H('spL').addEventListener('pointerdown', (e) => { if (mode !== 'b') return; const r = e.target.closest('.bene-item'); if (!r) return; const b = bens[+r.dataset.k]; sel.b = b; window.__benSel = b.nm + ' ****' + b.no.slice(-4); H('bsel').textContent = window.__benSel; panel(false); });
+  H('spL').addEventListener('pointerdown', (e) => { if (mode !== 'b') return; const r = e.target.closest('.bene-item'); if (!r) return; const b = bens[+r.dataset.k]; sel.b = b; window.__benSel = b.nm + ' ****' + b.no.slice(-4); H('bsel').textContent = window.__benSel; panel(false); if (SR.benReset) otherAcc(); });
   const fErr = (on) => { let e = document.querySelector('.d5 .error-message'); if (on && !e) document.querySelector('.d5').insertAdjacentHTML('beforeend', '<div class="error-message">هذا الحقل مطلوب</div>'); if (!on && e) e.remove(); };
+  // (943) شكل المستفيد في المراجعة: full (زي ما اتكتب) · acct16 (رقم الحساب بس) · spaced · mask (آخر 4) · name (الاسم بس) · wrong (حساب تاني بنفس آخر 4) · extra (الصح + حساب تالت)
+  //  nm: diff (اسم تاني) · none (من غير اسم) · order (ترتيب/مسافات/أحرف مختلفة)
+  const newTo = (a, n0) => { const n = NW.nm === 'diff' ? 'Another Holder Co' : NW.nm === 'none' ? '' : NW.nm === 'order' ? n0.toUpperCase().split(' ').reverse().join('  ') : n0;
+    const d = a.slice(-16), w = d.slice(0, 5) + (d[5] === '7' ? '8' : '7') + d.slice(6), v = NW.rv || 'full';
+    return n + ' — ' + (v === 'acct16' ? d : v === 'spaced' ? a.match(/.{1,4}/g).join(' ') : v === 'mask' ? '**** **** ' + d.slice(-4) : v === 'name' ? '' : v === 'wrong' ? w : v === 'extra' ? a + '</p><p>حساب: ' + w : a); };
   const money = (v) => Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   H('btn-details-submit').onclick = () => {
     const amt = Number(String(H('amount').value).split(',').join(''));
-    if (!sel.a || !sel.b || !(amt > 0)) { trace('cont-invalid'); return; }
+    const nA = isNew ? H('accountNumber').value.trim() : '', nN = isNew ? H('beneficiariesName').value.trim() : '';
+    if (!sel.a || !(isNew ? nA && nN : sel.b) || !(amt > 0)) { trace('cont-invalid'); return; }
     if (!sel.now && !sel.later) { fErr(true); trace('cont-invalid'); return; }   // «الان» مش مختار ⇒ خطأ من غير اسم خانة (زي continue-invalid:field)
     trace('cont');
-    api('POST', '/api/corporate/inside-transfer/validate', { amount: 1 }).then((j) => {
+    api('POST', '/api/corporate/inside-transfer/validate', { amount: 1, newb: isNew }).then((j) => {
+      if (isNew && NW.rejectAfter) { document.body.insertAdjacentHTML('beforeend', '<div role="alert" class="alert">الحساب غير موجود</div>'); return; }
       H('stepD').style.display = 'none'; const R = H('stepR'); R.style.display = '';
       // (938) شكل مراجعة #557: من غير حساب المرسل + رقم مرجع 19 + التاريخ (rvNoAcct) · rvOtherAcct = حساب تاني للشركة ظاهر بدل حساب المرسل
       const rvFrom = SR.rvOtherAcct ? '<p>من حساب: **** 0111</p>' : SR.rvNoAcct ? '<p>رقم العملية: 1234567890123450205</p><p>التاريخ: 23-12-2026</p>' : '<p>من حساب: ' + mask(sel.a) + '</p>';
-      R.innerHTML = '<h3>مراجعة التحويل</h3>' + rvFrom + '<p>إلى: ' + window.__benSel + '</p><p>المبلغ: ' + money(amt + (SR.amtOff || 0)) + ' EGP</p><p>الرسوم: ' + money(j.fees || 0) + ' EGP</p>'
+      R.innerHTML = '<h3>مراجعة التحويل</h3>' + rvFrom + '<p>إلى: ' + (isNew ? newTo(nA, nN) : window.__benSel) + '</p>' + (SR.rvAmt === 'fees' ? '<p>' + money(5000) + ' EGP</p><p>الرسوم: ' + money(amt) + ' EGP</p>' : SR.rvAmt === 'plain' ? '<p>' + money(amt) + ' EGP</p><p>الرسوم: ' + money(j.fees || 0) + ' EGP</p>' : '<p>المبلغ: ' + money(amt + (SR.amtOff || 0)) + ' EGP</p><p>الرسوم: ' + money(j.fees || 0) + ' EGP</p>')
         + '<button id="transfer-review-make-tansfer" type="button"><span>تنفيذ التحويل</span></button>';
       H('bm-stepper-back-btn-label').onclick = () => { trace('back'); if (!H('cfd')) document.body.insertAdjacentHTML('beforeend', '<div id="cfd" role="dialog" style="position:fixed;top:40%;left:40%;background:#fff;z-index:99"><button id="confirmation-confirm-btn" type="button">نعم، أريد الإلغاء</button></div>');
         H('confirmation-confirm-btn').onclick = () => { trace('back-yes'); H('cfd').remove(); R.style.display = 'none'; H('stepD').style.display = ''; }; };
@@ -613,6 +638,7 @@ export function startTransferMock(sc = {}) {
         const k = sc.kind || 'ibm';
         const benef = k === 'ibm' ? { id: 'B-IBM-1', kind: 'ibm', acct: T.ibmAcct, nick: T.ibmNick, name: T.ibmName, bank_code: '0002', cur: 'EGP' }
           : { id: 'B-ACH-2', kind: 'ach', acct: T.achAcct, nick: '', name: T.achName, bank_code: '0003', cur: 'EGP' };
+        if (sc.local) Object.assign(benef, benefNew(sc));
         return send(200, { ok: true, id: jb.p_job, mode: sc.dryMode || 'dry', login_id: 1, base: `http://127.0.0.1:${srv.address().port}/bm/login`, user: T.user, pw: T.pw, submit_on: sc.submitOn !== false,
           tx: { id: 5, kind: k, amount: T.amount, cur: 'EGP', reason: sc.noReason ? '' : T.reason, from: sc.fromOther ? '1009998887771' : T.from, benef } });
       }
@@ -621,6 +647,7 @@ export function startTransferMock(sc = {}) {
         const k = sc.kind || 'ibm';
         const benef = k === 'ibm' ? { id: 'B-IBM-1', kind: 'ibm', acct: T.ibmAcct, nick: T.ibmNick, name: T.ibmName, bank_code: '0002', cur: 'EGP' }
           : { id: 'B-ACH-2', kind: 'ach', acct: T.achAcct, nick: '', name: T.achName, bank_code: '0003', cur: 'EGP' };
+        if (sc.local) Object.assign(benef, benefNew(sc));
         if (sc.benefMissing) benef.id = 'B-GONE-9';
         return send(200, { ok: true, id: jb.p_job, mode: sc.mode || 'tx', login_id: 1, base: `http://127.0.0.1:${srv.address().port}/bm/login`, user: T.user, pw: sc.badPw ? 'wrong-pw-x' : T.pw, submit_on: sc.submitOn !== false,
           ...(sc.cap ? { cap: sc.cap } : {}), tx: sc.mode === 'benef' ? null : { id: 5, kind: k, amount: T.amount, cur: 'EGP', reason: sc.noReason ? '' : T.reason, from: T.from, benef } });
@@ -631,6 +658,7 @@ export function startTransferMock(sc = {}) {
         if (jb.p_status === 'otp_wait' && sc.otp) setTimeout(() => { st.otpReady = 1; }, sc.otpDelay || 2500);
         return send(200, { ok: true });
       }
+      if (fn === 'bm_otp_take' && sc.takeRefuse) { st.takes++; return send(200, { ok: false, err: sc.takeRefuse, st: 'failed' }); }
       if (fn === 'bm_otp_take') {
         st.takes++;
         if (sc.cancel && st.takes >= 2) return send(200, { ok: false, err: 'state', st: 'cancelled' });
