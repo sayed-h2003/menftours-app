@@ -70,7 +70,7 @@ public sealed class CloudSync
                 rightsDone = await PullRightsAsync(src, ct);
                 await SetStateAsync("schema_sync", new { at = DateTime.UtcNow, ver = cloudVer, changed = ss.Changed, failed = ss.Failed, failures = ss.Failures.Take(20) });
             }
-            if (!rightsDone && (schemaDone || !await new DbInit(_cfg, _sec, _log).RightsKnownAsync())) await PullRightsAsync(src, ct);
+            if (!rightsDone) await PullRightsAsync(src, ct);   // كل مزامنة (نداء واحد): صلاحية اتسحبت أونلاين ما تفضلش مفتوحة هنا لحد تطابق البنية
             await DbInit.EnsureLocalAsync(_cfg, _sec);
             return new Result(schemaDone, seedRows, left, days, src.Calls, null, ss);
         }

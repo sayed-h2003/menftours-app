@@ -73,3 +73,12 @@ alter default privileges in schema public grant all on functions to anon, authen
 alter default privileges in schema storage grant all on tables to anon, authenticated, service_role;
 alter default privileges in schema storage grant all on functions to anon, authenticated, service_role;
 select 'bootstrap ok' as r;
+
+-- mirror_schema بيبعت الدوال والإجراءات بس ⇒ دالة التجميع الوحيدة في الواجهة (رصيد متراكم) بتتعمل هنا قبل باقي الدوال
+create or replace function public._glx_acc_f(s float8, d float8, c float8) returns float8 language sql immutable as $$ select round((coalesce(s, 0) + coalesce(d, 0) - coalesce(c, 0))::numeric, 2)::float8 $$;
+do $a$ begin
+  if to_regprocedure('public._glx_acc(double precision, double precision)') is null then
+    create aggregate public._glx_acc(float8, float8) (sfunc = public._glx_acc_f, stype = float8, initcond = '0');
+  end if;
+  grant execute on function public._glx_acc(float8, float8) to authenticated;
+end $a$;

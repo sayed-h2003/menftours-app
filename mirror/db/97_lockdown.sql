@@ -22,7 +22,7 @@ begin
   for r in select p.oid::regprocedure::text sig, p.proname::text nm, a.priv,
              array(select distinct case x.grantee when 0 then 'public' else x.grantee::regrole::text end from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x where x.grantee <> p.proowner order by 1) have
            from pg_proc p left join mirror.acl a on a.obj = 'f:' || p.oid::regprocedure::text
-           where p.pronamespace = 'public'::regnamespace and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e') loop
+           where p.pronamespace = 'public'::regnamespace and p.prokind <> 'a' and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e') loop
     want := array_remove(array[
       case when r.nm = any (pre) and (not known or coalesce(r.priv -> 'anon' ? 'EXECUTE', false)) then 'anon' end,
       case when coalesce(r.priv -> 'authenticated' ? 'EXECUTE', false) then 'authenticated' end], null);
