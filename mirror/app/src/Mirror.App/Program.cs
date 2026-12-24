@@ -204,7 +204,7 @@ sealed class MainForm : Form
         btns.Controls.Add(Theme.Btn("فحص التطابق", BtnKind.Secondary, () => _ = RunCheckAsync(), 110));
         btns.Controls.Add(Theme.Btn("نسخة احتياطية الآن", BtnKind.Secondary, () => _ = RunBackupAsync(true), 150));
         btns.Controls.Add(Theme.Btn("استرجاع نسخة…", BtnKind.Secondary, () => _ = RestoreAsync(), 120));
-        btns.Controls.Add(Theme.Btn("الإعدادات", BtnKind.Secondary, () => { using var f = new SettingsForm(_cfg, _sec, SaveSecrets); if (f.ShowDialog(this) == DialogResult.OK) { _cfg.Save(); Log("الإعدادات اتحفظت — بعض التغييرات (المنافذ) محتاجة إعادة تشغيل الخدمات"); Paint2(); } }, 100));
+        btns.Controls.Add(Theme.Btn("الإعدادات", BtnKind.Secondary, () => { using var f = new SettingsForm(_cfg, _sec, SaveSecrets); if (f.ShowDialog(this) == DialogResult.OK) { _cfg.Save(); Log("الإعدادات اتحفظت ✓"); Paint2(); } }, 100));
         btns.Controls.Add(Theme.Btn("فولدر النسخ", BtnKind.Secondary, () => { try { Directory.CreateDirectory(_cfg.BackupDirR); System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", "\"" + _cfg.BackupDirR + "\"") { UseShellExecute = true }); } catch { } }, 110));
         btns.Controls.Add(Theme.Btn("خروج", BtnKind.Secondary, () => { if (Theme.Ask(this, "تقفل البرنامج خالص؟\n\nلو قفلته، المزامنة الليلية والنسخة الاحتياطية مش هيشتغلوا لحد ما تفتحه تاني.", "خروج") == DialogResult.Yes) { _quit = true; Close(); } }, 80));
 
@@ -250,9 +250,10 @@ sealed class MainForm : Form
     /// <summary>فشل في التشغيل لازم يبان — مش سطر في السجل بس.</summary>
     void SetupFailed() { if (!_quit) Theme.Ask(this, "البرنامج ما قدرش يشغّل قاعدة البيانات على الجهاز.\n\nاقفله من «خروج» وافتحه تاني. لو اتكررت ابعت ملف mirror.log اللي جنب البرنامج للدعم (مفيش فيه بيانات ولا كلمات سر).", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning); }
     int _starting;
-    async Task StartServicesAsync()
+    async Task StartServicesAsync(bool retry = true)
     {
         if (Interlocked.Exchange(ref _starting, 1) == 1) return;
+        bool again = false;
         try
         {
             _bStart.Enabled = false;
@@ -261,6 +262,7 @@ sealed class MainForm : Form
                 Log("أول تشغيل: تهيئة Postgres المحلي (initdb)…");
                 if (!await _pg.InitAsync(_sec.MirrorPw, Path.Combine(_cfg.BaseDir, "db", "postgresql.mirror.conf"))) { SetupFailed(); return; }
             }
+            if (!_pg.Up) Npgsql.NpgsqlConnection.ClearAllPools();   // (0.3.2) اتصالات قاعدة اتقفلت قبل كده ⇒ أول أمر بعد «إيقاف ثم تشغيل» كان بيقع والبوابة ما تقومش
             if (!await _pg.StartAsync()) { SetupFailed(); return; }
             var init = new DbInit(_cfg, _sec, Log);
             if (!await init.DbExistsAsync())
@@ -289,12 +291,14 @@ sealed class MainForm : Form
                 _sched.Start();
             }
         }
+        catch (Npgsql.NpgsqlException e) when (retry && e is not Npgsql.PostgresException) { again = true; Log("الاتصال بالقاعدة اتقطع وقت التشغيل — بنحاول تاني"); }
         catch (Exception e) { Log("تشغيل الخدمات: " + e.Message); }
         finally { Interlocked.Exchange(ref _starting, 0); _bStart.Enabled = true; Paint2(); }
+        if (again && !_quit) { Npgsql.NpgsqlConnection.ClearAllPools(); await Task.Delay(2000); await StartServicesAsync(false); }
     }
     async Task StopServicesAsync()
     {
-        try { _sched?.Dispose(); _sched = null; var gw = _gw; _gw = null; if (gw != null) await gw.DisposeAsync(); _pr.Stop(); await _pg.StopAsync(); } catch (Exception e) { Log("إيقاف: " + e.Message); }
+        try { _sched?.Dispose(); _sched = null; var gw = _gw; _gw = null; if (gw != null) await gw.DisposeAsync(); _pr.Stop(); await _pg.StopAsync(); Npgsql.NpgsqlConnection.ClearAllPools(); } catch (Exception e) { Log("إيقاف: " + e.Message); }
         Paint2();
     }
     DateOnly? LastBackupDay() { var f = new BackupService(_cfg, _sec, Log).LastFile(); return f != null && DateOnly.TryParseExact(Path.GetFileNameWithoutExtension(f)[4..], "yyyy-MM-dd", out var d) ? d : null; }
@@ -465,7 +469,7 @@ sealed class MainForm : Form
         _cGw.Set(_gw == null ? St.Off : !_state.RightsKnown || _state.SqlFailed > 0 ? St.Warn : St.Ok, _gw != null ? (!_state.RightsKnown ? "شغالة · الشاشات مقفولة (صلاحياتها لسه ما وصلتش من السحابة)" : _state.SqlFailed > 0 ? $"شغالة · {_state.SqlFailed} عنصر مخطط/SQL فاشل" : "شغالة") : "واقفة",
             _cfg.LocalUrl + (_gw != null && _gw.HtmlVersion().Length > 0 ? " · واجهة " + _gw.HtmlVersion() : "") + (_online.CloudVersion.Length > 0 ? " · السحابة " + _online.CloudVersion : "") + (_state.UpdateNote.Length > 0 ? " · " + _state.UpdateNote : ""));
         _cNet.Set(_cfg.CloudUrl.Length == 0 ? St.Warn : _online.Online ? St.Ok : St.Err, _cfg.CloudUrl.Length == 0 ? "مش متضبّطة" : _online.Online ? "متصل" : "أوفلاين",
-            _cfg.CloudUrl.Length == 0 ? "افتح «الإعدادات» واكتب رابط البرنامج" : _online.Online ? "بتشتغل أونلاين زي كل يوم، ونسخة الجهاز بتتحدّث كل ليلة" + (_online.CloudVersion.Length > 0 ? " · إصدار السحابة " + _online.CloudVersion : "") : _cfg.OfflineWrites ? "التسجيل متاح على الجهاز ويُرفع عند عودة الإنترنت" : "عرض بس من بيانات الجهاز لحد ما النت يرجع");
+            _cfg.CloudUrl.Length == 0 ? "افتح «الإعدادات» واكتب رابط البرنامج" : _online.Online ? (_cfg.LiveRefresh ? "نسخة الجهاز بتتحدّث كل دقيقة" : "نسخة الجهاز بتتحدّث كل ليلة") + (_online.CloudVersion.Length > 0 ? " · إصدار السحابة " + _online.CloudVersion : "") : _cfg.OfflineWrites ? "التسجيل متاح على الجهاز ويُرفع عند عودة الإنترنت" : "عرض بس من بيانات الجهاز لحد ما النت يرجع");
         _cSync.Set(_state.LastSync.Length > 0 ? St.Ok : St.Warn, _state.LastSync.Length > 0 ? "حتى " + _state.LastSync : "لسه", _verify.Length > 0 || LiveText().Length > 0 ? string.Join(" · ", new[] { LiveText(), _verify }.Where(x => x.Length > 0)) : "لوحدها كل ليلة الساعة " + _cfg.SyncTime + "، أو أول ما تفتح الجهاز");
         var lb = LastBackupDay();
         _cBk.Set(lb == null ? St.Warn : lb == DateOnly.FromDateTime(DateTime.Now) ? St.Ok : St.Warn, lb?.ToString("yyyy-MM-dd") ?? "لسه مفيش", _cfg.BackupDirR);

@@ -42,6 +42,7 @@ async function exitApp(tag) { await ui.click('خروج'); await sleep(1500); awa
   ok('قفل البوابة: رمز/موقع غريب/منفذ مباشر', ...security());
   for (const [f, b] of [['rpc/rw_call', { p_fn: 'x', p_args: [] }], ['demo_people', { id: 1, name: 'zz' }], ['rpc/demo_visit', {}]]) { const [st, tx] = await rpc(f, b, tok); ok('الكتابة مرفوضة: ' + f, st === 400 && JSON.parse(tx).message.includes('للعرض بس'), String(st)); }
   const cnt = async want => { const r = await rpc('rpc/demo_count', {}, tok); return r[0] === 200 && +r[1] === want; }; ok('عدد الصفوف بعد البذرة = 1200', await cnt(1200));
+  { const m = readLog().length; await ui.click('إيقاف الخدمات'); await waitLog(/Postgres اتقفل/, 60, m); await sleep(1500); const m2 = readLog().length; await ui.click('تشغيل الخدمات'); ok('إيقاف ثم تشغيل: الخدمات كلها رجعت', await waitLog(/البوابة شغالة/, 90, m2)); await sleep(1500); }   // (0.3.2)
   let n = readLog().length; const d = spawnSync(arg('delta'), { shell: true, encoding: 'utf8' }); ok('السحابة الوهمية: تغييرات اليوم', d.status === 0, (d.stderr || '').slice(-200));
   await ui.click('مزامنة الآن'); ok('فرق اليوم وصل', await waitLog(/المزامنة ✓ .* 1 يوم فرق.*/, 90, n));
   n = readLog().length; await ui.click('فحص التطابق'); ok('فحص التطابق: كل الجداول زي السحابة', await waitLog(/فحص التطابق ✓ .*/, 60, n)); await sleep(1500); await ui.shot('05b-verify'); await ui.msg('ok');
