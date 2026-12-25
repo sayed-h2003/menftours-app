@@ -46,7 +46,9 @@ async function exitApp(tag) { await ui.click('خروج'); await sleep(1500); awa
   if (process.platform === 'win32') {   // (0.3.4) بعد أول مزامنة: اختصارين على سطح المكتب — «Smart Manager» (--app) و«إعدادات Smart Manager»
     await waitLog(/اختصارات سطح المكتب/, 60); const desk = path.join(process.env.USERPROFILE || '', 'Desktop'), lnks = ['Smart Manager.lnk', 'إعدادات Smart Manager.lnk'].map(f => fs.existsSync(path.join(desk, f)));
     ok('اختصارات سطح المكتب (البرنامج + الإعدادات)', lnks.every(Boolean), lnks.join(','));
-    const r = spawnSync('pwsh', ['-NoProfile', '-Command', "$w = New-Object -ComObject WScript.Shell; foreach ($f in 'Smart Manager.lnk', 'إعدادات Smart Manager.lnk') { $s = $w.CreateShortcut((Join-Path '" + desk.replace(/'/g, "''") + "' $f)); $s.TargetPath + ' ' + $s.Arguments + ' | ' + $s.IconLocation }"], { encoding: 'utf8' }); const ls = r.stdout.trim().split(/\r?\n/);
+    // الاسم العربي للاختصار ما بيعدّيش سليم في سطر أوامر pwsh ⇒ سكربت مؤقت UTF-8 (BOM) + إخراج UTF-8
+    const ps1 = path.join(shots, 'lnk.ps1'); fs.writeFileSync(ps1, '\ufeff[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; $w = New-Object -ComObject WScript.Shell; foreach ($f in @(\'Smart Manager.lnk\', \'إعدادات Smart Manager.lnk\')) { $s = $w.CreateShortcut((Join-Path \'' + desk.replace(/'/g, "''") + '\' $f)); $s.TargetPath + \' \' + $s.Arguments + \' | \' + $s.IconLocation }', 'utf8');
+    const r = spawnSync('pwsh', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ps1], { encoding: 'utf8' }); const ls = (r.stdout || '').trim().split(/\r?\n/);
     ok('اختصار Smart Manager ⇒ exe --app · الإعدادات ⇒ exe بأيقونة الترس', /SmartManagerMirror\.exe --app \| .*SmartManagerMirror\.exe,0/.test(ls[0] || '') && /SmartManagerMirror\.exe  \| .*settings\.ico,0/.test(ls[1] || ''), ls.join(' // '));
   }
   await waitLog(/النسخة اليومية ✓ .*/, 180); await sleep(3000); await ui.shot('05-main-window');
