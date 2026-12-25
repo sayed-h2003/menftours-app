@@ -46,11 +46,11 @@ async function exitApp(tag) { await ui.click('خروج'); await sleep(1500); awa
   if (process.platform === 'win32') {   // (0.3.4) بعد أول مزامنة: اختصارين على سطح المكتب — «Smart Manager» (--app) و«إعدادات Smart Manager»
     await waitLog(/اختصارات سطح المكتب/, 60); const desk = path.join(process.env.USERPROFILE || '', 'Desktop'), lnks = ['Smart Manager.lnk', 'إعدادات Smart Manager.lnk'].map(f => fs.existsSync(path.join(desk, f)));
     ok('اختصارات سطح المكتب (البرنامج + الإعدادات)', lnks.every(Boolean), lnks.join(','));
-    // الأسماء والمسارات العربية ما بتعدّيش سليمة في سطر أوامر/مخرجات pwsh ⇒ سكربت ASCII بيقرأ كل .lnk على سطح المكتب ويرجّع JSON بـ base64
-    const ps1 = path.join(shots, 'lnk.ps1'); fs.writeFileSync(ps1, "$w = New-Object -ComObject WScript.Shell; $o = @(); Get-ChildItem -LiteralPath '" + desk.replace(/'/g, "''") + "' -Filter *.lnk | ForEach-Object { $s = $w.CreateShortcut($_.FullName); $o += @{ f = $_.Name; t = [string]$s.TargetPath; a = [string]$s.Arguments; i = [string]$s.IconLocation } }; [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -Compress -InputObject @($o))))", 'utf8');
+    // WScript.Shell بيقرأ الاختصار بـ ANSI (العربي بيبقى ?) ⇒ Shell.Application (Unicode) لكل .lnk على سطح المكتب، والنتيجة JSON بـ base64
+    const ps1 = path.join(shots, 'lnk.ps1'); fs.writeFileSync(ps1, "$sh = New-Object -ComObject Shell.Application; $ns = $sh.NameSpace('" + desk.replace(/'/g, "''") + "'); $o = @(); foreach ($it in @($ns.Items())) { if ($it.IsLink) { $l = $it.GetLink; $ip = ''; $null = $l.GetIconLocation([ref]$ip); $o += @{ f = [string]$it.Name; t = [string]$l.Path; a = [string]$l.Arguments; i = $ip } } }; [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -Compress -InputObject @($o))))", 'utf8');
     const r = spawnSync('pwsh', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ps1], { encoding: 'utf8' }); let arr = []; try { arr = JSON.parse(Buffer.from((r.stdout || '').trim(), 'base64').toString('utf8')); } catch { }
-    const byName = (n) => arr.find(x => x.f === n) || {}, L1 = byName('Smart Manager.lnk'), L2 = byName('إعدادات Smart Manager.lnk'); const ls = [L1, L2].map(x => (x.t || '') + ' ' + (x.a || '') + ' | ' + (x.i || ''));
-    ok('اختصار Smart Manager ⇒ exe --app · الإعدادات ⇒ exe بأيقونة الترس', /SmartManagerMirror\.exe --app \| .*SmartManagerMirror\.exe,0/.test(ls[0] || '') && /SmartManagerMirror\.exe  \| .*settings\.ico,0/.test(ls[1] || ''), ls.join(' // '));
+    const byName = (n) => arr.find(x => x.f === n || x.f === n.replace(/\.lnk$/, '')) || {}, L1 = byName('Smart Manager.lnk'), L2 = byName('إعدادات Smart Manager.lnk'); const ls = [L1, L2].map(x => (x.t || '') + ' ' + (x.a || '') + ' | ' + (x.i || ''));
+    ok('اختصار Smart Manager ⇒ exe --app · الإعدادات ⇒ exe بأيقونة الترس', /SmartManagerMirror\.exe --app \| .*SmartManagerMirror\.exe/.test(ls[0] || '') && /SmartManagerMirror\.exe  \| .*settings\.ico/.test(ls[1] || ''), ls.join(' // '));
   }
   await waitLog(/النسخة اليومية ✓ .*/, 180); await sleep(3000); await ui.shot('05-main-window');
   ok('الواجهة بالمتصفح من البوابة + دخول محلي', ...smoke('browser'));
