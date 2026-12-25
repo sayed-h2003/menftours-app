@@ -238,6 +238,7 @@ function _snapPreRisk_(reason, user) {
   } catch (e) { Logger.log('snapPreRisk: ' + e.message); return null; }
 }
 function snapDailyCron() {
+  if (typeof _asTrigOff957_ === 'function' && _asTrigOff957_('snapDailyCron')) return;   // (V4.957) لقطات Drive ⇒ bak.run في القاعدة — p2.q2_as_trig_off
   try { _snapSystem_('يومية', 'النسخة اليومية', 'النظام'); } catch (e) { Logger.log('snapDailyCron: ' + e.message); }
   try { _snapPrune_(); } catch (e) { Logger.log('snapPrune: ' + e.message); }
 }
@@ -422,6 +423,7 @@ function _snapLight_(kind, reason, user, onlyNames) {
   return { id: pid, at: at, files: files };
 }
 function snapLightCron() {
+  if (typeof _asTrigOff957_ === 'function' && _asTrigOff957_('snapLightCron')) return;   // (V4.957)
   if (!PropertiesService.getScriptProperties().getProperty('AUDIT_SS_ID')) return;
   try { _snapLight_('ساعية', 'الأوراق التي تغيّرت', 'النظام'); } catch (e) { Logger.log('snapLightCron: ' + e.message); }
 }

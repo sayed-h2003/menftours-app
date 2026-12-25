@@ -4424,14 +4424,20 @@ function cdAttUpload(authToken, ticket, name, mime, b64) {
   var chk = _supaReq_('post', 'rpc/cd_att_chk', { p_tk: String(ticket), p_user: s.username, p_mime: mime, p_size: bytes.length });
   if (chk.code < 200 || chk.code >= 300) throw new Error(_cdErrMsg_(chk, 'تذكرة الرفع غير صالحة — أعد المحاولة'));
   var nm = String(name || 'مرفق').replace(/[\r\n\t\/\\]+/g, ' ').trim().slice(0, 120) || 'مرفق';
-  var file = _appFolder_('GLATT').createFile(Utilities.newBlob(bytes, mime, 'عهدة — ' + nm)), fid = file.getId();
+  // 📦 (V4.957 · 843) على edge (أو CD_ATT_SB=1 هنا): الملف في مخزن Supabase gl-att/cd/<مقطع الحساب من cd_att_chk>/<عشوائي>.<امتداد> بمعرّف sb:cd/… (cdAttData بتفهمه من 466؛ cd_att_put بتتأكد إن المقطع = حساب التذكرة) — Drive على Apps Script زي الأول
+  var seg_ = ''; try { seg_ = String((JSON.parse(chk.text || '{}') || {}).seg || ''); } catch (eSg) { seg_ = ''; }
+  var useSb = (typeof __EDGE !== 'undefined' || PropertiesService.getScriptProperties().getProperty('CD_ATT_SB') === '1') && /^[A-Za-z0-9_-]{1,80}$/.test(seg_), file = null, fid;
+  if (useSb) {
+    var ext_ = mime === 'application/pdf' ? 'pdf' : ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp', 'image/bmp': 'bmp', 'image/tiff': 'tiff', 'image/heic': 'heic', 'image/heif': 'heif', 'image/avif': 'avif' }[mime] || 'bin');
+    fid = _sbPut957_('gl-att', 'cd/' + seg_ + '/' + Utilities.getUuid().replace(/-/g, '').slice(0, 16) + '.' + ext_, bytes, mime);
+  } else { file = _appFolder_('GLATT').createFile(Utilities.newBlob(bytes, mime, 'عهدة — ' + nm)); fid = file.getId(); }
   var r = { code: 0, text: '' };
   try { r = _cdSvcOnce_('cd_att_put', { p_tk: String(ticket), p_user: s.username, p_file: fid, p_name: nm, p_mime: mime, p_size: bytes.length }); } catch (eP) {}
   if (r.code < 200 || r.code >= 300) {
     var reg = null;   // اتسجل فعلاً والرد بس اللي ضاع؟ ⇒ ما نمسحش
     try { var h = _supaReq_('post', 'rpc/cd_att_has', { p_file: fid }); if (h.code >= 200 && h.code < 300) reg = JSON.parse(h.text) === true; } catch (eH) {}
     if (reg === true) return { success: true, id: null, name: nm };
-    if (reg === false) { try { _appTrash_(file, { soft: true, forever: true }); } catch (eT) {} }   // مش متسجل ⇒ حذف نهائي (ما ياكلش مساحة السلة)
+    if (reg === false) { try { if (file) _appTrash_(file, { soft: true, forever: true }); else _sbDel957_('gl-att', fid.slice(3)); } catch (eT) {} }   // مش متسجل ⇒ حذف نهائي (ما ياكلش مساحة السلة)
     throw new Error(_cdErrMsg_(r, 'تعذّر تسجيل المرفق — أعد المحاولة'));
   }
   var j = {}; try { j = JSON.parse(r.text) || {}; } catch (eJ2) {}

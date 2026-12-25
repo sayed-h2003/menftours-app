@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V4.956  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V4.957  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -3713,6 +3713,19 @@ input[type="date"]:not(:focus):not(:valid) {
       <div id="kswBody" class="d-none mt-3" data-nodirty="1"></div>
     </div>
   </div>
+  <!-- 📴 (V4.957) الاستغناء عن Apps Script: نداءات آخر 7 أيام (api_<يوم>) والمحاولات المرفوضة بالمفتاح الرئيسي (as_blocked_<يوم>) — قراءة بس، المدير -->
+  <div class="card shadow-sm border-0 mb-3 d-none" id="svcCard-as957">
+    <div class="card-body p-3">
+      <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <div>
+          <h5 class="fw-bold mb-1" style="cursor:pointer;" onclick="as957Toggle_()">📴 نداءات Apps Script المتبقية</h5>
+          <p class="text-muted small mb-0">ما وصل إلى Apps Script من الواجهة خلال آخر 7 أيام، وما رُفض بالمفتاح الرئيسي «الرجوع إلى Apps Script» — لمعرفة ما قد يتأثر قبل الإيقاف النهائي.</p>
+        </div>
+        <button type="button" class="btn btn-sm btn-outline-primary" onclick="as957Toggle_()"><i class="fas fa-chart-bar"></i> عرض</button>
+      </div>
+      <div id="as957Body" class="d-none mt-3" data-nodirty="1"></div>
+    </div>
+  </div>
 
   <!-- الخدمات — كل خدمة بطاقة مستقلة قابلة للتوسيع -->
   <div class="card shadow-sm border-0 mb-2" id="svcHeadCard">
@@ -4128,6 +4141,7 @@ input[type="date"]:not(:focus):not(:valid) {
           <button class="btn btn-success btn-sm" onclick="saveTgBotCfg(this)">💾 حفظ الإعدادات</button>
           <button class="btn btn-warning btn-sm fw-bold" onclick="testTgBotRun(this)" title="فحص التوكن والويب هوك ورابط النشر + إرسال رسالة اختبار فعلية لكل مجموعة مضبوطة">🧪 اختبار شامل للبوت</button>
           <button class="btn btn-outline-secondary btn-sm" onclick="loadTgBotCfg()">↺ إعادة التحميل</button>
+          <button class="btn btn-outline-primary btn-sm" onclick="tgFixEdgeRun(this)" title="إعادة تسجيل الويب هوك لكل البوتات (الرئيسي · الإعاشة · الحسابات · الحجوزات) على دالة tg — بديل tgFixNow في محرر Apps Script (للمدير)">🔧 إصلاح ويب هوك البوتات</button>
         </div>
         <div id="tgbnTestResults" class="mt-2"></div>
         <div id="svcResult-tgNoticeBot" class="mt-2"></div>
@@ -9728,6 +9742,9 @@ var P1_PROBE_ = '00000000-0000-4000-8000-000000000000-00000000-0000-4000-8000-00
 var _P1_LEG_RX_ = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 /* 🔌 (V4.830) دفعة الاستغناء 1: الدخول والجلسة من القاعدة بس — مفيش رجوع لـ Apps Script. الإيقاف: localStorage.v830_off_noas = '1' */
 function _noas830_() { try { return localStorage.getItem('v830_off_noas') !== '1'; } catch (e) { return true; } }
+/* (V4.957 · mig957) مفاتيح الإيقاف من المتصفح: ho (تسليم الجلسة من القاعدة 842) · edgeocr (flightPrintOcr/deleteTicketFile على edge) · xlsx (تصدير الإكسيل في المتصفح) — localStorage.v957_off_<اسم>='1' */
+function _off957_(k) { try { return localStorage.getItem('v957_off_' + k) === '1'; } catch (e) { return false; } }
+function _jwt957_() { try { var c = (typeof LF_ !== 'undefined' && LF_._sp && LF_._sp.cfg) || null; return (c && c.token && c.exp > Date.now() + 30000) ? c.token : ''; } catch (e) { return ''; } }
 function _p1Off_() { try { return localStorage.getItem('v816_off_p1auth') === '1'; } catch (e) { return false; } }
 function _p1Srv_(j) { try { if (j && typeof j.p1 === 'boolean') localStorage.setItem('v816_p1_srv', j.p1 ? '1' : '0'); } catch (e) {} }   // آخر حالة لمفتاح القاعدة
 function _p1On_() { if (_p1Off_()) return false; try { return localStorage.getItem('v816_p1_srv') === '1'; } catch (e) { return false; } }
@@ -9873,12 +9890,70 @@ function _runExec_(getReal, st, fn, args, attempt, busyN) {
   if (st.hasUo) r = r.withUserObject(st.uo);
   r[fn].apply(r, args);
 }
+/* 📴 (V4.957 · q4s957 · الدفعة 7 خطوة 2) المفتاح الرئيسي للرجوع إلى Apps Script — 850: p2 'as_fallback' (الافتراضي شغال = مسموح) يوصل لأي مستخدم من رد ui_cfg_get_u
+   وقت الإقلاع ويتخزّن على الجهاز (v957_as_fb) عشان يسري من أول نداء في الفتحة الجاية · localStorage.v957_as_off='1' = منع على هذا الجهاز بس (للتجربة).
+   لما المنع شغال: كل ما يوصل لطبقة Apps Script الأصلية (viaApps0 · rrGas · WFB legacy · _RAWRUN_ · gsrNative_ · google.script.run المباشر ⇒ جسر ?api=1)
+   بيترفض قبل ما يطلع من المتصفح برسالة واحدة باسم العملية (معالج الفشل + toast مرة كل 5 دقايق لكل دالة) وبيتعدّ ⇒ as_blocked_put كل دقيقة (diag_kv as_blocked_<يوم>).
+   الإيقاف الكامل للطبقة دي (رجوع V4.956): localStorage.v957_off_asguard='1'. */
+window.AS957_ = (function () {
+  var buf = {}, toastAt = {}, dbOff = null;
+  var LS = function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  var NAMES = { saveBookingToServer: 'حفظ الحجز/الإشعار', saveMinistryFile: 'حفظ ملف مراجعة الوزارة', saveTripPilgrims: 'حفظ معتمري الرحلة', saveTripDraft: 'حفظ مسودة الرحلة', toggleApprovalStatus: 'اعتماد الإشعار',
+    deleteAccPayment: 'حذف دفعة من الحساب', deleteAccItem: 'حذف بند من الحساب', transferAccPaymentsBulk: 'تحويل الدفعات بالجملة', saveClientMergeGroupV2: 'دمج رحلات كشف الحساب', glOutboxKick: 'تنفيذ طابور القيود',
+    accAsKick: 'مزامنة بنود الحساب', glHbNewParties: 'أطراف الحجوزات الجديدة', glHbApproveNew: 'اعتماد أطراف الحجوزات الجديدة', hbBridgeAfterDb: 'ما بعد حفظ الحجز (تنبيهات/قيد)', appPulse: 'نبضة حالة القيود',
+    lfFetch: 'قراءة بيانات الشاشة (احتياطي)', lfPoll: 'متابعة تحديث الشاشة', getAppBootstrap: 'تحميل بيانات البرنامج', getAppVersion: 'التحقق من إصدار الخادم', supaIssueToken: 'إصدار رمز الجلسة', resumeSession: 'استئناف الجلسة',
+    loginUser: 'تسجيل الدخول', loginLite: 'تسجيل الدخول الخفيف', logoutUserSession: 'إنهاء الجلسة على الخادم', loginTrace: 'أثر تسجيل الدخول', heartbeatOnline: 'نبضة الاتصال', getAuditLog: 'سجل التعديلات',
+    extractPassportData: 'قراءة بيانات الجواز (OCR)', extractPassportDataManual: 'قراءة بيانات الجواز يدوياً (OCR)', uploadAndParseTicketManual: 'قراءة التذكرة (OCR)', flightPrintOcr: 'قراءة برنت الرحلة (OCR)',
+    getBookingNoticeHtmlForImage: 'صورة إشعار الحجز', generateBookingPdfForShare: 'ملف PDF للمشاركة', deleteTicketFile: 'حذف ملف التذكرة', deleteVisaFile: 'حذف ملف التأشيرة', parsePilgrimsExcel: 'قراءة ملف المعتمرين (Excel)',
+    generatePilgrimsTemplate: 'قالب المعتمرين (Excel)', generatePilgrimsTemplateSafa: 'قالب المعتمرين — صفا (Excel)', exportMovementExcel: 'تصدير الحركة (Excel)', exportTransportAccountsExcel: 'تصدير حسابات النقل (Excel)',
+    fetchSarSellRate: 'جلب سعر الريال', getAlertCenter: 'مركز التنبيهات', getSourceSettings: 'إعدادات ملف المصدر', getCustodySettings: 'إعدادات شيتات العهد', glCsConnectorSetup: 'تجهيز موصل شيت العهدة', glCsPendOne: 'اعتماد بند عهدة',
+    getSessionDurationMinutes: 'مدة الجلسة', getAccountProfilesList: 'قائمة أطراف الحسابات', hbGlAccList: 'قائمة حسابات الربط المحاسبي', glVchLogo: 'شعار السند', ledgerCount: 'عدّاد سجل التسجيل', getNotifications: 'الإشعارات', getTripsList: 'قائمة الرحلات' };
+  function on() {
+    if (LS('v957_off_asguard') === '1') return false;
+    if (LS('v957_as_off') === '1') return true;
+    if (dbOff !== null) return dbOff;
+    return LS('v957_as_fb') === '0';
+  }
+  function setDb(v) {   // من رد ui_cfg_get_u / ksw_list_u: p2.as_fallback (true = مسموح)
+    if (v === undefined || v === null) return;
+    var off = (v === false || v === 'false' || v === '0' || v === 'off' || v === 'no');
+    dbOff = off; try { if (off) localStorage.setItem('v957_as_fb', '0'); else localStorage.removeItem('v957_as_fb'); } catch (e) {}
+  }
+  function name(fn) { return NAMES[fn] || fn; }
+  function msg(fn) { return 'تعذّر تنفيذ «' + name(fn) + '»: هذه العملية ما زالت تعتمد على خادم Google Apps Script الذي أُوقف الرجوع إليه، فلم تُنفَّذ. يرجى إبلاغ المدير إن كانت لازمة.'; }
+  function hit(fn) {
+    fn = String(fn || '?').slice(0, 60); buf[fn] = (buf[fn] || 0) + 1;
+    try { (window.__SRC = window.__SRC || []).push([fn, 'drop', 0, 'V4.957: Apps Script موقوف (as_fallback)', Date.now()]); } catch (e) {}
+    var t = Date.now(); if (!toastAt[fn] || t - toastAt[fn] > 300000) { toastAt[fn] = t; try { if (typeof showToast === 'function') showToast('⛔ ' + msg(fn), true); } catch (e2) {} }
+    try { console.warn('AS957 blocked', fn); } catch (e3) {}
+  }
+  function flush() {
+    var b = buf; if (!Object.keys(b).length || typeof glSbRpc_ !== 'function' || !window.authToken) return; buf = {};
+    try { glSbRpc_('as_blocked_put', { p_m: b }).then(function () {}, function () { Object.keys(b).forEach(function (k) { buf[k] = (buf[k] || 0) + b[k]; }); }); } catch (e) { Object.keys(b).forEach(function (k) { buf[k] = (buf[k] || 0) + b[k]; }); }
+  }
+  setInterval(flush, 60000);
+  function blocked(real) {   // بديل google.script.run الأصلي وقت المنع: نفس الواجهة، وكل نداء ⇒ معالج الفشل بالرسالة
+    var mk = function (onS, onF, uo) {
+      return new Proxy({}, { get: function (t, k) {
+        if (k === 'withSuccessHandler') return function (f) { return mk(f, onF, uo); };
+        if (k === 'withFailureHandler') return function (f) { return mk(onS, f, uo); };
+        if (k === 'withUserObject') return function (u) { return mk(onS, onF, u); };
+        if (typeof k !== 'string' || k === 'then') return undefined;
+        return function () { hit(k); var er = new Error(msg(k)); er.name = 'AsOff957'; er.asOff = true; setTimeout(function () { if (onF) onF(er, uo); }, 0); };
+      } });
+    };
+    return mk(null, null, undefined);
+  }
+  function guard(getReal) { return function () { var r = getReal(); return on() ? blocked(r) : r; }; }
+  return { on: on, setDb: setDb, hit: hit, flush: flush, msg: msg, name: name, guard: guard, pending: function () { return buf; } };
+})();
 (function () {
   try {
     if (!window.google || !google.script || !google.script.run || window._RAW_RUN_) return;
     var desc = Object.getOwnPropertyDescriptor(google.script, 'run');
     if (desc && desc.configurable === false) return;
     var realObj = google.script.run, getReal = (desc && desc.get) ? function () { return desc.get.call(google.script); } : function () { return realObj; };
+    getReal = AS957_.guard(getReal);   // 📴 (V4.957) المفتاح الرئيسي: وقت المنع كل ما يوصل للطبقة الأصلية بيترفض برسالة
     window._RAW_RUN_ = getReal;
     var NOWRAP = { resumeSession: 1, loginUser: 1, logoutUserSession: 1 };
     var AUTHFREE = { loginUser: 1, resumeSession: 1, perfPing: 1 };
@@ -10578,14 +10653,29 @@ var LF_ = (function () {
     if (SP.st === 2 && SP.refreshing && SP.cfg && SP.cfg.exp - now() <= 120000) return true;   // رمز القراءة على وشك الانتهاء/منتهٍ والتجديد جارٍ
     return false;
   }
+  /* ⏳ (V4.957 · q4s957) انتظار الإقلاع: قراءة جاية والجلسة لسه مش جاهزة في حالة ما spInitWait ما بيغطيهاش (الرمز لسه ما بدأش يتجدد · الدخول لسه بيكمل ·
+     المجموعات الحيّة لسه ما وصلتش) كانت بتروح Apps Script فوراً «notready: الجلسة لم تجهز» (القياس: getAppBootstrap/getAllBookingsAuth 2–4/يوم). دلوقتي القراءات (مش rw_call)
+     بتستنى جاهزية القاعدة لحد المهلة (BOOTWAIT957_MS = 15 ث، وكل دورة بتنادي spInit عشان تبدأ الجلسة) وبعدها نفس المسار القديم (Apps Script لو as_fallback شغال، وإلا رسالة AS957_).
+     ما بيستناش لو: القاعدة متعطلة للجلسة (SP.off/lf_supa_off/st=3) · 404/403 حديث · آخر محاولة جلسة فشلت ومتأجلة (SP.st=0 وSP.next في المستقبل) · الجلسة جاهزة والمجموعات وصلت والمجموعة المطلوبة مش حيّة.
+     ما بيلمسش منطق الدخول/الرمز — ترتيب الانتظار بس. الإيقاف: localStorage.v957_off_bootwait='1' ⇒ سلوك V4.956. المهلة للاختبار: localStorage.v957_bootwait_ms */
+  var BOOTWAIT957_MS = 15000;
+  function bootWait957(need) {
+    try { if (localStorage.getItem('v957_off_bootwait') === '1' || localStorage.getItem('lf_supa_off') === '1') return false; } catch (e) { return false; }
+    if (SP.off || SP.st === 3 || rrHard() || typeof fetch !== 'function') return false;
+    if (SP.st === 0 && SP.next > now()) return false;   // آخر محاولة جلسة فشلت ومتأجلة ⇒ مفيش فايدة من الانتظار
+    if (SP.st === 2 && spReady()) { var gs = ((SP.cfg.st || {}).groups || []); return !!(need && !stHas(need) && !gs.length); }   // جاهزة: نستنى بس لو المجموعات لسه ما وصلتش
+    return true;   // st 0 (لسه ما بدأتش/الدخول بيكمل) أو 1 (قيد الإصدار) أو 2 ورمزها بيتجدد
+  }
+  function bootWaitMs957() { var m = 0; try { m = +localStorage.getItem('v957_bootwait_ms') || 0; } catch (e) {} return m > 0 ? Math.min(m, 60000) : BOOTWAIT957_MS; }
   function spWaitRun(rpc, body, cb, fn, need, _rt) {
-    var ep = S.epoch, t0 = now(), fin = function (why) {
+    var ep = S.epoch, t0 = now(), bw957 = false, fin = function (why) {
       try { var sl = (window.__SRC = window.__SRC || []); sl.push([fn || rpc, 'as', now() - t0, why, now()]); } catch (e) {}
       try { cb(null, why); } catch (e2) { console.error('LF spWait ' + (fn || rpc), e2); }
     }, tick = function () {
       if (ep !== S.epoch) { try { cb(null, 'epoch'); } catch (e3) {} return; }
       if (rrRead(rpc, fn) ? rrReady(need) : glRpcReady(need)) { if (!glRpc(rpc, body, cb, fn, need, _rt)) fin('notready: بعد الانتظار'); return; }
       if (spInitWait(need) && now() - t0 < (RRon ? 20000 : 10000)) { setTimeout(tick, 120); return; }
+      if (now() - t0 < bootWaitMs957() && bootWait957(need)) { if (!bw957) { bw957 = true; try { (window.__SRC = window.__SRC || []).push([fn || rpc, 'pg', 0, 'bootwait957: انتظار جاهزية القاعدة', now()]); } catch (eB) {} } setTimeout(tick, 150); return; }   // (V4.957)
       fin('notready: الجلسة لم تجهز');
     };
     setTimeout(tick, 120);
@@ -10593,7 +10683,7 @@ var LF_ = (function () {
   function glRpc(rpc, body, cb, fn, need, _rt) {
     var rd = rrRead(rpc, fn);   // (V4.778) R1
     if (!(rd ? rrReady(need) : ((rpc === 'rw_call' && wrTok951(fn)) ? mf913Ready(need) : glRpcReady(need))) || typeof fetch !== 'function') {   // (V4.913) mf913
-      if (typeof fetch === 'function' && rpc !== 'rw_call' && spInitWait(need)) { spWaitRun(rpc, body, cb, fn, need, _rt); return true; }   // (V4.761) قراءات فقط
+      if (typeof fetch === 'function' && rpc !== 'rw_call' && (spInitWait(need) || bootWait957(need))) { spWaitRun(rpc, body, cb, fn, need, _rt); return true; }   // (V4.761) قراءات فقط · (V4.957) bootWait957
       return false;
     }
     SP.fnOffAt = SP.fnOffAt || {}; SP.fnF = SP.fnF || {};
@@ -10826,6 +10916,7 @@ function _glKick_(d) { try { if (localStorage.getItem('v919_off_nokick') !== '1'
     deleteUserAccount: { need: ['wusr'], rpc: 'rw_call' },
     changeMyPassword: { need: ['wusr'], rpc: 'rw_call', after: function (a, d) { try { if (d && d.success !== false) _devKeySet_(''); } catch (e) {} } },
     /* (V4.423) 049_hb_users_map.sql — خريطة صلاحيات الحجوزات من نسخة Postgres (يرتد إن لم تُفعَّل نسخة 046 أو قدمت) */
+    getSessionDurationMinutes: { need: ['cfg'], rpc: 'rx_call2' },   /* (V4.957 · q4s957) 851: مدة الجلسة من gas_props بدل Apps Script (0A000 = p2.rd_sessmin مقفول ⇒ Apps Script زي الأول) */
     hbUsersMap: { need: ['cfg'], rpc: 'rx_call2' },   /* (V4.815) 554: من جدول hb_users مباشرة (اللقطة القديمة ما بقتش بتتحدّث ⇒ كانت بترتد كل مرة) */
     /* (V4.815) 554 — شاشة الإعدادات كلها من القاعدة (الأسرار: محفوظ ✓ + آخر 4 بس) · إعداد التسجيل من الشاشات */
     settingsScreenBootstrap: { need: ['cfg'], rpc: 'rx_call2', skip: function () { return _rd815Off_() || _rd815Dirty_(); } },
@@ -11283,6 +11374,7 @@ function _glKick_(d) { try { if (localStorage.getItem('v919_off_nokick') !== '1'
   /* 📎 (V4.525) دوال الملفات والذكاء الاصطناعي ⇒ دالة gas مباشرة (الملف لمخزن Supabase، والقراءة بـGemini من هناك) — بلا Apps Script.
      لا تكتب ببيانات البرنامج، فأي تعثّر يُعاد عبر Apps Script بلا خطر تكرار. قاطع خاص: إخفاقان ⇒ 10 دقائق على Apps Script. للإيقاف: localStorage.edge_files_off='1' */
   var EDGE_FILE_RX_ = /^(accStatementPdf|glStmtPdf|flightCmpPdf|generateHousingPdf|htmlToPdfText|createBookingPdfFromHtml|getBookingNoticeHtmlForImage|uploadAndAnalyzeTicket|uploadCateringAttachment|uploadCompanyLogo|glVchCoLogoUpload|extractPassportData|extractPassportDataManual|extractPassportFromText|analyzeTicketTextServer|extractCateringContract|extractCateringContractText|extractHousingAgreement|extractRoomFeeReceiptSmart|einvIdExtract|flightPrintExtract|parseTicketTextOnly|aiChatList|aiChatOpen|aiChatSend|aiChatStep|aiChatDelete|aiGetSettings|aiSaveSettings|aiTestConnection)$/;   /* (V4.828) fetchSarSellRate (موقع البنك ما بيردش على Supabase) و flightPrintOcr (محتاج Drive) ⇒ Apps Script على طول بدل 90 ث انتظار */
+  if (!_off957_('edgeocr')) EDGE_FILE_RX_ = new RegExp(EDGE_FILE_RX_.source.replace(/\)\$$/, '|flightPrintOcr|deleteTicketFile)$'));   window.__EDGE_RX_SRC__ = EDGE_FILE_RX_.source;   /* (V4.957) OCR البرنت بـ Gemini على edge (مش Drive) + حذف تذكرة sb: من المخزن — الإيقاف v957_off_edgeocr */
   var EDGE_FILE_ = { fails: 0, downUntil: 0, skip: {} };
   var EDGE_FILE_TMO_ = { getBookingNoticeHtmlForImage: 25000 };   // (V4.828) مهلة لكل دالة (كانت 90 ث للكل)
   /* 🎫 (V4.527) «تحليل التذكرة بلا ذكاء اصطناعي» بلا Drive: النص من PDF.js (PDF نصي) أو Tesseract.js (صورة / PDF مصوَّر) داخل المتصفح،
@@ -12205,6 +12297,18 @@ function _devAutoLogin_() {
       google.script.url.getLocation(function (loc) {
         var ho = loc && loc.parameter && loc.parameter.ho; if (!ho || window.authToken) return;
         var btn0 = document.getElementById('btnLogin'); if (btn0) btn0.innerHTML = '⏳ جارٍ فتح جلستك…';
+        if (/^pg\./.test(String(ho))) {   // ⧉ (V4.957 · 842) رمز من القاعدة ⇒ app_handoff_redeem (anon، مرة واحدة، دقيقتين) ⇒ جلسة زي استئناف مفتاح الجهاز
+          _devPg_('app_handoff_redeem', { p_code: String(ho).slice(3) }, null, function (j, pub) {
+            if (window.authToken) return;
+            if (j && j.success && j.token && pub) {
+              try { _p1Srv_(j); } catch (eP) {}
+              var res = { success: true, resumed: true, handoff: true, username: String(j.username), fullName: String(j.fullName || ''), permissions: j.permissionsRaw, token: j.token, mustChangePwd: false, userRow: 0,
+                supa: { success: true, enabled: true, url: pub.url, anon: pub.anon, token: j.token, expiresAt: j.expiresAt, webUrl: '' } };
+              _sessAdopt_(res); try { res.supa = { success: true, enabled: true, url: pub.url, anon: pub.anon, token: j.token, expiresAt: j.expiresAt, webUrl: '' }; handleLogin({ preventDefault: function () {}, __presetRes: res }); } catch (e) { console.error(e); }
+            } else { if (btn0) btn0.innerHTML = '🔐 تسجيل الدخول'; try { _loginNote_('تعذّر تسليم الجلسة للتبويب الجديد (' + ((j && j.error) || 'لا رد') + ') — سجّل الدخول مرة واحدة'); } catch (eN) {} }
+          });
+          return;
+        }
         window._RAW_RUN_ && window._RAW_RUN_().withSuccessHandler(function (res) {
           if (window.authToken) return;
           if (res && res.success && res.token) { _sessAdopt_(res); try { handleLogin({ preventDefault: function () {}, __presetRes: res }); } catch (e) { console.error(e); } }
@@ -12650,7 +12754,8 @@ function _sideGroupsSync_() {
     try {
       return glSbRpc_('ui_cfg_get_u', { p_k: 'topbar' }).then(function (r) {
         if (!r || typeof r !== 'object' || Array.isArray(r) || r.has === undefined) return;   // الملف 760 لسه ما اتطبقش ⇒ نفضل على اللي عندنا
-        try { window.__uiCfgR929_ = r; document.dispatchEvent(new CustomEvent('uicfg929', { detail: r })); } catch (eM) {}   // 📱 (V4.929 · mob) Smart Mobile بيقرا منه مفتاح p2.mobile_beta لو الخادم رجّعه
+        try { window.__uiCfgR929_ = r; document.dispatchEvent(new CustomEvent('uicfg929', { detail: r })); } catch (eM) {}
+        try { if (window.AS957_ && r.p2 && typeof r.p2 === 'object' && 'as_fallback' in r.p2) AS957_.setDb(r.p2.as_fallback); } catch (eA) {}   // 📴 (V4.957) المفتاح الرئيسي للرجوع إلى Apps Script (850)   // 📱 (V4.929 · mob) Smart Mobile بيقرا منه مفتاح p2.mobile_beta لو الخادم رجّعه
         var c = r.has ? r.v : null, was = LS('tb928_cfg'); LS('tb928_cfg', JSON.stringify(c)); if (force && was === JSON.stringify(c)) return false;   // (V4.934) تحديث من غير تغيير ⇒ مفيش إعادة رسم
         setCfg(c); S.sig = ''; paint(); return true;
       }, function () { return false; });
@@ -14762,7 +14867,10 @@ window.openKeyInBrowserTab_ = function (key) {
     try { if (w) { w.location.href = u; } else window.open(u, '_blank'); } catch (e2) {}
   };
   try { w && w.document && (w.document.title = 'جارٍ الفتح…'); } catch (e3) {}
-  try { google.script.run.withSuccessHandler(function (r) { if (!(r && r.success)) console.warn('handoff issue', r); fin(r && r.success ? r.code : ''); }).withFailureHandler(function (er) { console.warn('handoff issue fail', er); fin(''); }).appHandoffIssue(window.authToken); } catch (e4) { fin(''); }
+  var asIssue = function () { try { google.script.run.withSuccessHandler(function (r) { if (!(r && r.success)) console.warn('handoff issue', r); fin(r && r.success ? r.code : ''); }).withFailureHandler(function (er) { console.warn('handoff issue fail', er); fin(''); }).appHandoffIssue(window.authToken); } catch (e4) { fin(''); } };
+  // ⧉ (V4.957 · 842) رمز التسليم من القاعدة (app_handoff_issue بالرمز المصادَق) ⇒ ho=pg.<رمز> والتبويب الجديد يسترده من القاعدة من غير Apps Script؛ أي فشل ⇒ Apps Script زي الأول
+  var jwt957 = _off957_('ho') ? '' : _jwt957_();
+  if (jwt957) _devPg_('app_handoff_issue', {}, jwt957, function (j) { if (j && j.success && j.code) fin('pg.' + j.code); else asIssue(); }); else asIssue();
   return true;
 };
 window.openCurrentInBrowserTab_ = function () {
@@ -16541,7 +16649,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "4.956";
+var CLIENT_APP_VERSION = "4.957";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -17860,7 +17968,8 @@ function _checkAppVersionMismatch() {
   console.log('🏷️ CLIENT_APP_VERSION: ' + CLIENT_APP_VERSION);
   _bootRunner_('version').withSuccessHandler(function(info) {
     // ⚡ (V4.378) الإصدار قادم من Postgres (app_config) قد يسبق/يتأخر عن Deploy حديث بدقيقة ⇒ عند الاختلاف فقط نسأل Apps Script مباشرة (الحقيقة الفعلية) قبل أي تحذير
-    if (info && info.pg && info.version && info.version !== CLIENT_APP_VERSION) {
+    var verAs957 = false; try { verAs957 = localStorage.getItem('v957_off_veras') === '1'; } catch (eV9) {}   // (V4.957 · q4s957) الفحص المزدوج على Apps Script اتلغى: إصدار القاعدة كافٍ (كان نداء AS وقت أي اختلاف — الرجوع: v957_off_veras='1')
+    if (verAs957 && info && info.pg && info.version && info.version !== CLIENT_APP_VERSION) {
       google.script.run.withSuccessHandler(function (i2) { if (i2 && i2.version && i2.version !== CLIENT_APP_VERSION) _chkVer_(i2); }).withFailureHandler(function () {}).getAppVersion();
       return;
     }
@@ -19578,6 +19687,22 @@ function saveTgBotCfg(btn) {
 }
 
 // 🧪 الاختبار الشامل للبوت: يعرض قائمة فحوصات ✅/❌ + يرسل رسالة اختبار فعلية لكل جروب
+/* 🔧 (V4.957 · 844) إصلاح ويب هوك البوتات من دالة tg ({tgFix:1} بالرمز المصادَق، للمدير) = tgFixNow/tgRelayOn من غير محرر Apps Script. p2.q5_tgfix_edge */
+function tgFixEdgeRun(btn) {
+  var area = document.getElementById('tgbnTestResults'), c = (typeof LF_ !== 'undefined' && LF_._sp && LF_._sp.cfg) || null, orig = btn.innerHTML;
+  if (!c || !c.url || !_jwt957_()) { area.innerHTML = '<div class="alert alert-warning small py-2 mb-0">الاتصال بالقاعدة غير متاح الآن — أعد تسجيل الدخول ثم حاول مرة أخرى</div>'; return; }
+  btn.disabled = true; btn.innerHTML = '⏳ جارٍ التسجيل…'; area.innerHTML = '<div class="text-muted small">⏳ جارٍ إعادة تسجيل الويب هوك لكل البوتات…</div>';
+  fetch(c.url + '/functions/v1/tg', { method: 'POST', headers: { Authorization: 'Bearer ' + _jwt957_(), apikey: c.anon, 'Content-Type': 'application/json' }, body: JSON.stringify({ tgFix: 1 }) })
+    .then(function (r) { return r.json().catch(function () { return { ok: false, error: 'رد غير مفهوم (' + r.status + ')' }; }); })
+    .then(function (j) {
+      btn.disabled = false; btn.innerHTML = orig;
+      if (!j || !j.ok) { area.innerHTML = '<div class="alert alert-danger small py-2 mb-0">' + escapeHtml_((j && j.error) || 'تعذّر التنفيذ') + '</div>'; return; }
+      var bots = j.bots || [];
+      if (!bots.length) { area.innerHTML = '<div class="alert alert-warning small py-2 mb-0">لا توجد بوتات مضبوطة (لا توكن محفوظ)</div>'; return; }
+      area.innerHTML = '<div class="small"><div class="fw-bold mb-1">' + (bots.every(function (b) { return b.ok; }) ? '✅ تم تسجيل الويب هوك لكل البوتات' : '⚠️ بعض البوتات لم تُسجَّل') + '</div>' +
+        bots.map(function (b) { return '<div>' + (b.ok ? '✅' : '❌') + ' ' + escapeHtml_(b.name) + ' <span class="text-muted">(' + (b.via === 'edge' ? 'عبر القاعدة' : 'عبر Apps Script') + ')</span>' + (b.ok ? '' : ' — ' + escapeHtml_(b.note || '')) + '</div>'; }).join('') + '</div>';
+    }, function (e) { btn.disabled = false; btn.innerHTML = orig; area.innerHTML = '<div class="alert alert-danger small py-2 mb-0">' + escapeHtml_(String(e && e.message || e)) + '</div>'; });
+}
 function testTgBotRun(btn) {
   var area = document.getElementById('tgbnTestResults');
   var orig = btn.innerHTML;
@@ -19975,7 +20100,7 @@ var ST_GROUPS_ = [
   { k: 'hotels', t: '🏨 الفنادق والحجوزات', d: 'مصدر الحجوزات وأوراق مكة/المدينة والربط بالحسابات', ids: ['hbSetCard-core'] },
   { k: 'gl', t: '🧾 الحسابات العامة', d: 'إعدادات الدفتر، الشيتات المربوطة، فحص التكرار', ids: ['stLink-gl'] },
   { k: 'integ', t: '🔗 التكاملات', d: 'مجلدات Google Drive و Gemini AI', ids: ['svcCard-folders', 'svcCard-driveRoot', 'svcCard-hbConn', 'svcCard-gemini'] },   // ⚡ (V4.367) + فحص ملفات البرنامج خارج المجلد الرئيسي
-  { k: 'sys', t: '🛡️ النظام والصيانة', d: 'إعداد النظام، النسخ الاحتياطي، التنظيف، الاختبارات', ids: ['svcCard-setup', 'svcCard-ksw', 'svcCard-autoTests'] }   // 🔌 (V4.816) + مفاتيح الإيقاف (المدير)
+  { k: 'sys', t: '🛡️ النظام والصيانة', d: 'إعداد النظام، النسخ الاحتياطي، التنظيف، الاختبارات', ids: ['svcCard-setup', 'svcCard-ksw', 'svcCard-as957', 'svcCard-autoTests'] }   // 🔌 (V4.816) + مفاتيح الإيقاف (المدير)
 ];
 var ST_ = { g: null, built: false, dirty: false };
 function _stLinkCards_() {
@@ -32565,6 +32690,41 @@ function _shareFileBytesOrFallback_(b64, fileName, mime, fallback) {
   } catch (e) { /* نستمر للبديل */ }
   fallback();
 }
+
+/* 📊 (V4.957 · mig957) تصدير الإكسيل في المتصفح بـ ExcelJS بدل SpreadsheetApp على Apps Script (exportMovementExcel / exportTransportAccountsExcel) — نفس الشكل:
+   عنوان مدمج 16 عريض · صف فلاتر اختياري 10 رمادي · رؤوس #065f46 أبيض عريض ملفوف · بيانات موسَّطة · صف إجماليات #d1fae5 · تثبيت الرؤوس · اتجاه يمين لشمال.
+   أي خطأ أو ExcelJS مش محمّل ⇒ Apps Script زي الأول. الإيقاف: localStorage.v957_off_xlsx='1' */
+function _xlsx957On_() { return typeof ExcelJS !== 'undefined' && !_off957_('xlsx'); }
+function _xlsx957Name_(title) {
+  var d = new Date(), p = function (n) { return (n < 10 ? '0' : '') + n; };
+  return (String(title || 'تصدير').replace(/[^\u0600-\u06FFa-zA-Z0-9 ]/g, '').replace(/\s+/g, '_') || 'تصدير') + '_' + d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + '_' + p(d.getHours()) + '-' + p(d.getMinutes());
+}
+/* يبني ورقة واحدة: o = {sheet, title, subtitle, columns:[نص], rows:[[قيم]], totals:[قيم]|null, widths:[px]|null} ⇒ Promise<b64> */
+function _xlsx957Build_(o) {
+  var wb = new ExcelJS.Workbook(), ws = wb.addWorksheet(o.sheet || 'ورقة1', { views: [{ rightToLeft: true, state: 'frozen', ySplit: o.subtitle ? 3 : 2 }] }), n = o.columns.length, r = 1;
+  var mid = { vertical: 'middle', horizontal: 'center', wrapText: true }, green = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF065F46' } };
+  ws.mergeCells(1, 1, 1, n); ws.getCell(1, 1).value = o.title || ''; ws.getCell(1, 1).font = { size: 16, bold: true }; ws.getCell(1, 1).alignment = mid; ws.getRow(1).height = 32; r = 2;
+  if (o.subtitle) { ws.mergeCells(2, 1, 2, n); ws.getCell(2, 1).value = o.subtitle; ws.getCell(2, 1).font = { size: 10, color: { argb: 'FF555555' } }; ws.getCell(2, 1).alignment = mid; r = 3; }
+  var hr = ws.getRow(r); o.columns.forEach(function (c, i) { var cell = hr.getCell(i + 1); cell.value = c; cell.font = { bold: true, color: { argb: 'FFFFFFFF' } }; cell.fill = green; cell.alignment = mid; }); r++;
+  (o.rows || []).forEach(function (row) { var rr = ws.getRow(r++); row.forEach(function (v, i) { var cell = rr.getCell(i + 1); cell.value = (v === null || v === undefined) ? '' : v; cell.alignment = mid; if (o.fontSize) cell.font = { size: o.fontSize }; }); });
+  if (o.totals) { var tr = ws.getRow(r++); o.totals.forEach(function (v, i) { var cell = tr.getCell(i + 1); cell.value = (v === null || v === undefined) ? '' : v; cell.font = { bold: true }; cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD1FAE5' } }; cell.alignment = mid; }); }
+  o.columns.forEach(function (c, i) { var px = (o.widths && o.widths[i]) || 0; if (!px) { var mx = String(c).length; (o.rows || []).forEach(function (row) { mx = Math.max(mx, String(row[i] === null || row[i] === undefined ? '' : row[i]).length); }); px = Math.min(280, Math.max(90, mx * 8 + 16)); } ws.getColumn(i + 1).width = Math.round(px / 7); });
+  return wb.xlsx.writeBuffer().then(function (buf) { var u8 = new Uint8Array(buf), bin = ''; for (var k = 0; k < u8.length; k += 0x8000) bin += String.fromCharCode.apply(null, u8.subarray(k, k + 0x8000)); return btoa(bin); });
+}
+function _xlsx957Save_(b64, fileName) {
+  var mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  _shareFileBytesOrFallback_(b64, fileName + '.xlsx', mime, function () {
+    try { var bin = atob(b64), u8 = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+      var url = URL.createObjectURL(new Blob([u8], { type: mime })), a = document.createElement('a'); a.href = url; a.download = fileName + '.xlsx'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(url); }, 60000); } catch (e) { console.error(e); }
+  });
+}
+/* = exportMovementExcel (Code.gs): الأعمدة بالاسم ⇒ حقل الصف · العروض كما على الخادم */
+function _xlsx957Movements_(rows, cols, reportTitle) {
+  var F = { 'رقم الإشعار': 'bookingId', 'التاريخ': 'movementDate', 'الوقت': 'movementTime', 'نوع التحرك': 'movementType', 'العميل': 'client', 'الشركة المصرية': 'company', 'الوكيل السعودي': 'agent', 'المشرف': 'supervisor', 'عدد الباصات': 'buses', 'العدد': 'count' };
+  var W = { 'نوع التحرك': 660, 'الشركة المصرية': 180, 'الوكيل السعودي': 150, 'العميل': 150, 'التاريخ': 105, 'الوقت': 70, 'المشرف': 120, 'عدد الباصات': 60, 'العدد': 60, 'رقم الإشعار': 60 };
+  return _xlsx957Build_({ sheet: 'تقرير التحركات', title: reportTitle, columns: cols, fontSize: 12, widths: cols.map(function (c) { return W[c] || 120; }),
+    rows: rows.map(function (row) { return cols.map(function (c) { var v = F[c] ? row[F[c]] : ''; return (v === null || v === undefined) ? '' : v; }); }) });
+}
 // 📤📊 (V4.310) زر تصدير Excel: مشاركة مباشرة على الموبايل (نفس آلية تقارير PDF) بدل فتح رابط درايف مباشرة
 function _shareOrOpenFile_(res, opts) {
   var fn = (res.fileName || 'تصدير') + '.' + (opts.ext || 'xlsx');
@@ -35758,6 +35918,15 @@ function exportTransportAccountsExcelClick() {
   });
   totalsRow[0] = 'الإجمالي (' + rows.length + ' تشغيلة)';
 
+  // 📊 (V4.957) في المتصفح بـ ExcelJS (نفس الشكل) — أي خطأ ⇒ Apps Script زي الأول
+  if (_xlsx957On_()) {
+    return _xlsx957Build_({ sheet: 'حسابات النقل', title: reportTitle, subtitle: subtitle, columns: columns, totals: totalsRow,
+      rows: exportRows.map(function (r) { return columns.map(function (c) { return r[c]; }); }) })
+      .then(function (b64) { _xlsx957Save_(b64, _xlsx957Name_(reportTitle)); }, function (e) { console.warn('xlsx957', e); exportTransportAccountsExcelAs_(exportRows, columns, reportTitle, subtitle, totalsRow); });
+  }
+  exportTransportAccountsExcelAs_(exportRows, columns, reportTitle, subtitle, totalsRow);
+}
+function exportTransportAccountsExcelAs_(exportRows, columns, reportTitle, subtitle, totalsRow) {
   google.script.run
     .withSuccessHandler(function(url) {
       if (!url) { alert('فشل التصدير'); return; }
@@ -36547,7 +36716,7 @@ document
     return;
   }
   if (page === "settings") { try { setTimeout(mzSetShowCard_, 0); } catch (eMz) {} try { setTimeout(euSetShowCard_, 0); } catch (eEu) {} try { setTimeout(bmSetShowCard_, 0); } catch (eBm) {} try { setTimeout(bmBalShowCard_, 0); } catch (eBb) {} try { setTimeout(einvSetShowCard_, 0); } catch (eIv) {} }   // 🛰️ (V4.784) بطاقة مزامنة مسار للمدير فقط
-  if (page === "settings") { try { setTimeout(kswShowCard_, 0); } catch (eKs) {} }   // 🔌 (V4.816) مفاتيح الإيقاف للمدير بس
+  if (page === "settings") { try { setTimeout(kswShowCard_, 0); setTimeout(as957ShowCard_, 0); } catch (eKs) {} }   // 🔌 (V4.816) مفاتيح الإيقاف للمدير بس
 
   if (page === "auditLog" && !hasPermission("all") && !hasPermission("AUDIT_LOG")) {
     alert("هذه الشاشة متاحة فقط لمستخدم بصلاحية سجل التعديلات أو ALL");
@@ -50400,6 +50569,8 @@ function exportMovementExcel(){
       }`;
   }
 
+  // 📊 (V4.957) في المتصفح بـ ExcelJS (بلا Apps Script ولا Drive) — أي خطأ ⇒ المسار القديم
+  var asExport_ = function () {
   google.script.run
   .withSuccessHandler(
     function(res){
@@ -50436,6 +50607,9 @@ function exportMovementExcel(){
     selectedMovementColumns,
     reportTitle
   );
+  };
+  if (!_xlsx957On_()) return asExport_();
+  _xlsx957Movements_(rows, selectedMovementColumns, reportTitle).then(function (b64) { _xlsx957Save_(b64, _xlsx957Name_(reportTitle)); }, function (e) { console.warn('xlsx957', e); asExport_(); });
 }
 
 
@@ -86907,6 +87081,9 @@ function vzOpenAgrHa_(agrNo, kind) {
    ============================================================ */
 function vzHaOpen() {
   HA._st = HA._st || '';
+  // 🐛 (V4.957) فتح الشاشة مرتين (ضغطتين متتاليتين أو فتح من رقم اتفاقية والشاشة مفتوحة) كان يركّب نافذة ثانية بنفس المعرّفات،
+  // فيكتب التحميل في «haBody» الأولى (المخفية) وتبقى الظاهرة على «جارٍ التحميل…» — نغلق القديمة أولاً ونعرض المحمَّل فوراً
+  vzHaClose();
   var ov = document.createElement('div'); ov.className = 'vz-dlg-ov'; ov.id = 'vzHaOv';
   ov.innerHTML = '<div class="vz-dlg" style="width:min(1250px,98vw);"><div class="vz-hd"><b>🏨 اتفاقيات سكن مكة والمدينة</b>' +
     '<span class="d-flex gap-2"><button class="vz-btn sm" onclick="vzHaExport(this)">📸 صورة</button>' +
@@ -86938,6 +87115,7 @@ function vzHaOpen() {
     '</div></div>';
   document.body.appendChild(ov);
   ov.addEventListener('mousedown', function (e) { if (e.target === ov) vzHaClose(); });
+  if (HA.loaded) vzHaRender();
   vzHaLoad(!HA.loaded);
 }
 function vzHaTogglePeriod(force) {
@@ -90909,6 +91087,8 @@ function glSbRpc_(fn, body) {
 var KSW_GRP_ = [['payroll', '💼 المرتبات'], ['msg', '✉️ الرسائل'], ['masar', '🛰️ مسار والمعتمرين والتأشيرات'], ['acc', '🧾 الحسابات والعهد والشيتات'],
   ['hotels', '🏨 الحجوزات والفنادق'], ['google', '☁️ الهجرة من جوجل (Apps Script)'], ['perf', '⚡ الأداء والحمل'], ['perm', '🔐 الجلسة والصلاحيات'], ['other', '🧩 أخرى']];
 var KSW_DB_ = [
+  ['as_fallback', 'google', '850', 'الرجوع إلى Apps Script (المفتاح الرئيسي)', 'موقوف ⇒ كل ما تبقّى من نداءات Apps Script من الواجهة يُرفض برسالة واضحة باسم العملية ويُعدّ (as_blocked) — يُوقف بعد اكتمال الدفعات 1–5 وقرار المالك', 'confirm2'],
+  ['rd_sessmin', 'google', '851', 'مدة الجلسة من القاعدة (getSessionDurationMinutes)', 'موقوف ⇒ Apps Script كما كان'],
   ['payroll', 'payroll', '548', 'مسير الرواتب (الرئيسي)', 'موقوف ⇒ كل عمليات الرواتب مرفوضة والشارة صفر'],
   ['emp_fields', 'payroll', '551', 'بيانات الموظف الإضافية', 'الوظيفة/القسم/الموبايل/الرقم القومي/تاريخ التعيين — موقوف ⇒ مثل 548'],
   ['emp_nid_full', 'payroll', '553', 'الرقم القومي كامل', 'موقوف ⇒ يعود الرقم القومي مخفياً كما كان', 'confirm2'],
@@ -91102,6 +91282,9 @@ var KSW_DB_ = [
   ['perm_runtime', 'perm', '439', 'الصلاحيات وقت التشغيل', '', 'lockoff'],
 ];
 var KSW_DEV_ = [
+  ['v957_as_off', 'google', '957', 'هذا الجهاز: منع الرجوع إلى Apps Script (تجربة المفتاح الرئيسي قبل تشغيله للكل)', 'المحاولات المرفوضة تُعدّ في as_blocked', 'inv'],
+  ['v957_off_asguard', 'google', '957', 'إلغاء طبقة المنع كلها على هذا الجهاز (رجوع V4.956)'],
+  ['v957_off_bootwait', 'google', '957', 'انتظار الإقلاع: القراءات تستنى جاهزية القاعدة حتى 15 ث بدل Apps Script فوراً (موقوف ⇒ سلوك V4.956)'],
   ['v944_off_tpos', 'acc', '', 'الموقف الشامل: ملخص بنود كل عميل والتفاصيل بالضغط + تاريخ القيد المباشر بالتقويم (موقوف ⇒ الشكل القديم)'],
   ['v944_off_hstmt', 'hotels', '', 'كشف الحساب الفندقي: من أول الشهر عند فتحه من متابعة الأرصدة + التحديث في نفس المكان بعد التعديل'], ['v944_off_balfresh', 'hotels', '', 'متابعة الأرصدة: تحديث تلقائي عند الفتح + «آخر تحديث»'],
   ['v942_off_lnkcols', 'acc', '780', 'الحسابات المرتبطة: عمود «رصيد اليوم» بجوار «الرصيد النهائي» (موقوف ⇒ النهائي فقط)'], ['v942_off_mobonl', 'other', '', 'Smart Mobile: أيقونة المتصلين الآن في الشريط العلوي'], ['v942_off_mobver', 'other', '', 'Smart Mobile: رقم الإصدار بجوار اسم الشاشة (موقوف ⇒ «تجريبي»)'], ['v942_off_usrmob', 'other', '', 'إدارة المستخدمين على الموبايل: بطاقات بدل الجدول (موقوف ⇒ الجدول القديم)'],
@@ -91172,6 +91355,49 @@ var KSW_DEV_ = [
 ];
 var KSW_ = { d: null, err: '', busy: false, q: '', offOnly: false, reload: false };
 function kswShowCard_() { var c = document.getElementById('svcCard-ksw'); if (c) c.classList.toggle('d-none', !(typeof hasPermission === 'function' && hasPermission('admin'))); }
+/* 📴 (V4.957 · q4s957) كارت «نداءات Apps Script المتبقية» (850 as_stats_u): آخر 7 أيام لوس أنجلوس — api_<يوم> (ما وصل فعلاً) · as_blocked_<يوم> (ما رُفض بالمفتاح). قراءة بس. */
+var AS957C_ = { d: null, err: '', busy: false };
+function as957ShowCard_() { var c = document.getElementById('svcCard-as957'); if (c) c.classList.toggle('d-none', !(typeof hasPermission === 'function' && hasPermission('admin'))); }
+function as957Toggle_() { var b = document.getElementById('as957Body'); if (!b) return; if (!b.classList.toggle('d-none')) as957Load_(); }
+function as957Load_() {
+  var b = document.getElementById('as957Body'); if (!b || b.classList.contains('d-none')) return;
+  if (!hasPermission('admin')) { b.innerHTML = '<div class="small text-danger">هذه الشاشة للمدير فقط</div>'; return; }
+  try { if (window.AS957_) AS957_.flush(); } catch (eF) {}
+  AS957C_.busy = true; as957Render_();
+  var p; try { p = glSbRpc_('as_stats_u', {}); } catch (e) { p = Promise.reject(e); }
+  p.then(function (d) { AS957C_.busy = false; AS957C_.d = d && d.ok === true ? d : null; AS957C_.err = AS957C_.d ? '' : 'رد غير متوقع من القاعدة'; try { if (AS957C_.d && window.AS957_) AS957_.setDb(AS957C_.d.as_fallback); } catch (eS) {} as957Render_(); },
+    function (e) { AS957C_.busy = false; AS957C_.d = null; AS957C_.err = String((e && e.message) || e || 'تعذّر الاتصال'); as957Render_(); });
+}
+function as957Day_(d) { d = String(d || ''); return d.length === 8 ? d.slice(6, 8) + '/' + d.slice(4, 6) : d; }
+function as957Top_(o, n) {
+  var ks = Object.keys(o || {}).filter(function (k) { return +o[k] > 0; }).sort(function (a, b) { return (+o[b]) - (+o[a]); });
+  var tot = ks.reduce(function (s, k) { return s + (+o[k] || 0); }, 0);
+  var E = typeof escapeHtml_ === 'function' ? escapeHtml_ : function (x) { return String(x); };
+  return { tot: tot, html: ks.slice(0, n).map(function (k) { return '<code title="' + E(window.AS957_ ? AS957_.name(k) : k) + '">' + E(k) + '</code> ' + (+o[k]); }).join(' · ') + (ks.length > n ? ' · +' + (ks.length - n) : '') };
+}
+function as957Render_() {
+  var b = document.getElementById('as957Body'); if (!b) return;
+  var d = AS957C_.d, h = '', E = typeof escapeHtml_ === 'function' ? escapeHtml_ : function (x) { return String(x); };
+  var devOff = false, devGuardOff = false; try { devOff = localStorage.getItem('v957_as_off') === '1'; devGuardOff = localStorage.getItem('v957_off_asguard') === '1'; } catch (eL) {}
+  if (AS957C_.busy && !d) h += '<div class="small text-muted py-2">⏳ جارٍ التحميل…</div>';
+  else if (!d) {
+    var e = AS957C_.err || '', miss = /as_stats_u|PGRST202|Could not find|404|does not exist/i.test(e);
+    h += '<div class="alert alert-warning small py-2 my-2">' + (miss ? '⚠️ ملف القاعدة 850 غير مطبَّق بعد — الإحصاء غير متاح حالياً.' : /42501|للمدير/.test(e) ? '⛔ للمدير فقط.' : '⚠️ تعذّر التحميل: ' + E(e)) + '</div>';
+  } else {
+    var on = d.as_fallback !== false;
+    h += '<div class="d-flex flex-wrap gap-2 align-items-center mb-2 small"><span class="badge ' + (on ? 'bg-success' : 'bg-danger') + '">المفتاح الرئيسي «الرجوع إلى Apps Script»: ' + (on ? 'مسموح (الوضع الحالي)' : 'موقوف — كل النداءات تُرفض') + '</span>' +
+      (devOff ? '<span class="badge bg-warning text-dark">هذا الجهاز: المنع مفعّل (v957_as_off)</span>' : '') + (devGuardOff ? '<span class="badge bg-secondary">هذا الجهاز: طبقة المنع ملغاة (v957_off_asguard)</span>' : '') +
+      '<button type="button" class="btn btn-sm btn-outline-secondary ms-auto" onclick="as957Load_()">🔄 تحديث</button></div>';
+    var sumA = 0, sumB = 0, rows = (d.days || []).map(function (x) {
+      var a = as957Top_(x.api, 4), k = as957Top_(x.blk, 4); sumA += a.tot; sumB += k.tot;
+      return '<tr><td class="text-nowrap">' + E(as957Day_(x.d)) + (x.d === d.today ? ' <span class="text-muted">(اليوم)</span>' : '') + '</td><td class="text-center fw-bold">' + a.tot + '</td><td class="small">' + (a.html || '<span class="text-muted">—</span>') + '</td><td class="text-center fw-bold">' + k.tot + '</td><td class="small">' + (k.html || '<span class="text-muted">—</span>') + '</td></tr>';
+    }).join('');
+    h += '<div class="table-responsive"><table class="table table-sm table-bordered align-middle mb-1" style="font-size:12px"><thead class="table-light"><tr><th>اليوم</th><th>وصل إلى Apps Script</th><th>أكثر الدوال</th><th>رُفض بالمفتاح</th><th>أكثر الدوال المرفوضة</th></tr></thead><tbody>' + rows + '</tbody>' +
+      '<tfoot><tr class="table-light fw-bold"><td>7 أيام</td><td class="text-center">' + sumA + '</td><td></td><td class="text-center">' + sumB + '</td><td></td></tr></tfoot></table></div>' +
+      '<div class="text-muted" style="font-size:11px">اليوم بتقويم لوس أنجلوس (نفس عدّادات الخادم _apiHook_). «وصل» = نداءات نفّذها Apps Script فعلاً · «رُفض» = محاولات منعها المفتاح الرئيسي أو مفتاح الجهاز قبل الخروج من المتصفح. الدالة المحوّلة للقاعدة لا تظهر هنا.</div>';
+  }
+  b.innerHTML = h;
+}
 function kswToggle_() { var b = document.getElementById('kswBody'); if (!b) return; if (!b.classList.toggle('d-none')) kswLoad_(); }
 function kswEsc_(s) { return escapeHtml_(s == null ? '' : String(s)); }
 function kswDbOn_(v) { if (v === undefined || v === null) return true; if (typeof v === 'boolean') return v; return ['false', '0', 'off', 'no'].indexOf(String(v).toLowerCase()) < 0; }
@@ -91190,7 +91416,7 @@ function kswLoad_() {
   if (!hasPermission('admin')) { b.innerHTML = '<div class="small text-danger">هذه الشاشة للمدير فقط</div>'; return; }
   KSW_.busy = true; kswRender_();
   var p; try { p = glSbRpc_('ksw_list_u', {}); } catch (e) { p = Promise.reject(e); }
-  p.then(function (d) { KSW_.busy = false; KSW_.d = d && d.ok === true ? d : null; KSW_.err = KSW_.d ? '' : 'رد غير متوقع من القاعدة'; kswRender_(); },
+  p.then(function (d) { KSW_.busy = false; KSW_.d = d && d.ok === true ? d : null; KSW_.err = KSW_.d ? '' : 'رد غير متوقع من القاعدة'; try { if (KSW_.d && window.AS957_ && KSW_.d.p2 && 'as_fallback' in KSW_.d.p2) AS957_.setDb(KSW_.d.p2.as_fallback); } catch (eA) {} kswRender_(); },
     function (e) { KSW_.busy = false; KSW_.d = null; KSW_.err = String((e && e.message) || e || 'تعذّر الاتصال'); kswRender_(); });
 }
 function kswRender_() {

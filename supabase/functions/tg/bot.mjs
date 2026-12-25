@@ -1549,3 +1549,30 @@ export function visaTargets(P, p) {
   if (gs.length) return Array.from(new Set(gs));
   return P.TELEGRAM_CHAT_ID ? [String(P.TELEGRAM_CHAT_ID)] : [];
 }
+
+// 🔧 (mig957 · الدفعة 5) أداة «إصلاح ويب هوك البوتات» من edge = _tgRelayBots_ + _tgRelayUrl_ في Code.gs بس من gas_props:
+//   الأساس = TELEGRAM_HOOK_BASEURL|APP_EXEC_URL (dev ⇒ exec) · TG_RELAY_ON=1 ⇒ دالة tg ?tgw=<secret>&q=<استعلام البوت> · التوكنات: الرئيسي TELEGRAM_BOT_TOKEN
+//   (الإعاشة TGCC_CFG.token لو مختلف) · الحسابات GLBOT_TOKEN+GLBOT_HOOK · الحجوزات TELEGRAM_TOKEN لو TELEGRAM_BOT_MODE=webhook (+TELEGRAM_HOOK_SECRET).
+//   بترجع [{ name, token, url, up }] — التوكنات والرابط ما يتطبعوش للمستخدم (الـcaller بيرجّع الاسم والنتيجة بس).
+export function tgExecBaseP(P) {
+  let u = String((P || {}).TELEGRAM_HOOK_BASEURL || (P || {}).APP_EXEC_URL || '').trim(); if (!u) return '';
+  u = u.split('?')[0].split('#')[0].replace(/\/+$/, '');
+  if (/\/dev$/.test(u)) u = u.replace(/\/dev$/, '/exec'); else if (!/\/exec$/.test(u) && /\/macros\/s\//.test(u)) u += '/exec';
+  return u;
+}
+export function tgRelayUrlP(P, q) {
+  P = P || {}; const exec = tgExecBaseP(P), full = exec + (q ? '?' + q : '');
+  if (P.TG_RELAY_ON !== '1') return full;
+  const sup = String(P.SUPA_URL || '').replace(/\/+$/, ''), rs = String(P.TG_RELAY_SECRET || ''); if (!sup || !rs) return full;
+  return sup + '/functions/v1/' + (P.TG_RELAY_FN || 'tg') + '?tgw=' + encodeURIComponent(rs) + (q ? '&q=' + encodeURIComponent(q) : '');
+}
+export function tgFixBots(P) {
+  P = P || {}; const bots = [], up = ['message', 'callback_query'];
+  const main = String(P.TELEGRAM_BOT_TOKEN || '');
+  if (main) bots.push({ name: 'البوت الرئيسي', token: main, url: tgRelayUrlP(P, ''), up });
+  let cc = {}; try { cc = JSON.parse(P.TGCC_CFG || '{}') || {}; } catch { cc = {}; }
+  if (cc.token && cc.token !== main) bots.push({ name: 'بوت اتفاقيات الإعاشة', token: String(cc.token), url: tgRelayUrlP(P, 'bot=catering'), up });
+  if (P.GLBOT_TOKEN && P.GLBOT_HOOK) bots.push({ name: 'بوت الحسابات', token: String(P.GLBOT_TOKEN), url: tgRelayUrlP(P, 'glbot=' + P.GLBOT_HOOK), up });
+  if (P.TELEGRAM_TOKEN && P.TELEGRAM_HOOK_SECRET && String(P.TELEGRAM_BOT_MODE || '') === 'webhook') bots.push({ name: 'بوت الحجوزات', token: String(P.TELEGRAM_TOKEN), url: tgRelayUrlP(P, 'tghook=' + P.TELEGRAM_HOOK_SECRET), up: up.concat(['my_chat_member']) });
+  return bots.filter((b) => b.url);
+}

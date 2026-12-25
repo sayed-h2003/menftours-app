@@ -2,7 +2,7 @@
 // السبب الجذري لتعطل البوتات: كانت تمر بدالة gas التي تحمّل ملفات البرنامج كلها (ميغابايتات) عند كل إقلاع ⇒ حد المعالج 2 ث
 // ⇒ 546/503 ⇒ تليجرام يعتبر الـWebhook معطّلاً ويؤخر/يوقف التسليم. هنا: قراءة إعدادات + تمرير/إرسال فقط.
 // النشر: supabase functions deploy tg --no-verify-jwt (يتم آلياً من GitHub Actions).
-import { handle, glHandle, glMenu, mainHandle, mainSearch, glAlertText, glCsxMsgs, glPendMsgs, glPendCb, tgHookExpected, tgHealDecide, glDailyText, hbAlertBuild, hbQuiet, tgDesign, visaStMsgs, visaTargets, nrText } from './bot.mjs';
+import { handle, glHandle, glMenu, mainHandle, mainSearch, glAlertText, glCsxMsgs, glPendMsgs, glPendCb, tgHookExpected, tgHealDecide, tgFixBots, glDailyText, hbAlertBuild, hbQuiet, tgDesign, visaStMsgs, visaTargets, nrText } from './bot.mjs';
 const URL_ = Deno.env.get('SUPABASE_URL')!, KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const cors = { 'Access-Control-Allow-Origin': Deno.env.get('ALLOWED_ORIGIN') || '*', 'Access-Control-Allow-Headers': 'content-type, authorization, apikey, x-client-info', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Vary': 'Origin' };
 const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
@@ -32,6 +32,13 @@ async function tgPost(tk: string, body: Record<string, unknown>): Promise<{ ok: 
 // 🤖 (V4.523) هل تُشغَّل معالجات البوتات داخل Supabase (131)؟ — يُخبَّأ 30 ث. غياب الدالة (131 لم يُشغَّل) أو الإيقاف/القاطع ⇒ المسار السابق (Apps Script)
 // (V4.532) إيقاف بوت بعينه (hb/gl/main) دون غيره: tg_edge_state2 (141) — غيابها ⇒ السلوك السابق
 let EC: { at: number; on: boolean; off: string } | null = null;
+// 🔌 (mig957 · 844) p2.q5_relay_off: البوتات على edge بس — «غير مدعوم/فشل» ما يتمررش لـApps Script (TG_RELAY_EXEC). كاش 60 ث · تعذّر القراءة (قبل 843) ⇒ التمرير زي الأول
+let RC: { at: number; off: boolean } | null = null;
+async function relayOff(): Promise<boolean> {
+  if (RC && Date.now() - RC.at < 60000) return RC.off;
+  const off = await db('p2_edge_on', { p_key: 'q5_relay_off' }).then((v) => v === true).catch(() => false);
+  RC = { at: Date.now(), off }; return off;
+}
 async function edgeOn(q?: string): Promise<boolean> {
   if (!EC || Date.now() - EC.at >= 30000) {
     let on = false, off = '';
@@ -252,6 +259,7 @@ Deno.serve(async (req) => {
     if (fastDone) return new Response('ok', { status: 200 });
     // 🤖 (V4.523) كل ما لم يُجبه المحرك السريع ⇒ معالجات البوتات الأصلية داخل دالة gas (?botrun) — بلا Apps Script.
     //   «غير مدعوم» بلا أي أثر ⇒ يُمرَّر لـApps Script كما كان (ما دام يعمل). تعذّر تام للدالة ⇒ يُمرَّر أيضاً ويُسجَّل (القاطع بـ131 يوقف المحرك مؤقتاً عند التكرار).
+    let edgeUnsupported = false;   // (mig957 · 844) edge حاول فعلاً ورجّع «غير مدعوم» بلا أثر — ده بس اللي يسكت لما q5_relay_off شغال؛ القاطع/off_bots/فشل تام/مشغول ⇒ Apps Script زي الأول
     if (EDGE) {
       const t1 = Date.now(); let er: any = null, hard = '';
       try {
@@ -265,10 +273,16 @@ Deno.serve(async (req) => {
       if (hard) { await db('tg_edge_note', { p_bot: 'tg', p_kind: q.slice(0, 20), p_ms: Date.now() - t1, p_runs: 0, p_res: 'fail', p_note: hard.slice(0, 280) }).catch(() => {}); EC = null; }
       console.log('tg edge', q.slice(0, 20), hard || JSON.stringify(er).slice(0, 160));
       const toGas = !!hard || (er && !er.ok && ((er.unsupported && !er.dirty) || er.busy));
+      edgeUnsupported = !hard && !!(er && !er.ok && er.unsupported && !er.dirty && !er.busy);
       if (!toGas) {
         if (req.headers.get('x-tg-diag') === '1') return json({ ok: true, edge: er });
         return new Response('ok', { status: 200 });
       }
+    }
+    if (edgeUnsupported && await relayOff()) {   // (mig957 · 844) edge رجّع «غير مدعوم» فعلاً + q5_relay_off ⇒ من غير Apps Script: تسجيل بس — الرد 200 عشان تليجرام ما يعيدش الإرسال
+      await db('tg_edge_note', { p_bot: 'tg', p_kind: q.slice(0, 20), p_ms: 0, p_runs: 0, p_res: 'noas', p_note: 'relay off (q5_relay_off)' }).catch(() => {});
+      if (req.headers.get('x-tg-diag') === '1') return json({ ok: true, forward: 'off' });
+      return new Response('ok', { status: 200 });
     }
     const t0 = Date.now(); let res = 'timeout 25s';
     const fwd = fetch(target, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: upd, redirect: 'follow' })
@@ -283,6 +297,26 @@ Deno.serve(async (req) => {
   try { body = JSON.parse((await req.text()) || '{}'); } catch { return json({ ok: false, error: 'bad json' }, 400); }
   const claims = await verifyJwt(String(req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '')).catch(() => null);
   if (!claims) return json({ ok: false, error: 'جلسة غير صالحة' }, 401);
+
+  // 🔧 (mig957 · 844) {tgFix:1} — إصلاح ويب هوك البوتات (= tgFixNow/tgRelayOn على Apps Script) للمدير فقط · p2.q5_tgfix_edge · بيرجّع اسم البوت والنتيجة بس (لا توكن ولا رابط)
+  if (body.tgFix) {
+    const perms: string[] = (claims.perms || []) as string[];
+    if (!perms.includes('admin')) return json({ ok: false, error: 'forbidden' }, 403);
+    if (!(await db('p2_edge_on', { p_key: 'q5_tgfix_edge' }).then((v) => v === true).catch(() => false))) return json({ ok: false, error: 'الأداة متوقفة (q5_tgfix_edge) — استخدم tgFixNow من محرر Apps Script' }, 409);
+    const P = await props(); if (P.TG_RELAY_ON !== '1') return json({ ok: false, error: 'TG_RELAY_ON ليس 1 — شغّل tgRelayOn من Apps Script مرة واحدة' }, 409);
+    const out: { name: string; ok: boolean; note: string; via: string }[] = [];
+    for (const b of tgFixBots(P)) {
+      const via = /\/functions\/v1\//.test(b.url) ? 'edge' : 'apps-script';
+      try {
+        const r = await fetch('https://api.telegram.org/bot' + b.token + '/setWebhook', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url: b.url, allowed_updates: b.up, drop_pending_updates: false }) });
+        const j: any = await r.json().catch(() => ({}));
+        out.push({ name: b.name, ok: !!j.ok, note: String(j.description || '').replace(/https?:\/\/\S+/g, '…').slice(0, 120), via });
+      } catch (e) { out.push({ name: b.name, ok: false, note: String((e as Error)?.message || e).slice(0, 120), via }); }
+    }
+    await db('tg_edge_note', { p_bot: 'tg', p_kind: 'tgfix', p_ms: 0, p_runs: out.length, p_res: out.every((x) => x.ok) ? 'ok' : 'fail', p_note: out.map((x) => x.name + ':' + (x.ok ? 'ok' : x.note)).join(' · ').slice(0, 280) }).catch(() => {});
+    return json({ ok: true, bots: out, n: out.length, by: claims.app_user });
+  }
 
   // 📨 إرسال تنبيهات جاهزة النص (يحسبها متصفح من حفظ): اقتناص البنود (لا تُرسل مرتين) ثم الإرسال
   if (Array.isArray(body.tgSend)) {
