@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V4.957  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V4.958  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -16649,7 +16649,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "4.957";
+var CLIENT_APP_VERSION = "4.958";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -96719,7 +96719,7 @@ function hbConnRun_(act, btn) {
     if (!r || !r.success) { _showPopup((r && r.error) || 'تعذّر التنفيذ', 'error'); return; }
     if (r.message) showToast(r.message);
     hbConnRender_(r.status || {}, r.script || '');
-  }).withFailureHandler(function (e) { if (btn) btn.disabled = false; _showPopup((e && e.message) || String(e), 'error'); }).hbSrcConnUi(window.authToken, act);
+  }).withFailureHandler(function (e) { if (btn) btn.disabled = false; var m = (e && e.message) || String(e); _showPopup(m, 'error'); if (act === 'status' && /جارٍ التحميل/.test(b.innerHTML)) b.innerHTML = '<div class="small text-muted">' + escapeHtml_(m) + '</div>'; }).hbSrcConnUi(window.authToken, act);   // (V4.957) الفشل (محتاج إنترنت/على الجهاز) ما يسيبش «جارٍ التحميل» واقفة
 }
 function hbConnRender_(st, script) {
   var b = document.getElementById('hbConnBody'); if (!b) return;
