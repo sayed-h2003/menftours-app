@@ -877,15 +877,17 @@ async function doLogout() {
 }
 
 // ===== (948) «الإقرارات المقدّمة»: قايمة النماذج VTF1 المتقدّمة + PDF كل واحد (زرار «طباعة النموذج (PDF)» = GET FormPDFSet(FormNo='…')/$value) — قراءة بس =====
-const PDF_MAX = 12, PDF_BYTES = 2500000;
+const PDF_MAX = 40, PDF_BYTES = 2500000, PDF_MS = DRY ? 2500 : 60000;   // (V4.950) 40 في المرة (كانت 12) والوقت الحاكم · كل ملف ليه مهلة لوحده · الفاشل بيتعاد مرة وما بيوقفش الباقي، وسببه (كود/نوع بس) في report.pdf.miss
 const sapDate = (v) => { const m = /^\/Date\((-?\d+)/.exec(String(v || '')); const d = m ? new Date(Number(m[1])) : /^\d{4}[-\/]\d{2}[-\/]\d{2}/.test(String(v || '')) ? new Date(String(v).slice(0, 10).replace(/\//g, '-') + 'T00:00:00Z') : null; return d && !isNaN(d) ? d.toISOString().slice(0, 10) : null; };
-async function pageGet(url, bin) {   // GET من جوه الصفحة (بيعدّي على الحارس) ⇒ {st, t} أو {st, len, b64}
-  return page.evaluate(async ([u, b, mx]) => { try { const r = await fetch(u, { headers: { Accept: b ? 'application/pdf' : 'application/json' }, credentials: 'same-origin' }); if (!b) return { st: r.status, t: await r.text() };
-    const a = new Uint8Array(await r.arrayBuffer()); if (r.status !== 200 || a.length > mx) return { st: r.status, len: a.length };
-    let s = ''; for (let i = 0; i < a.length; i += 0x8000) s += String.fromCharCode.apply(null, a.subarray(i, i + 0x8000)); return { st: 200, len: a.length, b64: btoa(s) }; } catch (e) { return { st: 0 }; } }, [url, !!bin, PDF_BYTES]).catch(() => ({ st: 0 }));
+async function pageGet(url, bin) {   // GET من جوه الصفحة (بيعدّي على الحارس) ⇒ {st, t} أو {st, len, b64, ct, hd, ec} — ct/hd/ec: نوع الرد وكود خطأ SAP بس (من غير أي نص)
+  return page.evaluate(async ([u, b, mx, ms]) => { const ac = new AbortController(), tm = setTimeout(() => ac.abort(), ms); try { const r = await fetch(u, { headers: { Accept: b ? 'application/pdf' : 'application/json' }, credentials: 'same-origin', signal: ac.signal }); if (!b) return { st: r.status, t: await r.text() };
+    const a = new Uint8Array(await r.arrayBuffer()), o = { st: r.status, len: a.length, rd: r.redirected ? 1 : 0, ct: (/^[a-z]+\/[a-z0-9.+-]{1,40}/i.exec(r.headers.get('content-type') || '') || [''])[0].toLowerCase() }, pdf = a[0] === 0x25 && a[1] === 0x50 && a[2] === 0x44 && a[3] === 0x46;
+    if (r.status !== 200 || !pdf) { const t = new TextDecoder().decode(a.subarray(0, 4000)), h = t.trimStart(); o.hd = !a.length ? 'empty' : /^<(!doctype )?html/i.test(h) ? 'html' : h[0] === '<' ? 'xml' : h[0] === '{' ? 'json' : pdf ? 'pdf' : 'other'; o.ec = (/<code>([A-Z0-9_\/]{1,30})<\/code>|"code"\s*:\s*"([A-Z0-9_\/]{1,30})"/.exec(t) || []).slice(1).find(Boolean) || ''; return o; }
+    if (a.length > mx) return o;
+    let s = ''; for (let i = 0; i < a.length; i += 0x8000) s += String.fromCharCode.apply(null, a.subarray(i, i + 0x8000)); o.b64 = btoa(s); return o; } catch (e) { return { st: 0, to: ac.signal.aborted ? 1 : 0 }; } finally { clearTimeout(tm); } }, [url, !!bin, PDF_BYTES, PDF_MS]).catch(() => ({ st: 0 }));
 }
 async function filedPdfs() {
-  curPage = 'filed'; const P = R.pdf = { n: 0, got: 0, fail: 0, left: 0, list: [] };
+  curPage = 'filed'; const P = R.pdf = { n: 0, got: 0, fail: 0, left: 0, list: [], miss: [] };
   if (!(await waitFor(() => ACCT, 8000))) {   // الحساب: من عدّادات الصفحة الرئيسية، وإلا من كارت الالتزامات (الحساب واحد لكل الصفوف)
     if (!(await clickOblTile())) throw new Stop('unexpected', 'no-obligations-tile');
     await waitFor(() => NET.obl, 30000); if (!ACCT) pinAcctFromObl(NET.obl);
@@ -895,26 +897,39 @@ async function filedPdfs() {
   const base = "/sap/opu/odata/sap/ERP_FMCA_MC_SRV/Accounts('" + ACCT + "')/FormBundles?$format=json&$filter=FormBundleTypeID%20eq%20%27VTF1%27", F = '&$select=FormBundleID,FormBundleTypeID,PeriodID,StatusID,StatusText,ReceiptDate,AccountID';
   let r = await pageGet(base + F); if (r.st !== 200) { P.sel = r.st; r = await pageGet(base); }
   const d = r.st === 200 ? odataD(r.t) : null; if (!d || !Array.isArray(d.results)) throw new Stop('pdf_list', 'http-' + r.st);
-  P.seen = d.results.length; P.sts = [...new Set(d.results.map((b) => String(b.StatusID || '').slice(0, 16)))].slice(0, 10);
-  const L = d.results.filter((b) => String(b.FormBundleTypeID || 'VTF1').toUpperCase() === 'VTF1' && b.StatusID && !/DRAFT/i.test(b.StatusID) && /^[A-Za-z0-9]{1,12}$/.test(String(b.FormBundleID || '')) && /^(0[1-9]|1[0-2])\d{2}$/.test(String(b.PeriodID || '')) && (!b.AccountID || String(b.AccountID) === ACCT))
+  const all = d.results.slice(); let nx = d.__next;   // (V4.950) لو الموقع قسّم القايمة صفحات ($skiptoken على نفس المسار) ⇒ نكمّلها، وإلا يبان في التقرير
+  for (let i = 0; nx && i < 5; i++) { const q = String(nx).split('?')[1] || '', g = await pageGet(base.split('?')[0] + '?' + q), e = g.st === 200 ? odataD(g.t) : null; if (!e || !Array.isArray(e.results)) { P.more = g.st || 1; break; } all.push(...e.results); nx = e.__next; }
+  if (nx && !P.more) P.more = 1;
+  P.seen = all.length; P.sts = [...new Set(all.map((b) => String(b.StatusID || '').slice(0, 16)))].slice(0, 10);
+  const drop = {}, why0 = (b) => (String(b.FormBundleTypeID || 'VTF1').toUpperCase() !== 'VTF1' ? 'type' : !b.StatusID ? 'nostatus' : /DRAFT/i.test(b.StatusID) ? 'draft' : !/^[A-Za-z0-9]{1,12}$/.test(String(b.FormBundleID || '')) ? 'id' : !/^(0[1-9]|1[0-2])\d{2}$/.test(String(b.PeriodID || '')) ? 'period' : b.AccountID && String(b.AccountID) !== ACCT ? 'acct' : '');
+  const L = all.filter((b) => { const w = why0(b); if (w) drop[w] = (drop[w] || 0) + 1; return !w; })
     .map((b) => ({ id: String(b.FormBundleID), ym: '20' + String(b.PeriodID).slice(2) + '-' + String(b.PeriodID).slice(0, 2), st: String(b.StatusID).slice(0, 30), txt: String(b.StatusText || '').slice(0, 60), at: sapDate(b.ReceiptDate) }))
     .sort((a, b) => (a.ym === b.ym ? (a.id < b.id ? 1 : -1) : a.ym < b.ym ? 1 : -1)).slice(0, 200);
+  P.drop = drop;   // اللي ما دخلش القايمة وليه (أعداد بس)
   P.n = L.length; if (!L.length) throw new Stop('no_filed', '');
   const put = await rpcR('vat_filed_put', { p_job: JOB, p_rows: L }); if (!put || !put.data || put.data.ok !== true) throw new Stop('error', 'put:' + String((put && put.data && put.data.err) || (put && put.status)).slice(0, 20));
   step('filed_list', true, { n: L.length });
   const have = new Set((put.data.have || []).map(String)), todo = L.filter((x) => !have.has(x.id)); GCFG.pdfIds = new Set(L.map((x) => x.id));
-  for (const x of todo.slice(0, PDF_MAX)) {
-    if (timedOut || Date.now() - T0 > 8 * 60e3) break;
-    const g = await pageGet("/sap/opu/odata/sap/ZGW_SEARCHHELPS_MCF_SRV/FormPDFSet(FormNo='" + x.id + "')/$value", true);
-    let why = g.st !== 200 ? 'http-' + g.st : !g.b64 ? 'too-big' : Buffer.from(g.b64.slice(0, 12), 'base64').toString('latin1').startsWith('%PDF') ? '' : 'not-pdf';
-    if (!why) { const w = await rpcR('vat_filed_pdf', { p_job: JOB, p_form: x.id, p_b64: g.b64 }); if (!w || !w.data || w.data.ok !== true) why = 'db-' + String((w && w.data && w.data.err) || (w && w.status)).slice(0, 12); }
-    P.list.push({ ym: x.ym, kb: Math.round((g.len || 0) / 1024), ...(why ? { why } : {}) }); if (why) P.fail++; else P.got++;
-    if (why === 'db-quota') break;
+  const miss = (x, why, g) => P.miss.push({ k: x.id.slice(-5), ym: x.ym, why, ...(g ? { st: g.st, kb: Math.round((g.len || 0) / 1024), ...(g.hd ? { hd: g.hd } : {}), ...(g.ct ? { ct: g.ct } : {}), ...(g.ec ? { ec: g.ec } : {}), ...(g.rd ? { rd: 1 } : {}), try: g.n } : {}) });
+  let full = put.data.full || '', row = 0, i = 0;   // full: السقف مليان عندنا (quota/db-size) ⇒ من غير تنزيل على الفاضي
+  for (; i < todo.length; i++) {
+    const x = todo[i];
+    if (full) { miss(x, full); P.fail++; continue; }
+    if (row >= 3) { miss(x, 'after-fail'); P.fail++; continue; }   // 3 ورا بعض بنفس عطل الاتصال/الجلسة ⇒ الموقع نفسه، والباقي بيتقال عليه
+    if (i >= PDF_MAX || timedOut || Date.now() - T0 > 8 * 60e3) { miss(x, 'next'); P.left++; continue; }
+    let g, why = '', net = false;
+    for (let n = 1; n <= 2; n++) {
+      g = await pageGet("/sap/opu/odata/sap/ZGW_SEARCHHELPS_MCF_SRV/FormPDFSet(FormNo='" + x.id + "')/$value", true); g.n = n;
+      why = g.to ? 'timeout' : !g.st ? 'net' : g.st !== 200 ? 'http-' + g.st : g.hd ? (g.hd === 'empty' ? 'empty' : 'not-pdf') : !g.b64 ? 'too-big' : ''; net = !!why && why !== 'too-big';
+      if (!net || g.st === 404 || timedOut) break; if (n < 2) await sleep(3000 * MS);
+    }
+    row = net && (!g.st || g.st === 401 || g.st === 403 || g.st >= 500 || g.rd) ? row + 1 : 0;
+    if (!why) { const w = await rpcR('vat_filed_pdf', { p_job: JOB, p_form: x.id, p_b64: g.b64 }), er = w && w.data && w.data.ok === true ? '' : String((w && w.data && w.data.err) || (w && w.status) || 0).slice(0, 12); if (er) { why = /^(quota|db-size)$/.test(er) ? er : 'db-' + er; if (/^(quota|db-size)$/.test(er)) full = er; } }
+    P.list.push({ ym: x.ym, kb: Math.round((g.len || 0) / 1024), ...(why ? { why } : {}) }); if (why) { P.fail++; miss(x, why, g); } else P.got++;
     await sleep(500 * MS);
   }
-  P.left = Math.max(0, todo.length - P.got - P.fail);
   step('filed_pdf', !P.fail, { n: P.got });
-  if (todo.length && !P.got) throw new Stop('pdf_failed', (P.list[0] && P.list[0].why) || '');
+  if (P.fail && !P.got) throw new Stop(full === 'quota' ? 'pdf_quota' : full ? 'pdf_dbsize' : 'pdf_failed', (P.miss[0] && P.miss[0].why) || '');
 }
 
 // ===== التقرير =====
@@ -937,11 +952,11 @@ const STOP_AR = { login_failed: 'الدخول فشل — الموقع قال ا�
   guard_blocked: 'الحارس منع طلب كتابة مش مسموح — وقف', confirm_danger: 'رسالة على الموقع مش رسالة حفظ مسودة (أو فيها تقديم/إرسال/اعتماد) — ما اتداسش عليها ووقف', no_tab: 'تبويب المبيعات/المشتريات مش ظاهر', no_upload_btn: 'زرار «تحميل» مش ظاهر', no_file_input: 'خانة اختيار الملف مش ظاهرة', no_rise_btn: 'زرار «تحميل» جوه نافذة «تحديد ملف» مش ظاهر',
   upload_rejected: 'الموقع رفض ملف الشيت (الترميز/الشكل) — وقف قبل التحقق', site_message: 'الموقع عرض رسالة بعد اختيار النموذج (تجديد الخدمة / أكتر من نموذج للفترة) — وقف من غير ضغط',
   no_validate_btn: 'زرار «التحقق» مش ظاهر', validate_timeout: 'رد «التحقق» ما وصلش', validate_failed: '«التحقق» رجع خطأ', no_save_btn: 'زرار «حفظ» مش ظاهر', save_timeout: 'رد الحفظ ما وصلش', save_failed: 'الحفظ فشل', save_status: 'الحفظ رجع حالة غير المسودة',
-  clear_failed: 'المسودة على الموقع فيها صفوف قديمة وما اتمسحتش كلها — وقف من غير رفع ولا حفظ', count_mismatch: 'عدد الصفوف على الموقع مش زي الملف بعد الرفع — وقف قبل الحفظ', no_filed: 'مفيش إقرارات ض.ق.م متقدّمة ظاهرة على الموقع', pdf_list: 'قايمة النماذج ما اتقريتش من الموقع', pdf_failed: 'ولا ملف PDF اتجاب من الموقع',
+  clear_failed: 'المسودة على الموقع فيها صفوف قديمة وما اتمسحتش كلها — وقف من غير رفع ولا حفظ', count_mismatch: 'عدد الصفوف على الموقع مش زي الملف بعد الرفع — وقف قبل الحفظ', no_filed: 'مفيش إقرارات ض.ق.م متقدّمة ظاهرة على الموقع', pdf_list: 'قايمة النماذج ما اتقريتش من الموقع', pdf_failed: 'ولا ملف PDF اتجاب من الموقع', pdf_quota: 'القايمة اتحدّثت، لكن مساحة حفظ ملفات الإقرارات في البرنامج ممتلئة', pdf_dbsize: 'القايمة اتحدّثت، لكن قاعدة البيانات قربت من سقفها فحفظ الملفات موقوف',
   unexpected: 'شكل الموقع مختلف عن المتوقع', timeout: 'المهلة خلصت', error: 'خطأ غير متوقع' };
 function summary(st, stop) {
   const lo = R.logout.verified === 'yes' ? 'خرج ✓' : 'خرج (' + (R.logout.verified || '?') + ')';
-  if (R.kind === 'pdf' && st === 'done') return ['دخل ✓', 'إقرارات متقدّمة ' + R.pdf.n, 'PDF جديد ' + R.pdf.got, R.pdf.fail ? 'ما اتجابش ' + R.pdf.fail : '', R.pdf.left ? 'باقي ' + R.pdf.left + ' (اضغط «تحديث» تاني)' : '', lo].filter(Boolean).join(' · ');
+  if (R.kind === 'pdf' && st === 'done') return ['دخل ✓', 'إقرارات متقدّمة ' + R.pdf.n, 'PDF جديد ' + R.pdf.got, R.pdf.fail ? 'ما اتحفظش ' + R.pdf.fail + ' (' + [...new Set(R.pdf.miss.filter((x) => x.why !== 'next').map((x) => x.why))].slice(0, 4).join('، ') + ')' : '', R.pdf.left ? 'باقي ' + R.pdf.left + ' (اضغط «تحديث» تاني)' : '', lo].filter(Boolean).join(' · ');
   const cs = (k, n) => { const c = R.cmp && R.cmp[k]; return c ? n + ' ' + c.ours.rows + ' صف / ' + c.ours.inv + ' فاتورة ' + (c.ok ? '✓ زي الموقع' : '⚠ مختلف عن الموقع') + (c.cleared ? ' (اتمسح ' + c.cleared + ' صف قديم)' : '') : ''; };
   if (st === 'done') return ['دخل ✓', cs('s', 'المبيعات'), cs('p', 'المشتريات'), '«التحقق» ✓ (' + R.msgs.length + ' رسالة)',
     R.sig && R.sig.on ? (R.sig.miss.length ? 'بيانات الموقّع ناقص منها ' + R.sig.miss.length : 'بيانات الموقّع اتكتبت ✓') : 'بيانات الموقّع مش متسجلة في البرنامج',

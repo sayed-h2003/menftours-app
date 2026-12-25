@@ -322,8 +322,8 @@ export async function startMock(opts = {}) {
     for (const [t, id] of [[opts.csv_s, 'ZVTF1_SALES'], [opts.csv_p, 'ZVTF1_PURCHASES']]) { const L = String(t || '').replace(/^\ufeff/, '').split(/\r?\n/).filter(Boolean), H = L[1].split(','); L.slice(2).forEach((ln, i) => { const v = ln.split(','); it.push({ FormNo: '1', FormId: id, FieldIndex: String(i + 1), TableForm: '', Data: H.map((h, j) => ({ FieldName: h, FieldValue: v[j] || '' })) }); }); }
     return JSON.stringify(it); };
   // (948) النماذج المتقدّمة + PDF
-  const PDFS = mode.startsWith('pdf') ? [['100000000001', '0926'], ['100000000002', '1026'], ['100000000003', '0826']] : [];
-  if (PDFS.length && mode !== 'pdfnone') { for (const [id, pid] of PDFS) st.bundles.push({ FormBundleID: id, PeriodID: pid, StatusID: 'SUBMITTED', StatusText: 'مقدم', FormBundleTypeID: 'VTF1', ReceiptDate: '/Date(1795996800000)/', AccountID: S.acct }); st.bundles.push({ FormBundleID: '100000000009', PeriodID: '1126', StatusID: 'Draft', FormBundleTypeID: 'VTF1', AccountID: S.acct }); }
+  const PDFS = mode.startsWith('pdf') ? [['100000000001', '0926'], ['100000000002', '1026'], ['100000000003', '0826'], ...(/^pdf(mix|401|page|q)/.test(mode) ? [['100000000004', '0726'], ['100000000005', '0626'], ['100000000006', '0526']] : [])] : [];
+  if (PDFS.length && mode !== 'pdfnone') { for (const [id, pid] of PDFS) st.bundles.push({ FormBundleID: id, PeriodID: pid, StatusID: 'SUBMITTED', StatusText: 'مقدم', FormBundleTypeID: 'VTF1', ReceiptDate: '/Date(1795996800000)/', AccountID: S.acct }); st.bundles.push({ FormBundleID: '100000000009', PeriodID: '1126', StatusID: 'Draft', FormBundleTypeID: 'VTF1', AccountID: S.acct }); if (mode === 'pdfmix') st.bundles.push({ FormBundleID: '100000000008', PeriodID: 'Q326', StatusID: 'OPENED', FormBundleTypeID: 'VTF1', AccountID: S.acct }); }
   st.filed = null; st.pdfs = {}; st.pdfGet = [];
   function op(o) {
     const path = o.url.split('?')[0], ent = path.split('/').pop().replace(/\(.*\)$/, ''), ov = (Object.entries(o.headers || {}).find(([k]) => k.toLowerCase() === 'x-http-method') || [])[1];
@@ -342,6 +342,7 @@ export async function startMock(opts = {}) {
     if ((ent === 'ZAPI_INDICTSet' || ent === 'ExcludedFormSet' || ent === 'ZDIGITAL_SIGNATURESet') && m === 'GET') return { code: 200, j: { d: { results: [] } } };
     if (ent === 'GetEnable' && m === 'GET') return { code: 200, j: { d: { Enabled: false } } };
     if (ent === 'ErrorMessageSet' && m === 'GET') return { code: 200, j: { d: { results: mode === 'errdlg' ? [{ FileName: 'purchases.csv', SerialNo: '1', IvInvNo: 'B-77', MsgTxt: 'المورد ' + S.sup + ' رقم تسجيل 333333333 غير صحيح' }, { FileName: 'purchases.csv', SerialNo: '2', IvInvNo: 'B-77', MsgTxt: 'سعر الوحدة مطلوب' }] : [] } } };
+    if (ent === 'FormBundles' && m === 'GET' && mode === 'pdfpage') { const k = Number((/skiptoken=(\d+)/.exec(o.url) || [0, 0])[1]); return { code: 200, j: { d: { results: st.bundles.slice(k, k + 3), ...(k + 3 < st.bundles.length ? { __next: 'http://127.0.0.1/sap/opu/odata/sap/ERP_FMCA_MC_SRV/' + path + '?$format=json&$skiptoken=' + (k + 3) } : {}) } } }; }
     if (ent === 'FormBundles' && m === 'GET') return { code: 200, j: { d: { results: /FormBundles\?/.test(o.url) && !/PeriodID%20eq/.test(o.url) ? st.bundles : st.bundles.filter((x) => x.PeriodID === period) } } };
     if (ent === 'FormBundleTypes' || ent === 'VATVHSet' || ent === 'DomainSet') return { code: 200, j: { d: { results: [{ Id: 'VTF1', Text: 'نموذج 10' }] } } };
     if (ent === 'UnlockObjects') return { code: 200, j: { d: { ok: true } } };
@@ -366,8 +367,8 @@ export async function startMock(opts = {}) {
       if (fn === 'vat_job_claim') { st.claimed++; if (st.claimed > 1) return json(res, { ok: false, err: 'state:running' });
         return json(res, { ok: true, id: b.p_id, rin: S.rin, ym: '20' + period.slice(2) + '-' + period.slice(0, 2), ...(PDFS.length ? { kind: 'pdf', period_id: 'pdf' } : { kind: 'draft', period_id: period, csv_s: opts.csv_s, csv_p: opts.csv_p }) }); }
       if (fn === 'vat_cred') { st.cred++; return json(res, st.cred > 1 ? { ok: false, err: 'used' } : { ok: true, user: S.user, pw: S.pw, sig: opts.sig || null }); }
-      if (fn === 'vat_filed_put') { st.filed = b.p_rows; return json(res, { ok: true, n: b.p_rows.length, have: opts.have || [] }); }
-      if (fn === 'vat_filed_pdf') { const t = Buffer.from(b.p_b64, 'base64'); st.pdfs[b.p_form] = t.length; return json(res, { ok: true }); }
+      if (fn === 'vat_filed_put') { st.filed = b.p_rows; return json(res, { ok: true, n: b.p_rows.length, have: opts.have || [], full: mode === 'pdfqfull' ? 'quota' : null }); }
+      if (fn === 'vat_filed_pdf') { const t = Buffer.from(b.p_b64, 'base64'); if (mode === 'pdfqmid' && Object.keys(st.pdfs).length >= 2) return json(res, { ok: false, err: 'quota' }); st.pdfs[b.p_form] = t.length; return json(res, { ok: true }); }
       if (fn === 'vat_job_done') { st.done = b; return json(res, { ok: true, st: b.p_st }); }
       return send(res, 404, '{}');
     }
@@ -418,7 +419,10 @@ export async function startMock(opts = {}) {
       if (p.endsWith('/ZGW_SUBSCRIPTION_SPRINT3_SRV/$metadata')) return send(res, 200, '<edmx><EntityContainer><EntitySet Name="TINSet" EntityType="x"/><EntitySet Name="ZAPI_INDICTSet" EntityType="x"/><EntitySet Name="ExcludedFormSet" EntityType="x"/><EntitySet Name="ZDIGITAL_SIGNATURESet" EntityType="x"/><EntitySet Name="ZAPI_GET_INVOICESSet" EntityType="x"/><FunctionImport Name="GetEnable" ReturnType="x" m:HttpMethod="GET"/></EntityContainer></edmx>', { 'Content-Type': 'application/xml' });   // (942)
       if (/^\/sap\/opu\/odata\/IWFND\/CATALOGSERVICE;v=2\/Annotations\(/.test(p) && req.method === 'GET') { st.anno = (st.anno || 0) + 1; return send(res, 200, '<edmx:Edmx/>', { 'Content-Type': 'application/xml' }); }   // (942)
       if (p.endsWith('/$metadata')) return send(res, 200, '<edmx/>', { 'Content-Type': 'application/xml' });
-      const pm = /FormPDFSet\(FormNo='([^']+)'\)\/\$value$/.exec(p); if (pm) { st.pdfGet.push(req.method + ' ' + pm[1]); if (mode === 'pdfbad' && pm[1] === '100000000001') return send(res, 200, '<html>error</html>'); return send(res, 200, Buffer.from('%PDF-1.4\nmock ' + pm[1] + '\n%%EOF'), { 'Content-Type': 'application/pdf' }); }
+      const pm = /FormPDFSet\(FormNo='([^']+)'\)\/\$value$/.exec(p); if (pm) { st.pdfGet.push(req.method + ' ' + pm[1]); const nth = st.pdfGet.filter((x) => x.endsWith(pm[1])).length;
+        if (mode === 'pdfmix') { if (pm[1].endsWith('2') && nth < 2) return send(res, 503, 'busy'); if (pm[1].endsWith('1')) return send(res, 200, '<html>حساب ' + S.acct + '</html>', { 'Content-Type': 'text/html; charset=utf-8' }); if (pm[1].endsWith('3')) return send(res, 404, '<error><code>ZMCF/404</code><message>سر ' + S.rin + '</message></error>', { 'Content-Type': 'application/xml' }); if (pm[1].endsWith('4')) return; if (pm[1].endsWith('5')) return send(res, 200, ''); }
+        if (mode === 'pdf401') return send(res, 401, '');
+        if (mode === 'pdfbad' && pm[1] === '100000000001') return send(res, 200, '<html>error</html>'); return send(res, 200, Buffer.from('%PDF-1.4\nmock ' + pm[1] + '\n%%EOF'), { 'Content-Type': 'application/pdf' }); }
       if (req.method === 'GET' && /\/Accounts\('[^']+'\)\/FormBundles$/.test(p)) { const r = op({ method: 'GET', url: p.replace(/^\/sap\/opu\/odata\/sap\/[^/]+\//, '') + u.search, headers: req.headers, body: '' }); return send(res, r.code, JSON.stringify(r.j), { 'Content-Type': 'application/json' }); }
       if (p.endsWith('/$batch') && req.method === 'POST') {
         const ct = req.headers['content-type'] || ''; const bb = /boundary=([^;\s]+)/.exec(ct); if (!bb) return send(res, 400, 'nb');

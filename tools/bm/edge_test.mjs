@@ -80,6 +80,11 @@ const dbTf = (marks, resp) => (fn, b, a) => { marks.push({ fn, b, a }); if (fn =
 { const m = []; const r = await call(ENV, dbTf(m, { ok: true, id: 79, tx: 6 }), 204, undefined, { action: 'run', kind: 'transfer', tx: 6 });
   const dp = m.find((x) => x.fn === 'bm_job_dispatched');
   ok(r.j.ok === false && r.j.err === 'no-token' && dp && dp.b.p_ok === false, 'من غير توكن ⇒ المهمة اتقفلت no-token'); }
+// ── (806 · V4.950) seen ⇒ bm_tx_out_submit_seen · الجاف بيتجاهله ──
+{ const F = (m) => (fn, b, a) => { m.push({ fn, b, a }); return { b: fn === 'bm_job_dispatched' ? { ok: true } : { ok: true, id: 92, tx: 5 } }; }, m = [], d = [];
+  const r = await call({ ...ENV, BM_GH_TOKEN: 't' }, F(m), 204, undefined, { action: 'run', kind: 'transfer', tx: 5, seen: { mode: 'instant', amount: 5, x: 1 } }), s = m.find((x) => x.fn === 'bm_tx_out_submit_seen');
+  ok(r.j.ok === true && s && JSON.stringify(s.b) === '{"p_id":5,"p_seen":{"mode":"instant","amount":"5"}}' && s.a === 'Bearer ' + 'u'.repeat(40) && !m.some((x) => x.fn === 'bm_tx_out_submit'), 'seen ⇒ bm_tx_out_submit_seen برمز المستخدم');
+  await call({ ...ENV, BM_GH_TOKEN: 't' }, F(d), 204, undefined, { action: 'run', kind: 'transfer', tx: 5, dry: true, seen: { mode: 'instant' } }); ok(d.some((x) => x.fn === 'bm_tx_out_dry') && !d.some((x) => /submit/.test(x.fn)), 'الجاف + seen ⇒ الجاف بس'); }
 // ── (761 · V4.928) 🧪 التجربة الجافة: dry:true ⇒ bm_tx_out_dry (مش bm_tx_out_submit) + مدخل dry='1' ──
 console.log('▶ edge bm — transfer dry');
 const dbDry = (marks, resp) => (fn, b, a) => { marks.push({ fn, b, a }); if (fn === 'bm_tx_out_dry' || fn === 'bm_tx_out_submit') return a === 'Bearer svc' ? { st: 500, b: {} } : { b: resp }; if (fn === 'bm_job_dispatched') return { b: { ok: true } }; return { st: 404, b: {} }; };

@@ -70,6 +70,15 @@ async function scenario(name, opts, check) {
     ok(st.pdfGet.join() === 'GET 100000000002,GET 100000000001', 'اللي ناقص بس ' + st.pdfGet); ok(/إقرارات متقدّمة 3 · PDF جديد 2/.test(f.p_sum) && !JSON.stringify(rep).includes('1000000000'), f.p_sum); ok(rep.logout.verified === 'yes', 'خرج');
   });
   await scenario('pdfbad: one reply is not a PDF ⇒ not stored, the rest is', { mode: 'pdfbad' }, ({ st, rep, f }) => ok(f.p_st === 'done' && rep.pdf.got === 2 && rep.pdf.fail === 1 && !st.pdfs['100000000001'] && rep.pdf.list.some((x) => x.why === 'not-pdf') && ro(st), JSON.stringify(rep.pdf)));
+  // (V4.950) ملف فاشل ما بيوقفش الباقي · إعادة مرة · سبب لكل ملف (أكواد بس) · السقف · الصفحات
+  await scenario('pdfmix: each failure has its reason, the rest is saved', { mode: 'pdfmix' }, ({ st, rep, f }) => { const M = Object.fromEntries(rep.pdf.miss.map((x) => [x.k, x]));
+    ok(f.p_st === 'done' && rep.pdf.got === 2 && rep.pdf.fail === 4 && st.pdfs['100000000002'] && st.pdfs['100000000006'], '503 ثم نجح + الأخير اتحفظ ' + JSON.stringify(rep.pdf));
+    ok(M['00001'].why === 'not-pdf' && M['00001'].hd === 'html' && M['00001'].ct === 'text/html' && M['00003'].why === 'http-404' && M['00003'].ec === 'ZMCF/404' && M['00003'].try === 1 && M['00004'].why === 'timeout' && M['00004'].try === 2 && M['00005'].why === 'empty', 'الأسباب ' + JSON.stringify(M));
+    ok(rep.pdf.drop.period === 1 && rep.pdf.drop.draft === 1 && /ما اتحفظش 4 \(/.test(f.p_sum) && ro(st), 'اللي ما دخلش القايمة متعدود + الملخص ' + f.p_sum); });
+  await scenario('pdf401: 3 in a row ⇒ the rest is reported, not hammered', { mode: 'pdf401' }, ({ st, rep, f }) => ok(f.p_stop === 'pdf_failed' && st.pdfGet.length === 6 && rep.pdf.miss.length === 6 && rep.pdf.miss.filter((x) => x.why === 'after-fail').length === 3 && rep.logout.verified === 'yes', f.p_stop + ' ' + st.pdfGet.length + ' ' + JSON.stringify(rep.pdf.miss)));
+  await scenario('pdfqfull: our storage is full ⇒ list saved, nothing downloaded', { mode: 'pdfqfull' }, ({ st, rep, f }) => ok(f.p_stop === 'pdf_quota' && st.filed.length === 6 && !st.pdfGet.length && rep.pdf.miss.length === 6 && rep.pdf.miss.every((x) => x.why === 'quota'), f.p_stop + ' ' + f.p_sum));
+  await scenario('pdfqmid: storage fills half way ⇒ stops downloading, reason on every file', { mode: 'pdfqmid' }, ({ st, rep, f }) => ok(f.p_st === 'done' && rep.pdf.got === 2 && st.pdfGet.length === 3 && rep.pdf.miss.length === 4 && rep.pdf.miss.every((x) => x.why === 'quota'), JSON.stringify(rep.pdf)));
+  await scenario('pdfpage: the list comes in pages ⇒ all read', { mode: 'pdfpage' }, ({ st, rep, f }) => ok(f.p_st === 'done' && rep.pdf.n === 6 && rep.pdf.got === 6 && !rep.pdf.more && ro(st), JSON.stringify(rep.pdf)));
   await scenario('pdfnone: nothing submitted ⇒ no_filed', { mode: 'pdfnone' }, ({ st, f }) => ok(f.p_stop === 'no_filed' && ro(st) && !st.filed, f.p_stop));
   const SIGV = { rep: '2', nm: 'موقّع تجريبي وهمي', idt: '1', id: '299' + '01010100001', sg: 'موقّع تجريبي وهمي', aut: '' };
   await scenario('sig: نوع الإقرار + بيانات الموقّع اتملوا قبل التحقق', { mode: 'sig', sig: SIGV }, ({ st, rep, f }) => {

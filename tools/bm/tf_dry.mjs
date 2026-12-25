@@ -52,6 +52,8 @@ export const PAGE_GUARD = `(function () {
       // (943) تاب «مستفيد جديد» جوه شاشة التحويل (id بالظبط bm-tab-header-N + النص بالظبط) — تبديل عرض بس؛ أي زرار تاني بالنص ده لسه ممنوع
       var tb = e.target && e.target.closest ? e.target.closest('[id^="bm-tab-header-"]') : null;
       if (tb && !/^key/.test(t) && /^bm-tab-header-\\d+$/.test(tb.id) && String(tb.innerText || '').replace(/\\s+/g, ' ').trim() === 'مستفيد جديد') return;
+      // (V4.950) الجاف لحد المراجعة: «استمر» بالنص بالظبط، والسكربت بيفتحها لحظة الضغطة الواحدة بس
+      if (window.__bmdryCont === 1 && el && !/^key/.test(t) && String(el.innerText || '').replace(/\\s+/g, ' ').trim() === 'استمر') return;
       if (el && RX.test(info(el))) stop(e);
     }, true);
   });

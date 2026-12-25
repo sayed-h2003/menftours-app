@@ -181,27 +181,42 @@ export function reviewAch(text, { acct, from, amount }) {
 // كل كتابة من الصفحة وقت تحويل ACH (فوق حدود العدد في subGuard) ⇒ { ok, why } — why من غير أي قيم
 //  continue/confirm: ممنوع أي طلب شكله تقديم أو معاه رمز · final: POST على outside-transfer معاه الرمز، ومبلغه = مبلغ الطلب، ومفيهوش حساب غير المرسل/المستفيد
 const PAY_RX = /(^|\/)(submit[\w-]*|[\w-]*-submit|pay|payment|payments|execute[\w-]*|transfer|ach|ipn)$/i;
-export function achWrite({ stage, method, path, otp, body, amount, acct, from, feeBy }) {
+export function achWrite({ stage, method, path, otp, body, amount, acct, from, feeBy, mode, bic }) {
   let j = null; try { j = JSON.parse(String(body || '')); } catch { /* */ }
-  const am = [], ac = [], fp = [], keys = []; let badKey = false;
+  const am = [], ac = [], fp = [], sw = [], keys = []; let badKey = false;
   const walk = (v, k, d) => { if (d > 6) return; if (Array.isArray(v)) return v.forEach((x) => walk(x, k, d + 1)); if (v && typeof v === 'object') return Object.keys(v).forEach((q) => { keys.push(q); walk(v[q], q, d + 1); });
-    if (v == null || v === '') return; if (/^amount$/i.test(k)) am.push(v); if (/^fees?paidbyus$/i.test(k)) fp.push(String(v).toLowerCase()); const c = cleanAcct(v);
+    if (v == null || v === '') return; if (/^amount$/i.test(k)) am.push(v); if (/^(swift|bic)(code)?$/i.test(k)) sw.push(cleanAcct(v)); if (/^fees?paidbyus$/i.test(k)) fp.push(String(v).toLowerCase()); const c = cleanAcct(v);
     if (/^EG\d{20,30}$/.test(c) || (/acc(oun)?t|iban/i.test(k) && /^\d{10,30}$/.test(c))) ac.push(c); if (/^(otp|otpcode|token|softtoken)$/i.test(k)) badKey = true; };
   walk(j, '', 0);
   const hasOtp = !!otp || badKey, p = String(path || '').replace(/\/+$/, '');
   if (stage !== 'final') return hasOtp ? { ok: false, why: 'otp-early' } : PAY_RX.test(p) ? { ok: false, why: 'submit-early' } : { ok: true, why: '' };
   if (String(method).toUpperCase() !== 'POST' || !/\/outside-transfer\//.test(p)) return { ok: false, why: 'final-path' };
   if (/calculate|fees|validate|cutoff/i.test(p.split('/').pop()) || !hasOtp) return { ok: false, why: 'final-not-submit' };
+  if (mode && /\/ipn\//.test(p) !== (mode === 'instant')) return { ok: false, why: 'final-mode' };   // (V4.950) لحظي = outside-transfer/ipn/… بس · عادي = أي مسار غيره (ach)
   if (!am.length) return { ok: false, why: 'final-no-amount' };
   if (!am.every((x) => Math.abs(Number(normDigits(x).replace(/,/g, '')) - Number(amount)) < 0.005)) return { ok: false, why: 'final-amount' };
   if (feeBy && fp.some((x) => x !== (feeBy === 'benef' ? 'false' : 'true'))) return { ok: false, why: 'final-fee-by' };   // (V4.949) من يدفع العمولة في الطلب نفسه لازم = اختيار صاحب الطلب
   const mine = [achKey(acct), achKey(from)].filter(Boolean);
   if (ac.some((x) => !mine.includes(achKey(x)) || (/^EG/.test(x) && /^EG\d{27}$/.test(cleanAcct(acct)) && achKey(x) === mine[0] && x !== cleanAcct(acct)))) return { ok: false, why: 'final-acct' };
+  if (bic) { const w = cleanAcct(bic).slice(0, 8); if (w.length !== 8 || !sw.length || sw.some((x) => x.slice(0, 8) !== w) || !ac.some((x) => achKey(x) === mine[0])) return { ok: false, why: 'final-bank' }; }   // (V4.950) غير المسجّل: كود البنك ورقم الحساب لازم يبانوا في الطلب نفسه
   return { ok: true, why: '' };
 }
 // ═══ (V4.949 · طلب المالك) ملخص شاشة المراجعة زي ما البنك عارضه — الشكل الحقيقي (24/12): «رصيد الحساب بعد EGP n» · «مبلغ التحويل / EGP n» · «تحويل عادي / العمولة المطبقة : EGP 57.5» · «من سيدفع / سأدفع العمولة» · «اجمالي المبلغ / EGP n» · سبب/تاريخ التحويل ═══
 //  القيم دي بتروح للقاعدة بس (bm_tx_out.review لصاحب الطلب) — ممنوع تتحط في R/التقرير/السجل (غير fees و fee_by زي الأول).
 const foldT = (x) => String(x || '').replace(/[\u200e\u200f\u0640\u064b-\u065f]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/\s+/g, ' ').trim();
+export const MODES = { normal: 'تحويل عادي', instant: 'تحويل لحظي' };   // (V4.950) بعد foldT
+// (V4.950) بنك المستفيد غير المسجّل — نفس الاسم بالظبط (عربي/إنجليزي) من قايمة البنك
+const foldB = (x) => String(x || '').toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/[^\p{L}\p{N}]+/gu, '');
+const bNames = (b) => [b && b.bank_ar, b && b.bank_en].map(foldB).filter((x) => x.length >= 3);
+export const bankSame = (t, b) => bNames(b).includes(foldB(t));
+export const bankIn = (t, b) => String(t || '').split(/\n+/).some((l) => { const v = foldB(l.replace(/^\s*(?:حساب|البنك|بنك\s*المستفيد|اسم\s*البنك)?\s*[-–:：]\s*/, '')); return bNames(b).includes(v); });
+export const bankOther = (t, b) => { const m = /(?:^|\n)\s*حساب\s*[-–]\s*([^\n]{3,80})/.exec(String(t || '')); return !!m && /[\p{L}]{3}/u.test(m[1]) && !bNames(b).some((w) => foldB(m[1]).includes(w)); };   // «حساب - <اسم بنك>» مختلف
+export function newBeneBadAch(b) {
+  const s = cleanAcct(b && b.acct), c = String((b && b.bank_code) || '');
+  if (!/^\d{4}$/.test(c) || c === '0002' || !bNames(b).length) return 'bank';
+  if (/^EG/.test(s)) return !ibanOk(s) ? 'iban' : s.slice(4, 8) !== c ? 'bank' : '';
+  return /^\d{6,30}$/.test(s) && acctNum(s) ? '' : 'acct';
+}
 export const PAYER = { us: 'سادفع العموله', benef: 'المستفيد سيدفع العموله' };   // بعد foldT
 export function payerIn(text) {   // us | benef | both | '' — من سطور كاملة (زي ما البنك كاتبها)
   const L = String(text || '').split(/\n+/).map(foldT), h = (k) => L.some((x) => x === PAYER[k] || x === 'من سيدفع ' + PAYER[k] || x === 'من سيدفع: ' + PAYER[k]);

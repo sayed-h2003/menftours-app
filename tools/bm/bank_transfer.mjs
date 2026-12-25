@@ -68,6 +68,7 @@ let ORIGIN = '', API_PREFIX = '', CIF = '', curPage = 'start', BYPASS = '';
 let ctx = null, page = null, browser = null, timedOut = false, LOGGED_IN = false, AUTH_SENT = false;
 let TF_KIND = '', FEES_N = 0, TF_TX = null;   // (bmach) نوع التحويل + عدد استعلامات الرسوم المسموحة (بنك محلي بس)
 let RV_SUM = null, FORM_NOTE = '';   // (V4.949) ملخص المراجعة (قيم) — للقاعدة مع otp_wait بس، ممنوع يدخل R/التقرير/السجل
+let FEE_Q = null;              // (V4.950) آخر رد لاستعلام الرسوم { mode, fees } — في الذاكرة بس
 let ARM = null;               // التسليح الحالي (طلب التقديم بس)
 const AUTH_HDR = {}, PROTO = {};
 const GUARD = new Map();
@@ -86,7 +87,7 @@ function guardBump(kind, method, url, rule) {
 async function guardRoute(route) {
   const rq = route.request(), m = String(rq.method()).toUpperCase(), u = rq.url();
   // (bmach) بنك محلي: استعلام الرسوم مسموح قبل «استمر» بس (من غيره الشاشة مش بتكمّل) · BM_TF_FEESQ=0 يوقفه
-  if (TF_KIND === 'ach' && (DRY_MODE || (SUB.on && ['fill', 'continue'].includes(SUB.stage))) && env.BM_TF_FEESQ !== '0' && FEES_N < 8 && D.feesQuery(m, u, ORIGIN, rq.postData())) {
+  if (TF_KIND === 'ach' && (DRY_MODE || (SUB.on && ['fill', 'continue'].includes(SUB.stage))) && env.BM_TF_FEESQ !== '0' && FEES_N < 8 && D.feesQuery(m, u, ORIGIN, rq.postData()) && (env.BM_TF_INSTANT === '0' || /\/ipn\//.test(u) === (modeWant(TF_TX) === 'instant'))) {   // (V4.950) رسوم النوع المختار بس
     FEES_N++; if (R.tx) R.tx.fees_ep = /\/ipn\//.test(u) ? 'ipn' : 'ach'; if (guardBump('allowed', m, u, 'fees-query')) log('FEES-ALLOW ' + L.maskUrlForLog(u)); return route.continue();
   }
   if (SUB.on && sameOrigin(u) && !['GET', 'HEAD', 'OPTIONS'].includes(m)) {   // (930) وضع التقديم من الشاشة: كتابة الصفحة بالمرحلة (الدخول/الخروج زي ما هم)
@@ -294,7 +295,9 @@ const SUBMIT = {
   ach: { ep: DRY ? (env.BM_TF_DRY_EP_ACH || null) : null /* TODO(owner recording): مسار تقديم «بنك محلي» (ACH) */,
     body: (t, cif) => ({ amount: Number(t.amount), cif, fromAccount: t.from, beneficiaryId: t.benef.id, bankCode: t.benef.bank_code, currency: t.cur, reason: t.reason || '' }) /* TODO: الجسم الحقيقي */ },
 };
-const refOf = (j) => { const c = [j && j.transferId, j && j.referenceId, j && j.transferDetails && j.transferDetails.id, j && j.transactionId, j && j.data && (j.data.transferId || j.data.referenceId)];
+const refOf = (j) => {
+  if (env.BM_TF_PAYREF !== '0') { const d = (j && j.data) || {}, p = d.paymentDetailsResponseDto || {}, xs = [d.paymentId, p.id].map((v) => (v == null || typeof v === 'object' ? '' : String(v).trim())).filter((s) => /^[A-Za-z0-9_.-]{1,60}$/.test(s)); const r = xs.find((s) => /^(OBM|IPN|ACH)\d{6,}$/.test(s)) || xs[0]; if (r) return r; }   // (V4.950 · #627) رد البنك المحلي: data.paymentId — كان بيتسجّل من غير مرجع
+  const c = [j && j.transferId, j && j.referenceId, j && j.transferDetails && j.transferDetails.id, j && j.transactionId, j && j.data && (j.data.transferId || j.data.referenceId)];
   for (const v of c) { const s = v == null ? '' : String(v).trim(); if (/^[A-Za-z0-9_.-]{1,60}$/.test(s)) return s; } return ''; };
 // جاهز للتقديم؟ '' = تمام · وإلا سبب (بيتقال قبل ما نطلب OTP من المالك)
 function submitReady(kind, submitOn) {
@@ -356,7 +359,7 @@ function onDryResponse(rs) {
     const rq = rs.request(); if (!NET_ON || !isApi(rq.url())) return;
     const e = NET.get(String(rq.method()).toUpperCase() + ' ' + D.maskedPath(rq.url())); if (!e) return;
     if (!e.st.includes(rs.status()) && e.st.length < 4) e.st.push(rs.status());
-    if (e.resp === undefined && /json/i.test(rs.headers()['content-type'] || '')) { e.resp = null; let j = null; try { j = await rs.json(); } catch { /* */ } if (j !== null) { for (const t of findTokens(j)) addSecret(t); e.resp = D.keyShape(j).slice(0, 40); try { dryCapture(new URL(rq.url()).pathname, j); } catch { /* */ } } }
+    if (e.resp === undefined && /json/i.test(rs.headers()['content-type'] || '')) { e.resp = null; let j = null; try { j = await rs.json(); } catch { /* */ } if (j !== null) { for (const t of findTokens(j)) addSecret(t); e.resp = D.keyShape(j).slice(0, 40); try { dryCapture(new URL(rq.url()).pathname, j); } catch { /* */ } try { const fp = new URL(rq.url()).pathname; if (D.FEES_RX.test(fp)) { const f = Number((j.data || j).fees); if (isFinite(f)) FEE_Q = { mode: /\/ipn\//.test(fp) ? 'instant' : 'normal', fees: f }; } } catch { /* */ } } }
   })().catch(() => {});
 }
 // ضغطة آمنة: الحارس بيقرا نص العنصر وخصائصه (والزرار/الرابط الأب) — أي كلمة تأكيد/تقديم/OTP/إرسال/طلب رمز ⇒ DryRefuse (التجربة بتقف)
@@ -981,6 +984,7 @@ async function newTabMark() {   // التاب بالنص بالظبط ومعرّ
 const blockedN = () => { const rx = /accoun|benef|valid|inquir/i; return SUB.writes.filter((w) => !w.ok && rx.test(w.p)).length + [...NET.values()].filter((x) => x.blocked && x.m !== 'GET' && rx.test(x.p)).length; };
 // اللي مكتوب في الخانات دلوقتي = المستفيد المطلوب؟ (من غير قيم في التقرير)
 async function newBenefCheck(tx) {
+  if (tx.kind === 'ach') return newAchCheck(tx);   // (V4.950)
   const b = tx.benef, nz = (x) => String(x || '').replace(/\s+/g, ' ').trim().toLowerCase();
   const a = await vis(NB.acct), n = await vis(NB.name);
   const av = a ? N.cleanAcct(await a.inputValue().catch(() => '')) : '', nv = n ? await n.inputValue().catch(() => '') : '';
@@ -997,15 +1001,16 @@ async function newBenefCheck(tx) {
   return r;
 }
 async function fillNewBenef(tx) {
-  const o = { st: '' }; R.dry.new_benef = o;
+  const o = { st: '' }; R.dry.new_benef = o; const ACH = tx.kind === 'ach';
   let m = await newTabMark();
   if (m === 'none') {   // التسجيل: فتح «اختار من المستفيدين» وقفله قبل التاب
     const op = await vis(REC.benBtn); if (op) { try { await dryClick(op, 'benef-open'); await sleep(800); await recPanelClose(); } catch (e) { if (e instanceof Stop) throw e; } o.via_panel = 1; }
     m = await newTabMark();
   }
-  if (m !== 'ok') { o.st = 'tab-' + m; return o; }
+  if (m !== 'ok') { o.st = 'tab-' + m; if (ACH) o.shape = await newAchShape(); return o; }
   try { await page.locator('[data-bmdry-nt="1"]').first().click({ timeout: 5000 }); } catch (e) { if (e instanceof Stop) throw e; o.st = 'tab-click'; return o; }
   R.dry.allowed_clicks.push('new-benef-tab');
+  if (ACH) return fillNewAch(tx, o);
   let a = null; for (let w = 0; w < 12 && !(a = await vis(NB.acct)); w++) await sleep(400);
   if (!a) { o.st = 'no-field'; return o; }
   const b0 = blockedN();
@@ -1039,6 +1044,10 @@ async function senderCheck(tx, at) {
     const p = { from: tx.from, own: (DRY_ACCTS || []).map((a) => a.no), benef: tx.benef && tx.benef.acct };
     r = N.senderShown(g.box, { ...p, strict: true }); how = 'box';
     if (r.st === 'none' && g.form && !g.ask) { r = N.senderShown(g.form, p); how = 'form'; }
+    if (r.st === 'none' && nw && tx.kind === 'ach' && !g.ask) {   // (V4.950 · #627) فورم البنك المحلي مالوش trx-transfer-bm-details ⇒ نص الشاشة كلها (أي حساب تاني للشركة ظاهر ⇒ mixed ⇒ وقوف)
+      const pg = await page.evaluate((S) => { const v = (e) => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length), b = [...document.querySelectorAll(S)].find(v); return String(((b && b.closest('bm-legacy-stepper, lib-transfers, main')) || document.body).innerText || ''); }, REC.cont).catch(() => '');
+      if (!/حدد\s*حساب/.test(pg)) { r = N.senderShown(pg, p); how = 'page'; }
+    }
     if (r.st !== 'none') break;
   }
   (R.dry.acct_shown = R.dry.acct_shown || []).push({ at, st: r.st, how });
@@ -1082,22 +1091,154 @@ function reasonFits(rsn, rr) {
 // (V4.949 · طلب المالك) «سأدفع العمولة» (افتراضي البنك) / «المستفيد سيدفع العمولة» — بالنص بالظبط، راديو عادي أو مخصّص (.bm-radio). القراية من حالة الراديو نفسه.
 //  مش لاقيه: والمطلوب الافتراضي ⇒ default (المراجعة بتأكده) · المطلوب «المستفيد» ⇒ not-found (وقوف) · BM_TF_FEEBY=0 ⇒ ما بنغيّرش الاختيار (المستفيد ⇒ وقوف)
 const feeWant = (tx) => (tx && tx.fee_by === 'benef' ? 'benef' : 'us');
-async function payerState() {
-  return page.evaluate((P) => {
+async function radioState(P, attr) {   // (V4.950) نفس القراية للعمولة ولنوع التحويل · dis = الاختيارات المقفولة
+  return page.evaluate(([P, attr]) => {
     const f = (x) => String(x || '').replace(/[\u200e\u200f\u0640\u064b-\u065f]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/\s+/g, ' ').trim();
-    const vis = (e) => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length), o = { cur: '', n: 0 };
-    document.querySelectorAll('[data-bmdry-fee]').forEach((e) => e.removeAttribute('data-bmdry-fee'));
+    const vis = (e) => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length), o = { cur: '', n: 0, dis: [] };
+    document.querySelectorAll('[' + attr + ']').forEach((e) => e.removeAttribute(attr));
     const on = [];
     for (const k of Object.keys(P)) {
       const els = [...document.querySelectorAll('label, mat-radio-button, [role="radio"], .bm-radio')].filter((e) => vis(e) && f(e.innerText) === P[k]);
       const e = els.find((x) => !els.some((y) => y !== x && y.contains(x))); if (!e) continue;
-      o.n++; e.setAttribute('data-bmdry-fee', k);
+      o.n++; e.setAttribute(attr, k);
       const inp = e.querySelector('input[type="radio"]') || (e.htmlFor && document.getElementById(e.htmlFor)) || e.closest('[role="radio"]') || (e.parentElement && e.parentElement.querySelectorAll('input[type="radio"]').length === 1 ? e.parentElement.querySelector('input[type="radio"]') : null);
+      if ((inp && inp.disabled) || e.getAttribute('aria-disabled') === 'true') o.dis.push(k);
       const cls = [e, ...e.querySelectorAll('*'), ...(e.parentElement && e.parentElement.querySelectorAll('label').length === 1 ? e.parentElement.querySelectorAll('*') : [])].map((x) => String(typeof x.className === 'string' ? x.className : '')).join(' ').replace(/\b(?:radio-)?(?:un|not-?)(?:checked|selected)\b/gi, '');
       if (inp && inp.type === 'radio' ? inp.checked : (inp && inp.getAttribute('aria-checked') === 'true') || /(^|[\s_-])(?:radio-)?(?:checked|selected)\b/.test(cls)) on.push(k);
     }
     o.cur = on.length === 1 ? on[0] : ''; return o;
-  }, N.PAYER).catch(() => ({ cur: '', n: 0, err: 1 }));
+  }, [P, attr]).catch(() => ({ cur: '', n: 0, dis: [], err: 1 }));
+}
+const payerState = () => radioState(N.PAYER, 'data-bmdry-fee');
+// ═══ (V4.950 · طلب المالك) «تحويل لحظي» / «تحويل عادي» للبنك المحلي ═══ — BM_TF_INSTANT=0 يقفل اللحظي
+//  عادي: زي ما هو بالظبط (مختار من البنك، ولو لحظي هو المختار ⇒ وقوف). لحظي: نختاره **ونتأكد من حالة الراديو** · لحظي مش ظاهر/مقفول/ما اتغيّرش ⇒ وقوف قبل «استمر» — عمره ما بيتبدّل لعادي لوحده.
+const modeWant = (tx) => (tx && tx.kind === 'ach' && tx.tx_mode === 'instant' ? 'instant' : 'normal');
+const dryRv = (tx) => DRY_MODE && tx.kind === 'ach' && (isNew(tx) || modeWant(tx) === 'instant') && env.BM_TF_DRYREVIEW !== '0';   // جاف لحد شاشة المراجعة (من غير تنفيذ)
+async function modeCur() { const a = await achMode(); if (a) return a; return (await radioState(N.MODES, 'data-bmdry-mode')).cur; }
+async function setMode(at) {
+  const s0 = await radioState(N.MODES, 'data-bmdry-mode'), r = { at, was: (await achMode()) || s0.cur, n: s0.n, st: '' };
+  (R.dry.mode = R.dry.mode || { want: 'instant', tries: [] }).tries.push(r);
+  if (r.was === 'instant') r.st = 'ok';
+  else if (s0.dis.includes('instant')) r.st = 'disabled';
+  else {
+    const l = page.locator('[data-bmdry-mode="instant"]').first();
+    if (!(await l.count().catch(() => 0))) r.st = 'not-found';
+    for (let i = 0; i < 2 && !r.st; i++) {
+      try { await dryClick(l, 'mode'); } catch (e) { if (e instanceof Stop) throw e; }
+      for (let w = 0; w < 6; w++) { await sleep(300); if ((await modeCur()) === 'instant') { r.st = 'ok'; r.clicked = i + 1; break; } }
+    }
+    if (!r.st) r.st = 'not-set';
+    if (r.clicked) { await page.waitForLoadState('networkidle', { timeout: 4000 }).catch(() => {}); await sleep(500); }
+  }
+  R.dry.mode.st = r.st; return r;
+}
+// ═══ (V4.950) 📒🏦 «مستفيد جديد» لبنك محلي ═══ — ⚠️ عناصر التاب ده في شاشة البنك المحلي **لسه ما اتسجّلتش**: بندوّر بالمعرّفات المعروفة من شاشة «داخل بنك مصر» ثم بالعناوين.
+//  أي خانة ناقصة/مكررة/مش مفهومة ⇒ وقوف + شكل التاب (معرّفات وعناوين من غير قيم) في new_benef.shape عشان نكمّل عليه.
+async function newAchShape() {
+  return page.evaluate(() => {
+    const vis = (e) => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length), cl = (s) => String(s || '').replace(/\s+/g, ' ').trim().replace(/[\d٠-٩]+/g, '#').slice(0, 40);
+    const c = document.querySelector('#btn-details-submit'), root = (c && c.closest('bm-legacy-stepper, lib-transfers, main')) || document.body;
+    return [...root.querySelectorAll('input, select, textarea, button, mat-select, ng-select, [role="combobox"], [role="tab"], app-custom-dropdown-menu, [id^="bm-tab"], label')].filter(vis).slice(0, 60).map((e) => ({ tag: e.tagName.toLowerCase(), id: cl(e.id), fc: cl(e.getAttribute('formcontrolname') || e.getAttribute('name')), type: cl(e.getAttribute('type')), t: e.matches('input, textarea, select') ? cl(e.getAttribute('placeholder') || e.getAttribute('aria-label')) : cl(e.innerText), up: cl((e.parentElement && e.parentElement.closest('[id]') || {}).id), ro: e.readOnly || undefined, dis: e.disabled || undefined }));
+  }).then((a) => a.map((x) => JSON.parse(scrubOut(JSON.stringify(x))))).catch(() => []);
+}
+async function newAchMark() {   // data-bmdry-na = acct | name | bank ⇒ عدد كل واحدة + المعروض في البنك
+  return page.evaluate(() => {
+    const vis = (e) => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length), out = { acct: 0, name: 0, bank: 0, shown: '' };
+    document.querySelectorAll('[data-bmdry-na]').forEach((e) => e.removeAttribute('data-bmdry-na'));
+    const lab = (e) => { const w = e.closest('[id$="-input"], mat-form-field, .form-group, .form-field') || (e.parentElement && e.parentElement.querySelectorAll('input, select, textarea, button').length === 1 ? e.parentElement : null), f = e.id && document.querySelector('label[for="' + CSS.escape(e.id) + '"]'), l = f || (w && w.querySelector('label, mat-label')) || e.closest('label');
+      return [e.id, e.getAttribute('formcontrolname'), e.getAttribute('name'), e.getAttribute('placeholder'), e.getAttribute('aria-label'), w && w.id, l && l.innerText].filter(Boolean).join(' '); };
+    const skip = (e) => e.closest('bm-legacy-side-panel, header, nav, [id^="bm-tab-header"]') || /^(amount|from-account-list-search-input)$/.test(e.id) || /reason|سبب/i.test(lab(e));
+    const inp = [...document.querySelectorAll('input:not([type="radio"]):not([type="checkbox"]):not([type="hidden"])')].filter((e) => vis(e) && !skip(e) && e.getAttribute('role') !== 'combobox');
+    const mk = (a, k) => { a.forEach((e) => e.setAttribute('data-bmdry-na', k)); out[k] = a.length; };
+    const ac = inp.filter((e) => e.id === 'accountNumber'), nm = inp.filter((e) => e.id === 'beneficiariesName');
+    mk(ac.length ? ac : inp.filter((e) => /iban|آيبان|ايبان|account.?num|رقم\s*الحساب/i.test(lab(e))), 'acct');
+    mk(nm.length ? nm : inp.filter((e) => !e.hasAttribute('data-bmdry-na') && /beneficiar\w*.?name|payee.?name|اسم\s*(المستفيد|صاحب)/i.test(lab(e)) && !/nick|لقب|مختصر/i.test(lab(e))), 'name');
+    let bk = [...document.querySelectorAll('select, mat-select, ng-select, [role="combobox"], app-custom-dropdown-menu, button')].filter((e) => vis(e) && !skip(e) && (e.tagName === 'BUTTON' ? /selecte?-?bank|bank.?(name|list|select)/i.test(e.id) || /^\s*(اختر|اختار|حدد)\s*(اسم\s*)?البنك\s*$/.test(e.innerText || '') : /bank|البنك|swift/i.test(lab(e))));
+    bk = bk.filter((e) => !bk.some((o) => o !== e && e.contains(o)));   // الأعمق (الزرار جوه القايمة)
+    mk(bk, 'bank'); if (bk.length === 1) { const e = bk[0]; out.shown = String(e.tagName === 'SELECT' ? (e.selectedOptions[0] || {}).text || '' : e.value || e.innerText || ''); }
+    return out;
+  }).catch(() => ({ acct: 0, name: 0, bank: 0, shown: '', err: 1 }));
+}
+const naLoc = (k) => page.locator('[data-bmdry-na="' + k + '"]').first();
+async function pickNewBank(b) {   // اختيار البنك بالاسم **بالظبط** (قايمة البنك هي مصدر الأسماء في البرنامج) ⇒ '' تمام
+  const l = naLoc('bank');
+  if ((await l.evaluate((e) => e.tagName).catch(() => '')) === 'SELECT') {
+    const os = await l.locator('option').evaluateAll((a) => a.map((o) => o.textContent)).catch(() => []), i = os.findIndex((t) => N.bankSame(t, b)); if (i < 0) return 'bank-not-listed';
+    await l.selectOption({ index: i }); await sleep(600);
+  } else {
+    await dryClick(l, 'new-bank-open'); await sleep(900);
+    const find = () => page.evaluate(([ar, en]) => {
+      const vis = (e) => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length), f = (s) => String(s || '').toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/[^\p{L}\p{N}]+/gu, ''), W = [ar, en].map(f).filter((x) => x.length >= 3);
+      document.querySelectorAll('[data-bmdry-nb]').forEach((e) => e.removeAttribute('data-bmdry-nb'));
+      let h = [...document.querySelectorAll('[role="option"], mat-option, .ng-option, li, button, a, label, span, p, div')].filter((e) => vis(e) && !e.closest('[data-bmdry-na]') && W.includes(f(e.innerText)));
+      h = h.filter((e) => !h.some((o) => o !== e && e.contains(o))); if (h.length !== 1) return h.length;
+      h[0].setAttribute('data-bmdry-nb', '1'); return 1;
+    }, [b.bank_ar || '', b.bank_en || '']).catch(() => 0);
+    let n = await find();
+    if (!n) { const q = page.locator('input[type="search"]:visible, input[id*="search" i]:visible, input[placeholder*="بحث"]:visible').first(); if (await q.count().catch(() => 0)) { await q.fill(String(b.bank_ar || b.bank_en || '').slice(0, 30)).catch(() => {}); await sleep(900); n = await find(); } }
+    if (n !== 1) { await page.keyboard.press('Escape').catch(() => {}); return n ? 'bank-many' : 'bank-not-listed'; }
+    await dryClick(page.locator('[data-bmdry-nb="1"]').first(), 'new-bank-pick'); await sleep(700);
+  }
+  await page.waitForLoadState('networkidle', { timeout: 4000 }).catch(() => {});
+  const m = await newAchMark(); return N.bankSame(m.shown, b) ? '' : 'bank-field';
+}
+async function newAchCheck(tx) {
+  const b = tx.benef, m = await newAchMark(), nz = (x) => String(x || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  const val = async (k) => (m[k] === 1 ? naLoc(k).inputValue().catch(() => '') : '');
+  const bad = async (k) => (m[k] !== 1 ? true : naLoc(k).evaluate((e) => /\bng-invalid\b/.test(e.className) || e.getAttribute('aria-invalid') === 'true').catch(() => true));
+  const r = { acct: N.cleanAcct(await val('acct')) === N.cleanAcct(b.acct), name: nz(await val('name')) === nz(b.name), acct_err: await bad('acct'), name_err: await bad('name'), bank: m.bank === 1 ? (N.bankSame(m.shown, b) ? 'ok' : 'diff') : m.bank ? 'many' : 'none' };
+  const iban = /^EG/.test(N.cleanAcct(b.acct));
+  r.why = !r.acct ? 'acct-field' : r.acct_err ? 'acct-rejected' : !r.name ? 'name-field' : r.name_err ? 'name-rejected' : r.bank === 'diff' || r.bank === 'many' ? 'bank-field' : r.bank === 'none' && !iban ? 'no-bank' : '';   // الآيبان فيه كود البنك · رقم الحساب العادي لازم معاه بنك مختار
+  return r;
+}
+async function fillNewAch(tx, o) {
+  const b = tx.benef, fin = async (st) => { o.st = st; if (st !== 'ok') o.shape = await newAchShape(); return o; };
+  let m = await newAchMark(); for (let w = 0; w < 12 && !m.acct; w++) { await sleep(400); m = await newAchMark(); if (m.bank && w > 5) break; }
+  o.found = { acct: m.acct, name: m.name, bank: m.bank };
+  const b0 = blockedN();
+  const put = async (k, v, d) => { const l = naLoc(k); if (!(await l.isEditable().catch(() => false))) return false; await l.focus(); await l.fill(''); await l.pressSequentially(v, { delay: d }); await page.keyboard.press('Tab'); await page.waitForLoadState('networkidle', { timeout: 6000 }).catch(() => {}); await sleep(700); return true; };
+  try {
+    if (m.bank > 1) return fin('bank-many');
+    if (m.bank === 1 && !N.bankSame(m.shown, b) && !(await naLoc('bank').isDisabled().catch(() => false))) { const w = await pickNewBank(b); if (w) return fin(w); m = await newAchMark(); }
+    if (m.acct !== 1) return fin(m.acct ? 'acct-many' : 'no-field');
+    if (!(await put('acct', N.cleanAcct(b.acct), 45))) return fin('acct-locked');
+    if (blockedN() > b0) return fin('acct-check-blocked');
+    m = await newAchMark(); for (let w = 0; w < 8 && !m.name; w++) { await sleep(400); m = await newAchMark(); }
+    o.found = { acct: m.acct, name: m.name, bank: m.bank };
+    if (m.bank === 1 && !N.bankSame(m.shown, b)) { const w = await pickNewBank(b); if (w) return fin(w); m = await newAchMark(); }
+    if (m.name !== 1) return fin(m.name ? 'name-many' : 'no-name');
+    if (!(await put('name', String(b.name || '').replace(/\s+/g, ' ').trim(), 30))) return fin('name-locked');
+  } catch (e) { if (e instanceof Stop) throw e; return fin('type-err'); }
+  const c = await newBenefCheck(tx); o.chk = c; return fin(c.why || 'ok');
+}
+// كل الفحوص اللي لازم تعدّي قبل ضغطة «استمر» مباشرة (التقديم الحقيقي + الجاف لحد المراجعة) ⇒ '' تمام
+async function preContinue(tx, at) {
+  if (isNew(tx)) { const c = await newBenefCheck(tx); if (c.why) return 'benef-new-' + c.why; }   // (943) آخر فحص قبل الضغطة
+  if (tx.kind === 'ach') {
+    const want = modeWant(tx), md = want === 'instant' ? await modeCur() : await achMode(); if (R.tx) R.tx.ach_mode = md || 'unread';
+    if (want === 'normal' && md === 'instant') return 'ach-instant';   // (ach949)
+    if (want === 'instant' && md !== 'instant') return md ? 'mode-changed' : 'mode-unread';   // (V4.950)
+    const p = await payerState(); if (p.cur && p.cur !== feeWant(tx)) return 'fee-by-changed'; if (!p.cur && feeWant(tx) !== 'us') return 'fee-by-unread'; }   // (V4.949) من يدفع العمولة
+  const sc = await senderCheck(tx, at); return sc.bad ? 'account-changed:' + sc.bad : '';
+}
+// 🧪 (V4.950) الجاف لحد المراجعة: ضغطة «استمر» **واحدة** (حارس الصفحة بيفتح لها هي بس) ⇒ قراية المراجعة ومطابقتها ⇒ وقوف. «تنفيذ التحويل» لسه ممنوع في الصفحة والشبكة (أي كتابة بتتمنع وبتتسجّل).
+async function dryReview(tx) {
+  const o = { st: '' }; R.dry.review = o; curPage = 'dry-review';
+  const w0 = await preContinue(tx, 'dry-review'); if (w0) { o.st = w0; return o; }
+  await page.evaluate(() => { const a = document.activeElement; if (a && a !== document.body && a.blur) a.blur(); }).catch(() => {}); await sleep(600);
+  let b = await findRec(REC.cont, D.DRY_CONTINUE); if (!b || b.bad) b = await findExact(D.DRY_CONTINUE);
+  if (!b || b.dis) { o.st = b ? 'continue-disabled' : 'continue-not-found'; return o; }
+  const loc = page.locator('[data-bmdry-b="1"]').first(), txt = String(await loc.innerText().catch(() => '')).replace(/\s+/g, ' ').trim();
+  if (!D.allowedText(txt, D.DRY_CONTINUE)) { o.st = 'continue-text'; return o; }
+  const u0 = await page.evaluate(() => location.pathname + location.hash).catch(() => ''), n0 = API_SEQ.length;
+  await page.evaluate(() => { window.__bmdryCont = 1; });
+  try { await loc.click({ timeout: 8000 }); } catch (e) { if (e instanceof Stop) throw e; o.st = 'continue-click-fail'; return o; } finally { await page.evaluate(() => { window.__bmdryCont = 0; }).catch(() => {}); }
+  R.dry.allowed_clicks.push('continue'); let cf = null;
+  for (let w = 0; w < 30 && !(cf = (REC_ON && (await vis(REC.confirm))) || (await findExact(SUB_CONFIRM))); w++) await sleep(500);
+  await shot('review'); o.blocked = [...NET.values()].filter((x) => x.blocked && x.at === 'dry-review').map((x) => x.m + ' ' + x.p).slice(0, 5);
+  if (!cf) { o.after = await afterContinue(u0, n0);
+    o.st = o.blocked.length ? 'write-blocked' : 'not-found'; return o; }
+  const { shown, ...rv } = await readReview(tx); o.rv = rv; o.st = rv.ok ? 'ok' : 'mismatch:' + rvWhy(rv); return o;
 }
 async function setPayer(tx) {
   const want = feeWant(tx), s0 = await payerState(), r = { want, was: s0.cur, n: s0.n, st: '' };
@@ -1125,6 +1266,7 @@ async function dryRun(tx, base) {
   st('open', 'ok', { nav: R.dry.nav });
   curPage = 'dry-form';
   await shot('form');
+  if (modeWant(tx) === 'instant') await setMode('form');   // (V4.950) قبل أي تعبئة (تغيير النوع ممكن يفضّي الخانات)
   const tail = (s) => String(s || '').replace(/\D/g, '').slice(-4);
   const find = (cs, rx, sel) => cs.find((c) => (sel ? isSel(c) : !isSel(c)) && rx.test(c.lab));
   // ① الحساب المحوّل منه
@@ -1146,7 +1288,7 @@ async function dryRun(tx, base) {
   cs = await controls();
   const cb = find(cs, /مستفيد|المستفيد|إلى|الى\s*حساب|to\s*account|toAccount|beneficiar|credit|payee/i, true);
   if (isNew(tx)) {   // (943) 📒 مش متسجّل في البنك
-    const r = tx.kind === 'ibm' ? await fillNewBenef(tx) : { st: 'ach-off' }; st('benef', r.st === 'ok' ? 'ok' : 'new-' + r.st, { how: 'new' });
+    const r = await fillNewBenef(tx); st('benef', r.st === 'ok' ? 'ok' : 'new-' + r.st, { how: 'new' });
     if (r.st !== 'ok') { await shot('benef'); R.dry.form = await page.evaluate(D.readFormShape).catch(() => null); st('stop', 'benef-new-' + r.st); R.dry.halt = 'benef-new-' + r.st; return true; }
     const sc = await senderCheck(tx, 'new-benef'); if (sc.bad) { await shot('benef'); st('stop', 'account-changed'); R.dry.halt = 'account-changed:' + sc.bad; return true; }   // التاب رجّع حساب الخصم لحساب تاني؟
   }
@@ -1192,6 +1334,10 @@ async function dryRun(tx, base) {
     const a0 = await amountCheck(tx.amount); if (!a0.ok) { let al = page.locator('[data-bmdry-amt="1"]').first(); if (!(await al.count().catch(() => 0))) al = page.locator('input[formcontrolname="amount"], input#amount').filter({ visible: true }).first(); const a = await writeAmount(al, tx.amount); R.dry.amount_reset = true; R.dry.amount_re = { how: a.how, ok: a.ok, len: a.len, match: a.match, was_len: a0.len }; st('amount', a.ok ? 'ok' : 'not-verified', { re: true }); } }
   R.dry.pre = await formReadyCheck(tx, RRX);
   if (R.dry.pre.reason_forced) st('reason', 'ok', { from: 'bank-required' });
+  if (modeWant(tx) === 'instant') {   // (V4.950) لازم اللحظي يكون هو المختار فعلاً
+    const f = await setMode('filled'); st('mode', f.st); if (f.clicked) R.dry.pre = await formReadyCheck(tx, RRX);
+    if (f.st !== 'ok') { await shot('filled'); st('stop', 'mode-' + f.st); R.dry.halt = 'mode-' + f.st; return true; }
+  }
   if (tx.kind === 'ach') {   // (V4.949 · طلب المالك) من سيدفع العمولة
     const f = await setPayer(tx); R.dry.fee_by = f; st('fee-by', f.st);
     if (!['ok', 'default'].includes(f.st)) { await shot('filled'); st('stop', 'fee-by-' + f.st); R.dry.halt = 'fee-by-' + f.st; return true; }
@@ -1204,6 +1350,7 @@ async function dryRun(tx, base) {
   { const sc = await senderCheck(tx, 'filled'); if (sc.bad) { st('stop', 'account-changed'); R.dry.halt = 'account-changed:' + sc.bad; return true; } }
   { const c = await findExact(D.DRY_CONTINUE); R.dry.continue = c ? { found: true, enabled: !c.dis, type: c.type || undefined } : { found: false }; }   // (929) «استمر» بنقرا حالته بس
   if (R.dry.form) R.dry.deny_buttons = R.dry.form.buttons.filter((b) => D.clickDenied(b.t + ' ' + b.type).deny).map((b) => b.t).slice(0, 10);
+  if (dryRv(tx)) { const v = await dryReview(tx); st('review', v.st === 'ok' ? 'ok' : v.st); if (v.st !== 'ok') { const h = /^(mismatch|not-found|write-blocked)/.test(v.st) ? 'review-' + v.st : v.st; st('stop', h); R.dry.halt = h; return true; } }   // (V4.950)
   // ⛔ هنا التجربة بتقف: مفيش ضغطة على «التالي/تأكيد/إرسال/طلب رمز» ولا أي طلب كتابة
   st('stop', 'before-confirm');
   if (SELFTEST && DRY_MODE) await drySelfTest(tx);
@@ -1232,7 +1379,7 @@ function subGuard(rq, m, u) {   // كتابة لنفس الموقع (غير ال
   const lim = SUB_MAX[SUB.stage] || 0, n = SUB.writes.filter((w) => w.stage === SUB.stage && w.ok).length;
   let ok = lim > 0 && n < lim && /\/api\//.test(p) && !SUB_NEVER.test(p), why = '';
   // (V4.948 · ach949) بنك محلي: مسار التقديم لسه ما اتسجّلش ⇒ شكل كل كتابة بيتفحص (تقديم بدري/من غير رمز/بمبلغ أو حساب تاني ⇒ منع من غير ما يستهلك المرة الوحيدة)
-  if (ok && TF_KIND === 'ach') { const h = rq.headers(), a = N.achWrite({ stage: SUB.stage, method: m, path: p, otp: h.otp || h['x-otp'], body: rq.postData(), amount: TF_TX && TF_TX.amount, acct: TF_TX && TF_TX.benef && TF_TX.benef.acct, from: TF_TX && TF_TX.from, feeBy: TF_TX && feeWant(TF_TX) }); if (!a.ok) { ok = false; why = a.why; R.tx.ach_block = a.why; } }
+  if (ok && TF_KIND === 'ach') { const h = rq.headers(), a = N.achWrite({ stage: SUB.stage, method: m, path: p, otp: h.otp || h['x-otp'], body: rq.postData(), amount: TF_TX && TF_TX.amount, acct: TF_TX && TF_TX.benef && TF_TX.benef.acct, from: TF_TX && TF_TX.from, feeBy: TF_TX && feeWant(TF_TX), mode: env.BM_TF_INSTANT === '0' ? '' : modeWant(TF_TX), bic: isNew(TF_TX) ? String(TF_TX.benef.bic || '-') : '' }); if (!a.ok) { ok = false; why = a.why; R.tx.ach_block = a.why; } }
   let body = null; try { body = D.bodyShape(rq.postData() || '', rq.headers()['content-type']); } catch { /* */ }
   const rec = { stage: SUB.stage, m, p: D.maskedPath(u), body, hdr: Object.keys(rq.headers()).filter((k) => L.safeKey(k) && !/^(cookie|authorization|user-agent|accept|accept-language|content-length|referer|origin|sec-)/i.test(k)).slice(0, 20), ok, ...(why ? { why } : {}) };
   if (SUB.writes.length < 24) SUB.writes.push(rec);
@@ -1369,18 +1516,23 @@ async function readReview(tx) {
     if (sm.fees != null) r.fees = sm.fees;
     if (sm.total != null) r.total_ok = near(sm.total, amt) || near(sm.total, amt + (sm.fees || 0));
     if (sm.amount != null && !near(sm.amount, amt)) r.amount = false;
+    const mw = modeWant(tx); r.mode_shown = sm.mode || ''; r.mode_ok = env.BM_TF_INSTANT === '0' ? true : mw === 'instant' ? sm.mode === 'instant' : sm.mode !== 'instant';   // (V4.950) اللحظي لازم يكون مكتوب صراحة في المراجعة
+    if (mw === 'instant') { r.fees_ok = sm.fees != null; r.fee_q = FEE_Q && FEE_Q.mode === 'instant' && sm.fees != null ? (near(FEE_Q.fees, sm.fees) ? 'same' : 'diff') : 'none'; }   // عمولة اللحظي لازم تظهر قبل الرمز
+    if (isNew(tx)) { if (r.benef !== 'full') r.benef = ''; r.bank_ok = N.bankIn(box, b) || (/^EG/.test(N.cleanAcct(b.acct)) && !N.bankOther(box, b)); }   // غير المسجّل: الرقم كامل دايماً + البنك ظاهر (الآيبان فيه كود البنك)
     const pb = N.payerIn(box); r.fee_by = pb; r.fee_ok = pb ? pb === want : want === 'us';   // مش ظاهر ⇒ مقبول للافتراضي بس
   }
   else RV_SUM = N.reviewSummary(t);
   if (r.fees === Number(tx.amount)) r.fees = null;   // مبلغ الطلب نفسه ما يدخلش التقرير
-  r.ok = !!(r.amount && r.acct && r.benef && r.total_ok !== false && r.fee_ok !== false);
+  r.ok = !!(r.amount && r.acct && r.benef && r.total_ok !== false && r.fee_ok !== false && r.mode_ok !== false && r.fees_ok !== false && r.bank_ok !== false);
   return r;
 }
+const rvWhy = (rv) => ['amount', 'acct', 'benef'].filter((k) => !rv[k]).map((k) => (k === 'acct' && rv.acct_other ? 'acct-other' : k)).concat(rv.total_ok === false ? ['total'] : []).concat(rv.fee_ok === false ? ['fee-by'] : []).concat(rv.mode_ok === false ? ['mode'] : []).concat(rv.fees_ok === false ? ['fees'] : []).concat(rv.bank_ok === false ? ['bank'] : []).join('+');
 // (ach949) «تحويل عادي» لازم يكون هو المختار (اللحظي نوع تاني برسوم تانية) · '' = تمام أو مش ظاهر
 async function achMode() {
   return page.evaluate(() => { const r = [...document.querySelectorAll('input[type="radio"][name="instantNormalMode"], input[type="radio"][formcontrolname="instantNormalMode"]')], c = r.find((x) => x.checked); if (!c) return '';
     const l = c.closest('label') || (c.id && document.querySelector('label[for="' + CSS.escape(c.id) + '"]')) || c.parentElement; return /لحظي|instant/i.test(String(l && l.innerText || '')) ? 'instant' : 'normal'; }).catch(() => '');
 }
+const bankSay = (t) => scrubOut(String(t || '')).replace(/\s+/g, ' ').replace(/[\d٠-٩]{6,}/g, '#').trim().slice(0, 120);
 async function otpInputs() {   // خانة واحدة أو خانات رقم-رقم (≥4 · maxlength=1)
   if (REC_ON) {   // (936) التسجيل: 6 خانات #bm-otp-input-0..5 (من غير maxlength=1 — التسجيل كتب رقمين في أول خانة)
     const rb = page.locator(REC.otpBox).filter({ visible: true }); const n = await rb.count().catch(() => 0);
@@ -1422,7 +1574,7 @@ async function uiSubmit(tx, base, cut) {
   const okForm = await dryRun(tx, base);   // نفس التعبئة (مفيش كتابة في المرحلة دي)
   const stp = Object.fromEntries(R.dry.steps.map((x) => [x.s, x.st]));
   if (!okForm) return { st: 'failed', why: 'no-form' };
-  if (R.dry.halt) return { st: 'failed', why: R.dry.halt };
+  if (R.dry.halt) { const e0 = tx.kind === 'ach' && R.dry.halt === 'form-not-ready' && ((R.dry.pre || {}).errors || [])[0]; return { st: 'failed', why: R.dry.halt, ...(e0 && e0.t ? { err: R.dry.halt + ':' + bankSay(e0.t) } : {}) }; }   // (V4.950) رسالة البنك (حد/بنك غير مشترك) لصاحب الطلب
   for (const k of ['account', 'benef', 'amount']) if (stp[k] !== 'ok') return { st: 'failed', why: 'fill-' + k + ':' + stp[k] };
   if (!['ok', 'skipped-optional'].includes(stp.reason)) return { st: 'failed', why: 'reason-' + stp.reason };
   // ① «استمر» (مرة)
@@ -1432,10 +1584,7 @@ async function uiSubmit(tx, base, cut) {
   //  ⇒ مفيش أي أثر ⇒ محاولة تانية واحدة (تركيز على الزرار + Enter) ⇒ وإلا سبب واضح بدل review-not-found
   await page.evaluate(() => { const a = document.activeElement; if (a && a !== document.body && a.blur) a.blur(); }).catch(() => {});
   await sleep(700);
-  if (isNew(tx)) { const c = await newBenefCheck(tx); if (c.why) return { st: 'failed', why: 'benef-new-' + c.why }; }   // (943) آخر فحص قبل الضغطة
-  if (tx.kind === 'ach') { const md = await achMode(); R.tx.ach_mode = md || 'unread'; if (md === 'instant') return { st: 'failed', why: 'ach-instant' };   // (ach949)
-    const p = await payerState(); if (p.cur && p.cur !== feeWant(tx)) return { st: 'failed', why: 'fee-by-changed' }; if (!p.cur && feeWant(tx) !== 'us') return { st: 'failed', why: 'fee-by-unread' }; }   // (V4.949) من يدفع العمولة
-  { const sc = await senderCheck(tx, 'continue'); if (sc.bad) return { st: 'failed', why: 'account-changed:' + sc.bad }; }
+  { const w = await preContinue(tx, 'continue'); if (w) return { st: 'failed', why: w }; }
   const u0 = await page.evaluate(() => location.pathname + location.hash).catch(() => ''), n0 = API_SEQ.length;
   const c1 = await subClick(D.DRY_CONTINUE, 'continue', REC.cont);
   if (c1.st !== 'ok') return { st: 'failed', why: 'continue-' + c1.st };
@@ -1464,14 +1613,14 @@ async function uiSubmit(tx, base, cut) {
       await shot('review');
       R.tx.review = { found: false, form: await page.evaluate(D.readFormShape).catch(() => null) }; await subBack('no-review');
       const why = ac.invalid.length ? 'continue-invalid:' + ac.invalid.slice(0, 4).join('+') : ac.errors.length ? 'continue-invalid:' + (ac.errors[0].f || 'field') : ac.msgs.length ? 'continue-msg' : (!ac.api.length && !ac.url_changed && R.tx.clicks && R.tx.clicks.continue2 === 'enter') ? 'continue-no-effect' : 'review-not-found';
-      return { st: 'failed', why };
+      const say = tx.kind === 'ach' && (ac.msgs.find((m) => !/^سيتم\s+تنفيذ\s+التحويلات/.test(m)) || (ac.errors[0] || {}).t); return { st: 'failed', why, ...(say ? { err: why.split(':')[0] + ':' + bankSay(say) } : {}) };
     }
   }
   await shot('review');
-  const rv0 = isNew(tx) ? await readReviewNew(tx) : await readReview(tx), { shown: nmShown, ...rv } = rv0; R.tx.review = rv;   // الاسم المختلف ما يدخلش التقرير/السجل — لصاحب الطلب بس (bm_tx_out.err)
+  const rv0 = isNew(tx) && tx.kind === 'ibm' ? await readReviewNew(tx) : await readReview(tx), { shown: nmShown, ...rv } = rv0; R.tx.review = rv;   // الاسم المختلف ما يدخلش التقرير/السجل — لصاحب الطلب بس (bm_tx_out.err)
   if (!rv.ok && rv.mode === 'new' && rv.why.join() === 'benef-name') { await subBack('benef-name'); const w = 'benef-name:' + rv.name; return { st: 'failed', why: w, err: nmShown ? w + ':' + nmShown : w }; }
   if (!rv.ok && rv.mode === 'new') { await subBack('mismatch'); return { st: 'failed', why: 'review-mismatch:' + rv.why.join('+') }; }
-  if (!rv.ok) { await subBack('mismatch'); return { st: 'failed', why: 'review-mismatch:' + ['amount', 'acct', 'benef'].filter((k) => !rv[k]).map((k) => (k === 'acct' && rv.acct_other ? 'acct-other' : k)).concat(rv.total_ok === false ? ['total'] : []).concat(rv.fee_ok === false ? ['fee-by'] : []).join('+') }; }
+  if (!rv.ok) { await subBack('mismatch'); return { st: 'failed', why: 'review-mismatch:' + rvWhy(rv) }; }
   // ② «تأكيد» (مرة) ⇒ خانة الرمز
   SUB.stage = 'confirm'; curPage = 'sub-confirm';
   const c2 = await subClick(SUB_CONFIRM, 'confirm', REC.confirm);
@@ -1638,10 +1787,10 @@ function summary(st, stop) {
   const lo = R.logout.verified === 'yes' ? 'خرج ✓' : 'خرج (' + (R.logout.verified || '?') + ')';
   let dr = '';
   if (R.dry) {   // (761) 🧪 الشاشة ✓ · الحساب ✓ · المستفيد ✗ · … · 📸 5 · طلبات 30 (اتمنع 2) · وقفت قبل التأكيد ✓
-    const AR = { open: 'الشاشة', account: 'الحساب', benef: 'المستفيد', amount: 'المبلغ', reason: 'الوصف' };
+    const AR = { open: 'الشاشة', account: 'الحساب', benef: 'المستفيد', amount: 'المبلغ', reason: 'الوصف', mode: 'لحظي', review: 'المراجعة' };
     const s = R.dry.steps.filter((x) => AR[x.s]).map((x) => AR[x.s] + ' ' + (x.st === 'ok' ? '✓' : x.st === 'empty' || x.st === 'skipped-optional' ? '—' : x.st === 'needs-input' ? '⚠ محتاج اختيار' : '✗'));
     const nb = (R.dry.net || []).filter((x) => x.blocked).length;
-    dr = (R.dry.sub ? '🚀 من الشاشة (' : '🧪 تجربة جافة (') + (R.dry.kind === 'ibm' ? 'داخل بنك مصر' : 'بنك محلي') + '): ' + (s.join(' · ') || 'ما بدأتش') + ' · 📸 ' + R.dry.shots.filter((x) => x.st === 'ok').length
+    dr = (R.dry.sub ? '🚀 من الشاشة (' : '🧪 تجربة جافة (') + (R.dry.kind === 'ibm' ? 'داخل بنك مصر' : 'بنك محلي' + (modeWant(TF_TX) === 'instant' ? ' · لحظي' : '')) + '): ' + (s.join(' · ') || 'ما بدأتش') + ' · 📸 ' + R.dry.shots.filter((x) => x.st === 'ok').length
       + ' · طلبات ' + (R.dry.net || []).length + (nb ? ' (اتمنع ' + nb + ')' : '') + (R.dry.continue && R.dry.continue.found ? ' · «استمر» ' + (R.dry.continue.enabled ? 'مفعّل' : 'مقفول') : '') + (!R.dry.sub && R.dry.steps.some((x) => x.s === 'stop' && x.st === 'before-confirm') ? ' · وقفت قبل التأكيد ✓' : R.dry.halt ? ' · وقفت: ' + (R.dry.halt === 'account-no-match' ? 'مالقاش الحساب في القايمة' : R.dry.halt) : '') + (R.dry.refused.length ? ' · ⛔ ضغطة اترفضت' : '');
   }
   return [lg, bn, tx, dr, lo, st !== 'ok' && stop ? 'وقف: ' + stop : ''].filter(Boolean).join(' · ');
@@ -1683,6 +1832,13 @@ async function waitSyncFree(lid) {
     if (Date.now() - t0 + every > maxMs) return o;
     await sleep(every);
   }
+}
+// (V4.950) مستفيد غير مسجّل لبنك محلي ⇒ '' جاهز
+function newAchBad(tx, rows) {
+  const b = tx.benef, k = N.cleanAcct(b.acct), bad = N.newBeneBadAch(b);
+  if (env.BM_TF_ACHNEW === '0' || env.BM_TF_NEWBENE === '0' || env.BM_TF_ACH === '0') return 'ach-new-off-env';
+  if (bad) return 'benef-new-bad-' + bad;
+  return rows.some((x) => x.kind === 'ach' && (N.cleanAcct(x.acct) === k || (N.acctNum(x.acct) === N.acctNum(k) && (/^EG/.test(N.cleanAcct(x.acct)) ? N.cleanAcct(x.acct).slice(4, 8) : x.bank_code) === b.bank_code))) ? 'benef-linked' : '';
 }
 async function main() {
   if (!SB_URL || !SB_KEY || !(JOB > 0)) { log('missing env'); return 2; }
@@ -1759,7 +1915,8 @@ async function main() {
     // (761) 🧪 التجربة الجافة: فتح الشاشة + التعبئة + وقوف قبل التأكيد (من غير OTP ولا تقديم ولا تغيير حالة الطلب)
     if (R.mode === 'dry') {
       curPage = 'dry';
-      if (tx.benef.src === 'local') { const n0 = tx.kind !== 'ibm' ? 'ach-off' : env.BM_TF_NEWBENE === '0' ? 'newbene-off-env' : N.newBeneBad(tx.benef) ? 'benef-new-bad-' + N.newBeneBad(tx.benef) : rows.some((b) => b.kind === 'ibm' && N.acctNum(b.acct) === N.acctNum(tx.benef.acct)) ? 'benef-linked' : ''; if (n0) R.dry.halt = n0; }   // (943)
+      if (tx.benef.src === 'local') { const n0 = tx.kind !== 'ibm' ? newAchBad(tx, rows) : env.BM_TF_NEWBENE === '0' ? 'newbene-off-env' : N.newBeneBad(tx.benef) ? 'benef-new-bad-' + N.newBeneBad(tx.benef) : rows.some((b) => b.kind === 'ibm' && N.acctNum(b.acct) === N.acctNum(tx.benef.acct)) ? 'benef-linked' : ''; if (n0) R.dry.halt = n0; }   // (943)
+      if (!R.dry.halt && modeWant(tx) === 'instant' && env.BM_TF_INSTANT === '0') R.dry.halt = 'instant-off-env';   // (V4.950)
       const okForm = R.dry.halt ? true : await dryRun(tx, base);
       if (!okForm) { st = 'failed'; stop = 'dry-no-form'; }
       else if (R.dry.halt) { st = 'stopped'; stop = 'dry-' + R.dry.halt; }   // (929b) مثلاً dry-account-no-match
@@ -1770,17 +1927,22 @@ async function main() {
       const UI = !!(tx && SUBMIT[tx.kind] && !SUBMIT[tx.kind].ep);   // (930) مفيش مسار API متسجّل ⇒ التقديم من الشاشة (الاختبارات القديمة بمسار وهمي بتفضل على الـAPI)
       const cap = Number(cfg.cap) > 0 ? Number(cfg.cap) : 200000;
       const nb = tx && tx.benef && tx.benef.src === 'local';   // (943)
+      const common = () => UI ? (!SUBMIT[tx.kind] ? 'kind' : env.BM_TF_SUBMIT !== '1' ? 'submit-off-env' : cfg.submit_on !== true ? 'submit-off' : !(Number(tx.amount) > 0 && Number(tx.amount) <= cap) ? 'cap' : '')
+        : submitReady(tx.kind, cfg.submit_on === true);   // آخر بوابة لكل الأنواع
+      const nl = !!(nb && tx.kind === 'ach' && cfg.ach_new === true && UI), nlBad = nl ? newAchBad(tx, rows) : '';   // (V4.950) غير مسجّل + بنك محلي: p2.bm_tf_ach_new (مقفول افتراضياً). سليم ⇒ بيكمّل لكل الفحوص العامة تحت (المفاتيح والحد)
       const why0 = !tx || !tx.benef ? 'no-tx' : tx.kind === 'ach' && env.BM_TF_ACH !== '1' ? 'ach-off-env'
+        : modeWant(tx) === 'instant' && env.BM_TF_INSTANT === '0' ? 'instant-off-env' : modeWant(tx) === 'instant' && !UI ? 'instant-ui-only'
+        : nlBad ? nlBad
+        : nl ? common()
         : nb && (tx.kind !== 'ibm' || tx.benef.kind !== 'ibm') ? 'ach-off' : nb && env.BM_TF_NEWBENE === '0' ? 'newbene-off-env' : nb && !UI ? 'newbene-ui-only' : nb && N.newBeneBad(tx.benef) ? 'benef-new-bad-' + N.newBeneBad(tx.benef)
         : nb && rows.some((b) => b.kind === 'ibm' && N.acctNum(b.acct) === N.acctNum(tx.benef.acct)) ? 'benef-linked'   // اتسجّل في البنك ⇒ نستخدم المسجّل
         : !nb && !rows.some((b) => b.kind === tx.benef.kind && b.id === tx.benef.id && b.acct === tx.benef.acct) ? 'benef-not-in-bank'
-        : UI ? (!SUBMIT[tx.kind] ? 'kind' : env.BM_TF_SUBMIT !== '1' ? 'submit-off-env' : cfg.submit_on !== true ? 'submit-off' : !(Number(tx.amount) > 0 && Number(tx.amount) <= cap) ? 'cap' : '')
-        : submitReady(tx.kind, cfg.submit_on === true);
+        : common();
       R.tx.ui = UI;
       if (why0) { R.tx.st = 'failed'; R.tx.why = why0; await txState('failed', '', why0); txFinal = 'failed'; log('tx not submitted: ' + why0); }
       else {
         let cut = null;
-        try { const cr = await apiGet('outside-transfer/general/cutoff?transferType=' + (tx.kind === 'ibm' ? 'IBM' : 'ACH')); if (cr.st < 400 && cr.j) cut = String(cr.j.message || cr.j.time || '').replace(/\s+/g, ' ').slice(0, 200); R.tx.cutoff_http = cr.st; } catch (eC) { if (eC instanceof Stop) throw eC; R.tx.cutoff_err = safeErr(eC); }
+        if (modeWant(tx) !== 'instant') try { const cr = await apiGet('outside-transfer/general/cutoff?transferType=' + (tx.kind === 'ibm' ? 'IBM' : 'ACH')); if (cr.st < 400 && cr.j) cut = String(cr.j.message || cr.j.time || '').replace(/\s+/g, ' ').slice(0, 200); R.tx.cutoff_http = cr.st; } catch (eC) { if (eC instanceof Stop) throw eC; R.tx.cutoff_err = safeErr(eC); }
         if (UI) {
           const r = await uiSubmit(tx, base, cut);
           R.tx.st = r.st === 'otp-timeout' ? 'otp-timeout' : r.st; R.tx.why = r.why || ''; R.tx.writes = SUB.writes;

@@ -79,9 +79,10 @@ Deno.serve(async (req) => {
   if (b.kind === 'transfer') {
     const txId = Number(b.tx), byTx = b.benef !== true, dry = byTx && b.dry === true;   // (761) dry لازم true صريح
     if (byTx && !(Number.isInteger(txId) && txId > 0 && txId < 1e12)) return json({ ok: false, err: 'bad-tx' }, 400);
+    const seen = byTx && !dry && b.seen && typeof b.seen === 'object' ? { mode: String(b.seen.mode ?? '').slice(0, 10), amount: String(b.seen.amount ?? '').slice(0, 24) } : null;   // (806) النوع والمبلغ اللي المستخدم شافهم (الواجهة القديمة ما بتبعتوش)
     const pl = Number(b.login ?? 0);
     if (!byTx && !(Number.isInteger(pl) && pl >= 0 && pl < 1e12)) return json({ ok: false, err: 'bad-login' }, 400);
-    const qt = dry ? await rpc('bm_tx_out_dry', { p_id: txId }, auth) : byTx ? await rpc('bm_tx_out_submit', { p_id: txId }, auth) : await rpc('bm_benef_sync_req', { p_login: pl }, auth);
+    const qt = dry ? await rpc('bm_tx_out_dry', { p_id: txId }, auth) : byTx ? (seen ? await rpc('bm_tx_out_submit_seen', { p_id: txId, p_seen: seen }, auth) : await rpc('bm_tx_out_submit', { p_id: txId }, auth)) : await rpc('bm_benef_sync_req', { p_login: pl }, auth);
     if (!qt.ok) return json({ ok: false, err: qt.status === 403 || qt.data?.code === '42501' ? 'perm' : (qt.data?.code === 'PGRST202' ? (dry ? 'no-761' : 'no-733') : 'db') }, qt.status === 403 ? 403 : 200);
     if (!qt.data?.ok) return json(qt.data || { ok: false, err: 'db' });
     const jid = Number(qt.data.id);
