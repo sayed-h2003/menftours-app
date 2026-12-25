@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V4.958  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V4.959  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -3701,6 +3701,18 @@ input[type="date"]:not(:focus):not(:valid) {
   </div>
 
   <!-- 🔌 (V4.816) مفاتيح الإيقاف (المدير بس): مفاتيح القاعدة app_config.p2 (556_kill_switch_ui.sql) + مفاتيح الجهاز ده (localStorage) -->
+  <!-- 🖥️ (V4.959) نسخة الجهاز (Windows): تظهر داخل النسخة المحلية فقط وللمدير — mirsLoad_ -->
+  <div class="card shadow-sm border-0 mb-3 d-none" id="svcCard-mirror" data-st-off="1">
+    <div class="card-body p-3">
+      <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <h5 class="fw-bold mb-0">🖥️ نسخة الجهاز (Windows)</h5>
+        <span class="small text-muted">إدارة برنامج الجهاز من هنا بدل نافذة الإعدادات — للمدير فقط</span>
+      </div>
+      <div class="small text-muted mt-1 mb-2">المزامنة والنسخ الاحتياطية والاسترجاع واختصارات سطح المكتب والتشغيل مع ويندوز ورابط السحابة ومستخدم المزامنة وسجل التشغيل. نافذة «إعدادات Smart Manager» تبقى للتجهيز الأول.</div>
+      <div id="mirsMsg" class="alert py-2 px-3 small mb-2 d-none"></div>
+      <div id="mirsBody"></div>
+    </div>
+  </div>
   <div class="card shadow-sm border-0 mb-3 d-none" id="svcCard-ksw">
     <div class="card-body p-3">
       <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
@@ -16649,7 +16661,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "4.958";
+var CLIENT_APP_VERSION = "4.959";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -20100,7 +20112,8 @@ var ST_GROUPS_ = [
   { k: 'hotels', t: '🏨 الفنادق والحجوزات', d: 'مصدر الحجوزات وأوراق مكة/المدينة والربط بالحسابات', ids: ['hbSetCard-core'] },
   { k: 'gl', t: '🧾 الحسابات العامة', d: 'إعدادات الدفتر، الشيتات المربوطة، فحص التكرار', ids: ['stLink-gl'] },
   { k: 'integ', t: '🔗 التكاملات', d: 'مجلدات Google Drive و Gemini AI', ids: ['svcCard-folders', 'svcCard-driveRoot', 'svcCard-hbConn', 'svcCard-gemini'] },   // ⚡ (V4.367) + فحص ملفات البرنامج خارج المجلد الرئيسي
-  { k: 'sys', t: '🛡️ النظام والصيانة', d: 'إعداد النظام، النسخ الاحتياطي، التنظيف، الاختبارات', ids: ['svcCard-setup', 'svcCard-ksw', 'svcCard-as957', 'svcCard-autoTests'] }   // 🔌 (V4.816) + مفاتيح الإيقاف (المدير)
+  { k: 'sys', t: '🛡️ النظام والصيانة', d: 'إعداد النظام، النسخ الاحتياطي، التنظيف، الاختبارات', ids: ['svcCard-setup', 'svcCard-ksw', 'svcCard-as957', 'svcCard-autoTests'] },   // 🔌 (V4.816) + مفاتيح الإيقاف (المدير)
+  { k: 'mirror', t: '🖥️ نسخة الجهاز (Windows)', d: 'برنامج الجهاز: المزامنة، النسخ والاسترجاع، الاختصارات، التشغيل مع ويندوز، السجل — داخل النسخة المحلية وللمدير فقط', ids: ['svcCard-mirror'] }   // 🖥️ (V4.959)
 ];
 var ST_ = { g: null, built: false, dirty: false };
 function _stLinkCards_() {
@@ -20170,6 +20183,7 @@ function settingsNav_() {
   var canGl = (function () { var l = document.getElementById('link-gl-side'); return l && !l.classList.contains('d-none'); })();
   var u = document.getElementById('stLink-users'); if (u) u.setAttribute('data-st-off', canUsers ? '0' : '1');
   var gl = document.getElementById('stLink-gl'); if (gl) gl.setAttribute('data-st-off', canGl ? '0' : '1');
+  var mr = document.getElementById('svcCard-mirror'); if (mr) { var mrOn = typeof mirsOn_ === 'function' && mirsOn_(); mr.setAttribute('data-st-off', mrOn ? '0' : '1'); mr.classList.toggle('d-none', !mrOn); if (mrOn) setTimeout(function () { try { mirsLoad_(true); } catch (e) {} }, 0); }   // 🖥️ (V4.959)
   nav.innerHTML = ST_GROUPS_.map(function (g) {
     var n = _stGroupCards_(g.k).filter(_stVisible_).length;
     if (!n) return '';
@@ -91355,6 +91369,108 @@ var KSW_DEV_ = [
 ];
 var KSW_ = { d: null, err: '', busy: false, q: '', offOnly: false, reload: false };
 function kswShowCard_() { var c = document.getElementById('svcCard-ksw'); if (c) c.classList.toggle('d-none', !(typeof hasPermission === 'function' && hasPermission('admin'))); }
+
+// 🖥️ (V4.959) «نسخة الجهاز (Windows)»: إدارة برنامج الويندوز (المزامنة · النسخ والاسترجاع · الاختصارات · التشغيل مع ويندوز · رابط السحابة ومستخدم المزامنة · السجل)
+//   من داخل شاشة الإعدادات بدل لوحة WinForms. تظهر فقط داخل النسخة المحلية (window.__MIRROR_LOCAL__ من بوابة الجهاز) وللمدير؛ البوابة نفسها تتحقق من الصلاحية (Mirror.Core/Admin.cs).
+//   الأسرار للكتابة فقط: كلمة سر مستخدم المزامنة لا تُعرض أبداً (تُخزَّن بصمة sha256 على الجهاز)، والمفتاح العام يظهر آخر 4 حروف. الإيقاف: localStorage.v959_off_mirs='1'.
+var MIRS_ = { st: null, busy: false, wait: 0 };
+function mirsOn_() { try { if (localStorage.getItem('v959_off_mirs') === '1') return false; } catch (e) {} return !!window.__MIRROR_LOCAL__ && typeof hasPermission === 'function' && hasPermission('admin'); }
+function mirsEsc_(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function mirsCall_(method, op, body) {
+  var base = (window.__SUPA_PUB && window.__SUPA_PUB.url) || '', h = { Authorization: 'Bearer ' + (window.authToken || ''), 'X-Requested-With': 'SmartManagerMirror' };
+  if (method === 'POST') h['Content-Type'] = 'application/json';
+  return fetch(base + '/_mirror/admin/' + op, { method: method, headers: h, body: method === 'POST' ? JSON.stringify(body || {}) : undefined, cache: 'no-store' })
+    .then(function (r) { return r.json().then(function (j) { j = j || {}; j._st = r.status; return j; }, function () { return { ok: false, _st: r.status, msg: 'ردّ غير مفهوم من بوابة الجهاز.' }; }); }, function () { return { ok: false, _st: 0, msg: 'تعذّر الوصول إلى بوابة الجهاز — ربما تُعاد الخدمات الآن.' }; });
+}
+function mirsMsg_(t, ok) { var m = document.getElementById('mirsMsg'); if (!m) return; m.className = 'alert py-2 px-3 small mb-2 ' + (ok === true ? 'alert-success' : ok === false ? 'alert-danger' : 'alert-secondary'); m.textContent = t || ''; m.classList.toggle('d-none', !t); }
+function mirsLoad_(quiet) {
+  var card = document.getElementById('svcCard-mirror'); if (!card || !mirsOn_()) return;
+  if (!quiet) mirsMsg_('جارٍ قراءة حالة الجهاز…');
+  return mirsCall_('GET', 'state').then(function (j) {
+    if (!j.ok) { mirsMsg_(j._st === 403 ? 'هذه البطاقة للمدير فقط.' : j._st === 401 ? 'سجّل الدخول من جديد.' : (j.msg || 'تعذّر قراءة الحالة.'), false); return; }
+    MIRS_.st = j; mirsPaint_(); if (!quiet) mirsMsg_('');
+  });
+}
+function mirsPaint_() {
+  var b = document.getElementById('mirsBody'), s = MIRS_.st; if (!b || !s) return; var c = s.cfg || {}, E = mirsEsc_;
+  var net = s.net === 'ok' ? ['🟢', 'متصل بالسحابة', 'success'] : s.net === 'cloud_down' ? ['🟠', 'الإنترنت يعمل والسحابة لا تستجيب', 'warning'] : s.net === 'no_internet' ? ['🔴', 'لا يوجد إنترنت', 'danger'] : ['⏳', 'جارٍ فحص الاتصال', 'secondary'];
+  var chip = function (on, t) { return '<span class="badge rounded-pill text-bg-' + (on ? 'success' : 'danger') + ' me-1">' + E(t) + (on ? ' ✓' : ' ✖') + '</span>'; };
+  var ck = function (id, label, on) { return '<div class="form-check form-switch"><input class="form-check-input" type="checkbox" id="' + id + '"' + (on ? ' checked' : '') + '><label class="form-check-label small" for="' + id + '">' + label + '</label></div>'; };
+  var inp = function (id, label, val, hint, type, ph) { return '<div class="col-md-6"><label class="form-label small fw-bold mb-1" for="' + id + '">' + label + '</label><input type="' + (type || 'text') + '" class="form-control form-control-sm" id="' + id + '" value="' + E(val) + '"' + (ph ? ' placeholder="' + E(ph) + '"' : '') + ' autocomplete="off" dir="auto">' + (hint ? '<div class="form-text">' + hint + '</div>' : '') + '</div>'; };
+  var bk = (s.backups || []).length ? '<div class="table-responsive" style="max-height:220px"><table class="table table-sm table-hover align-middle mb-0 small"><thead><tr><th>الملف</th><th>الحجم</th><th>التاريخ</th><th></th></tr></thead><tbody>' +
+    s.backups.map(function (f) { return '<tr><td dir="ltr" class="text-end">' + E(f.name) + '</td><td>' + E(f.mb) + ' م.ب</td><td dir="ltr" class="text-end">' + E(f.at) + '</td><td class="text-start"><button type="button" class="btn btn-outline-danger btn-sm py-0" onclick="mirsRestore_(this.getAttribute(\'data-f\'))" data-f="' + E(f.name) + '">استرجاع…</button></td></tr>'; }).join('') + '</tbody></table></div>' : '<div class="small text-muted">لا توجد نسخ بعد في المجلد ' + E(c.backupDir) + '</div>';
+  b.innerHTML =
+    '<div class="d-flex flex-wrap align-items-center gap-2 mb-2">' + chip(s.pg, 'قاعدة الجهاز') + chip(s.postgrest, 'خدمة البيانات') + chip(true, 'بوابة الجهاز') +
+      '<span class="badge rounded-pill text-bg-' + net[2] + '">' + net[0] + ' ' + E(net[1]) + '</span>' + (s.netWhy ? '<span class="small text-muted">(' + E(s.netWhy) + ')</span>' : '') +
+      (s.busy ? '<span class="badge rounded-pill text-bg-info">⏳ مزامنة جارية</span>' : '') + (!s.rights ? '<span class="badge rounded-pill text-bg-warning">الصلاحيات لم تصل من السحابة بعد</span>' : '') + '</div>' +
+    '<div class="row g-2 small mb-3">' +
+      '<div class="col-md-3"><div class="border rounded p-2 h-100"><div class="text-muted">الإصدار</div><b dir="ltr">' + E(s.ver) + '</b><div class="text-muted">واجهة ' + E(s.htmlVer || '—') + '</div></div></div>' +
+      '<div class="col-md-3"><div class="border rounded p-2 h-100"><div class="text-muted">آخر مزامنة</div><b dir="ltr">' + E(s.lastSync || 'لم تتم بعد') + '</b><div class="text-muted">يومياً ' + E(c.syncTime) + '</div></div></div>' +
+      '<div class="col-md-3"><div class="border rounded p-2 h-100"><div class="text-muted">آخر نسخة احتياطية</div><b dir="ltr">' + E(s.lastBackup || ((s.backups || [])[0] || {}).at || 'لا توجد') + '</b><div class="text-muted text-truncate" title="' + E(c.backupDir) + '">' + E(c.backupDir) + '</div></div></div>' +
+      '<div class="col-md-3"><div class="border rounded p-2 h-100"><div class="text-muted">حجم بيانات الجهاز</div><b>' + E(s.dataMb) + ' م.ب</b><div class="text-muted">' + (s.sqlFailed ? '⚠ ' + E(s.sqlFailed) + ' عنصر مخطط فاشل' : E(s.updateNote || 'المخطط متطابق')) + '</div></div></div></div>' +
+    '<div class="d-flex flex-wrap gap-2 mb-3">' +
+      '<button type="button" class="btn btn-primary btn-sm" id="mirsSync" onclick="mirsAct_(\'sync\')"' + (s.host ? '' : ' disabled') + '>🔄 مزامنة الآن</button>' +
+      '<button type="button" class="btn btn-outline-primary btn-sm" onclick="mirsAct_(\'backup\')"' + (s.host ? '' : ' disabled') + '>💾 نسخة احتياطية الآن</button>' +
+      '<button type="button" class="btn btn-outline-primary btn-sm" onclick="mirsAct_(\'check\')"' + (s.host ? '' : ' disabled') + '>🧮 فحص التطابق مع السحابة</button>' +
+      '<button type="button" class="btn btn-outline-secondary btn-sm" onclick="mirsAct_(\'shortcuts\')"' + (s.host ? '' : ' disabled') + '>🖱️ اختصارات سطح المكتب' + (c.shortcutsMade ? ' (أُنشئت)' : '') + '</button>' +
+      '<button type="button" class="btn btn-outline-warning btn-sm" onclick="mirsAct_(\'restart\')"' + (s.host ? '' : ' disabled') + '>♻️ إعادة تشغيل الخدمات</button>' +
+      '<button type="button" class="btn btn-outline-secondary btn-sm ms-auto" onclick="mirsLoad_()">🔃 تحديث</button></div>' +
+    (s.host ? '' : '<div class="alert alert-warning small py-2">أوامر التشغيل متاحة من برنامج ويندوز فقط (هذه بوابة اختبار).</div>') +
+    '<div class="fw-bold small mb-1">النسخ الاحتياطية على الجهاز</div>' + bk +
+    '<hr class="my-3"><div class="fw-bold small mb-2">إعدادات الجهاز</div><div class="row g-2">' +
+      inp('mirsBackupDir', 'مجلد النسخة اليومية', c.backupDirSet || '', 'فارغ = مجلد backups بجوار البرنامج · قرص خارجي: إن لم يكن موصولاً يُسجَّل تنبيه وتُعاد المحاولة') +
+      '<div class="col-md-3"><label class="form-label small fw-bold mb-1" for="mirsDays">الاحتفاظ (يوم)</label><input type="number" min="3" max="3650" class="form-control form-control-sm" id="mirsDays" value="' + E(c.retentionDays) + '"></div>' +
+      '<div class="col-md-3"><label class="form-label small fw-bold mb-1" for="mirsMonths">نسخة أول الشهر (شهر)</label><input type="number" min="0" max="120" class="form-control form-control-sm" id="mirsMonths" value="' + E(c.monthlyKeepMonths) + '"></div>' +
+      '<div class="col-md-3"><label class="form-label small fw-bold mb-1" for="mirsTime">وقت المزامنة (القاهرة)</label><input type="text" class="form-control form-control-sm" id="mirsTime" value="' + E(c.syncTime) + '" dir="ltr" placeholder="03:15"></div>' +
+      '<div class="col-md-3"><label class="form-label small fw-bold mb-1" for="mirsMode">وضع التشغيل</label><select class="form-select form-select-sm" id="mirsMode">' + [['auto', 'تلقائي — متصل: السحابة · دون اتصال: الجهاز'], ['local', 'الجهاز دائماً'], ['cloud', 'السحابة دائماً']].map(function (o) { return '<option value="' + o[0] + '"' + (c.mode === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></div>' +
+      inp('mirsPage', 'رابط البرنامج', c.appPageUrl || '', 'الرابط الذي يُفتح منه البرنامج يومياً') +
+      inp('mirsUrl', 'عنوان السحابة', c.cloudUrl || '', 'للدعم الفني فقط') +
+      inp('mirsAnon', 'المفتاح العام', '', c.cloudAnonLast4 ? 'محفوظ ✓ (' + E(c.cloudAnonLast4) + ') — اكتب فقط إن أردت تغييره' : 'غير محفوظ', 'password', c.cloudAnonLast4 ? 'محفوظ ✓ ' + c.cloudAnonLast4 : '') +
+      inp('mirsUser', 'مستخدم المزامنة', c.mirrorUser || '', 'مستخدم من البرنامج بصلاحية mirror أو مدير — يسحب الفرق اليومي فقط (قراءة)') +
+      inp('mirsPass', 'كلمة سر مستخدم المزامنة', '', c.mirrorPwSet ? 'محفوظة ✓ — تُخزَّن بصمتها فقط مشفّرة بحساب ويندوز؛ اكتب فقط إن أردت تغييرها' : 'لم تُحفظ بعد', 'password', c.mirrorPwSet ? 'محفوظة ✓' : '') +
+      '<div class="col-12 d-flex flex-wrap gap-3 mt-2">' + ck('mirsAuto', 'تشغيل تلقائي مع ويندوز (بجوار الساعة)', c.autoStart) + ck('mirsMissed', 'إن كان الجهاز مغلقاً وقت المزامنة فتُنفَّذ عند أول فتح', c.syncOnStartIfMissed) + ck('mirsBkAfter', 'النسخة اليومية بعد المزامنة مباشرة', c.backupAfterSync) + ck('mirsLive', 'تحديث بيانات الجهاز كل دقيقة أثناء الاتصال', c.liveRefresh) + ck('mirsOffw', 'السماح بالتسجيل دون اتصال (للمالك والمدير)', c.offlineWrites) + '</div>' +
+      '<div class="col-12"><button type="button" class="btn btn-success btn-sm" id="mirsSave" onclick="mirsSave_()">💾 حفظ إعدادات الجهاز</button></div></div>' +
+    '<hr class="my-3"><div class="d-flex align-items-center mb-1"><span class="fw-bold small">سجل التشغيل (بلا بيانات ولا أسرار)</span><button type="button" class="btn btn-link btn-sm py-0 ms-auto" onclick="mirsLog_()">تحديث السجل</button></div>' +
+    '<pre id="mirsLog" class="small bg-light border rounded p-2 mb-0" style="max-height:200px;overflow:auto;white-space:pre-wrap;direction:rtl;text-align:right">' + E((s.log || []).join('\n')) + '</pre>';
+}
+function mirsLog_() { return mirsCall_('GET', 'log?n=120').then(function (j) { var p = document.getElementById('mirsLog'); if (p && j.ok) { p.textContent = (j.lines || []).join('\n'); p.scrollTop = p.scrollHeight; } }); }
+function mirsAct_(op) {
+  if (MIRS_.busy) return; var Q = window.Swal;
+  var go = function () {
+    MIRS_.busy = true; mirsMsg_('جارٍ التنفيذ…');
+    return mirsCall_('POST', op, {}).then(function (j) {
+      MIRS_.busy = false; mirsMsg_(j.msg || (j.ok ? 'تم.' : 'لم يكتمل.'), !!j.ok);
+      if (op === 'restart') { MIRS_.wait = 0; var again = function () { mirsCall_('GET', 'state').then(function (x) { if (x.ok && x.pg) { MIRS_.st = x; mirsPaint_(); mirsMsg_('عادت الخدمات ✓', true); } else if (++MIRS_.wait < 40) setTimeout(again, 3000); else mirsMsg_('لم تعد الخدمات بعد — افتح لوحة الحالة من أيقونة «إعدادات Smart Manager».', false); }); }; setTimeout(again, 4000); return; }
+      setTimeout(function () { mirsLoad_(true); }, op === 'sync' ? 2500 : 800);
+    });
+  };
+  if (op === 'restart') { if (Q && Q.fire) return Q.fire({ title: 'إعادة تشغيل الخدمات؟', text: 'تتوقف قاعدة الجهاز وبوابته ثوانيَ ثم تعودان. الصفحة تعود للعمل تلقائياً.', icon: 'question', showCancelButton: true, confirmButtonText: 'أعد التشغيل', cancelButtonText: 'إلغاء' }).then(function (r) { if (r.isConfirmed) go(); }); if (!confirm('إعادة تشغيل خدمات الجهاز؟')) return; }
+  return go();
+}
+function mirsSave_() {
+  var v = function (id) { var e = document.getElementById(id); return e ? e.value : ''; }, k = function (id) { var e = document.getElementById(id); return !!(e && e.checked); };
+  var body = { backupDir: v('mirsBackupDir').trim(), retentionDays: +v('mirsDays') || 30, monthlyKeepMonths: +v('mirsMonths') || 0, syncTime: v('mirsTime').trim(), mode: v('mirsMode'), appPageUrl: v('mirsPage').trim(), cloudUrl: v('mirsUrl').trim(), mirrorUser: v('mirsUser').trim(),
+    autoStart: k('mirsAuto'), syncOnStartIfMissed: k('mirsMissed'), backupAfterSync: k('mirsBkAfter'), liveRefresh: k('mirsLive'), offlineWrites: k('mirsOffw') };
+  if (v('mirsAnon')) body.cloudAnon = v('mirsAnon').trim(); if (v('mirsPass')) body.mirrorPass = v('mirsPass');   // للكتابة فقط — لا تُرسل إن تُركت فارغة
+  var btn = document.getElementById('mirsSave'); if (btn) btn.disabled = true; mirsMsg_('جارٍ الحفظ…');
+  return mirsCall_('POST', 'settings', body).then(function (j) { if (btn) btn.disabled = false; mirsMsg_(j.msg || (j.ok ? 'تم الحفظ.' : 'لم يُحفظ.'), !!j.ok); if (j.ok) { try { settingsDirty_(false); } catch (e) {} setTimeout(function () { mirsLoad_(true); }, 600); } });
+}
+function mirsRestore_(name) {
+  if (MIRS_.busy || !name) return; var Q = window.Swal;
+  var ask = function (t, txt, yes) { if (Q && Q.fire) return Q.fire({ title: t, text: txt, icon: 'warning', showCancelButton: true, confirmButtonText: yes, cancelButtonText: 'إلغاء', confirmButtonColor: '#dc3545' }).then(function (r) { return r.isConfirmed; }); return Promise.resolve(confirm(t + '\n' + txt)); };
+  ask('استرجاع النسخة ' + name + '؟', 'الخطوة الأولى: تُفحص النسخة في قاعدة جانبية ولا تتغيّر البيانات الحالية. بعد الفحص يُطلب تأكيدك قبل التبديل.', 'افحص النسخة').then(function (ok) {
+    if (!ok) return; MIRS_.busy = true; mirsMsg_('جارٍ فحص النسخة ' + name + '… قد يستغرق دقائق.');
+    return mirsCall_('POST', 'restore', { file: name }).then(function (j) {
+      MIRS_.busy = false; if (!j.ok) { mirsMsg_(j.msg || 'تعذّر الاسترجاع.', false); return; }
+      mirsMsg_(j.msg, true);
+      return ask('النسخة سليمة — تستخدمها الآن؟', (j.tables || 0) + ' جدول · ' + Number(j.rows || 0).toLocaleString('en') + ' صف. تصبح هي بيانات هذا الجهاز (البرنامج عبر الإنترنت لا يتغيّر، والبيانات الحالية تبقى محفوظة).', 'نعم، بدّل الآن').then(function (yes) {
+        if (!yes) { mirsMsg_('أُلغي التبديل — النسخة سليمة ولم يتغيّر شيء.'); return; }
+        MIRS_.busy = true; mirsMsg_('جارٍ التبديل…');
+        return mirsCall_('POST', 'restore/apply', { file: name, confirm: j.confirm }).then(function (a) { MIRS_.busy = false; mirsMsg_(a.msg || (a.ok ? 'تم.' : 'لم يتم.'), !!a.ok); setTimeout(function () { mirsLoad_(true); }, 1500); });
+      });
+    });
+  });
+}
 /* 📴 (V4.957 · q4s957) كارت «نداءات Apps Script المتبقية» (850 as_stats_u): آخر 7 أيام لوس أنجلوس — api_<يوم> (ما وصل فعلاً) · as_blocked_<يوم> (ما رُفض بالمفتاح). قراءة بس. */
 var AS957C_ = { d: null, err: '', busy: false };
 function as957ShowCard_() { var c = document.getElementById('svcCard-as957'); if (c) c.classList.toggle('d-none', !(typeof hasPermission === 'function' && hasPermission('admin'))); }
