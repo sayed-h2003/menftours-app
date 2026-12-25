@@ -143,9 +143,9 @@ public sealed class OffwDbTests : IAsyncLifetime
         {
             asked.Add(JsonSerializer.Serialize(args)); n++; return Task.FromResult(JsonDocument.Parse("{\"tabs\":[{\"t\":\"ow_doc\",\"c\":\"2\",\"x\":\"9\",\"rows\":[{\"k\":\"1\",\"r\":{\"id\":1,\"no\":\"D-1\",\"name\":\"cloud\",\"amt\":1}}]},{\"t\":\"ow_free\",\"c\":\"2\",\"x\":\"9\",\"rows\":[{\"k\":\"1\",\"r\":{\"id\":1,\"v\":\"live\"}}]}],\"more\":false}"));
         }
-        var lv = new LiveSync(Conn!, _cfg.ExcludeTables, _log.Add); await lv.RunAsync(Rpc); Assert.Equal("live", await S("select v from ow_free")); Assert.Equal("n1", await S("select name from ow_doc where id = 1")); Assert.Equal("5", await S("select v ->> 'x' from mirror.state where k = 'live:ow_doc'"));
-        await lv.RunAsync(Rpc); Assert.Contains("\"ow_doc\":{\"c\":\"2\",\"x\":\"9\"}", asked[^1]);
-        Assert.True((await _o.CancelAsync(a.Rid!, null)).ok); await lv.RunAsync(Rpc); Assert.Contains("\"ow_doc\":{\"c\":\"1\",\"x\":\"5\"}", asked[^1]); Assert.Equal("cloud", await S("select name from ow_doc where id = 1"));   // اتفكّ ⇒ يرجع من مؤشره الحقيقي
+        var lv = new LiveSync(Conn!, _cfg.ExcludeTables, _log.Add); await lv.RunAsync(Rpc, nowCairo: new DateTime(2026, 12, 20, 10, 0, 0)); Assert.Equal("live", await S("select v from ow_free")); Assert.Equal("n1", await S("select name from ow_doc where id = 1")); Assert.Equal("5", await S("select v ->> 'x' from mirror.state where k = 'live:ow_doc'"));
+        await lv.RunAsync(Rpc, nowCairo: new DateTime(2026, 12, 20, 10, 0, 0)); Assert.Contains("\"ow_doc\":{\"c\":\"2\",\"x\":\"9\"}", asked[^1]);
+        Assert.True((await _o.CancelAsync(a.Rid!, null)).ok); await lv.RunAsync(Rpc, nowCairo: new DateTime(2026, 12, 20, 10, 0, 0)); Assert.Contains("\"ow_doc\":{\"c\":\"1\",\"x\":\"5\"}", asked[^1]); Assert.Equal("cloud", await S("select name from ow_doc where id = 1"));   // اتفكّ ⇒ يرجع من مؤشره الحقيقي
         Assert.Single(await ds.CatchUpAsync(new FileDeltaSource(src), day));
     }
 
