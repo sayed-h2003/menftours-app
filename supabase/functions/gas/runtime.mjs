@@ -346,7 +346,15 @@ export class GasSession {
     const mk = (c0) => { const b = blob(c0.buf, c0.ct, c0.name); if (o.html && o.as === 'pdf') b.__srcHtml = o.html; return b; };   // مصدر الـPDF يبقى معه (لتوليد صورته من القالب نفسه)
     if (CC && CC.has(ck)) return mk(CC.get(ck));
     // (V4.568) النداء لعنوان داخلي ثابت يعترضه المنفّذ (دالة gas): محوّل خارجي مستقل (Cloudflare / Gotenberg) ثم محوّل Google احتياطاً — بلا أي سر داخل الشريط
-    const res = this.fetch('https://conv.invalid/render', { method: 'post', contentType: 'application/json', muteHttpExceptions: true, payload: JSON.stringify({ as: o.as, name: String(o.name || ''), html: o.html, pdfB64: o.pdfB64 }) });
+    // (V4.961 · 853) bg: بوت/طابور (مش مستخدم مستني) ⇒ الطابور الداخلي (جهاز الويندوز) يرد 202 {queued,id} لو الجهاز ما خلّصش في 25 ث ⇒ فحص واحد (≤ 15 ث، أو ≤ 10 ث ومعانا قفل gas_lease)
+    //   ⇒ لو برضه ما خلصش: الطلب الأصلي تاني بـ noq:true ⇒ المسار القديم (Apps Script) من غير طابور. الميزانية كلها ≤ 40 ث (≤ 30 ث مع القفل) علشان مهلة tg 100 ث وقفل gas_lease 60 ث.
+    const bg = this.props.__EDGE_BOT === '1', lease = !!this.props.__LEASE_OWNER, body = { as: o.as, name: String(o.name || ''), html: o.html, pdfB64: o.pdfB64, bg, lease };
+    let res = this.fetch('https://conv.invalid/render', { method: 'post', contentType: 'application/json', muteHttpExceptions: true, payload: JSON.stringify(body) });
+    if (res.getResponseCode() === 202) {
+      let qd = {}; try { qd = JSON.parse(res.getContentText() || '{}'); } catch (e) { qd = {}; }
+      if (qd.queued && qd.id) res = this.fetch('https://conv.invalid/render', { method: 'post', contentType: 'application/json', muteHttpExceptions: true, payload: JSON.stringify({ wait: String(qd.id), lease }) });
+      if (res.getResponseCode() !== 200) { if (this.o.log) this.o.log('convert: queue ' + res.getResponseCode() + ' ⇒ noq'); res = this.fetch('https://conv.invalid/render', { method: 'post', contentType: 'application/json', muteHttpExceptions: true, payload: JSON.stringify(Object.assign({ noq: true }, body)) }); }
+    }
     const r = res._r || {};
     if (res.getResponseCode() !== 200 || !r.b64) { this.convErr = o.as + ' ' + res.getResponseCode() + ': ' + String(r.text || '').slice(0, 200); if (this.o.log) this.o.log('convert: ' + this.convErr); return null; }
     const M = (this.convM = this.convM || new Map()), mkey = r.b64.length + ':' + r.b64.slice(0, 60); let bl = M.get(mkey);

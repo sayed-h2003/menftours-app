@@ -39,14 +39,14 @@ public interface IMirrorHost
 
 public sealed class AdminApi
 {
-    readonly MirrorConfig _cfg; readonly LocalSecrets _sec; readonly Func<GatewayState> _st; readonly Action<string> _log; readonly IMirrorHost? _host; readonly Func<string, Task<bool?>> _dbAdmin;
+    readonly MirrorConfig _cfg; readonly LocalSecrets _sec; readonly Func<GatewayState> _st; readonly Action<string> _log; readonly IMirrorHost? _host; readonly Func<string, Task<bool?>> _dbAdmin; readonly Func<object?>? _render;
     public const string Header = "X-Requested-With", HeaderValue = "SmartManagerMirror";
     static readonly Regex Secret = new(@"eyJ[\w-]+\.[\w-]+\.[\w-]+|eyJ[\w.-]{20,}|[a-f0-9]{64}", RegexOptions.Compiled);
     string? _pendingRestore; DateTime _pendingAt; string _pendingTok = "";
     (long bytes, DateTime at)? _size;
 
-    public AdminApi(MirrorConfig cfg, LocalSecrets sec, Func<GatewayState> st, Action<string> log, IMirrorHost? host, Func<string, Task<bool?>>? dbAdmin = null)
-    { _cfg = cfg; _sec = sec; _st = st; _log = log; _host = host; _dbAdmin = dbAdmin ?? DbAdminAsync; }
+    public AdminApi(MirrorConfig cfg, LocalSecrets sec, Func<GatewayState> st, Action<string> log, IMirrorHost? host, Func<string, Task<bool?>>? dbAdmin = null, Func<object?>? render = null)
+    { _cfg = cfg; _sec = sec; _st = st; _log = log; _host = host; _dbAdmin = dbAdmin ?? DbAdminAsync; _render = render; }
 
     /// <summary>المستخدم ده مدير في app_users المحلي؟ null = القاعدة مش بترد (نكتفي بالرمز).</summary>
     async Task<bool?> DbAdminAsync(string user)
@@ -112,12 +112,12 @@ public sealed class AdminApi
         {
             ok = true, ver = MirrorConfig.Version, htmlVer = HtmlVer(), host = _host != null, busy = _host?.Busy ?? false,
             pg = s.PgUp, postgrest = s.PostgrestUp, online = s.Online, net = OnlineMonitor.Key(s.Net), netText = OnlineMonitor.Text(s.Net), netWhy = s.NetWhy,
-            lastSync = s.LastSync, lastBackup = s.LastBackup, rights = s.RightsKnown, sqlFailed = s.SqlFailed, updateNote = Scrub(s.UpdateNote), dataMb = DataMb(),
+            lastSync = s.LastSync, lastBackup = s.LastBackup, rights = s.RightsKnown, sqlFailed = s.SqlFailed, updateNote = Scrub(s.UpdateNote), dataMb = DataMb(), render = _render?.Invoke(),   // (0.3.8) حالة محرك التحويل + خدمة التحويل للسحابة
             cfg = new
             {
                 backupDir = _cfg.BackupDirR, backupDirSet = _cfg.BackupDir, retentionDays = _cfg.RetentionDays, monthlyKeepMonths = _cfg.MonthlyKeepMonths, syncTime = _cfg.SyncTime, mode = _cfg.Mode,
                 appPageUrl = _cfg.AppPageUrl, cloudUrl = _cfg.CloudUrl, cloudAnonLast4 = Last4(_cfg.CloudAnon), mirrorUser = _sec.MirrorUser, mirrorPwSet = _sec.MirrorHash.Length == 64,
-                autoStart = _host?.AutoStartOn ?? _cfg.AutoStart, syncOnStartIfMissed = _cfg.SyncOnStartIfMissed, backupAfterSync = _cfg.BackupAfterSync, liveRefresh = _cfg.LiveRefresh, offlineWrites = _cfg.OfflineWrites, shortcutsMade = _cfg.ShortcutsMade, port = _cfg.Port, exe = ex
+                autoStart = _host?.AutoStartOn ?? _cfg.AutoStart, syncOnStartIfMissed = _cfg.SyncOnStartIfMissed, backupAfterSync = _cfg.BackupAfterSync, liveRefresh = _cfg.LiveRefresh, offlineWrites = _cfg.OfflineWrites, cloudRender = _cfg.CloudRender, shortcutsMade = _cfg.ShortcutsMade, port = _cfg.Port, exe = ex
             },
             backups = Backups(bs), log = LogTail(60)
         };
@@ -171,7 +171,7 @@ public sealed class AdminApi
         if (dir != null) _cfg.BackupDir = dir == Path.Combine(_cfg.BaseDir, "backups") ? "" : dir;
         if (days != null) _cfg.RetentionDays = days.Value; if (months != null) _cfg.MonthlyKeepMonths = months.Value; if (time != null) _cfg.SyncTime = time; if (mode != null) _cfg.Mode = mode;
         if (S("appPageUrl") is { } page) _cfg.AppPageUrl = page; if (url != null) _cfg.CloudUrl = url; if (an != null) _cfg.CloudAnon = an;
-        if (B("syncOnStartIfMissed") is { } m1) _cfg.SyncOnStartIfMissed = m1; if (B("backupAfterSync") is { } m2) _cfg.BackupAfterSync = m2; if (B("liveRefresh") is { } m3) _cfg.LiveRefresh = m3; if (B("offlineWrites") is { } m4) _cfg.OfflineWrites = m4;
+        if (B("syncOnStartIfMissed") is { } m1) _cfg.SyncOnStartIfMissed = m1; if (B("backupAfterSync") is { } m2) _cfg.BackupAfterSync = m2; if (B("liveRefresh") is { } m3) _cfg.LiveRefresh = m3; if (B("offlineWrites") is { } m4) _cfg.OfflineWrites = m4; if (B("cloudRender") is { } m5) { if (m5 != _cfg.CloudRender) _log("الإعدادات من داخل البرنامج: خدمة التحويل للسحابة " + (m5 ? "اتفتحت" : "اتقفلت")); _cfg.CloudRender = m5; }
         if (B("autoStart") is { } a) { _cfg.AutoStart = a; _host?.SetAutoStart(a); }
         _cfg.Save();
         var mu = S("mirrorUser"); var mp = b.TryGetProperty("mirrorPass", out var pv) && pv.ValueKind == JsonValueKind.String ? pv.GetString()! : "";

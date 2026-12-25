@@ -33,7 +33,7 @@ var __PERF_T0__ = (typeof __PERF_T0__ === 'number') ? __PERF_T0__ : Date.now();
 // 🏷️ رقم إصدار الخادم — يُطبع في سجل Executions مع كل طلب، وارفعه مع كل نشر
 // جنباً إلى جنب مع شارة الإصدار في index_web.html (سطر الـ badge بالشريط العلوي)
 // حتى تتأكد من مطابقة الاثنين بعد أي Deploy.
-var APP_VERSION = "4.960";
+var APP_VERSION = "4.961";
 
 // يستدعيها العميل (index_web.html) لمقارنة إصدار الخادم الفعلي المنشور بإصدار الواجهة الظاهر بالشريط العلوي
 function getAppVersion() {
@@ -8279,6 +8279,17 @@ ${tomorrowMovements.length}
     // إرسال الإيميل
     // =========================
 
+    // 📲 (V4.961 · الدفعة 7 — تجهيز) من غير مفتاح Resend ⇒ نفس القائمة على تليجرام (جروب التنبيهات الرئيسي TELEGRAM_CHAT_ID أو خاصية MAIL_TG_CHAT) بدل Gmail — هنا وعلى edge.
+    //    p2.q7_mail_tg (الافتراضي شغال) · =false ⇒ Gmail من Apps Script زي الأول. البريد الإلكتروني يرجع فقط لو المالك وفّر RESEND_API_KEY/RESEND_FROM (أو SMTP). فشل تليجرام على Apps Script ⇒ Gmail شبكة أمان.
+    /* (مراجعة 961) q7_mail_tg لازم يكون **مكتوباً صراحة** true في p2 (854 بيزرعه false) ⇒ نشر Code.gs لوحده ما يغيّرش مسار البريد.
+       الإرسال الجزئي (sent < parts) = فشل. على edge الفشل بيرمي خطأ ⇒ دالة gas تعمل tg_job_unclaim (Apps Script/المحاولة التالية). */
+    if (typeof _mailHasKey957_ === 'function' && !_mailHasKey957_() && typeof _asP2_957_ === 'function' && _asP2_957_('q7_mail_tg', true) === true) {
+      var tg961 = _mailTg961_(targetDate, tomorrowMovements);
+      if (tg961.sent && tg961.sent === tg961.parts) { Logger.log('email_tomorrow ⇒ telegram: ' + tomorrowMovements.length + ' (' + tg961.parts + ' رسالة)'); return { ok: true, sent: tomorrowMovements.length, via: 'telegram', parts: tg961.parts }; }
+      var tgErr961 = String(tg961.error || (tg961.sent ? 'partial ' + tg961.sent + '/' + tg961.parts : 'فشل الإرسال'));
+      try { _supaReq_('post', 'rpc/diag_kv_put', { p_k: 'mail_edge', p_v: { tgfail: tgErr961.slice(0, 160), sent: tg961.sent || 0, parts: tg961.parts || 0, day: targetDate, n: tomorrowMovements.length, at: new Date().toISOString() } }); } catch (eT) {}
+      if (typeof __EDGE !== 'undefined') throw new Error('telegram: ' + tgErr961);
+    }
     // ✉️ (V4.957) Resend لو مفتاحه موجود (هنا وعلى edge) وإلا Gmail (Apps Script بس) — على edge من غير مفتاح ⇒ تسجيل في diag_kv 'mail_edge' من غير إرسال
     try { _mailSend957_(_notificationEmail_(), subject, body); }
     catch (eM) {
@@ -8307,6 +8318,7 @@ ${tomorrowMovements.length}
     Logger.log(
       err
     );
+    if (typeof __EDGE !== 'undefined') throw err;   // (مراجعة 961) على edge الخطأ يوصل لدالة gas ⇒ تعثّر ⇒ tg_job_unclaim (بدل {error} اللي كان بيتحسب نجاحاً)
 
     return {
 
@@ -8317,6 +8329,30 @@ ${tomorrowMovements.length}
   }
 }
 
+/* 📲 (V4.961 · الدفعة 7) بديل رسالة البريد اليومية على تليجرام: نفس أعمدة جدول البريد (رقم الإشعار · الوقت · نوع التحرك · العميل · الشركة · الوكيل · المشرف · العدد)،
+   مقسّمة على رسائل ≤ 3800 حرف. الوجهة: خاصية MAIL_TG_CHAT لو موجودة وإلا TELEGRAM_CHAT_ID (جروب التنبيهات الرئيسي). بيرجّع {sent, parts, error}. */
+function _mailTg961_(targetDate, rows) {
+  try {
+    /* (مراجعة 961) الجروب من خاصية MAIL_TG_CHAT **بس** (مفيش رجوع للجروب الرئيسي) · لو ساوت TELEGRAM_CHAT_ID وتنبيه «تليجرام: تحركات الغد» (tg_tomorrow) شغال ⇒ مفيش إرسال (تكرار نفس القائمة في نفس الجروب) */
+    var P = PropertiesService.getScriptProperties(), chat = String(P.getProperty('MAIL_TG_CHAT') || '').trim();
+    if (!chat || !TELEGRAM_CONFIG.token) return { sent: 0, parts: 0, error: 'NOTGCHAT' };
+    if (chat === String(TELEGRAM_CONFIG.chatId || '').trim() && (typeof _notifEnabled_ !== 'function' || _notifEnabled_('tg_tomorrow'))) return { sent: 0, parts: 0, error: 'DUPCHAT' };
+    var esc = function (v) { return String(v == null || v === '' ? '—' : v).replace(/[*_`\[\]]/g, ' '); };
+    var head = '📧 *تنبيهات التشغيل ليوم ' + esc(targetDate) + '*\n(بديل رسالة البريد اليومية — عدد التحركات: ' + rows.length + ')\n━━━━━━━━━━━━━━━━━━\n', parts = [], cur = head;
+    rows.forEach(function (m, i) {
+      var l = _tgMovementLabel_(m.movementType);
+      var t = '🔹 *(' + (i + 1) + ') ' + esc(l ? l + ' : ' + m.movementType : m.movementType) + '*\n🎫 رقم الإشعار: `' + esc(m.bookingId) + '`\n👥 العميل: ' + esc(m.client) + '\n⏰ الساعة: ' + esc(m.movementTime) +
+        '\n🚌 الباصات: ' + esc(m.buses) + ' | 🧑‍🤝‍🧑 العدد: ' + esc(m.count) + '\n🏢 الشركة: ' + esc(m.company) + '\n🇸🇦 الوكيل السعودي: ' + esc(m.agent) + '\n🧑‍✈️ المشرف: ' + esc(m.supervisor) + '\n';
+      if ((cur + t).length > 3800) { parts.push(cur); cur = ''; }
+      cur += t;
+    });
+    cur += '━━━━━━━━━━━━━━━━━━\n🔔 أُرسل تلقائياً من نظام التشغيل بدلاً من البريد الإلكتروني';
+    parts.push(cur);
+    var n = 0, err = '';
+    parts.forEach(function (txt) { var r = _tgSendMarkdownTo_(chat, txt); if (r && r.success) n++; else err = (r && r.error) || 'فشل الإرسال'; });
+    return { sent: n, parts: parts.length, error: n === parts.length ? '' : (err || 'جزئي') };
+  } catch (e) { return { sent: 0, parts: 0, error: String((e && e.message) || e) }; }
+}
 function buildMovementAlertTable_(
   rows
 ){
@@ -29918,6 +29954,7 @@ function _apiHook_(e) {
     if (/^(supaCron|AutoOpen$|purgeShareTempFolder$|syncCustodySheets$|drainTelegramQueue$|sendArrivalAlerts$|sendTelegramArrivalAlerts$)|(Cron|CronClose|Tick|Job)$/.test(fn)) throw new Error('دالة غير متاحة: ' + fn);   // 🔐 (V4.943) مهام مجدولة بلا جلسة
     var src = ''; try { src = Function.prototype.toString.call(f._perfOrig_ || f); } catch (eS) {}
     if (src.indexOf('function ' + fn + '(') !== 0 || src.indexOf('requireScriptOwner_') >= 0) throw new Error('دالة غير متاحة: ' + fn);
+    var gate961 = (typeof _asGate961_ === 'function') ? _asGate961_(fn, args) : ''; if (gate961) throw new Error(gate961);   // (V4.961 · 854) المفتاح الرئيسي/لكل مستخدم من جهة الخادم
     _apiCnt_(fn);
     var d = f.apply(null, args);
     out = { ok: true, d: d === undefined ? null : d };

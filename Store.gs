@@ -837,7 +837,8 @@ function _outboxDrain_(maxMs) {
       }
       else if (x.kind === 'tripren') { try { _tripSnapRename_(String(p.old || ''), String(p['new'] || '')); } catch (eTr) { Logger.log('outbox tripren: ' + eTr.message); } }   // (V4.444) إعادة تسمية رحلة من Postgres ⇒ لقطات التراجع (ورقة)
       else if (x.kind === 'kvset') {   // (V4.444) إعداد كُتب من Postgres (app_kv) ⇒ نفس الخاصية بـ Apps Script كي لا تختلف المسارات الاحتياطية
-        try { var _kp = PropertiesService.getScriptProperties(); Object.keys(p.kv || {}).forEach(function (k) { var v = p.kv[k]; if (v === null || v === '') _kp.deleteProperty(k); else _kp.setProperty(k, String(v)); }); if (typeof clearAllCache_ === 'function') clearAllCache_(); } catch (eK) { Logger.log('outbox kvset: ' + eK.message); }
+        try { var _kp = PropertiesService.getScriptProperties(); Object.keys(p.kv || {}).forEach(function (k) { var v = p.kv[k]; if (v === null || v === '') _kp.deleteProperty(k); else _kp.setProperty(k, String(v)); }); if (typeof clearAllCache_ === 'function') clearAllCache_();
+          if (Array.isArray(p.cache_rm) && p.cache_rm.length) { try { CacheService.getScriptCache().removeAll(p.cache_rm.slice(0, 50).map(String)); } catch (eCR) {} } /* (V4.961 · 854) مسح مفاتيح كاش بعينها (p2_957/p2_961g) لما as_fallback/القائمة يتغيّروا */ } catch (eK) { Logger.log('outbox kvset: ' + eK.message); }
       }
       else if (x.kind === 'accsync') {   // (V4.403) مزامنة حسابات رحلات بعد كتابة Postgres — المتصفح ينفّذها فوراً؛ وإلا بعد ~دقيقتين
         if (Date.now() / 1000 - Number(p.at || 0) < 120) { ids.pop(); return; }

@@ -317,6 +317,39 @@ function _asTrigReport957_() {
 }
 /* (V4.957) إرسال بريد: Resend (RESEND_API_KEY + RESEND_FROM في خصائص السكربت/gas_props) يشتغل هنا وعلى edge — وإلا Gmail على Apps Script بس.
    على edge من غير مفتاح ⇒ خطأ NOMAILKEY (الـcaller بيسجّله). بيرجّع 'resend' أو 'gmail'. */
+function _mailHasKey957_() { try { var P = PropertiesService.getScriptProperties(); return !!(String(P.getProperty('RESEND_API_KEY') || '').trim() && String(P.getProperty('RESEND_FROM') || '').trim()); } catch (e) { return false; } }   // (V4.961)
+/* (V4.961 · مراجعة) حارس الجسر ?api=1 — **best-effort**: الهوية من args[0] بس (رمز الجلسة في أول وسيط زي أغلب الدوال)؛ لو الدالة بتاخد الرمز في مكان تاني أو بلا رمز ⇒ البوابة لكل المستخدمين بس هي اللي بتسري.
+   الحسم الحقيقي في الواجهة (AS957_) والقاعدة؛ الحارس شبكة أمان ضد نسخة واجهة قديمة. قراءة p2 بكاش خاص 'p2_961g' عمره 5 دقايق (مش p2_957 بتاع 6 ساعات) + بيتمسح بـkvset cache_rm من 854 ⇒ التبديل بيبان خلال ≤ 5 د.
+   المدير (permissions فيها admin) مستثنى من البوابة العامة علشان يقدر يشغّل/يرجّع من الكارت. الإيقاف: خاصية V961_OFF_APIGATE=1. */
+function _asGateP2_961_() {
+  try {
+    var C = CacheService.getScriptCache(), raw = C.get('p2_961g'), o = null;
+    if (raw) { try { o = JSON.parse(raw); } catch (e0) { o = null; } }
+    if (!o || typeof o !== 'object') {
+      if (typeof _supaOn_ !== 'function' || !_supaOn_()) return null;
+      var r = _supaReq_('get', 'app_config?key=eq.p2&select=value'); if (r.code < 200 || r.code >= 300) return null;
+      var j = JSON.parse(r.text || '[]'); o = (j && j[0] && j[0].value && typeof j[0].value === 'object') ? j[0].value : {};
+      try { C.put('p2_961g', JSON.stringify({ as_fallback: o.as_fallback, as_fallback_users: o.as_fallback_users }).slice(0, 20000), 300); } catch (eC) {}
+    }
+    return o;
+  } catch (e) { return null; }
+}
+function _asGate961_(fn, args) {
+  try {
+    if (PropertiesService.getScriptProperties().getProperty('V961_OFF_APIGATE') === '1') return '';
+    if (/^(loginUser|loginLite|resumeSession|logoutUserSession|perfPing|getAppVersion|supaIssueToken)$/.test(fn)) return '';
+    var p2 = _asGateP2_961_(); if (!p2) return '';
+    var v = p2.as_fallback, gOff = v === false || (v !== undefined && v !== null && /^(false|0|off|no)$/i.test(String(v)));
+    var list = Array.isArray(p2.as_fallback_users) ? p2.as_fallback_users.map(function (x) { return String(x).trim(); }) : [];
+    if (!gOff && !list.length) return '';
+    var tok = args && args[0], s = null, u = '', isAdm = false;
+    if (typeof tok === 'string' && tok) { try { s = validateSession_(tok); } catch (e) { s = null; } }
+    if (s) { u = String(s.username || '').trim(); isAdm = /(^|,)\s*admin\s*(,|$)/.test(String(s.permissions || '')); }
+    if (gOff) return isAdm ? '' : 'تعذّر تنفيذ «' + fn + '»: أُوقف الرجوع إلى خادم Google Apps Script لجميع المستخدمين، فلم تُنفَّذ العملية. يرجى تحديث الصفحة؛ وإن استمرت الحاجة إلى هذه العملية فأبلغ المدير (تسري التغييرات على الخادم خلال خمس دقائق).';
+    if (u && list.indexOf(u) >= 0) return 'تعذّر تنفيذ «' + fn + '»: أُوقف الرجوع إلى خادم Google Apps Script لهذا المستخدم، فلم تُنفَّذ العملية. يرجى تحديث الصفحة؛ وإن استمرت الحاجة إلى هذه العملية فأبلغ المدير (تسري التغييرات على الخادم خلال خمس دقائق).';
+    return '';
+  } catch (e) { return ''; }
+}
 function _mailSend957_(to, subject, html) {
   var P = PropertiesService.getScriptProperties(), key = String(P.getProperty('RESEND_API_KEY') || '').trim(), from = String(P.getProperty('RESEND_FROM') || '').trim();
   if (key && from) {

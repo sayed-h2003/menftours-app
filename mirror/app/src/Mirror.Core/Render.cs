@@ -36,7 +36,7 @@ public sealed class LocalRender
     /// <summary>المضيف موجود وبيقدر يحوّل (ويندوز + WebView2) والإعداد مفتوح.</summary>
     public bool Available => _cfg.LocalRender && _host is { CanRender: true };
     public TimeSpan Timeout => TimeSpan.FromSeconds(Math.Clamp(_cfg.RenderTimeoutSec, 1, 300));
-    public object Status() => new { on = _cfg.LocalRender, host = _host is { CanRender: true }, available = Available, done = _done, failed = _failed, lastMs = _ms, lastErr = _lastErr };
+    public object Status(object? cloud = null) => new { on = _cfg.LocalRender, host = _host is { CanRender: true }, available = Available, done = _done, failed = _failed, lastMs = _ms, lastErr = _lastErr, cloud };   // cloud: (0.3.8) عدّادات «خدمة التحويل للسحابة» (RenderWorker)
 
     public static bool IsPdfFn(string fn) => Array.IndexOf(PdfFns, fn) >= 0;
     public static bool Landscape(string html) => LandRx.IsMatch(html ?? "");
@@ -70,18 +70,23 @@ public sealed class LocalRender
     }
 
     /// <summary>تحويل واحد في الوقت: المستند يتحفظ لمرة واحدة ⇒ المضيف يفتح رابطه من البوابة ويحوّله ⇒ فحص البايتات. أي خطأ ⇒ Ok=false (البوابة تقرّر: السحابة لو متصلة وإلا رسالة).</summary>
-    public async Task<RenderOut> RenderAsync(RenderJob job, CancellationToken ct = default)
+    /// <summary>(0.3.8) فيه تحويل شغّال دلوقتي (تفاعلي أو للسحابة) — عامل السحابة ما بياخدش وظيفة وهو مشغول.</summary>
+    public bool Busy => _one.CurrentCount == 0;
+    public Task<RenderOut> RenderAsync(RenderJob job, CancellationToken ct = default) => RenderAsync(job, null, ct);
+    /// <summary>timeout: مهلة أقصر من الإعداد (عامل السحابة ≤ 45 ث علشان الوظيفة كلها تخلص قبل مهلة ركود الطابور 180 ث).</summary>
+    public async Task<RenderOut> RenderAsync(RenderJob job, TimeSpan? timeout, CancellationToken ct = default)
     {
+        var tmo = timeout is { } t && t < Timeout ? t : Timeout;
         if (!Available) return RenderOut.Fail(Unavailable);
         var t0 = Environment.TickCount64; string id = Guid.NewGuid().ToString("N");
         try { await _one.WaitAsync(ct); } catch (OperationCanceledException) { return RenderOut.Fail("cancelled"); }
         try
         {
             Sweep(); _docs[id] = (WithFonts(job.Html), DateTime.UtcNow);
-            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct); cts.CancelAfter(Timeout);
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct); cts.CancelAfter(tmo);
             byte[]? bytes;
             try { bytes = await _host!.RenderAsync(job, _cfg.LocalUrl + "/_mirror/render/doc/" + id, cts.Token); }
-            catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return Done(false, "timeout " + (int)Timeout.TotalSeconds + "s", t0, job); }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return Done(false, "timeout " + (int)tmo.TotalSeconds + "s", t0, job); }
             catch (Exception e) { return Done(false, e.GetType().Name + " " + Trim(e.Message), t0, job); }
             if (!LooksLike(bytes, job.As)) return Done(false, bytes == null || bytes.Length == 0 ? "empty" : "bad " + job.As + " (" + bytes.Length + " bytes)", t0, job);
             Done(true, "", t0, job); return new RenderOut(true, bytes!, job.As == "png" ? "image/png" : "application/pdf", "", (int)(Environment.TickCount64 - t0));

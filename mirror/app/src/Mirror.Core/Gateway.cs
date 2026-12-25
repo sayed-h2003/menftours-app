@@ -7,6 +7,7 @@
 //   GET  /_mirror/status           ⇒ حالة الخدمات (من غير أسرار) + حالة الاتصال net: ok / cloud_down / no_internet / unset (Online.cs) ونصها وسببها
 //   GET  /_mirror/offw/list · POST /_mirror/offw/{cancel,reapply} ⇒ الأوراق المستنية الرفع (رمز مستخدم) — بس لو offlineWrites مفتوح
 //   GET  /_mirror/admin/state · POST /_mirror/admin/{sync,backup,check,restart,shortcuts,autostart,settings,restore,restore/apply} ⇒ (0.3.6) إدارة نسخة الجهاز من جوه البرنامج — للمدير بس (Admin.cs)
+//   (0.3.8) «خدمة التحويل للسحابة» (RenderWorker.cs): الجهاز بياخد وظايف render_jobs من السحابة (ملف 853) ويحوّلها بالمحرك المحلي ويرفع الملف — لما المدير يفتح cloudRender ونحن متصلين · العدّادات في /_mirror/status.render.cloud
 //   (0.3.7) التحويل المحلي (Render.cs): POST /functions/v1/gas {fn: htmlToPdfText|glStmtPdf|…} بيتجاوب عليه من الجهاز بنفس شكل السحابة · POST /_mirror/render {as:pdf|png, html, name} ⇒ {ok, b64, ct, name} · GET /_mirror/render/doc/<id> المستند للـWebView2 المخفي (لمرة واحدة) — المضيف مش موجود ⇒ 503 «غير متاح خارج ويندوز»
 //   (0.3.6) وضع الطوارئ (Emergency.cs): /_mirror/emergency/* للمدير · /functions/v1/{gas,tg,eu} بتتخدم من الجهاز **بس** لما net = cloud_down والوضع مفتوح، وإلا 503 برسالة الحالة (فصحى: «يلزم الاتصال بالإنترنت» ≠ «السحابة لا تستجيب»)
 // كل حاجة على 127.0.0.1 بس + Refuse() قبل أي تنفيذ: Host بمنفذ البوابة (ضد DNS rebinding) · Origin غريب أو طلب جاي من موقع تاني ⇒ 403. مفيش CORS لأي موقع.
@@ -47,10 +48,12 @@ public sealed class Gateway : IAsyncDisposable
 
     /// <summary>المفتاح العام المحلي للصفحة (الواجهة محتاجة قيمة) — لوحده ما بيفتحش غير دوال PreLogin.</summary>
     public static string AnonKey(LocalSecrets sec) => LocalJwt.Sign(sec.JwtSecret, "anon", TimeSpan.FromDays(3650));
-    readonly Offw? _offw; readonly AdminApi _admin; readonly Emergency? _em; readonly LocalRender _render;
-    public Gateway(MirrorConfig cfg, LocalSecrets sec, Func<GatewayState> state, Action<string> log, Offw? offw = null, IMirrorHost? host = null, Func<string, Task<bool?>>? dbAdmin = null, Emergency? em = null)
+    readonly Offw? _offw; readonly AdminApi _admin; readonly Emergency? _em; readonly LocalRender _render; readonly RenderWorker _rw;
+    public Gateway(MirrorConfig cfg, LocalSecrets sec, Func<GatewayState> state, Action<string> log, Offw? offw = null, IMirrorHost? host = null, Func<string, Task<bool?>>? dbAdmin = null, Emergency? em = null, HttpMessageHandler? renderHandler = null)
     {
-        _offw = offw; _admin = new AdminApi(cfg, sec, state, log, host, dbAdmin); _em = em; _render = new LocalRender(cfg, host, log);
+        _offw = offw; _em = em; _render = new LocalRender(cfg, host, log);
+        _rw = new RenderWorker(cfg, sec, _render, state, log, host != null ? host.SaveSecrets : null, renderHandler);   // (0.3.8) خدمة التحويل للسحابة — بتبدأ في StartAsync وبتشتغل بس لما الإعداد مفتوح
+        _admin = new AdminApi(cfg, sec, state, log, host, dbAdmin, () => _render.Status(_rw.Status()));
         _cfg = cfg; _sec = sec; _anon = AnonKey(sec); _st = state; _log = log;
         _local = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false, AutomaticDecompression = DecompressionMethods.None }) { Timeout = TimeSpan.FromSeconds(120) };
         _cloud = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, AutomaticDecompression = DecompressionMethods.All }) { Timeout = TimeSpan.FromSeconds(120) };
@@ -58,6 +61,8 @@ public sealed class Gateway : IAsyncDisposable
     public int Port => _cfg.Port;
     /// <summary>(0.3.7) محرك التحويل المحلي — للاختبار وللحالة.</summary>
     public LocalRender Render => _render;
+    /// <summary>(0.3.8) عامل «خدمة التحويل للسحابة» — للاختبار وللحالة.</summary>
+    public RenderWorker CloudRender => _rw;
 
     public async Task StartAsync()
     {
@@ -68,6 +73,7 @@ public sealed class Gateway : IAsyncDisposable
         _app = b.Build();
         _app.Run(Handle);
         await _app.StartAsync(); if (_offw != null || _em != null) _auto = new Timer(_ => _ = AutoUploadAsync(), null, 60_000, 60_000);
+        _rw.Start();   // (0.3.8) بيفحص الشروط كل جولة؛ مقفول ⇒ ولا نداء
         _log("البوابة شغالة على " + _cfg.LocalUrl);
     }
     /// <summary>فيه أوراق لسه ما خلصتش رفع؟ (شريط نافذة البرنامج)</summary>
@@ -80,7 +86,7 @@ public sealed class Gateway : IAsyncDisposable
         catch (Exception e) { _log("الرفع التلقائي: " + e.Message); }
         try { if (_em != null && CloudSet && _st().Online && _sec.CloudReady) await _em.UploadAsync(() => new CloudApi(_cfg), _sec); } catch (Exception e) { _log("رفع سجل الطوارئ: " + e.Message); }   // (0.3.6) سجل الطوارئ بهوية مستخدم المزامنة
     }
-    public async ValueTask DisposeAsync() { _auto?.Dispose(); if (_app != null) { try { await _app.StopAsync(TimeSpan.FromSeconds(3)); } catch { } await _app.DisposeAsync(); } _local.Dispose(); _cloud.Dispose(); }
+    public async ValueTask DisposeAsync() { _auto?.Dispose(); _rw.Dispose(); if (_app != null) { try { await _app.StopAsync(TimeSpan.FromSeconds(3)); } catch { } await _app.DisposeAsync(); } _local.Dispose(); _cloud.Dispose(); }
 
     async Task Handle(HttpContext ctx)
     {
@@ -308,7 +314,7 @@ public sealed class Gateway : IAsyncDisposable
     object Status()
     {
         var s = _st();
-        return new { ok = true, app = "SmartManagerMirror", ver = MirrorConfig.Version, mode = _cfg.Mode, online = s.Online, net = OnlineMonitor.Key(s.Net), netText = OnlineMonitor.Text(s.Net), netWhy = s.NetWhy, pg = s.PgUp, postgrest = s.PostgrestUp, updateNote = s.UpdateNote, sqlFailed = s.SqlFailed, lastSync = s.LastSync, lastBackup = s.LastBackup, htmlVer = HtmlVersion(), rights = s.RightsKnown, note = s.Note, url = _cfg.LocalUrl, emergency = _em?.Status(s), render = _render.Status() };
+        return new { ok = true, app = "SmartManagerMirror", ver = MirrorConfig.Version, mode = _cfg.Mode, online = s.Online, net = OnlineMonitor.Key(s.Net), netText = OnlineMonitor.Text(s.Net), netWhy = s.NetWhy, pg = s.PgUp, postgrest = s.PostgrestUp, updateNote = s.UpdateNote, sqlFailed = s.SqlFailed, lastSync = s.LastSync, lastBackup = s.LastBackup, htmlVer = HtmlVersion(), rights = s.RightsKnown, note = s.Note, url = _cfg.LocalUrl, emergency = _em?.Status(s), render = _render.Status(_rw.Status()) };
     }
     static async Task Json(HttpResponse res, int status, object o)
     {

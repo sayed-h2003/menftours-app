@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V4.960  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V4.961  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -9908,8 +9908,16 @@ function _runExec_(getReal, st, fn, args, attempt, busyN) {
    بيترفض قبل ما يطلع من المتصفح برسالة واحدة باسم العملية (معالج الفشل + toast مرة كل 5 دقايق لكل دالة) وبيتعدّ ⇒ as_blocked_put كل دقيقة (diag_kv as_blocked_<يوم>).
    الإيقاف الكامل للطبقة دي (رجوع V4.956): localStorage.v957_off_asguard='1'. */
 window.AS957_ = (function () {
-  var buf = {}, toastAt = {}, dbOff = null;
+  var buf = {}, toastAt = {}, dbOff = null, users = null;
   var LS = function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  /* (V4.961 · 854) الإيقاف لكل مستخدم على حدة قبل الكل: p2.as_fallback_users = ["اسم", …] — ui_cfg_get_u بيرجّع as_fallback محسوباً للمستخدم (false لو في القائمة)،
+     والقائمة نفسها بتوصل للمدير بس (عرض/تعديل من الكارت). محلياً: لو اسمي في القائمة ⇒ المنع حتى لو مفتاح القاعدة العام مسموح (مسار ksw_list_u). الإيقاف: localStorage.v961_off_asusers='1' */
+  try { var u0 = JSON.parse(LS('v961_as_fbu') || 'null'); if (Array.isArray(u0)) users = u0.map(String); } catch (e0) {}
+  function me() { try { var u = window.currentUser; return String((u && (u.username || u.name)) || window.currentUsername || '').trim(); } catch (e) { return ''; } }
+  function userOff() { if (!users || !users.length || LS('v961_off_asusers') === '1') return false; var m = me(); return !!m && users.indexOf(m) >= 0; }
+  function adm() { try { return typeof hasPermission === 'function' && hasPermission('admin') === true; } catch (e) { return false; } }
+  function setUsers(l) { if (!Array.isArray(l)) return; users = l.map(function (x) { return String(x).trim(); }).filter(Boolean);   // (مراجعة 961) القاعدة بترجّع القائمة للمدير بس؛ غيره null ⇒ [] ⇒ التخزين المحلي يتمسح (اسم اتشال من القائمة ما يفضلش ممنوعاً على جهازه)
+    try { if (users.length && adm()) localStorage.setItem('v961_as_fbu', JSON.stringify(users)); else localStorage.removeItem('v961_as_fbu'); } catch (e) {} }
   var NAMES = { saveBookingToServer: 'حفظ الحجز/الإشعار', saveMinistryFile: 'حفظ ملف مراجعة الوزارة', saveTripPilgrims: 'حفظ معتمري الرحلة', saveTripDraft: 'حفظ مسودة الرحلة', toggleApprovalStatus: 'اعتماد الإشعار',
     deleteAccPayment: 'حذف دفعة من الحساب', deleteAccItem: 'حذف بند من الحساب', transferAccPaymentsBulk: 'تحويل الدفعات بالجملة', saveClientMergeGroupV2: 'دمج رحلات كشف الحساب', glOutboxKick: 'تنفيذ طابور القيود',
     accAsKick: 'مزامنة بنود الحساب', glHbNewParties: 'أطراف الحجوزات الجديدة', glHbApproveNew: 'اعتماد أطراف الحجوزات الجديدة', hbBridgeAfterDb: 'ما بعد حفظ الحجز (تنبيهات/قيد)', appPulse: 'نبضة حالة القيود',
@@ -9923,6 +9931,7 @@ window.AS957_ = (function () {
   function on() {
     if (LS('v957_off_asguard') === '1') return false;
     if (LS('v957_as_off') === '1') return true;
+    if (userOff()) return true;   // (V4.961) موقوف لهذا المستخدم بالاسم (854)
     if (dbOff !== null) return dbOff;
     return LS('v957_as_fb') === '0';
   }
@@ -9957,7 +9966,7 @@ window.AS957_ = (function () {
     return mk(null, null, undefined);
   }
   function guard(getReal) { return function () { var r = getReal(); return on() ? blocked(r) : r; }; }
-  return { on: on, setDb: setDb, hit: hit, flush: flush, msg: msg, name: name, guard: guard, pending: function () { return buf; } };
+  return { on: on, setDb: setDb, setUsers: setUsers, users: function () { return (users || []).slice(); }, me: me, userOff: userOff, hit: hit, flush: flush, msg: msg, name: name, guard: guard, pending: function () { return buf; } };
 })();
 (function () {
   try {
@@ -10806,7 +10815,12 @@ function _glKick_(d) { try { if (localStorage.getItem('v919_off_nokick') !== '1'
           var b = a[1]; if (!b || typeof b !== 'object' || !window.BKSRV_) return false;
           if (b.__fromTelegramBot__) return false;   // (V4.498) التذكرة المؤقتة صارت تُحفظ من Postgres (110) وينقلها Apps Script بالخلفية
           var c = JSON.parse(JSON.stringify(b)); c.__strictDates__ = true;
-          var _vErr = BKSRV_.validate(c); if (_vErr) { window.__bkPreWhy = 'validate: ' + (typeof _vErr === 'string' ? _vErr : JSON.stringify(_vErr)).slice(0, 200); try { console.info('↩️ saveBookingToServer ⇒ Apps Script', window.__bkPreWhy); } catch (eW) {} return false; }   // خطأ تحقق ⇒ الخادم القديم يعرضه بشكله المهيكل (V4.500: السبب يُسجَّل)
+          var _vErr = BKSRV_.validate(c); if (_vErr) { window.__bkPreWhy = 'validate: ' + (typeof _vErr === 'string' ? _vErr : JSON.stringify(_vErr)).slice(0, 200);
+            /* (V4.961 · الدفعة 7 — تجهيز) نفس رد الخادم القديم محلياً ({success:false, error, errorDetails}) بدل الرجوع إلى Apps Script عشان يعيد الفحص ويرجّع الخطأ المهيكل.
+               الإيقاف: localStorage.v961_off_bkvalloc='1' ⇒ Apps Script زي الأول */
+            var off961 = false; try { off961 = localStorage.getItem('v961_off_bkvalloc') === '1'; } catch (eO61) {}
+            if (!off961 && _vErr && typeof _vErr === 'object' && _vErr.title) { try { (window.__SRC = window.__SRC || []).push(['saveBookingToServer', 'pg', 0, 'bkval-local: ' + _vErr.code, Date.now()]); } catch (eS61) {} return { __local: { success: false, error: _vErr.title + ': ' + _vErr.detail, errorDetails: _vErr } }; }
+            try { console.info('↩️ saveBookingToServer ⇒ Apps Script', window.__bkPreWhy); } catch (eW) {} return false; }   // خطأ تحقق ⇒ الخادم القديم يعرضه بشكله المهيكل (V4.500: السبب يُسجَّل)
           var mv = BKSRV_.build(c);   // نفس الكائن بعد الفرز الموضعي للتحركات (كما بالخادم)
           var str = function (v) { return typeof v === 'string' ? v : JSON.stringify(v || []); };
           BKSTASH_.set(b, { mv: mv, strs: { extraMovements: str(c.extraMovements), transportSegments: str(c.transportSegments), attachmentsJson: str(c.attachmentsJson) } });
@@ -12767,7 +12781,7 @@ function _sideGroupsSync_() {
       return glSbRpc_('ui_cfg_get_u', { p_k: 'topbar' }).then(function (r) {
         if (!r || typeof r !== 'object' || Array.isArray(r) || r.has === undefined) return;   // الملف 760 لسه ما اتطبقش ⇒ نفضل على اللي عندنا
         try { window.__uiCfgR929_ = r; document.dispatchEvent(new CustomEvent('uicfg929', { detail: r })); } catch (eM) {}
-        try { if (window.AS957_ && r.p2 && typeof r.p2 === 'object' && 'as_fallback' in r.p2) AS957_.setDb(r.p2.as_fallback); } catch (eA) {}   // 📴 (V4.957) المفتاح الرئيسي للرجوع إلى Apps Script (850)   // 📱 (V4.929 · mob) Smart Mobile بيقرا منه مفتاح p2.mobile_beta لو الخادم رجّعه
+        try { if (window.AS957_ && r.p2 && typeof r.p2 === 'object' && 'as_fallback' in r.p2) { AS957_.setDb(r.p2.as_fallback); AS957_.setUsers(Array.isArray(r.p2.as_fallback_users) ? r.p2.as_fallback_users : []); } } catch (eA) {}   // (V4.961 · 854) + قائمة المستخدمين (للمدير بس — غيره بياخد null ⇒ تتمسح محلياً)   // 📴 (V4.957) المفتاح الرئيسي للرجوع إلى Apps Script (850)   // 📱 (V4.929 · mob) Smart Mobile بيقرا منه مفتاح p2.mobile_beta لو الخادم رجّعه
         var c = r.has ? r.v : null, was = LS('tb928_cfg'); LS('tb928_cfg', JSON.stringify(c)); if (force && was === JSON.stringify(c)) return false;   // (V4.934) تحديث من غير تغيير ⇒ مفيش إعادة رسم
         setCfg(c); S.sig = ''; paint(); return true;
       }, function () { return false; });
@@ -15671,6 +15685,9 @@ function _hbNewAlert_(force) {
          من غير glHbNewParties على Apps Script (اللي بيقرا كل الحجوزات والقيود · القياس 21/12: 10 نداء، آخرها بعد فشل store_vers 525).
          الفحص اليدوي (force) زي الأول. الإيقاف: localStorage.v927_off_hbnew='1' */
       if (!r && !sk919 && !force) { try { if (localStorage.getItem('v927_off_hbnew') !== '1') sk919 = true; } catch (eH9) {} }
+      /* (V4.961 · الدفعة 7 — تجهيز) القاعدة ردّت (r موجود) ⇒ مفيش glHbNewParties على Apps Script خالص حتى لو صف من غير اقتراح (sugDb) — كان أعلى نداء متبقٍ (39 في 13 يوم · 13 منذ 21/12)؛
+         الاقتراح الناقص يتربط يدوياً من الشاشة. الفحص اليدوي (force) زي الأول. الإيقاف: localStorage.v961_off_hbnewas='1' */
+      if (r && !sk919 && !force) { try { if (localStorage.getItem('v961_off_hbnewas') !== '1' && localStorage.getItem('v919_off_hbnewas') !== '1') { sk919 = true; (window.__SRC = window.__SRC || []).push(['glHbNewParties', 'drop', 0, 'V4.961: القاعدة ردّت — بدون Apps Script', Date.now()]); } } catch (eH61) {} }
       if (!sk919) _hbNewAs_(force, !!r);
     });
     return;
@@ -16661,7 +16678,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "4.960";
+var CLIENT_APP_VERSION = "4.961";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -17953,7 +17970,7 @@ function diagPush_(kind) {
     var txt = '';
     if (kind === 'panel' && window.__srcRep) txt = String(window.__srcRep);
     else {
-      var by = {}; (window.__SRC || []).forEach(function (r) { var o = (by[r[0]] = by[r[0]] || { pg: 0, pgMs: 0, as: 0, asMs: 0, why: '' }); if (r[1] === 'pg') { o.pg++; o.pgMs += r[2] || 0; } else { o.as++; o.asMs += r[2] || 0; if (r[3]) o.why = r[3]; } });
+      var by = {}; (window.__SRC || []).forEach(function (r) { var o = (by[r[0]] = by[r[0]] || { pg: 0, pgMs: 0, as: 0, asMs: 0, why: '' }); if (r[1] === 'pg') { o.pg++; o.pgMs += r[2] || 0; } else if (r[1] === 'as') { o.as++; o.asMs += r[2] || 0; if (r[3]) o.why = r[3]; } else if (r[3] && !o.why) { o.why = r[3]; } });   // (V4.961) 'drop'/غيره مش نداء Apps Script
       var L = Object.keys(by).map(function (k) { var o = by[k]; return [o.as ? (o.pg ? 'MIX' : 'AS') : 'PG', k, 'PG ' + o.pg + '×' + (o.pg ? Math.round(o.pgMs / o.pg) : '-') + 'ms', 'AS ' + o.as + '×' + (o.as ? Math.round(o.asMs / o.as) : '-') + 'ms', String(o.why).slice(0, 160)].join(' | '); }).sort();
       txt = '## SRC (' + L.length + ')\n' + L.join('\n') + '\n' + (typeof _logReport_ === 'function' ? _logReport_() : '');
     }
@@ -91106,6 +91123,7 @@ var KSW_GRP_ = [['payroll', '💼 المرتبات'], ['msg', '✉️ الرسا
 var KSW_DB_ = [
   ['as_fallback', 'google', '850', 'الرجوع إلى Apps Script (المفتاح الرئيسي)', 'موقوف ⇒ كل ما تبقّى من نداءات Apps Script من الواجهة يُرفض برسالة واضحة باسم العملية ويُعدّ (as_blocked) — يُوقف بعد اكتمال الدفعات 1–5 وقرار المالك', 'confirm2'],
   ['rd_sessmin', 'google', '851', 'مدة الجلسة من القاعدة (getSessionDurationMinutes)', 'موقوف ⇒ Apps Script كما كان'],
+  ['q7_mail_tg', 'google', '854', 'بريد «تحركات الغد» ⇒ تليجرام (جروب التنبيهات الرئيسي) بدل Gmail', 'شغال (الافتراضي) ⇒ لما مفيش مفتاح Resend تُرسل نفس القائمة على تليجرام ولا يُرسل بريد · موقوف ⇒ Gmail من Apps Script كما كان (البريد يرجع بمفتاح Resend/SMTP من المالك فقط)'],
   ['payroll', 'payroll', '548', 'مسير الرواتب (الرئيسي)', 'موقوف ⇒ كل عمليات الرواتب مرفوضة والشارة صفر'],
   ['emp_fields', 'payroll', '551', 'بيانات الموظف الإضافية', 'الوظيفة/القسم/الموبايل/الرقم القومي/تاريخ التعيين — موقوف ⇒ مثل 548'],
   ['emp_nid_full', 'payroll', '553', 'الرقم القومي كامل', 'موقوف ⇒ يعود الرقم القومي مخفياً كما كان', 'confirm2'],
@@ -91301,6 +91319,9 @@ var KSW_DB_ = [
 var KSW_DEV_ = [
   ['v957_as_off', 'google', '957', 'هذا الجهاز: منع الرجوع إلى Apps Script (تجربة المفتاح الرئيسي قبل تشغيله للكل)', 'المحاولات المرفوضة تُعدّ في as_blocked', 'inv'],
   ['v957_off_asguard', 'google', '957', 'إلغاء طبقة المنع كلها على هذا الجهاز (رجوع V4.956)'],
+  ['v961_off_hbnewas', 'google', '961', 'الأسماء الجديدة من الحجوزات: الرجوع لتكملة الاقتراحات من Apps Script بعد رد القاعدة (المفتاح القديم v919_off_hbnewas بنفس الأثر؛ موقوف = سلوك V4.960)'],
+  ['v961_off_bkvalloc', 'google', '961', 'حفظ الإشعار: خطأ التحقق المحلي يُعرض محلياً بدل إعادة الفحص على Apps Script (موقوف = سلوك V4.960)'],
+  ['v961_off_asusers', 'google', '961', 'تجاهل قائمة «موقوف لهذا المستخدم» (p2.as_fallback_users) على هذا الجهاز'],
   ['v957_off_bootwait', 'google', '957', 'انتظار الإقلاع: القراءات تستنى جاهزية القاعدة حتى 15 ث بدل Apps Script فوراً (موقوف ⇒ سلوك V4.956)'],
   ['v944_off_tpos', 'acc', '', 'الموقف الشامل: ملخص بنود كل عميل والتفاصيل بالضغط + تاريخ القيد المباشر بالتقويم (موقوف ⇒ الشكل القديم)'],
   ['v944_off_hstmt', 'hotels', '', 'كشف الحساب الفندقي: من أول الشهر عند فتحه من متابعة الأرصدة + التحديث في نفس المكان بعد التعديل'], ['v944_off_balfresh', 'hotels', '', 'متابعة الأرصدة: تحديث تلقائي عند الفتح + «آخر تحديث»'],
@@ -91431,7 +91452,7 @@ function mirsPaint_() {
       inp('mirsAnon', 'المفتاح العام', '', c.cloudAnonLast4 ? 'محفوظ ✓ (' + E(c.cloudAnonLast4) + ') — اكتب فقط إن أردت تغييره' : 'غير محفوظ', 'password', c.cloudAnonLast4 ? 'محفوظ ✓ ' + c.cloudAnonLast4 : '') +
       inp('mirsUser', 'مستخدم المزامنة', c.mirrorUser || '', 'مستخدم من البرنامج بصلاحية mirror أو مدير — يسحب الفرق اليومي فقط (قراءة)') +
       inp('mirsPass', 'كلمة سر مستخدم المزامنة', '', c.mirrorPwSet ? 'محفوظة ✓ — تُخزَّن بصمتها فقط مشفّرة بحساب ويندوز؛ اكتب فقط إن أردت تغييرها' : 'لم تُحفظ بعد', 'password', c.mirrorPwSet ? 'محفوظة ✓' : '') +
-      '<div class="col-12 d-flex flex-wrap gap-3 mt-2">' + ck('mirsAuto', 'تشغيل تلقائي مع ويندوز (بجوار الساعة)', c.autoStart) + ck('mirsMissed', 'إن كان الجهاز مغلقاً وقت المزامنة فتُنفَّذ عند أول فتح', c.syncOnStartIfMissed) + ck('mirsBkAfter', 'النسخة اليومية بعد المزامنة مباشرة', c.backupAfterSync) + ck('mirsLive', 'تحديث بيانات الجهاز كل دقيقة أثناء الاتصال', c.liveRefresh) + ck('mirsOffw', 'السماح بالتسجيل دون اتصال (للمالك والمدير)', c.offlineWrites) + '</div>' +
+      '<div class="col-12 d-flex flex-wrap gap-3 mt-2">' + ck('mirsAuto', 'تشغيل تلقائي مع ويندوز (بجوار الساعة)', c.autoStart) + ck('mirsMissed', 'إن كان الجهاز مغلقاً وقت المزامنة فتُنفَّذ عند أول فتح', c.syncOnStartIfMissed) + ck('mirsBkAfter', 'النسخة اليومية بعد المزامنة مباشرة', c.backupAfterSync) + ck('mirsLive', 'تحديث بيانات الجهاز كل دقيقة أثناء الاتصال', c.liveRefresh) + ck('mirsOffw', 'السماح بالتسجيل دون اتصال (للمالك والمدير)', c.offlineWrites) + ck('mirsCloudRender', 'خدمة التحويل للسحابة: هذا الجهاز يحوّل مستندات النسخة الأونلاين (PDF/صورة) بدل محوّل جوجل' + (s.render && s.render.cloud ? ' — ' + (s.render.cloud.active ? '🟢 تعمل · ' + E(s.render.cloud.done) + ' تم' + (s.render.cloud.failed ? ' / ' + E(s.render.cloud.failed) + ' تعذّر' : '') : s.render.cloud.on ? '⏸ متوقفة (' + E(s.render.cloud.why) + ')' : 'مغلقة') : ''), c.cloudRender) + '</div>' +
       '<div class="col-12"><button type="button" class="btn btn-success btn-sm" id="mirsSave" onclick="mirsSave_()">💾 حفظ إعدادات الجهاز</button></div></div>' +
     '<hr class="my-3"><div class="d-flex align-items-center mb-1"><span class="fw-bold small">سجل التشغيل (بلا بيانات ولا أسرار)</span><button type="button" class="btn btn-link btn-sm py-0 ms-auto" onclick="mirsLog_()">تحديث السجل</button></div>' +
     '<pre id="mirsLog" class="small bg-light border rounded p-2 mb-0" style="max-height:200px;overflow:auto;white-space:pre-wrap;direction:rtl;text-align:right">' + E((s.log || []).join('\n')) + '</pre>';
@@ -91453,7 +91474,7 @@ function mirsAct_(op) {
 function mirsSave_() {
   var v = function (id) { var e = document.getElementById(id); return e ? e.value : ''; }, k = function (id) { var e = document.getElementById(id); return !!(e && e.checked); };
   var body = { backupDir: v('mirsBackupDir').trim(), retentionDays: +v('mirsDays') || 30, monthlyKeepMonths: +v('mirsMonths') || 0, syncTime: v('mirsTime').trim(), mode: v('mirsMode'), appPageUrl: v('mirsPage').trim(), cloudUrl: v('mirsUrl').trim(), mirrorUser: v('mirsUser').trim(),
-    autoStart: k('mirsAuto'), syncOnStartIfMissed: k('mirsMissed'), backupAfterSync: k('mirsBkAfter'), liveRefresh: k('mirsLive'), offlineWrites: k('mirsOffw') };
+    autoStart: k('mirsAuto'), syncOnStartIfMissed: k('mirsMissed'), backupAfterSync: k('mirsBkAfter'), liveRefresh: k('mirsLive'), offlineWrites: k('mirsOffw'), cloudRender: k('mirsCloudRender') };
   if (v('mirsAnon')) body.cloudAnon = v('mirsAnon').trim(); if (v('mirsPass')) body.mirrorPass = v('mirsPass');   // للكتابة فقط — لا تُرسل إن تُركت فارغة
   var btn = document.getElementById('mirsSave'); if (btn) btn.disabled = true; mirsMsg_('جارٍ الحفظ…');
   return mirsCall_('POST', 'settings', body).then(function (j) { if (btn) btn.disabled = false; mirsMsg_(j.msg || (j.ok ? 'تم الحفظ.' : 'لم يُحفظ.'), !!j.ok); if (j.ok) { try { settingsDirty_(false); } catch (e) {} setTimeout(function () { mirsLoad_(true); }, 600); } });
@@ -91507,6 +91528,7 @@ function as957Render_() {
     h += '<div class="d-flex flex-wrap gap-2 align-items-center mb-2 small"><span class="badge ' + (on ? 'bg-success' : 'bg-danger') + '">المفتاح الرئيسي «الرجوع إلى Apps Script»: ' + (on ? 'مسموح (الوضع الحالي)' : 'موقوف — كل النداءات تُرفض') + '</span>' +
       (devOff ? '<span class="badge bg-warning text-dark">هذا الجهاز: المنع مفعّل (v957_as_off)</span>' : '') + (devGuardOff ? '<span class="badge bg-secondary">هذا الجهاز: طبقة المنع ملغاة (v957_off_asguard)</span>' : '') +
       '<button type="button" class="btn btn-sm btn-outline-secondary ms-auto" onclick="as957Load_()">🔄 تحديث</button></div>';
+    h += as961Users_() + as961ReportHtml_();   // (V4.961 · 854) الإيقاف لكل مستخدم + تقرير 14 يوم
     var sumA = 0, sumB = 0, rows = (d.days || []).map(function (x) {
       var a = as957Top_(x.api, 4), k = as957Top_(x.blk, 4); sumA += a.tot; sumB += k.tot;
       return '<tr><td class="text-nowrap">' + E(as957Day_(x.d)) + (x.d === d.today ? ' <span class="text-muted">(اليوم)</span>' : '') + '</td><td class="text-center fw-bold">' + a.tot + '</td><td class="small">' + (a.html || '<span class="text-muted">—</span>') + '</td><td class="text-center fw-bold">' + k.tot + '</td><td class="small">' + (k.html || '<span class="text-muted">—</span>') + '</td></tr>';
@@ -91516,6 +91538,60 @@ function as957Render_() {
       '<div class="text-muted" style="font-size:11px">اليوم بتقويم لوس أنجلوس (نفس عدّادات الخادم _apiHook_). «وصل» = نداءات نفّذها Apps Script فعلاً · «رُفض» = محاولات منعها المفتاح الرئيسي أو مفتاح الجهاز قبل الخروج من المتصفح. الدالة المحوّلة للقاعدة لا تظهر هنا.</div>';
   }
   b.innerHTML = h;
+}
+/* (V4.961 · 854 · الدفعة 7 — تجهيز) الإيقاف لكل مستخدم قبل الكل: p2.as_fallback_users (as_fb_users_set_u للمدير) + تقرير as_off_report (14 يوم: ما وصل Apps Script وما رُفض · المشغّلات · gas_props). قراءة/كتابة للمدير بس. */
+var AS961R_ = { d: null, err: '', busy: false };
+function as961Users_() {
+  var E = typeof escapeHtml_ === 'function' ? escapeHtml_ : function (x) { return String(x).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }, L = window.AS957_ ? AS957_.users() : [];
+  /* (مراجعة 961) الاسم بيتحط في data-u مهرَّباً بالكامل والنقر عبر مستمع واحد (as961Bind_) — مفيش onclick مبني من نص المستخدم */
+  var items = L.length ? L.map(function (u) { return '<span class="badge bg-warning text-dark">' + E(u) + ' <a href="#" class="text-dark ms-1 as961-rm" data-u="' + E(u) + '" title="إرجاع Apps Script لهذا المستخدم">✕</a></span>'; }).join(' ') : '<span class="text-muted">لا أحد — المفتاح العام هو الساري</span>';
+  return '<div class="border rounded p-2 mb-2 small" id="as961Box"><div class="fw-bold mb-1">👤 موقوف لمستخدمين بعينهم قبل الجميع <span class="text-muted fw-normal">(p2.as_fallback_users — 854)</span></div>' +
+    '<div class="d-flex flex-wrap gap-1 align-items-center mb-2">' + items + '</div>' +
+    '<div class="d-flex gap-2 align-items-center"><input type="text" id="as961User" class="form-control form-control-sm" style="max-width:220px" placeholder="اسم المستخدم (كما في الدخول)" value="' + E(window.AS957_ ? AS957_.me() : '') + '">' +
+    '<button type="button" class="btn btn-sm btn-outline-danger" id="as961UserOff">⏸ إيقاف Apps Script لهذا المستخدم</button></div>' +
+    '<div class="text-muted mt-1" style="font-size:11px">يسري من أول نداء بعد تحديث الصفحة عند المستخدم (ui_cfg_get_u) وعلى الخادم خلال ≤ 5 دقائق · المحاولات المرفوضة تُعدّ في as_blocked · لو الملف 854 غير مطبَّق تظهر رسالة بدل الحفظ.</div></div>';
+}
+function as961Bind_() {   // مستمع واحد على المستند (تفويض) — الكارت بيتعاد رسمه بـinnerHTML
+  if (window.__as961Bound) return; window.__as961Bound = true;
+  document.addEventListener('click', function (ev) {
+    var t = ev.target; if (!t || !t.closest) return;
+    var rm = t.closest('.as961-rm'); if (rm) { ev.preventDefault(); as961UserSet_(rm.getAttribute('data-u') || '', false); return; }
+    if (t.closest('#as961UserOff')) { var inp = document.getElementById('as961User'); as961UserSet_(inp ? inp.value : '', true); }
+  });
+}
+try { as961Bind_(); } catch (eB961) {}
+var AS961_NAME_RX_ = /^[^\s"'<>&;()\\]{1,60}$/;   // نفس تحقق القاعدة (854): بلا مسافات/علامات اقتباس/وسوم/& ; ( ) \
+function as961UserSet_(name, off) {
+  name = String(name || '').trim(); if (!name) return showToast('اكتب اسم المستخدم أولاً', true);
+  if (!AS961_NAME_RX_.test(name)) return showToast('اسم المستخدم غير صالح', true);
+  var cur = window.AS957_ ? AS957_.users() : [];
+  if (off && cur.indexOf(name) >= 0) return showToast('المستخدم «' + name + '» موقوف بالفعل');
+  if (!off && cur.indexOf(name) < 0) return showToast('المستخدم «' + name + '» غير موجود في القائمة');
+  if (off && !confirm('إيقاف الرجوع إلى Apps Script للمستخدم «' + name + '»؟ ستُرفض لديه كل العمليات التي ما زالت تعتمد عليه برسالة واضحة.')) return;
+  /* (مراجعة 961) اسم واحد في كل نداء (p_user + p_off) — القاعدة بتضيفه/تشيله من القائمة الحالية عندها (مفيش last-writer-wins على القائمة كلها) */
+  var p; try { p = glSbRpc_('as_fb_users_set_u', { p_user: name, p_off: !!off }); } catch (e) { p = Promise.reject(e); }
+  p.then(function (r) { if (!r || r.ok !== true) throw new Error((r && r.error) || 'رد غير متوقع'); if (window.AS957_) AS957_.setUsers(Array.isArray(r.users) ? r.users : (off ? cur.concat([name]) : cur.filter(function (u) { return u !== name; }))); showToast(off ? '⏸ أُوقف Apps Script للمستخدم ' + name : '▶ أُعيد Apps Script للمستخدم ' + name); as957Render_(); },
+    function (e) { var m = String((e && e.message) || e || ''); showToast(/PGRST202|Could not find|404|does not exist/i.test(m) ? '⚠️ ملف القاعدة 854 غير مطبَّق بعد' : '⛔ ' + m, true); });
+}
+function as961ReportHtml_() {
+  var E = typeof escapeHtml_ === 'function' ? escapeHtml_ : function (x) { return String(x); }, d = AS961R_.d;
+  var h = '<div class="border rounded p-2 mb-2 small"><div class="d-flex align-items-center gap-2"><span class="fw-bold">📋 تقرير الإيقاف (14 يوم — as_off_report)</span>' +
+    '<button type="button" class="btn btn-sm btn-outline-primary ms-auto" onclick="as961Report_()">' + (AS961R_.busy ? '⏳' : 'تحميل') + '</button></div>';
+  if (AS961R_.err) h += '<div class="text-danger mt-1">' + E(/PGRST202|Could not find|404|does not exist/i.test(AS961R_.err) ? 'ملف القاعدة 854 غير مطبَّق بعد' : AS961R_.err) + '</div>';
+  if (d) {
+    var top = function (o) { var ks = Object.keys(o || {}).sort(function (a, b) { return (+o[b]) - (+o[a]); }); return ks.length ? ks.slice(0, 8).map(function (k) { return '<code title="' + E(window.AS957_ ? AS957_.name(k) : k) + '">' + E(k) + '</code> ' + (+o[k]); }).join(' · ') + (ks.length > 8 ? ' · +' + (ks.length - 8) : '') : '<span class="text-muted">—</span>'; };
+    h += '<div class="mt-1">وصل إلى Apps Script: <b>' + (+d.api_total || 0) + '</b> نداء على ' + Object.keys(d.api || {}).length + ' دالة · رُفض بالمفتاح: <b>' + (+d.blk_total || 0) + '</b> · آخر يوم فيه نداء: ' + E(d.api_last || '—') + '</div>' +
+      '<div class="mt-1">الأكثر: ' + top(d.api) + '</div>' + (d.blk_total ? '<div class="mt-1">المرفوض: ' + top(d.blk) + '</div>' : '') +
+      '<div class="mt-1">المشغّلات المثبّتة (as_triggers): ' + (d.triggers ? '<b>' + (+d.triggers.n || 0) + '</b> (' + E(d.triggers.day || '') + ') ' + E((d.triggers.trig || []).map(function (t) { return t.f; }).join('، ')) : '<span class="text-muted">لم يصل تقرير بعد</span>') + '</div>' +
+      '<div class="mt-1">خصائص السكربت (gas_props): ' + (+d.props_n || 0) + ' (منها ' + (+d.props_secretish || 0) + ' تبدو أسراراً) · نسخة البصمات (854): ' + (+d.snap_n || 0) + ' · المفتاح العام: ' + (d.as_fallback === false ? '<b class="text-danger">موقوف</b>' : 'مسموح') + ' · موقوف لمستخدمين: ' + E((d.users || []).join('، ') || '—') + '</div></div>';
+  } else h += '</div>';
+  return h;
+}
+function as961Report_() {
+  AS961R_.busy = true; AS961R_.err = ''; as957Render_();
+  var p; try { p = glSbRpc_('as_off_report', {}); } catch (e) { p = Promise.reject(e); }
+  p.then(function (d) { AS961R_.busy = false; AS961R_.d = d && d.ok === true ? d : null; AS961R_.err = AS961R_.d ? '' : 'رد غير متوقع من القاعدة'; try { if (AS961R_.d && window.AS957_ && Array.isArray(AS961R_.d.users)) AS957_.setUsers(AS961R_.d.users); } catch (eU) {} as957Render_(); },
+    function (e) { AS961R_.busy = false; AS961R_.d = null; AS961R_.err = String((e && e.message) || e || 'تعذّر الاتصال'); as957Render_(); });
 }
 function kswToggle_() { var b = document.getElementById('kswBody'); if (!b) return; if (!b.classList.toggle('d-none')) kswLoad_(); }
 function kswEsc_(s) { return escapeHtml_(s == null ? '' : String(s)); }
@@ -91535,7 +91611,7 @@ function kswLoad_() {
   if (!hasPermission('admin')) { b.innerHTML = '<div class="small text-danger">هذه الشاشة للمدير فقط</div>'; return; }
   KSW_.busy = true; kswRender_();
   var p; try { p = glSbRpc_('ksw_list_u', {}); } catch (e) { p = Promise.reject(e); }
-  p.then(function (d) { KSW_.busy = false; KSW_.d = d && d.ok === true ? d : null; KSW_.err = KSW_.d ? '' : 'رد غير متوقع من القاعدة'; try { if (KSW_.d && window.AS957_ && KSW_.d.p2 && 'as_fallback' in KSW_.d.p2) AS957_.setDb(KSW_.d.p2.as_fallback); } catch (eA) {} kswRender_(); },
+  p.then(function (d) { KSW_.busy = false; KSW_.d = d && d.ok === true ? d : null; KSW_.err = KSW_.d ? '' : 'رد غير متوقع من القاعدة'; try { if (KSW_.d && window.AS957_ && KSW_.d.p2 && 'as_fallback' in KSW_.d.p2) { AS957_.setDb(KSW_.d.p2.as_fallback); AS957_.setUsers(Array.isArray(KSW_.d.p2.as_fallback_users) ? KSW_.d.p2.as_fallback_users : []); } } catch (eA) {} kswRender_(); },
     function (e) { KSW_.busy = false; KSW_.d = null; KSW_.err = String((e && e.message) || e || 'تعذّر الاتصال'); kswRender_(); });
 }
 function kswRender_() {
@@ -91588,7 +91664,7 @@ function kswDraw_() {
     KSW_DB_.forEach(function (x) { if (!x[5] || x[5].indexOf('apply') < 0) { if (!dbOn(x)) offDb++; } });
     var g = kswGroups_('db', KSW_DB_, dbOn, dbExtra); h += g.h || '<div class="small text-muted py-1">ولا مفتاح مطابق</div>';
     var known = {}; KSW_DB_.forEach(function (x) { known[x[0]] = 1; });
-    KSW_.unk = Object.keys(p2).filter(function (k) { return !known[k]; }).sort().map(function (k) { return [k, 'unk', '', k, 'غير موجود في الكتالوج — القيمة: ' + JSON.stringify(p2[k])]; });
+    KSW_.unk = Object.keys(p2).filter(function (k) { return !known[k] && k !== 'as_fallback_users'; }).sort() /* (V4.961) as_fallback_users قائمة (مش مفتاح) — بتتعرض في كارت Apps Script */.map(function (k) { return [k, 'unk', '', k, 'غير موجود في الكتالوج — القيمة: ' + JSON.stringify(p2[k])]; });
     KSW_.unk.forEach(function (x) { if (!kswDbOn_(p2[x[0]])) offDb++; });
     var ur = ''; KSW_.unk.forEach(function (x, i) { var on = kswDbOn_(p2[x[0]]); if (kswMatch_(x, on)) ur += kswRow_('unk', x, i, on, dbExtra(x)); });
     if (ur) h += '<div class="fw-bold small mt-2 mb-1" style="color:#555">❔ مفاتيح غير معروفة في القاعدة</div>' + ur;
@@ -94804,11 +94880,11 @@ function hbkAfter_(glKey, kind, diffs, bkey, done) {
   var amb = function (e) { var m = String((e && e.message) || e || ''); return !m || /^HTTP \d|Failed to fetch|NetworkError|Load failed|مهلة|لا اتصال|timeout|abort/i.test(m); };
   var call = function (left) {
     glSbRpc_('hbk_after', { p: { glKey: String(glKey || ''), kind: String(kind || ''), diffs: diffs || [], bkey: String(bkey || '') } }).then(function (r) {
-      if (!r || r.fallback) return viaAs();
+      if (!r || r.fallback) { try { (window.__SRC = window.__SRC || []).push(['hbBridgeAfterDb', 'as', 0, 'hbafter-as: fallback ' + String((r && r.why) || '-'), Date.now()]); } catch (eS61) {} return viaAs(); }   // (V4.961) السبب يتسجّل عشان قياس الدفعة 7
       if (r.gl && r.gl.queued) r.gl = { queued: true };   // القيد في طابور المحرك (الـ lane كل 20 ث) — مش «لم يتغيّر» · idle = خلّص أو مفيش تغيير يمسّه
       if (done) done(r);
     }, function (e) {
-      if (!amb(e)) return viaAs();
+      if (!amb(e)) { try { (window.__SRC = window.__SRC || []).push(['hbBridgeAfterDb', 'as', 0, 'hbafter-as: err ' + String((e && e.message) || e).slice(0, 120), Date.now()]); } catch (eS61) {} return viaAs(); }   // (V4.961) خطأ صريح من hbk_after ⇒ Apps Script (السبب يتسجّل)
       if (left > 0) return setTimeout(function () { call(left - 1); }, 1500);
       if (done) done({ gl: { error: 'تعذّر الاتصال — القيد يُحدَّث تلقائياً' } });   // مش AS: ممكن القاعدة نفّذت فعلاً (تنبيه مكرر)
     });
