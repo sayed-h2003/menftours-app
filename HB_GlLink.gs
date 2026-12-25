@@ -52,6 +52,7 @@ function glLinkSavePayMeta_(id, p, user) {
 
 // ---------- قراءة ملف الحسابات (مع كاش 10 دقائق) ----------
 function glLinkAccounts_() {
+  try { if (typeof _glPgChk951_ === 'function') _glPgChk951_(); } catch (eV) {}   // (V4.951)
   var cache = CacheService.getScriptCache(), hit = cache.get('gll_accs2');
   if (hit) { try { return JSON.parse(hit); } catch (e) {} }
   var ss = glLinkSS_(); if (!ss) return null;

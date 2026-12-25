@@ -251,8 +251,40 @@ function _audCronIdle_() {
     return !!(at && Date.now() - at < 3 * 3600000);
   } catch (e) { return false; }
 }
+/* (V4.951) إيقاظ gl كان المُفرّغ الدوري الوحيد لطابورين جوه Apps Script: GLJQ_IDX (عمليات حسابات لقت القفل مشغول وصاحبها قفل الصفحة) وGLBOT_Q (تنبيهات بوت
+   الحسابات اللي اتكتبت من هنا). دلوقتي بيتفرّغوا من audFlushCron وآخر كل إيقاظ (مش من نداء المستخدم). الطابور فاضي ⇒ قراءة خاصيتين بس من غير أي UrlFetch.
+   الإيقاف: خاصية السكربت V951_OFF_QTICK = 1 (لازم قبلها p2.q3_gl_nowake=false) */
+function _asQTick951_() {
+  try {
+    if (typeof __EDGE !== 'undefined') return;
+    var P = PropertiesService.getScriptProperties(); if (P.getProperty('V951_OFF_QTICK') === '1') return;
+    if (typeof glJobTick_ === 'function') glJobTick_();
+    var q = P.getProperty('GLBOT_Q'); if (q && q !== '[]' && typeof glBotTick_ === 'function') { var L = _glNamedLock_('glbq'); if (L.tryLock(1)) try { glBotTick_(); } finally { L.releaseLock(); } }   // تنفيذين مع بعض ⇒ التاني يتخطّى
+  } catch (e) { Logger.log('qtick951: ' + e); }
+}
+/* (V4.951) علامة النسخة الشغالة ⇒ diag_kv 'as_ver' {v} مرة واحدة لكل إصدار (الخاصية AS_VER_MARK تمنع التكرار، والفشل يتعاد كل 10 د) — ملف 811 بيتفحصها قبل «صفر إيقاظ» */
+function _asVerMark951_() {
+  try {
+    if (typeof __EDGE !== 'undefined' || typeof _supaOn_ !== 'function') return;
+    var P = PropertiesService.getScriptProperties(); if (P.getProperty('AS_VER_MARK') === APP_VERSION || !_supaOn_()) return;
+    var C = CacheService.getScriptCache(); if (C.get('asvm951')) return; C.put('asvm951', '1', 600);
+    var r = _supaReq_('post', 'rpc/diag_kv_put', { p_k: 'as_ver', p_v: { v: APP_VERSION } });
+    if (r.code >= 200 && r.code < 300) P.setProperty('AS_VER_MARK', APP_VERSION);
+  } catch (e) {}
+}
+/* (V4.951) «صفر إيقاظ» من القاعدة ⇒ wake_last_at بيقدم طبيعي ⇒ كان المشغّل يرجع يسأل صندوقي الإخراج كل دقيقة (≈2,880 UrlFetch/يوم).
+   دلوقتي: لما الإيقاظ يكون قديم السؤال مرة كل 30 د بس (شبكة أمان لو pg_cron وقف). الإيقاف: خاصية السكربت V951_OFF_AUDCRON = 1 ⇒ كل دقيقة زي الأول */
+function _audCronSlow951_() {
+  try {
+    var P = PropertiesService.getScriptProperties();
+    if (P.getProperty('V951_OFF_AUDCRON') === '1' || P.getProperty('V738_OFF_A29') === '1' || !_audDb_() || !P.getProperty('CRON_SECRET') || !P.getProperty('TG_RELAY_EXEC')) return false;
+    var C = CacheService.getScriptCache(); if (C.get('aud_slow951')) return true;
+    C.put('aud_slow951', '1', 1800); return false;
+  } catch (e) { return false; }
+}
 function audFlushCron() { try { if (typeof visaDriveTick_ === 'function') visaDriveTick_(); } catch (eV) { Logger.log('visaDrive: ' + eV.message); }   // (V4.799) ترحيل التأشيرات لـ Drive
-  if (typeof __EDGE === 'undefined' && _audCronIdle_()) { try { if (_audQKeys_().length) _audFlushQ_(50000, 1000); } catch (eQ) { _audFail_(eQ); } return; }   // (V4.738) A29
+  _asQTick951_();   // (V4.951) قبل الخروج المبكر · العلامة من النداء/الإيقاظ بس (المشغّل بيشتغل على الكود المرفوع حتى لو النسخة ما اتنشرتش)
+  if (typeof __EDGE === 'undefined' && (_audCronIdle_() || _audCronSlow951_())) { try { if (_audQKeys_().length) _audFlushQ_(50000, 1000); } catch (eQ) { _audFail_(eQ); } return; }   // (V4.738) A29
   try { if (typeof _outboxDrain_ === 'function') _outboxDrain_(20000); } catch (eO) { Logger.log('outbox: ' + eO.message); } try { if (typeof _glOutboxDrain_ === 'function') _glOutboxDrain_(20000); } catch (eG) { Logger.log('gl_outbox: ' + eG.message); } try { _audFlushQ_(50000, 1000); } catch (e) { _audFail_(e); } }   // ⚡ (V4.465) ≤ 50 ث (لا تتداخل دورات المشغّل) ولا ينتظر قفلاً يمسكه مُفرِّغ آخر   // (V4.379) صندوق إخراج Postgres أولاً ثم طابور السجل
 function _audSetOk_() {
   var p = PropertiesService.getScriptProperties();

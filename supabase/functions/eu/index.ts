@@ -295,15 +295,22 @@ async function sync(id: number, hint: any) {
   await ing('co', [{ rid: 'me', d: pend ? { ...coD, pend } : coD }]);
   // 4) السجل المالي (الأحدث أولاً — نقف لما الصفحة كلها معروفة، إلا لو full)
   const kt = new Set<string>((await known('tx')).map((r: any) => String(r.rid)));
+  // (V4.951) قراءة tx وقعت (صفحة فشلت/الوقت خلص) ⇒ ما نسجّلش جزء من السجل ولا طلبات الإضافة req في نفس المزامنة:
+  //   نص السجل كان بيخلي وقفة «الصفحة كلها معروفة» تعدّي الحتة الناقصة المرة الجاية، وreq من غير tx بتاعتها = طلب من غير حركة. المزامنة الجاية بتجيب الاتنين.
+  //   أول مزامنة أو full: بيتسجّل اللي اتقرا زي الأول. الإيقاف: p2.eu_req_wait = false ⇒ السلوك القديم.
+  cut = false; const reqWait = (await rpc('_p2_on', { k: 'eu_req_wait' })).data !== false;
   const tx = await pages('/api/transactions', (rows) => !hint?.full && kt.size > 0 && rows.length > 0 && rows.every((r: any) => kt.has(String(r.id))));
-  await ing('tx', tx.filter((t) => t?.id).map((t) => {
+  const txCut = cut, txHold = reqWait && txCut && kt.size > 0 && !hint?.full;
+  await ing('tx', (txHold ? [] : tx).filter((t) => t?.id).map((t) => {
     const ds = String(t.description || ''), m = ds.match(/package(?:_id)?\s*[:#]?\s*(\d+)/i), q = ds.match(/transaction ID \[(\d+)\]/i);
     return { rid: String(t.id), d: { ...pick(t, ['id', 'prev_balance', 'type', 'amount', 'current_balance', 'transaction_type', 'status', 'description', 'created_at']), pkg: m ? m[1] : null, req: q ? q[1] : null } };
   }));
   // 5) طلبات الإضافة (رابط الإيصال)
+  if (reqWait && (txCut || errs.includes('ing tx'))) { errs.push('req wait tx'); } else {
   cut = false; const rq = await pages('/api/transaction-requests');
   await ing('req', rq.filter((r) => r?.id).map((r) => ({ rid: String(r.id), d: pick(r, ['id', 'receipt_date', 'receipt_number', 'photo', 'updated_at', 'request_date', 'status', 'reason']) })));
   await prune('req', rq.filter((r) => r?.id).map((r) => String(r.id)));
+  }
   // 6) تأشيرات أخرى + المشرفين
   cut = false; const ov = await pages('/api/pilgrims/other_visa');
   await ing('ovisa', ov.filter((r) => r?.id).map((r) => ({ rid: String(r.id), d: { ...pick(r, ['id', 'visa_number', 'qrcode', 'consulate_name', 'expire_date', 'issue_date', 'visa_name', 'visa_type_id', 'enumber', 'departure_date', 'arrival_date', 'city', 'hotel_name', 'from_port', 'transporter_name', 'kinship', 'review_status']), pil: r.pilgrim ? pick(r.pilgrim, ['id', 'arabic_name', 'english_name', 'passport_number', 'national_id', 'date_of_birth', 'gender', 'photo', 'expiration_date']) : null } })));

@@ -33,7 +33,7 @@ var __PERF_T0__ = (typeof __PERF_T0__ === 'number') ? __PERF_T0__ : Date.now();
 // 🏷️ رقم إصدار الخادم — يُطبع في سجل Executions مع كل طلب، وارفعه مع كل نشر
 // جنباً إلى جنب مع شارة الإصدار في index_web.html (سطر الـ badge بالشريط العلوي)
 // حتى تتأكد من مطابقة الاثنين بعد أي Deploy.
-var APP_VERSION = "4.950";
+var APP_VERSION = "4.951";
 
 // يستدعيها العميل (index_web.html) لمقارنة إصدار الخادم الفعلي المنشور بإصدار الواجهة الظاهر بالشريط العلوي
 function getAppVersion() {
@@ -29908,9 +29908,9 @@ function _convHook_(e) {
    ونقاط الدخول والتثبيت ممنوعة هنا صراحةً. الرد JSON {ok, d} أو {ok:false, error}. */
 var API_DENY_ = /^(do(Get|Post)|on(Open|Edit|Change|Install|FormSubmit)|install|uninstall|setup|store(Cutover|Rollback)|supa(Sync|Write)|tgRelay|tgFix|mg[A-Z]|files?To|filesToSupabase)/;
 function _apiHook_(e) {
-  var out;
+  var out, fn = '';
   try {
-    var b = JSON.parse((e.postData && e.postData.contents) || '{}'), fn = String(b.fn || ''), args = Array.isArray(b.args) ? b.args : [];
+    var b = JSON.parse((e.postData && e.postData.contents) || '{}'), args = Array.isArray(b.args) ? b.args : []; fn = String(b.fn || '');
     var G = (typeof globalThis !== 'undefined') ? globalThis : this, f = G[fn];
     if (!/^[A-Za-z][A-Za-z0-9]*$/.test(fn) || API_DENY_.test(fn) || typeof f !== 'function') throw new Error('دالة غير متاحة: ' + fn);
     if (/^(supaCron|AutoOpen$|purgeShareTempFolder$|syncCustodySheets$|drainTelegramQueue$|sendArrivalAlerts$|sendTelegramArrivalAlerts$)|(Cron|CronClose|Tick|Job)$/.test(fn)) throw new Error('دالة غير متاحة: ' + fn);   // 🔐 (V4.943) مهام مجدولة بلا جلسة
@@ -29922,6 +29922,8 @@ function _apiHook_(e) {
   } catch (err) {
     out = { ok: false, error: (err && err.message) || String(err), name: (err && err.name) || 'Error' };
   }
+  try { if (typeof _audFlushSoft_ === 'function' && PropertiesService.getScriptProperties().getProperty('V951_OFF_APIAUD') !== '1') _audFlushSoft_(); } catch (eAu) {}   // (V4.951) سجل التتبع اللي النداء ده كتبه يتفرّغ حالاً (كان مستني إيقاظ tg)
+  try { if (typeof _asVerMark951_ === 'function') _asVerMark951_(); } catch (eQt) {}   // (V4.951) العلامة بس — تفريغ الطوابير من audFlushCron والإيقاظ، مش من نداء المستخدم (كان هيأخّر الرد)
   var txt; try { txt = JSON.stringify(out); } catch (eJ) { txt = JSON.stringify({ ok: false, error: 'تعذّر تحويل الرد: ' + eJ.message }); }
   return ContentService.createTextOutput(txt).setMimeType(ContentService.MimeType.JSON);
 }
@@ -29990,6 +29992,7 @@ function _wakeHook_(e) {
   try { if (typeof _glMig592_ === 'function' && !PropertiesService.getScriptProperties().getProperty('GL_MIG592') && _glSSId_()) { _UF_CTX_ = 'wake:mig592'; out.mig592 = _glMig592_(); } } catch (eM1) { out.mig592 = 'err: ' + eM1.message; }
   try { if (typeof _glMig590_ === 'function' && !PropertiesService.getScriptProperties().getProperty('GL_MIG590') && _glSSId_()) { _UF_CTX_ = 'wake:mig590'; out.mig590 = _glMig590_(); } } catch (eM9) { out.mig590 = 'err: ' + eM9.message; }   // 🏦 (V4.590) مرة واحدة
   try { var _wAt = Date.now(); c.put('wake_last_at', String(_wAt), 21600); c.put('wake_last', JSON.stringify({ at: _wAt, out: out }).slice(0, 900), 21600); } catch (e1) {}   // (V4.738) wake_last_at مفتاح مستقل: wake_last مقصوص لـ 900 حرف فقد لا يكون JSON صالحاً
+  try { if (typeof _asQTick951_ === 'function') { _asQTick951_(); _asVerMark951_(); } } catch (eQt) {}   // (V4.951)
   try { _UF_CTX_ = 'wake:diag'; _ufPush_(); } catch (eUf) {}
   return ContentService.createTextOutput(JSON.stringify(out));
 }

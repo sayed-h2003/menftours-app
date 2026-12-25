@@ -265,7 +265,25 @@ function _glRowsRaw_(key) {
    • لا يُكتب الكاش إلا من تنفيذ «نظيف» (بلا كتابة) ولم يتغير الإصدار أثناء القراءة ولا توجد كتابة جارية (gl_wip). */
 var GL_CACHE_KEYS_ = { lines: 1, entries: 1, accounts: 1, attach: 1, pending: 1, hbmap: 1, fxdaily: 1 };
 var _GL_VER_ = null, _GL_DIRTY_ = false, _GL_ROWS_MEMO_ = {}, _GL_LOCKN_ = 0;
-function _glVerFresh_() { var v = '0'; try { v = PropertiesService.getScriptProperties().getProperty('GL_DATA_VER') || '0'; } catch (e) {} return (_GL_VER_ = v); }
+function _glVerFresh_() { var v = '0'; try { v = PropertiesService.getScriptProperties().getProperty('GL_DATA_VER') || '0'; } catch (e) {} try { v += _glPgVer951_(); } catch (e2) {} return (_GL_VER_ = v); }
+/* (V4.951 · الدفعة 3/4) إصدار كاش الحسابات هنا بقى مربوط كمان ببصمة «gl» في data_versions (بتتغير مع كل كتابة حسابات من القاعدة/edge/Apps Script)
+   ⇒ مفيش احتياج إن القاعدة تصحّي Apps Script بـ gl:bump أو kvset GL_DATA_VER عشان تمسح الكاش (p2.q3_glbump · q5_kvset_drop).
+   نداء واحد خفيف لكل فحص إصدار (Apps Script بيشتغل عشرات المرات في اليوم بس). تعذّر القراءة ⇒ إصدار فريد = قراءة مباشرة من غير كاش (أمان).
+   على edge وبدون GL_STORE=supabase ⇒ زي الأول بالظبط. الإيقاف: خاصية السكربت V951_OFF_GLVER = 1 (لازم قبلها p2.q3_glbump=false و q5_kvset_drop=[]) */
+function _glPgVer951_() {
+  if (typeof __EDGE !== 'undefined' || typeof _supaOn_ !== 'function' || !_supaOn_()) return '';
+  var P = PropertiesService.getScriptProperties();
+  if (P.getProperty('GL_STORE') !== 'supabase' || P.getProperty('V951_OFF_GLVER') === '1') return '';
+  var t = '';
+  try { var r = _supaReq_('get', 'data_versions?group_name=eq.gl&select=token'); if (r.code === 200) t = String((JSON.parse(r.text || '[]')[0] || {}).token || ''); } catch (e) {}
+  if (!t) return '~x' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  // كاش الدليل/الإعدادات (10 د) كان بيتمسح بـ gl:bump بس ⇒ يتمسح هنا أول ما البصمة تتغير
+  try { var C = CacheService.getScriptCache(); if (C.get('gl_pgv951') !== t) { _GL_ACC_MEMO_ = null; _glSetDrop_(); C.removeAll(['gll_accs', 'gll_accs2', 'gll_ents']); C.put('gl_pgv951', t, 21600); } } catch (e2) {}
+  return '~' + t;
+}
+// فحص البصمة مرة واحدة في التنفيذ قبل أول قراءة من كاش الإعدادات/الدليل
+var _GL_PGCHK_951_ = false;
+function _glPgChk951_() { if (_GL_PGCHK_951_) return; _GL_PGCHK_951_ = true; try { _glPgVer951_(); } catch (e) {} }
 function _glVer_() { return _GL_VER_ !== null ? _GL_VER_ : _glVerFresh_(); }
 function _glBump_() {
   _GL_VER_ = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -415,6 +433,7 @@ function _glSetCK_() { return 'gl_set_v1_' + _glSSId_(); }
 function _glSetDrop_() { _GL_SET_MEMO_ = null; try { var C = CacheService.getScriptCache(); C.remove(_glSetCK_()); C.put(_glSetCK_() + ':g', String(Date.now()), 21600); } catch (e) {} }
 function _glSettings_() {
   if (_GL_SET_MEMO_) return _GL_SET_MEMO_;
+  _glPgChk951_();   // (V4.951) إعداد اتغيّر من القاعدة ⇒ الكاش يتمسح قبل القراءة
   var ck = '', c = null;
   try { ck = _glSetCK_(); c = CacheService.getScriptCache().get(ck); } catch (e0) {}
   if (c) { try { return (_GL_SET_MEMO_ = JSON.parse(c)); } catch (e1) {} }
