@@ -103,8 +103,8 @@ public sealed class GatewayTests : IAsyncLifetime
         static async Task<System.Text.Json.JsonElement> J(HttpResponseMessage r) => System.Text.Json.JsonDocument.Parse(await r.Content.ReadAsStringAsync()).RootElement;
         _cfg.CloudUrl = "https://example.invalid"; _state.Online = false; _state.Net = NetState.CloudDown; _state.NetWhy = "rest 503";
         var st = await J(await Send("GET", "/_mirror/status")); Assert.Equal("cloud_down", st.GetProperty("net").GetString()); Assert.Contains("مش بترد", st.GetProperty("netText").GetString()); Assert.Equal("rest 503", st.GetProperty("netWhy").GetString());
-        var r = await Send("POST", "/functions/v1/tg", Tok()); Assert.Equal(503, (int)r.StatusCode); var b = await J(r); Assert.Equal("cloud_down", b.GetProperty("net").GetString()); Assert.Contains("السحابة مش بترد", b.GetProperty("msg").GetString());
-        _state.Net = NetState.NoInternet; r = await Send("POST", "/functions/v1/tg", Tok()); Assert.Equal(503, (int)r.StatusCode); b = await J(r); Assert.Equal("no_internet", b.GetProperty("net").GetString()); Assert.Contains("محتاجة إنترنت", b.GetProperty("msg").GetString());
+        var r = await Send("POST", "/functions/v1/tg", Tok()); Assert.Equal(503, (int)r.StatusCode); var b = await J(r); Assert.Equal("cloud_down", b.GetProperty("net").GetString()); Assert.Contains("السحابة لا تستجيب", b.GetProperty("msg").GetString()); Assert.False(b.GetProperty("emergency").GetBoolean());   // (0.3.6) فصحى + من غير Emergency ⇒ emergency=false
+        _state.Net = NetState.NoInternet; r = await Send("POST", "/functions/v1/tg", Tok()); Assert.Equal(503, (int)r.StatusCode); b = await J(r); Assert.Equal("no_internet", b.GetProperty("net").GetString()); Assert.Contains("يلزم الاتصال بالإنترنت", b.GetProperty("msg").GetString());
         Assert.True((await J(await Send("GET", "/functions/v1/app?v=1"))).GetProperty("local").GetBoolean());   // رقم الإصدار من الملف المحلي في الحالتين
         _state.Net = NetState.Ok; _state.Online = true; Assert.Equal("ok", (await J(await Send("GET", "/_mirror/status"))).GetProperty("net").GetString());
         _cfg.CloudUrl = "";

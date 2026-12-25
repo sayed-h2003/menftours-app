@@ -7,6 +7,7 @@ var sec = LocalSecrets.LoadOrCreate(Path.Combine(cfg.BaseDir, "secrets.dat"), ne
 var cmd = args.Length > 0 ? args[0] : "status";
 var anon = Gateway.AnonKey(sec);
 var state = new GatewayState();
+var em = Emergency.Create(cfg, new PlainFileProtector(), Log);   // (0.3.6) وضع الطوارئ — نفس حماية secrets.dat (لينكس: من غير تشفير)
 
 switch (cmd)
 {
@@ -16,7 +17,7 @@ switch (cmd)
         var online = new OnlineMonitor(cfg, on => Log(on ? "🟢 متصل بالسحابة" : "🔴 أوفلاين"));
         if (!args.Contains("--no-online")) online.Start();
         state.PgUp = Proc.PortOpen(cfg.PgPort); state.PostgrestUp = Proc.PortOpen(cfg.PostgrestPort);
-        await using var gw = new Gateway(cfg, sec, () => { state.Online = online.Online; state.Net = online.State; state.NetWhy = online.Why; state.PgUp = Proc.PortOpen(cfg.PgPort); state.PostgrestUp = Proc.PortOpen(cfg.PostgrestPort); return state; }, Log, Offw.Create(cfg, sec, Log));
+        await using var gw = new Gateway(cfg, sec, () => { state.Online = online.Online; state.Net = online.State; state.NetWhy = online.Why; state.PgUp = Proc.PortOpen(cfg.PgPort); state.PostgrestUp = Proc.PortOpen(cfg.PostgrestPort); return state; }, Log, Offw.Create(cfg, sec, Log), em: em);
         await gw.StartAsync();
         Console.WriteLine("READY " + cfg.LocalUrl);
         await Task.Delay(Timeout.Infinite);
@@ -33,7 +34,7 @@ switch (cmd)
         await DbInit.EnsureLocalAsync(cfg, sec);
         if (!await pr.StartAsync(sec.AuthenticatorPw, sec.GatewaySecret)) return 2;
         var online = new OnlineMonitor(cfg); online.Start();
-        await using var gw = new Gateway(cfg, sec, () => { state.Online = online.Online; state.Net = online.State; state.NetWhy = online.Why; state.PgUp = pg.Up; state.PostgrestUp = pr.Up; return state; }, Log, Offw.Create(cfg, sec, Log));
+        await using var gw = new Gateway(cfg, sec, () => { state.Online = online.Online; state.Net = online.State; state.NetWhy = online.Why; state.PgUp = pg.Up; state.PostgrestUp = pr.Up; return state; }, Log, Offw.Create(cfg, sec, Log), em: em);
         await gw.StartAsync(); Console.WriteLine("READY " + cfg.LocalUrl);
         Console.CancelKeyPress += (_, e) => { e.Cancel = true; pr.Stop(); pg.StopAsync().Wait(); Environment.Exit(0); };
         await Task.Delay(Timeout.Infinite);
@@ -142,6 +143,15 @@ switch (cmd)
     }
     case "ensure-local": await DbInit.EnsureLocalAsync(cfg, sec); Console.WriteLine("ok"); break;
     case "anon": Console.WriteLine(anon); break;
+    case "emergency":
+    {   // (0.3.6) للاختبار/الدعم: emergency [--on|--off] [--tg-token X --tg-chat N] [--gemini K] [--eu-user U --eu-pass P] ⇒ بيحفظ في emergency.dat ويطبع الحالة المقنّعة بس
+        string? Opt(string n) { var i = Array.IndexOf(args, "--" + n); return i > 0 && i + 1 < args.Length ? args[i + 1] : null; }
+        var o = new System.Text.Json.Nodes.JsonObject(); if (args.Contains("--on")) o["enabled"] = true; if (args.Contains("--off")) o["enabled"] = false;
+        foreach (var (k, n) in new[] { ("tgToken", "tg-token"), ("tgChat", "tg-chat"), ("geminiKey", "gemini"), ("geminiKey2", "gemini2"), ("euUser", "eu-user"), ("euPass", "eu-pass") }) if (Opt(n) is { } v) o[k] = v;
+        if (em.Secrets.Apply(System.Text.Json.JsonDocument.Parse(o.ToJsonString()).RootElement)) em.Secrets.Save(Path.Combine(cfg.BaseDir, "emergency.dat"), new PlainFileProtector());
+        if (args.Contains("--token")) { Console.WriteLine(LocalJwt.Sign(sec.JwtSecret, "authenticated", TimeSpan.FromMinutes(15), new Dictionary<string, object> { ["app_user"] = Opt("token-user") ?? "test", ["perms"] = new[] { Opt("token-perm") ?? "admin" } })); break; }   // رمز مستخدم محلي قصير العمر لاختبارات البوابة (نفس توقيع app_login المحلي)
+        Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(em.Secrets.Masked())); break;
+    }
     case "net":
     {   // حالة الاتصال مرة واحدة (اختبار السحابة الوهمية بأوضاعها): ok / cloud_down / no_internet / unset + السبب
         using var on = new OnlineMonitor(cfg); await on.CheckAsync(); Console.WriteLine(OnlineMonitor.Key(on.State) + (on.Why.Length > 0 ? " " + on.Why : "") + (on.CloudVersion.Length > 0 ? " v=" + on.CloudVersion : "")); break;

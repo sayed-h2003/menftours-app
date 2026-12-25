@@ -1,6 +1,7 @@
 // Smart Manager Local Mirror — برنامج ويندوز: نافذة الحالة + أيقونة جنب الساعة + الإعدادات + نافذة البرنامج (WebView2) على البوابة المحلية
 // نفس أسلوب برنامج التوقيع (signer/src/SmartSigner.App/Program.cs): WinForms بس، Mutex نسخة واحدة، RightToLeft، كحلي/دهبي، DPAPI للأسرار.
 // (0.3.4) أيقونتين: SmartManagerMirror.exe --app = نافذة البرنامج مباشرة (أي مستخدم) · من غير وسائط = الإعدادات ولوحة الحالة (أول مرة بس) — Mirror.Core/Launch.cs
+// (0.3.6) الإعدادات من جوه البرنامج: MainForm بينفّذ IMirrorHost (Mirror.Core/Admin.cs) ⇒ البوابة بتنفّذ أوامر «🖥️ نسخة الجهاز» (للمدير) في نفس العملية زي زراير اللوحة — واللوحة دي فضلت للتجهيز الأول
 // (0.3.5) تلات حالات اتصال (Mirror.Core/Online.cs: ok · cloud_down · no_internet): نص الشريط من OnlineMonitor.Text، ونافذة البرنامج بتتحوّل لوحدها لنسخة الجهاز لما السحابة ما تردش وبترجع لوحدها — في وضع --app كمان
 // (0.1.0 · المرحلة 1) قراءة فقط: Postgres محمول + PostgREST + البوابة ⇒ الواجهة زي ما هي أوفلاين · مزامنة ليلية من bak.delta · نسخة يومية pg_dump
 //   untested-here: المشروع ده بيتبني على ويندوز (أو بـ SDK مايكروسوفت على لينكس) — المنطق كله في Mirror.Core واتبنى واتاختبر على لينكس.
@@ -158,6 +159,7 @@ static class WinReg
 {
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run", RunName = "SmartManagerMirror";
     static string Exe => Environment.ProcessPath ?? Application.ExecutablePath;
+    public static bool AutoStartOn { get { try { using var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(RunKey); return k?.GetValue(RunName) != null; } catch { return false; } } }
     public static void AutoStart(bool on)
     {
         try
@@ -258,7 +260,7 @@ sealed class Card : Control
 }
 
 /// <summary>النافذة الرئيسية: كروت (Postgres · PostgREST · البوابة · السحابة · آخر مزامنة · آخر نسخة) + أزرار + سجل — وبتشغّل/تقفل الخدمات.</summary>
-sealed class MainForm : Form
+sealed class MainForm : Form, IMirrorHost
 {
     readonly MirrorConfig _cfg; readonly LocalSecrets _sec; readonly NotifyIcon _tray; readonly bool _startHidden, _appMode; bool _quit, _shownOnce, _pendingApp; SplashForm? _splash;   // (0.3.4) _appMode: اتفتح من أيقونة «Smart Manager» ⇒ نافذة البرنامج بس
     readonly Card _cPg = new("بيانات الجهاز"), _cPr = new("خدمة البيانات"), _cGw = new("شاشة البرنامج على الجهاز"), _cNet = new("البرنامج الأونلاين"), _cSync = new("آخر مزامنة"), _cBk = new("آخر نسخة يومية");
@@ -373,7 +375,7 @@ sealed class MainForm : Form
             await DbInit.EnsureLocalAsync(_cfg, _sec); _state.RightsKnown = await init.RightsKnownAsync();
             if (_state.LastSync.Length == 0) _state.LastSync = await init.LastSyncAsync(); _verify = await VerifyTextAsync();
             if (!await _pr.StartAsync(_sec.AuthenticatorPw, _sec.GatewaySecret)) { SetupFailed(); return; }
-            if (_gw == null) { _gw = new Gateway(_cfg, _sec, State, Log, Offw.Create(_cfg, _sec, Log)); await _gw.StartAsync(); }
+            if (_gw == null) { _gw = new Gateway(_cfg, _sec, State, Log, Offw.Create(_cfg, _sec, Log), this, em: Emergency.Create(_cfg, new Dpapi(), Log)); await _gw.StartAsync(); }   // (0.3.6) الإعدادات من داخل البرنامج (IMirrorHost) + وضع الطوارئ
             _online.Start();
             if (CloudSync.Configured(_cfg, _sec) && !await init.SchemaSeededAsync())
             {
@@ -578,6 +580,33 @@ sealed class MainForm : Form
         if (_startHidden && !_shownOnce && value) { if (!IsHandleCreated) CreateHandle(); value = false; BeginInvoke(new Action(() => { Paint2(); if (_appMode) RequestApp(); else _ = StartServicesAsync(); })); }
         base.SetVisibleCore(value);
     }
+    // ── (0.3.6) IMirrorHost: نفس الزراير بس من صفحة الإعدادات جوه البرنامج (Admin.cs بيتحقق من المدير قبل ما يوصل هنا) ──
+    void IMirrorHost.SyncNow() => _ = RunSyncAsync(true);
+    Task<(bool ok, string msg)> IMirrorHost.BackupNowAsync() => new BackupService(_cfg, _sec, Log).RunAsync(force: true).ContinueWith(t => { if (t.Result.ok) _state.LastBackup = DateTime.Now.ToString("yyyy-MM-dd HH:mm"); Paint2(); return t.Result; });
+    async Task<string?> IMirrorHost.CheckAsync()
+    {
+        if (!CloudSync.Configured(_cfg, _sec) || !_pg.Up || (!_online.Online && !await _online.CheckAsync()) || Interlocked.Exchange(ref _syncing, 1) == 1) return null;
+        try { var r = await new CloudSync(_cfg, _sec, Log).CheckAsync(SaveSecrets); if (r == null) return "لم تردّ السحابة بالأعداد — حاول بعد قليل."; if (r.Stale) return $"الجهاز لم يصل بعد إلى نسخة {r.AsOf} — نفّذ «مزامنة الآن» أولاً."; return r.Bad.Count == 0 ? $"كل الجداول متطابقة ✓ ({r.Tables} جدول · {r.Rows:N0} صف — كما في السحابة {r.AsOf})" : $"⚠ {r.Bad.Count} جدول مختلف من {r.Tables}: " + string.Join("، ", r.Bad.Take(8).Select(b => b.Table)) + " — افتح «فحص التطابق» من لوحة الحالة للإصلاح."; }
+        catch (Exception e) { Log("فحص التطابق: " + e.Message); return "لم يكتمل الفحص: " + e.Message; }
+        finally { _verify = await VerifyTextAsync(); Interlocked.Exchange(ref _syncing, 0); Paint2(); }
+    }
+    void IMirrorHost.RestartServices() => _ = Task.Run(async () => { await Task.Delay(400); await StopServicesAsync(); await StartServicesAsync(); });
+    int IMirrorHost.CreateShortcuts() { int n = 0; Invoke(new Action(() => n = WshShortcutWriter.CreateDesktop(_cfg, Log))); return n; }
+    void IMirrorHost.SetAutoStart(bool on) => WinReg.AutoStart(on);
+    bool IMirrorHost.AutoStartOn => WinReg.AutoStartOn;
+    void IMirrorHost.SaveSecrets() => SaveSecrets();
+    bool IMirrorHost.Busy => _syncing == 1;
+    async Task<BackupService.RestoreInfo> IMirrorHost.RestorePreviewAsync(string file)
+    {
+        if (!_pg.Up) return new(false, "شغّل الخدمات أولاً.", 0, 0);
+        if (Interlocked.Exchange(ref _syncing, 1) == 1) return new(false, "المزامنة تعمل الآن.", 0, 0);
+        try { Log("الاسترجاع: بنفتح " + Path.GetFileName(file) + " ونراجعه…"); return await new BackupService(_cfg, _sec, Log).RestoreAsync(file); } finally { Interlocked.Exchange(ref _syncing, 0); }
+    }
+    async Task<(bool ok, string msg)> IMirrorHost.RestoreApplyAsync()
+    {
+        if (Interlocked.Exchange(ref _syncing, 1) == 1) return (false, "المزامنة تعمل الآن.");
+        try { _pr.Stop(); var r = await new BackupService(_cfg, _sec, Log).SwapAsync(); await _pr.StartAsync(_sec.AuthenticatorPw, _sec.GatewaySecret); return r; } finally { Interlocked.Exchange(ref _syncing, 0); Paint2(); }
+    }
     void Paint2()
     {
         if (IsDisposed || Disposing) return;
@@ -712,6 +741,7 @@ sealed class SettingsForm : Form
         Row("", _auto); Row("", _missed); Row("", _bkAfter);
         Row("", _live, null, "يعمل بعد تفعيله على السحابة أيضاً، وإلا يبقى التحديث الليلي كما هو");
         Row("", _offw, null, "تُحفظ العمليات على الجهاز بأرقام مؤقتة، ثم تُراجع وتُرفع عند عودة الإنترنت");
+        { int r = g.RowCount++; g.RowStyles.Add(new RowStyle(SizeType.AutoSize)); var l = new Label { Text = "يمكنك أيضاً إدارة هذه الإعدادات من داخل البرنامج: الإعدادات ← نسخة الجهاز (للمدير)", AutoSize = true, Font = Theme.Small, ForeColor = Theme.Navy, Margin = new Padding(P(4), P(12), P(4), P(4)) }; g.Controls.Add(l, 0, r); g.SetColumnSpan(l, 3); }   // (0.3.6)
         var ok = Theme.Btn("حفظ", BtnKind.Primary, () => _ = SaveAsync(), 120); var no = Theme.Btn("إلغاء", BtnKind.Secondary, null, 100); no.DialogResult = DialogResult.Cancel;
         var lnk = Theme.Btn("إنشاء اختصارات سطح المكتب", BtnKind.Secondary, () => { var n = WshShortcutWriter.CreateDesktop(_cfg, _ => { }); if (n == 2) { _cfg.ShortcutsMade = true; _cfg.Save(); } Theme.Ask(this, n == 2 ? "اتعمل اختصارين على سطح المكتب: «Smart Manager» لتشغيل البرنامج، و«إعدادات Smart Manager» للشاشة دي." : "ما قدرناش نعمل الاختصارات — راجع سجل التشغيل في اللوحة.", Text, MessageBoxButtons.OK, n == 2 ? MessageBoxIcon.Information : MessageBoxIcon.Warning); }, 180);   // (0.3.4)
         var bar = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = P(62), FlowDirection = FlowDirection.LeftToRight, RightToLeft = RightToLeft.Yes, Padding = new Padding(P(18), P(10), P(18), P(10)), BackColor = Color.White };

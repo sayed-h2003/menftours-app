@@ -76,9 +76,15 @@
     deleteTempFile: function () { return Promise.resolve({ success: true }); }   // ملف مؤقت على Drive ما اتعملش أصلاً
   };
   window.__MIRR_CALL = function (fn, args, onS, onF, uo) {
-    var a = Array.prototype.slice.call(args, 1), pub = window.__SUPA_PUB || {}, bad = function (e) { var m = String((e && e.message) || e || ''); setTimeout(function () { if (onF) onF(new Error(/^(صلاحية|هذه الشاشة|ليس لديك|غير مصرح)/.test(m) ? m : window.__MIRR_ERR(fn, m) || 'العملية دي محتاجة إنترنت — نفّذها لما النت يرجع'), uo); }, 0); };
+    // (0.3.6) الرسالة حسب الحالة (فصحى): مفيش إنترنت ≠ النت شغال والسحابة لا تستجيب (الحالة من /_mirror/status تحت)
+    var NEED = window.__MIRR_NET === 'cloud_down' ? 'الخدمة متوقفة لأن السحابة لا تستجيب — ستعود تلقائياً عند عودتها' : 'يلزم الاتصال بالإنترنت لتنفيذ هذه العملية — نفّذها عند عودة الاتصال';
+    var a = Array.prototype.slice.call(args, 1), pub = window.__SUPA_PUB || {}, bad = function (e) { var m = String((e && e.message) || e || ''); setTimeout(function () { if (onF) onF(new Error(/^(صلاحية|هذه الشاشة|ليس لديك|غير مصرح)/.test(m) ? m : window.__MIRR_ERR(fn, m) || NEED), uo); }, 0); };
     var ok = function (d) { try { if (onS) onS(d === undefined ? null : d, uo); } catch (e) { console.error(fn, e); } };
     if (Object.prototype.hasOwnProperty.call(LOCAL, fn)) { LOCAL[fn].apply(null, a).then(ok, bad); return; }
+    // (0.3.6) وضع الطوارئ شغال ⇒ الدوال دي بتروح للبوابة المحلية (/functions/v1/gas) اللي بتنادي الخدمة من الجهاز: تليجرام (اختبار) والمحاسب الذكي. أي حاجة تانية زي الأول
+    if (window.__MIRR_EM && TOK && /^(testTgNoticeBot|testTgAlertGroups|aiChat(Send|Step|Open|List|Delete)|aiGetSettings)$/.test(fn)) {
+      F.call(window, '/functions/v1/gas', { method: 'POST', headers: { Authorization: 'Bearer ' + TOK, 'Content-Type': 'application/json' }, body: JSON.stringify({ fn: fn, args: a }) }).then(function (r) { return r.json(); }).then(function (j) { if (j && j.ok) ok(j.d); else bad(new Error((j && (j.error || j.msg)) || NEED)); }, bad); return;
+    }
     if (!READ.test(fn) || !window.__gasLocal || !TOK || expired()) { bad(); return; }
     window.__gasLocal.run({ fn: fn, args: a, raw: false, url: pub.url, anon: pub.anon, token: TOK, timeout: 60000, roRpc: /^rpc\/(aud_head|aud_page|aud_verify|ai_chat_list|ai_chat_get)$/ }).then(ok, bad);
   };
@@ -92,7 +98,7 @@
       if (!el) { el = document.createElement('div'); el.id = 'mirrNet'; el.dir = 'rtl'; el.setAttribute('role', 'status'); el.style.cssText = 'position:fixed;bottom:0;left:0;right:0;z-index:2147479000;padding:3px 12px;text-align:center;font:13px/1.6 system-ui,sans-serif;pointer-events:none;'; document.documentElement.appendChild(el); }
       el.style.background = net === 'cloud_down' ? '#ffedd5' : '#fee2e2'; el.style.color = net === 'cloud_down' ? '#9a3412' : '#991b1b'; el.textContent = text || '';
     }
-    function tick() { F.call(window, '/_mirror/status').then(function (r) { return r.json(); }).then(function (j) { if (j && j.net) draw(j.net, j.netText); }).catch(function () {}); }
+    function tick() { F.call(window, '/_mirror/status').then(function (r) { return r.json(); }).then(function (j) { if (j && j.net) { window.__MIRR_NET = j.net; window.__MIRR_EM = !!(j.emergency && j.emergency.active); draw(j.net, j.netText); } }).catch(function () {}); }
     setTimeout(tick, 1500); setInterval(tick, 30000);
   })();
   // النسخ الاحتياطية القديمة فيها هاشات كلمات سر: بعد ما نسخة نضيفة تتعمل ويتأكد منها، نعرض على المدير مسحها. «بعدين» = نسأل تاني بعد أسبوع

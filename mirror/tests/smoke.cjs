@@ -36,8 +36,20 @@ fs.mkdirSync(out, { recursive: true });
   await page.waitForTimeout(4000);   // let the boot RPCs (app_boot/app_poll…) run against the local DB
   await page.screenshot({ path: out + '/02-after-login.png', fullPage: false });
   const token = await page.evaluate(() => (localStorage.getItem('authToken') || '').slice(0, 3));
+  // (0.3.6) SMOKE_MIRS=1: تبويب «🖥️ نسخة الجهاز (Windows)» في الإعدادات (المستخدم التجريبي مدير) ⇒ «مزامنة الآن» من التبويب لازم توصل /_mirror/admin/sync بـ200
+  let mirs = null;
+  if (process.env.SMOKE_MIRS === '1') {
+    await page.evaluate(() => { try { switchPage('settings'); } catch (e) {} }); await page.waitForTimeout(1500);
+    const tab = await page.evaluate(() => { const c = document.getElementById('svcCard-mirror'), n = document.querySelector('#stNav [data-g="mirror"]'); if (n) settingsGo_('mirror'); return { nav: !!n, shown: !!c && !c.classList.contains('d-none'), mirror: !!window.__MIRROR_LOCAL__, admin: hasPermission('admin') }; });
+    await page.waitForFunction(() => !!document.getElementById('mirsSync'), null, { timeout: 20000 }).catch(() => {});
+    const state = await page.evaluate(() => { const b = document.getElementById('mirsBody'); return b ? b.innerText.slice(0, 400) : ''; });
+    const [resp] = await Promise.all([page.waitForResponse(r => r.url().includes('/_mirror/admin/sync'), { timeout: 20000 }).catch(() => null), page.evaluate(() => { const b = document.getElementById('mirsSync'); if (b) b.click(); return !!b; })]);
+    await page.waitForTimeout(800);
+    mirs = { ...tab, syncStatus: resp ? resp.status() : 0, msg: await page.evaluate(() => (document.getElementById('mirsMsg') || {}).textContent || ''), state };
+    await page.screenshot({ path: out + '/03-mirror-tab.png', fullPage: false });
+  }
   const okRest = rest.filter(r => r.startsWith('200') || r.startsWith('204')), badRest = rest.filter(r => !/^2/.test(r));
-  const report = { ms: Date.now() - t0, pub, libs, token_prefix: token, external_requests: external, failed_requests: failed.filter(f => !/blockedbyclient|ERR_ABORTED/.test(f)), rest_ok: okRest.length, rest_non2xx: badRest.slice(0, 15), rest_sample: okRest.slice(0, 12), console_errors: consoleErr.slice(0, 10) };
+  const report = { ms: Date.now() - t0, pub, libs, token_prefix: token, mirs, external_requests: external, failed_requests: failed.filter(f => !/blockedbyclient|ERR_ABORTED/.test(f)), rest_ok: okRest.length, rest_non2xx: badRest.slice(0, 15), rest_sample: okRest.slice(0, 12), console_errors: consoleErr.slice(0, 10) };
   fs.writeFileSync(out + '/report.json', JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report, null, 2));
   await browser.close();
@@ -46,6 +58,7 @@ fs.mkdirSync(out, { recursive: true });
   if (!libs.bootstrap || !libs.swal || !libs.flatpickr || !libs.xlsx || !libs.bsApplied) problems.push('vendor libs not loaded: ' + JSON.stringify(libs));
   if (token !== 'eyJ') problems.push('login did not produce a token');
   if (okRest.length === 0) problems.push('no successful /rest/v1 call');
+  if (mirs && !(mirs.nav && mirs.shown && mirs.syncStatus === 200)) problems.push('mirror settings tab: ' + JSON.stringify(mirs));
   if (problems.length) { console.error('SMOKE FAIL: ' + problems.join(' · ')); process.exit(1); }
   console.log('SMOKE OK');
 })().catch(e => { console.error('SMOKE ERROR', e); process.exit(1); });
