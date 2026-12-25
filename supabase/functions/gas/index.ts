@@ -113,8 +113,102 @@ async function renderGoogle(q: { as: string; html?: string; pdfB64?: string; nam
     return { err: 'google: ' + String((j && j.error) || t).slice(0, 160) };
   } catch (x) { return { err: 'google: ' + String((x as Error)?.message || x).slice(0, 120) }; }
 }
-async function renderDoc(q: { as: string; html?: string; pdfB64?: string; name?: string }) {
+/* 🧵 (V4.961 · ملف 853) طابور التحويل الداخلي — بديل Apps Script لنسخة السحابة من غير أي ارتباط خارجي (قرار المالك 25/12: لا GitHub ولا خدمة عرض): المستند يتسجّل في render_jobs
+   والعامل الوحيد = برنامج الويندوز 0.3.8 (المدير فاتح «خدمة التحويل للسحابة» — بيسأل render_take كل 5 ث ⇒ عادةً 2–6 ث). مفيش جهاز حي (نبضة pc: خلال 45 ث) ⇒ {skip} فوراً ⇒ المسار
+   القديم تحت (RENDER_KIND ⇒ Apps Script ?conv=1) من غير انتظار — لحد ما يتبني مولّد PDF بالكود جوه القاعدة/الدوال (مرحلة لاحقة).
+   الملف بيترفع من الجهاز برابط موقّع للمخزن الخاص render-tmp (مسار render/<id>.<ext>؛ من غير أي مفتاح عند الجهاز، ومن غير أي سياسة للمتصفح) وبيتقرا هنا ثم يتمسح؛ وكنس كل ساعة لأي ملف أقدم من يومين.
+   المستخدم المستني: انتظار RENDER_Q_WAIT (25 ث) ⇒ إلغاء ثم المسار القديم. البوت (bg): الميزانية كلها ≤ 40 ث (مهلة tg 100 ث وقفل gas_lease 60 ث) — 25 ث ⇒ 202 {queued,id} ⇒ إعادة فحص واحدة
+   ≤ 15 ث (ومع قفل __LEASE_OWNER: 20 + 10 ≤ 30 ث) ⇒ لو ما خلصش: runtime.convert بيعيد الطلب الأصلي بـ noq:true ⇒ المسار القديم. ملاحظات مرة/ساعة لكل نوع في diag_kv.render_q_note_<kind>.
+   render_enqueue مش موجودة (404 — الملف 853 لسه ما اتطبّقش) ⇒ الطابور يتعتبر مقفول ساعة في ذاكرة العامل. الإيقاف: p2.render_q = false ⇒ سلوك النهاردة بالظبط. مفيش HTML في أي سجل. */
+const RQ_BUCKET = 'render-tmp'; let RQ_NOTE_AT: Record<string, number> = {}, RQ_SWEEP = 0, RQ_OFF_UNTIL = 0;
+function rqNote(kind: string, extra = '') {
+  const now = Date.now(); if (now - (RQ_NOTE_AT[kind] || 0) < 3600000) return; RQ_NOTE_AT[kind] = now;
+  console.log('render_q {' + kind + '}', extra.slice(0, 120));
+  db('diag_kv_put', { p_k: 'render_q_note_' + kind.replace(/[^a-z0-9_]/gi, '').slice(0, 20), p_v: { at: new Date().toISOString(), note: extra.slice(0, 80) } }).catch(() => {});
+}
+const rqObj = (p: string) => `${URL_}/storage/v1/object/${RQ_BUCKET}/${p.split('/').map(encodeURIComponent).join('/')}`;
+async function rqSign(path: string): Promise<string | null> {
+  const r = await fetchT(`${URL_}/storage/v1/object/upload/sign/${RQ_BUCKET}/${path.split('/').map(encodeURIComponent).join('/')}`, { method: 'POST', headers: { Authorization: 'Bearer ' + KEY, apikey: KEY, 'Content-Type': 'application/json' }, body: '{}' }, 10000);
+  const j: any = await r.json().catch(() => null);
+  if (!r.ok || !j || !j.url) return null;
+  return `${URL_}/storage/v1${String(j.url).startsWith('/') ? '' : '/'}${j.url}`;
+}
+// كنس المخزن (مرة كل ساعة لكل عامل): ملفات render/ الأقدم من يومين — الطالب اللي رجع للمسار القديم وسابها، أو ملف ما اتقراش
+async function rqSweep() {
+  if (Date.now() - RQ_SWEEP < 3600000) return; RQ_SWEEP = Date.now();
+  try {
+    const r = await fetchT(`${URL_}/storage/v1/object/list/${RQ_BUCKET}`, { method: 'POST', headers: { Authorization: 'Bearer ' + KEY, apikey: KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ prefix: 'render/', limit: 100, sortBy: { column: 'created_at', order: 'asc' } }) }, 15000);
+    const l: any = await r.json().catch(() => null); if (!r.ok || !Array.isArray(l)) return;
+    const old = l.filter((o: any) => o && o.name && Date.parse(o.created_at || '') < Date.now() - 2 * 86400000).map((o: any) => 'render/' + o.name).slice(0, 100);
+    if (old.length) await fetchT(`${URL_}/storage/v1/object/${RQ_BUCKET}`, { method: 'DELETE', headers: { Authorization: 'Bearer ' + KEY, apikey: KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ prefixes: old }) }, 20000).then((x) => x.body?.cancel());
+  } catch { /* كنس بس */ }
+}
+async function rqWait(id: string, ms: number): Promise<any> {
+  const t1 = Date.now() + ms; let last: any = { status: 'queued' };
+  for (let i = 0; Date.now() < t1; i++) {
+    await new Promise((x) => setTimeout(x, Math.min(i === 0 ? 700 : 1000, Math.max(50, t1 - Date.now()))));
+    last = await db('render_wait', { p_id: id }).catch(() => last);
+    if (last && (last.status === 'done' || last.status === 'failed' || last.status === 'missing')) break;
+  }
+  return last || { status: 'queued' };
+}
+// الملف من المخزن ثم مسحه (fire-and-forget)
+async function rqFetch(w: any): Promise<{ b64: string; ct: string; via: string } | { err: string }> {
+  const path = String(w.path || ''); if (!/^render\/[0-9a-f-]{36}\.(pdf|png)$/.test(path)) return { err: 'queue: مسار غير صالح' };
+  const f = await fetchT(rqObj(path), { headers: { Authorization: 'Bearer ' + KEY, apikey: KEY } }, 30000);
+  if (!f.ok) { await f.body?.cancel(); return { err: 'queue: storage ' + f.status }; }
+  const u8 = new Uint8Array(await f.arrayBuffer());
+  fetchT(rqObj(path), { method: 'DELETE', headers: { Authorization: 'Bearer ' + KEY, apikey: KEY } }, 15000).then((x) => x.body?.cancel()).catch(() => {});
+  if (u8.length < 800) return { err: 'queue: ملف فارغ' };
+  return { b64: b64of(u8), ct: path.endsWith('.png') ? 'image/png' : 'application/pdf', via: 'queue:' + String(w.worker || '').slice(0, 40) };
+}
+// النتيجة بعد الانتظار: ملف · {queued} للخلفية (فحص واحد بعدها) · {err} ⇒ المسار القديم (والوظيفة تتلغي لو لسه منتظرة)
+async function rqAfter(id: string, w: any, bg: boolean, last: boolean): Promise<{ b64: string; ct: string; via: string } | { queued: true; id: string } | { err: string }> {
+  if (w && w.status === 'done') return rqFetch(w);
+  if (w && w.status === 'failed') return { err: 'queue: ' + String(w.err || 'failed').slice(0, 100) };
+  if (w && w.status === 'missing') return { err: 'queue: الوظيفة اختفت' };
+  if (bg && !last) return { queued: true, id };
+  db('render_cancel', { p_id: id }).catch(() => {});
+  return { err: 'queue: مفيش جهاز خلّص في الوقت (' + String(w && w.status || '?') + ')' };
+}
+const rqSec = (k: string, d: number) => Math.max(3, +(Deno.env.get(k) || d) || d) * 1000;
+async function renderQueue(q: { as: string; html?: string; name?: string; bg?: boolean; lease?: boolean; noq?: boolean }): Promise<{ b64: string; ct: string; via: string } | { queued: true; id: string } | { err: string } | null> {
+  if (!q.html || q.noq) return null;   // pdfB64 ⇒ صورة (نادر) مش في الطابور · noq: البوت رجع بعد ما الطابور ما خلّصش ⇒ المسار القديم مباشرة
+  if (Date.now() < RQ_OFF_UNTIL) return null;
+  const on = await db('p2_edge_on', { p_key: 'render_q' }).then((v) => v === true).catch(() => false); if (!on) return null;
+  const bg = !!q.bg, png = q.as === 'png';
+  let pr: any;
+  try { pr = await db('render_enqueue', { p: { probe: true, bg } }); }
+  catch (x) { const m = String((x as Error)?.message || x); if (/\(404\)|PGRST202|Could not find the function/i.test(m)) { RQ_OFF_UNTIL = Date.now() + 3600000; rqNote('nofn', m.slice(0, 80)); return null; } return { err: 'queue: ' + m.slice(0, 120) }; }
+  if (!pr || pr.off) return null;
+  if (pr.skip) { rqNote('noworker', 'seen_s=' + pr.seen_s); return null; }
+  try {
+    const id = crypto.randomUUID(), path = 'render/' + id + (png ? '.png' : '.pdf'), up = await rqSign(path);
+    if (!up) return { err: 'queue: تعذّر رابط الرفع' };
+    const html = withFonts(q.html), W = Math.max(600, +(Deno.env.get('RENDER_PNG_WIDTH') || 900) || 900), SC = Math.min(4, Math.max(1, +(Deno.env.get('RENDER_PNG_SCALE') || 3) || 3)), land = /@page\s*\{[^}]*landscape/i.test(html);
+    const en = await db('render_enqueue', { p: { id, kind: png ? 'png' : 'pdf', html, name: String(q.name || '').slice(0, 120), opts: { w: W, sc: SC, land, up, src: bg ? 'bot' : 'ui' }, bg } });
+    if (!en || !en.id) return en && (en.off || en.skip) ? null : { err: 'queue: ' + JSON.stringify(en || null).slice(0, 80) };
+    rqSweep();
+    // الميزانية: مستخدم 25 ث · بوت 25 ث (أو 20 ث وهو ماسك قفل gas_lease) ثم فحص واحد في renderQueueWait
+    const w = await rqWait(id, bg ? Math.min(rqSec('RENDER_Q_WAIT', 25), q.lease ? 20000 : 25000) : rqSec('RENDER_Q_WAIT', 25));
+    return rqAfter(id, w, bg, false);
+  } catch (x) { return { err: 'queue: ' + String((x as Error)?.message || x).slice(0, 120) }; }
+}
+// البوت بيعيد الفحص مرة واحدة (runtime.convert): {wait: id, lease} ⇒ ملف · 502 (وبعدها runtime بيعيد الطلب الأصلي بـ noq)
+async function renderQueueWait(id: string, lease: boolean) {
+  if (!/^[0-9a-f-]{36}$/.test(id)) return { code: 400, text: 'bad id', ct: 'text/plain' };
+  const w = await rqWait(id, Math.min(rqSec('RENDER_Q_WAIT_BG', 15), lease ? 10000 : 15000));
+  const r = await rqAfter(id, w, true, true);
+  if ('b64' in r) return { code: 200, b64: r.b64, ct: r.ct, name: r.via };
+  return { code: 502, text: 'err' in r ? r.err : 'queue', ct: 'text/plain' };
+}
+async function renderDoc(q: { as: string; html?: string; pdfB64?: string; name?: string; bg?: boolean; lease?: boolean; noq?: boolean }) {
   const errs: string[] = [];
+  // (V4.961 · 853) أولاً: الطابور الداخلي (جهاز الويندوز) لو فيه جهاز حي — بوت ومفيش جهاز خلّص في 25 ث ⇒ 202 {queued,id} والبوت يعيد الفحص مرة · تعذّر/مقفول/مفيش جهاز ⇒ المسار القديم تحت كما هو
+  const z = await renderQueue(q);
+  if (z && 'b64' in z) return { code: 200, b64: z.b64, ct: z.ct, name: z.via };
+  if (z && 'queued' in z) return { code: 202, text: JSON.stringify({ queued: true, id: z.id }), ct: 'application/json' };
+  if (z && 'err' in z) errs.push(z.err);
   const a = await renderExternal(q); if (a && 'b64' in a) return { code: 200, b64: a.b64, ct: a.ct, name: a.via }; if (a && 'err' in a) errs.push(a.err);
   // (mig957 · 843) p2.q2_render_noas (مقفول افتراضياً): محرك خارجي مضبوط ⇒ من غير الرجوع لـApps Script ?conv=1 (الملف يتسلّم كـ HTML للمتصفح بدل PDF)
   if (Deno.env.get('RENDER_KIND') && await db('p2_edge_on', { p_key: 'q2_render_noas' }).then((v) => v === true).catch(() => false)) return { code: 502, text: ('بدون Apps Script: ' + errs.join(' · ')).slice(0, 400), ct: 'text/plain' };
@@ -122,7 +216,7 @@ async function renderDoc(q: { as: string; html?: string; pdfB64?: string; name?:
   return { code: 502, text: errs.join(' · ').slice(0, 400), ct: 'text/plain' };
 }
 async function ext(e: { url: string; opt: Record<string, any> }) {
-  if (/^https:\/\/conv\.invalid\/render/.test(String(e.url))) { let q: any = {}; try { q = JSON.parse(String((e.opt || {}).payload || '{}')); } catch { q = {}; } return renderDoc(q); }
+  if (/^https:\/\/conv\.invalid\/render/.test(String(e.url))) { let q: any = {}; try { q = JSON.parse(String((e.opt || {}).payload || '{}')); } catch { q = {}; } if (q.wait) return renderQueueWait(String(q.wait), !!q.lease); return renderDoc(q); }
   const o = e.opt || {}, h: Record<string, string> = Object.assign({}, o.headers || {});
   if (o.contentType) h['Content-Type'] = o.contentType;
   // (V4.523) حمولة ثنائية / نموذج (كما يفعل UrlFetchApp: كائن ⇒ نموذج، وبه ملف ⇒ multipart) + ردّ ثنائي (b64)
@@ -503,9 +597,11 @@ async function botRun(q: string, upd: string, job: string, dry: { cache?: Record
       const cache = await loadCache();
       if (!job && claim === null && uidk) { if (cache.has(uidk)) return json({ ok: true, dup: true }); await db('tg_cache_put', { p: [{ k: uidk, v: '1', ttl: 7200 }] }).catch(() => {}); }
       s = mk(false, cache); err = '';
-      try { await s.run(job || 'doPost', job ? [] : [e], 40); } catch (x) { err = errText(x); }
+      try { jobRes = await s.run(job || 'doPost', job ? [] : [e], 40); } catch (x) { err = errText(x); }
       add(s);
     }
+    // (V4.961 · مراجعة) مهمة BOT_JOBS رجّعت {ok:false} (مثلاً sendArrivalAlerts: تليجرام فشل/جزئي) ⇒ تُعدّ متعثّرة ⇒ tg_job_unclaim تحت (Apps Script أو المحاولة التالية)
+    if (!err && job && BOT_JOBS.test(job) && jobRes && typeof jobRes === 'object' && (jobRes as any).ok === false) err = 'job ' + job + ': ' + String((jobRes as any).error || 'ok:false').slice(0, 200);
     const dirty = (s.tape || []).some((t: any) => t.done && !BOT_READ_TAPE.test(String(t.k)));
     const unsupported = /GAS_EDGE_UNSUPPORTED|GAS_EDGE:/.test(err);
     const ms = Date.now() - t0;

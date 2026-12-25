@@ -30,13 +30,24 @@ async function minVer(): Promise<string> {
     const j = await r.json(); const v = String((j && j[0] && j[0].value && j[0].value.v) || ''); MINV = /^[0-9.]+$/.test(v) ? v : ''; } catch { /* يبقى السابق */ }
   return MINV;
 }
+// 📴 (V4.961 · الدفعة 7) المفتاح الرئيسي «الرجوع إلى Apps Script» (app_config.p2.as_fallback — 850) للصفحات المستقلة — **من غير** قائمة المستخدمين (as_fallback_users): ?pub=1 عام بلا رمز، وتعداد أسماء المستخدمين علناً ممنوع؛ الصفحة بتقرا حالتها الشخصية عبر ui_cfg_get_u بالرمز (854). المستقلة (portal/custody) عبر ?pub=1. يُقرأ كل 3 دقائق؛ تعذّر القراءة ⇒ مسموح.
+let ASFB: { on: boolean } = { on: true }, ASFB_AT = 0;
+async function asFb(): Promise<{ on: boolean }> {
+  if (Date.now() - ASFB_AT < 180000) return ASFB;
+  ASFB_AT = Date.now();
+  try { const r = await fetch(`${URL_}/rest/v1/app_config?key=eq.p2&select=value`, { headers: { apikey: KEY, Authorization: 'Bearer ' + KEY } });
+    const j = await r.json(); const p2 = (j && j[0] && j[0].value && typeof j[0].value === 'object') ? j[0].value : {};
+    const v = p2.as_fallback, on = !(v === false || /^(false|0|off|no)$/i.test(String(v ?? 'true')));
+    ASFB = { on }; } catch { /* يبقى السابق */ }
+  return ASFB;
+}
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: cors });
   if (req.method !== 'GET') return new Response('method', { status: 405, headers: cors });
   const u = new URL(req.url);
   if (u.searchParams.has('v')) return new Response(JSON.stringify({ v: APP_VER, min: await minVer() }), { headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
   // (V4.612) الإعداد العام فقط (رابط القاعدة + المفتاح العام) للصفحات المستقلة مثل صفحة العهدة
-  if (u.searchParams.has('pub')) return new Response(JSON.stringify({ url: URL_.replace(/\/+$/, ''), anon: ANON }), { headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=300' } });
+  if (u.searchParams.has('pub')) { const fb = await asFb(); return new Response(JSON.stringify({ url: URL_.replace(/\/+$/, ''), anon: ANON, as_fb: fb.on }), { headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=300' } }); }   // (V4.961) + المفتاح الرئيسي للرجوع إلى Apps Script (850/854) للصفحات المستقلة
   const ex = await execUrl();
   if (!PAGE) {
     const inj = '<script>window.__SUPA_PUB=' + JSON.stringify({ url: URL_.replace(/\/+$/, ''), anon: ANON }).replace(/</g, '\\u003c') + ';window.__AS_EXEC__=' + JSON.stringify(ex) + ';</script>';
