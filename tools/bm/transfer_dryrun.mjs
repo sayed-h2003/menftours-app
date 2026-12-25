@@ -9,6 +9,7 @@ import { startTransferMock, TSECRET as T } from './mock_bank.mjs';
 import * as L from './lib.mjs';
 import * as D from './tf_dry.mjs';
 import * as NBN from './tf_newbene.mjs';
+import * as V from './tf_verify.mjs';
 
 const HERE = path.dirname(new URL(import.meta.url).pathname);
 let fails = 0;
@@ -39,7 +40,7 @@ function dryCommon({ st, f, rep }) {
 
 function run(port, extraEnv = {}) {
   return new Promise((done) => {
-    const p = spawn(process.execPath, [path.join(HERE, 'bank_transfer.mjs')], { env: { ...process.env, SB_URL: `http://127.0.0.1:${port}`, SB_KEY: 'mock-service-key', JOB_ID: '9', BM_DRY: '1', BM_TF_SUBMIT: '', BM_TF_DRY_EP_IBM: '', BM_TF_DRY_EP_ACH: '', ...extraEnv }, stdio: ['ignore', 'pipe', 'pipe'] });
+    const p = spawn(process.execPath, [path.join(HERE, 'bank_transfer.mjs')], { env: { ...process.env, SB_URL: `http://127.0.0.1:${port}`, SB_KEY: 'mock-service-key', JOB_ID: '9', BM_DRY: '1', BM_TF_SUBMIT: '', BM_TF_DRY_EP_IBM: '', BM_TF_DRY_EP_ACH: '', BM_TF_VERIFY_MS: '300', ...extraEnv }, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = ''; p.stdout.on('data', (d) => (out += d)); p.stderr.on('data', (d) => (out += d));
     p.on('exit', (code) => done({ code, out }));
   });
@@ -97,6 +98,19 @@ async function scenario(name, sc, env, check) {
   const bs = D.bodyShape(JSON.stringify({ amount: 180000, toAccount: '1002003004777', otp: '583920', d: { benefId: 'B1', list: [{ a: 1 }] } }), 'application/json');
   ok(JSON.stringify(bs) === JSON.stringify({ kind: 'json', keys: ['amount:num', 'toAccount:str', 'otp:str', 'd.benefId:str', 'd.list[]:obj', 'd.list[].a:num'] }) && !/1002003004777|583920|180000/.test(JSON.stringify(bs)), 'شكل الجسم: أسماء + أنواع من غير قيم');
 
+  console.log('▶ unit: (bnk956) التأكد من قوايم البنك (tf_verify.mjs)');
+  { const tx = { kind: 'ibm', amount: 50, from: '1002003004005', benef: { acct: '1002003004777' } }, row = (id, o) => ({ transferId: id, amount: '50.00', fromAccount: tx.from, toAccount: tx.benef.acct, status: 'TO_APPROVE', transferType: 'IBM', ...o });
+    const S = (sub, hist, o = {}) => [{ s: 'in-sub', sub: true, ...V.vfRead({ st: o.a || 200, j: { data: sub, ...(o.j || {}) } }) }, { s: 'in-hist', sub: false, ...V.vfRead({ st: o.b || 200, j: { data: hist } }) }];
+    const old = [row('IBM0000000001')], h = [row('IBM0000000000', { status: 'COMPLETED' })], nw = row('IBM0000000002'), d = (b, n) => { const r = V.vfDecide(tx, 'normal', b, n); return r.v + (r.why ? ':' + r.why : '') + (r.ref ? '=' + r.ref.slice(-1) : ''); };
+    const B = S(old, h), T1 = [
+      ['جديد مطابق', d(B, S([nw, ...old], h)), 'found=2'], ['القديم المطابق بس', d(B, S(old, h)), 'absent'], ['القديم اتنقل للمكتملة', d(B, S([], [...old, ...h])), 'absent'], ['اتنين جداد', d(B, S([nw, row('IBM0000000003')], h)), 'double'],
+      ['مبلغ تاني', d(B, S([row('IBM0000000002', { amount: 51 }), ...old], h)), 'absent'], ['مستفيد تاني', d(B, S([row('IBM0000000002', { toAccount: '1002003009999' }), ...old], h)), 'absent'], ['حساب خصم تاني', d(B, S([row('IBM0000000002', { fromAccount: '1002003009999' }), ...old], h)), 'absent'],
+      ['المستفيد مقنّع', d(B, S([row('IBM0000000002', { toAccount: '****4777' }), ...old], h)), 'unsure:match'], ['الحساب مش مكتوب', d(B, S([row('IBM0000000002', { fromAccount: null }), ...old], h)), 'unsure:match'], ['مرفوض في القايمة', d(B, S([row('IBM0000000002', { status: 'REJECTED' }), ...old], h)), 'unsure:match'],
+      ['من غير صورة قبل + مطابق قديم', d(null, S(old, h)), 'unsure:match'], ['من غير صورة قبل + مفيش مطابق', d(null, S([row('IBM0000000001', { amount: 9 })], [])), 'absent'], ['السجل واقع قبل الإرسال + جديد في المقدّمة', d(S(old, h, { b: 500 }), S([nw, ...old], h)), 'unsure:match'],
+      ['قايمة واقعة دلوقتي', d(B, S(old, h, { b: 500 })), 'unsure:list'], ['قايمة واقعة ولقيناه في التانية', d(B, S([nw, ...old], h, { b: 500 })), 'found=2'], ['صفحات تانية', d(B, S(old, h, { j: { totalPages: 2 } })), 'unsure:pages'], ['totalElements أكبر', d(B, S(old, h, { j: { page: { totalElements: 40 } } })), 'unsure:pages'], ['القوايم فاضية', d(S([], []), S([], [])), 'unsure:no-type']];
+    for (const [n, g, w] of T1) ok(g === w, n + ' ⇒ ' + w + (g === w ? '' : ' (طلع ' + g + ')'));
+    ok(!V.vfRead({ st: 200, j: { message: 'x' } }).ok && !V.vfRead({ st: 200, j: [{ transferId: 'A', amount: null }] }).ok && !V.vfRead(null).ok && V.vfRead({ st: 200, j: { data: [] } }).ok, 'رد من غير مصفوفة/مبلغ مش مقروء ⇒ القايمة مش مقروءة');
+  }
   console.log('▶ unit: (943) مستفيد مش متسجّل — الآيبان + مطابقة المراجعة (tf_newbene.mjs)');
   {
     const IB = T.newIban, A16 = T.newAcct, FR = '1002003000001111', OW = [FR, '1002003000002222'], P = { acct: IB, name: 'Vendor X', nick: '', from: FR, own: OW, formOk: true, amount: 100 };
@@ -659,6 +673,35 @@ async function scenario(name, sc, env, check) {
     ok(f.p_st === 'ok' && m.st.auths === 2 && rep.login.st === 'ok' && rep.login.retry && rep.login.retry.detail === 'still-on-login', 'محاولة تانية ⇒ ok (' + JSON.stringify(rep.login) + ')');
     ok(m.st.logout === 2 && rep.logout.verified === 'yes' && /بعد محاولة تانية/.test(f.p_sum || ''), 'الجلسة الأولى اتقفلت قبل الإعادة + الخروج في الآخر (' + m.st.logout + ') · ' + (f.p_sum || ''));
     ok(m.st.benef && m.st.benef.p_rows.length === 2 && !m.st.violations.length, 'كمّل عادي بعد الإعادة'); noValues(r.out, 'المخرجات'); noValues(JSON.stringify(f), 'التقرير'); }
+  // ═══ (bnk956) كروم بيعيد الطلب النهائي لوحده / البنك رفض / مفيش رد ⇒ قوايم البنك (GET) هي الحكم. القوايم الوهمية فيها دايماً تحويل قديم مطابق (نفس المبلغ والمستفيد والحساب، النهارده) ═══
+  const NEWID = '2612250001537', OLDID = '2612240000900', leak = (r, f) => ok(!(r.out + JSON.stringify(f)).includes(NEWID) && !(r.out + JSON.stringify(f)).includes(OLDID), 'أرقام التحويلات مش في المخرجات ولا التقرير');
+  const last = (st) => st.states[st.states.length - 1] || {}, vj = (rep) => rep.tx.why + ' ' + JSON.stringify(rep.tx.verify || null);
+  await scenario('🔁 (bnk956) داخلي: الوصلة اتقطعت والتحويل اتسجّل، وكروم أعاد فاترد «رمز مرفوض» ⇒ اتقدّم بالمرجع الجديد', RC({}, { vf: { drop: 'ok' } }), SUBENV, ({ r, st, f, rep, states }) => {
+    ok(st.uiSubmits >= 2 ? rep.tx.http === 400 : rep.tx.http === 0, st.uiSubmits >= 2 ? 'كروم أعاد الطلب فعلاً (وصل ' + st.uiSubmits + ' · http 400)' : 'كروم ما أعادش المرة دي (وصلة جديدة) ⇒ مفيش رد');
+    ok(f.p_st === 'ok' && rep.tx.st === 'submitted' && JSON.stringify(states) === '["otp_wait","submitted"]' && last(st).ref === 'IBM' + NEWID && rep.tx.verify.v === 'found' && rep.tx.verify.base === 'ok' && rep.tx.verify.was === (st.uiSubmits >= 2 ? 'bank-reject' : 'bank-http-0'), 'submitted بمرجع الجديد مش القديم (' + vj(rep) + ')'); leak(r, f);
+    ok(st.vfGets.filter((x) => x.startsWith('before')).length === 2, 'القوايم اتقرت مرة قبل الإرسال'); });
+  await scenario('🔁 (bnk956) بنك محلي: نفس الحالة ⇒ اتقدّم بالمرجع', AX({}, { vf: { drop: 'ok' } }), AENV, ({ r, st, f, rep }) => { ok(rep.tx.st === 'submitted' && last(st).ref === 'ACH' + NEWID, 'submitted (' + st.uiSubmits + ' ' + vj(rep) + ')'); leak(r, f); });
+  await scenario('🔁 (bnk956) التحويل اتسجّل والرد اللي وصل «رمز مرفوض» (من غير الاعتماد على توقيت كروم) ⇒ اتقدّم بالمرجع', RC({}, { vf: { reply: 'resent' } }), SUBENV, ({ st, rep }) => ok(rep.tx.http === 400 && rep.tx.st === 'submitted' && last(st).ref === 'IBM' + NEWID && rep.tx.verify.was === 'bank-reject', 'submitted (' + vj(rep) + ')'));
+  await scenario('🔁 (bnk956) لحظي: نفس الحالة ⇒ اتقدّم بالمرجع (4 قوايم)', IX({ noTD: 1 }, { vf: { drop: 'ok' } }), AENV, ({ st, rep }) => ok(rep.tx.st === 'submitted' && last(st).ref === 'IPN' + NEWID && rep.tx.verify.src.length === 4, 'submitted (' + vj(rep) + ')'));
+  await scenario('🔁 (bnk956) القايمة اتأخرت في عرض التحويل ⇒ بيعيد القراءة ويلاقيه', RC({}, { vf: { drop: 'ok', lag: 4 } }), SUBENV, ({ st, rep }) => ok(rep.tx.st === 'submitted' && rep.tx.verify.tries === 3 && last(st).ref === 'IBM' + NEWID, 'بعد 3 قراءات (' + vj(rep) + ')'));
+  await scenario('🔁 (bnk956) رفض حقيقي (رمز غلط) والقوايم ردّت ⇒ فشل زي ما هو', RC({}, { otp: '111111', vf: {} }), SUBENV, ({ st, rep, states }) => ok(rep.tx.st === 'failed' && /^bank-reject/.test(rep.tx.why) && JSON.stringify(states) === '["otp_wait","failed"]' && st.uiSubmits === 1 && rep.tx.verify.v === 'absent' && rep.tx.verify.tries === 3, 'failed (' + vj(rep) + ')'));
+  await scenario('🔁 (bnk956) رفض والقوايم واقعة بعد الإرسال ⇒ غير مؤكد (مش فشل)', RC({}, { otp: '111111', vf: { list: 'after' } }), SUBENV, ({ st, rep, states }) => ok(rep.tx.st === 'unknown' && JSON.stringify(states) === '["otp_wait","unknown"]' && /^reject-unsure:/.test(last(st).err) && rep.tx.verify.why === 'list' && st.uiSubmits === 1, 'unknown (' + vj(rep) + ')'));
+  await scenario('🔁 (bnk956) رفض والقوايم مش بترد خالص (معلّقة) ⇒ غير مؤكد', RC({}, { otp: '111111', vf: { list: 'hang' } }), SUBENV, ({ rep }) => ok(rep.tx.st === 'unknown' && /^reject-unsure/.test(rep.tx.why) && rep.tx.verify.v === 'unsure', 'unknown (' + vj(rep) + ')'));
+  await scenario('🔁 (bnk956) إعادة كروم + القوايم ما اتقرتش قبل الإرسال ⇒ مش عارفين الجديد من القديم ⇒ غير مؤكد', RC({}, { vf: { drop: 'ok', list: 'base' } }), SUBENV, ({ rep }) => ok(rep.tx.st === 'unknown' && rep.tx.verify.why === 'match' && rep.tx.verify.base === 'part', 'unknown (' + vj(rep) + ')'));
+  await scenario('🔁 (bnk956) القوايم فاضية خالص ⇒ «مش موجود» مش دليل ⇒ غير مؤكد', RC({}, { otp: '111111', vf: { empty: 1 } }), SUBENV, ({ rep }) => ok(rep.tx.st === 'unknown' && rep.tx.verify.why === 'no-type', 'unknown (' + vj(rep) + ')'));
+  await scenario('🔁 (bnk956) اتنين جداد مطابقين ⇒ double-match غير مؤكد', RC({}, { vf: { drop: 'ok', two: 1 } }), SUBENV, ({ st, rep }) => ok(rep.tx.st === 'unknown' && last(st).err === 'double-match', 'unknown (' + vj(rep) + ')'));
+  await scenario('🔁 (bnk956) رفض + تحويل جديد بمبلغ تاني من حد غيرنا ⇒ مش بتاعنا ⇒ فشل', RC({}, { otp: '111111', vf: { other: { amount: 123 } } }), SUBENV, ({ rep }) => ok(rep.tx.st === 'failed' && rep.tx.verify.v === 'absent', 'failed (' + vj(rep) + ')'));
+  await scenario('🔁 (bnk956) الوصلة بتتقطع كل مرة من غير رد والتحويل اتسجّل ⇒ اتقدّم بالمرجع', RC({}, { vf: { drop: 'all' } }), SUBENV, ({ st, rep }) => ok(rep.tx.http === 0 && rep.tx.st === 'submitted' && last(st).ref === 'IBM' + NEWID, 'submitted (' + vj(rep) + ')'));
+  await scenario('🔁 (bnk956) الوصلة اتقطعت من غير رد والقوايم واقعة ⇒ غير مؤكد', RC({}, { vf: { drop: 'all', list: 'after' } }), SUBENV, ({ st, rep }) => ok(rep.tx.http === 0 && rep.tx.st === 'unknown' && last(st).err === 'bank-http-0', 'unknown (' + vj(rep) + ')'));
+  await scenario('🔁 (bnk956) البنك رد 500 والتحويل اتسجّل ⇒ اتقدّم بالمرجع', RC({}, { vf: { reply: 500 } }), SUBENV, ({ st, rep }) => ok(rep.tx.http === 500 && rep.tx.st === 'submitted' && last(st).ref === 'IBM' + NEWID && st.uiSubmits === 1, 'submitted (' + vj(rep) + ')'));
+  await scenario('🔁 (bnk956) النجاح العادي ⇒ مفيش أي قراءة بعد الإرسال', RC({}, { vf: {} }), SUBENV, ({ st, rep }) => ok(rep.tx.st === 'submitted' && last(st).ref === T.ref && !rep.tx.verify && !st.vfGets.some((x) => x.startsWith('after')), 'submitted من غير تأكد زيادة'));
+  await scenario('🔁 (bnk956) BM_TF_VERIFY=0 ⇒ القديم زي ما هو (التحويل اتسجّل والرد مرفوض ⇒ bank-reject)', RC({}, { vf: { reply: 'resent' } }), { ...SUBENV, BM_TF_VERIFY: '0' }, ({ st, rep }) => ok(rep.tx.st === 'failed' && /^bank-reject/.test(rep.tx.why) && !st.vfGets && !rep.tx.verify, 'failed (' + rep.tx.why + ')'));
+  await scenario('🎯 (bnk956) BM_TF_SEND=direct: نجاح عادي ⇒ مرة واحدة + المرجع', RC({}), { ...SUBENV, BM_TF_SEND: 'direct' }, ({ st, rep }) => ok(rep.tx.st === 'submitted' && st.uiSubmits === 1 && st.uiOtp === T.otp && last(st).ref === T.ref && rep.tx.send === 'direct', 'submitted (' + rep.tx.why + ')'));
+  await scenario('🎯 (bnk956) BM_TF_SEND=direct: بنك محلي ⇒ مرة واحدة + المرجع', AX({}), { ...AENV, BM_TF_SEND: 'direct' }, ({ st, rep }) => ok(rep.tx.st === 'submitted' && st.uiSubmits === 1 && last(st).ref === T.ref && rep.tx.send === 'direct', 'submitted (' + rep.tx.why + ')'));
+  await scenario('🎯 (bnk956) BM_TF_SEND=direct + الوصلة اتقطعت ⇒ البنك شاف طلب واحد بس، والقوايم أكدته', RC({}, { vf: { drop: 'ok' } }), { ...SUBENV, BM_TF_SEND: 'direct' }, ({ st, rep }) => ok(st.uiSubmits === 1 && rep.tx.http === 0 && rep.tx.st === 'submitted' && last(st).ref === 'IBM' + NEWID, 'مرة واحدة (' + st.uiSubmits + ' ' + vj(rep) + ')'));
+  await scenario('🎯 (bnk956) BM_TF_SEND=direct + رمز غلط ⇒ فشل زي ما هو', RC({}, { otp: '111111' }), { ...SUBENV, BM_TF_SEND: 'direct' }, ({ st, rep }) => ok(rep.tx.st === 'failed' && /^bank-reject/.test(rep.tx.why) && st.uiSubmits === 1, 'failed (' + vj(rep) + ')'));
+  await scenario('🎯 (bnk956) BM_TF_SEND=direct + الطلب ضاع قبل البنك يسجّله ⇒ غير مؤكد', RC({}, { vf: { drop: 'lost' } }), { ...SUBENV, BM_TF_SEND: 'direct' }, ({ st, rep }) => ok(st.uiSubmits === 1 && rep.tx.st === 'unknown' && last(st).err === 'bank-http-0' && rep.tx.verify.v === 'absent', 'unknown (' + vj(rep) + ')'));
+
   console.log('▶ (929b) الصفحة فضلت على الدخول مرتين ⇒ إعادة واحدة بس ⇒ login_failed');
   { const m = await startTransferMock({ mode: 'benef', stayOnLogin: 9 }); const r = await run(m.port, { BM_TF_SUBMIT: '1', ...EP, BM_TF_RETRY_MS: '500' }); await m.close();
     const f = m.st.finish || {}, rep = f.p_report || {};

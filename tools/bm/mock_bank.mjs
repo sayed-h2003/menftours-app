@@ -790,15 +790,25 @@ export function startTransferMock(sc = {}) {
       if (u.pathname.endsWith('/validate')) return send(200, { fees: 5, currency: 'EGP' });
       if (u.pathname.endsWith('/initiate')) return send(200, { status: 'OTP_REQUIRED' });
       st.uiSubmits = (st.uiSubmits || 0) + 1; st.uiOtp = req.headers.otp || ''; st.uiBody = jb; st.uiPath = u.pathname;
-      if (st.uiSubmits > 1) st.violations.push('double submit reached');
-      if ((req.headers.otp || '') !== T.otp) return send(400, { message: 'رمز التحقق غير صحيح' });
+      const V = sc.vf || {};
+      if (st.uiSubmits > 1 && !V.drop) st.violations.push('double submit reached');
+      const otpOk = (req.headers.otp || '') === T.otp;
+      if (V.drop) {   // (bnk956) أول وصول: الوصلة بتتقطع من غير رد (والتحويل اتسجّل إلا لو lost) ⇒ أي إعادة من كروم بتترفض (الرمز اتستخدم)
+        if (st.uiSubmits === 1) { if (otpOk && V.drop !== 'lost') { st.vfNew = 1; st.vfAt = Date.now(); } return req.socket.destroy(); }
+        if (V.drop === 'all') return req.socket.destroy();
+        return send(400, { message: 'رمز التحقق غير صحيح' });
+      }
+      if (V.reply === 'resent') { st.vfNew = 1; st.vfAt = Date.now(); return send(400, { message: 'رمز التحقق غير صحيح' }); }   // نفس اللي بيوصل للصفحة بعد إعادة كروم، بس مضمون (كروم بيعيد بس لو الوصلة مستخدمة قبل كده)
+      if (V.reply) { if (V.reply !== 400) { st.vfNew = 1; st.vfAt = Date.now(); } return send(V.reply, V.reply === 200 ? {} : { message: 'خطأ' }); }
+      if (!otpOk) return send(400, { message: 'رمز التحقق غير صحيح' });
       if (sc.payRef) return send(200, { status: 'SUCCESS', data: { paymentId: T.payRef, paymentDetailsResponseDto: { id: T.payRef, status: 'PENDING', amount: 1 } } });   // (V4.950 · #627)
       return send(200, { transferId: T.ref, status: 'PENDING_APPROVAL' });
     }
     if (sc.sub && sc.sub.real && u.pathname === '/api/corporate/outside-transfer/ipn/calculateSwiftFees' && req.method === 'POST' && jb && jb.swiftCode) { st.ipnFees = (st.ipnFees || 0) + 1; return send(200, { data: { fees: 60, fixedFee: 60, percentageFee: 0 } }); }   // (V4.950)
     if ((sc.achReal || (sc.sub && sc.sub.real)) && u.pathname === '/api/corporate/outside-transfer/ach/calculateFees' && req.method === 'POST' && !('toAccount' in (jb || {}))) { st.fees = (st.fees || 0) + 1; return send(200, { data: { fees: 5, fixedFee: 5, percentageFee: 0 } }); }   // (bmach)
     if (req.method !== 'GET' && !isSubmit) st.violations.push('non-get reached: ' + req.method + ' ' + u.pathname);
-    if (/otp|confirm|submit/i.test(u.pathname)) st.violations.push('otp/confirm path reached: ' + req.method + ' ' + u.pathname);
+    const vfm = req.method === 'GET' && /^\/api\/corporate\/(?:inside-transfer\/transfers\/history\/inside|outside-transfer\/transfers\/history\/outside|outside-transfer\/ipn)\/12345678\/(?:status\/(SUBMITTED_FOR_APPROVAL|HISTORY)|BANK\/(submitted-for-approval|payments-history))$/.exec(u.pathname.replace(T.cif, '12345678'));
+    if (!vfm && /otp|confirm|submit/i.test(u.pathname)) st.violations.push('otp/confirm path reached: ' + req.method + ' ' + u.pathname);
     if (u.pathname.startsWith('/api/corporate/trace/')) { st.traces.push(u.pathname.split('/').pop()); return send(200, {}); }
     if (!authed) return send(401, { message: 'session expired' });
     if (u.pathname === '/api/corporate/user/profile') return send(200, { role: 'MAKER' });
@@ -813,6 +823,22 @@ export function startTransferMock(sc = {}) {
     if (u.pathname === '/api/corporate/non-financial/beneficiaries/search') return send(200, { items: [] });   // (929) GET بحث المستفيدين (مسموح)
     if (u.pathname === '/api/corporate/inside-transfer/general/banks') return sc.banks500 ? send(500, {}) : send(200, { status: 'SUCCESS', data: Array.from({ length: 12 }, (_, i) => ({ bankCode: String(9001 + i), bicCode: 'TESTEGC' + i, bankName: 'Bank ' + i, bankNameAr: 'بنك تجريبي ' + i, mainBranchCode: '0001', networkType: 'ACH', iconUri: 'x' })) });   // (789)
     if (u.pathname === '/api/corporate/outside-transfer/general/cutoff') return send(200, { time: '14:30', message: 'آخر ميعاد للتنفيذ النهارده 2:30' });
+    if (vfm && (sc.mode === 'tx' || sc.vf)) {   // (bnk956) قوايم البنك (شكل bm_transfers الحقيقي: transferDate رقم ms، والمقدَّم = نص الليل بالقاهرة) — فيها دايماً تحويلات قديمة **مطابقة** (زر التكرار)
+      const V = sc.vf || {}, hist = /HISTORY|payments-history/.test(u.pathname), ipn = /\/ipn\//.test(u.pathname), ibm = u.pathname.includes('inside-transfer'), post = !!st.uiSubmits;
+      if (ibm && u.searchParams.get('transferType') !== 'IBM') return send(400, { message: 'transferType' });
+      (st.vfGets = st.vfGets || []).push((post ? 'after:' : 'before:') + (ipn ? 'ipn-' : '') + (hist ? 'hist' : 'sub'));
+      if (V.list === 'down' || (V.list === 'after' && post) || (V.list === 'base' && !post)) return send(500, {});
+      if (V.list === 'hang' && post) return;   // مفيش رد
+      const pre = V.kind || (ibm ? 'IBM' : sc.txMode === 'instant' ? 'IPN' : 'ACH'), day = new Date(); day.setUTCHours(22, 0, 0, 0); if (day > new Date()) day.setUTCDate(day.getUTCDate() - 1);
+      const row = (n, status, o) => ipn ? { id: pre + n, amount: T.amount, account: T.from, accountNumber: ibm ? T.ibmAcct : T.achAcct, payeeName: 'x', status, submissionDate: +day, ...o }
+        : { transferId: pre + n, amount: T.amount, currency: 'EGP', fromAccount: T.from, toAccount: ibm ? T.ibmAcct : T.achAcct, status, transferType: pre, transferDate: status === 'TO_APPROVE' ? +day : Date.now() - 9e7, totalApprovals: 1, totalApproved: 0, ...o };
+      const L = hist ? [row('2612010000100', 'COMPLETED'), row('2612010000101', 'COMPLETED', { amount: 77 })] : [row('2612240000900', 'TO_APPROVE')];
+      if (V.empty) L.length = 0;
+      const lag = V.lag ? st.vfGets.filter((x) => x.startsWith('after:')).length > V.lag : true;
+      if (!hist && st.vfNew && lag) { L.unshift(row('2612250001537', 'TO_APPROVE', V.row)); if (V.two) L.unshift(row('2612250001538', 'TO_APPROVE')); }
+      if (V.other && post && !hist) L.unshift(row('2612250001600', 'TO_APPROVE', V.other));
+      return send(200, { status: 'SUCCESS', data: L, ...(V.pages ? { totalPages: 3 } : {}) });
+    }
     if (isSubmit) {
       st.submits.push({ path: u.pathname, otp: req.headers.otp || '', body: jb, auth: authed });
       if (sc.bank500) return send(500, { message: 'internal' });

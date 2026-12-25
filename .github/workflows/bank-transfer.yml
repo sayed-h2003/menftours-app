@@ -118,6 +118,8 @@ jobs:
           BM_BNF_ADD: ${{ vars.BM_BNF_ADD || '' }}   # (840) '0' = يقفل إضافة مستفيد لقائمة البنك (جاف وحقيقي). الحقيقي محتاج كمان BM_TF_SUBMIT=1 + p2.bm_benef_add_submit = true
           BM_TF_OWN: ${{ vars.BM_TF_OWN || '' }}   # (840) '0' = يقفل التحويل بين حسابات الشركة. الحقيقي محتاج كمان BM_TF_SUBMIT=1 + p2.bm_tf_own_submit = true
           BM_AUX_SEND: ${{ vars.BM_AUX_SEND || '' }}   # (840) browser = الطلب النهائي للشاشتين الجداد من المتصفح نفسه (لو جدار البنك رفض الإرسال المباشر) — الافتراضي مباشر من غير إعادة
+          BM_TF_VERIFY: ${{ vars.BM_TF_VERIFY || '' }}   # (bnk956) '0' = يقفل التأكد من قوايم البنك (GET) بعد رفض/انقطاع الطلب النهائي ⇒ التصنيف القديم
+          BM_TF_SEND: ${{ vars.BM_TF_SEND || '' }}   # (bnk956) direct = الطلب النهائي للتحويل العادي يتبعت مرة واحدة من غير إعادة كروم. الافتراضي مقفول — ما يتفتحش إلا بعد نجاح الإرسال المباشر في «إضافة مستفيد» و«بين حسابات الشركة»
           BM_TF_FAST: ${{ vars.BM_TF_FAST || '' }}   # (V4.954) '0' = الانتظارات القديمة الثابتة في السكربت
         run: node tools/bm/bank_transfer.mjs
       - name: Mark job failed if the script crashed before writing its result

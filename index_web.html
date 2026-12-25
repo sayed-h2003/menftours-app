@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V4.955  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V4.956  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -16541,7 +16541,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "4.955";
+var CLIENT_APP_VERSION = "4.956";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -64782,6 +64782,7 @@ var BMTF_ERR_ = { off: 'زر التحويل موقوف (bm_tf)', 'dry-off': 'ا�
   // (930 · bmsub) التقديم من الشاشة
   'admin-only': 'التقديم إلى البنك للمدير فقط', cap: 'المبلغ أكبر من الحد المسموح للتقديم من البرنامج', 'review-mismatch': 'شاشة المراجعة في البنك مختلفة عن الطلب — تم الرجوع بدون تأكيد',
   'review-not-found': 'لم تظهر شاشة المراجعة بعد «استمر» — لم يُقدَّم الطلب', 'sync-busy': 'المزامنة جارية بنفس حساب الدخول — انتظر دقائق وأعد المحاولة (لم يُقدَّم الطلب)', 'continue-invalid': 'يُظهر البنك خانة ناقصة بعد «استمر» — لم يُقدَّم الطلب', 'continue-msg': 'أظهر البنك رسالة بعد «استمر» — لم يُقدَّم الطلب', 'continue-no-effect': 'لم يستجب البنك لزر «استمر» (لا طلب ولا رسالة) حتى بعد محاولة ثانية — لم يُقدَّم الطلب', 'no-otp-field': 'لم تظهر خانة الرمز بعد «تأكيد» — لم يُقدَّم الطلب', 'bank-reject': 'رفض البنك (غالباً الرمز غير صحيح) — لم يُقدَّم الطلب',
+  'reject-unsure': 'رد البنك برفض، لكن تعذّر التأكد من قوائم البنك أن التحويل لم يُسجَّل — راجع موقع البنك أولاً ولا تُنشئ طلباً جديداً قبلها', 'double-match': 'ظهر في قائمة البنك أكثر من تحويل جديد بنفس المبلغ والمستفيد — راجع موقع البنك فوراً قبل التصريح', 'no-result': 'لم تظهر نتيجة واضحة من البنك — راجع موقع البنك أولاً ولا تُنشئ طلباً جديداً قبلها', 'bank-http-0': 'انقطع الاتصال بعد إرسال الطلب ولم يصل رد من البنك — راجع موقع البنك أولاً ولا تُنشئ طلباً جديداً قبلها',
   // (943 · 778) المستفيدين المحليين
   'benef-local-off': 'قائمة المستفيدين المسجلين على البرنامج فقط موقوفة', 'benef-inactive': 'المستفيد موقوف', 'benef-linked': 'أصبح المستفيد مسجّلاً في البنك — استخدم المسجّل من القائمة', 'benef-changed': 'تغيّرت بيانات المستفيد — يتطلب موافقة جديدة', 'benef-not-yours': 'التعديل لصاحب الإضافة أو المدير فقط',
   'benef-name': 'اكتب اسم المستفيد (3 حروف على الأقل)', 'benef-bank-list': 'اختر البنك من القائمة', 'iban-bank-pick': 'رقم الآيبان يخص بنكًا آخر غير البنك المختار', 'reason-req': 'سبب التحويل إجباري عند التحويل إلى بنك آخر', 'reason-long': 'سبب التحويل يجب ألا يزيد على 100 حرف', 'benef-bank': 'اكتب اسم البنك', 'iban-format': 'يجب أن يبدأ الآيبان المصري بـEG يليه 27 رقماً', 'iban-check': 'في الآيبان رقم خاطئ (رقم التحقق غير مطابق) — راجعه', 'iban-bank': 'هذا الآيبان لا يتبع نوع البنك المختار', 'acct-format': 'رقم الحساب غير صحيح',
@@ -64802,7 +64803,7 @@ function bmtfErr_(e) { e = String(e || '').replace(/^((?:stop:|job:)?)dry-(benef
   if (bn) return bn[1] === 'none' ? 'لم تعرض شاشة المراجعة في البنك اسم صاحب الحساب، لذلك لا يمكن التأكد من أن الحساب يخص هذا المستفيد — تم الرجوع دون تأكيد ولم يتم تحويل أي مبلغ.'
     : (bn[2] ? 'البنك كاتب إن صاحب الحساب اسمه «' + bn[2].replace(/\d{4,}/g, '#') + '»، وهو مختلف عن الاسم المسجّل في البرنامج' : 'اسم صاحب الحساب في البنك مختلف عن الاسم المسجّل في البرنامج') + ' — لم يتم تحويل أي مبلغ. راجع رقم الحساب مع المستفيد؛ وإذا كان صحيحاً فعدّل الاسم في «📒 مستفيدين مسجلين على البرنامج فقط» ووافق عليه.';
   if (k === 'account-changed') return /:unread/.test(e) ? 'تعذّرت قراءة الحساب الذي سيُخصم منه في شاشة البنك قبل «استمر» — تم التوقف ولم يتم تحويل أي مبلغ.' : /:same/.test(e) ? 'للشركة حسابان بنفس آخر 4 أرقام ولا يتضح من أيهما سيُخصم — تم التوقف ولم يتم تحويل أي مبلغ.' : 'غيّرت شاشة البنك الحساب الذي سيُخصم منه إلى حساب آخر غير المختار — تم التوقف قبل «استمر» ولم يتم تحويل أي مبلغ. أعد المحاولة، وإذا تكرر ذلك فأبلغ الدعم.';
-  if (k === 'review-mismatch') e = e.replace('benef-not-full', 'رقم حساب المستفيد غير ظاهر بالكامل أو مختلف').replace('benef-other', 'يوجد رقم حساب غير معروف').replace('acct-other', 'يوجد حساب آخر للشركة').replace('benef-name', 'اسم صاحب الحساب مختلف أو غير ظاهر'); if (k === 'bank-reject' && e.indexOf(':') > 0) return BMTF_ERR_[k] + ' — رسالة البنك: ' + e.slice(e.indexOf(':') + 1); if (k === 'review-mismatch' && e.indexOf(':') > 0) return BMTF_ERR_[k] + ' (' + e.slice(e.indexOf(':') + 1).replace(/amount/, 'المبلغ').replace(/acct/, 'الحساب').replace(/benef/, 'المستفيد').replace(/total/, 'الإجمالي').replace(/fee-by/, 'من يدفع العمولة').replace(/mode/, 'نوع التحويل').replace(/fees/, 'العمولة غير ظاهرة').replace(/bank/, 'بنك المستفيد') + ')'; if (/^(form-not-ready|continue-msg|continue-invalid)$/.test(k)) { var bs = e.replace(/^(stop:|job:)/, ''); bs = bs.indexOf(':') > 0 ? bs.slice(bs.indexOf(':') + 1) : ''; if (/[\u0600-\u06FF]{3}/.test(bs)) return BMTF_ERR_[k] + ' — رسالة البنك: «' + bs + '»'; } return BMTF_ERR_[e] || BMTF_ERR_[k] || e || 'خطأ'; }
+  if (k === 'review-mismatch') e = e.replace('benef-not-full', 'رقم حساب المستفيد غير ظاهر بالكامل أو مختلف').replace('benef-other', 'يوجد رقم حساب غير معروف').replace('acct-other', 'يوجد حساب آخر للشركة').replace('benef-name', 'اسم صاحب الحساب مختلف أو غير ظاهر'); if (/^(bank-reject|reject-unsure)$/.test(k) && e.indexOf(':') > 0) return BMTF_ERR_[k] + ' — رسالة البنك: ' + e.slice(e.indexOf(':') + 1); if (k === 'review-mismatch' && e.indexOf(':') > 0) return BMTF_ERR_[k] + ' (' + e.slice(e.indexOf(':') + 1).replace(/amount/, 'المبلغ').replace(/acct/, 'الحساب').replace(/benef/, 'المستفيد').replace(/total/, 'الإجمالي').replace(/fee-by/, 'من يدفع العمولة').replace(/mode/, 'نوع التحويل').replace(/fees/, 'العمولة غير ظاهرة').replace(/bank/, 'بنك المستفيد') + ')'; if (/^(form-not-ready|continue-msg|continue-invalid)$/.test(k)) { var bs = e.replace(/^(stop:|job:)/, ''); bs = bs.indexOf(':') > 0 ? bs.slice(bs.indexOf(':') + 1) : ''; if (/[\u0600-\u06FF]{3}/.test(bs)) return BMTF_ERR_[k] + ' — رسالة البنك: «' + bs + '»'; } return BMTF_ERR_[e] || BMTF_ERR_[k] || e || 'خطأ'; }
 function bmtfMoney_(n, c) { var v = Number(n); return (isFinite(v) ? v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—') + ' ' + (c || ''); }
 /* 🔢 (V4.948 · 791) أرقام الحسابات والآيبان كاملة (لو القاعدة بعتتها)، وإلا آخر 4. الإيقاف: localStorage.v948_off_bmno='1' */
 function bmNoOn_() { try { return localStorage.getItem('v948_off_bmno') !== '1'; } catch (e) { return true; } }

@@ -26,6 +26,7 @@ import { createRequire } from 'node:module';
 import * as L from './lib.mjs';
 import * as D from './tf_dry.mjs';
 import * as N from './tf_newbene.mjs';
+import * as V from './tf_verify.mjs';   // (bnk956) التأكد من قوايم البنك بعد الرفض/انقطاع الرد
 import { makeAux } from './tf_aux.mjs';   // (840) إضافة مستفيد لقائمة البنك + بين حسابات الشركة
 
 const env = process.env;
@@ -135,6 +136,9 @@ function guardBump(kind, method, url, rule) {
   const g = GUARD.get(k) || { kind, m: method, p: L.maskUrlForLog(url), rule, n: 0 };
   g.n++; GUARD.set(k, g); return g.n === 1;
 }
+async function sendOnce(route) {   // مرة واحدة بالظبط (من غير إعادة ولا تحويل)
+  try { const x = await route.fetch({ maxRetries: 0, maxRedirects: 0, timeout: 60000 }); return await route.fulfill({ response: x }); } catch { return route.abort('connectionreset').catch(() => {}); }   // مفيش رد ⇒ unknown (مش failed)
+}
 async function guardRoute(route) {
   const rq = route.request(), m = String(rq.method()).toUpperCase(), u = rq.url();
   if (AUX) {   // (840)
@@ -142,7 +146,7 @@ async function guardRoute(route) {
     if (v === 'final') {   // الطلب النهائي: كروم بيعيد POST لوحده (تحت الاعتراض) لو الوصلة المستخدمة اتقطعت ⇒ ممكن يوصل البنك مرتين. fetch من غير إعادة ولا تحويل = مرة واحدة بالظبط
       guardBump('allowed', m, u, 'aux-final'); log('AUX-FINAL ' + m + ' ' + L.maskUrlForLog(u));
       if (env.BM_AUX_SEND === 'browser') return route.continue();
-      try { const x = await route.fetch({ maxRetries: 0, maxRedirects: 0, timeout: 60000 }); return await route.fulfill({ response: x }); } catch { return route.abort('connectionreset').catch(() => {}); }   // مفيش رد ⇒ unknown (مش failed)
+      return sendOnce(route);
     }
     if (v === 'allow') { guardBump('allowed', m, u, 'aux'); log('AUX-ALLOW ' + m + ' ' + L.maskUrlForLog(u)); return route.continue(); }
     if (v === 'block') { netMark(rq, 'aux'); if (guardBump('blocked', m, u, 'aux')) log('AUX-BLOCK ' + m + ' ' + L.maskUrlForLog(u)); return route.abort('blockedbyclient'); }
@@ -154,7 +158,8 @@ async function guardRoute(route) {
   if (SUB.on && sameOrigin(u) && !['GET', 'HEAD', 'OPTIONS'].includes(m)) {   // (930) وضع التقديم من الشاشة: كتابة الصفحة بالمرحلة (الدخول/الخروج زي ما هم)
     const g0 = L.guard(m, u, ORIGIN);
     if (!(g0.ok && NONGET_OK.has(g0.rule))) {
-      if (subGuard(rq, m, u)) { guardBump('allowed', m, u, 'sub-' + (SUB.final && SUB.final.rq === rq ? 'final' : SUB.stage)); log('SUB-ALLOW ' + m + ' ' + L.maskUrlForLog(u)); return route.continue(); }
+      if (subGuard(rq, m, u)) { guardBump('allowed', m, u, 'sub-' + (SUB.final && SUB.final.rq === rq ? 'final' : SUB.stage)); log('SUB-ALLOW ' + m + ' ' + L.maskUrlForLog(u)); if (env.BM_TF_SEND === 'direct' && SUB.final && SUB.final.rq === rq) { R.tx.send = 'direct'; return sendOnce(route); }   // (bnk956) مقفول افتراضياً — ما يتفتحش إلا بعد نجاحه في الشاشتين الجداد
+        return route.continue(); }
       if (guardBump('blocked', m, u, 'sub-' + SUB.stage)) log('SUB-BLOCK ' + m + ' ' + L.maskUrlForLog(u) + ' (' + SUB.stage + ')');
       return route.abort('blockedbyclient');
     }
@@ -1783,6 +1788,7 @@ async function uiSubmit(tx, base, cut) {
   const s1 = await txState('otp_wait', '', '', { ...(cut ? { cutoff: cut } : {}), ...(rv.fees != null ? { fees: String(rv.fees) } : {}), ...(process.env.BM_TF_SUMMARY !== '0' && RV_SUM ? { review: { ...RV_SUM, ...(FORM_NOTE ? { note: FORM_NOTE } : {}) } } : {}) });   // (V4.949) الملخص زي البنك ⇒ القاعدة بس
   if (!s1.ok) { await subBack('otp-wait-refused'); return { st: 'failed', why: String(s1.err || 'state').slice(0, 30), noState: true }; }
   log('waiting for OTP (soft token)'); mark('code');
+  const VB = vfStart(tx);   // (bnk956) صورة القوايم قبل الإرسال — بالتوازي مع انتظار الرمز
   if (FAST) await shot('otp');   // (bnk954) اللقطة بعد ما الرمز اتطلب من المستخدم (قبل ما يوصل)
   const otp = await waitOtp(); mark('user');
   if (!otp) { await subBack('no-otp'); return R.otp.stop ? { st: /^benef-/.test(R.otp.stop) ? 'failed' : 'cancelled', why: R.otp.stop, noState: true } : { st: 'otp-timeout', why: 'otp-timeout' }; }
@@ -1841,7 +1847,8 @@ async function uiSubmit(tx, base, cut) {
   if (SUB.stage === 'final') SUB.stage = 'done';
   if (!SUB.final) { R.tx.page_msg = await pageMsg(); return { st: 'failed', why: 'no-final-request' + (R.tx.ach_block ? ':' + R.tx.ach_block : '') }; }
   R.tx.posted = 1; R.tx.req = SUB.final.rec;
-  let rs = null; try { rs = await SUB.final.rq.response(); } catch { /* */ }
+  let rs = null; try { const pr = SUB.final.rq.response(); pr.catch(() => {}); rs = await (VERIFY ? Promise.race([pr, sleep(90000)]) : pr); } catch { /* */ }   // (bnk956) طلب معلّق ⇒ بعد 90 ث نتأكد من القوايم
+  rs = rs || null;
   let j = null; const http = rs ? rs.status() : 0;
   if (rs) { try { j = await rs.json(); } catch { /* */ } }
   R.tx.http = http; R.tx.resp_keys = j && typeof j === 'object' ? D.keyShape(j).slice(0, 30) : [];
@@ -1852,12 +1859,41 @@ async function uiSubmit(tx, base, cut) {
   R.tx.result = { has_ref: !!ref, pending: pend, msg: msg ? String(msg).replace(/\d{4,}/g, '#').slice(0, 120) : '' };
   await shot('result');
   if (REC_ON && !(await otpInputs())) { const x = await vis('#bm-stepper-close-btn-label'); if (x && /^\s*(اغلاق|إغلاق)\s*$/.test(await x.innerText().catch(() => ''))) { await x.click({ timeout: 4000 }).catch(() => {}); R.tx.closed = 1; await sleep(800); } }   // (936) التسجيل: «اغلاق» بعد النتيجة (قبل الخروج)
+  const res = await (async () => {
   if (!rs || http === 0 || http >= 500) return { st: 'unknown', why: 'bank-http-' + http };
   if ([408, 409, 425, 429].includes(http)) return { st: 'unknown', why: 'bank-http-' + http };   // مش رفض مؤكد
   if (http >= 400) return { st: 'failed', why: 'bank-reject' + (R.tx.result.msg ? ':' + R.tx.result.msg.slice(0, 80) : '') };
   if (ref || pend) return { st: 'submitted', ref };
   if (await otpInputs() && /(غير\s*(صحيح|صالح)|خطأ|خاطئ|منتهي|invalid|incorrect|wrong|expired)/i.test(String(msg || ''))) return { st: 'failed', why: 'bank-reject' + (R.tx.result.msg ? ':' + R.tx.result.msg.slice(0, 80) : '') };   // الرمز غلط والخانة لسه ظاهرة
   return { st: 'unknown', why: 'no-result' };
+  })();
+  if (res.st === 'submitted' || !VERIFY) return res;
+  // (bnk956) الرفض ممكن يكون رد إعادة كروم والأصلي اتسجّل ⇒ «فشل» بس لو القوايم اتقرت كاملة والتحويل مش فيها. غير كده «غير مؤكد» (ممنوع التقديم تاني)
+  const v = await vfCheck(tx, VB); log('verify ' + v.v + (v.why ? ':' + v.why : ''));
+  if (v.v === 'found') { R.tx.verify.was = res.why.split(':')[0]; return { st: 'submitted', ref: /^[A-Za-z0-9_.-]{1,60}$/.test(v.ref) ? v.ref : '' }; }
+  if (v.v === 'double') return { st: 'unknown', why: 'double-match' };
+  return res.st === 'failed' && v.v !== 'absent' ? { st: 'unknown', why: res.why.replace(/^bank-reject/, 'reject-unsure') } : res;
+}
+// ===== (bnk956) التأكد من قوايم البنك — GET بس، وأي خطأ فيها ما بيوقفش حاجة (بيبقى «غير مؤكد») · الإيقاف BM_TF_VERIFY=0 =====
+const VERIFY = env.BM_TF_VERIFY !== '0', VF_MS = Number(env.BM_TF_VERIFY_MS) > 0 ? Number(env.BM_TF_VERIFY_MS) : 3000;
+async function vfReadAll(tx) {
+  const one = async (x) => { let r = null; try { r = await apiGet(x.ep); } catch { /* مفيش رد */ } const o = V.vfRead(r); for (const k of o.rows) if (k.id.length >= 8) addSecret(k.id); return { s: x.s, sub: x.sub, ...o }; };
+  return Promise.all(V.vfSources(tx.kind, modeWant(tx), CIF).map(one));
+}
+function vfStart(tx) {   // rows = null لحد ما كل القوايم ترد؛ اللي يخلص بعد الإرسال ما ينفعش «قبل»
+  const b = { rows: null }; if (!VERIFY || !CIF) return b;
+  vfReadAll(tx).then((r) => { if (!SUB.final) b.rows = r; }, () => {});
+  return b;
+}
+async function vfCheck(tx, base) {
+  const t0 = Date.now(), o = (R.tx.verify = { v: '', base: base.rows ? (base.rows.every((x) => x.ok) ? 'ok' : 'part') : 'none', tries: 0 }); let v = { v: 'unsure', why: 'list' };
+  // القايمة ممكن تتأخر عن الرد ⇒ «مش موجود» لازم يتكرر في 3 قراءات
+  for (const w of [1, 1, 1.5]) {
+    if (timedOut) break; await sleep(VF_MS * w);
+    const now = await vfReadAll(tx); o.tries++; v = V.vfDecide(tx, modeWant(tx), base.rows, now); o.src = now.map((x) => x.s + ':' + (x.http || 0) + '/' + x.rows.length + (x.ok ? '' : '!') + (x.part ? '+' : ''));
+    if (v.v === 'found' || v.v === 'double') break;
+  }
+  o.v = v.v; if (v.why) o.why = v.why; o.ms = Date.now() - t0; return v;
 }
 // اختبار الحارس (محلي بس — BM_DRY=1): كل طبقة لوحدها لازم تمنع
 async function drySelfTest(tx) {
