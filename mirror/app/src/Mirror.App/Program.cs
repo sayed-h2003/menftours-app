@@ -46,18 +46,48 @@ static class Program
 /// <summary>(0.3.4) اختصارات سطح المكتب عبر WScript.Shell (COM، من غير صلاحيات مدير) — المنطق والأسماء في Mirror.Core/Launch.cs.</summary>
 sealed class WshShortcutWriter : IShortcutWriter
 {
+    // IShellLinkW + IPersistFile مباشرة (من غير dynamic/WScript.Shell): شغّال في النشر self-contained ومن غير ربط ديناميكي
+    [System.Runtime.InteropServices.ComImport, System.Runtime.InteropServices.Guid("00021401-0000-0000-C000-000000000046")] class ShellLink { }
+    [System.Runtime.InteropServices.ComImport, System.Runtime.InteropServices.InterfaceType(System.Runtime.InteropServices.ComInterfaceType.InterfaceIsIUnknown), System.Runtime.InteropServices.Guid("000214F9-0000-0000-C000-000000000046")]
+    interface IShellLinkW
+    {
+        void GetPath([System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPWStr)] System.Text.StringBuilder pszFile, int cch, IntPtr pfd, uint fFlags);
+        void GetIDList(out IntPtr ppidl); void SetIDList(IntPtr pidl);
+        void GetDescription([System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPWStr)] System.Text.StringBuilder pszName, int cch);
+        void SetDescription([System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPWStr)] string pszName);
+        void GetWorkingDirectory([System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPWStr)] System.Text.StringBuilder pszDir, int cch);
+        void SetWorkingDirectory([System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPWStr)] string pszDir);
+        void GetArguments([System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPWStr)] System.Text.StringBuilder pszArgs, int cch);
+        void SetArguments([System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPWStr)] string pszArgs);
+        void GetHotkey(out ushort pwHotkey); void SetHotkey(ushort wHotkey);
+        void GetShowCmd(out int piShowCmd); void SetShowCmd(int iShowCmd);
+        void GetIconLocation([System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPWStr)] System.Text.StringBuilder pszIconPath, int cch, out int piIcon);
+        void SetIconLocation([System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPWStr)] string pszIconPath, int iIcon);
+        void SetRelativePath([System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPWStr)] string pszPathRel, uint dwReserved);
+        void Resolve(IntPtr hwnd, uint fFlags);
+        void SetPath([System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPWStr)] string pszFile);
+    }
+    [System.Runtime.InteropServices.ComImport, System.Runtime.InteropServices.InterfaceType(System.Runtime.InteropServices.ComInterfaceType.InterfaceIsIUnknown), System.Runtime.InteropServices.Guid("0000010b-0000-0000-C000-000000000046")]
+    interface IPersistFile
+    {
+        void GetClassID(out Guid pClassID); [System.Runtime.InteropServices.PreserveSig] int IsDirty();
+        void Load([System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPWStr)] string pszFileName, uint dwMode);
+        void Save([System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPWStr)] string pszFileName, [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)] bool fRemember);
+        void SaveCompleted([System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPWStr)] string pszFileName);
+        void GetCurFile([System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPWStr)] out string ppszFileName);
+    }
     public void Write(ShortcutSpec s)
     {
-        var t = Type.GetTypeFromProgID("WScript.Shell") ?? throw new InvalidOperationException("WScript.Shell مش متاح");
-        dynamic sh = Activator.CreateInstance(t)!;
+        var link = (IShellLinkW)new ShellLink();
         try
         {
-            dynamic lnk = sh.CreateShortcut(s.File);
-            lnk.TargetPath = s.Target; lnk.Arguments = s.Arguments; lnk.WorkingDirectory = s.WorkingDir; lnk.IconLocation = s.IconLocation; lnk.Description = s.Description; lnk.WindowStyle = 1;
-            lnk.Save();
-            try { System.Runtime.InteropServices.Marshal.ReleaseComObject(lnk); } catch { }
+            link.SetPath(s.Target); link.SetArguments(s.Arguments); link.SetWorkingDirectory(s.WorkingDir); link.SetDescription(s.Description); link.SetShowCmd(1);
+            var ico = s.IconLocation; int idx = 0; var k = ico.LastIndexOf(','); if (k > 0 && int.TryParse(ico[(k + 1)..], out var i)) { idx = i; ico = ico[..k]; }
+            link.SetIconLocation(ico, idx);
+            Directory.CreateDirectory(Path.GetDirectoryName(s.File)!);
+            ((IPersistFile)link).Save(s.File, true);
         }
-        finally { try { System.Runtime.InteropServices.Marshal.ReleaseComObject(sh); } catch { } }
+        finally { try { System.Runtime.InteropServices.Marshal.ReleaseComObject(link); } catch { } }
     }
     /// <summary>الاختصارين على سطح مكتب مستخدم ويندوز الحالي؛ أيقونة الترس بتتكتب جنب البرنامج من المورد المضمّن.</summary>
     public static int CreateDesktop(MirrorConfig cfg, Action<string> log)
