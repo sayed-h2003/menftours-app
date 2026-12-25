@@ -7,7 +7,7 @@ namespace Mirror;
 
 public sealed class MirrorConfig
 {
-    public const string Version = "0.3.6";
+    public const string Version = "0.3.7";
     public int Port { get; set; } = 18766;                         // البوابة المحلية (الواجهة بتفتح http://127.0.0.1:18766)
     public int PgPort { get; set; } = 5433;                        // Postgres المحمول
     public int PostgrestPort { get; set; } = 3001;                 // PostgREST المحلي
@@ -32,6 +32,8 @@ public sealed class MirrorConfig
     public int LiveDailyMb { get; set; } = 60;                     // سقف اليوم ⇒ بعده كل 15 دقيقة
     public bool OfflineWrites { get; set; }                        // الكتابة أوفلاين — مقفولة افتراضياً (Offw.cs / OffwUpload.cs)
     public bool OfflineAutoUpload { get; set; }                    // رفع الأوراق لوحده لما النت يرجع — لازم المالك يكون داخل على السحابة في نفس التشغيل (الرمز في الذاكرة بس)
+    public bool LocalRender { get; set; } = true;                   // (0.3.7) تحويل PDF/صورة من الجهاز (WebView2 مخفي) لما الصفحة من البوابة المحلية — Render.cs (الإيقاف من الواجهة: localStorage.v960_off_lrender)
+    public int RenderTimeoutSec { get; set; } = 60;                 // مهلة التحويل الواحد
     public string PgBinDir { get; set; } = "";                     // فاضي = <base>\pgsql\bin (ويندوز) أو من PATH (لينكس)
     public string PostgrestPath { get; set; } = "";                // فاضي = <base>\postgrest\postgrest.exe أو من PATH
     public string DataDir { get; set; } = "";                      // فاضي = <base>\data\pg

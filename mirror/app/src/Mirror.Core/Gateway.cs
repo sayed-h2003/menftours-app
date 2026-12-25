@@ -7,6 +7,7 @@
 //   GET  /_mirror/status           ⇒ حالة الخدمات (من غير أسرار) + حالة الاتصال net: ok / cloud_down / no_internet / unset (Online.cs) ونصها وسببها
 //   GET  /_mirror/offw/list · POST /_mirror/offw/{cancel,reapply} ⇒ الأوراق المستنية الرفع (رمز مستخدم) — بس لو offlineWrites مفتوح
 //   GET  /_mirror/admin/state · POST /_mirror/admin/{sync,backup,check,restart,shortcuts,autostart,settings,restore,restore/apply} ⇒ (0.3.6) إدارة نسخة الجهاز من جوه البرنامج — للمدير بس (Admin.cs)
+//   (0.3.7) التحويل المحلي (Render.cs): POST /functions/v1/gas {fn: htmlToPdfText|glStmtPdf|…} بيتجاوب عليه من الجهاز بنفس شكل السحابة · POST /_mirror/render {as:pdf|png, html, name} ⇒ {ok, b64, ct, name} · GET /_mirror/render/doc/<id> المستند للـWebView2 المخفي (لمرة واحدة) — المضيف مش موجود ⇒ 503 «غير متاح خارج ويندوز»
 //   (0.3.6) وضع الطوارئ (Emergency.cs): /_mirror/emergency/* للمدير · /functions/v1/{gas,tg,eu} بتتخدم من الجهاز **بس** لما net = cloud_down والوضع مفتوح، وإلا 503 برسالة الحالة (فصحى: «يلزم الاتصال بالإنترنت» ≠ «السحابة لا تستجيب»)
 // كل حاجة على 127.0.0.1 بس + Refuse() قبل أي تنفيذ: Host بمنفذ البوابة (ضد DNS rebinding) · Origin غريب أو طلب جاي من موقع تاني ⇒ 403. مفيش CORS لأي موقع.
 using System.Net;
@@ -46,15 +47,17 @@ public sealed class Gateway : IAsyncDisposable
 
     /// <summary>المفتاح العام المحلي للصفحة (الواجهة محتاجة قيمة) — لوحده ما بيفتحش غير دوال PreLogin.</summary>
     public static string AnonKey(LocalSecrets sec) => LocalJwt.Sign(sec.JwtSecret, "anon", TimeSpan.FromDays(3650));
-    readonly Offw? _offw; readonly AdminApi _admin; readonly Emergency? _em;
+    readonly Offw? _offw; readonly AdminApi _admin; readonly Emergency? _em; readonly LocalRender _render;
     public Gateway(MirrorConfig cfg, LocalSecrets sec, Func<GatewayState> state, Action<string> log, Offw? offw = null, IMirrorHost? host = null, Func<string, Task<bool?>>? dbAdmin = null, Emergency? em = null)
     {
-        _offw = offw; _admin = new AdminApi(cfg, sec, state, log, host, dbAdmin); _em = em;
+        _offw = offw; _admin = new AdminApi(cfg, sec, state, log, host, dbAdmin); _em = em; _render = new LocalRender(cfg, host, log);
         _cfg = cfg; _sec = sec; _anon = AnonKey(sec); _st = state; _log = log;
         _local = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false, AutomaticDecompression = DecompressionMethods.None }) { Timeout = TimeSpan.FromSeconds(120) };
         _cloud = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, AutomaticDecompression = DecompressionMethods.All }) { Timeout = TimeSpan.FromSeconds(120) };
     }
     public int Port => _cfg.Port;
+    /// <summary>(0.3.7) محرك التحويل المحلي — للاختبار وللحالة.</summary>
+    public LocalRender Render => _render;
 
     public async Task StartAsync()
     {
@@ -102,6 +105,8 @@ public sealed class Gateway : IAsyncDisposable
             if (path == "/_mirror/log" && req.Method == "POST") { await PageLog(ctx); return; }
             if (path == "/_mirror/oldbackups") { await OldBackups(ctx); return; }
             if (path.StartsWith("/_mirror/admin/", StringComparison.Ordinal)) { await _admin.HandleAsync(ctx, path); return; }   // (0.3.6) للمدير بس — Admin.cs
+            if (path.StartsWith("/_mirror/render/doc/", StringComparison.Ordinal) && req.Method == "GET") { await RenderDoc(ctx, path[20..]); return; }   // (0.3.7) المستند للـWebView2 المخفي
+            if (path == "/_mirror/render" && req.Method == "POST") { await RenderApi(ctx); return; }   // (0.3.7) صورة/PDF من الجهاز للواجهة مباشرة
             var rest = path.StartsWith("/rest/v1/", StringComparison.Ordinal) ? RestToken(req, path) : null;
             if (rest == "") { res.Headers["Cache-Control"] = "no-store"; await Json(res, 401, new { code = "PGRST301", message = "سجّل الدخول الأول", details = (string?)null, hint = (string?)null }); return; }
             if (path.StartsWith("/_mirror/offw", StringComparison.Ordinal) && _offw is { Active: true }) { await OffwApi(ctx, path); return; }
@@ -114,6 +119,7 @@ public sealed class Gateway : IAsyncDisposable
             if (path.StartsWith("/functions/v1/") || path.StartsWith("/storage/v1/"))
             {
                 var st = _st();
+                if (path == "/functions/v1/gas" && req.Method == "POST" && _render.Available && await RenderGas(ctx)) return;   // (0.3.7) PDF من الجهاز — تعذّر ⇒ السحابة لو متصلة وإلا 503 برسالة
                 if (path == "/functions/v1/app" && req.Query.ContainsKey("v") && (!st.Online || _cfg.CloudUrl.Length == 0))
                 { await Json(res, 200, new { v = HtmlVersion(), min = "", local = true }); return; }   // الواجهة بتسأل رقم الإصدار عند الإقلاع — أوفلاين: إصدار الملف المحلي
                 if (!st.Online || _cfg.CloudUrl.Length == 0)
@@ -243,6 +249,48 @@ public sealed class Gateway : IAsyncDisposable
         await Json(res, 404, new { ok = false });
     }
 
+    // ── (0.3.7) التحويل المحلي (Render.cs) ──
+    /// <summary>المستند اللي الـWebView2 المخفي هيفتحه: لمرة واحدة، روابط الخطوط/الـCDN متبدّلة بالنسخ المحلية ⇒ شغال أوفلاين.</summary>
+    async Task RenderDoc(HttpContext ctx, string id)
+    {
+        var res = ctx.Response; res.Headers["Cache-Control"] = "no-store";
+        var html = Regex.IsMatch(id, @"^[0-9a-f]{32}$") ? _render.TakeDoc(id) : null;
+        if (html == null) { res.StatusCode = 404; await res.WriteAsync("no doc"); return; }
+        res.ContentType = "text/html; charset=utf-8"; await res.WriteAsync(Cdn(html, _cfg.LocalUrl.TrimEnd('/') + "/vendor/"));
+    }
+    /// <summary>POST /_mirror/render {as, html, name, width, scale} برمز مستخدم ⇒ {ok, b64, ct, name} (شكل renderDoc في دالة gas) · تعذّر ⇒ 503 {ok:false, error}.</summary>
+    async Task RenderApi(HttpContext ctx)
+    {
+        var res = ctx.Response; res.Headers["Cache-Control"] = "no-store";
+        if (!User(ctx.Request, out _)) { await Json(res, 401, new { ok = false, error = "سجّل الدخول أولاً." }); return; }
+        if (!_render.Available) { await Json(res, 503, new { ok = false, error = LocalRender.Unavailable, local = false }); return; }
+        RenderJob? job; try { using var d = await JsonDocument.ParseAsync(ctx.Request.Body, default, ctx.RequestAborted); job = LocalRender.Parse(d.RootElement); } catch (JsonException) { job = null; }
+        if (job == null) { await Json(res, 400, new { ok = false, error = "طلب غير صالح: html مطلوب" }); return; }
+        var r = await _render.RenderAsync(job, ctx.RequestAborted);
+        if (!r.Ok) { await Json(res, 503, new { ok = false, error = LocalRender.FailedMsg, why = r.Err, local = true }); return; }
+        await Json(res, 200, new { ok = true, b64 = Convert.ToBase64String(r.Bytes), ct = r.Ct, name = job.Name + (job.As == "png" ? ".png" : ".pdf"), size = r.Bytes.Length, ms = r.Ms, via = "mirror" });
+    }
+    /// <summary>نداء الواجهة المعتاد لدالة gas {fn, args:[html, name]} لدوال PDF ⇒ نفس رد السحابة {ok, d:{success, pdfBase64, fileName}} من الجهاز.
+    /// true = الرد خلص هنا · false = مش طلب تحويل (أو تعذّر والسحابة متصلة ⇒ يكمّل للسحابة زي الأول، والجسم اترجع لأوله).</summary>
+    async Task<bool> RenderGas(HttpContext ctx)
+    {
+        var req = ctx.Request; if (!User(req, out _)) return false;
+        req.EnableBuffering(8 << 20); JsonDocument body;
+        try { body = await JsonDocument.ParseAsync(req.Body, default, ctx.RequestAborted); } catch (JsonException) { req.Body.Position = 0; return false; }
+        using (body)
+        {
+            req.Body.Position = 0; var b = body.RootElement;
+            if (b.ValueKind != JsonValueKind.Object || !b.TryGetProperty("fn", out var fnj) || fnj.ValueKind != JsonValueKind.String || !LocalRender.IsPdfFn(fnj.GetString()!)) return false;
+            if (!b.TryGetProperty("args", out var args) || args.ValueKind != JsonValueKind.Array || args.GetArrayLength() < 1 || args[0].ValueKind != JsonValueKind.String || args[0].GetString()!.Trim().Length == 0) return false;
+            var html = args[0].GetString()!; var name = LocalRender.CleanName(args.GetArrayLength() > 1 && args[1].ValueKind == JsonValueKind.String ? args[1].GetString() : null, fnj.GetString() == "htmlToPdfText" ? "مستند" : "كشف حساب");
+            var r = await _render.RenderAsync(new RenderJob("pdf", html, name, LocalRender.Landscape(html), 900, 3), ctx.RequestAborted);
+            var res = ctx.Response; res.Headers["Cache-Control"] = "no-store";
+            if (r.Ok) { await Json(res, 200, new { ok = true, d = new { success = true, ok = true, local = true, fileId = "", downloadUrl = "", pdfBase64 = Convert.ToBase64String(r.Bytes), fileName = name, via = "mirror" }, runs = 0, ms = r.Ms }); return true; }
+            var st = _st(); if (st.Online && _cfg.CloudUrl.Length > 0) { _log("التحويل المحلي تعذّر ⇒ السحابة (" + r.Err + ")"); return false; }   // المسار القديم بالظبط
+            await Json(res, 503, new { ok = false, offline = true, local = true, error = LocalRender.FailedMsg, msg = LocalRender.FailedMsg, why = r.Err, net = OnlineMonitor.Key(st.Net) }); return true;
+        }
+    }
+
     // سبب رجوع أي نداء في الصفحة (local.js): اسم الدالة وكود الخطأ بس، وبحد 300 سطر في اليوم
     int _plN; DateTime _plDay;
     async Task PageLog(HttpContext ctx)
@@ -260,7 +308,7 @@ public sealed class Gateway : IAsyncDisposable
     object Status()
     {
         var s = _st();
-        return new { ok = true, app = "SmartManagerMirror", ver = MirrorConfig.Version, mode = _cfg.Mode, online = s.Online, net = OnlineMonitor.Key(s.Net), netText = OnlineMonitor.Text(s.Net), netWhy = s.NetWhy, pg = s.PgUp, postgrest = s.PostgrestUp, updateNote = s.UpdateNote, sqlFailed = s.SqlFailed, lastSync = s.LastSync, lastBackup = s.LastBackup, htmlVer = HtmlVersion(), rights = s.RightsKnown, note = s.Note, url = _cfg.LocalUrl, emergency = _em?.Status(s) };
+        return new { ok = true, app = "SmartManagerMirror", ver = MirrorConfig.Version, mode = _cfg.Mode, online = s.Online, net = OnlineMonitor.Key(s.Net), netText = OnlineMonitor.Text(s.Net), netWhy = s.NetWhy, pg = s.PgUp, postgrest = s.PostgrestUp, updateNote = s.UpdateNote, sqlFailed = s.SqlFailed, lastSync = s.LastSync, lastBackup = s.LastBackup, htmlVer = HtmlVersion(), rights = s.RightsKnown, note = s.Note, url = _cfg.LocalUrl, emergency = _em?.Status(s), render = _render.Status() };
     }
     static async Task Json(HttpResponse res, int status, object o)
     {
@@ -278,16 +326,16 @@ public sealed class Gateway : IAsyncDisposable
         {
             var act = _offw is { Active: true }; if (_html.Length > 0 && fi.LastWriteTimeUtc == _htmlMtime && act == _htmlOffw) return; _htmlOffw = act;
             var raw = File.ReadAllText(p, Encoding.UTF8);
-            _html = PrepareHtml(raw, _cfg.LocalUrl, _anon, act, _em != null); _htmlB = Encoding.UTF8.GetBytes(_html); _htmlMtime = fi.LastWriteTimeUtc;
+            _html = PrepareHtml(raw, _cfg.LocalUrl, _anon, act, _em != null, _render.Available); _htmlB = Encoding.UTF8.GetBytes(_html); _htmlMtime = fi.LastWriteTimeUtc;
             var m = Regex.Match(raw, "var (?:CLIENT_)?APP_VERSION = \"([0-9.]+)\""); _htmlVer = m.Success ? m.Groups[1].Value : "";
             _log("الواجهة: " + fi.Name + " (" + (fi.Length / 1024) + " KB، إصدار " + _htmlVer + ") اتجهّزت للعرض المحلي");
         }
     }
     /// <summary>نفس حقنة دالة Edge «app» (قبل أول &lt;title&gt; بس — زي String.replace في JS) + تبديل روابط الـCDN بالنسخ المحلية.</summary>
-    public static string PrepareHtml(string html, string localUrl, string anonJwt, bool offw = false, bool em = false)
+    public static string PrepareHtml(string html, string localUrl, string anonJwt, bool offw = false, bool em = false, bool render = false)
     {
         var pub = JsonSerializer.Serialize(new { url = localUrl.TrimEnd('/'), anon = anonJwt }, new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }).Replace("<", "\\u003c");
-        var inj = "<script>window.__SUPA_PUB=" + pub + ";window.__AS_EXEC__=\"\";window.__MIRROR_LOCAL__=true;</script>" + LocalInject + (offw ? "<script src=\"/_mirror/offw.js\"></script>" : "") + (em ? "<script src=\"/_mirror/emergency.js\"></script>" : "");
+        var inj = "<script>window.__SUPA_PUB=" + pub + ";window.__AS_EXEC__=\"\";window.__MIRROR_LOCAL__=true;" + (render ? "window.__MIRROR_RENDER__=true;" : "") + "</script>" + LocalInject + (offw ? "<script src=\"/_mirror/offw.js\"></script>" : "") + (em ? "<script src=\"/_mirror/emergency.js\"></script>" : "");
         var i = html.IndexOf("<title>", StringComparison.Ordinal);
         html = i >= 0 ? html[..i] + inj + html[i..] : inj + html;
         var v = localUrl.TrimEnd('/') + "/vendor/";
@@ -297,7 +345,7 @@ public sealed class Gateway : IAsyncDisposable
             .Replace("function stormMark(why) {", "function stormMark(why) { if (window.__MIRROR_LOCAL__) return;")   // «التهدئة» بتحمي السحابة من الزحمة — القاعدة هنا على الجهاز
             , v);
     }
-    static string Cdn(string html, string v) => html
+    public static string Cdn(string html, string v) => html
             .Replace("https://cdn.jsdelivr.net/npm/", v + "jsdelivr/")
             .Replace("https://cdnjs.cloudflare.com/ajax/libs/", v + "cdnjs/")
             .Replace("https://fonts.googleapis.com/css2?", v + "fonts/css2?")

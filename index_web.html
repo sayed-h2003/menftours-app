@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V4.959  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V4.960  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -16661,7 +16661,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "4.959";
+var CLIENT_APP_VERSION = "4.960";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -32965,6 +32965,9 @@ function _sliceCanvasToPngFiles_(full, fileNameBase, cb) {
 // _captureElementAsPngFiles_ المُثبَت عمليًا بالفعل للوحة الإحصائيات ودمج التسكين — نبني عنصراً
 // مخفياً بنفس الصفحة الحالية، نضع فيه محتوى التقرير، ثم نلتقطه بنفس الدالة الموثوقة تماماً.
 function _exportFullHtmlAsImage_(fullHtml, fileNameBase, cb, opts) {
+  // (V4.960) داخل نسخة الجهاز (Windows 0.3.7): الصورة من محرك البرنامج (local.js: __MIRR_PNG_FILES__) ⇒ نفس cb(files)؛ تعذّر ⇒ html2canvas زي الأول. الإيقاف: localStorage.v960_off_lrender='1'
+  if (typeof window.__MIRR_PNG_FILES__ === 'function' && !(opts && opts.noLocal)) { var lr960 = true; try { lr960 = localStorage.getItem('v960_off_lrender') !== '1'; } catch (eL) {}
+    if (lr960) { window.__MIRR_PNG_FILES__(fullHtml, fileNameBase, opts).then(function (files) { cb(files); }, function () { _exportFullHtmlAsImage_(fullHtml, fileNameBase, cb, Object.assign({}, opts || {}, { noLocal: true })); }); return; } }
   var _cssW = (opts && opts.cssWidth) || 1600;
   // 🛡️ (V4.110) غلاف بارتفاع صفر و overflow:hidden عند إحداثيات طبيعية (0,0) — لا نُبعد العنصر
   // لآلاف البكسل خارج الشاشة (إحداثيات متطرفة قد تُربك حساب مواضع foreignObjectRendering في بعض
@@ -95706,6 +95709,8 @@ function hbnBalOut_(what, kind, btn) {
 // (V4.949) إيقاف نافذة الاختيار بعد تجهيز صورة كشف عملاء العمرة: localStorage.v949_off_accimgask='1' ⇒ تنزيل + نسخ تلقائي كالسابق
 function _accImgAskOff_() { try { return localStorage.getItem('v949_off_accimgask') === '1'; } catch (e) { return false; } }
 function hbnImg4k_(docHtml, name, btn, opts) {
+  // (V4.960) داخل نسخة الجهاز (Windows 0.3.7): الصورة من محرك البرنامج نفسه (WebView2) — local.js بيعرّف __MIRR_PNG__ وبيرجع هنا بـ noLocal لو تعذّر. الإيقاف: localStorage.v960_off_lrender='1'
+  if (typeof window.__MIRR_PNG__ === 'function' && !(opts && opts.noLocal)) { var lr960 = true; try { lr960 = localStorage.getItem('v960_off_lrender') !== '1'; } catch (eL) {} if (lr960) return window.__MIRR_PNG__(docHtml, name, btn, opts); }
   var ask = !!(opts && opts.ask && typeof _imageActionSheet_ === 'function');
   var h2c = window.__h2cStandalone || window.html2canvas; if (!h2c) return showToast('مكتبة الصور لم تُحمَّل', true);
   try { btn.disabled = true; } catch (e) {} showToast(ask ? '⏳ جارٍ تجهيز الصورة…' : '⏳ جارٍ تجهيز صورة 4K…');

@@ -2,6 +2,7 @@
 // نفس أسلوب برنامج التوقيع (signer/src/SmartSigner.App/Program.cs): WinForms بس، Mutex نسخة واحدة، RightToLeft، كحلي/دهبي، DPAPI للأسرار.
 // (0.3.4) أيقونتين: SmartManagerMirror.exe --app = نافذة البرنامج مباشرة (أي مستخدم) · من غير وسائط = الإعدادات ولوحة الحالة (أول مرة بس) — Mirror.Core/Launch.cs
 // (0.3.6) الإعدادات من جوه البرنامج: MainForm بينفّذ IMirrorHost (Mirror.Core/Admin.cs) ⇒ البوابة بتنفّذ أوامر «🖥️ نسخة الجهاز» (للمدير) في نفس العملية زي زراير اللوحة — واللوحة دي فضلت للتجهيز الأول
+// (0.3.7) التحويل المحلي: MainForm بينفّذ IMirrorHost.CanRender/RenderAsync عبر RenderEngine.cs (WebView2 مخفي) ⇒ PDF/الصورة من الجهاز لما الصفحة من البوابة المحلية (Mirror.Core/Render.cs)
 // (0.3.5) تلات حالات اتصال (Mirror.Core/Online.cs: ok · cloud_down · no_internet): نص الشريط من OnlineMonitor.Text، ونافذة البرنامج بتتحوّل لوحدها لنسخة الجهاز لما السحابة ما تردش وبترجع لوحدها — في وضع --app كمان
 // (0.1.0 · المرحلة 1) قراءة فقط: Postgres محمول + PostgREST + البوابة ⇒ الواجهة زي ما هي أوفلاين · مزامنة ليلية من bak.delta · نسخة يومية pg_dump
 //   untested-here: المشروع ده بيتبني على ويندوز (أو بـ SDK مايكروسوفت على لينكس) — المنطق كله في Mirror.Core واتبنى واتاختبر على لينكس.
@@ -269,6 +270,7 @@ sealed class MainForm : Form, IMirrorHost
     readonly System.Windows.Forms.Timer _verTimer = new() { Interval = 10 * 60 * 1000 };   // فحص إصدار السحابة مقابل الواجهة المحلية كل 10 دقايق
     readonly PostgresService _pg; readonly PostgrestService _pr; readonly OnlineMonitor _online; Gateway? _gw; Scheduler? _sched; readonly GatewayState _state = new();
     readonly Button _bStart, _bStop, _bOpen; readonly string _logPath; AppWindow? _appWin; EventWaitHandle? _showEv, _appEv;
+    RenderEngine? _render; readonly bool _canRender = RenderEngine.Supported(); readonly object _rlk = new();   // (0.3.7) محرك التحويل المحلي (RenderEngine.cs) — بيتعمل عند أول طلب
 
     public MainForm(MirrorConfig cfg, bool startHidden, bool appMode = false)
     {
@@ -570,7 +572,7 @@ sealed class MainForm : Form, IMirrorHost
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
         if (!_quit && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); _tray.ShowBalloonTip(3000, Theme.Name, "البرنامج لسه شغال جنب الساعة — المزامنة الليلية والنسخة اليومية بيشتغلوا من هنا.", ToolTipIcon.Info); return; }
-        _quit = true; _t.Stop(); _verTimer.Stop(); _tray.Visible = false; try { _appWin?.Close(); } catch { } CloseSplash(); Hide(); _online.Dispose();
+        _quit = true; _t.Stop(); _verTimer.Stop(); _tray.Visible = false; try { _appWin?.Close(); } catch { } try { _render?.Dispose(); } catch { } CloseSplash(); Hide(); _online.Dispose();
         // على خيط تاني: الانتظار على خيط النافذة نفسه كان بيقفل على بعضه (deadlock) ⇒ postgres كان بيفضل شغال بعد الخروج
         try { Task.Run(StopServicesAsync).Wait(45000); } catch { }
         base.OnFormClosing(e);
@@ -596,6 +598,9 @@ sealed class MainForm : Form, IMirrorHost
     bool IMirrorHost.AutoStartOn => WinReg.AutoStartOn;
     void IMirrorHost.SaveSecrets() => SaveSecrets();
     bool IMirrorHost.Busy => _syncing == 1;
+    // (0.3.7) التحويل المحلي: Render.cs (البوابة) بيسلسل ويحدّد المهلة؛ هنا WebView2 المخفي على خيط الواجهة
+    bool IMirrorHost.CanRender => _canRender;
+    Task<byte[]?> IMirrorHost.RenderAsync(RenderJob job, string docUrl, CancellationToken ct) { lock (_rlk) _render ??= new RenderEngine(_cfg, this, Log); return _render.RenderAsync(job, docUrl, ct); }
     async Task<BackupService.RestoreInfo> IMirrorHost.RestorePreviewAsync(string file)
     {
         if (!_pg.Up) return new(false, "شغّل الخدمات أولاً.", 0, 0);

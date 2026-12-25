@@ -5,7 +5,9 @@
 //    جلسة منتهية ⇒ شاشة الدخول (أونلاين Apps Script هو اللي بيقولها، ومن غيره البرنامج كان بيفضل مفتوح وكل القراءات واقعة)
 (function () {
   try { Object.defineProperty(navigator, 'onLine', { configurable: true, get: function () { return true; } }); } catch (e) {}
-  try { localStorage.setItem('v893_off_shed', '1'); localStorage.setItem('pdf_local_on', '1'); } catch (e) {}   // والـPDF بيتعمل في المتصفح (محوّل الخادم مش هنا)
+  // (0.3.7) PDF/الصورة: محرك الجهاز (WebView2 مخفي في البرنامج — Render.cs) لو موجود ومفتاحه مش مقفول ⇒ نفس نداء السحابة (/functions/v1/gas) بيتجاوب عليه محلياً؛
+  //   غير كده (لينكس/مفتاح v960_off_lrender) ⇒ زي الأول: PDF صور صفحات في المتصفح (pdf_local_on)
+  var LR = false; try { LR = window.__MIRROR_RENDER__ === true && localStorage.getItem('v960_off_lrender') !== '1'; localStorage.setItem('v893_off_shed', '1'); if (LR) localStorage.removeItem('pdf_local_on'); else localStorage.setItem('pdf_local_on', '1'); } catch (e) {}
   var F = window.fetch, last = null, by = {}, seen = {}, dead = {}, resuming = false, SESS = 'جلسة غير صالحة أو منتهية', CFG = /^(55000|0A000|42501|42P01|42883|PGRST\d+)$/;
   // أكواد وأسماء دوال بس؛ نص الخطأ لأكواد الإعداد وحدها، ومن غير أرقام ولا اللي بين الأقواس
   function clean(m) { return String(m || '').replace(/[«"'][^»"']*[»"']/g, '«…»').replace(/\S+@\S+/g, '…').replace(/[0-9٠-٩]{2,}/g, '#').slice(0, 110); }
@@ -88,6 +90,37 @@
     if (!READ.test(fn) || !window.__gasLocal || !TOK || expired()) { bad(); return; }
     window.__gasLocal.run({ fn: fn, args: a, raw: false, url: pub.url, anon: pub.anon, token: TOK, timeout: 60000, roRpc: /^rpc\/(aud_head|aud_page|aud_verify|ai_chat_list|ai_chat_get)$/ }).then(ok, bad);
   };
+  // ── (0.3.7) الصورة من محرك الجهاز: hbnImg4k_/_exportFullHtmlAsImage_ في الواجهة بينادوا دول لو موجودين (داخل نسخة الجهاز بس) — تعذّر ⇒ html2canvas زي الأول
+  function pngLocal(html, name, w, sc) {
+    if (!LR || !TOK || expired()) return Promise.reject(new Error('local render off'));
+    return F.call(window, '/_mirror/render', { method: 'POST', headers: { Authorization: 'Bearer ' + TOK, 'Content-Type': 'application/json' }, body: JSON.stringify({ as: 'png', html: String(html), name: String(name || 'صورة'), width: w, scale: sc }) })
+      .then(function (r) { return r.json().then(function (j) { return { st: r.status, j: j || {} }; }); })
+      .then(function (x) { if (x.st !== 200 || !x.j.ok || !x.j.b64) throw new Error((x.j && (x.j.why || x.j.error)) || ('http ' + x.st)); var bin = atob(x.j.b64), u8 = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i); return new Blob([u8], { type: 'image/png' }); });
+  }
+  if (LR) {
+    // كشوف الفنادق (hbnImg4k_): صورة واحدة بعرض W×مقياس 3840/W (زي 4K بتاعت الواجهة) ⇒ نفس المخرجات: نافذة الخيارات (ask) أو تنزيل + نسخ للحافظة
+    window.__MIRR_PNG__ = function (docHtml, name, btn, opts) {
+      opts = opts || {}; var W = opts.w || 1100, sc = Math.min(4, Math.max(1, Math.round(3840 / W * 100) / 100)), back = function (e) { log('render:png', String((e && e.message) || e)); try { if (typeof window.hbnImg4k_ === 'function') window.hbnImg4k_(docHtml, name, btn, Object.assign({}, opts, { noLocal: true })); } catch (e2) {} };
+      try { btn.disabled = true; } catch (e) {} if (typeof showToast === 'function') showToast('⏳ جارٍ تجهيز الصورة من الجهاز…');
+      var clipRes = null, clipP = new Promise(function (res) { clipRes = res; }), clipOk = false, clipDone = Promise.resolve();
+      try { if (!opts.ask && navigator.clipboard && window.ClipboardItem) clipDone = navigator.clipboard.write([new ClipboardItem({ 'image/png': clipP })]).then(function () { clipOk = true; }, function () {}); } catch (eC) {}
+      return pngLocal(docHtml, name, W, sc).then(function (bl) {
+        try { btn.disabled = false; } catch (e) {} try { clipRes(bl); } catch (e) {}
+        var base = String(name || 'تقرير').replace(/[\\/:*?"<>|]+/g, ' '), f = (typeof File === 'function') ? new File([bl], base + '.png', { type: 'image/png' }) : null, dims = Math.round(W * sc) + 'px';
+        try { window.__hbnImg4kLast = { n: 1, dims: [dims], notes: ['من الجهاز'], blobs: [bl], local: true }; } catch (eL) {}
+        if (opts.ask && f && typeof _imageActionSheet_ === 'function') { _imageActionSheet_([f], { dims: dims, seq: true }); return; }
+        return Promise.race([clipDone, new Promise(function (r) { setTimeout(r, 3000); })]).then(function () {
+          var u = URL.createObjectURL(bl), a = document.createElement('a'); a.href = u; a.download = base + '.png'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(u); }, 10000);
+          if (typeof showToast === 'function') showToast(clipOk ? '✅ تم تنزيل الصورة ونسخها إلى الحافظة' : '✅ تم تنزيل الصورة');
+        });
+      }, function (e) { try { clipRes(new Blob([], { type: 'image/png' })); } catch (e3) {} try { btn.disabled = false; } catch (e4) {} back(e); });
+    };
+    // كشف حساب العميل وتقارير الحسابات (_exportFullHtmlAsImage_): ملفات ⇒ نفس cb(files)
+    window.__MIRR_PNG_FILES__ = function (fullHtml, fileNameBase, opts) {
+      var W = (opts && opts.cssWidth) || 960, sc = Math.min(4, Math.max(1, (opts && opts.fixedScale) || 3));
+      return pngLocal(fullHtml, fileNameBase, W, sc).then(function (bl) { var nm = String(fileNameBase || 'تقرير').replace(/[\\/:*?"<>|]+/g, ' ') + '.png'; return [typeof File === 'function' ? new File([bl], nm, { type: 'image/png' }) : bl]; });
+    };
+  }
   // ── (0.3.4) شريط حالة الاتصال جوه الصفحة: بيفرّق «مفيش إنترنت» عن «النت شغال والسحابة/القاعدة مش بترد» (Online.cs عبر /_mirror/status)
   //    بيظهر بس في الحالتين دول (مش في الوضع المحلي الاختياري ولا لما السحابة شغالة)، وبيختفي لوحده أول ما الحالة ترجع ok. ما بيلمسش أي قراية.
   (function () {

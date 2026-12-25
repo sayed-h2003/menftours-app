@@ -31,6 +31,10 @@ public interface IMirrorHost
     /// <summary>بعد التأكيد: القاعدة المسترجعة تبقى هي الحالية.</summary>
     Task<(bool ok, string msg)> RestoreApplyAsync();
     bool Busy { get; }
+    /// <summary>(0.3.7) محرك التحويل المحلي (WebView2 مخفي في Mirror.App) موجود؟ الافتراضي لأ ⇒ Mirror.Host (لينكس) بيرد 503 «غير متاح خارج ويندوز» (Render.cs).</summary>
+    bool CanRender => false;
+    /// <summary>(0.3.7) يفتح docUrl (المستند من البوابة نفسها، لمرة واحدة) ويرجّع بايتات PDF أو PNG حسب job.As — null/استثناء/إلغاء = تعذّر.</summary>
+    Task<byte[]?> RenderAsync(RenderJob job, string docUrl, CancellationToken ct) => Task.FromResult<byte[]?>(null);
 }
 
 public sealed class AdminApi
