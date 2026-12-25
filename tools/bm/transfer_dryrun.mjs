@@ -640,6 +640,19 @@ async function scenario(name, sc, env, check) {
   await scenario('الصفحة بتسيب الدخول بعد 5 ث من رد success ⇒ دخول عادي من غير إعادة', { mode: 'benef', slowHome: 5000 }, { BM_TF_SUBMIT: '1', ...EP }, ({ f, rep, st }) => {
     ok(f.p_st === 'ok' && rep.login.st === 'ok' && !rep.login.retry && st.auths === 1, 'استنى لحد ما الصفحة اتغيّرت (' + JSON.stringify(rep.login) + ')');
   });
+  // ═══ (V4.954 · bnk954) ⚡ من غير نوم ثابت ⇒ الشاشات البطيئة/الناقصة ما بتعملش سباق ═══
+  const good = ({ st, f, rep, states }, why) => { ok(f.p_st === 'ok' && rep.tx.st === 'submitted' && JSON.stringify(states) === '["otp_wait","submitted"]' && st.uiSubmits === 1 && st.uiOtp === T.otp, why + ' (' + f.p_stop + ' ' + (rep.tx || {}).why + ')');
+    const d = rep.dry || {}; ok(d.tm && ['login', 'fill', 'review', 'code', 'user', 'after'].every((k) => typeof d.tm[k] === 'number'), 'توقيت المراحل: ' + JSON.stringify(d.tm) + ' ' + JSON.stringify(d.fw || {})); };
+  await scenario('⚡ (954) كل شاشة بتتأخر 2.5 ث ⇒ تقديم عادي', RC({ slow: 2500 }), SUBENV, (x) => good(x, 'submitted'));
+  await scenario('⚡ (954) قايمة المستفيدين جت ناقصة والمطلوب ظهر بعد 2.5 ث ⇒ المستفيد الصح', RC({ slowPart: 2500 }), SUBENV, (x) => { good(x, 'submitted');
+    const br = (x.rep.dry || {}).benef_rec || {}; ok(br.st === 'ok' && br.how === 'tail', 'الاختيار بآخر 4 (' + JSON.stringify(br) + ')'); });
+  await scenario('⚡ (954) المراجعة ظهرت فاضية والبيانات بعد 700ms ⇒ استنى المبلغ', RC({ slowRv: 700 }), SUBENV, (x) => good(x, 'submitted'));
+  await scenario('⚡ (954) المراجعة فاضلة فاضية ⇒ وقوف قبل التأكيد (الفحص ما اتغيّرش)', RC({ slowRv: 600000 }), SUBENV, ({ st, rep }) => ok(rep.tx.st === 'failed' && !st.uiSubmits && !/ok1|final/.test(tr(st)), 'وقف: ' + rep.tx.why + ' (' + tr(st) + ')'));
+  await scenario('⚡ (954) خانات الرمز بتترسم واحدة واحدة ⇒ الستة اتملوا', RC({ slowOtp: 200, otpKeys: true }), SUBENV, (x) => { good(x, 'submitted'); ok(x.rep.tx.otp_field === 'boxes:6' && x.rep.tx.otp_filled === 6, x.rep.tx.otp_field + '/' + x.rep.tx.otp_filled); });
+  await scenario('⚡ (954) حفظ المستفيدين بطيء (25 ث) ⇒ خلص قبل طلب الرمز', { ...RC({}), storeMs: 25000 }, SUBENV, (x) => { good(x, 'submitted'); ok(x.st.storeAt && x.st.states[0].at >= x.st.storeAt, 'otp_wait بعد الحفظ'); });
+  await scenario('⚡ (954) البنك المحلي وكل شاشة بتتأخر 2.5 ث ⇒ تقديم عادي', AX({ slow: 2500 }), AENV, (x) => good(x, 'submitted'));
+  await scenario('⚡ (954) الموقع بيبعت طلبات طول الوقت (networkidle ما بيحصلش) ⇒ تقديم عادي', RC({ chat: true, slow: 600 }), SUBENV, (x) => good(x, 'submitted'));
+  await scenario('⚡ (954) BM_TF_FAST=0 ⇒ الانتظارات القديمة ونفس النتيجة', RC({}), { ...SUBENV, BM_TF_FAST: '0' }, (x) => { good(x, 'submitted'); ok(!x.rep.dry.fw, 'السريع مقفول'); });
   console.log('▶ (929b) رد success والصفحة فضلت على الدخول مرة ⇒ خروج + محاولة تانية واحدة ⇒ دخل');
   { const m = await startTransferMock({ mode: 'benef', stayOnLogin: 1 }); const r = await run(m.port, { BM_TF_SUBMIT: '1', ...EP, BM_TF_RETRY_MS: '500' }); await m.close();
     const f = m.st.finish || {}, rep = f.p_report || {};

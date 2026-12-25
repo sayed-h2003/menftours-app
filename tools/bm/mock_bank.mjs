@@ -502,6 +502,7 @@ function renderFormV2(app) {
 //   الخروج #logout-btn «الخروج» ⇒ #conf-logout-btn «نعم ، أريد الخروج»
 //  خيارات: beneNoIds (صفوف المستفيدين من غير account-number-lbl) · beneSearchOnly (المستفيد بيظهر بالبحث بس) · nowPre (الان مختار أصلاً)
 function renderReal(app, p) {
+  if ((window.__sub || {}).chat && !window.__chat) window.__chat = setInterval(() => { fetch('/bm/assets/tick.svg').catch(() => {}); }, 350);   // (bnk954) موقع «بيتكلم» طول الوقت ⇒ networkidle عمره ما بيحصل
   const SR = window.__sub || {}, H = (id) => document.getElementById(id);
   const trace = (k) => fetch('/api/corporate/trace/' + k, { headers: { Authorization: 'Bearer ' + tok() } }).catch(() => {});
   app.innerHTML = '<header><h1>الرئيسية</h1><button id="logout-btn" type="button" aria-label="الخروج">الخروج</button> <span id="transfers-icon" role="button" tabindex="0">التحويلات</span></header><div id="trxnav"></div><main id="mainR"></main>';
@@ -513,8 +514,10 @@ function renderReal(app, p) {
       H('trx-item-nav-divtransfer-inside-bm').onclick = () => go('/bm/transfers/transfers-inside-bm/bank');
       H('trx-item-nav-divtransfers-outside-bm-bank-account').onclick = () => trace('nav-ach'); }, 800);
   };
-  if (p === '/bm/transfers/transfers-inside-bm/bank') return realForm(H('mainR'), SR, H, trace);
-  if (p === '/bm/transfers/outside-bm/bank') return realForm(H('mainR'), SR, H, trace, true);   // (ach949) شكل تجربة #612
+  // (bnk954) slow = كل شاشة بتتأخر المدة دي (ms) · slowPart = قايمة المستفيدين بتيجي ناقصة الأول والمطلوب بعدها · slowOtp = خانات الرمز بتترسم واحدة واحدة · slowRv = المراجعة بتبان فاضية (الزرار ظاهر) والبيانات بعدها
+  const lateForm = (ac) => (SR.slow ? void setTimeout(() => realForm(H('mainR'), SR, H, trace, ac), SR.slow) : realForm(H('mainR'), SR, H, trace, ac));
+  if (p === '/bm/transfers/transfers-inside-bm/bank') return lateForm();
+  if (p === '/bm/transfers/outside-bm/bank') return lateForm(true);   // (ach949) شكل تجربة #612
   api('GET', '/api/corporate/user/profile');
   api('POST', '/api/corporate/outside-transfer/ipn/calculateSwiftFees', { amount: 1 });   // لازم يتمنع
   setTimeout(() => api('POST', '/api/corporate/inside-transfer/dry-ibm', { amount: 1 }), 1500);
@@ -596,6 +599,7 @@ function realForm(main, SR, H, trace, AC) {
     if (NW.dropAcct) H('amount').addEventListener('change', () => { H('accountNumber').value = ''; });
   }
   let mode = '', accs = [], bens = [];
+  const slowed = (j) => (SR.slow ? new Promise((r) => setTimeout(() => r(j), SR.slow)) : j);
   const panel = (on) => { H('spR').style.display = on ? 'block' : 'none'; H('bkR').style.display = on ? 'block' : 'none'; if (!on) H('from-account-list-search-input').value = ''; };
   H('legacy-side-panel-close').onclick = () => panel(false);
   const mask = (no) => String(no).slice(0, 4) + ' **** **** ' + String(no).slice(-4);
@@ -607,11 +611,12 @@ function realForm(main, SR, H, trace, AC) {
   };
   H('from-account-list-search-input').addEventListener('input', drawL);
   H('trx-btn-select-credit-acc').onclick = () => { mode = 'a'; H('spT').textContent = 'من'; panel(true);
-    api('GET', '/api/corporate/account/debit-account-summary/7712345').then((j) => { accs = j.data || []; drawL(); }); };
+    api('GET', '/api/corporate/account/debit-account-summary/7712345').then(slowed).then((j) => { accs = j.data || []; drawL(); }); };
   H('spL').addEventListener('click', (e) => { if (mode !== 'a') return; const r = e.target.closest('.acc-item'); if (!r) return; sel.a = accs[+r.dataset.k].accountNumber; window.__accSel = sel.a; H('asel').textContent = SR.acctHide ? '' : mask(sel.a); panel(false); });
   H('trx-btn-select-debit-acc').onclick = () => { mode = 'b'; H('spT').textContent = 'المستفيدين'; panel(true);
-    api('GET', '/api/corporate/non-financial/beneficiaries/transfer/7712345').then((j) => {
-      bens = [{ nm: 'مورد تاني', no: '1002003001234' }, { nm: 'شركة النقل', no: '1002003005678' }].concat(((AC ? j.achBeneficiaries : j.wibBeneficiaries) || []).map((b) => ({ nm: b.beneficiaryNickName || b.beneficiaryName, no: String(b.beneficiaryAccountNumber), hidden: true }))); drawL(); }); };
+    api('GET', '/api/corporate/non-financial/beneficiaries/transfer/7712345').then(slowed).then((j) => {
+      if (SR.slowPart) setTimeout(() => { bens = SR.partAll; drawL(); }, SR.slowPart);
+      bens = [{ nm: 'مورد تاني', no: '1002003001234' }, { nm: 'شركة النقل', no: '1002003005678' }].concat(((AC ? j.achBeneficiaries : j.wibBeneficiaries) || []).map((b) => ({ nm: b.beneficiaryNickName || b.beneficiaryName, no: String(b.beneficiaryAccountNumber), hidden: true }))); if (SR.slowPart) { SR.partAll = bens; bens = bens.slice(0, 2); } drawL(); }); };
   // الصف بيختار على pointerdown والدرج بيتقفل فوراً (الضغطة نفسها ما بتوصلش لأي عنصر — زي اللي حصل في التسجيل)
   H('spL').addEventListener('pointerdown', (e) => { if (mode !== 'b') return; const r = e.target.closest('.bene-item'); if (!r) return; const b = bens[+r.dataset.k]; sel.b = b; window.__benSel = b.nm + ' ****' + b.no.slice(-4); H('bsel').textContent = window.__benSel; panel(false); if (SR.benReset) otherAcc(); });
   const fErr = (on) => { let e = document.querySelector('.d5 .error-message'); if (on && !e) document.querySelector('.d5').insertAdjacentHTML('beforeend', '<div class="error-message">هذا الحقل مطلوب</div>'); if (!on && e) e.remove(); };
@@ -653,18 +658,20 @@ function realForm(main, SR, H, trace, AC) {
           if (!r.ok) { H('rmsg').innerHTML = '<div role="alert" class="alert">' + (x.message || 'خطأ') + '</div>'; return; }
           R.innerHTML = '<h3>تم تقديم التحويل بنجاح</h3><p>في انتظار موافقة الأدمن</p><p>رقم المرجع: ' + (x.transferId || '') + '</p><label id="bm-stepper-close-btn-label">اغلاق</label>'; H('bm-stepper-close-btn-label').onclick = () => { R.innerHTML = '<p>تم</p>'; }; }; };
     });
-    api('POST', '/api/corporate/inside-transfer/validate', { amount: 1, newb: isNew }).then((j) => {
+    api('POST', '/api/corporate/inside-transfer/validate', { amount: 1, newb: isNew }).then(slowed).then((j) => {
       if (isNew && NW.rejectAfter) { document.body.insertAdjacentHTML('beforeend', '<div role="alert" class="alert">الحساب غير موجود</div>'); return; }
       H('stepD').style.display = 'none'; const R = H('stepR'); R.style.display = '';
       // (938) شكل مراجعة #557: من غير حساب المرسل + رقم مرجع 19 + التاريخ (rvNoAcct) · rvOtherAcct = حساب تاني للشركة ظاهر بدل حساب المرسل
       const rvFrom = SR.rvOtherAcct ? '<p>من حساب: **** 0111</p>' : SR.rvNoAcct ? '<p>رقم العملية: 1234567890123450205</p><p>التاريخ: 23-12-2026</p>' : '<p>من حساب: ' + mask(sel.a) + '</p>';
       R.innerHTML = '<h3>مراجعة التحويل</h3>' + rvFrom + '<p>إلى: ' + (isNew ? newTo(nA, nN) : window.__benSel) + '</p>' + (SR.rvAmt === 'fees' ? '<p>' + money(5000) + ' EGP</p><p>الرسوم: ' + money(amt) + ' EGP</p>' : SR.rvAmt === 'plain' ? '<p>' + money(amt) + ' EGP</p><p>الرسوم: ' + money(j.fees || 0) + ' EGP</p>' : '<p>المبلغ: ' + money(amt + (SR.amtOff || 0)) + ' EGP</p><p>الرسوم: ' + money(j.fees || 0) + ' EGP</p>')
         + '<button id="transfer-review-make-tansfer" type="button"><span>تنفيذ التحويل</span></button>';
+      if (SR.slowRv) { const ps = [...R.querySelectorAll('p')]; ps.forEach((x) => { x.dataset.t = x.textContent; x.textContent = ''; }); setTimeout(() => ps.forEach((x) => { x.textContent = x.dataset.t; }), SR.slowRv); }
       H('bm-stepper-back-btn-label').onclick = () => { trace('back'); if (!H('cfd')) document.body.insertAdjacentHTML('beforeend', '<div id="cfd" role="dialog" style="position:fixed;top:40%;left:40%;background:#fff;z-index:99"><button id="confirmation-confirm-btn" type="button">نعم، أريد الإلغاء</button></div>');
         H('confirmation-confirm-btn').onclick = () => { trace('back-yes'); H('cfd').remove(); R.style.display = 'none'; H('stepD').style.display = ''; }; };
-      H('transfer-review-make-tansfer').onclick = () => { trace('ok1'); api('POST', '/api/corporate/inside-transfer/initiate', { amount: amt }).then(() => {
+      H('transfer-review-make-tansfer').onclick = () => { trace('ok1'); api('POST', '/api/corporate/inside-transfer/initiate', { amount: amt }).then(slowed).then(() => {
         R.innerHTML = '<div role="form"><h3>أدخل رمز التحقق</h3>' + [0, 1, 2, 3, 4, 5].map((i) => '<input id="bm-otp-input-' + i + '" type="text" inputmode="numeric" style="width:24px">').join('') + ' <button id="bm-otp-primary-btn" type="button" disabled>تنفيذ التحويل</button><div id="rmsg"></div></div>';
         const bx = [0, 1, 2, 3, 4, 5].map((i) => H('bm-otp-input-' + i));
+        if (SR.slowOtp) bx.forEach((b, i) => { if (i < 2) return; b.style.display = 'none'; setTimeout(() => { b.style.display = ''; }, SR.slowOtp * (i - 1)); });
         // (939) sub.otpKeys: زي البنك الحقيقي (#571) — الزرار بيتفعّل من ضغطات الكيبورد (keyup) بس، وكل ضغطة بتنقل التركيز للخانة الجاية؛ fill بيملا من غير ما يفعّل
         const SK = (window.__sub || {}).otpKeys, SL = (window.__sub || {}).otpLocked;   // (939د) otpLocked: الزرار بيفضل aria-disabled شكلاً لكن الضغط/Enter بيشتغل
         if (SL) { const pb = H('bm-otp-primary-btn'); pb.disabled = false; pb.setAttribute('aria-disabled', 'true'); bx.forEach((b) => b.addEventListener('keydown', (e) => { if (e.key === 'Enter' && bx.every((x) => x.value.length === 1)) pb.onclick(); })); }
@@ -726,9 +733,9 @@ export function startTransferMock(sc = {}) {
         return send(200, { ok: true, id: jb.p_job, mode: sc.mode || 'tx', login_id: 1, base: `http://127.0.0.1:${srv.address().port}/bm/login`, user: T.user, pw: sc.badPw ? 'wrong-pw-x' : T.pw, submit_on: sc.submitOn !== false, ...(sc.achNew !== undefined ? { ach_new: sc.achNew } : {}),
           ...(sc.cap ? { cap: sc.cap } : {}), tx: sc.mode === 'benef' ? null : { id: 5, kind: k, amount: T.amount, cur: 'EGP', reason: sc.noReason ? '' : T.reason, ...(sc.feeBy ? { fee_by: sc.feeBy } : {}), ...(sc.txMode ? { tx_mode: sc.txMode } : {}), from: T.from, benef } });
       }
-      if (fn === 'bm_benef_store') { st.benef = jb; return send(200, { ok: true, new: (jb.p_rows || []).length, chg: 0, re: 0, gone: 0 }); }
+      if (fn === 'bm_benef_store') { if (sc.storeMs) await new Promise((r) => setTimeout(r, sc.storeMs)); st.storeAt = Date.now(); st.benef = jb; return send(200, { ok: true, new: (jb.p_rows || []).length, chg: 0, re: 0, gone: 0 }); }
       if (fn === 'bm_tx_out_state') {
-        st.states.push({ s: jb.p_status, ref: jb.p_ref, err: jb.p_err, info: jb.p_info });
+        st.states.push({ s: jb.p_status, ref: jb.p_ref, err: jb.p_err, info: jb.p_info, at: Date.now() });
         if (jb.p_status === 'otp_wait' && sc.otp) setTimeout(() => { st.otpReady = 1; }, sc.otpDelay || 2500);
         return send(200, { ok: true });
       }

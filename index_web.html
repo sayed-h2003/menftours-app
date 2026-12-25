@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V4.953  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V4.954  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -16541,7 +16541,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "4.953";
+var CLIENT_APP_VERSION = "4.954";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -38571,7 +38571,7 @@ function _accLoad_(silent) {   // (V4.777) silent: تحديث هادئ (بلا �
       if (!res || !res.success) { body.innerHTML = '<div class="alert alert-danger small">تعذر تحميل الحساب</div>'; return; }
       // 🔁 (V4.18) تنظيف علامة ترحيل الرصيد المخفية ⟦cf:...⟧ من البيان قبل العرض (تبقى فقط لحظة الحذف المزدوج)
       var cfClean = function(s) { return String(s || '').replace(/\s*⟦(?:cf|src):[^⟧]+⟧\s*$/i, ''); };
-      (res.items || []).forEach(function(it) { it.desc = cfClean(it.desc); });
+      (res.items || []).forEach(function(it) { var xm = /⟦src:(MF\.[\w.-]+\.exec)⟧/.exec(it.desc || ''); if (xm) it.glSrc = xm[1]; it.desc = cfClean(it.desc); });   // (836) رسوم تنفيذ ملف وزارة ⇒ قيد مستقل لكل ملف
       (res.payments || []).forEach(function(p) { p.desc = cfClean(p.desc); });
       // 🏷️ (V4.22) اسم عرض الرحلة داخل هذا الكشف تحديدًا: المخصَّص لهذا العميل إن وُجد، وإلا
       // «رحلة {تاريخ السفر}» — لا يمسّ اسم الرحلة الحقيقي المستخدم بالربط في أي مكان آخر
@@ -39401,7 +39401,7 @@ function _accRender_() {
           var rowStyle = (disc ? 'background:#fff1f2;color:#991b1b;font-weight:700;' : '') + (canEdit ? 'cursor:pointer;' : '');
           return '<tr' + (rowStyle ? ' style="' + rowStyle + '"' : '') + (canEdit ? ' title="نقرة مزدوجة للتعديل" ondblclick="_accItemModal_(\'' + jsT + '\', \'' + it.id + '\')"' : '') + '>' +
             (canDel ? '<td class="text-center"><input type="checkbox" class="acc-del-chk" data-id="' + it.id + '"></td>' : (chkCol ? '<td></td>' : '')) +
-            '<td class="text-start">' + esc(it.desc) + _accItemGlChip_(it.trip) +
+            '<td class="text-start">' + esc(it.desc) + _accItemGlChip_(it.trip, it.glSrc) +
               (it.company ? ' <span class="text-muted" style="font-weight:400;font-size:10.5px;">(' + esc(it.company) + ')</span>' : '') +
               (it.notes ? ' <span class="text-muted" style="font-weight:400;cursor:help;" title="' + esc(it.notes) + '">ℹ️</span>' : '') +
               (it.auto === 'نعم' ? ' <span style="font-weight:400;cursor:help;font-size:10.5px;" title="بند تلقائي من تسعير الرحلة — يتحدث مع كل حفظ للكشف، وأي تعديل يدوي عليه يثبّته">⚙️</span>' : '') +
@@ -39561,8 +39561,8 @@ function _accItemHide_(id) {
     } }, { label: 'إلغاء', class: 'btn-outline-secondary', onClick: function() {} }] });
 }
 function _accItemDel_(id) {
-  var it0 = _accData.items.find(function(x) { return x.id === id; }), ct = it0 && _accData.gl && _accData.gl.__ct && _accData.gl.__ct[it0.trip || 'عام'];
-  _accConfirmDel_('هل تريد حذف هذا البند نهائيًا؟' + (ct ? '\n\n📘 هذا البند جزء من قيد استحقاقات الرحلة ' + ct.id + ' بالحسابات العامة، وسيُعاد حساب ذلك القيد تلقائياً بعد حذفه (قيد الرحلة يُبنى من بنودها كلها فلا يمكن إبقاء بند منفرد فيه).' : ''), function() {
+  var it0 = _accData.items.find(function(x) { return x.id === id; }), ct = it0 && _accItemCt_(it0.trip, it0.glSrc);
+  _accConfirmDel_('هل تريد حذف هذا البند نهائيًا؟' + (ct && ct.own ? '\n\n📘 لهذا البند قيد مستقل ' + ct.id + ' بالحسابات العامة، يُلغى تلقائياً (أو يُعرض للاعتماد) بعد الحذف، ولا تعيد المزامنة إدراج البند.' : ct ? '\n\n📘 هذا البند جزء من قيد استحقاقات الرحلة ' + ct.id + ' بالحسابات العامة، وسيُعاد حساب ذلك القيد تلقائياً بعد حذفه (قيد الرحلة يُبنى من بنودها كلها فلا يمكن إبقاء بند منفرد فيه).' : ''), function() {
     var before = _accData.items.find(function(x) { return x.id === id; });
     _accRun_('deleteAccItem', [id], null, function(res) {
       // 🔁 بند ترحيل رصيد: طرفه المقابل حُذف أيضًا بالخادم — التحديث المحلي لا يعرف مكانه، فنعيد التحميل كاملًا
@@ -43754,12 +43754,18 @@ function _accGlPull_(restore) {
     if (typeof _accLoad_ === 'function' && _accData) _accLoad_();
   }).withFailureHandler(function (e) { _showPopup((e && e.message) || e, 'error'); }).accGlPullPayments(window.authToken, !!restore, one);
 }
-function _accItemGlChip_(trip) {
-  var g = _accData && _accData.gl, x = g && g.__ct && g.__ct[trip || 'عام']; if (!g) return '';
+// (836) قيد البند: رسوم تنفيذ ملف الوزارة ليها قيد لوحدها (مفتاح «عام|MF.<id>.exec») · غيرها قيد الرحلة المجمّع. إيقاف: v954_off_execgl
+function _accItemCt_(trip, src) {
+  var c = _accData && _accData.gl && _accData.gl.__ct, t = trip || 'عام', x; if (!c) return null;
+  try { if (src && localStorage.getItem('v954_off_execgl') !== '1') x = c[t + '|' + src]; } catch (e) {}
+  return x ? { id: x.id, pending: x.pending, own: true } : c[t];
+}
+function _accItemGlChip_(trip, src) {
+  var g = _accData && _accData.gl, x = g && _accItemCt_(trip, src); if (!g) return '';
   if (!x) return ' <span class="badge" style="background:#f1f5f9;color:#64748b;font-size:9.5px;" title="يُسجَّل قيد استحقاقات الرحلة تلقائياً خلال أقل من دقيقة من الحفظ">📘 لم يُقيَّد بعد</span>';
   var canOpen = typeof hasPermission === 'function' && (hasPermission('gl.view') || hasPermission('admin'));
   return ' <span class="badge" style="background:' + (x.pending ? '#f59e0b;color:#111' : '#e0e7ff;color:#1e3a8a') + ';font-size:9.5px;' + (canOpen ? 'cursor:pointer;' : '') + '"' +
-    (canOpen ? ' onclick="event.stopPropagation();_accOpenGl_(\'' + String(x.id).replace(/'/g, '') + '\')"' : '') + ' title="قيد استحقاقات هذه الرحلة بالحسابات العامة (يضم هذا البند)">📘 ' + escapeHtml_(x.id) + '</span>';
+    (canOpen ? ' onclick="event.stopPropagation();_accOpenGl_(\'' + String(x.id).replace(/'/g, '') + '\')"' : '') + ' title="' + (x.own ? 'قيد رسوم تنفيذ هذا الملف بالحسابات العامة' : 'قيد استحقاقات هذه الرحلة بالحسابات العامة (يضم هذا البند)') + '">📘 ' + escapeHtml_(x.id) + '</span>';
 }
 function _accPayGlChip_(pid, glId) {
   var g = _accData && _accData.gl, x = (glId ? { id: glId, pending: false } : null) || (g && g.__pay && g.__pay[pid]);
@@ -64906,7 +64912,7 @@ function bmtfHtml_() {
   var d = BMTF.d, adm = bmtfAdm_();
   if (d.off) return '<div class="bx-card text-muted">زر التحويل موقوف حالياً من الإعدادات (bm_tf).</div>';
   var bar = '<div class="d-flex flex-wrap gap-2 align-items-center mb-2">'
-    + '<button class="btn btn-sm btn-success fw-bold" id="bmtfNewBtn" onclick="bmtfNew_()">💸 تحويل جديد</button>'
+    + '<button class="btn btn-sm btn-success fw-bold" id="bmtfNewBtn" onclick="BMTF.rep=null;bmtfNew_()">💸 تحويل جديد</button>'
     + '<button class="btn btn-sm ' + (BMTF.view === 'list' ? 'btn-dark' : 'btn-outline-dark') + '" onclick="BMTF.view=\'list\';bmxRender_()">📋 الطلبات</button>'
     + (adm ? '<button class="btn btn-sm ' + (BMTF.view === 'benef' ? 'btn-dark' : 'btn-outline-dark') + '" id="bmtfBenBtn" onclick="BMTF.view=\'benef\';bmtfBenLoad_()">👥 المستفيدين' + bmtfPendN_() + '</button>'
       + '<button class="btn btn-sm ' + (BMTF.view === 'maker' ? 'btn-dark' : 'btn-outline-dark') + '" onclick="BMTF.view=\'maker\';bmtfMkLoad_()">🔑 مستخدم Maker</button>' : '')
@@ -64933,6 +64939,7 @@ function bmtfHtml_() {
         if (r.st === 'failed') act += ' <button class="btn btn-sm btn-outline-success py-0 bmtf-retry" onclick="bmtfRetry_(' + Number(r.id) + ')" title="يعيد الطلب مسودة بالبيانات نفسها لتقديمه مجدداً">🔁 إعادة</button>';
         if (/^(failed|cancelled)$/.test(r.st)) act += ' <button class="btn btn-sm btn-outline-danger py-0 bmtf-del" onclick="bmtfDel_(' + Number(r.id) + ')" title="مسح من القائمة (يُحفظ في الأرشيف)">🗑</button>';
       }
+      act += bmrpBtn_(r, ' ');   // (V4.954 · bnk954)
       if (adm && bmdryOn_() && /^(draft|failed)$/.test(r.st)) act += ' <button class="btn btn-sm btn-outline-info py-0" onclick="bmdryGo_(' + Number(r.id) + ')" title="يفتح شاشة التحويل في البنك بمستخدم Maker ويملأ البيانات ويتوقف قبل زر التأكيد — بدون تقديم أو OTP">🧪 تجربة جافة</button>';
       return '<tr><td>' + Number(r.id) + '</td><td><b>' + E(r.nick || '') + '</b> <span dir="ltr">' + E(bmNo_(r.b_no, r.b_tail)) + '</span><div class="text-muted">' + E(r.kind === 'ibm' ? 'داخل بنك مصر' : 'بنك محلي (غير بنك مصر)') + (bmmdOn_() && r.mode ? ' · <span class="bmmd-t">' + BMMD_T_[r.mode] + '</span>' : '') + ' · ' + E(r.bank || '') + (r.src === 'local' ? ' · 📒 غير مسجّل في البنك' : '') + (r.benef_ok === false && r.st === 'draft' ? ' · <span class="text-danger">' + E('المستفيد غير جاهز') + '</span>' : '') + '</div></td>'
         + '<td><span dir="ltr">' + E(bmNo_(r.from_no, r.from_tail)) + '</span><div class="text-muted">' + E(co(r.login_id)) + '</div></td><td dir="ltr" class="fw-bold">' + E(bmtfMoney_(r.amount, r.cur)) + (bmrvOn_() && bmrvNum_(r.fees) != null ? '<div class="text-muted fw-normal bmrv-lf" dir="rtl">العمولة: ' + bmrvM_(r.fees, '') + (r.fee_by === 'benef' ? ' على المستفيد' : '') + '</div>' : '') + '</td>'
@@ -65222,6 +65229,7 @@ function bmdryShow_(job) {
       return '<tr><td>' + E(BMDRY_STEP_[s.s] || s.s) + '</td><td style="color:' + (okk ? '#16a34a' : s.st === 'empty' || s.st === 'skipped-optional' ? '#64748b' : '#dc2626') + '">' + E(okk ? '✓' : s.st === 'not-found' ? 'لم يُعثر على الخانة' : s.st === 'no-match' ? 'لم يُعثر على الاختيار' : s.st === 'empty' ? 'فارغ في الطلب' : BMDRY_WHY_[s.st] || (s.s === 'fee-by' && s.st === 'default' ? 'كما في شاشة البنك' : s.s === 'benef' && /^new-/.test(s.st) ? bmtfErr_('benef-' + s.st) : s.s === 'mode' ? bmtfErr_('mode-' + s.st) : s.s === 'review' ? bmtfErr_(/^(mismatch|not-found|write-blocked)/.test(s.st) ? 'review-' + s.st : s.st) : /^(benef-new-|mode-|review-|continue-|account-changed)/.test(s.st) ? bmtfErr_(s.st) : s.st)) + '</td></tr>';
     }).join('') + '</tbody></table>';
     if (d.review && d.review.rv) { var dv = d.review.rv; h += '<div class="alert ' + (d.review.st === 'ok' ? 'alert-success' : 'alert-warning') + ' py-1 small" id="bmmdDryRv">🧾 شاشة المراجعة: ' + E(BMMD_T_[dv.mode_shown] || 'النوع غير ظاهر') + (bmrvNum_(dv.fees) != null ? ' · العمولة: ' + bmrvM_(dv.fees, 'EGP') : ' · العمولة غير ظاهرة') + (d.review.st === 'ok' ? ' · الحساب والمستفيد والمبلغ مطابقة ✓ (لم يُحوَّل شيء)' : '') + '</div>'; }
+    h += bmtsTm_(d.tm);   // (V4.954 · bnk954)
     if ((d.refused || []).length) h += '<div class="alert alert-warning py-1 small">⛔ الحارس رفض ' + d.refused.length + ' ضغطة (تأكيد/إرسال/رمز) — وهذا هو المتوقع عند حدوثه.</div>';
     if ((d.deny_buttons || []).length) h += '<div class="small mb-2">أزرار عُثر عليها ولم تُضغط: ' + d.deny_buttons.map(function (t) { return '<span class="badge bg-secondary me-1">' + E(t) + '</span>'; }).join('') + '</div>';
     var net = d.net || [], nb = net.filter(function (x) { return x.blocked; });
@@ -65245,6 +65253,115 @@ function bmdryImg_(job, i) {
     .then(function (r) { if (!r.ok) throw new Error(r.status === 404 ? 'تم حذف اللقطة' : 'HTTP ' + r.status); return r.blob(); })
     .then(function (bl) { var u = URL.createObjectURL(new Blob([bl], { type: 'image/jpeg' })); BMDRY_URLS.push(u); var e2 = document.getElementById('bmdryImg' + i); if (e2) e2.outerHTML = '<a href="' + u + '" target="_blank" rel="noopener"><img id="bmdryImg' + i + '" src="' + u + '" style="width:100%;border:1px solid #cbd5e1;border-radius:6px"></a>'; })
     .catch(function (e) { var e2 = document.getElementById('bmdryImg' + i); if (e2) e2.textContent = String(e && e.message || 'تعذّر'); });
+}
+/* 🔂 (V4.954 · bnk954 · طلب المالك) «تكرار التحويل»: يفتح نموذج «تحويل جديد» معبّأً ببيانات تحويل سابق، وكل بيان قابل للتعديل.
+   مجرد تعبئة للنموذج نفسه: طلب جديد مستقل (idem جديد) ⇒ حفظ ⇒ تأكيد ⇒ رمز التوكين كأي تحويل — لا إرسال تلقائي أبداً، والقاعدة تعيد كل الفحوص.
+   المصدر: طلبات البرنامج (كل الحالات بعد المسودة) أو تحويل مسجّل من البنك. المستفيد/الحساب يُختار فقط لو المطابقة مؤكدة ووحيدة، وإلا يُطلب من المستخدم اختياره.
+   الإيقاف: localStorage.v954_off_bmrep='1' */
+function bmrpOn_() { try { return localStorage.getItem('v954_off_bmrep') !== '1'; } catch (e) { return true; } }
+function bmrpBtn_(r, sp) { return bmrpOn_() && bmtfCan_() && r && r.st !== 'draft' ? sp + '<button class="btn btn-sm btn-outline-primary py-0 bmrp-b" onclick="bmtfRep_(' + Number(r.id) + ')" title="نموذج تحويل جديد بالبيانات نفسها، ويمكنك تعديل أي بيان قبل الحفظ">🔂 تكرار</button>' : ''; }
+function bmrpBankBtn_(r, i) { return bmrpOn_() && bmtfCan_() && r && r.kind !== 'swift' && bmxTxK_(r) !== 'own' && ((BMB.d && BMB.d.logins) || []).some(function (l) { return String(l.id) === String(r.login_id); }) ? ' <button class="btn btn-sm btn-outline-primary py-0 px-1 bmrp-b" onclick="bmtfRepBank_(' + i + ')" title="تكرار التحويل: نموذج تحويل جديد بالبيانات نفسها، ويمكنك تعديل أي بيان قبل الحفظ">🔂</button>' : ''; }
+function bmrpDg_(v) { return String(v || '').replace(/[\s-]/g, '').toUpperCase(); }
+// الرقمان لنفس الحساب؟ 1 = الرقم كاملاً (أو رقم الحساب داخل الآيبان — 14 رقماً على الأقل) · 0 = لا · -1 = أحدهما مخفي ⇒ آخر 4 فقط
+function bmrpSame_(a, b, ta, tb) {
+  a = bmrpDg_(a); b = bmrpDg_(b); var full = function (x) { return /^[A-Z0-9]{8,}$/.test(x); };
+  if (full(a) && full(b)) { if (a === b) return 1; var s = a.length < b.length ? a : b, l = a.length < b.length ? b : a; return s.length >= 14 && l.length > s.length && l.slice(-s.length) === s ? 1 : 0; }
+  var x = a.slice(-4) || String(ta || ''), y = b.slice(-4) || String(tb || ''); return /^\d{4}$/.test(x) && x === y ? -1 : 0;
+}
+function bmrpNm_(v) { return String(v || '').replace(/\s+/g, ' ').trim().toLowerCase(); }
+function bmrpAcc_(p) {
+  var a = ((BMB.d && BMB.d.accounts) || []).filter(function (x) { return String(x.login_id) === String(p.login) && (!p.cur || !x.cur || x.cur === p.cur); }), g = function (v) { return a.filter(function (x) { return bmrpSame_(x.no, p.from, x.tail, p.from_t) === v; }); };
+  var h = g(1); if (!h.length) h = g(-1); return h.length === 1 ? h[0] : null;
+}
+function bmrpBen_(p) {   // ⇒ { b } جاهز · { why } لم يُختر
+  var all = ((BMTF.ben && BMTF.ben.rows) || []).concat(bmnbRows_().filter(function (b) { return !b.linked; })).filter(function (b) { return String(b.login_id) === String(p.login) && b.kind === p.kind; });
+  var h = all.filter(function (b) { return bmrpSame_(b.no, p.to, b.tail, p.to_t) === 1; });
+  if (!h.length) h = all.filter(function (b) { return bmrpSame_(b.no, p.to, b.tail, p.to_t) === -1 && [b.nick, b.name].some(function (n) { n = bmrpNm_(n); return n && (n === bmrpNm_(p.nick) || n === bmrpNm_(p.name)); }); });
+  if (!h.length) return { why: 'none' };
+  var loc = function (b) { return !!bmnbRow_(b.id); }, st = function (b) { return b.gone ? 'gone' : loc(b) && b.active === false ? 'off' : b.appr === 'blocked' ? 'blocked' : (loc(b) ? b.ok : b.appr === 'approved' && b.ok !== false && !b.chg) ? 'ok' : b.chg ? 'chg' : 'pending'; };
+  var ok = h.filter(function (b) { return st(b) === 'ok'; }); if (ok.length > 1) { var reg = ok.filter(function (b) { return !loc(b); }); if (reg.length) ok = reg; }
+  return ok.length === 1 ? { b: ok[0] } : ok.length ? { why: 'many' } : { why: st(h[0]) };
+}
+var BMRP_WHY_ = { none: 'لم نجد هذا المستفيد في قائمتنا لهذه الشركة — اختر المستفيد، أو أضفه أولاً.', many: 'يوجد أكثر من مستفيد مطابق — اختر المستفيد الصحيح بنفسك.', gone: 'حُذف هذا المستفيد من قائمة البنك — اختر مستفيداً آخر، أو أعد تسجيله ثم حدّث المستفيدين.',
+  off: 'هذا المستفيد موقوف — فعّله أو اختر مستفيداً آخر.', blocked: 'هذا المستفيد محظور — لا يمكن التحويل إليه إلا إذا وافق عليه المدير من جديد.', pending: 'هذا المستفيد بانتظار موافقة المدير — لا يمكن التحويل إليه قبل الموافقة.', chg: 'تغيّرت بيانات هذا المستفيد في البنك — يحتاج موافقة المدير من جديد قبل التحويل.', co: 'غيّرت الشركة — اختر المستفيد والحساب من جديد.' };
+function bmtfRep_(id) {
+  var r = bmtfRow_(id); if (!r || !bmrpOn_() || !bmtfCan_()) return;
+  bmrpGo_({ src: 'الطلب #' + Number(r.id), login: r.login_id, kind: r.kind, from: r.from_no, from_t: r.from_tail, to: r.b_no, to_t: r.b_tail, nick: r.nick, name: r.b_name, amt: r.amount, cur: r.cur, why: r.reason || '', mode: r.kind === 'ach' ? (r.mode || 'normal') : '', fee: r.fee_by || '',
+    warn: /^(queued|otp_wait|submitting)$/.test(r.st) ? 'الطلب الأصلي ما زال قيد التنفيذ — تأكد أنك تريد تحويلاً ثانياً.' : r.st === 'unknown' || (r.st === 'failed' && /^(job:\w+:)?(bank-reject|no-final-request|maybe-posted)/.test(r.err || '')) ? 'نتيجة الطلب الأصلي غير مؤكدة — راجع موقع البنك أولاً حتى لا يتكرر التحويل.' : '' });
+}
+function bmtfRepBank_(i) {
+  var r = ((BMX.txd && BMX.txd.rows) || [])[i]; if (!r || !bmrpOn_() || !bmtfCan_()) return;
+  var tt = String(r.ttype || '').toUpperCase(), ins = r.kind === 'inside';
+  bmrpGo_({ src: 'تحويل البنك #' + (r.tid || ''), login: r.login_id, kind: ins ? 'ibm' : 'ach', from: r.from, to: r.to, nick: r.nick, name: r.to_name, amt: r.amt, cur: r.cur, why: '', mode: ins ? '' : /IPN|INSTA/.test(tt) ? 'instant' : 'normal', fee: ins ? '' : r.fus === false ? 'benef' : 'us', det: r.id, warn: '' });
+}
+function bmrpGo_(p) {
+  var go = function () {
+    if (BMTF.d && BMTF.d.off) { showToast('زر التحويل موقوف حالياً من الإعدادات', true); return; }
+    if (!((BMB.d && BMB.d.logins) || []).some(function (l) { return String(l.id) === String(p.login); })) { showToast('شركة هذا التحويل لم تعد متاحة لك', true); return; }
+    BMTF.pid = 0; clearTimeout(BMTF.pt); clearInterval(BMTF.tick);
+    var m = document.getElementById('bmxMd'); if (m) m.innerHTML = '';
+    BMTF.rep = p; BMTF.idem = ''; BMTF.nl = p.login; p.first = 1; bmtfNew_();   // idem جديد ⇒ طلب مستقل دائماً
+  };
+  var ben = function () { bmtfBenLoad_(go); };   // حالة المستفيد الآن، وليس من آخر مرة فتحت فيها الشاشة
+  if (!BMTF.d) bmtfLoad_(ben); else ben();
+}
+function bmrpKeep_() {   // تغيير الشركة يعيد رسم النموذج ⇒ نحتفظ بما كتبه المستخدم
+  var p = BMTF.rep; if (!document.getElementById('bmtfForm')) return; var g = function (id) { var e = document.getElementById(id); return e ? e.value : ''; };
+  p.amt = g('bmtfAmt'); p.why = g('bmtfWhy'); var a = document.querySelector('#bmmdBox input:checked'), b = document.querySelector('#bmrvFee input:checked'); if (a) p.mode = a.value; if (b) p.fee = b.value;
+}
+function bmrpFill_() {
+  var p = BMTF.rep, $ = function (id) { return document.getElementById(id); }, f = $('bmtfForm'); if (!p || !f) return;
+  var same = String(BMTF.nl) === String(p.login), n = [], a = same ? bmrpAcc_(p) : null, x = same ? bmrpBen_(p) : { why: 'co' }, ac = $('bmtfAcc'), bs = $('bmtfBen');
+  if (a) ac.value = String(a.id); else if (same) { ac.insertAdjacentHTML('afterbegin', '<option value="">— اختر الحساب —</option>'); ac.value = ''; n.push('لم نتعرف على حساب التحويل الأصلي — اختر الحساب.'); }
+  bmtfCur_();
+  if (x.b) { bs.value = String(x.b.id); if (bs.value !== String(x.b.id)) { bs.value = ''; x = { why: 'pending' }; } }
+  if (!x.b) { if (bs.options.length) bs.value = bs.options[0].value; n.push(BMRP_WHY_[x.why] || BMRP_WHY_.none); }
+  $('bmtfAmt').value = p.amt == null ? '' : String(p.amt).replace(/,/g, ''); $('bmtfWhy').value = String(p.why || '').slice(0, 140);
+  var pref = function () {   // نوع التحويل + من يدفع العمولة: مرة واحدة أول ما يظهر الاختيار، وبعدها اختيار المستخدم هو الحكم
+    var r1 = document.querySelector('#bmmdBox input[value="' + p.mode + '"]'), r2 = document.querySelector('#bmrvFee input[value="' + p.fee + '"]');
+    if (r1 && !p._m) { p._m = 1; r1.checked = true; bmmdShow_(); r2 = document.querySelector('#bmrvFee input[value="' + p.fee + '"]'); } if (r2 && !p._f) { p._f = 1; r2.checked = true; }
+  };
+  p._m = p._f = 0; bmnbBenHint_(); pref();
+  if (x.b && p.mode === 'instant' && !document.querySelector('#bmmdBox input')) n.push('التحويل الأصلي كان لحظياً، واللحظي غير متاح حالياً — سيُحفظ الطلب «تحويل عادي».');
+  if (p.warn) n.unshift(p.warn);
+  f.insertAdjacentHTML('afterbegin', '<div class="alert ' + (n.length ? 'alert-warning' : 'alert-info') + ' py-1 small mb-2" id="bmrpBox">🔂 تكرار ' + vzEsc(p.src) + ' — <b>طلب جديد مستقل</b>، راجع البيانات وعدّل ما تريد. لن يُرسل شيء إلى البنك قبل التأكيد ورمز التوكين.' + n.map(function (t) { return '<div class="bmrp-n">⚠️ ' + vzEsc(t) + '</div>'; }).join('') + '</div>');
+  $('bmtfSave').parentNode.insertAdjacentHTML('beforebegin', '<div id="bmrpDup"></div>');
+  bs.addEventListener('change', function () { pref(); bmrpDup_(); }); $('bmtfAmt').addEventListener('input', bmrpDup_); bmrpDup_();
+  if (p.det && p.first) vzMasarRpc_('bm_tx_det', { p_id: p.det }, function (res) {   // بيان التحويل المسجّل من البنك موجود في التفاصيل فقط
+    var t = res && res.ok === true && res.det && res.det.reason, w = document.getElementById('bmtfWhy'); if (t && BMTF.rep === p && w && !w.value) { p.why = String(t); w.value = p.why.slice(0, 140); } });
+  p.first = 0;
+}
+function bmrpDay_(v) { try { var d = v ? new Date(v) : new Date(); return isNaN(d) ? '' : d.toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' }); } catch (e) { return ''; } }
+function bmrpDups_(lid, b, amt) {   // قُدّم اليوم لنفس المستفيد بنفس المبلغ؟ (طلبات البرنامج + المسجّل من البنك إن كان محمّلاً)
+  var t = bmrpDay_(), n = Number(String(amt || '').replace(/,/g, '')); if (!b || !(n > 0)) return [];
+  var hit = function (no, tail, nk) { var s = bmrpSame_(b.no, no, b.tail, tail); return s === 1 || (s === -1 && (!nk.filter(Boolean).length || [b.nick, b.name].some(function (q) { q = bmrpNm_(q); return q && nk.some(function (z) { return bmrpNm_(z) === q; }); }))); }, refs = {};
+  var o = ((BMTF.d && BMTF.d.rows) || []).filter(function (r) { return String(r.login_id) === String(lid) && r.kind === b.kind && /^(queued|otp_wait|submitting|submitted|approved|unknown)$/.test(r.st) && Number(r.amount) === n && bmrpDay_(r.sub_at || r.at) === t && hit(r.b_no, r.b_tail, [r.nick, r.b_name]); }).map(function (r) { if (r.ref) refs[String(r.ref)] = 1; return 'الطلب #' + Number(r.id); });
+  return o.concat(((BMX.txd && BMX.txd.rows) || []).filter(function (r) { return String(r.login_id) === String(lid) && Number(r.amt) === n && !refs[String(r.tid)] && bmrpDay_(r.at) === t && !/REJECT|DECLIN|FAIL|CANCEL/i.test(r.st || '') && hit(r.to, '', [r.nick, r.to_name]); }).map(function (r) { return 'تحويل البنك #' + (r.tid || ''); }));
+}
+function bmrpDup_() {
+  var o = document.getElementById('bmrpDup'), s = document.getElementById('bmtfBen'), a = document.getElementById('bmtfAmt'); if (!o || !s || !a) return;
+  var b = bmnbRow_(s.value) || ((BMTF.ben && BMTF.ben.rows) || []).filter(function (x) { return String(x.id) === String(s.value); })[0], d = bmrpDups_(BMTF.nl, b, a.value);
+  o.innerHTML = d.length ? '<div class="alert alert-danger py-2 small mb-2" id="bmrpDupA"><b>⚠️ انتبه: قُدّم اليوم تحويل لنفس المستفيد وبنفس المبلغ</b> (' + vzEsc(d.slice(0, 3).join('، ')) + (d.length > 3 ? ' وغيرها' : '') + '). أكمل فقط إذا كنت تقصد تحويلاً آخر.</div>' : '';
+}
+/* ⏱ (V4.954 · bnk954) المرحلة الحالية للتحويل + عدّاد، وتوقيت المراحل بعد الانتهاء (report.dry.tm من السكربت).
+   المراحل من الحالات الحقيقية في القاعدة فقط (bm_tx_out.st + حالة المهمة) — لا تقدير. الإيقاف: localStorage.v954_off_bmstage='1' */
+function bmtsOn_() { try { return localStorage.getItem('v954_off_bmstage') !== '1'; } catch (e) { return true; } }
+var BMTS_ = ['تجهيز الجهاز', 'دخول البنك وملء الشاشة ومراجعتها', 'رمز التوكين', 'التقديم إلى البنك'];
+function bmtsIx_(r) { return r.st === 'submitting' || (r.st === 'otp_wait' && r.otp_sent) ? 3 : r.st === 'otp_wait' ? 2 : r.st === 'queued' ? (r.job_st === 'running' ? 1 : 0) : -1; }
+function bmtsHtml_(r) {
+  if (!bmtsOn_()) return ''; var k = bmtsIx_(r), T = BMTF.ts; if (k < 0) return '';
+  if (!T || T.id !== r.id || T.job !== r.job) T = BMTF.ts = { id: r.id, job: r.job, k: -1, t0: Math.min(Date.now(), Date.parse(r.sub_at) || Date.now()), t: 0 };
+  if (T.k !== k) { T.t = T.k < 0 && !k ? T.t0 : Date.now(); T.k = k; }
+  return '<div class="small mb-2" id="bmtsBox">' + BMTS_.map(function (n, i) { return '<div class="' + (i < k ? 'text-success' : i === k ? 'fw-bold text-primary' : 'text-muted') + '">' + (i < k ? '✓ ' : i === k ? '● ' : '○ ') + n + (i === k ? ' — <span id="bmtsNow">' + bmtsS_(Date.now() - T.t) + '</span>' : '') + '</div>'; }).join('') + '<div class="text-muted">منذ التقديم: <span id="bmtsAll">' + bmtsS_(Date.now() - T.t0) + '</span></div></div>';
+}
+function bmtsS_(ms) { var s = Math.max(0, Math.floor(ms / 1000)); return s < 60 ? s + ' ث' : Math.floor(s / 60) + ' د ' + (s % 60) + ' ث'; }
+function bmtsTick_() { var T = BMTF.ts, a = document.getElementById('bmtsNow'), b = document.getElementById('bmtsAll'); if (T && a) a.textContent = bmtsS_(Date.now() - T.t); if (T && b) b.textContent = bmtsS_(Date.now() - T.t0); }
+function bmtsTmBtn_(r) { return bmtsOn_() && bmdryOn_() && /^(submitted|approved|rejected)$/.test(r.st) && r.job && bmtfAdm_() ? '<div class="mt-2"><button class="btn btn-sm btn-outline-info bmts-tm" onclick="bmdryShow_(' + Number(r.job) + ')" title="توقيت كل مرحلة ولقطات شاشة البنك (مغطّاة)">⏱ توقيت المراحل واللقطات</button></div>' : ''; }
+var BMTS_TM_ = [['prep', 'تجهيز الجهاز'], ['start', 'بدء المهمة'], ['login', 'دخول البنك'], ['benef', 'قراءة المستفيدين'], ['screen', 'فتح شاشة التحويل'], ['fill', 'ملء البيانات'], ['review', 'المراجعة'], ['code', 'طلب الرمز'], ['user', 'انتظار كتابة الرمز'], ['after', 'بعد الرمز']];
+function bmtsTm_(tm) {
+  if (!bmtsOn_() || !tm) return ''; var L = BMTS_TM_.filter(function (x) { return typeof tm[x[0]] === 'number' && tm[x[0]] >= 0.1; }); if (!L.length) return '';
+  var sum = L.reduce(function (a, x) { return a + (x[0] === 'user' || x[0] === 'after' ? 0 : tm[x[0]]); }, 0);
+  return '<div class="small mb-2" id="bmtsTm">⏱ <b>' + (typeof tm.code === 'number' ? 'حتى طلب الرمز' : 'المدة') + ': ' + Math.round(sum) + ' ث</b> — ' + L.map(function (x) { return x[1] + ' ' + tm[x[0]] + ' ث'; }).join(' · ') + '</div>';
 }
 // ══ (V4.949 · bmrev · طلب المالك 24/12) الرسوم كما يعرضها البنك + ملخص التحويل قبل رمز التوكين + اختيار من يدفع العمولة (802) ══
 //  الإيقاف: localStorage.v949_off_bmrev='1' ⇒ الشاشة القديمة (والطلب بيتحفظ «سأدفع العمولة»). من غير 802 (feeby_on) الاختيار ما بيظهرش.
@@ -65306,7 +65423,7 @@ function bmrvCard_(r) {
     + (note ? '<div class="rv-w">🕑 ' + E(note) + '</div>' : '') + '</div>';
 }
 function bmtfNew_() {
-  var m = document.getElementById('bmxMd'); if (!m) return;
+  var m = document.getElementById('bmxMd'); if (!m) return; if (BMTF.rep) bmrpKeep_();   // (V4.954 · bnk954)
   var go = function () {
     var E = vzEsc, logins = (BMB.d && BMB.d.logins) || [], accs = (BMB.d && BMB.d.accounts) || [];
     var lid = BMTF.nl != null ? BMTF.nl : (logins[0] ? logins[0].id : (accs[0] ? accs[0].login_id : 0));
@@ -65325,12 +65442,12 @@ function bmtfNew_() {
       + '<div style="width:110px"><label class="small fw-bold">العملة</label><input class="form-control form-control-sm" id="bmtfCur" readonly></div></div>'
       + '<label class="small fw-bold" id="bmtfWhyL">السبب / البيان</label><input class="form-control form-control-sm mb-3" id="bmtfWhy" maxlength="140" placeholder="مثلاً: دفعة فندق"><div id="bmmdBox"></div><div id="bmrvFee"></div>'
       + '<div class="d-flex gap-2"><button class="btn btn-success fw-bold" id="bmtfSave" onclick="bmtfSave_()">مراجعة وتأكيد ←</button><button class="btn btn-outline-secondary" onclick="bmtfClose_()">إلغاء</button></div><div id="bmtfFMsg" class="small mt-2"></div></div></div></div>';
-    bmtfCur_(); bmrvFeeShow_();
+    bmtfCur_(); bmrvFeeShow_(); if (BMTF.rep) bmrpFill_();
   };
   if (!BMTF.ben) bmtfBenLoad_(go); else go();
 }
 function bmtfCur_() { var s = document.getElementById('bmtfAcc'), c = document.getElementById('bmtfCur'); if (s && c) { var o = s.options[s.selectedIndex]; c.value = o ? (o.getAttribute('data-cur') || '') : ''; } }
-function bmtfClose_() { BMTF.pid = 0; clearTimeout(BMTF.pt); clearInterval(BMTF.tick); bmxMdClose_(); }
+function bmtfClose_() { BMTF.pid = 0; BMTF.rep = null; clearTimeout(BMTF.pt); clearInterval(BMTF.tick); bmxMdClose_(); }
 function bmtfSave_() {
   var g = function (id) { var e = document.getElementById(id); return e ? e.value : ''; }, msg = document.getElementById('bmtfFMsg');
   var amt = String(g('bmtfAmt')).replace(/,/g, '').trim(), acc = g('bmtfAcc'), ben = g('bmtfBen');
@@ -65344,7 +65461,7 @@ function bmtfSave_() {
   vzMasarRpc_('bm_tx_out_save', { p: sp }, function (res, why) {
     if (btn) btn.disabled = false;
     if (!res || res.ok !== true) { msg.innerHTML = '<span class="text-danger">' + vzEsc(bmtfErr_(why || (res && res.err))) + '</span>'; return; }
-    BMTF.idem = ''; BMTF.d = null; bmtfLoad_(function () { bmtfConfirm_(Number(res.id)); });
+    BMTF.idem = ''; BMTF.rep = null; BMTF.d = null; bmtfLoad_(function () { bmtfConfirm_(Number(res.id)); });
   });
 }
 function bmtfRow_(id) { return ((BMTF.d && BMTF.d.rows) || []).filter(function (r) { return Number(r.id) === Number(id); })[0] || null; }
@@ -65386,6 +65503,7 @@ function bmtfPanel_(id) {
   bmtfPanelPoll_();
 }
 function bmtfTick_() {
+  bmtsTick_();   // (V4.954 · bnk954) عدّاد المرحلة
   var el = document.getElementById('bmtfLeft'); if (!document.getElementById('bmtfPan')) { clearInterval(BMTF.tick); return; }
   if (!el || BMTF.left < 0) return;
   var s = Math.max(0, BMTF.left - Math.floor((Date.now() - BMTF.leftAt) / 1000)); el.textContent = s;
@@ -65420,12 +65538,14 @@ function bmtfPanelHtml_(r) {
   } else if (r.st === 'otp_wait' && r.otp_sent) body = '<div class="text-muted"><span class="spinner-border spinner-border-sm"></span> وصل الرمز — جارٍ التقديم إلى البنك…</div>';
   else if (r.st === 'otp_wait') body = '<div class="text-muted">بانتظار رمز OTP من ' + E(r.sub_by || 'مُقدّم الطلب') + '.</div>';
   else if (r.st === 'queued') body = '<div class="text-muted">جارٍ فتح البنك بمستخدم Maker وملء شاشة التحويل ومراجعتها… (دقيقة إلى دقيقتين) — جهّز تطبيق التوكين.</div>';
+  if (/^(queued|otp_wait|submitting)$/.test(r.st)) body = bmtsHtml_(r) + body;   // (V4.954 · bnk954) المرحلة الحالية
   else if (r.st === 'submitted' || r.st === 'approved') body = '<div class="alert alert-success py-2 mb-0">✅ قُدّم إلى البنك — بانتظار موافقة المدير على موقع البنك.' + (r.ref ? '<div class="small">مرجع البنك: <span dir="ltr">' + E(r.ref) + '</span></div>' : '') + (r.bank_st ? '<div class="small">حالته في البنك: ' + E(r.bank_st) + '</div>' : '') + '</div>';
   else if (r.st === 'unknown') body = '<div class="alert alert-danger py-2 mb-0">⚠️ أُرسل الطلب إلى البنك ولم يكن الرد واضحاً. <b>افتح موقع البنك وراجع «بانتظار الموافقة» قبل إنشاء التحويل مجدداً</b> — لتجنّب تكراره.</div>';
   else if (r.st === 'failed') body = '<div class="alert alert-warning py-2 mb-0">' + E(bmtfErr_(r.err)) + bmmdHint_(r) + '<div class="small">لم يُقدَّم التحويل إلى البنك.</div></div>';
   if (r.st === 'queued' || (r.st === 'otp_wait' && !r.otp_sent)) body += '<div class="mt-2"><button class="btn btn-sm btn-outline-danger" onclick="bmtfCancel_(' + Number(r.id) + ')">إلغاء الطلب</button></div>';
   if (bmtxrdOn_() && bmdryOn_() && /^(failed|unknown)$/.test(r.st) && r.job && bmtfAdm_()) body += '<div class="mt-2"><button class="btn btn-sm btn-outline-info bmtf-shots" onclick="bmdryShow_(' + Number(r.job) + ')" title="لقطات شاشة البنك من هذه المحاولة (مغطّاة) + ملخص ما حدث">📸 لقطات المحاولة</button></div>';   // (776) المدير
   if (bmtxrdOn_() && /^(failed|cancelled)$/.test(r.st) && (r.mine || bmtfAdm_())) body += '<div class="mt-2 d-flex gap-2">' + (r.st === 'failed' ? '<button class="btn btn-sm btn-outline-success bmtf-retry" onclick="bmtfRetry_(' + Number(r.id) + ')">🔁 إعادة كمسودة</button>' : '') + '<button class="btn btn-sm btn-outline-danger bmtf-del" onclick="bmtfDel_(' + Number(r.id) + ')">🗑 مسح من القائمة</button></div>' + (Number(r.retries) ? '<div class="small text-muted mt-1">🔁 أُعيد سابقاً ' + Number(r.retries) + ' مرة</div>' : '');   // (776)
+  body += bmtsTmBtn_(r) + (r.st === 'draft' ? '' : /^(submitted|approved|rejected|failed|cancelled|unknown)$/.test(r.st) ? (function (b) { return b ? '<div class="mt-2">' + b + '</div>' : ''; })(bmrpBtn_(r, '')) : '');   // (V4.954 · bnk954)
   box.innerHTML = head + (r.st === 'otp_wait' && !r.otp_sent ? rv + body : /^(submitted|approved|unknown|failed)$/.test(r.st) ? body.replace('mb-0', 'mb-2') + rv : body + rv);
   if (r.st === 'otp_wait' && r.otp_mine && !r.otp_sent) { bmtfTick_(); var inp = document.getElementById('bmtfOtp'); if (inp && !(rv && window.innerWidth < 700)) try { inp.focus({ preventScroll: !!rv }); } catch (e) {} }   // (V4.949) الملخص يُقرأ أولاً: بدون تمرير، وبدون لوحة مفاتيح على الموبايل
 }
@@ -66514,7 +66634,7 @@ function bmxTxDraw_() {
         + (bmuiOn_() ? '<td class="text-nowrap"><span class="bmui-ap" title="' + E(BMUI_APPR_TIP) + '">' + (r.an != null ? E(bmuiAppr_(r)) : '—') + '</span>' + (r.mk || r.user ? '<div class="text-muted" title="المنفّذ">' + E(r.mk || r.user) + '</div>' : '') + '</td>'
           : '<td class="text-nowrap">' + (r.an != null ? E(String(r.aok == null ? 0 : r.aok)) + '/' + E(String(r.an)) : '—') + (r.user ? '<div class="text-muted">' + E(r.user) + '</div>' : '') + '</td>')
         + '<td class="text-nowrap">' + (bmxRcOn_() ? '<button class="btn btn-sm btn-outline-secondary py-0 px-1" title="تفاصيل التحويل' + (r.rc && bmCan_('rcpt') ? ' + الإيصال الرسمي' : '') + '" onclick="bmxTxDet_(' + i + ')">ℹ️</button> ' + (r.rc && bmCan_('rcpt') ? '<button class="btn btn-sm btn-outline-success py-0 px-1" title="تنزيل الإيصال الرسمي PDF" onclick="bmxRcDl_(' + i + ')">🧾</button> ' : '') + (bmxRcImgCan_(r) ? '<button class="btn btn-sm btn-outline-primary py-0 px-1" title="' + (bmxRcOk_(r) ? 'صورة الإيصال 4K' : 'صورة بيانات التحويل 4K (لم يكتمل بعد — ليست إيصالاً)') + ' (تُنسخ إلى الحافظة أيضاً)" onclick="bmxRcImg_(' + i + ',\'save\')">🖼</button> ' : '') : '')
-        + (okSt && bmxGlCan_() ? '<button class="btn btn-sm btn-outline-primary py-0 px-1" title="تسجيله كسحب بنكي (المبلغ + الرسوم إذا كانت بنفس العملة وعلى الشركة)' + (r.rc && bmxRcOn_() && bmCan_('rcpt') ? ' — ويُرفق الإيصال الرسمي صورة 4K' : '') + '" onclick="bmxTxGl_(' + i + ')">➕ قيد</button>' : '') + '</td></tr>';
+        + (okSt && bmxGlCan_() ? '<button class="btn btn-sm btn-outline-primary py-0 px-1" title="تسجيله كسحب بنكي (المبلغ + الرسوم إذا كانت بنفس العملة وعلى الشركة)' + (r.rc && bmxRcOn_() && bmCan_('rcpt') ? ' — ويُرفق الإيصال الرسمي صورة 4K' : '') + '" onclick="bmxTxGl_(' + i + ')">➕ قيد</button>' : '') + bmrpBankBtn_(r, i) + '</td></tr>';
     }).join('') + '</tbody></table></div>' + (PG ? bmpgBar_('tx', PG) : rows.length > shown.length ? '<div class="text-muted mt-1">معروض أول ' + shown.length + ' من ' + rows.length + ' — استخدم البحث أو فلتر الحالة.</div>' : '');
   if (bsel) bmselBar_();
 }

@@ -34,7 +34,11 @@ jobs:
       BM_TF_DRYRUN: ${{ inputs.dry == '1' && '1' || '0' }}
     steps:
       - name: Validate job id
-        run: '[[ "$JOB_ID" =~ ^[0-9]{1,12}$ ]] || { echo "bad job id"; exit 1; }'
+        id: v
+        run: |
+          [[ "$JOB_ID" =~ ^[0-9]{1,12}$ ]] || { echo "bad job id"; exit 1; }
+          echo "BM_TF_T0=$(date +%s%3N)" >> "$GITHUB_ENV"   # (V4.954) بداية العد ⇒ وقت تجهيز الجهاز في التقرير
+          echo "img=${ImageOS:-linux}" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
           sparse-checkout: tools/bm
@@ -42,11 +46,43 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       # (bmfix 22/12) كاش متصفح Playwright (~150MB) بنفس نسخة playwright — بيوفّر تنزيل المتصفح (20–40 ث) في كل تشغيلة. خطوة التثبيت زي ما هي (install --with-deps بيتخطّى التنزيل لو موجود وبيكمّل حزم النظام).
+      #  (V4.954 · bnk954) ده بقى طريق الرجوع: متغير المستودع BM_TF_PREP = 0 ⇒ التجهيز القديم زي ما هو.
       - uses: actions/cache@v4
+        if: (vars.BM_TF_PREP || '1') == '0'
         with:
           path: ~/.cache/ms-playwright
           key: pw-chromium-1.49.1-${{ runner.os }}
+      # (V4.954 · bnk954) ⚡ نفس المتصفح بالظبط (Playwright 1.49.1 · chromium headless shell 1148 — اللي headless:true بيشغّله أصلاً) من الكاش + مكتبة playwright + خطوط العربي.
+      #  apt (--with-deps) هو اللي كان بياكل 10–27 ث. بنتخطاه **بس لو** الفحص عدّى: ldd من غير ولا مكتبة ناقصة + المتصفح فتح صفحة فعلاً. غير كده ⇒ التثبيت الكامل تلقائي.
+      - uses: actions/cache@v4
+        if: (vars.BM_TF_PREP || '1') != '0'
+        with:
+          path: |
+            ~/.cache/ms-playwright
+            ~/.cache/bmtf-pw
+          key: bmtf-shell-1.49.1-${{ steps.v.outputs.img }}-v1
+      - name: Playwright Chromium (cached, verified, falls back to a full install)
+        if: (vars.BM_TF_PREP || '1') != '0'
+        run: |
+          set -euo pipefail
+          C="$HOME/.cache/bmtf-pw"; mkdir -p "$C/pw" "$C/fonts" "$HOME/.local/share/fonts"
+          ln -sfn "$C/pw" "$RUNNER_TEMP/pw"; ln -sfn "$C/fonts" "$HOME/.local/share/fonts/bmtf"
+          check() {
+            local b; b=$(ls "$HOME"/.cache/ms-playwright/chromium_headless_shell-*/chrome-linux/headless_shell 2>/dev/null | head -1)
+            [ -x "${b:-}" ] && [ -f "$C/pw/node_modules/playwright/index.js" ] || return 1
+            local L F; L=$(ldd "$b" 2>&1) || return 1; case "$L" in *'not found'*) return 1;; esac
+            F=$(fc-list :lang=ar 2>/dev/null || true); [ -n "$F" ] || [ -n "$(ls -A "$C/fonts")" ] || return 1
+            timeout 25 node -e 'const {chromium}=require(process.argv[1]);(async()=>{const b=await chromium.launch({headless:true});const p=await b.newPage();await p.setContent("<p>ok</p>");const t=await p.innerText("p");await b.close();process.exit(t==="ok"&&/^131\./.test(b.version())?0:1)})().catch(()=>process.exit(1))' "$C/pw/node_modules/playwright/index.js"
+          }
+          if check; then echo "prep=cached"; exit 0; fi
+          echo "prep=full"
+          cd "$C/pw"
+          npm init -y > /dev/null
+          npm i --no-audit --no-fund --silent playwright@1.49.1 > /dev/null
+          npx --yes playwright install --with-deps --only-shell chromium > /dev/null
+          for d in /usr/share/fonts/truetype/freefont /usr/share/fonts/opentype/unifont; do [ -d "$d" ] && cp -rL "$d" "$C/fonts/" || true; done   # خطوط العربي (للقطات) — من غير apt المرة الجاية
       - name: Install Playwright Chromium (headless, plain)
+        if: (vars.BM_TF_PREP || '1') == '0'
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw"
@@ -79,6 +115,7 @@ jobs:
           BM_TF_INSTANT: ${{ vars.BM_TF_INSTANT || '' }}   # (V4.950) '0' = يقفل «تحويل لحظي» (الطلب اللحظي بيقف بسبب واضح — ما بيتبدّلش لعادي)
           BM_TF_ACHNEW: ${{ vars.BM_TF_ACHNEW || '' }}   # (V4.950) '0' = يقفل المستفيد غير المسجّل لبنك محلي (جاف وحقيقي). التقديم الحقيقي محتاج كمان p2.bm_tf_ach_new = true
           BM_TF_DRYREVIEW: ${{ vars.BM_TF_DRYREVIEW || '' }}   # (V4.950) '0' = الجاف للحظي/غير المسجّل يقف قبل «استمر» زي الأول
+          BM_TF_FAST: ${{ vars.BM_TF_FAST || '' }}   # (V4.954) '0' = الانتظارات القديمة الثابتة في السكربت
         run: node tools/bm/bank_transfer.mjs
       - name: Mark job failed if the script crashed before writing its result
         if: failure() || cancelled()
