@@ -1,7 +1,8 @@
 // Smart Manager Local Mirror — (0.3.7) محرك التحويل المحلي: WebView2 **مخفي** (نفس مكوّن العرض بتاع نافذة البرنامج) بيفتح المستند من البوابة (http://127.0.0.1:<port>/_mirror/render/doc/<id>)
 // وبيطلّع PDF (Page.printToPDF بـ preferCSSPageSize ⇒ @page بتاعة القالب — A4 وهوامشه؛ احتياطاً PrintToPdfStreamAsync بإعدادات A4) أو PNG (Page.captureScreenshot على كامل الصفحة
 // بعرض ومقياس زي محوّل السحابة: 900×3 للبوتات، و3840/العرض لصور الواجهة). الطابور والمهلة والفحص في Mirror.Core/Render.cs — هنا تنفيذ واحد في الوقت على خيط الواجهة.
-// النافذة المخفية: بلا إطار، خارج الشاشة، WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE، وبيئة WebView2 منفصلة (data\webview2-render) بمعاملات تمنع إيقاف الرسم للنوافذ غير الظاهرة.
+// النافذة المخفية: بلا إطار، خارج الشاشة، WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE، وبيئة WebView2 منفصلة (data\webview2-render) بمعاملات تمنع إيقاف الرسم للنوافذ غير الظاهرة،
+// ومن غير WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS الموروث (منفذ التشخيص بتاع نافذة البرنامج). المحرك بيتعمل lazy عند أول طلب تحويل (MainForm) مش عند بدء البرنامج.
 //   untested-here: بيتبني على لينكس بالـSDK بس؛ الإثبات في بناء ويندوز (e2e_app.cjs: %PDF- / PNG > 10 KB).
 using System.Drawing;
 using System.Text.Json;
@@ -54,7 +55,10 @@ sealed class RenderEngine : IDisposable
         var form = new RenderForm(); form.Show();   // لازم تكون ظاهرة للنظام (WS_VISIBLE) علشان Chromium يرسم — لكنها خارج الشاشة ومن غير تفعيل
         var web = new WebView2 { Dock = DockStyle.Fill }; form.Controls.Add(web);
         var opt = new CoreWebView2EnvironmentOptions { AdditionalBrowserArguments = "--disable-features=CalculateNativeWinOcclusion,IntensiveWakeUpThrottling --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --hide-scrollbars --lang=ar" };
-        _env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(_cfg.BaseDir, "data", "webview2-render"), opt);
+        // WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS (مثلاً --remote-debugging-port=9222 في اختبار e2e) مخصوص لنافذة البرنامج بس: لو المحرك ورثه هو اللي ياخد المنفذ والاختبار/التشخيص يتصل بالبراوزر الغلط ⇒ بنشيله مؤقتاً وقت إنشاء بيئة المحرك
+        const string EnvVar = "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"; var inherited = Environment.GetEnvironmentVariable(EnvVar);
+        try { if (!string.IsNullOrEmpty(inherited)) Environment.SetEnvironmentVariable(EnvVar, null); _env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(_cfg.BaseDir, "data", "webview2-render"), opt); }
+        finally { if (!string.IsNullOrEmpty(inherited)) Environment.SetEnvironmentVariable(EnvVar, inherited); }
         await web.EnsureCoreWebView2Async(_env);
         var s = web.CoreWebView2.Settings; s.IsStatusBarEnabled = false; s.AreDefaultContextMenusEnabled = false; s.AreDevToolsEnabled = false; s.IsZoomControlEnabled = false; s.AreBrowserAcceleratorKeysEnabled = false;
         web.CoreWebView2.NewWindowRequested += (_, e) => e.Handled = true;
