@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V4.952  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V4.953  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -2142,7 +2142,8 @@ input[type="date"]:not(:focus):not(:valid) {
 
   /* ---------- الفتح والقفل ---------- */
   function open(sel, seed) {
-    if (S) close();
+    if (S) close(); if (!sel.getClientRects().length) return;
+    if (!sheetMode()) try { sel.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (e) {}
     try { if (window._NEWVER_) _NEWVER_.act = Date.now(); } catch (e) {}
     var cs = getComputedStyle(sel), sheet = sheetMode(), dirEl = sel.parentNode && sel.parentNode.closest ? sel.parentNode.closest('[dir]') : null;
     var en = (dirEl || document.documentElement).getAttribute('dir') === 'ltr';
@@ -2252,12 +2253,13 @@ input[type="date"]:not(:focus):not(:valid) {
       S.pan.style.top = (vt + 8) + 'px'; S.pan.style.maxHeight = Math.max(180, vh - 16) + 'px'; mark(); return;
     }
     var r = S.sel.getBoundingClientRect(), W = document.documentElement.clientWidth || innerWidth, H = innerHeight, p = S.sel.parentElement, cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-    if (cy < 0 || cy > H) { close(); return; }
+    var out = cy < 0 || cy > H;
     for (; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {   // اتمرّر بره الجزء الظاهر من حاويته
       if (p.scrollHeight <= p.clientHeight + 1 && p.scrollWidth <= p.clientWidth + 1) continue;
       var o = getComputedStyle(p); if (!/auto|scroll|hidden/.test(o.overflowY + o.overflowX)) continue;
-      var q = p.getBoundingClientRect(); if (cy < q.top - 2 || cy > q.bottom + 2 || cx < q.left - 2 || cx > q.right + 2) { close(); return; }
+      var q = p.getBoundingClientRect(); if (cy < q.top - 2 || cy > q.bottom + 2 || cx < q.left - 2 || cx > q.right + 2) out = true;
     }
+    if (out && S.seen) { close(); return; } if (!out) S.seen = true;   // اللي اتفتح وهو مقصوص أصلاً ما يتقفلش في وش المستخدم — يتقفل لو كان ظاهر واتمرّر بره
     var k = [r.left, r.top, r.width, r.height, W, H, S.hits.length > 0 ? Math.min(S.hits.length, 12) : 0].join('|'); if (k === S.pos) return; S.pos = k;
     var h = Math.max(28, r.height), w = Math.min(W - 8, Math.max(r.width, 200)), rtl = S.root.dir === 'rtl', L = Math.max(4, Math.min(W - w - 4, rtl ? r.right - w : r.left)), t = r.top - (h - r.height) / 2;
     var is = S.inp.style; is.setProperty('width', w + 'px', 'important'); is.setProperty('height', h + 'px', 'important'); is.setProperty('min-height', '0', 'important'); is.left = L + 'px'; is.top = t + 'px';
@@ -2302,15 +2304,15 @@ input[type="date"]:not(:focus):not(:valid) {
   }
   /* ---------- أحداث الـselect ---------- */
   // المستمع بيتحط على الـselect وقت الحدث علشان يشتغل بعد onmousedown/onkeydown بتاعه (قوائم بتتملي وقت الضغط)
-  function onDown(e) { var s = e.currentTarget; s.removeEventListener('mousedown', onDown); if (e.defaultPrevented || !fit(s)) return; e.preventDefault(); if (!sheetMode()) try { s.focus({ preventScroll: true }); } catch (x) {} eatClick = true; open(s); }
+  function onDown(e) { var s = e.currentTarget; s.removeEventListener('mousedown', onDown); if (e.defaultPrevented || !e.isTrusted || !fit(s)) return; e.preventDefault(); if (!sheetMode()) try { s.focus({ preventScroll: true }); } catch (x) {} eatClick = true; open(s); }
   function onKey(e) {
-    var s = e.currentTarget; s.removeEventListener('keydown', onKey); if (e.defaultPrevented || !fit(s)) return;
+    var s = e.currentTarget; s.removeEventListener('keydown', onKey); if (e.defaultPrevented || !e.isTrusted || !fit(s)) return;
     var k = e.key, ch = k.length === 1 && k !== ' ' && !e.ctrlKey && !e.metaKey && !e.altKey;
     if (!ch && k !== ' ' && k !== 'F4' && k !== 'ArrowDown' && k !== 'ArrowUp') return;
     if ((e.ctrlKey || e.metaKey) || (k === 'F4' && e.altKey)) return;
     e.preventDefault(); e.stopPropagation(); eatUp = k; open(s, ch ? k : '');
   }
-  function onTap(e) { var s = e.currentTarget; s.removeEventListener('touchend', onTap); if (e.defaultPrevented || !e.cancelable || !fit(s)) return; e.preventDefault(); open(s); }
+  function onTap(e) { var s = e.currentTarget; s.removeEventListener('touchend', onTap); if (e.defaultPrevented || !e.isTrusted || !e.cancelable || !fit(s)) return; e.preventDefault(); open(s); }
 
   var ONLY = /^(mousemove|mouseover|mouseout|scroll|wheel|touchmove|pointer|focus|blur|input|beforeinput|change|copy|cut|paste|contextmenu|dblclick)/;   // دول للعزل وقت الفتح بس
   function hub(e) {
@@ -16539,7 +16541,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "4.952";
+var CLIENT_APP_VERSION = "4.953";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script

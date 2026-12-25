@@ -1154,6 +1154,8 @@ async function newAchMark() {   // data-bmdry-na = acct | name | bank ⇒ عدد
     mk(ac.length ? ac : inp.filter((e) => /iban|آيبان|ايبان|account.?num|رقم\s*الحساب/i.test(lab(e))), 'acct');
     mk(nm.length ? nm : inp.filter((e) => !e.hasAttribute('data-bmdry-na') && /beneficiar\w*.?name|payee.?name|اسم\s*(المستفيد|صاحب)/i.test(lab(e)) && !/nick|لقب|مختصر/i.test(lab(e))), 'name');
     let bk = [...document.querySelectorAll('select, mat-select, ng-select, [role="combobox"], app-custom-dropdown-menu, button')].filter((e) => vis(e) && !skip(e) && (e.tagName === 'BUTTON' ? /select\w*-?bank|bank.?(name|list|select)/i.test(e.id) || /^\s*(اختر|اختار|حدد)\s*(اسم\s*)?(ال)?بنك(\s*المستفيد)?\s*$/.test(e.innerText || '') : /bank|البنك|swift/i.test(lab(e))));
+    if (!bk.length) { const ac0 = document.querySelector('[data-bmdry-na="acct"]'), t0 = ac0 && ac0.closest('[id^="bm-tab-content-"]');   // (bnk953 · مهمة #629) بعد الاختيار الزرار بيتبدّل بزرار من غير id: button.beneficiaries-acc فيه لوجو + <p>اسم البنك</p> + <div>BIC</div>
+      if (t0) bk = [...t0.querySelectorAll('button.beneficiaries-acc, button')].filter((e) => vis(e) && !skip(e) && !e.id && (e.classList.contains('beneficiaries-acc') || (e.querySelector('img') && /بنك|مصرف|\bbank\b/i.test(e.innerText || '')))); }
     bk = bk.filter((e) => !bk.some((o) => o !== e && e.contains(o)));   // الأعمق (الزرار جوه القايمة)
     mk(bk, 'bank'); if (bk.length === 1) { const e = bk[0]; out.shown = String(e.tagName === 'SELECT' ? (e.selectedOptions[0] || {}).text || '' : e.value || e.innerText || ''); }
     const tc = !bk.length && document.querySelector('[data-bmdry-na="acct"]') && document.querySelector('[data-bmdry-na="acct"]').closest('[id^="bm-tab-content-"]');   // (bnk952) الزرار اتبدّل بكارت البنك المختار
@@ -1165,7 +1167,9 @@ const naLoc = (k) => page.locator('[data-bmdry-na="' + k + '"]').first();
 // (bnk952 · مهمة #628) الشكل الحقيقي: زرار trx-btn-selectBeneficiersBank («اختار بنك المستفيد») بيفتح درج · بعد الاختيار الاسم بيظهر على الزرار أو في كارت مكانه
 //  ⇒ ok (الاسم المطلوب بالظبط ظاهر) · empty (لسه ما اتختارش) · diff (بنك تاني) · many · none (مفيش اختيار بنك)
 function bankState(m, b) {
-  const L = (t) => String(t || '').split(/\n+/).map((x) => x.trim()).filter(Boolean), hit = (t) => N.bankSame(t, b) || L(t).some((x) => N.bankSame(x, b));
+  const L = (t) => String(t || '').split(/\n+/).map((x) => x.trim()).filter(Boolean), bic = String(b.bic || '').trim();
+  const cut = (x) => (bic && x.toUpperCase().endsWith(bic.toUpperCase()) ? x.slice(0, -bic.length).trim() : x);   // «الاسم BIC» في سطر واحد — الكود المطلوب نفسه بس
+  const hit = (t) => N.bankSame(t, b) || N.bankSame(cut(String(t || '').replace(/\s+/g, ' ').trim()), b) || L(t).some((x) => N.bankSame(cut(x), b));
   if (m.bank > 1) return 'many';
   if (m.bank === 1) { const t = String(m.shown || '').replace(/\s+/g, ' ').replace(/^[^\p{L}]+|[^\p{L}]+$/gu, ''); return hit(m.shown) ? 'ok' : !t || /^(اختر|اختار|حدد|select|choose)(\s|$)/i.test(t) || /^(اسم\s*)?(ال)?بنك(\s*المستفيد)?$/.test(t) ? 'empty' : 'diff'; }
   return hit(m.card) ? 'ok' : m.chg ? 'diff' : 'none';
