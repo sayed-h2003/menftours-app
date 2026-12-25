@@ -101,6 +101,13 @@ switch (cmd)
         foreach (var f in r.Schema?.Failures ?? new()) Console.WriteLine("  ✖ " + f);
         return r.Error == null ? 0 : 1;
     }
+    case "init-empty": return await new DbInit(cfg, sec, Log).CreateAsync(withBase: false) ? 0 : 2;   // زي أول تشغيل على ويندوز والسحابة متضبّطة: البنية كلها من أول مزامنة
+    case "live":
+    {
+        // دورة واحدة من «التحديث كل دقيقة»
+        var secPath = Path.Combine(cfg.BaseDir, "secrets.dat"); var (r, bytes) = await new CloudSync(cfg, sec, Log).LiveAsync(() => sec.Save(secPath, new PlainFileProtector()));
+        Console.WriteLine($"live={r.St} tables={r.Tables} puts={r.Puts} dels={r.Dels} calls={r.Calls} bytes={bytes}"); break;
+    }
     case "hot":
     {
         if (!CloudSync.Configured(cfg, sec)) { Console.Error.WriteLine("cloud not configured"); return 2; }

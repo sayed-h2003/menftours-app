@@ -25,7 +25,7 @@ begin
            where p.pronamespace = 'public'::regnamespace and p.prokind <> 'a' and not exists (select 1 from pg_depend d where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e') loop
     want := array_remove(array[
       case when r.nm = any (pre) and (not known or coalesce(r.priv -> 'anon' ? 'EXECUTE', false)) then 'anon' end,
-      case when coalesce(r.priv -> 'authenticated' ? 'EXECUTE', false) then 'authenticated' end], null);
+      case when coalesce(r.priv -> 'authenticated' ? 'EXECUTE', false) or r.nm = 'mirror_loc' then 'authenticated' end], null);
     if r.have is distinct from want then
       execute format('revoke all on routine %s from public, anon, authenticated, service_role', r.sig);
       if cardinality(want) > 0 then execute format('grant execute on routine %s to %s', r.sig, array_to_string(want, ', ')); end if;

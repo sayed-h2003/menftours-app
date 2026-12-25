@@ -9,7 +9,7 @@ using Xunit;
 public class LiveTests
 {
     static readonly string? Local = Environment.GetEnvironmentVariable("SMM_TEST_CONN"), Cloud = Environment.GetEnvironmentVariable("SMM_LIVE_CLOUD");
-    readonly List<string> _log = new(); int _rows, _keys, _timeouts, _slowMax; string _last = "", _slowT = "";
+    readonly List<string> _log = new(); int _rows, _keys, _timeouts, _slowMax; string _last = "", _slowT = "", _csFail = "";
     static async Task X(string conn, string sql) { await using var c = new NpgsqlConnection(conn); await c.OpenAsync(); await using (var cmd = new NpgsqlCommand(sql, c)) await cmd.ExecuteNonQueryAsync(); if (conn == Cloud) { try { await using var f = new NpgsqlCommand("select pg_stat_force_next_flush()", c); await f.ExecuteNonQueryAsync(); } catch { } } }
     static async Task<string> S(string conn, string sql) { await using var c = new NpgsqlConnection(conn); await c.OpenAsync(); await using var cmd = new NpgsqlCommand(sql, c); return (await cmd.ExecuteScalarAsync())?.ToString() ?? ""; }
 
@@ -20,6 +20,8 @@ public class LiveTests
         if (fn == "mirror_schema") return "{\"items\":[],\"next\":null}";
         if (fn == "mirror_seed_tables") return "{\"as_of\":\"2026-12-20\",\"tables\":[]}";
         if (fn == "mirror_pull") return "{\"pending\":true}";
+        if (_csFail.StartsWith(fn + ":")) return _csFail[(fn.Length + 1)..];
+        if (fn == "mirror_hot") return "{\"same\":true}";
         if (fn == "mirror_live_rows") { _rows++; if (_slowT == "*" || a.GetProperty("p_t").GetString() == _slowT) if (a.GetProperty("p_k").GetArrayLength() > _slowMax) return "ERR57014"; } if (fn == "mirror_live_keys") _keys++; if (fn == "mirror_live" && _timeouts > 0) { _timeouts--; return "ERR57014"; }
         using var c = new NpgsqlConnection(Cloud); c.Open();
         using (var s = new NpgsqlCommand("set role mirror; select set_config('request.jwt.claims', '{\"role\":\"mirror\"}', false)", c)) s.ExecuteNonQuery();
@@ -27,7 +29,7 @@ public class LiveTests
         foreach (var p in a.EnumerateObject())
             cmd.Parameters.AddWithValue(p.Name switch
             {
-                "p" => p.Value.GetRawText(), "p_nb" => p.Value.GetInt32(), "p_b" => p.Value.EnumerateArray().Select(x => x.GetInt32()).ToArray(),
+                "p" => p.Value.GetRawText(), "p_nb" => p.Value.GetInt32(), "p_b" when fn == "mirror_cs_rows" => p.Value.EnumerateArray().Select(x => x.GetString()!).ToArray(), "p_b" => p.Value.EnumerateArray().Select(x => x.GetInt32()).ToArray(),
                 "p_k" => p.Value.EnumerateArray().Select(x => x.GetString()!).ToArray(),
                 "p_only" => p.Value.ValueKind == JsonValueKind.Null ? DBNull.Value : p.Value.EnumerateArray().Select(x => x.GetString()!).ToArray(), _ => p.Value.GetString()!
             });
@@ -89,6 +91,18 @@ public class LiveTests
         // (I4) عدّاد السقف محفوظ
         var pa = new LivePace(new MirrorConfig { LiveRefresh = true, LiveDailyMb = 1 }); pa.Due(pk); pa.Done(pk, true, 2_000_000); await pa.SaveAsync(Local!); var pb = new LivePace(new MirrorConfig { LiveRefresh = true, LiveDailyMb = 1 }); await pb.LoadAsync(Local!); Assert.True(pb.Due(pk.AddMinutes(1))); Assert.True(pb.Capped); Assert.Equal(2_000_000, pb.BytesToday); pb.Due(pk.AddDays(1)); Assert.False(pb.Capped);
 
+        // (809) شيتات العهد: معرّف الشيت ما بينزلش · مهلة mirror_cs ما توقعش الدورة · off في النص ⇒ الشيت زي ما هو من غير مؤشر، والدورة بعدها تكمّل
+        await X(Local!, "drop table if exists cs_sheets; create table cs_sheets (code text primary key, sheet_id text not null default '', key_hash text not null default '', tab text not null default '', title text not null default '', first_row int not null default 1, last_col int not null default 0, rows jsonb not null default '[]', hash text not null default '', pending jsonb not null default '{}', pushed_at timestamptz, changed_at timestamptz, pulled_at timestamptz, created_at timestamptz not null default now(), agent text not null default '', every_min int not null default 60, ver bigint not null default 1)");
+        await X(Cloud!, "delete from cs_sheets where code = 'zz-cs'; insert into cs_sheets (code, sheet_id, key_hash, rows, hash) select 'zz-cs', 'SID', 'KH', jsonb_agg(jsonb_build_array(g)), 'h1' from generate_series(1, 250) g");
+        const string Cs = "select coalesce(max(jsonb_array_length(rows) || ':' || hash || ':' || sheet_id || key_hash), '') from cs_sheets where code = 'zz-cs'", Cur = "select count(*) from mirror.state where k = 'cs:zz-cs'";
+        _csFail = "mirror_cs:ERR57014"; await X(Cloud!, "update lv_a set name = 'cs' where id = 9001"); Assert.Equal("ok", (await Sync().LiveAsync(() => { })).r.St); Assert.True(await Same()); Assert.Equal("", await S(Local!, Cs)); Assert.Contains(_log, l => l.Contains("شيتات العهد: 500 57014"));
+        foreach (var bad in new[] { "{\"off\":true}", "{\"gone\":true}", "ERR57014" }) { _csFail = "mirror_cs_rows:" + bad; await Sync().LiveAsync(() => { }); Assert.Equal("", await S(Local!, Cs)); Assert.Equal("0", await S(Local!, Cur)); }
+        _csFail = ""; await Sync().LiveAsync(() => { }); Assert.Equal("250:h1:", await S(Local!, Cs)); Assert.Equal("1", await S(Local!, Cur));
+        // ورقة مستنية الرفع على الشيت ⇒ ما بيتكتبش فوقه لحد ما تترفع
+        await X(Local!, "drop table if exists mirror.offw_chg, mirror.offw_q; create table mirror.offw_q (rid uuid primary key, st text); create table mirror.offw_chg (rid uuid, t text); insert into mirror.offw_q values ('00000000-0000-0000-0000-000000000001', 'pending'); insert into mirror.offw_chg values ('00000000-0000-0000-0000-000000000001', 'cs_sheets')");
+        await X(Cloud!, "update cs_sheets set rows = rows || '[[251]]', hash = 'h2' where code = 'zz-cs'"); await Sync().LiveAsync(() => { }); Assert.Equal("250:h1:", await S(Local!, Cs));
+        await X(Local!, "drop table mirror.offw_chg, mirror.offw_q"); await Sync().LiveAsync(() => { }); Assert.Equal("251:h2:", await S(Local!, Cs)); await X(Cloud!, "delete from cs_sheets where code = 'zz-cs'"); await Sync().LiveAsync(() => { }); Assert.Equal("", await S(Local!, Cs));
+
         // مفتاح الإيقاف · والدالة مش موجودة على السحابة ⇒ off من غير خطأ
         await X(Cloud!, "update app_config set value = value - 'mirror_live' where key = 'p2'"); Assert.Equal("off", (await Sync().LiveAsync(() => { })).r.St); Assert.Null(await Sync().CheckAsync(() => { })); await X(Cloud!, "update app_config set value = value || '{\"mirror_live\": true}' where key = 'p2'");
 
@@ -105,6 +119,6 @@ public class LiveTests
         Assert.True(p.Due(d)); p.Done(d, true, 10); Assert.False(p.Due(d.AddSeconds(30))); Assert.True(p.Due(d.AddSeconds(60)));
         p.Done(d, false, 0); Assert.False(p.Due(d.AddSeconds(100))); Assert.True(p.Due(d.AddSeconds(120)));
         p.Done(d, true, 2_000_000); Assert.True(p.Capped); Assert.False(p.Due(d.AddMinutes(10))); Assert.True(p.Due(d.AddMinutes(15)));
-        var n = d.Date.AddDays(1).AddHours(2); Assert.True(p.Due(n)); Assert.False(p.Capped); p.Done(n, true, 0); Assert.False(p.Due(n.AddMinutes(4))); Assert.True(p.Due(n.AddMinutes(5)));
+        var n = d.Date.AddDays(1).AddHours(2); Assert.True(p.Due(n)); Assert.False(p.Capped); p.Done(n, true, 0); Assert.False(p.Due(n.AddSeconds(50))); Assert.True(p.Due(n.AddMinutes(1)));
     }
 }

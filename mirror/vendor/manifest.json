@@ -1,5 +1,6 @@
 {
   "_doc": "Local copies of the CDN assets index_web.html loads. Key = URL path after the CDN prefix (as the gateway rewrites it), value = npm package@version and the file inside the tarball. Fetched by fetch.mjs; files are not committed.",
+  "pages": ["statement.html", "costing.html", "live.html"],
   "jsdelivr": {
     "bootstrap@5.3.2/dist/css/bootstrap.rtl.min.css": ["bootstrap@5.3.2", "dist/css/bootstrap.rtl.min.css"],
     "bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js": ["bootstrap@5.3.2", "dist/js/bootstrap.bundle.min.js"],

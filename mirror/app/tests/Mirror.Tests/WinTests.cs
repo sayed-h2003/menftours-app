@@ -9,7 +9,7 @@ public class ReadOnlyTests
     [InlineData("POST", "rpc/rw_call")] [InlineData("POST", "rpc/acc_link_save")] [InlineData("PATCH", "clients")] [InlineData("DELETE", "clients")] [InlineData("POST", "clients")]
     public void WritesAreRefused(string m, string r) => Assert.True(Gateway.IsWrite(m, r));
     [Theory]
-    [InlineData("GET", "clients")] [InlineData("POST", "rpc/app_login")] [InlineData("POST", "rpc/app_boot")] [InlineData("POST", "rpc/app_store_info")] [InlineData("POST", "rpc/app_save_ui_pref")]
+    [InlineData("GET", "clients")] [InlineData("POST", "rpc/app_login")] [InlineData("POST", "rpc/app_boot")] [InlineData("POST", "rpc/app_store_info")] [InlineData("POST", "rpc/app_save_ui_pref")] [InlineData("POST", "rpc/cs_fix_state_u")] [InlineData("POST", "rpc/masar_kpi_link")] [InlineData("POST", "rpc/masar_applyall_set")]
     public void ReadsPass(string m, string r) => Assert.False(Gateway.IsWrite(m, r));
 }
 

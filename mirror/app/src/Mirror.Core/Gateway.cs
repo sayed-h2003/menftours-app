@@ -94,6 +94,8 @@ public sealed class Gateway : IAsyncDisposable
             if (path == "/favicon.ico") { res.StatusCode = 204; return; }
             if (path.StartsWith("/vendor/")) { await ServeVendor(ctx, path[8..]); return; }
             if (path == "/_mirror/status") { await Json(res, 200, Status()); return; }
+            if (path == "/_mirror/log" && req.Method == "POST") { await PageLog(ctx); return; }
+            if (path == "/_mirror/oldbackups") { await OldBackups(ctx); return; }
             var rest = path.StartsWith("/rest/v1/", StringComparison.Ordinal) ? RestToken(req, path) : null;
             if (rest == "") { res.Headers["Cache-Control"] = "no-store"; await Json(res, 401, new { code = "PGRST301", message = "سجّل الدخول الأول", details = (string?)null, hint = (string?)null }); return; }
             if (path.StartsWith("/_mirror/offw", StringComparison.Ordinal) && _offw is { Active: true }) { await OffwApi(ctx, path); return; }
@@ -144,12 +146,14 @@ public sealed class Gateway : IAsyncDisposable
     static readonly Regex WriteRx = new(@"(^|_)(save|del|delete|set|add|approve|reject|cancel|req|purge|stop|clear|put|import|post|apply|undo|link|unlink|restore|decide|register|redate|create|fix|run|step|act|push|lease|manual|retry|autolink|close|upd|update|insert|merge|move|send)(_u)?(_|$)", RegexOptions.Compiled);
     static readonly Regex ReadEndRx = new(@"_(get|list|info|status|stat|find|bal|cfg|log|cnt|count|counts)(_u)?$", RegexOptions.Compiled);
     static readonly HashSet<string> WriteOk = new(StringComparer.Ordinal) { "app_save_ui_pref", "perf_put" };   // تفضيلات شاشة/قياس محلي
+    /// <summary>اسمها شكله كتابة وهي قراية (متراجعة على نص الدوال في القاعدة). masar_applyall_set من غير قيمة = قراية، وبقيمة بيرفضها قفل 98_read_only.sql.</summary>
+    static readonly HashSet<string> ReadOk = new(StringComparer.Ordinal) { "cs_fix_state", "cs_fix_state_u", "masar_kpi_link", "masar_applyall_set" };
     /// <summary>rest = اللي بعد /rest/v1/ — جدول مباشر بغير GET، أو rpc اسمها كتابة.</summary>
     public static bool IsWrite(string method, string rest)
     {
         if (method is "GET" or "HEAD" or "OPTIONS") return false;
         if (!rest.StartsWith("rpc/", StringComparison.Ordinal)) return true;
-        var fn = rest[4..].TrimEnd('/'); if (WriteOk.Contains(fn)) return false;
+        var fn = rest[4..].TrimEnd('/'); if (WriteOk.Contains(fn) || ReadOk.Contains(fn)) return false;
         return fn == "rw_call" || (WriteRx.IsMatch(fn) && !ReadEndRx.IsMatch(fn));
     }
     static string Trim(string s) => s.Length > 160 ? s[..160] : s;
@@ -164,13 +168,11 @@ public sealed class Gateway : IAsyncDisposable
     // ── الكتابة أوفلاين (Offw.cs) ──
     bool User(HttpRequest req, out JsonElement claims)
     { var h = req.Headers.Authorization.ToString(); claims = default; return h.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) && LocalJwt.VerifyUser(_sec.JwtSecret, h[7..].Trim(), out claims) && claims.TryGetProperty("app_user", out var u) && u.ValueKind == JsonValueKind.String && u.GetString()!.Length > 0; }
-    // كل نسخة محلية (الكتابة مفتوحة أو مقفولة):
-    //  · navigator.onLine: الصفحة مصدرها الجهاز نفسه، ومن غير أي شبكة ويندوز بيقول false ⇒ طابور المتصفح (OFF.handle) كان بيعترض كل نداء قبل ما يوصل القاعدة المحلية
-    //  · __MIRR_ERR: القاعدة المحلية رفضت ⇒ الواجهة بتجرّب Apps Script (مش موجود هنا) ⇒ المستخدم يشوف سبب الرفض الأصلي
-    const string LocalInject = "<script>(function(){try{Object.defineProperty(navigator,'onLine',{configurable:true,get:function(){return true}})}catch(e){}var l=null,F=window.fetch;window.fetch=function(u){var p=F.apply(this,arguments);"
-        + "try{if(String((u&&u.url)||u).indexOf('/rest/v1/rpc/')>=0)p.then(function(r){if(r.status===400||r.status===403)r.clone().json().then(function(j){if(j&&j.message&&/^(P0001|42501)$/.test(j.code))l={m:j.message,at:Date.now()}},function(){})},function(){})}catch(e){}return p};"
-        + "window.__MIRR_ERR=function(){var x=l;l=null;if(x&&Date.now()-x.at<1500)return x.m;var s=(window.__SRC||[]).slice(-1)[0],w=s&&s[1]==='as'&&Date.now()-s[4]<1500?String(s[3]||''):'';return/^محلي: (?!GAS_|كتابة|فشل)/.test(w)?w.slice(6):''}})()</script>";
-    const string NoGas = "new Error('بوابة الخادم غير مضبوطة')", NoGasLocal = "new Error((window.__MIRR_ERR&&__MIRR_ERR())||'العملية دي محتاجة إنترنت — نفّذها لما النت يرجع')";
+    // كل نسخة محلية (الكتابة مفتوحة أو مقفولة): local.js — onLine ثابت، من غير وضع الضغط، وسبب أي «محتاجة إنترنت» يتسجّل
+    static readonly string LocalInject = "<script>" + new StreamReader(typeof(Gateway).Assembly.GetManifestResourceStream("local.js")!, Encoding.UTF8).ReadToEnd() + "</script>";
+    const string NoGas = "setTimeout(function () { if (onF) onF(new Error('بوابة الخادم غير مضبوطة'), uo); }, 0); return;", NoGasLocal = "window.__MIRR_CALL(fn, args, onS, onF, uo); return;";
+    // صفحات البرنامج المستقلة (قوالب الكشف، تسعير الرحلات، المتابعة اللحظية): نسخة محزومة، وبتتحدّث في الخلفية لما يبقى فيه نت
+    const string PagesUrl = "https://sayed-h2003.github.io/umrah-menftours/"; static readonly string[] Pages = { "statement.html", "costing.html", "live.html" }; readonly Dictionary<string, DateTime> _pageAt = new();
     static bool Admin(JsonElement cl) => cl.TryGetProperty("perms", out var p) && p.ValueKind == JsonValueKind.Array && p.EnumerateArray().Any(x => x.ToString() is "admin" or "all");
     /// <summary>true = الرد خلص هنا. false = مش كتابة معروفة ⇒ المسار العادي (PostgREST، وقفل القراءة لسه شغال).</summary>
     async Task<bool> OffwCall(HttpContext ctx, string fn)
@@ -188,6 +190,18 @@ public sealed class Gateway : IAsyncDisposable
             else r = new(400, JsonSerializer.Serialize(new { code = "P0001", message = OffwPolicy.NetMsg(why), details = (string?)null, hint = (string?)null }));
             var res = ctx.Response; if (r.Rid != null) res.Headers["X-Offw-Rid"] = r.Rid; res.Headers["Cache-Control"] = "no-store"; res.StatusCode = r.Status; res.ContentType = "application/json; charset=utf-8"; await res.WriteAsync(r.Json); return true;
         }
+    }
+    /// <summary>عرض مسح النسخ الاحتياطية القديمة (فيها هاشات كلمات سر) بعد ما نسخة نضيفة اتعملت واتأكدنا منها — للمدير بس، والمسح بالأسماء اللي اتعرضت عليه.</summary>
+    async Task OldBackups(HttpContext ctx)
+    {
+        var res = ctx.Response; res.Headers["Cache-Control"] = "no-store"; if (!User(ctx.Request, out var cl)) { await Json(res, 401, new { ok = false }); return; }
+        if (!Admin(cl)) { await Json(res, 200, new { ok = true, files = Array.Empty<string>() }); return; }
+        var bs = new BackupService(_cfg, _sec, _log);
+        if (ctx.Request.Method == "GET") { var l = bs.OldFiles(); await Json(res, 200, new { ok = true, files = l.Select(f => f.Name), mb = Math.Round(l.Sum(f => f.Length) / 1048576.0), clean = bs.CleanFile, dir = _cfg.BackupDirR }); return; }
+        if (ctx.Request.Method != "POST") { await Json(res, 405, new { ok = false }); return; }
+        List<string>? names; try { names = await JsonSerializer.DeserializeAsync<List<string>>(ctx.Request.Body); } catch (JsonException) { names = null; }
+        if (names is not { Count: > 0 }) { await Json(res, 400, new { ok = false }); return; }
+        var (n, failed) = await bs.DeleteOldAsync(names); await Json(res, 200, new { ok = failed == 0, n, failed });
     }
     async Task OffwApi(HttpContext ctx, string path)
     {
@@ -217,6 +231,20 @@ public sealed class Gateway : IAsyncDisposable
         await Json(res, 404, new { ok = false });
     }
 
+    // سبب رجوع أي نداء في الصفحة (local.js): اسم الدالة وكود الخطأ بس، وبحد 300 سطر في اليوم
+    int _plN; DateTime _plDay;
+    async Task PageLog(HttpContext ctx)
+    {
+        ctx.Response.StatusCode = 204; if (ctx.Request.ContentLength is not (> 0 and < 2048)) return;
+        try
+        {
+            using var d = await JsonDocument.ParseAsync(ctx.Request.Body); var fn = d.RootElement.GetProperty("fn").GetString() ?? ""; var why = Regex.Replace(d.RootElement.GetProperty("why").GetString() ?? "", @"[\p{C}]|eyJ[\w.-]+", " ");
+            if (_plDay != DateTime.Today) { _plDay = DateTime.Today; _plN = 0; }
+            if (!Regex.IsMatch(fn, @"^[\w:?]{1,80}$") || Interlocked.Increment(ref _plN) > 300) return;
+            _log("الشاشة: " + fn + " ⇒ " + (why.Length > 200 ? why[..200] : why));
+        }
+        catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException) { }
+    }
     object Status()
     {
         var s = _st();
@@ -251,13 +279,26 @@ public sealed class Gateway : IAsyncDisposable
         var i = html.IndexOf("<title>", StringComparison.Ordinal);
         html = i >= 0 ? html[..i] + inj + html[i..] : inj + html;
         var v = localUrl.TrimEnd('/') + "/vendor/";
-        return html
+        return Cdn(html
             .Replace(NoGas, NoGasLocal)
+            .Replace("'" + PagesUrl + "statement.html'", "'" + v + "pages/statement.html'").Replace("'" + PagesUrl + "costing.html'", "'" + v + "pages/costing.html'").Replace("src=\"' + _wrapBase_() + 'live.html", "src=\"" + v + "pages/live.html")
+            .Replace("function stormMark(why) {", "function stormMark(why) { if (window.__MIRROR_LOCAL__) return;")   // «التهدئة» بتحمي السحابة من الزحمة — القاعدة هنا على الجهاز
+            , v);
+    }
+    static string Cdn(string html, string v) => html
             .Replace("https://cdn.jsdelivr.net/npm/", v + "jsdelivr/")
             .Replace("https://cdnjs.cloudflare.com/ajax/libs/", v + "cdnjs/")
             .Replace("https://fonts.googleapis.com/css2?", v + "fonts/css2?")
             .Replace("https://fonts.googleapis.com", v + "fonts")
             .Replace("https://fonts.gstatic.com", v + "fonts");
+    async Task ServePage(HttpContext ctx, string name)
+    {
+        var res = ctx.Response; if (!Pages.Contains(name)) { res.StatusCode = 404; return; }
+        string fresh = Path.Combine(_cfg.BaseDir, "data", "pages", name), bundled = Path.Combine(_cfg.VendorDirR, "pages", name), f = File.Exists(fresh) && (!File.Exists(bundled) || File.GetLastWriteTimeUtc(fresh) > File.GetLastWriteTimeUtc(bundled)) ? fresh : bundled;
+        var due = false; lock (_pageAt) if (_st().Online && (!_pageAt.TryGetValue(name, out var at) || DateTime.UtcNow - at > TimeSpan.FromHours(1))) { _pageAt[name] = DateTime.UtcNow; due = true; }
+        if (due) _ = Task.Run(async () => { try { var t = await _cloud.GetStringAsync(PagesUrl + name + "?v=" + DateTime.UtcNow.Ticks); if (t.Length > 5000 && t.TrimEnd().EndsWith("</html>", StringComparison.OrdinalIgnoreCase)) { Directory.CreateDirectory(Path.GetDirectoryName(fresh)!); await File.WriteAllTextAsync(fresh + ".tmp", t); File.Move(fresh + ".tmp", fresh, true); } } catch (Exception e) { _log("صفحة " + name + ": " + e.GetType().Name); } });
+        if (!File.Exists(f)) { res.StatusCode = 404; await res.WriteAsync("page not bundled: " + name); _log("⚠ صفحة مش محزومة: " + name); return; }
+        res.ContentType = "text/html; charset=utf-8"; res.Headers["Cache-Control"] = "no-store"; await res.WriteAsync(Cdn(await File.ReadAllTextAsync(f), _cfg.LocalUrl.TrimEnd('/') + "/vendor/"));
     }
     async Task ServeHtml(HttpContext ctx)
     {
@@ -303,6 +344,7 @@ public sealed class Gateway : IAsyncDisposable
     {
         var res = ctx.Response;
         if (rel == "fonts" || rel == "fonts/") { res.StatusCode = 204; return; }   // preconnect
+        if (rel.StartsWith("pages/")) { await ServePage(ctx, rel[6..]); return; }
         if (rel.StartsWith("fonts/css2"))
         {
             var fam = (ctx.Request.Query["family"].FirstOrDefault() ?? "").Split(':')[0].Replace('+', ' ').Trim();

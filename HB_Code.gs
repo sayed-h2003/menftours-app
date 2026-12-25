@@ -5486,6 +5486,8 @@ function telegramDiscoverChat(token, botToken) {
     // فبدون هذا المصدر كان زر الاكتشاف يتعطّل نهائيًا بمجرد تفعيل الأوامر التفاعلية
     try {
       var raw = PropertiesService.getScriptProperties().getProperty(TG_PROP_SEENCHAT_);
+      // (V4.951) الويب هوك بقى على edge وبيكتب آخر جروب في gas_props ⇒ يتقري من هناك (من غير انتظار kvset) — الخاصية المحلية احتياطي
+      if (typeof __EDGE === 'undefined') { try { var g951 = _supaReq_('get', 'gas_props?k=eq.' + TG_PROP_SEENCHAT_ + '&select=v'), v951 = g951.code === 200 ? (JSON.parse(g951.text || '[]')[0] || {}).v : ''; if (v951) raw = v951; } catch (eG) {} }
       var rc = raw ? JSON.parse(raw) : null;
       if (rc && rc.id) { seen[rc.id] = true; out.push({ id: String(rc.id), title: rc.title || '', type: rc.type || 'group' }); }
     } catch (e0) { /* تجاهل */ }

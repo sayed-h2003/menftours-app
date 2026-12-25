@@ -64,7 +64,7 @@ public sealed class DbInit
         await using (var n = new Npgsql.NpgsqlCommand("notify pgrst, 'reload schema'", c)) await n.ExecuteNonQueryAsync();
     }
     // gas_props فيها أسرار ⇒ عمرها ما بتتنقل من السحابة. دي مفاتيح تشغيل ثابتة (من غير أسرار ولا بيانات شغل) الواجهة ودوال القراءة بيسألوا عنها؛ من غيرها الشاشات بتدوّر على Apps Script.
-    public static readonly string[] OnFlags = { "ACC_REM_PG", "AUD_DB", "DV_PG_SEEDED", "GL_ENGINE_AG", "GL_ENGINE_CL", "GL_ENGINE_CT", "GL_ENGINE_HB", "GL_ENGINE_MF", "HB_SNAP", "HB_SNAP_READ", "SUPA_AUD_FULL", "SUPA_AUD_OK", "SUPA_CFG_OK", "SUPA_ENABLED", "SUPA_GAS_OK", "SUPA_GLK_OK", "SUPA_KV_OK",
+    public static readonly string[] OnFlags = { "ACC_REM_PG", "AI_CHATS_MIGRATED", "AUD_DB", "DV_PG_SEEDED", "GL_ENGINE_AG", "GL_ENGINE_CL", "GL_ENGINE_CT", "GL_ENGINE_HB", "GL_ENGINE_MF", "HB_SNAP", "HB_SNAP_READ", "SUPA_AUD_FULL", "SUPA_AUD_OK", "SUPA_CFG_OK", "SUPA_ENABLED", "SUPA_GAS_OK", "SUPA_GLK_OK", "SUPA_KV_OK",
         "SUPA_W_BK", "SUPA_W_GL", "SUPA_W_MF", "SUPA_W_VZ", "TRIPSNAP_PG", "USERS_SOT" };
     static readonly string[] Groups = { "ministry", "core", "acc", "bookings", "visa", "misc", "glaux", "glcore", "hb", "cfg", "glkick", "audit", "audfull", "kv", "bots", "wmf", "wvz", "wbk", "wusr", "wgl" };
     /// <summary>engine = محرك الحسابات موجود مع البرنامج ⇒ مجموعة 'gas' (الواجهة تحسب بيه جوه المتصفح بدل Apps Script).</summary>

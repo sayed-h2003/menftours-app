@@ -88,8 +88,10 @@ public sealed class CloudSync
                 if (seedErr.Count == 0 && !_test) await Offw.Create(_cfg, _sec, _log).ReapplyAsync(ct);   // أوراق رجعت من السجل بعد استرجاع نسخة ⇒ تتطبّق على البيانات المحدّثة
             }
             else if (withDays) _log("الفرق اليومي مستني البذرة تخلص الأول");
+            if (withDays && !_cfg.LiveRefresh) { var x = await ExtraAsync(src, true, ct); if (x > 0) _log($"جداول الشاشات: {x} اتحدّث"); }   // التحديث المستمر مقفول ⇒ مع كل مزامنة
             if (!rightsDone) await PullRightsAsync(src, ct);   // كل مزامنة (نداء واحد): صلاحية اتسحبت أونلاين ما تفضلش مفتوحة هنا لحد تطابق البنية
             if (!_test) await DbInit.EnsureLocalAsync(_cfg, _sec);
+            if (!_test && left == 0 && seedErr.Count == 0) try { await new BackupService(_cfg, _sec, _log).CleanOnceAsync(); } catch (Exception e) { _log("النسخة النضيفة اتأجّلت: " + e.Message); }
             return new Result(schemaDone, seedRows, left, days, src.Calls, seedErr.Count == 0 ? null : $"{seedErr.Count} جدول ما اتنقلش: " + string.Join(" · ", seedErr.Take(3)), ss);
         }
         catch (Exception e)
@@ -191,8 +193,26 @@ public sealed class CloudSync
     public long LiveBytes { get; private set; }   // حجم آخر دورة حتى لو فشلت (السقف اليومي)
     async Task<LiveSync.Result> LiveAsync(CloudDeltaSource src, CancellationToken ct)
     {
-        try { return await new LiveSync(_conn, _cfg.ExcludeTables, _log).RunAsync((fn, a) => src.CallAsync(fn, a, ct), ct); }
-        catch (CloudApiException e) when (NoLive(e)) { return new("off", 0, 0, 0, 0); }
+        var ls = new LiveSync(_conn, _cfg.ExcludeTables, _log); Task<JsonDocument> Rpc(string fn, object a) => src.CallAsync(fn, a, ct); LiveSync.Result r;
+        try { r = await ls.RunAsync(Rpc, ct); } catch (CloudApiException e) when (NoLive(e)) { return new("off", 0, 0, 0, 0); }
+        var x = r.St is "off" ? 0 : await ExtraAsync(src, r.St == "wait", ct);
+        if (r.Tables + x > 0) try { await HotAsync(src, false, ct); } catch (Exception e) when (e is CloudApiException or HttpRequestException) { }   // بصمات الشاشات المفتوحة ⇒ بتعيد القراءة على الصفوف الجديدة
+        return x > 0 ? r with { St = r.St == "same" ? "ok" : r.St, Tables = r.Tables + x } : r;
+    }
+    /// <summary>(809) شيتات العهد، و(tabs) جداول الشاشات اللي مش في النسخة الليلية لوحدها. السحابة قبل 809 ⇒ 0 من غير أي نداء تاني.</summary>
+    async Task<int> ExtraAsync(CloudDeltaSource src, bool tabs, CancellationToken ct)
+    {
+        var ls = new LiveSync(_conn, _cfg.ExcludeTables, _log); Task<JsonDocument> Rpc(string fn, object a) => src.CallAsync(fn, a, ct);
+        // تكملة فوق دورة ناجحة: أي فشل هنا بيتسجّل بس — ما يوقعش الدورة ولا يبطّأ الإيقاع، ويتعاد الدقيقة الجاية
+        async Task<int> Try(string what, Func<Task<int>> f, Func<int> got)
+        {
+            try { return await f(); }
+            catch (CloudApiException e) when (NoLive(e)) { return -1; }
+            catch (Exception e) when (e is CloudApiException or PostgresException or HttpRequestException or InvalidOperationException or OffwHoldException || e is OperationCanceledException && !ct.IsCancellationRequested)
+            { _log(what + ": " + (e is CloudApiException a ? a.Status + " " + a.Code : e is PostgresException p ? p.SqlState + " " + p.MessageText : e.GetType().Name) + " — يتعاد الدورة الجاية"); return got(); }
+        }
+        var n = await Try("شيتات العهد", () => ls.CsAsync(Rpc, ct), () => ls.CsDone); if (n < 0) return 0;
+        return tabs ? n + Math.Max(0, await Try("جداول الشاشات", async () => (await ls.RunAsync(Rpc, ct, only: LiveSync.Extra)).Tables, () => 0)) : n;
     }
     async Task<bool> LiveOnAsync(CloudDeltaSource src, CancellationToken ct) => _cfg.LiveRefresh && await CountsAsync(src, Array.Empty<string>(), ct) != null;
     static async Task<Dictionary<string, long>?> CountsAsync(CloudDeltaSource src, string[]? only, CancellationToken ct)
@@ -254,7 +274,10 @@ public sealed class CloudSync
     /// <summary>التحديث الساخن: بصمات data_versions — {same} غالباً؛ لو اتغيّرت: تحديث data_versions المحلي وتسجيل المجموعات.</summary>
     public async Task<string[]?> HotAsync(Action secretsSave, CancellationToken ct = default)
     {
-        using var api = Api(); var auth = new MirrorAuth(api, _sec, secretsSave, _log); var src = new CloudDeltaSource(api, auth, _log);
+        using var api = Api(); var auth = new MirrorAuth(api, _sec, secretsSave, _log); return await HotAsync(new CloudDeltaSource(api, auth, _log), true, ct);
+    }
+    async Task<string[]?> HotAsync(CloudDeltaSource src, bool say, CancellationToken ct)
+    {
         var known = new Dictionary<string, string>(StringComparer.Ordinal);
         await using (var c = new NpgsqlConnection(_conn))
         {
@@ -278,7 +301,7 @@ public sealed class CloudSync
             await using (var st = new NpgsqlCommand("insert into mirror.state (k, v, at) values ('hot_changed', $1::jsonb, now()) on conflict (k) do update set v = excluded.v, at = now()", c, tx)) { st.Parameters.AddWithValue(JsonSerializer.Serialize(new { at = DateTime.UtcNow, changed })); await st.ExecuteNonQueryAsync(ct); }
             await tx.CommitAsync(ct);
         }
-        _log("تحديث ساخن: اتغيّر في السحابة — " + string.Join("، ", changed) + " (الصفوف بتتزامن ليلياً)");
+        if (say) _log("تحديث ساخن: اتغيّر في السحابة — " + string.Join("، ", changed) + " (الصفوف بتتزامن ليلياً)");
         return changed;
     }
 }

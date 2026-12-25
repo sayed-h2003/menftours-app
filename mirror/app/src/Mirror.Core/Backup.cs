@@ -2,6 +2,7 @@
 //   الملف بيتكتب الأول في data\tmp (pg_dump/pg_restore ما بيعرفوش المسارات العربي على ويندوز) ثم بيتنقل لفولدر المالك · من غير بيانات app_secrets
 //   الاسترجاع: RestoreAsync ⇒ قاعدة جانبية smp_restore + عدّ الجداول والصفوف (القاعدة الحالية ما بتتلمسش) · SwapAsync ⇒ تبديلها بالحالية والقديمة بتفضل باسم <db>_old
 //   smp_YYYY-MM-DD.dump · تحقق pg_restore --list · احتفاظ N يوم + نسخة أول الشهر M شهر · backup.log جنب الملفات
+using System.Text.RegularExpressions;
 using Npgsql;
 
 namespace Mirror;
@@ -44,7 +45,7 @@ public sealed class BackupService
 
     public const string RestoreDb = "smp_restore";
     public sealed record RestoreInfo(bool Ok, string Msg, int Tables, long Rows);
-    Dictionary<string, string> Env(string db) => new() { ["PGHOST"] = "127.0.0.1", ["PGPORT"] = _cfg.PgPort.ToString(), ["PGUSER"] = "postgres", ["PGPASSWORD"] = _sec.MirrorPw, ["PGDATABASE"] = db, ["PGCLIENTENCODING"] = "UTF8" };
+    Dictionary<string, string> Env(string db) => new() { ["PGHOST"] = "127.0.0.1", ["PGPORT"] = _cfg.PgPort.ToString(), ["PGUSER"] = "postgres", ["PGPASSWORD"] = _sec.MirrorPw, ["PGDATABASE"] = db, ["PGCLIENTENCODING"] = "UTF8", ["PGOPTIONS"] = "-c lc_messages=C", ["LC_ALL"] = "C" };
     Task<Proc.Result> Psql(string db, params string[] args) => Proc.RunAsync(_cfg.PgBin("psql"), new[] { "-qX", "-v", "ON_ERROR_STOP=1" }.Concat(args), Env(db));
 
     /// <summary>استرجاع ملف نسخة في قاعدة جانبية + التأكد من محتواها. القاعدة الحالية ما بتتغيّرش.</summary>
@@ -60,13 +61,22 @@ public sealed class BackupService
             var r = await Psql("postgres", "-c", $"drop database if exists {RestoreDb} with (force)", "-c", $"create database {RestoreDb}"); if (!r.Ok) return Bad(r.Tail);
             r = await Psql(RestoreDb, "-f", _cfg.Tool(Path.Combine(_cfg.BaseDir, "db", "01_bootstrap.sql")), "-c", "drop schema mirror cascade", "-c", "drop schema public cascade"); if (!r.Ok) return Bad(r.Tail);
             r = await Proc.RunAsync(_cfg.PgBin("pg_restore"), new[] { "-d", RestoreDb, "--no-owner", tmp }, Env(RestoreDb), timeoutSec: 3600);
-            if (!r.Ok) return Bad("pg_restore: " + r.Tail);
+            if (!r.Ok && !await FixFkAsync(r.Err)) return Bad("pg_restore: " + r.Tail);
             var (t, n) = await CountAsync(RestoreDb);
             _log($"الاسترجاع ✓ {Path.GetFileName(file)} ⇒ {t} جدول · {n} صف (في قاعدة جانبية)");
             return new(true, "", t, n);
         }
         catch (Exception e) { return Bad(e.Message); }
         finally { try { File.Delete(tmp); } catch { } }
+    }
+    /// <summary>جداول بتتنقل فاضية عمداً (محطات مسار، الأجهزة) وجداول تانية بتشاور عليها ⇒ المفتاح الأجنبي مش بيتبني وقت الاسترجاع مع إن البيانات سليمة. لو كل الأخطاء من النوع ده بنضيفه NOT VALID، وأي خطأ غيره = استرجاع فاشل.</summary>
+    async Task<bool> FixFkAsync(string err)
+    {
+        var e = err.Replace("\r", ""); int all = Regex.Matches(e, @"^pg_restore: error:", RegexOptions.Multiline).Count;
+        var fk = Regex.Matches(e, @"^pg_restore: error: could not execute query: ERROR: .*violates foreign key constraint[^\n]*\n(?:DETAIL:[^\n]*\n)?Command was: (ALTER TABLE ONLY [^;]*? FOREIGN KEY [^;]*);", RegexOptions.Multiline);
+        if (fk.Count == 0 || fk.Count != all) return false;
+        foreach (Match m in fk) { var r = await Psql(RestoreDb, "-c", m.Groups[1].Value + " NOT VALID"); if (!r.Ok) return false; }
+        _log($"الاسترجاع: {fk.Count} ربط بين الجداول رجع من غير مراجعة القديم (جداول بتتنقل فاضية)"); return true;
     }
     public async Task<(int tables, long rows)> CountAsync(string db)
     {
@@ -82,6 +92,44 @@ public sealed class BackupService
             "-c", $"drop database if exists \"{old}\" with (force)", "-c", $"alter database \"{db}\" rename to \"{old}\"", "-c", $"alter database {RestoreDb} rename to \"{db}\"");
         if (!r.Ok) { await Psql("postgres", "-c", $"alter database \"{old}\" rename to \"{db}\""); return Log(false, "تبديل القاعدة: " + r.Tail); }
         await DbInit.EnsureLocalAsync(_cfg, _sec); _log("القاعدة المسترجعة بقت هي الحالية (القديمة محفوظة باسم " + old + ")"); return (true, "");
+    }
+
+    // ── نسخ أقدم من منع هاشات كلمات السر: نسخة جديدة نضيفة متأكد منها بالاسترجاع، وبعدها المسح بضغطة من المدير (/_mirror/oldbackups) — عمرنا ما بنمسح لوحدنا ──
+    string CleanMark => Path.Combine(_cfg.BaseDir, "data", "backup_clean.json");
+    sealed record Mark(DateTime At, string File);
+    Mark? ReadMark() { try { return File.Exists(CleanMark) ? System.Text.Json.JsonSerializer.Deserialize<Mark>(File.ReadAllText(CleanMark)) : null; } catch { return null; } }
+    public const string HashSql = "select (select count(*) from public.store_rows where tbl in ('hb_users', 'hb_portal', 'app_users') and raw::text ~ '\"[a-f0-9]{64}\"') + (select count(*) from public.app_config where key = 'masar_station' and value::text ~ '[a-f0-9]{64}')";
+    /// <summary>مرة واحدة بعد الترقية. بيرجع false لو لسه (الهارد مش متوصل، النسخة ما اتأكدتش…) ⇒ يتعاد مع المزامنة الجاية.</summary>
+    public async Task<bool> CleanOnceAsync()
+    {
+        if (ReadMark() != null) return true;
+        var at = DateTime.UtcNow; Directory.CreateDirectory(Path.GetDirectoryName(CleanMark)!); string file = "";
+        if (LastFile() != null)
+        {
+            var day = DateOnly.FromDateTime(DateTime.Now); var (ok, _) = await RunAsync(day, force: true); if (!ok) return false;
+            file = Path.Combine(_cfg.BackupDirR, FileName(day)); var r = await RestoreAsync(file); if (!r.Ok || r.Tables == 0 || r.Rows == 0) return false;
+            try
+            {
+                await using var c = new NpgsqlConnection($"Host=127.0.0.1;Port={_cfg.PgPort};Database={RestoreDb};Username=mirror;Password={_sec.MirrorPw};Pooling=false;Command Timeout=300"); await c.OpenAsync();
+                await using var q = new NpgsqlCommand(HashSql, c); if (Convert.ToInt64(await q.ExecuteScalarAsync()) != 0) { _log("النسخة الجديدة لسه فيها هاشات كلمات سر — النسخ القديمة زي ما هي"); return false; }
+            }
+            finally { await Psql("postgres", "-c", $"drop database if exists {RestoreDb} with (force)"); }
+        }
+        await File.WriteAllTextAsync(CleanMark, System.Text.Json.JsonSerializer.Serialize(new Mark(at, file))); return true;
+    }
+    /// <summary>النسخ اللي اتعملت قبل النسخة النضيفة. فاضي لو النضيفة مش موجودة دلوقتي (ما نعرضش مسح من غير بديل).</summary>
+    public List<FileInfo> OldFiles()
+    {
+        var m = ReadMark(); if (m == null || m.File == "" || !File.Exists(m.File) || new FileInfo(m.File).Length == 0) return new();
+        return new DirectoryInfo(Path.GetDirectoryName(m.File)!).GetFiles("smp_????-??-??.dump").Where(f => f.LastWriteTimeUtc < m.At && !f.FullName.Equals(new FileInfo(m.File).FullName, StringComparison.OrdinalIgnoreCase)).OrderBy(f => f.Name, StringComparer.Ordinal).ToList();
+    }
+    public string CleanFile => Path.GetFileName(ReadMark()?.File ?? "");
+    /// <summary>بيمسح بالظبط اللي المستخدم شافه في العرض (بالاسم) ولسه في القايمة.</summary>
+    public async Task<(int n, int failed)> DeleteOldAsync(ICollection<string> names)
+    {
+        int n = 0, bad = 0; foreach (var f in OldFiles().Where(f => names.Contains(f.Name))) try { f.Delete(); n++; } catch { bad++; }
+        if (n > 0 && bad == 0) await Psql("postgres", "-c", $"drop database if exists \"{_cfg.DbName}_old\" with (force)");   // القاعدة القديمة من آخر استرجاع (لو موجودة) فيها نفس الحاجة
+        _log($"النسخ القديمة: اتمسح {n}" + (bad > 0 ? $" · {bad} ما اتمسحش" : "")); return (n, bad);
     }
 
     /// <summary>الاحتفاظ: آخر RetentionDays يوم + نسخة أول كل شهر لمدة MonthlyKeepMonths. بيرجع عدد الملفات اللي اتشالت.</summary>
