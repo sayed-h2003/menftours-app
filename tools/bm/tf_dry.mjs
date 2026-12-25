@@ -45,7 +45,7 @@ export const PAGE_GUARD = `(function () {
   ['click', 'dblclick', 'auxclick', 'mousedown', 'mouseup', 'pointerdown', 'pointerup', 'touchstart', 'touchend', 'keydown', 'keyup', 'keypress', 'submit'].forEach(function (t) {
     window.addEventListener(t, function (e) {
       if (!armed()) return;
-      if (t === 'submit') return stop(e);
+      if (t === 'submit') return window.__bmauxTxt ? undefined : stop(e);   // (840) __bmauxTxt = نص الزرار اللي tf_aux بيضغطه دلوقتي بس
       if (/^key/.test(t) && e.key !== 'Enter' && e.key !== ' ' && e.key !== 'Spacebar') return;
       var el = e.target && e.target.closest ? e.target.closest(SEL) : null;
       if (!el && /^key/.test(t) && e.key === 'Enter' && e.target && e.target.form) return stop(e);   // Enter جوه خانة في فورم = تقديم ضمني
@@ -54,6 +54,7 @@ export const PAGE_GUARD = `(function () {
       if (tb && !/^key/.test(t) && /^bm-tab-header-\\d+$/.test(tb.id) && String(tb.innerText || '').replace(/\\s+/g, ' ').trim() === 'مستفيد جديد') return;
       // (V4.950) الجاف لحد المراجعة: «استمر» بالنص بالظبط، والسكربت بيفتحها لحظة الضغطة الواحدة بس
       if (window.__bmdryCont === 1 && el && !/^key/.test(t) && String(el.innerText || '').replace(/\\s+/g, ' ').trim() === 'استمر') return;
+      if (window.__bmauxTxt && el && !/^key/.test(t) && String(el.innerText || '').replace(/[\\u200e\\u200f]/g, '').replace(/\\s+/g, ' ').trim() === window.__bmauxTxt) return;   // (840)
       if (el && RX.test(info(el))) stop(e);
     }, true);
   });

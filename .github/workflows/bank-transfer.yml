@@ -115,6 +115,9 @@ jobs:
           BM_TF_INSTANT: ${{ vars.BM_TF_INSTANT || '' }}   # (V4.950) '0' = يقفل «تحويل لحظي» (الطلب اللحظي بيقف بسبب واضح — ما بيتبدّلش لعادي)
           BM_TF_ACHNEW: ${{ vars.BM_TF_ACHNEW || '' }}   # (V4.950) '0' = يقفل المستفيد غير المسجّل لبنك محلي (جاف وحقيقي). التقديم الحقيقي محتاج كمان p2.bm_tf_ach_new = true
           BM_TF_DRYREVIEW: ${{ vars.BM_TF_DRYREVIEW || '' }}   # (V4.950) '0' = الجاف للحظي/غير المسجّل يقف قبل «استمر» زي الأول
+          BM_BNF_ADD: ${{ vars.BM_BNF_ADD || '' }}   # (840) '0' = يقفل إضافة مستفيد لقائمة البنك (جاف وحقيقي). الحقيقي محتاج كمان BM_TF_SUBMIT=1 + p2.bm_benef_add_submit = true
+          BM_TF_OWN: ${{ vars.BM_TF_OWN || '' }}   # (840) '0' = يقفل التحويل بين حسابات الشركة. الحقيقي محتاج كمان BM_TF_SUBMIT=1 + p2.bm_tf_own_submit = true
+          BM_AUX_SEND: ${{ vars.BM_AUX_SEND || '' }}   # (840) browser = الطلب النهائي للشاشتين الجداد من المتصفح نفسه (لو جدار البنك رفض الإرسال المباشر) — الافتراضي مباشر من غير إعادة
           BM_TF_FAST: ${{ vars.BM_TF_FAST || '' }}   # (V4.954) '0' = الانتظارات القديمة الثابتة في السكربت
         run: node tools/bm/bank_transfer.mjs
       - name: Mark job failed if the script crashed before writing its result

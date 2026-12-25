@@ -76,6 +76,22 @@ Deno.serve(async (req) => {
   // (733 · V4.921) 💸 التحويل: { kind:'transfer', tx:<رقم الطلب> } ⇒ bm_tx_out_submit · { kind:'transfer', benef:true, login } ⇒ bm_benef_sync_req (تحديث المستفيدين بس).
   //  الصلاحية (bm.transfer/المدير) + المفاتيح (p2.bm_tf + p2.bm_tf_submit) + المستفيد المعتمد + القفل كلهم جوه القاعدة برمز المستخدم نفسه.
   //  same=true (نفس الطلب اتبعت قبل كده ومهمته لسه شغّالة) ⇒ مفيش تشغيل تاني.
+  // (840) { kind:'transfer', add:<bm_benef_add.id> } إضافة مستفيد لقائمة البنك · { kind:'transfer', own:<bm_tx_out.id> } بين حسابات الشركة — dry:true = تجربة جافة، وإلا seen إجباري (اللي المدير شافه وأكّده). المدير + المفاتيح + القفل جوه القاعدة.
+  if (b.kind === 'transfer' && (b.add !== undefined || b.own !== undefined)) {
+    const isAdd = b.add !== undefined, aid = Number(isAdd ? b.add : b.own), dry = b.dry === true, sn = b.seen && typeof b.seen === 'object' ? b.seen : null;
+    if (!(Number.isInteger(aid) && aid > 0 && aid < 1e12) || (b.add !== undefined && b.own !== undefined) || b.tx !== undefined) return json({ ok: false, err: 'bad-tx' }, 400);
+    if (!dry && !sn) return json({ ok: false, err: 'seen-changed' });
+    const s = (k: string, n: number) => String(sn?.[k] ?? '').slice(0, n);
+    const seen = isAdd ? { tail: s('tail', 4), name: s('name', 140) } : { from: s('from', 15), to: s('to', 15), amount: s('amount', 24), cur: s('cur', 8), confirm: s('confirm', 5) };
+    const qa = await rpc((isAdd ? 'bm_ben_add_' : 'bm_own_') + (dry ? 'dry' : 'submit'), dry ? { p_id: aid } : { p_id: aid, p_seen: seen }, auth);
+    if (!qa.ok) return json({ ok: false, err: qa.status === 403 || qa.data?.code === '42501' ? 'perm' : (qa.data?.code === 'PGRST202' ? 'no-840' : 'db') }, qa.status === 403 ? 403 : 200);
+    if (!qa.data?.ok) return json(qa.data || { ok: false, err: 'db' });
+    const jid = Number(qa.data.id), ref = isAdd ? { add: aid } : { tx: aid };
+    if (qa.data.same) return json({ ok: true, id: jid, ...ref, same: true, dry: dry || undefined });
+    const da = await dispatchWf(WF_TF, dry ? { job_id: String(jid), dry: '1' } : { job_id: String(jid) });
+    await rpc('bm_job_dispatched', { p_id: jid, p_ok: da.ok, p_err: da.err || '', p_ref: da.ok ? 'gh:' + GH_REF : '' });
+    return json({ ok: da.ok, id: jid, ...ref, kind: 'transfer', dry: dry || undefined, err: da.err || undefined });
+  }
   if (b.kind === 'transfer') {
     const txId = Number(b.tx), byTx = b.benef !== true, dry = byTx && b.dry === true;   // (761) dry لازم true صريح
     if (byTx && !(Number.isInteger(txId) && txId > 0 && txId < 1e12)) return json({ ok: false, err: 'bad-tx' }, 400);

@@ -26,6 +26,7 @@ import { createRequire } from 'node:module';
 import * as L from './lib.mjs';
 import * as D from './tf_dry.mjs';
 import * as N from './tf_newbene.mjs';
+import { makeAux } from './tf_aux.mjs';   // (840) إضافة مستفيد لقائمة البنك + بين حسابات الشركة
 
 const env = process.env;
 const require = createRequire(import.meta.url);
@@ -116,6 +117,7 @@ async function rpcR(fn, body, tries = 3) {
 let ORIGIN = '', API_PREFIX = '', CIF = '', curPage = 'start', BYPASS = '';
 let ctx = null, page = null, browser = null, timedOut = false, LOGGED_IN = false, AUTH_SENT = false, API_OK = 0;
 let TF_KIND = '', FEES_N = 0, TF_TX = null;   // (bmach) نوع التحويل + عدد استعلامات الرسوم المسموحة (بنك محلي بس)
+let AUX = null;                // (840) المهمة إضافة مستفيد / بين الحسابات ⇒ كل كتابات الصفحة بتعدّي على حارسه هو بس
 let RV_SUM = null, FORM_NOTE = '';   // (V4.949) ملخص المراجعة (قيم) — للقاعدة مع otp_wait بس، ممنوع يدخل R/التقرير/السجل
 let FEE_Q = null;              // (V4.950) آخر رد لاستعلام الرسوم { mode, fees } — في الذاكرة بس
 let ARM = null;               // التسليح الحالي (طلب التقديم بس)
@@ -135,6 +137,16 @@ function guardBump(kind, method, url, rule) {
 }
 async function guardRoute(route) {
   const rq = route.request(), m = String(rq.method()).toUpperCase(), u = rq.url();
+  if (AUX) {   // (840)
+    const v = AUX.route(rq, m, u);
+    if (v === 'final') {   // الطلب النهائي: كروم بيعيد POST لوحده (تحت الاعتراض) لو الوصلة المستخدمة اتقطعت ⇒ ممكن يوصل البنك مرتين. fetch من غير إعادة ولا تحويل = مرة واحدة بالظبط
+      guardBump('allowed', m, u, 'aux-final'); log('AUX-FINAL ' + m + ' ' + L.maskUrlForLog(u));
+      if (env.BM_AUX_SEND === 'browser') return route.continue();
+      try { const x = await route.fetch({ maxRetries: 0, maxRedirects: 0, timeout: 60000 }); return await route.fulfill({ response: x }); } catch { return route.abort('connectionreset').catch(() => {}); }   // مفيش رد ⇒ unknown (مش failed)
+    }
+    if (v === 'allow') { guardBump('allowed', m, u, 'aux'); log('AUX-ALLOW ' + m + ' ' + L.maskUrlForLog(u)); return route.continue(); }
+    if (v === 'block') { netMark(rq, 'aux'); if (guardBump('blocked', m, u, 'aux')) log('AUX-BLOCK ' + m + ' ' + L.maskUrlForLog(u)); return route.abort('blockedbyclient'); }
+  }
   // (bmach) بنك محلي: استعلام الرسوم مسموح قبل «استمر» بس (من غيره الشاشة مش بتكمّل) · BM_TF_FEESQ=0 يوقفه
   if (TF_KIND === 'ach' && (DRY_MODE || (SUB.on && ['fill', 'continue'].includes(SUB.stage))) && env.BM_TF_FEESQ !== '0' && FEES_N < 8 && D.feesQuery(m, u, ORIGIN, rq.postData()) && (env.BM_TF_INSTANT === '0' || /\/ipn\//.test(u) === (modeWant(TF_TX) === 'instant'))) {   // (V4.950) رسوم النوع المختار بس
     FEES_N++; if (R.tx) R.tx.fees_ep = /\/ipn\//.test(u) ? 'ipn' : 'ach'; if (guardBump('allowed', m, u, 'fees-query')) log('FEES-ALLOW ' + L.maskUrlForLog(u)); return route.continue();
@@ -1922,7 +1934,8 @@ function summary(st, stop) {
   const tx = R.mode === 'tx' ? '💸 ' + (TX_AR[R.tx.st] || R.tx.st) + (R.tx.why ? ' (' + R.tx.why + ')' : '') : '';
   const lo = R.logout.verified === 'yes' ? 'خرج ✓' : 'خرج (' + (R.logout.verified || '?') + ')';
   let dr = '';
-  if (R.dry) {   // (761) 🧪 الشاشة ✓ · الحساب ✓ · المستفيد ✗ · … · 📸 5 · طلبات 30 (اتمنع 2) · وقفت قبل التأكيد ✓
+  if (AUX) dr = AUX.summary();
+  else if (R.dry) {   // (761) 🧪 الشاشة ✓ · الحساب ✓ · المستفيد ✗ · … · 📸 5 · طلبات 30 (اتمنع 2) · وقفت قبل التأكيد ✓
     const AR = { open: 'الشاشة', account: 'الحساب', benef: 'المستفيد', amount: 'المبلغ', reason: 'الوصف', mode: 'لحظي', review: 'المراجعة' };
     const s = R.dry.steps.filter((x) => AR[x.s]).map((x) => AR[x.s] + ' ' + (x.st === 'ok' ? '✓' : x.st === 'empty' || x.st === 'skipped-optional' ? '—' : x.st === 'needs-input' ? '⚠ محتاج اختيار' : '✗'));
     const nb = (R.dry.net || []).filter((x) => x.blocked).length;
@@ -1934,11 +1947,11 @@ function summary(st, stop) {
 
 // ===== التشغيل =====
 async function txState(st, ref, err, info) { if (DRY_MODE) return { ok: false, err: 'dry' }; const r = await rpc('bm_tx_out_state', { p_job: JOB, p_status: st, p_ref: ref || '', p_err: err || '', p_info: info || null }); return r.data || { ok: false, err: 'rpc-' + r.status }; }
-async function waitOtp() {
+async function waitOtp(fn = 'bm_otp_take') {
   if (DRY_MODE) return null;   // (761)
   const t0 = Date.now(); R.otp = { polls: 0 };
   while (Date.now() - t0 < OTP_MS + 3000 && !timedOut) {
-    const r = await rpc('bm_otp_take', { p_job: JOB }); R.otp.polls++;
+    const r = await rpc(fn, { p_job: JOB }); R.otp.polls++;
     const d = r.data || {};
     if (d.ok && d.otp) { const v = String(d.otp); addSecret(v); R.otp.got = true; R.otp.s = Math.round((Date.now() - t0) / 1000); return v; }
     if (d.ok === false) { R.otp.stop = String(d.err || 'err').slice(0, 20) + (d.st && !/^benef-/.test(d.err) ? ':' + String(d.st).slice(0, 20) : ''); return null; }   // اتلغى / المفتاح اتقفل / الحالة اتغيّرت
@@ -1981,14 +1994,23 @@ async function main() {
   const launch = () => require(env.PW_MODULE || 'playwright').chromium.launch({ headless: true });
   const BR = FAST ? launch() : null; if (BR) BR.catch(() => {});   // (bnk954) المتصفح بيفتح وإحنا بنستلم المهمة (من غير أي اتصال بالبنك)
   // (761) التجربة الجافة بتستلم مهمتها من دالة لوحدها (بترفض أي مهمة مش «تجربة جافة»، وبترجّع submit_on=false دايماً)
-  const c = await rpc(DRYRUN ? 'bm_tx_dry_claim' : 'bm_tx_out_claim', { p_job: JOB, p_run: 'gh:' + String(env.GITHUB_RUN_ID || 'local').slice(0, 40) });
+  const run = 'gh:' + String(env.GITHUB_RUN_ID || 'local').slice(0, 40);
+  let c = await rpc(DRYRUN ? 'bm_tx_dry_claim' : 'bm_tx_out_claim', { p_job: JOB, p_run: run });
+  if (c.ok && c.data && c.data.ok === false && /^(add-job|own-job|not-dry)$/.test(String(c.data.err))) c = await rpc('bm_aux_claim', { p_job: JOB, p_run: run, p_dry: DRYRUN });   // (840) إضافة مستفيد / بين الحسابات
   if (!c.ok || !c.data || c.data.ok !== true) { log('skip: ' + String((c.data && c.data.err) || c.status).slice(0, 40)); return 1; }
   const cfg = c.data;
   if (cfg.mode === 'dry') DRY_MODE = true;
-  if (DRY_MODE && (cfg.mode !== 'dry' || !cfg.tx || !cfg.tx.benef)) { cfg.user = null; cfg.pw = null; log('dry: mode mismatch'); await rpcR('bm_job_finish', { p_id: JOB, p_st: 'failed', p_stop: 'dry-mismatch', p_sum: 'تجربة جافة: المهمة مش مهمة تجربة جافة', p_report: null }); return 1; }
+  const aux = cfg.mode === 'add' || cfg.mode === 'own';
+  if (aux) {
+    if (cfg.dry !== false) DRY_MODE = true;
+    if (DRYRUN !== (cfg.dry !== false) || !cfg[cfg.mode] || (!DRYRUN && (cfg.submit_on !== true || env.BM_TF_SUBMIT !== '1'))) { const w = DRYRUN !== (cfg.dry !== false) || !cfg[cfg.mode] ? 'aux-mismatch' : 'submit-off-env';
+      log('aux: ' + w); if (!DRY_MODE) await rpcR(cfg.mode === 'add' ? 'bm_ben_add_state' : 'bm_tx_out_state', { p_job: JOB, p_status: 'failed', p_ref: '', p_err: w, p_info: null });
+      await rpcR('bm_job_finish', { p_id: JOB, p_st: 'failed', p_stop: w, p_sum: 'ما اتقدّمش: ' + w, p_report: null }); return 1; }
+  }
+  if (!aux && DRY_MODE && (cfg.mode !== 'dry' || !cfg.tx || !cfg.tx.benef)) { cfg.user = null; cfg.pw = null; log('dry: mode mismatch'); await rpcR('bm_job_finish', { p_id: JOB, p_st: 'failed', p_stop: 'dry-mismatch', p_sum: 'تجربة جافة: المهمة مش مهمة تجربة جافة', p_report: null }); return 1; }
   if (DRY_MODE) cfg.submit_on = false;
-  R.mode = DRY_MODE ? 'dry' : cfg.mode === 'tx' ? 'tx' : 'benef';
-  if (DRY_MODE) R.dry = { kind: '', steps: [], shots: [], refused: [], clicks: 0, allowed_clicks: [] };
+  R.mode = aux ? cfg.mode : DRY_MODE ? 'dry' : cfg.mode === 'tx' ? 'tx' : 'benef';
+  if (DRY_MODE || aux) R.dry = { kind: '', steps: [], shots: [], refused: [], clicks: 0, allowed_clicks: [] };
   let base = null; try { base = new URL(cfg.base); } catch { /* */ }
   const local = base && DRY && ['127.0.0.1', 'localhost'].includes(base.hostname) && base.protocol === 'http:';
   if (!base || !(base.protocol === 'https:' || local)) { if (R.mode === 'tx') await txState('failed', '', 'bad-base'); await rpcR('bm_job_finish', { p_id: JOB, p_st: 'failed', p_stop: 'bad-base', p_sum: 'رابط صفحة الدخول غير صالح', p_report: null }); return 1; }
@@ -1999,6 +2021,13 @@ async function main() {
   if (tx) { if (R.dry) R.dry.kind = tx.kind; SHOT_SEC = [user, tx.from, String(tx.amount), Number(tx.amount).toFixed(2), Number(tx.amount).toLocaleString('en-US'), tx.reason, ...(tx.benef ? [tx.benef.acct, tx.benef.nick, tx.benef.name] : [])].map((x) => String(x == null ? '' : x).trim()).filter((x) => x.length >= 3); }
   if (tx) { addSecret(tx.from); addSecret(String(tx.amount)); addSecret(Number(tx.amount).toFixed(2)); if (tx.benef) for (const k of ['acct', 'id', 'nick', 'name']) addSecret(tx.benef[k]); if (tx.reason) addSecret(tx.reason);
     if (tx.benef) for (const x of N.acctForms(tx.benef.acct)) { addSecret(x); SHOT_SEC.push(x); } }   // (943) الآيبان ورقم الحساب شكلين لنفس السر
+  if (aux) {
+    const appBase = base.pathname.replace(/\/[^/]*$/, '');
+    AUX = makeAux(cfg, { page: () => page, origin: () => ORIGIN, cif: () => CIF, appBase: () => appBase, R, env, Stop, REC, job: JOB, sleep, log, shot, dryNav, isLoginPage, findExact, formErrors, pageMsg, pageText, otpInputs, waitOtp, refOf, ensureNow, writeAmount, amountCheck, recPick, recPanelClose, newAchMark, bankState, pickNewBank,
+      scrub: scrubOut, say: bankSay, addSecret, shotSec: (v) => SHOT_SEC.push(v), ownAccts: async () => { for (let w = 0; w < 6 && !DRY_ACCTS; w++) await sleep(500); if (!DRY_ACCTS && CIF) { try { const q = await apiGet('account/debit-account-summary/' + CIF); if (q.st < 400 && q.j) dryCapture('debit-account-summary', q.j); } catch (e) { if (e instanceof Stop) throw e; } } return DRY_ACCTS || []; },
+      arm: (on) => { NET_ON = true; if (on) return page.evaluate(() => { try { sessionStorage.setItem('__bmdry', '1'); } catch (e) { /* */ } }).catch(() => {}); }, rpc: async (fn, b) => { const r = await rpc(fn, b); return r.data || { ok: false, err: 'rpc-' + r.status }; } });
+    SHOT_SEC = [user, ...AUX.secrets()]; for (const x of AUX.secrets()) addSecret(x);
+  }
   { const sw = await waitSyncFree(cfg.login_id);   // (935) قبل الدخول للبنك
     if (sw.polls > 1 || sw.err || sw.busy) R.sync_wait = sw;
     if (sw.busy) {
@@ -2007,7 +2036,7 @@ async function main() {
       await rpcR('bm_job_finish', { p_id: JOB, p_st: 'failed', p_stop: 'sync-busy', p_sum: 'المزامنة شغالة — استنى وجرّب تاني', p_report: buildReport() });
       return 1;
     } }
-  const LIMIT = (R.mode === 'tx' ? 10 : 6) * 60e3;   // (930) التقديم من الشاشة: تعبئة + مراجعة + 3 د للرمز
+  const LIMIT = (R.mode === 'tx' || (AUX && !DRY_MODE) ? 10 : 6) * 60e3;   // (930) التقديم من الشاشة: تعبئة + مراجعة + 3 د للرمز
   const wd = setTimeout(() => { timedOut = true; log('timeout'); }, LIMIT);
   const hard = setTimeout(() => { log('hard timeout'); process.exit(3); }, LIMIT + 120e3);
   process.on('SIGTERM', () => { timedOut = true; }); process.on('SIGINT', () => { timedOut = true; });
@@ -2020,7 +2049,7 @@ async function main() {
     if (DRY_MODE) await ctx.addInitScript(D.PAGE_GUARD);   // (761) حارس الضغط جوه الصفحة (بيتسلّح بعد الدخول)
     page = await ctx.newPage();
     page.on('request', onRequest); page.on('response', onResponse); pageHooks(page); mark('start');
-    if (DRY_MODE || R.mode === 'tx') { page.on('request', onDryRequest); page.on('response', onDryResponse); }   // (930) + التقديم من الشاشة (كروت الحسابات من data[])
+    if (DRY_MODE || AUX || R.mode === 'tx') { page.on('request', onDryRequest); page.on('response', onDryResponse); }   // (930) + التقديم من الشاشة (كروت الحسابات من data[])
     try { await doLogin(base, user, pw); }
     catch (eL) {
       // (929b) البنك رد «success» بس الصفحة فضلت على الدخول (#470/#513 — عارض من البنك) ⇒ خروج + صفحة جديدة + 15 ث ⇒ محاولة دخول تانية **واحدة بس**
@@ -2036,7 +2065,7 @@ async function main() {
       await sleep(Number(env.BM_TF_RETRY_MS) >= 0 && DRY ? Number(env.BM_TF_RETRY_MS) : 15000);
       page = await ctx.newPage();
       page.on('request', onRequest); page.on('response', onResponse); pageHooks(page);
-      if (DRY_MODE || R.mode === 'tx') { page.on('request', onDryRequest); page.on('response', onDryResponse); }
+      if (DRY_MODE || AUX || R.mode === 'tx') { page.on('request', onDryRequest); page.on('response', onDryResponse); }
       R.login = { st: 'not-run', retry: first };
       await doLogin(base, user, pw);
     }
@@ -2050,7 +2079,8 @@ async function main() {
     if (FAST && R.mode !== 'benef') PRE = store().catch((e) => { R.benef.store = { err: safeErr(e).slice(0, 30) }; }); else await store();   // (bnk954) الحفظ بالتوازي مع فتح الشاشة · المطابقة تحت بتستخدم rows من البنك مباشرة
     mark('benef');
     R.benef.st = 'ok'; log('benef rows=' + rows.length);
-    if (R.mode !== 'tx' && !(R.mode === 'dry' && TF_KIND !== 'ach')) await readBanks(Number(cfg.login_id || 0));   // (789) مش وقت تقديم حقيقي
+    if (R.mode !== 'tx' && !AUX && !(R.mode === 'dry' && TF_KIND !== 'ach')) await readBanks(Number(cfg.login_id || 0));   // (789) مش وقت تقديم حقيقي
+    if (AUX) { curPage = 'aux'; const a = await AUX.run(rows); st = a.st; stop = a.stop; }   // (840)
     // (761) 🧪 التجربة الجافة: فتح الشاشة + التعبئة + وقوف قبل التأكيد (من غير OTP ولا تقديم ولا تغيير حالة الطلب)
     if (R.mode === 'dry') {
       curPage = 'dry';

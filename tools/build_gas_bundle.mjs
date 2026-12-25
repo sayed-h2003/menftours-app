@@ -1,10 +1,11 @@
 // يبني supabase/functions/gas/bundle.mjs: كل ملفات .gs (بترتيب ثابت) + edge_overrides بآخرها كنص واحد
 import { readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 // 🔑 (V4.738 A4) مفتاح محتوى للحزمة: رابط المتصفح يحمل بصمة المحتوى بدل رقم الإصدار ⇒ إصدار لم يغيّر ملفات .gs لا يعيد تنزيلها.
 //   سطر «var APP_VERSION» (يتغيّر كل إصدار) يُحيَّد في البصمة، والعميل يعيد كتابته بالقيمة الحالية (AV) بعد التنزيل ⇒ نفس النص حرفياً.
 const h16 = (t) => createHash('sha256').update(t).digest('hex').slice(0, 16);
-const root = new URL('..', import.meta.url).pathname;
+const root = fileURLToPath(new URL('..', import.meta.url));
 const files = readdirSync(root).filter((f) => f.endsWith('.gs')).sort((a, b) => (a === 'Code.gs' ? -1 : b === 'Code.gs' ? 1 : a.localeCompare(b)));
 let src = files.map((f) => `// ===== ${f} =====\n` + readFileSync(root + f, 'utf8')).join('\n;\n');
 src += '\n;\n' + readFileSync(root + 'supabase/functions/gas/edge_overrides.gs.js', 'utf8');
