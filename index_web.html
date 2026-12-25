@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V4.951  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V4.952  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -2022,6 +2022,326 @@ input[type="date"]:not(:focus):not(:valid) {
 </head>
 <body>
 <script>window.__step('2️⃣ بداية \u003Cbody> — بنية الصفحة بدأت');</script>
+<style id="ss952Css">
+/* 🔎 (V4.952) القائمة التنبؤية العامة — نفس شكل _cacBox_ (ثابت هنا مش بالكود: إضافة <style> وقت الفتح بتعيد حساب الصفحة كلها) */
+#ss952{position:fixed!important;inset:auto;top:0;left:0;width:0;height:0;margin:0;padding:0;border:0;background:none;overflow:visible;z-index:2147483647;font-family:"Cairo","Tajawal",Tahoma,sans-serif;color:#0f172a}
+#ss952 *{box-sizing:border-box}
+#ss952 .ss-in{position:fixed;margin:0!important;max-width:none!important;min-width:0!important;border:1.5px solid #0f766e!important;border-radius:8px!important;background:#fff!important;color:#0f172a!important;padding:0 9px!important;outline:0!important;box-shadow:0 0 0 3px rgba(15,118,110,.18)!important;font-family:inherit;font-weight:600;transform:none!important}
+#ss952 .ss-in::placeholder{color:#64748b;opacity:1;font-weight:500}
+#ss952 .ss-pan{position:fixed;background:#fff;border:1px solid #cbd5e1;border-radius:10px;box-shadow:0 12px 32px rgba(15,23,42,.22);display:flex;flex-direction:column;overflow:hidden}
+#ss952 .ss-ls{overflow:auto;overscroll-behavior:contain;flex:1 1 auto;min-height:0;outline:0;position:relative}
+#ss952 .ss-op{padding:7px 12px;cursor:pointer;border-bottom:1px solid #f1f5f9;font-size:13px;line-height:1.5;font-weight:600;display:flex;gap:8px;align-items:center;user-select:none;-webkit-user-select:none}
+#ss952 .ss-op>span{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}#ss952 .ss-op>small{flex:none;color:#64748b;font-size:11px;font-weight:500;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#ss952 .ss-op.cur>span{color:#0f766e;font-weight:800}#ss952 .ss-op i{flex:none;width:12px;font-style:normal;color:#0f766e;font-weight:800}
+#ss952 .ss-op.on{background:#e0f2fe}#ss952 .ss-op.dis{color:#94a3b8;cursor:not-allowed;font-weight:500}
+#ss952 .ss-op mark{background:#fde68a;color:inherit;padding:0}
+#ss952 .ss-gr{padding:5px 12px;font-size:11.5px;font-weight:800;color:#475569;background:#f1f5f9}
+#ss952 .ss-ft{flex:none;padding:5px 12px;font-size:11.5px;color:#64748b;background:#f8fafc;border-top:1px solid #e2e8f0}#ss952 .ss-ft:empty{display:none}
+#ss952 .ss-no{padding:12px;font-size:12.5px;color:#92400e;background:#fffbeb}
+#ss952 .ss-bk{position:fixed;inset:0;background:rgba(15,23,42,.45);touch-action:none}
+#ss952.sh .ss-pan{border-radius:16px;left:8px;right:8px}
+#ss952.sh .ss-hd{flex:none;display:flex;align-items:center;gap:8px;padding:8px 14px 0;font-weight:800;font-size:15px}#ss952.sh .ss-hd b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#ss952.sh .ss-hd button{flex:none;width:44px;height:44px;border:0;border-radius:12px;background:#f1f5f9;color:#0f172a;font-size:18px;line-height:1}
+#ss952.sh .ss-in{position:static;flex:none;width:auto!important;height:48px!important;min-height:48px!important;margin:8px 14px 10px!important;font-size:16px!important;border-radius:12px!important}
+#ss952.sh .ss-op{min-height:48px;font-size:16px;padding:9px 14px}#ss952.sh .ss-op>small{font-size:12.5px}#ss952.sh .ss-ft,#ss952.sh .ss-gr{font-size:13px;padding:7px 14px}
+#ss952 .ss-lv{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+@media print{#ss952{display:none!important}}
+</style>
+<script>
+/* ============================================================
+   🔎 (V4.952) بحث تنبؤي داخل كل القوائم المنسدلة — مكوّن واحد عام.
+   · الـ<select> نفسه بيفضل مكانه وظاهر وهو المصدر الوحيد: القيمة المعروضة قبل الفتح وبعد القفل = قيمة select بالتعريف، ومفيش نسخة تانية تتزامن.
+     اللي اتغيّر هو اللي بيفتح: بدل قائمة المتصفح بيظهر حقل بحث فوق نفس المكان + قائمة (على الموبايل: لوحة من فوق علشان الكيبورد ما يغطيهاش).
+   · مفيش أي شغل وقت رسم الشاشات (لا MutationObserver عام ولا تحويل): مستمعات مفوّضة على window، والقائمة بتتبني وقت الضغط بس.
+     وقت الفتح بس: MutationObserver على الـselect المفتوح + فحص كل 200 م.ث (اتشال/اتخفى/اتحرّك).
+   · بيشتغل لو القائمة مفردة وفيها 8 خيارات ظاهرة أو أكتر. data-ss ⇒ إجبار · data-noss (على القائمة أو أي أب) ⇒ استثناء.
+   · أحداث اللوحة معزولة عن مستمعات البرنامج (زي قائمة المتصفح بالظبط): Esc ما يقفلش النافذة، والضغط ما يتحسبش «بره»، وblur الـselect ما يطلعش،
+     وdocument.activeElement = الـselect طول ما اللوحة مفتوحة (التحديثات اللي بتستنى لما المستخدم يختار بتفضل مستنية).
+   · change (ومعاه input) مرة واحدة لما الاختيار يتغيّر فعلاً. نص مش مطابق / ضغطة بره / Esc = ولا حاجة تتغيّر.
+   · القوائم الحساسة (STRICT — التحويلات البنكية): Tab ما يختارش تخمين، لازم سهم أو Enter أو ضغطة أو نتيجة واحدة بس، والخيار الفاضي ما يظهرش في نتايج البحث.
+   الإيقاف: localStorage.v952_off_ss='1'
+   ============================================================ */
+(function () {
+  if (window.SS952_) return;
+  var MIN = 8, PAGE = 100, STRICT = /^(bmtf|bmnb)/, CODE = /^bmnbBankS$/;   // CODE: البحث بالكود (value) كمان
+  var S = null, eatUp = '', eatClick = false, T0 = null;
+  var off = function () { try { return localStorage.getItem('v952_off_ss') === '1'; } catch (e) { return false; } };
+
+  /* ---------- التوحيد والترتيب ---------- */
+  var MAP = { 'أ': 'ا', 'إ': 'ا', 'آ': 'ا', 'ٱ': 'ا', 'ة': 'ه', 'ى': 'ي', 'ئ': 'ي', 'ی': 'ي', 'ؤ': 'و', 'ک': 'ك', 'گ': 'ك', '\u00a0': ' ', '\u202f': ' ' };
+  var DROP = /[\u0621\u0640\u064B-\u065F\u0670\u06D6-\u06ED\u200B-\u200F\u202A-\u202E\u2066-\u2069]/;
+  var WORD = /[0-9a-z\u0620-\u064a\u00c0-\u024f]/;
+  // {s: النص الموحّد، m: مكان كل حرف في النص الأصلي}
+  function norm(t) {
+    t = String(t == null ? '' : t); var s = '', m = [];
+    for (var i = 0; i < t.length; i++) {
+      var c = t[i]; if (DROP.test(c)) continue;
+      var k = c.charCodeAt(0); c = k >= 0x660 && k <= 0x669 ? String(k - 0x660) : k >= 0x6F0 && k <= 0x6F9 ? String(k - 0x6F0) : MAP[c] || c.toLowerCase()[0];
+      s += c; m.push(i);
+    }
+    return { s: s, m: m };
+  }
+  // مكان بداية كلمة تبدأ بـq (مع تجاهل «ال») أو -1
+  function wordAt(s, q) {
+    for (var i = s.indexOf(q); i >= 0; i = s.indexOf(q, i + 1)) {
+      if (i === 0 || !WORD.test(s[i - 1])) return i;
+      if (s[i - 1] === 'ل' && s[i - 2] === 'ا' && (i === 2 || !WORD.test(s[i - 3]))) return i;
+    }
+    return -1;
+  }
+  function score(it, q, tk) {
+    var s = it.n.s, w = wordAt(s, q);
+    if (it.c && it.c === q) return 0;
+    if (w === 0 || (w === 2 && s.slice(0, 2) === 'ال')) return 0;
+    if (w > 0) return 1;
+    if (it.c && it.c.indexOf(q) === 0) return 1;
+    if (s.indexOf(q) >= 0) return 2;
+    if (tk.length > 1 && tk.every(function (x) { return wordAt(s, x) >= 0; })) return 3;
+    if (tk.every(function (x) { return s.indexOf(x) >= 0; })) return 4;
+    var f = s + ' ' + it.c + ' ' + it.gn; return tk.every(function (x) { return f.indexOf(x) >= 0; }) ? 5 : -1;
+  }
+  function rank(items, raw, strict) {
+    var q = norm(raw).s.trim().replace(/\s+/g, ' '); if (!q) return { q: '', tk: [], hits: items };
+    var tk = q.split(' '), out = [];
+    items.forEach(function (it, i) { if (it.empty && strict) return; var r = score(it, q, tk); if (r >= 0) out.push([it.empty ? 9 : r, i, it]); });
+    out.sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; });
+    return { q: q, tk: tk, hits: out.map(function (x) { return x[2]; }) };
+  }
+
+  /* ---------- القائمة المصدر ---------- */
+  function optsOf(sel) {
+    var out = [], code = CODE.test(sel.id) || sel.hasAttribute('data-ss-code');
+    for (var i = 0; i < sel.options.length; i++) {
+      var o = sel.options[i], g = o.parentNode && o.parentNode.tagName === 'OPTGROUP' ? o.parentNode : null;
+      if (o.hidden || o.style.display === 'none' || (g && (g.hidden || g.style.display === 'none'))) continue;
+      var t = String(o.label || o.text || '').replace(/\s+/g, ' ').trim();
+      out.push({ o: o, t: t, n: norm(t), g: g ? g.label : '', gn: g ? norm(g.label).s : '', c: code ? norm(o.value).s : '', empty: o.value === '', dis: o.disabled || !!(g && g.disabled), col: o.style.color || '' });
+    }
+    return out;
+  }
+  function fit(sel) {
+    if (!sel || sel.tagName !== 'SELECT' || sel.multiple || sel.size > 1 || sel.matches(':disabled') || off() || sel.closest('[data-noss]')) return false;
+    if (sel.hasAttribute('data-ss')) return sel.options.length > 1;
+    if (sel.options.length < MIN) return false;
+    var n = 0; for (var i = 0; i < sel.options.length && n < MIN; i++) if (!sel.options[i].hidden && sel.options[i].style.display !== 'none') n++;
+    return n >= MIN;
+  }
+  function sheetMode() {
+    var b = document.body; if (b && b.classList.contains('mob-beta')) return true;
+    try { return innerWidth <= 640 || (matchMedia('(pointer: coarse)').matches && Math.min(innerWidth, innerHeight) <= 640); } catch (e) { return innerWidth <= 640; }
+  }
+  function nameOf(sel) {
+    var a = sel.getAttribute('aria-label'); if (a) return a.trim();
+    var txt = function (el) { var r = ''; (function w(x) { for (var c = x.firstChild; c; c = c.nextSibling) { if (c.nodeType === 3) r += c.nodeValue; else if (c.nodeType === 1 && !/^(SELECT|INPUT|BUTTON|TEXTAREA)$/.test(c.tagName)) w(c); } })(el); return r.replace(/\s+/g, ' ').trim(); };
+    var l = sel.labels && sel.labels[0], p = sel.previousElementSibling, r = l ? txt(l) : '';
+    if (!r && p && (p.tagName === 'LABEL' || /lb|label/i.test(p.className))) r = txt(p);
+    return (r || sel.title || '').slice(0, 80);
+  }
+
+  function el(tag, cls, txt) { var e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; }
+
+  /* ---------- الفتح والقفل ---------- */
+  function open(sel, seed) {
+    if (S) close();
+    try { if (window._NEWVER_) _NEWVER_.act = Date.now(); } catch (e) {}
+    var cs = getComputedStyle(sel), sheet = sheetMode(), dirEl = sel.parentNode && sel.parentNode.closest ? sel.parentNode.closest('[dir]') : null;
+    var en = (dirEl || document.documentElement).getAttribute('dir') === 'ltr';
+    var root = el('div'), inp = el('input', 'ss-in'), pan = el('div', 'ss-pan'), ls = el('div', 'ss-ls'), ft = el('div', 'ss-ft'), lv = el('div', 'ss-lv'), nm = nameOf(sel);
+    root.id = 'ss952'; root.dir = en ? 'ltr' : 'rtl'; if (sheet) root.className = 'sh';
+    inp.type = 'text'; inp.id = 'ss952In'; inp.autocomplete = 'off'; inp.spellcheck = false; inp.setAttribute('autocorrect', 'off'); inp.setAttribute('autocapitalize', 'off'); inp.setAttribute('enterkeyhint', 'done'); inp.dir = 'auto'; inp.style.textAlign = 'start'; if (cs.direction === root.dir) inp.dir = root.dir;
+    inp.setAttribute('role', 'combobox'); inp.setAttribute('aria-expanded', 'true'); inp.setAttribute('aria-controls', 'ss952Ls'); inp.setAttribute('aria-autocomplete', 'list'); inp.setAttribute('aria-haspopup', 'listbox');
+    inp.setAttribute('aria-label', (nm ? nm + ' — ' : '') + (en ? 'type to search' : 'اكتب للبحث'));
+    ls.id = 'ss952Ls'; ls.tabIndex = -1; ls.setAttribute('role', 'listbox'); ls.setAttribute('aria-label', nm || (en ? 'Options' : 'الخيارات')); lv.setAttribute('aria-live', 'polite');
+    S = { sel: sel, root: root, inp: inp, pan: pan, ls: ls, ft: ft, lv: lv, sheet: sheet, en: en, strict: STRICT.test(sel.id) || sel.getAttribute('data-ss') === 'strict', cur: sel.selectedIndex, items: [], hits: [], i: -1, nav: false, n: 0, pos: '' };
+    if (sheet) {
+      var bk = el('div', 'ss-bk'), hd = el('div', 'ss-hd'), x = el('button', '', '✕'); x.type = 'button'; x.setAttribute('aria-label', en ? 'Close' : 'إغلاق');
+      hd.append(el('b', '', nm || (en ? 'Select' : 'الاختيار من القائمة')), x); pan.append(hd, inp, ls, ft, lv); root.append(bk, pan);
+    } else { inp.style.fontSize = Math.max(12, parseFloat(cs.fontSize) || 13) + 'px'; pan.append(ls, ft, lv); root.append(inp, pan); }
+    document.body.appendChild(root);
+    try { Object.defineProperty(document, 'activeElement', { configurable: true, get: function () { return S && S.sel || null; } }); } catch (e) {}
+    S.items = optsOf(sel); hint(); inp.value = seed || ''; draw(true); place();
+    if (!sheet || S.items.length > 15 || seed) inp.focus({ preventScroll: true }); else ls.focus({ preventScroll: true });
+    S.mo = new MutationObserver(function () { if (!S) return; S.items = optsOf(S.sel); S.cur = S.sel.selectedIndex; hint(); draw(true); place(); });
+    S.mo.observe(sel, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['disabled', 'hidden', 'label', 'value'] });
+    S.tm = setInterval(tick, 200);
+  }
+  function hint() { var o = S.sel.options[S.cur]; S.inp.placeholder = (S.sheet ? '🔎 ' + (S.en ? 'Type to search' : 'اكتب للبحث') : (o && o.text.trim() ? o.text.replace(/\s+/g, ' ').trim() : (S.en ? 'Type to search…' : 'اكتب للبحث…'))); }
+  function tick() {
+    if (!S) return; var s = S.sel;
+    if (!s.isConnected || s.matches(':disabled') || !s.getClientRects().length) { close(); return; }
+    if (s.selectedIndex !== S.cur) { S.cur = s.selectedIndex; hint(); draw(false); }   // الكود غيّر القيمة والقائمة مفتوحة
+    place();
+  }
+  // back: يرجّع التركيز للـselect (كمبيوتر بس — على الموبايل التركيز ممكن يفتح قائمة النظام)
+  function close(noFocus) {
+    var o = S; if (!o) return;
+    clearInterval(o.tm); o.mo && o.mo.disconnect();
+    if (!noFocus && !o.sheet && o.sel.isConnected) try { o.sel.focus({ preventScroll: true }); } catch (e) {}
+    S = null; try { delete document.activeElement; } catch (e) {}
+    o.root.remove();
+  }
+  function pick(it) {
+    if (!S || !it || it.dis) return false;
+    var sel = S.sel, o = it.o;
+    if (!sel.isConnected || sel.matches(':disabled') || o.disabled || !sel.contains(o)) { close(); return false; }
+    var ch = !o.selected || sel.selectedIndex !== o.index;
+    if (ch) sel.selectedIndex = o.index;
+    close();
+    if (ch) { sel.dispatchEvent(new Event('input', { bubbles: true })); sel.dispatchEvent(new Event('change', { bubbles: true })); }
+    return true;
+  }
+
+  /* ---------- الرسم ---------- */
+  function hl(host, it, tk) {
+    if (!tk.length) { host.textContent = it.t; return; }
+    var on = [], s = it.n.s, m = it.n.m;
+    tk.forEach(function (x) { var i = wordAt(s, x); if (i < 0) i = s.indexOf(x); if (i >= 0) for (var j = m[i]; j <= m[i + x.length - 1]; j++) on[j] = 1; });
+    for (var a = 0; a < it.t.length;) { var b = a; while (b < it.t.length && !on[b] === !on[a]) b++; host.appendChild(on[a] ? el('mark', '', it.t.slice(a, b)) : document.createTextNode(it.t.slice(a, b))); a = b; }
+  }
+  function rows(from, to) {
+    var fr = document.createDocumentFragment(), g = from ? S.hits[from - 1].g : '';
+    for (var i = from; i < to; i++) {
+      var it = S.hits[i], d = el('div', 'ss-op'), cur = it.o.index === S.cur, t = el('span');
+      if (!S.q && it.g !== g) { g = it.g; if (g) { var h = el('div', 'ss-gr', g); h.setAttribute('role', 'presentation'); fr.appendChild(h); } }
+      d.id = 'ss952o' + i; d.setAttribute('data-i', i); d.setAttribute('role', 'option'); d.setAttribute('aria-selected', cur ? 'true' : 'false');
+      if (cur) d.classList.add('cur'); if (it.dis) { d.classList.add('dis'); d.setAttribute('aria-disabled', 'true'); }
+      d.appendChild(el('i', '', cur ? '✓' : '')).setAttribute('aria-hidden', 'true');
+      hl(t, it, S.tk); if (!it.t) t.textContent = '\u00a0'; t.dir = 'auto'; t.style.textAlign = 'start'; if (it.col && !it.dis) t.style.color = it.col; d.appendChild(t);
+      var sm = [it.c ? it.o.value : '', S.q ? it.g : ''].filter(Boolean).join(' · '); if (sm) d.appendChild(el('small', '', sm));
+      fr.appendChild(d);
+    }
+    return fr;
+  }
+  function draw(top) {
+    var r = rank(S.items, S.inp.value, S.strict), keep = top ? null : S.hits[S.i], st = S.ls.scrollTop;
+    S.q = r.q; S.tk = r.tk; S.hits = r.hits; S.ls.textContent = '';
+    var ci = -1; S.hits.some(function (x, i) { if (x.o.index === S.cur) { ci = i; return true; } return false; });
+    if (!S.q && ci >= PAGE) { S.hits = [S.hits[ci]].concat(S.hits.slice(0, ci), S.hits.slice(ci + 1)); ci = 0; }   // الاختيار الحالي بعيد: يظهر أول القائمة بدل رسم المئات
+    S.i = keep ? S.hits.indexOf(keep) : S.q ? next(-1, 1) : ci;
+    if (top) S.nav = false;
+    S.n = Math.min(S.hits.length, PAGE); if (S.i >= S.n) S.i = -1;
+    if (!S.hits.length) S.ls.appendChild(el('div', 'ss-no', S.en ? 'No match — nothing will change' : 'لا توجد نتيجة مطابقة — لن يتغير الاختيار'));
+    else S.ls.appendChild(rows(0, S.n));
+    foot(); mark(!top); if (!top) S.ls.scrollTop = st;
+    S.lv.textContent = S.q ? (S.en ? S.hits.length + ' results' : 'عدد النتائج: ' + S.hits.length) : '';
+  }
+  function foot() { S.ft.textContent = S.hits.length > S.n ? (S.en ? 'Showing ' + S.n + ' of ' + S.hits.length + ' — type to narrow' : 'معروض ' + S.n + ' من ' + S.hits.length + ' — اكتب لتضييق النتائج') : ''; }
+  function more() { if (S.n >= S.hits.length) return false; var a = S.n; S.n = Math.min(S.hits.length, a + PAGE); S.ls.appendChild(rows(a, S.n)); foot(); return true; }
+  function next(i, d) { for (var k = i + d; k >= 0 && k < S.hits.length; k += d) if (!S.hits[k].dis) return k; return i; }
+  function mark(noScroll) {
+    var p = S.ls.querySelector('.on'); if (p) p.classList.remove('on');
+    var e = S.i >= 0 ? document.getElementById('ss952o' + S.i) : null;
+    if (!e) { S.inp.removeAttribute('aria-activedescendant'); S.ls.removeAttribute('aria-activedescendant'); return; }
+    e.classList.add('on'); S.inp.setAttribute('aria-activedescendant', e.id); S.ls.setAttribute('aria-activedescendant', e.id);
+    if (noScroll) return;
+    var t = e.offsetTop, h = S.ls.clientHeight; if (t < S.ls.scrollTop) S.ls.scrollTop = Math.max(0, t - 30); else if (t + e.offsetHeight > S.ls.scrollTop + h) S.ls.scrollTop = t + e.offsetHeight - h;
+  }
+  function go(d, n) {
+    var i = S.i; S.nav = true;
+    if (i < 0 && d < 0) return;
+    for (var k = 0; k < (n || 1); k++) i = next(i, d);
+    while (i >= S.n && more()) {}
+    S.i = i; mark();
+  }
+
+  /* ---------- المكان ---------- */
+  function place() {
+    if (!S) return;
+    if (S.sheet) {
+      var v = window.visualViewport, vt = v ? v.offsetTop : 0, vh = v ? v.height : innerHeight, k0 = vt + '|' + vh; if (k0 === S.pos) return; S.pos = k0;
+      S.pan.style.top = (vt + 8) + 'px'; S.pan.style.maxHeight = Math.max(180, vh - 16) + 'px'; mark(); return;
+    }
+    var r = S.sel.getBoundingClientRect(), W = document.documentElement.clientWidth || innerWidth, H = innerHeight, p = S.sel.parentElement, cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    if (cy < 0 || cy > H) { close(); return; }
+    for (; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {   // اتمرّر بره الجزء الظاهر من حاويته
+      if (p.scrollHeight <= p.clientHeight + 1 && p.scrollWidth <= p.clientWidth + 1) continue;
+      var o = getComputedStyle(p); if (!/auto|scroll|hidden/.test(o.overflowY + o.overflowX)) continue;
+      var q = p.getBoundingClientRect(); if (cy < q.top - 2 || cy > q.bottom + 2 || cx < q.left - 2 || cx > q.right + 2) { close(); return; }
+    }
+    var k = [r.left, r.top, r.width, r.height, W, H, S.hits.length > 0 ? Math.min(S.hits.length, 12) : 0].join('|'); if (k === S.pos) return; S.pos = k;
+    var h = Math.max(28, r.height), w = Math.min(W - 8, Math.max(r.width, 200)), rtl = S.root.dir === 'rtl', L = Math.max(4, Math.min(W - w - 4, rtl ? r.right - w : r.left)), t = r.top - (h - r.height) / 2;
+    var is = S.inp.style; is.setProperty('width', w + 'px', 'important'); is.setProperty('height', h + 'px', 'important'); is.setProperty('min-height', '0', 'important'); is.left = L + 'px'; is.top = t + 'px';
+    var ps = S.pan.style; ps.width = ''; ps.minWidth = Math.max(w, Math.min(W - 8, S.pw || 240)) + 'px'; ps.maxWidth = Math.max(w, Math.min(W - 8, 520)) + 'px'; ps.maxHeight = ''; ps.left = '0px';
+    var dn = H - (t + h) - 8, up = t - 8, need = S.need || (S.need = Math.min(200, S.pan.offsetHeight)), flip = dn < need && up > dn;   // S.need/S.pw ثابتين طول الفتح علشان القائمة ما تنطّش مع الكتابة
+    ps.maxHeight = Math.max(90, Math.min(320, flip ? up : dn)) + 'px';
+    var pw = S.pw = S.pan.offsetWidth; ps.left = Math.max(4, Math.min(W - pw - 4, rtl ? L + w - pw : L)) + 'px';
+    if (flip) { ps.top = 'auto'; ps.bottom = (H - t + 3) + 'px'; } else { ps.bottom = 'auto'; ps.top = (t + h + 3) + 'px'; }
+    S.root.classList.toggle('up', flip); mark();
+  }
+
+  /* ---------- أحداث اللوحة نفسها (معزولة عن باقي البرنامج) ---------- */
+  function key(e) {
+    if (e.isComposing || e.keyCode === 229) return;
+    var k = e.key, stop = function () { e.preventDefault(); }; try { if (window._NEWVER_) _NEWVER_.act = Date.now(); } catch (x) {}
+    if (k === 'ArrowDown') { stop(); go(1); }
+    else if (k === 'ArrowUp') { stop(); if (e.altKey) { close(); return; } go(-1); }
+    else if (k === 'PageDown') { stop(); go(1, 8); }
+    else if (k === 'PageUp') { stop(); go(-1, 8); }
+    else if (k === 'Escape' || k === 'Esc') { stop(); eatUp = k; close(); }
+    else if (k === 'Enter') { stop(); eatUp = k; var it = S.hits[S.i]; if (it) pick(it); else if (!S.inp.value.trim()) close(); }
+    else if (k === 'Tab') {   // التركيز يرجع للـselect الأول، وبعدها المتصفح ينقله للحقل اللي بعده/قبله
+      var h = S.hits[S.i], ok = h && (!S.strict || S.nav || (S.q && S.hits.length === 1));
+      if (S.sheet) stop(); if (!ok || !pick(h)) close();
+    }
+    else if (e.target !== S.inp && k.length === 1 && k !== ' ' && !e.ctrlKey && !e.metaKey && !e.altKey) { stop(); S.inp.value += k; S.inp.focus({ preventScroll: true }); draw(true); S.pos = ''; place(); }
+    else if (e.target !== S.inp && k === ' ') { stop(); if (S.hits[S.i]) pick(S.hits[S.i]); }
+  }
+  function inside(e) {
+    var t = e.type, op;
+    if (t === 'keydown') return key(e);
+    if (t === 'input') { S.nav = false; draw(true); S.ls.scrollTop = 0; S.pos = ''; place(); return; }
+    if (t === 'mousedown') { if (e.target !== S.inp) e.preventDefault(); return; }   // التركيز يفضل في حقل البحث
+    if (t === 'click') {
+      if (e.target.closest('.ss-bk') || e.target.closest('.ss-hd button')) { e.preventDefault(); close(); return; }
+      op = e.target.closest('.ss-op'); if (op) { e.preventDefault(); pick(S.hits[+op.getAttribute('data-i')]); }
+      return;
+    }
+    if (t === 'mousemove') { op = e.target.closest('.ss-op'); if (op) { var i = +op.getAttribute('data-i'); if (i !== S.i && !S.hits[i].dis) { S.i = i; S.nav = false; mark(true); } } return; }
+    if (t === 'scroll') { if (e.target === S.ls && S.ls.scrollTop + S.ls.clientHeight > S.ls.scrollHeight - 200) more(); return; }
+    if (t === 'focusout') { var rt = e.relatedTarget; if (S.sheet) return; if (rt && rt !== S.sel && !S.root.contains(rt)) close(true); else if (!rt && document.hasFocus && !document.hasFocus()) close(true); }
+  }
+  /* ---------- أحداث الـselect ---------- */
+  // المستمع بيتحط على الـselect وقت الحدث علشان يشتغل بعد onmousedown/onkeydown بتاعه (قوائم بتتملي وقت الضغط)
+  function onDown(e) { var s = e.currentTarget; s.removeEventListener('mousedown', onDown); if (e.defaultPrevented || !fit(s)) return; e.preventDefault(); if (!sheetMode()) try { s.focus({ preventScroll: true }); } catch (x) {} eatClick = true; open(s); }
+  function onKey(e) {
+    var s = e.currentTarget; s.removeEventListener('keydown', onKey); if (e.defaultPrevented || !fit(s)) return;
+    var k = e.key, ch = k.length === 1 && k !== ' ' && !e.ctrlKey && !e.metaKey && !e.altKey;
+    if (!ch && k !== ' ' && k !== 'F4' && k !== 'ArrowDown' && k !== 'ArrowUp') return;
+    if ((e.ctrlKey || e.metaKey) || (k === 'F4' && e.altKey)) return;
+    e.preventDefault(); e.stopPropagation(); eatUp = k; open(s, ch ? k : '');
+  }
+  function onTap(e) { var s = e.currentTarget; s.removeEventListener('touchend', onTap); if (e.defaultPrevented || !e.cancelable || !fit(s)) return; e.preventDefault(); open(s); }
+
+  var ONLY = /^(mousemove|mouseover|mouseout|scroll|wheel|touchmove|pointer|focus|blur|input|beforeinput|change|copy|cut|paste|contextmenu|dblclick)/;   // دول للعزل وقت الفتح بس
+  function hub(e) {
+    var t = e.type, tg = e.target;
+    if (!S && ONLY.test(t)) return;
+    if (S) {
+      if (tg && tg.nodeType === 1 && S.root.contains(tg)) { e.stopImmediatePropagation(); if (t === 'mouseup') setTimeout(function () { eatClick = false; }, 0); inside(e); return; }
+      if ((t === 'blur' || t === 'focusout' || t === 'focus' || t === 'focusin') && tg === S.sel && e.relatedTarget && S.root.contains(e.relatedTarget)) { e.stopImmediatePropagation(); return; }
+      if (t === 'mousedown' || t === 'touchstart') { if (t === 'mousedown') eatClick = false; close(); }
+      else if (t === 'scroll') { S.pos = ''; place(); return; }
+    }
+    if (t === 'keyup' || t === 'keypress') { if (eatUp && e.key === eatUp) { if (t === 'keyup') eatUp = ''; e.stopImmediatePropagation(); } return; }
+    if (t === 'click') { if (eatClick) { eatClick = false; e.stopImmediatePropagation(); e.preventDefault(); } return; }
+    if (t === 'keydown') eatUp = '';
+    if (t === 'mousedown') eatClick = false;
+    if (!tg || tg.nodeType !== 1) return;
+    var s = tg.tagName === 'SELECT' ? tg : tg.tagName === 'OPTION' || tg.tagName === 'OPTGROUP' ? tg.closest('select') : null;
+    if (t === 'touchstart') { var q = e.touches && e.touches.length === 1 && s ? e.touches[0] : null; T0 = q ? { s: s, x: q.clientX, y: q.clientY, at: Date.now() } : null; return; }
+    if (t === 'touchend') { var z = T0, c = e.changedTouches && e.changedTouches[0]; T0 = null; if (z && c && z.s === s && Math.abs(c.clientX - z.x) < 10 && Math.abs(c.clientY - z.y) < 10 && Date.now() - z.at < 700) s.addEventListener('touchend', onTap, { passive: false }); return; }
+    if (!s) return;
+    if (t === 'mousedown' && e.button === 0) s.addEventListener('mousedown', onDown);
+    else if (t === 'keydown') s.addEventListener('keydown', onKey);
+  }
+  ['mousedown', 'mouseup', 'click', 'dblclick', 'contextmenu', 'pointerdown', 'pointerup', 'mousemove', 'mouseover', 'mouseout', 'keydown', 'keypress', 'keyup', 'beforeinput', 'input', 'change', 'paste', 'copy', 'cut', 'focus', 'blur', 'focusin', 'focusout'].forEach(function (t) { window.addEventListener(t, hub, true); });
+  ['touchstart', 'touchend', 'touchmove', 'wheel', 'scroll'].forEach(function (t) { window.addEventListener(t, hub, { capture: true, passive: t !== 'touchend' }); });
+  window.addEventListener('resize', function () { if (S) { S.pos = ''; place(); } });
+  if (window.visualViewport) ['resize', 'scroll'].forEach(function (t) { visualViewport.addEventListener(t, function () { if (S) place(); }); });
+
+  window.SS952_ = { fit: fit, open: open, close: close, norm: norm, rank: rank, items: optsOf, isOpen: function () { return !!S; } };
+})();
+</script>
 
 
 <style>
@@ -10338,7 +10658,7 @@ var LF_ = (function () {
             fin(null, 'http ' + r.status + em);
           });
       };
-      LIMQ_(function (release) { rel = release; startT(); go().then(handle, function () { if (!hedged) { if (!isW) { SP[KF] = (SP[KF] || 0) + 1; if (SP[KF] >= 4) SP[KO] = true; } fin(null, 'net'); } }); }, isW && !(SH_ && fn && SHED_SCAN_[fn]), (SHED_BG_RPC_[rpc] || (fn && RR_BG_[fn])) ? 2 : 1);   // (V4.893) الأولوية: كتابة > قراءة > خلفية
+      LIMQ_(function (release) { rel = release; startT(); go().then(function (r) { return Promise.resolve(handle(r)).then(null, function (eB) { if (done) return; if (isW) { try { console.warn('LF glRpc body', fn || rpc, eB); } catch (e9) {} return; } fin(null, 'net'); }); /* (V4.952) الرد وصلت رؤوسه وانقطع الجسم/خلصت المهلة ⇒ كان وعد مرفوض بلا معالجة («signal is aborted»). القراءة ⇒ net وتتعاد، والكتابة تستنى مهلتها زي الأول */ }, function () { if (!hedged) { if (!isW) { SP[KF] = (SP[KF] || 0) + 1; if (SP[KF] >= 4) SP[KO] = true; } fin(null, 'net'); } }); }, isW && !(SH_ && fn && SHED_SCAN_[fn]), (SHED_BG_RPC_[rpc] || (fn && RR_BG_[fn])) ? 2 : 1);   // (V4.893) الأولوية: كتابة > قراءة > خلفية
     } catch (e) { fin(null, 'ex'); }
     return true;
   }
@@ -16219,7 +16539,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "4.951";
+var CLIENT_APP_VERSION = "4.952";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -16293,7 +16613,8 @@ window.addEventListener('error', function(ev) {
   _showAppLoadError('خطأ عام في الصفحة', ev.error || ev.message);
 });
 window.addEventListener('unhandledrejection', function(ev) {
-  _showAppLoadError('وعد (Promise) مرفوض دون معالجة', ev.reason);
+  var rs = ev.reason; if (rs && rs.name === 'AbortError') { try { console.warn('AbortError (إلغاء طلب بعد مهلته):', rs); } catch (e) {} return; }   // (V4.952) إلغاء مقصود لطلب خلصت مهلته، مش خطأ برمجي — بيفضل في سجل الجهاز
+  _showAppLoadError('وعد (Promise) مرفوض دون معالجة', rs);
 });
 
 // 🧹 يزيل أي نوافذ عائمة مؤقتة (منتقي الرحلات، طبقات مخصّصة) ويغلق مودالات Bootstrap المفتوحة —
@@ -64461,6 +64782,7 @@ var BMTF_ERR_ = { off: 'زر التحويل موقوف (bm_tf)', 'dry-off': 'ا�
   'instant-off': 'التحويل اللحظي موقوف حالياً (bm_tf_ipn) — لم يتغيّر نوع الطلب تلقائياً، أنشئ طلباً جديداً واختر «تحويل عادي»', 'instant-off-env': 'التحويل اللحظي موقوف حالياً (BM_TF_INSTANT) — لم يُقدَّم الطلب', 'instant-ui-only': 'التحويل اللحظي متاح من شاشة البنك فقط — لم يُقدَّم الطلب',
   'mode-not-found': 'لم يظهر اختيار «تحويل لحظي» في شاشة البنك — تم التوقف ولم يتم تحويل أي مبلغ', 'mode-disabled': 'اختيار «تحويل لحظي» معطّل في شاشة البنك لهذا التحويل — تم التوقف ولم يتم تحويل أي مبلغ', 'mode-not-set': 'تعذّر تحديد «تحويل لحظي» في شاشة البنك — تم التوقف ولم يتم تحويل أي مبلغ', 'mode-changed': 'رجعت شاشة البنك إلى «تحويل عادي» قبل «استمر» — تم التوقف ولم يتم تحويل أي مبلغ', 'mode-unread': 'تعذّر التأكد من نوع التحويل في شاشة البنك — تم التوقف ولم يتم تحويل أي مبلغ',
   'form-not-ready': 'شاشة البنك فيها خانة غير مكتملة أو رسالة رفض — لم يُقدَّم الطلب', 'review-write-blocked': 'حاولت شاشة البنك إرسال طلب عند «استمر» فمنعه الحارس — توقفت التجربة دون تقديم',
+  'benef-new-bank-disabled': 'اختيار البنك مقفول في شاشة البنك بعد كتابة رقم الحساب — تم التوقف دون تقديم', 'benef-new-bank-no-open': 'لم تُفتح قائمة البنوك في شاشة البنك — تم التوقف دون تقديم', 'benef-new-bank-panel': 'فُتحت قائمة البنوك بشكل غير معروف للبرنامج — سُجّل شكلها (بدون بيانات) وتم التوقف دون تقديم', 'benef-new-bank-auto-diff': 'حدّد البنك تلقائياً بنكاً مختلفاً عن بنك المستفيد المسجّل على البرنامج — راجع رقم الحساب والبنك. تم التوقف دون تقديم',
   'benef-new-bank-not-listed': 'البنك المختار غير موجود في قائمة البنوك داخل شاشة التحويل — تم التوقف دون تقديم', 'benef-new-bank-many': 'ظهر أكثر من اختيار مطابق للبنك في شاشة التحويل — تم التوقف دون تقديم', 'benef-new-bank-field': 'لم يثبت اختيار البنك في شاشة التحويل — تم التوقف دون تقديم', 'benef-new-no-bank': 'لم تظهر قائمة البنوك في شاشة «مستفيد جديد»، ورقم الحساب وحده لا يحدد البنك — تم التوقف دون تقديم', 'benef-new-no-field': 'خانات «مستفيد جديد» في شاشة البنك غير معروفة للبرنامج بعد — سُجّل شكلها (بدون بيانات) وتم التوقف دون تقديم', 'benef-new-bad-bank': 'بنك المستفيد غير محدد من القائمة أو لا يطابق الآيبان — راجع بيانات المستفيد', 'benef-new-bad-iban': 'رقم الآيبان غير صحيح — راجع بيانات المستفيد', 'benef-new-bad-acct': 'رقم الحساب غير صحيح — راجع بيانات المستفيد', 'ach-off-env': 'التحويل إلى بنك محلي (غير بنك مصر) موقوف حالياً (BM_TF_ACH)', 'ach-local-off': 'التقديم الفعلي لمستفيد غير مسجّل في بنك محلي مقفول حالياً (bm_tf_ach_new) — المتاح «🧪 تجربة جافة» حتى شاشة المراجعة، أو أضف المستفيد من موقع بنك مصر ثم حدّث القائمة', 'fee-by-not-found': 'لم يظهر اختيار «المستفيد سيدفع العمولة» في شاشة البنك — تم التوقف ولم يتم تحويل أي مبلغ', 'fee-by-not-set': 'تعذّر اختيار من يدفع العمولة في شاشة البنك — تم التوقف ولم يتم تحويل أي مبلغ', 'fee-by-unread': 'تعذّر التأكد ممن يدفع العمولة في شاشة البنك — تم التوقف ولم يتم تحويل أي مبلغ', 'fee-by-changed': 'تغيّر اختيار من يدفع العمولة في شاشة البنك قبل «استمر» — تم التوقف ولم يتم تحويل أي مبلغ', 'fee-by-off': 'تغيير من يدفع العمولة موقوف حالياً (BM_TF_FEEBY)', 'ach-instant': 'شاشة البنك فتحت على «تحويل لحظي» بدلاً من «تحويل عادي» — لم يُقدَّم التحويل', 'newbene-off-env': 'التحويل لمستفيد غير مسجّل موقوف (BM_TF_NEWBENE)',
   'benef-new-acct-rejected': 'رفض البنك رقم الحساب — لم يُقدَّم الطلب', 'benef-new-name-rejected': 'رفض البنك اسم المستفيد — لم يُقدَّم الطلب', 'benef-new-acct-field': 'رقم الحساب في شاشة البنك مختلف عن المكتوب — تم التوقف دون تقديم', 'benef-new-name-diff': 'الاسم الذي يعرضه البنك لصاحب الحساب لا يطابق الاسم المكتوب — توقف البرنامج ولم يُحوَّل شيء. راجع رقم الحساب، واكتب الاسم كاملاً كما هو في البنك.', 'benef-new-name-field': 'الاسم في شاشة البنك مختلف عن المكتوب — تم التوقف دون تقديم',
   'benef-new-acct-check-blocked': 'طلب البنك التحقق من الحساب بخطوة غير مسجّلة بعد — تم التوقف دون تقديم', 'benef-new': 'تعذّر ملء بيانات المستفيد الجديد في البنك — لم يُقدَّم الطلب',
@@ -68324,7 +68646,7 @@ function eipDraw_() {
     '<div><span>كود الصنف</span><b class="ltr">' + (C.item_code ? eipE_(C.item_code) : '<span class="eip-wr">حدّده من الإعدادات</span>') + '</b><small>' + eipE_(C.item_type) + ' · ' + eipE_(C.item_desc) + '</small></div>' +
     '<div><span>آخر تحديث للبوابة</span><b>' + eipE_(sync) + '</b><small>حدّث من «🔄 تحديث البوابة»</small></div></div>';
   var body = EIP.tab === 'files' ? eipFilesHtml_(P) : EIP.tab === 'sheet' ? eipSheetHtml_(P) : EIP.tab === 'amt' && (eipAmtOn_() || eipRcOn_()) ? eipRcTab_(P) : eipSetHtml_();   // (V4.906) + «🔎 مطابقة الإيراد × الفواتير»
-  ov.innerHTML = '<div class="eip-box"><div class="eip-hd"><b>🧾 تجهيز الفواتير الإلكترونية — ' + eipE_(D.co) + '</b><span class="eip-mut">' + (eipAutoOn_() ? 'تُحجز الأرقام بالمسودة على البوابة وتُعتمد تلقائياً عند قبول البوابة للإرسال' : 'أرقام مقترحة فقط — الاعتماد وحجز الأرقام بعد التجربة') + '</span>' + (gear ? '<button class="eip-gear' + (EIP.setOv ? ' on' : '') + '" onclick="eipSetOv_(true)" title="الإعدادات" aria-label="الإعدادات">⚙️</button>' : '') + '<button class="eip-x" onclick="eipClose_()" title="إغلاق الشاشة">✕</button></div>' +
+  ov.innerHTML = '<div class="eip-box"><div class="eip-hd"><b>🧾 تجهيز الفواتير الإلكترونية — ' + eipE_(D.co) + '</b>' + einvGyBtn_('eip') + '<span class="eip-mut">' + (eipAutoOn_() ? 'تُحجز الأرقام بالمسودة على البوابة وتُعتمد تلقائياً عند قبول البوابة للإرسال' : 'أرقام مقترحة فقط — الاعتماد وحجز الأرقام بعد التجربة') + '</span>' + (gear ? '<button class="eip-gear' + (EIP.setOv ? ' on' : '') + '" onclick="eipSetOv_(true)" title="الإعدادات" aria-label="الإعدادات">⚙️</button>' : '') + '<button class="eip-x" onclick="eipClose_()" title="إغلاق الشاشة">✕</button></div>' +
     cards + '<div class="eip-tabs">' + tabs + '</div><div class="eip-body">' + body + '</div>' + eipFootHtml_(P) + '</div>' + (gear && EIP.setOv ? eipSetOvHtml_() : '');
   if (EIP.tab === 'files' && EIP.open) eipSideLoad_(EIP.open);
   SCR_.forEach(function (q, i) { var e = ov.querySelector(q); if (e && keepS[i]) e.scrollTop = keepS[i]; });
@@ -68332,8 +68654,10 @@ function eipDraw_() {
 }
 function eipVis_(P) {
   var q = srchNorm_(EIP.q), fq = EIP.fq && EIP.fq.q === q ? EIP.fq.pk : null;   // (V4.880) + بحث باسم المعتمر/رقمه القومي (من القاعدة)
+  var gy = einvGyOn_() && !q && EIP.tab !== 'amt' && !eirFocusOn_();   // (V4.952) سنة العودة · البحث وتبويب المبالغ (ليه فترته) والمفتوح من المطابقة ⇒ كل السنوات
   return P.all.filter(function (x) {
     var f = x.f;
+    if (gy && !einvGyEipIn_(f)) return false;
     if (EIP.rm !== 'all' && String(f.ret || '').slice(0, 7) !== EIP.rm) return false;
     if (EIP.gm !== 'all' && String(f.go || '').slice(0, 7) !== EIP.gm) return false;
     if (EIP.st !== 'all' && x.st !== EIP.st) return false;
@@ -68343,9 +68667,9 @@ function eipVis_(P) {
   });
 }
 function eipFilesHtml_(P) {
-  var months = function (k) { var m = {}; P.all.forEach(function (x) { var v = String(x.f[k] || '').slice(0, 7); if (v) m[v] = 1; }); return Object.keys(m).sort(); };
+  var months = function (k) { var m = {}; P.all.forEach(function (x) { if (!einvGyEipIn_(x.f)) return; var v = String(x.f[k] || '').slice(0, 7); if (v) m[v] = 1; }); return Object.keys(m).sort(); };
   var opt = function (arr, cur) { return '<option value="all">الكل</option>' + arr.map(function (v) { return '<option value="' + v + '"' + (cur === v ? ' selected' : '') + '>' + eipMon_(v) + '</option>'; }).join(''); };
-  var cnt = {}; P.all.forEach(function (x) { cnt[x.st] = (cnt[x.st] || 0) + 1; });
+  var cnt = {}; P.all.forEach(function (x) { if (einvGyEipIn_(x.f)) cnt[x.st] = (cnt[x.st] || 0) + 1; });
   var vis = eipVis_(P); EIP._vis = vis.map(function (x) { return x.f.no; });
   var flt = '<div class="eip-flt"><input id="eipQ" placeholder="بحث: رقم ملف / ملف أم / اسم معتمر / رقم قومي…" value="' + eipE_(EIP.q) + '" oninput="EIP.q=this.value;clearTimeout(EIP.qt);EIP.qt=setTimeout(eipFind_,350)">' + (EIP.fq && EIP.fq.busy ? ' <span class="eip-mut">⏳</span>' : EIP.fq && EIP.fq.n != null && EIP.fq.q === srchNorm_(EIP.q) ? ' <span class="eip-mut">معتمرين مطابقين: ' + EIP.fq.n + '</span>' : '') +
     '<label>العودة <select onchange="EIP.rm=this.value;eipDraw_()">' + opt(months('ret'), EIP.rm) + '</select></label>' +
@@ -68365,12 +68689,12 @@ function eipFilesHtml_(P) {
   }).join('');
   // (V4.881) صف إجمالي المعروض بالفلاتر (مش المحدد بس)
   var T = { f: 0, n: 0, inf: 0, sup: 0, rev: 0, inv: 0, rd: 0 }; vis.forEach(function (x) { T.f++; T.n += x.n; T.inf += +x.f.inf || 0; T.sup += +x.f.sup || 0; T.rev += x.rev || 0; T.inv += x.inv || 0; if (x.st === 'ready') T.rd++; });
-  var tfoot = vis.length && localStorage.getItem('v881_off_eiptot') !== '1' ? '<tfoot><tr class="eip-tot"><td></td><td colspan="4"><b>إجمالي المعروض: ' + T.f + ' ملف</b> <span class="eip-mut">(' + T.rd + ' جاهز)</span></td><td><b>' + T.n + '</b>' +
+  var tfoot = vis.length && localStorage.getItem('v881_off_eiptot') !== '1' ? '<tfoot><tr class="eip-tot"><td></td><td colspan="4"><b>إجمالي المعروض' + einvGyEipSfx_() + ': ' + T.f + ' ملف</b> <span class="eip-mut">(' + T.rd + ' جاهز)</span></td><td><b>' + T.n + '</b>' +
     (T.inf && eipCfg_().inf !== 'include' ? ' <span class="eip-mut">+' + T.inf + ' رضيع</span>' : '') + (T.sup ? ' <span class="eip-mut">+' + T.sup + ' مشرف</span>' : '') + '</td><td></td><td><b>' + eipN_(T.rev) + '</b></td><td><b>' + T.inv + '</b></td><td colspan="2"></td></tr></tfoot>' : '';
   var tbl = '<div class="eip-wrap"><div class="eip-tw"><table class="eip-t"><thead><tr><th></th><th>رقم الملف</th><th>الملف الأم</th><th>الذهاب</th><th>العودة</th><th>العدد</th><th>سعر البرنامج</th><th>إجمالي الإيرادات</th><th>الفواتير</th><th>الفواتير الإلكترونية</th><th>الحالة</th></tr></thead><tbody>' +
-    (rows || '<tr><td colspan="11" class="eip-mut" style="text-align:center;padding:24px">لا توجد ملفات بهذه الفلاتر</td></tr>') + '</tbody>' + tfoot + '</table></div>' +
+    (rows || '<tr><td colspan="11" class="eip-mut" style="text-align:center;padding:24px">' + (einvGyEipNone_(P) || 'لا توجد ملفات بهذه الفلاتر') + '</td></tr>') + '</tbody>' + tfoot + '</table></div>' +
     (EIP.open ? '<div class="eip-side" id="eipSide"><div class="eip-mut">⏳ جارٍ تحميل المعتمرين…</div></div>' : '') + '</div>';
-  return eirBanner_() + (P.warn ? '<div class="eip-warn">' + eipE_(P.warn) + '</div>' : '') + flt + tbl;
+  return eirBanner_() + einvGyEipBar_(P, vis) + (P.warn ? '<div class="eip-warn">' + eipE_(P.warn) + '</div>' : '') + flt + tbl;
 }
 function eipSel_(no, on) { if (on) EIP.sel[no] = 1; else delete EIP.sel[no]; eipDraw_(); }
 function eipSelVis_() { var P = eipPlan_(); eipVis_(P).forEach(function (x) { if (x.st === 'ready') EIP.sel[x.f.no] = 1; }); eipDraw_(); }
@@ -69062,7 +69386,7 @@ function eipAmtDk_(db) { return db === 'go' ? 'go' : 'ret'; }
 function eipAmtDef_(db, P) {
   var fm = db === 'go' ? EIP.gm : EIP.rm, k = eipAmtDk_(db);
   if (fm && fm !== 'all') return fm;
-  return (P || eipPlan_()).all.filter(function (x) { return x.st === 'ready'; }).map(function (x) { return String(x.f[k] || '').slice(0, 7); }).filter(Boolean).sort()[0] || new Date().toISOString().slice(0, 7);
+  return (P || eipPlan_()).all.filter(function (x) { return x.st === 'ready' && einvGyEipIn_(x.f); }).map(function (x) { return String(x.f[k] || '').slice(0, 7); }).filter(Boolean).sort()[0] || einvGyM_(new Date().toISOString().slice(0, 7));
 }
 function eipAmtPer_(P) {
   if (EIP.amP) return EIP.amP;
@@ -69202,7 +69526,7 @@ function eirErr_(j) { var e = String((j && (j.err || j.error || j.message)) || '
 function eirPrevM_() { var d = new Date(); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() - 1); return d.toISOString().slice(0, 7); }
 function eirLoad_(force) {
   if (EIR.acc == null) EIR.acc = EIP.acc || 0;
-  if (EIR.ym == null) EIR.ym = EIP.rm && EIP.rm !== 'all' ? EIP.rm : eirPrevM_();
+  if (EIR.ym == null) EIR.ym = EIP.rm && EIP.rm !== 'all' ? EIP.rm : einvGyM_(eirPrevM_());
   var body = { acc: EIR.acc || 0, ym: EIR.ym || '', diff: !!EIR.diff }, key = JSON.stringify(body);
   if (EIR.busy && EIR.key === key) return;
   if (!force && EIR.key === key && EIR.d && EIR.at > Date.now() - 60000) return;
@@ -69293,12 +69617,12 @@ function eipRcTab_(P) {
 }
 function eirHtml_() {
   eirCss_(); eirLoad_();
-  var D = EIR.d, accs = (D && D.accs) || [[EIP.acc, EIP.d.co, 0]], months = (D && D.months) || [];
+  var D = EIR.d, accs = (D && D.accs) || [[EIP.acc, EIP.d.co, 0]], months = ((D && D.months) || []).filter(function (m) { return einvGyIn_(m[0] + '-01', m[0] + '-01'); });   // (V4.952)
   if (EIR.ym && !months.some(function (m) { return m[0] === EIR.ym; })) months = months.concat([[EIR.ym, 0]]).sort(function (a, b) { return a[0] < b[0] ? -1 : 1; });
   var C = D ? eirCands_() : { full: [], part: [] };
   var head = '<div class="eip-flt eir-flt">' +
     '<label>الشركة <select onchange="eirSet_(\'acc\',this.value)"><option value="0"' + (!EIR.acc ? ' selected' : '') + '>كل الشركات</option>' + accs.map(function (a) { return '<option value="' + a[0] + '"' + (EIR.acc === a[0] ? ' selected' : '') + '>' + eipE_(a[1]) + (D && !a[2] ? ' (لا يوجد مُصدر مربوط)' : '') + '</option>'; }).join('') + '</select></label>' +
-    '<label>شهر العودة <select onchange="eirSet_(\'ym\',this.value)"><option value=""' + (!EIR.ym ? ' selected' : '') + '>كل الشهور</option>' + months.map(function (m) { return '<option value="' + m[0] + '"' + (EIR.ym === m[0] ? ' selected' : '') + '>' + eipMon_(m[0]) + (m[1] ? ' (' + m[1] + ')' : '') + '</option>'; }).join('') + '</select></label>' +
+    '<label>شهر العودة <select onchange="eirSet_(\'ym\',this.value)"><option value=""' + (!EIR.ym ? ' selected' : '') + '>كل الشهور' + (einvGyOn_() ? ' (كل السنوات)' : '') + '</option>' + months.map(function (m) { return '<option value="' + m[0] + '"' + (EIR.ym === m[0] ? ' selected' : '') + '>' + eipMon_(m[0]) + (m[1] ? ' (' + m[1] + ')' : '') + '</option>'; }).join('') + '</select></label>' +
     '<label><input type="checkbox"' + (EIR.diff ? ' checked' : '') + ' onchange="eirSet_(\'diff\',this.checked)"> الفروق فقط</label>' +
     '<input id="eirQ" placeholder="بحث برقم ملف / فاتورة" style="width:170px" value="' + eipE_(EIR.q) + '" oninput="eirQ_(this.value)">' +
     '<button class="eip-btn sm" onclick="eirLoad_(1)" title="تحميل من جديد">🔄</button>' +
@@ -73425,8 +73749,8 @@ function einvRows_() {
   if (q) rows = rows.filter(function (r) { return [r.n, r.rn, r.ri, r.in, r.ii, r.u, r.ic, r.na, r.ne, r.by, r.err].some(function (x) { return x != null && String(x).toLowerCase().indexOf(q) >= 0; }); });
   if (einvCsL_().length && (k === 'iss' || k === 'rec' || k === 'rcpt')) rows = rows.filter(function (r) { return einvCsIn_(r.ii) || einvCsIn_(r.ri); });   // (646) · (V4.888) أكتر من شركة
   if (einvCsL_().length && k === 'code' && einvCodesCoOn_()) rows = rows.filter(function (r) { return !r.co || einvCsIn_(r.co); });   // (649) «غير محدد» بيظهر تحت كل شركة
-  EIV._base = rows; if (einvUi_() && (k === 'iss' || k === 'rec' || k === 'rcpt')) rows = einvChipF_(rows, '');   // (V4.885) النوع/الحالة/الفترة
-  return einvHf_('einv_' + k, rows, einvCols_(k));
+  rows = EIV._base = einvGyRows_(k, rows);   // (V4.952 · einvy952) السنة العامة للشاشة
+  return einvGyEnd_(k, rows, function (a) { if (einvUi_() && (k === 'iss' || k === 'rec' || k === 'rcpt')) a = einvChipF_(a, ''); return einvHf_('einv_' + k, a, einvCols_(k)); });   // (V4.885) النوع/الحالة/الفترة
 }
 /* ───── (V4.925 · einvpg925) طلب المالك: «شاشة الفاتورة الإلكترونية عند فتحها أو اختيار الشركة بتهنّج البرنامج والمتصفح»
    السبب (بالقياس على 3000 مستند وهمي): ① زرار 🚫 (einvCxRowBtn_/einvRjRowBtn_) كان بيسجّل «أعد الرسم» لكل صف مؤهل لحد ما إعداد الإلغاء/الرفض يوصل
@@ -73537,10 +73861,10 @@ function einvYrCut_(k, rows) {
   var ys = Object.keys(Y).sort(function (a, b) { return a === 'x' ? 1 : b === 'x' ? -1 : a < b ? 1 : -1; }).map(function (x) { return Y[x]; }), def = Y[now] ? now : ys[0].y;
   if (S.f) return { flat: true, ys: ys, rows: rows, y: '', m: '', key: 'f' };
   var o = S.o[k]; if (o && o.d !== now) o = null;   // سنة جديدة ⇒ الافتراضي من الأول
-  y = !o ? def : o.y === '' ? '' : Y[o.y] ? o.y : def; m = o && o.m && o.y === y && y && Y[y].m[o.m] ? o.m : '';
-  return { ys: ys, y: y, m: m, key: y + '-' + m, rows: rows.filter(function (q, j) { return y && (ym[j].slice(0, 4) || 'x') === y && (!m || ym[j].slice(5) === m); }) };
+  y = !o ? def : o.y === '' ? '' : Y[o.y] ? o.y : def; m = o && o.m && o.y === y && y && Y[y].m[o.m] ? o.m : ''; var one = einvGyOne_() && ys.length === 1; if (one) { y = ys[0].y; m = o && o.m && o.y === y && Y[y].m[o.m] ? o.m : ''; }   // (V4.952) سنة واحدة مختارة من فوق ⇒ مفتوحة دايماً والشهور جواها
+  return { one: one, ys: ys, y: y, m: m, key: y + '-' + m, rows: rows.filter(function (q, j) { return y && (ym[j].slice(0, 4) || 'x') === y && (!m || ym[j].slice(5) === m); }) };
 }
-function einvXlRows_() {   // زر Excel = كل المفلتر (كل السنوات) بنفس ترتيب الجدول، مش السنة المفتوحة بس
+function einvXlRows_() {   // زر Excel = كل المفلتر (السنة المختارة من رأس الشاشة، أو كل السنوات) بنفس ترتيب الجدول، مش المفتوح بس
   if (!EIV._all) return EIV._vis || []; var k = EIV.tab;
   return einvPgOn_() && einvPgDoc_(k) && !einvPgSrt_('einv_' + k) ? einvPgAsc_(EIV._all) : EIV._all;
 }
@@ -73563,14 +73887,14 @@ function einvYrFoot_(k, YR, rows) {
 function einvYrWrap_(k, YR, html, more) {
   einvYrCss_(); var T = einvT_, nn = function (x) { return x.toLocaleString('en-US'); };
   var sg = function (f, l) { return '<button type="button" class="' + (!!YR.flat === f ? 'on' : '') + '" aria-pressed="' + (!!YR.flat === f) + '" onclick="einvYrFlat_(' + f + ')">' + l + '</button>'; };
-  var h = '<div class="einv-yrs" id="einvYrs"><div class="einv-yrb"><div class="sg" role="group" aria-label="' + T('طريقة العرض', 'View') + '">' + sg(false, '📅 ' + T('بالسنوات', 'By year')) + sg(true, '☰ ' + T('قائمة واحدة', 'One list')) + '</div>' +
+  var h = '<div class="einv-yrs" id="einvYrs"><div class="einv-yrb"><div class="sg" role="group" aria-label="' + T('طريقة العرض', 'View') + '">' + sg(false, '📅 ' + (einvGyOne_() ? T('بالشهور', 'By month') : T('بالسنوات', 'By year'))) + sg(true, '☰ ' + T('قائمة واحدة', 'One list')) + '</div>' +
     (more ? '<span class="einv-mut" id="einvYrMore">⏳ ' + T('جارٍ استكمال التحميل — الأعداد والإجماليات غير نهائية', 'Still loading — counts and totals are not final') + '</span>' : '') + '</div>';
   if (YR.flat) return h + html + '</div>';
   return h + YR.ys.map(function (g) {
     var on = g.y === YR.y, two = g.i.length && g.r.length, a = einvYrTxt_(k, g.i.length ? g.i : g.r), b = two ? einvYrTxt_(k, g.r) : null, ms = on ? Object.keys(g.m).sort() : [];
     var ln = function (x, d) { return '<span class="ln">' + (d ? '<span class="dr">' + d + '</span>' : '') + '<span class="ct">' + x.c + '</span>' + x.t + '</span>'; };
-    return '<section class="einv-yr' + (on ? ' on' : '') + '" data-yr="' + g.y + '"><button type="button" class="yh" aria-expanded="' + on + '" onclick="einvYrTgl_(\'' + g.y + '\')"><span class="yy" dir="auto">' + einvYrNm_(g.y) + '</span><span class="yt">' +
-      (k === 'all' || (k === 'rcpt' && two) ? (g.i.length ? ln(einvYrTxt_(k, g.i), T('📤 المصدرة', '📤 Issued')) : '') + (g.r.length ? ln(einvYrTxt_(k, g.r), T('📥 المستلمة', '📥 Received')) : '') : ln(a, '')) + '</span></button>' +
+    return '<section class="einv-yr' + (on ? ' on' : '') + '" data-yr="' + g.y + '"' + (YR.one ? ' data-one="1"' : '') + '><' + (YR.one ? 'div class="yh"' : 'button type="button" class="yh" aria-expanded="' + on + '" onclick="einvYrTgl_(\'' + g.y + '\')"') + '><span class="yy" dir="auto">' + einvYrNm_(g.y) + '</span><span class="yt">' +
+      (k === 'all' || (k === 'rcpt' && two) ? (g.i.length ? ln(einvYrTxt_(k, g.i), T('📤 المصدرة', '📤 Issued')) : '') + (g.r.length ? ln(einvYrTxt_(k, g.r), T('📥 المستلمة', '📥 Received')) : '') : ln(a, '')) + '</span></' + (YR.one ? 'div' : 'button') + '>' +
       (on ? '<div class="yb">' + (ms.length > 1 ? '<div class="ym" role="group" aria-label="' + T('الشهور', 'Months') + '"><button type="button" class="einv-fc' + (YR.m ? '' : ' on') + '" data-mo="" onclick="einvYrMoSet_(\'\')">' + T('كل الشهور', 'All months') + ' <i>' + nn(g.n) + '</i></button>' +
         ms.map(function (m) { return '<button type="button" class="einv-fc' + (YR.m === m ? ' on' : '') + '" data-mo="' + m + '" onclick="einvYrMoSet_(\'' + m + '\')">' + einvYrMo_(m) + ' <i>' + nn(g.m[m]) + '</i></button>'; }).join('') + '</div>' : '') + html + '</div>' : '') + '</section>';
   }).join('') + '</div>';
@@ -73595,6 +73919,235 @@ function einvYrCss_() {
     '@media (max-width:640px){ #section-einv .einv-yr .yh{ align-items:flex-start; padding:11px 12px; gap:6px 10px; } #section-einv .einv-yr .yh::after{ margin-top:7px; } #section-einv .einv-yr .ct{ flex:1 1 100%; } #section-einv .einv-yr .dr{ min-width:0; } #section-einv .einv-yr .yb{ padding:9px 8px 10px; } #section-einv .einv-yr .ym{ flex-wrap:nowrap; overflow-x:auto; padding-bottom:4px; } #section-einv .einv-yr .ym button{ min-height:36px; } #section-einv .einv-yrb .sg button{ min-height:34px; } }';
   document.head.appendChild(st);
 }
+/* ───── (V4.952 · einvy952) طلب المالك: «أيقونة لاختيار السنة بشكل عام للشاشة وجميع شاشاتها الفرعية … وافتراضياً السنة الحالية».
+   زر واحد «📅 2026 ▾» في رأس الشاشة (وفي رأس «تجهيز فواتير العمرة»): سنة · كل السنوات · مخصّص (بيظهر لما فلتر تاريخ يخرج برّه السنة).
+   الحالة في الذاكرة بس (EIVG) ⇒ محفوظة بين الشاشات الفرعية في نفس الجلسة، وفتح البرنامج من جديد = السنة الحالية (القاهرة).
+   الحقول: المستندات/المسودات = تاريخ الإصدار · سجل المزامنة وسجل التقارير = وقت العملية · التقارير والتحليلات = الفترة من السيرفر (from/to، حد 1100 يوم) · الإقرارات المقدّمة = شهر الإقرار · تجهيز العمرة = تاريخ العودة · الأكواد: غير مؤثرة.
+   قوائم المستندات كلها في الذاكرة أصلاً (einv_view مالهاش from/to والدلتا محتاجة القائمة كاملة) ⇒ الفلترة محلية من غير أي نداء زيادة.
+   ما بيختفيش بسبب السنة: مهلة الإلغاء/الرفض والطلبات المعلّقة والمسودات والملفات الجاهزة من سنوات تانية (شريط #einvGyBar) · البحث برقم/UUID بيدوّر في كل السنوات وبيقول السنة.
+   الإيقاف: localStorage.v952_off_einvyear='1' ⇒ سلوك 4.950 بالحرف. ───── */
+var EIVG = { y: null, from: '', to: '', src: '', p: null, per: '', v: 1 };   // y: null = السنة الحالية · 'YYYY' · 'all' · 'c' (from/to) — src: 'per'/'cf' = اتغيّرت من فلتر جوه الشاشة (p = اللي قبله)
+function einvGyOn_() { try { return einvUi_() && localStorage.getItem('v952_off_einvyear') !== '1'; } catch (e) { return false; } }
+function einvGy_() {   // {k: 'y'|'all'|'c', y, from, to}
+  if (!einvGyOn_() || EIVG.y === 'all') return { k: 'all', y: '', from: '', to: '' };
+  if (EIVG.y === 'c') return { k: 'c', y: '', from: EIVG.from, to: EIVG.to };
+  var y = EIVG.y || einvYrNow_(); return { k: 'y', y: y, from: y + '-01-01', to: y + '-12-31' };
+}
+function einvGyIn_(a, b) { var G = einvGy_(); return G.k === 'all' || (a >= G.from && b <= G.to); }
+function einvGyHas_(t) { var G = einvGy_(); if (G.k === 'all') return true; var d = einvNmDay_(t); return !!d && d >= G.from && d <= G.to; }
+function einvGyAt_(L) { return (L || []).filter(function (r) { return einvGyHas_(r.at); }); }
+function einvGyOne_() { return einvGy_().k === 'y'; }
+function einvGyK_(k) { return k === 'iss' || k === 'rec' || k === 'rcpt' || k === 'all' || k === 'runs'; }
+function einvGyNm_(plain) { var G = einvGy_(); return G.k === 'y' ? G.y : G.k === 'all' ? einvT_('كل السنوات', 'All years') : plain ? G.from + ' - ' + G.to : einvDmy_(G.from) + ' – ' + einvDmy_(G.to); }
+function einvGySfx_(k, sep, plain) {   // لاحقة العنوان/العداد/اسم الملف: السنة المعروضة فعلاً
+  if (!einvGyOn_() || !(einvGyK_(k) || k === 'vat')) return ''; var I = EIV._gy;
+  return sep + (k !== 'vat' && I && I.only ? einvGyYs_(I.ys).join(plain ? ' ' : einvT_('، ', ', ')) : einvGyNm_(plain));
+}
+function einvGyTtl_(k) { return einvGyOn_() ? '<div class="einv-gyt">📅 ' + einvT_('الملخص والإجماليات: ', 'Summary and totals: ') + '<bdi>' + einvE_(einvGySfx_(k, '')) + '</bdi></div>' : ''; }
+function einvGyCount_(L, f) { var Y = {}; L.forEach(function (r) { var y = einvNmDay_(r[f || 'it']).slice(0, 4) || 'x'; Y[y] = (Y[y] || 0) + 1; }); return Y; }
+function einvGyYs_(Y) { return Object.keys(Y).filter(function (y) { return y !== 'x'; }).sort().reverse(); }
+function einvGyGo_(Y, all) {   // أزرار السنوات اللي فيها نتائج + «كل السنوات»
+  return '<span class="einv-gygo">' + einvGyYs_(Y).slice(0, 8).map(function (y) { return '<button type="button" data-gy="' + y + '" onclick="einvGySet_(\'' + y + '\')"><b>' + y + '</b> (' + Y[y].toLocaleString('en-US') + ')</button>'; }).join('') +
+    (all === false ? '' : '<button type="button" class="all" data-gy="all" onclick="einvGySet_(\'all\')">' + einvT_('كل السنوات', 'All years') + '</button>') + '</span>';
+}
+// ── صفوف القوائم: بعد البحث والشركة، وقبل النوع/الحالة/الفترة وفلاتر الأعمدة ──
+function einvGyItOn_(k) { var st = typeof _TBL_STATE_ === 'object' ? _TBL_STATE_['einv_' + k] : null; return !!(st && st.colFilters && _cfOn_(st.colFilters.it)); }
+function einvGyPut_(from, to, src) {   // سنة/فترة جديدة من فلتر جوه الشاشة (من غير إعادة رسم) — سنة واحدة ⇒ السنة، وإلا «مخصّص»
+  if (src && !EIVG.src) EIVG.p = { y: EIVG.y, from: EIVG.from, to: EIVG.to }; else if (!src) EIVG.p = null;
+  EIVG.src = src || ''; EIVG.v++; var y = from.slice(0, 4);
+  if (y === to.slice(0, 4)) EIVG.y = y === einvYrNow_() ? null : y; else { EIVG.y = 'c'; EIVG.from = from; EIVG.to = to; }
+}
+function einvGyBack_() { var p = EIVG.p || { y: null, from: '', to: '' }; EIVG.y = p.y; EIVG.from = p.from; EIVG.to = p.to; EIVG.p = null; EIVG.src = ''; EIVG.v++; }
+function einvGySync_(k) {   // فلتر «الفترة» (EIV.per) وفلتر عمود التاريخ ⇄ زر السنة
+  var per = EIV.per || '';
+  if (EIVG.src === 'cf' && !einvGyItOn_(EIVG.ck || k)) einvGyBack_();
+  if (per !== EIVG.per) {
+    EIVG.per = per; if (!per) { if (EIVG.src === 'per') einvGyBack_(); }
+    else { var f = /^\d{4}-\d{2}$/.test(per) ? einvRpRange_('mon', per) : einvRpRange_({ m0: 'm0', m1: 'm1', q: 'q3', y0: 'y0', y1: 'y1' }[per] || 'm0'); if (!einvGyIn_(f.from, f.to)) einvGyPut_(f.from, f.to, 'per'); }
+  }
+}
+function einvGyRows_(k, rows) {
+  EIV._gy = null; EIV._base0 = null; if (!einvGyOn_() || !einvGyK_(k)) return rows;
+  if (k !== 'runs') einvGySync_(k); EIV._base0 = rows; if (einvGy_().k === 'all') return rows;
+  var fld = k === 'runs' ? 'at' : 'it', inn = [], out = [], nd = 0;
+  rows.forEach(function (r) { if (einvGyHas_(r[fld])) inn.push(r); else { out.push(r); if (!einvNmDay_(r[fld])) nd++; } });
+  var I = EIV._gy = { k: k, f: fld, out: out, nd: nd, altN: 0, alt: {}, n: inn.length, only: false, ys: {} }, q = String(EIV.q || '').trim().toLowerCase();
+  if (q && !inn.length && k !== 'runs') {   // رقم فاتورة كامل أو UUID في سنة تانية ⇒ بيتعرض ومكتوب سنته
+    var ex = out.filter(function (r) { return String(r.n == null ? '' : r.n).trim().toLowerCase() === q || (q.length >= 8 && String(r.u || '').toLowerCase().indexOf(q) === 0); });
+    if (ex.length) { I.only = true; I.ys = einvGyCount_(ex); return ex; }
+  }
+  return inn;
+}
+function einvGyEnd_(k, rows, fin) {
+  var I = EIV._gy; if (!I || I.only || !I.out.length) return fin(rows);
+  var id = 'einv_' + k, any = !!(String(EIV.q || '').trim() || EIV.ty || EIV.sf || einvHfAny_(id)), alt = any ? fin(I.out) : rows.length ? [] : I.out, res = fin(rows);
+  if (!res.length && alt.length && k !== 'runs' && einvGyItOn_(k)) {   // فلتر عمود التاريخ على تاريخ برّه السنة ⇒ الزر يتغيّر بدل نتيجة فاضية
+    var ds = alt.map(function (r) { return einvNmDay_(r.it); }).filter(Boolean).sort();
+    if (ds.length) { EIV.per = ''; EIVG.per = ''; einvGyPut_(ds[0], ds[ds.length - 1], 'cf'); EIVG.ck = k; return einvRows_(); }
+  }
+  I.res = res.length; I.altN = alt.length; I.alt = einvGyCount_(alt, I.f); return res;
+}
+function einvGyTot_(k, c) { var L = (c && c.rows) || [], I = EIV._gy; if (!I || I.k !== k) return L.length; if (I.only) return einvGyYs_(I.ys).reduce(function (s, y) { return s + I.ys[y]; }, 0); var n = 0; L.forEach(function (r) { if (einvGyHas_(r[I.f])) n++; }); return n; }
+function einvGyNone_(k) {   // رسالة الجدول الفاضي
+  var I = EIV._gy, T = einvT_; if (!I || I.k !== k || !I.altN) return '';
+  var any = String(EIV.q || '').trim() || EIV.ty || EIV.sf || einvHfAny_('einv_' + k);
+  return '<div class="einv-gye" id="einvGyNone">' + (any ? T('لا توجد نتائج في ', 'No results in ') : k === 'runs' ? T('لا توجد عمليات في ', 'No runs in ') : T('لا توجد مستندات في ', 'No documents in ')) + '<bdi><b>' + einvE_(einvGyNm_()) + '</b></bdi>' + (any ? T(' بهذا البحث والفلاتر', ' with this search and filters') : '') + T(' — يوجد في سنوات أخرى: ', ' — found in other years: ') + einvGyGo_(I.alt) + '</div>';
+}
+// ── الأعداد: من القائمة المحمّلة، وإلا آخر عدد محفوظ لو إجمالي السيرفر ما اتغيّرش، وإلا إجمالي كل السنوات (ومكتوب كده) ──
+function einvGyLs_(o) { try { if (o) localStorage.setItem('v952_einvyn', JSON.stringify(o)); else return JSON.parse(localStorage.getItem('v952_einvyn') || '{}') || {}; } catch (e) { } return {}; }
+function einvGyYn_(k) {   // {سنة: عدد} أو null
+  var c = EIV.c[k], o = EIV.ov || {}, t = Number((o.n || {})[k]), S, x;
+  if (c && c.rows && !c.more) {
+    if (c._gyL !== c.rows || c._gyN !== c.rows.length) { c._gyL = c.rows; c._gyN = c.rows.length; c._gyY = einvGyCount_(c.rows); }
+    if (c.rows.length === t) { S = einvGyLs_(); x = { t: t, e: o.env || '', y: c._gyY }; if (JSON.stringify(S[k]) !== JSON.stringify(x)) { S[k] = x; einvGyLs_(S); } }
+    return c._gyY;
+  }
+  S = einvGyLs_()[k]; return S && S.y && S.t === t && S.e === (o.env || '') ? S.y : null;
+}
+function einvGyCnt_(k) {   // عدد السنة المختارة أو null (غير معروف لحد ما القائمة تتحمّل)
+  var G = einvGy_(), a, b;
+  if (k === 'all') { a = einvGyCnt_('iss'); b = einvGyCnt_('rec'); return a == null || b == null ? null : a + b; }
+  if (G.k === 'all') return Number(((EIV.ov || {}).n || {})[k] || 0);
+  if (G.k === 'c') { var c = EIV.c[k], n = 0; if (!c || !c.rows || c.more) return null; c.rows.forEach(function (r) { if (einvGyHas_(r.it)) n++; }); return n; }
+  a = einvGyYn_(k); return a ? a[G.y] || 0 : Number(((EIV.ov || {}).n || {})[k]) === 0 ? 0 : null;
+}
+// ── الزر ──
+function einvGyYears_() {
+  var now = +einvYrNow_(), lo = now - 2, hi = now, add = function (y) { y = +y; if (y >= 2015 && y <= now + 2) { if (y < lo) lo = y; if (y > hi) hi = y; } };
+  ['iss', 'rec', 'rcpt'].forEach(function (k) { var Y = einvGyYn_(k); if (Y) Object.keys(Y).forEach(add); });
+  try { Object.keys(EIVD.d).forEach(function (r) { ((EIVD.d[r] || {}).rows || []).forEach(function (w) { add(einvNmDay_(w.it).slice(0, 4)); }); }); } catch (e) { }
+  try { ((EIP.d && EIP.d.files) || []).forEach(function (f) { add(String(f.ret || '').slice(0, 4)); }); } catch (e) { }
+  var G = einvGy_(); if (G.k === 'y') add(G.y); var a = []; for (var y = hi; y >= lo; y--) a.push(String(y)); return a;
+}
+function einvGyBtn_(w) {   // w: 'einv' | 'eip'
+  if (!einvGyOn_()) return ''; einvGyCss_();
+  var T = w === 'eip' ? function (a) { return a; } : einvT_, G = einvGy_(), off = w !== 'eip' && EIV.tab === 'code', cur = G.k === 'y' ? G.y : G.k, now = einvYrNow_();
+  var tip = off ? T('السنة لا تنطبق على الأكواد', 'The year does not apply to codes') : w === 'eip' ? 'السنة العامة لشاشات الفاتورة الإلكترونية — هنا بحسب تاريخ العودة' : EIV.tab === 'vat' ? T('هنا تُصفّي السنة قائمة «الإقرارات المقدّمة» فقط، ولا تغيّر الإقرار المفتوح أو أرقامه', 'Here the year only filters the «Submitted returns» list; the open return and its figures do not change') : T('السنة المعروضة في كل شاشات الفاتورة الإلكترونية', 'The year shown in all e-invoice screens');
+  var op = function (v, l) { return '<option value="' + v + '"' + (cur === v ? ' selected' : '') + '>' + l + '</option>'; };
+  return '<label class="einv-gyb' + (off ? ' off' : '') + (cur !== now && !off ? ' ch' : '') + '" id="' + (w === 'eip' ? 'eipGyB' : 'einvGyB') + '" title="' + tip + '"><span class="l">📅 ' + T('السنة', 'Year') + '</span><select id="' + (w === 'eip' ? 'eipGy' : 'einvGy') + '" aria-label="' + tip + '"' + (off ? ' disabled' : '') + ' onchange="einvGySet_(this.value,\'' + w + '\')">' +
+    einvGyYears_().map(function (y) { return op(y, y); }).join('') + op('all', T('كل السنوات', 'All years')) + (G.k === 'c' ? op('c', T('مخصّص', 'Custom')) : '') + '</select>' + (off ? '<small>' + T('لا تنطبق هنا', 'Not applied here') + '</small>' : '') + '</label>';
+}
+function einvGySet_(v, w) {   // اختيار صريح من الزر أو أزرار الرسائل
+  if (!einvGyOn_() || v === 'c' || !(v === 'all' || /^\d{4}$/.test(v))) return;
+  EIVG.y = v === einvYrNow_() ? null : v; EIVG.src = ''; EIVG.p = null; EIVG.v++; EIV.per = ''; EIVG.per = '';
+  if (typeof _TBL_STATE_ === 'object') Object.keys(_TBL_STATE_).forEach(function (id) { if (/^einv_/.test(id) && _TBL_STATE_[id].colFilters) delete _TBL_STATE_[id].colFilters.it; });
+  try { if (!EIVSL.job) einvSlClr_(); } catch (e) { } try { EIVH.sel = {}; } catch (e) { } try { EISG.sel = {}; } catch (e) { }   // تحديد من سنة تانية ما يفضلش مستخبي
+  try { EIP.sel = {}; EIP.amP = null; if (EIP.rm !== 'all' && !einvGyIn_(EIP.rm + '-01', EIP.rm + '-01')) EIP.rm = 'all'; EIP.gm = 'all'; if (EIR.ym != null && v !== 'all' && (!EIR.ym || !einvGyIn_(EIR.ym + '-01', EIR.ym + '-01'))) EIR.ym = einvGyM_(eirPrevM_()); } catch (e) { }
+  var e1 = document.getElementById('eipOv'); if (e1 && EIP.d && e1.style.display !== 'none' && e1.innerHTML) eipDraw_();
+  if (EIV.ov && document.getElementById('einvHead')) {
+    einvHead_(); einvTabs_(); var k = EIV.tab;
+    if (k === 'draft') einvDrTbl_(); else if (k === 'vat') { if (document.getElementById('einvVuVp')) einvVuPaint_(); else if (EIVP.open) { var vp = document.getElementById('einvVp'); if (vp) vp.outerHTML = einvVpHtml_(); } }
+    else if (k !== 'code' && (!einvGyK_(k) || EIV.c[k])) einvDraw_();
+    einvGyBar_();
+  }
+  var s = document.getElementById(w === 'eip' ? 'eipGy' : 'einvGy'); if (s && w) { try { s.focus({ preventScroll: true }); } catch (e) { } }
+}
+function einvGyPaint_() {   // الزر + كروت العدد + شارات التبويبات (في المكان — من غير إعادة رسم)
+  if (!einvGyOn_()) return; var h = document.getElementById('einvHead'), t = document.getElementById('einvTabs'), T = einvT_, G = einvGy_(), key = function (b) { var m = String(b.getAttribute('onclick') || '').match(/einvTab_\('(\w+)'\)/); return m ? m[1] : ''; }, nn = function (x) { return Number(x).toLocaleString('en-US'); };
+  if (!h || !EIV.ov) return; var kp = h.querySelector('.einv-kpis'), b = document.getElementById('einvGyB'), H = einvGyBtn_('einv');
+  if (kp && (!b || b._h !== H)) { if (b) b.outerHTML = H; else kp.insertAdjacentHTML('beforebegin', H); b = document.getElementById('einvGyB'); if (b) b._h = H; }
+  if (kp) [].forEach.call(kp.children, function (x) {
+    var k = key(x); if (!/^(iss|rec|rcpt)$/.test(k)) return; var n = einvGyCnt_(k), un = n == null, v = x.querySelector('b'), s = x.querySelector('small'); if (!s) { s = document.createElement('small'); x.appendChild(s); }
+    if (v) v.textContent = nn(un ? (EIV.ov.n || {})[k] || 0 : n); s.textContent = un || G.k === 'all' ? T('كل السنوات', 'All years') : G.k === 'c' ? T('مخصّص', 'Custom') : G.y; x.title = un ? T('يظهر عدد السنة بعد تحميل القائمة — افتح التبويب', 'The year count appears once the list is loaded — open the tab') : '';
+  });
+  if (t) [].forEach.call(t.children, function (x) { var k = key(x), i = x.querySelector('i'); if (!i || !/^(iss|rec|rcpt|all)$/.test(k)) return; var n = einvGyCnt_(k); i.style.display = n == null ? 'none' : ''; if (n != null) { i.textContent = nn(n); i.title = einvGyNm_(); } });
+}
+// ── الشريط: نتيجة من سنة تانية · نتائج أخرى · مهلة/طلبات معلّقة برّه السنة · المسودات ──
+function einvGyAl_(k) {   // مستندات برّه السنة لسه عليها إجراء بمهلة أو طلب معلّق
+  if (einvGy_().k === 'all') return []; var out = [], now = einvDlNow_();
+  (k === 'iss' || k === 'rec' ? [k] : k === 'all' || k === 'stx' ? ['iss', 'rec'] : []).forEach(function (kk) {
+    ((EIV.c[kk] || {}).rows || []).forEach(function (r) {
+      if (einvGyHas_(r.it) || (einvCsL_().length && !(einvCsIn_(r.ii) || einvCsIn_(r.ri)))) return;
+      var ms = einvDlValid_(r.s) ? einvDlRowMs_(kk, r) : NaN, c = einvStxCls_(r), dl = isFinite(ms) && ms > now;
+      if (dl || c === 'req' || c === 'sub') out.push({ r: r, k: kk, c: c, dl: dl, ms: dl ? ms : Infinity });
+    });
+  });
+  return out.sort(function (a, b) { return a.ms - b.ms; });
+}
+function einvGyBar_() {
+  var F = document.getElementById('einvFlt'), B = document.getElementById('einvGyBar'), k = EIV.tab, T = einvT_, E = einvE_, h = '', I = EIV._gy, nn = function (x) { return x.toLocaleString('en-US'); }; if (!F) return;
+  if (!einvGyOn_()) { if (B) B.remove(); return; } einvGyCss_();
+  if (!B) { B = document.createElement('div'); B.id = 'einvGyBar'; F.parentNode.insertBefore(B, F); }
+  var G = einvGy_(), op = !!B.querySelector('#einvGyAl[open]'), note = function (id, x, c) { return '<div class="einv-gyn' + (c ? ' ' + c : '') + '" id="' + id + '">' + x + '</div>'; };
+  if (G.k === 'c' && k !== 'code') h += note('einvGyCus', '📅 ' + T('فترة مخصّصة: ', 'Custom period: ') + '<bdi><b>' + einvGyNm_() + '</b></bdi>');
+  if (einvGyK_(k) && I && I.k === k) {
+    if (I.only) h += note('einvGyHit', '🔎 ' + T('النتيجة من سنة ', 'The result is from ') + '<b>' + einvGyYs_(I.ys).join(T('، ', ', ')) + '</b> — ' + T('خارج السنة المختارة ', 'outside the selected year ') + '(<bdi>' + E(einvGyNm_()) + '</bdi>)', 'wr');
+    else if (I.altN && I.res) h += note('einvGyAlt', '🔎 ' + T('نتائج أخرى بالبحث والفلاتر نفسها خارج ', 'More results with the same search and filters outside ') + '<bdi>' + E(einvGyNm_()) + '</bdi>: ' + einvGyGo_(I.alt));
+    if (I.nd && !I.only) h += note('einvGyNd', nn(I.nd) + T(' مستند بدون تاريخ إصدار — يظهر في «كل السنوات» فقط', ' document(s) without an issue date — shown in «All years» only'));
+  }
+  if (k === 'draft') h += einvGyDrBar_(note);
+  if (k === 'vat') h += note('einvGyVat', T('السنة هنا تُصفّي قائمة «الإقرارات المقدّمة» فقط، ولا تغيّر الإقرار المفتوح أو أرقامه.', 'Here the year only filters the «Submitted returns» list; the open return and its figures do not change.'), 'mu');
+  var A = einvGyAl_(k);
+  if (A.length) {
+    var d = A.filter(function (o) { return o.dl; }).length, q = A.length - d;
+    h += '<details class="einv-gyal" id="einvGyAl"' + (op ? ' open' : '') + '><summary>⏰ ' + T('خارج السنة المختارة ويحتاج انتباهاً: ', 'Outside the selected year and needs attention: ') + (d ? '<b>' + nn(d) + '</b> ' + T('مستند ضمن مهلة الإلغاء/الرفض', 'document(s) inside the cancel/reject window') : '') + (d && q ? ' · ' : '') + (q ? '<b>' + nn(q) + '</b> ' + T('طلب معلّق أو مستند قيد المراجعة', 'pending request(s) or document(s) under validation') : '') + '</summary><div class="ls">' +
+      A.slice(0, 100).map(function (o) { var r = o.r; return '<button type="button" data-u="' + E(r.u) + '" onclick="einvDet_(this.getAttribute(\'data-u\'))">' + (o.k === 'iss' ? '📤' : '📥') + ' <b dir="ltr">' + E(r.n || String(r.u).slice(0, 8)) + '</b><span>' + E(String((o.k === 'iss' ? r.rn : r.in) || '').slice(0, 40)) + '</span><span dir="ltr">' + einvDt_(r.it) + '</span>' + (o.dl ? einvDlBadge_(o.k, r) : '<span class="einv-pill wr">' + E(T(EINV_STX_[o.c][1], EINV_STX_[o.c][2])) + '</span>') + '</button>'; }).join('') +
+      (A.length > 100 ? '<span class="einv-mut">' + T('ظاهر أول 100', 'Showing the first 100') + '</span>' : '') + '</div></details>';
+  }
+  B.innerHTML = h;
+}
+// ── 🚦 الحالات · 📝 المسودات · 🧾 الإقرارات المقدّمة · 📑 التقارير ──
+function einvGyStx_(A) { EIVX.gyOut = []; if (einvGy_().k === 'all') return A; return A.filter(function (o) { if (einvGyHas_(o.r.it)) return true; EIVX.gyOut.push(o); return false; }); }
+function einvGyStxNone_(f) {
+  var L = (EIVX.gyOut || []).filter(function (o) { if (f === 'att') return einvStxAtt_(o.c); if (f === 'all') return true; var p = String(f).split(':'); return o.k === p[0] && o.c === p[1]; }); if (!L.length) return '';
+  return '<div class="einv-gye" id="einvGyNone">' + einvT_('لا توجد مستندات بهذه الحالة في ', 'No documents with this status in ') + '<bdi><b>' + einvE_(einvGyNm_()) + '</b></bdi>' + einvT_(' — يوجد في سنوات أخرى: ', ' — found in other years: ') + einvGyGo_(einvGyCount_(L.map(function (o) { return o.r; }))) + '</div>';
+}
+function einvGyDrIn_(w) { return w.man === false || !einvNmDay_(w.it) || einvGyHas_(w.it); }   // تاريخ تلقائي (= اليوم) أو بدون تاريخ ⇒ دايماً ظاهرة
+function einvGyDrN_(L) { return einvGy_().k === 'all' ? L.length : L.filter(function (w) { return einvGyDrIn_(einvDa942Row_(Object.assign({}, w))); }).length; }
+function einvGyDrCut_(L) {
+  EIVD.gyOut = []; EIVD.gyHit = null; if (einvGy_().k === 'all') return L;
+  var inn = [], out = []; L.forEach(function (w) { (einvGyDrIn_(w) ? inn : out).push(w); }); EIVD.gyOut = out;
+  var q = String(EIVD.q || '').trim().toLowerCase(), ex = q && !inn.length ? out.filter(function (w) { return String(w.iid || '').trim().toLowerCase() === q || String(w.id || '').toLowerCase() === q; }) : [];
+  if (ex.length) { EIVD.gyHit = einvGyCount_(ex); return ex; } return inn;
+}
+function einvGyDrNone_() { var o = EIVD.gyOut || []; return o.length && !EIVD.gyHit ? '<div class="einv-gye" id="einvGyNone">' + einvT_('لا توجد مسودات في ', 'No drafts in ') + '<b>' + einvE_(einvGyNm_()) + '</b>' + einvT_(' — يوجد في سنوات أخرى: ', ' — found in other years: ') + einvGyGo_(einvGyCount_(o)) + '</div>' : ''; }
+function einvGyDrBar_(note) {
+  var o = EIVD.gyOut || []; if (EIVD.gyHit) return note('einvGyHit', '🔎 ' + einvT_('النتيجة من سنة ', 'The result is from ') + '<b>' + einvGyYs_(EIVD.gyHit).join(einvT_('، ', ', ')) + '</b> — ' + einvT_('خارج السنة المختارة', 'outside the selected year'), 'wr');
+  return o.length ? note('einvGyDr', '⏰ <b>' + o.length.toLocaleString('en-US') + '</b> ' + einvT_('مسودة بتاريخ خارج السنة المختارة ولم تُرسل بعد: ', 'draft(s) dated outside the selected year and not submitted yet: ') + einvGyGo_(einvGyCount_(o)), 'wr') : '';
+}
+function einvGyVp_(L) { return (L || []).filter(function (f) { return einvGyIn_(f.ym + '-01', f.ym + '-01'); }); }
+function einvGyVpNone_(L, V) { if (!L.length || V.length) return ''; var Y = {}; L.forEach(function (f) { var y = f.ym.slice(0, 4); Y[y] = (Y[y] || 0) + 1; }); return '<div class="einv-gye" id="einvGyVpNone">' + einvT_('لا توجد إقرارات مقدّمة لفترات ', 'No submitted returns for ') + '<bdi><b>' + einvE_(einvGyNm_()) + '</b></bdi>' + einvT_(' — يوجد في سنوات أخرى: ', ' — found in other years: ') + einvGyGo_(Y) + '</div>'; }
+function einvGyRpF_() {   // فترة التقارير من السنة العامة
+  var G = einvGy_(), y = +einvYrNow_(), f;
+  if (G.k === 'y') return einvRpRange_(+G.y === y ? 'y0' : +G.y === y - 1 ? 'y1' : 'yr', G.y + '-01');
+  if (G.k === 'c') f = einvRpRange_('cus', null, einvGyMin_(G.from, G.to), G.to); else { f = einvRpRange_('cus', null, (y - 2) + '-01-01', y + '-12-31'); f.gy = 'all'; }
+  return f;
+}
+function einvGyMin_(a, b) { var m = new Date(Date.parse(b + 'T00:00:00Z') - 1095 * 864e5).toISOString().slice(0, 10); return a < m ? m : a; }
+function einvGyRpKey_() { var f = EIVR.f || {}; return f.from + '|' + f.to; }
+function einvGyRp_() {   // قبل رسم التقارير: السنة اتغيرت ⇒ فترة التقرير = السنة · المستخدم غيّر الفترة برّه السنة ⇒ الزر يتغيّر
+  if (!einvGyOn_()) return;
+  if ((EIVR.gv == null && !EIVR.f && !EIV.per) || (EIVR.gv != null && EIVR.gv !== EIVG.v)) EIVR.f = einvGyRpF_();
+  else { if (!EIVR.f) EIVR.f = einvRpF0_(); if (EIVR.gk !== einvGyRpKey_() && !einvGyIn_(EIVR.f.from, EIVR.f.to)) { EIV.per = ''; EIVG.per = ''; einvGyPut_(EIVR.f.from, EIVR.f.to, ''); } }
+  EIVR.gv = EIVG.v; EIVR.gk = einvGyRpKey_();
+}
+function einvGyRpOpt_(f) { var G = einvGy_(); return einvGyOn_() && (f.pr === 'yr' || (G.k === 'y' && +G.y < +einvYrNow_() - 1)) ? [['yr', einvT_('سنة ' + (f.pr === 'yr' ? f.from.slice(0, 4) : G.y) + ' كاملة', 'Full year ' + (f.pr === 'yr' ? f.from.slice(0, 4) : G.y))]] : []; }
+function einvGyRpNote_(f) { return f.gy === 'all' ? ' <span class="einv-mut" id="einvGyRpN">' + einvT_('«كل السنوات» في التقارير = آخر 3 سنوات (حد القاعدة 1100 يوم)', '«All years» in reports = the last 3 years (database limit: 1100 days)') + '</span>' : ''; }
+// ── 🧾 تجهيز فواتير العمرة (سنة العودة) ──
+function einvGyEipIn_(f) { var d = String((f && f.ret) || '').slice(0, 10); return !d || einvGyIn_(d, d); }   // من غير تاريخ عودة ⇒ دايماً ظاهر
+function einvGyM_(ym) { var G = einvGy_(); return einvGyIn_(ym + '-01', ym + '-01') ? ym : ym < G.from ? G.from.slice(0, 7) : G.to.slice(0, 7); }
+function einvGyEipSfx_() { return einvGyOn_() && !srchNorm_(EIP.q) && !eirFocusOn_() ? ' (' + (einvGy_().k === 'y' ? 'عودة ' + einvGy_().y : einvGy_().k === 'all' ? 'كل السنوات' : einvGyNm_()) + ')' : ''; }
+function einvGyEipY_(L) { return einvGyCount_(L.map(function (x) { return { it: String(x.f.ret || '').slice(0, 10) }; })); }
+function einvGyEipNone_(P) { if (einvGy_().k === 'all' || srchNorm_(EIP.q) || eirFocusOn_()) return ''; var L = P.all.filter(function (x) { return !einvGyEipIn_(x.f) && (EIP.st === 'all' || x.st === EIP.st); }); return L.length && EIP.rm === 'all' && EIP.gm === 'all' && !EIP.mn ? '<div class="einv-gye" id="einvGyNone">لا توجد ملفات عودتها في <b>' + eipE_(einvGyNm_()) + '</b> — يوجد في سنوات أخرى: ' + einvGyGo_(einvGyEipY_(L)) + '</div>' : ''; }
+function einvGyEipBar_(P, vis) {
+  if (einvGy_().k === 'all' || eirFocusOn_()) return ''; einvGyCss_();
+  if (srchNorm_(EIP.q)) { var o = vis.filter(function (x) { return !einvGyEipIn_(x.f); }); return o.length ? '<div class="einv-gyn wr" id="eipGyHit">🔎 البحث في كل السنوات — ' + o.length + ' ملف من النتائج عودته خارج السنة المختارة: <b>' + einvGyYs_(einvGyEipY_(o)).join('، ') + '</b></div>' : ''; }
+  var L = P.all.filter(function (x) { return x.st === 'ready' && !einvGyEipIn_(x.f); });
+  return L.length ? '<div class="einv-gyn wr" id="eipGyOut">⏰ <b>' + L.length + '</b> ملف جاهز للفوترة وعودته خارج السنة المختارة: ' + einvGyGo_(einvGyEipY_(L)) + '</div>' : '';
+}
+function einvGyCss_() {
+  if (document.getElementById('einvGyCss')) return; var st = document.createElement('style'); st.id = 'einvGyCss';
+  st.textContent = '.einv-gyb{ display:inline-flex; flex-direction:column; gap:1px; justify-content:center; margin:0; padding:5px 12px; border-radius:12px; border:2px solid #c9a24a; background:#fff; color:#0f3b46; box-shadow:0 2px 8px rgba(15,59,70,.16); cursor:pointer; } .einv-gyb .l{ font-size:11px; font-weight:700; color:#475569; white-space:nowrap; }' +
+    '.einv-gyb select{ border:0; background:transparent; color:#0f3b46; font-weight:800; font-size:17px; line-height:1.25; padding:0; min-width:84px; min-height:26px; cursor:pointer; font-variant-numeric:tabular-nums; } .einv-gyb select:focus{ outline:none; } .einv-gyb select option{ font-size:14px; } .einv-gyb:focus-within{ outline:3px solid rgba(201,162,74,.55); outline-offset:1px; } .einv-gyb.ch{ background:#fef3c7; } .einv-gyb.off{ opacity:.72; border-color:#94a3b8; background:#e2e8f0; cursor:not-allowed; box-shadow:none; } .einv-gyb.off select{ cursor:not-allowed; color:#64748b; -webkit-text-fill-color:#64748b; } .einv-gyb small{ font-size:10.5px; color:#475569; }' +
+    '.eip-hd .einv-gyb{ flex-direction:row; align-items:center; gap:8px; padding:3px 12px; } .eip-hd .einv-gyb select{ font-size:15px; }' +
+    '#section-einv .einv-kpi small{ display:block; font-size:10.5px; line-height:1.2; color:#e9d8a6; font-variant-numeric:tabular-nums; } #section-einv .einv-gyt{ font-size:12.5px; font-weight:700; color:#0f3b46; margin:2px 2px 6px; }' +
+    '.einv-gyn{ display:flex; flex-wrap:wrap; align-items:center; gap:4px 6px; background:#eff6ff; border:1px solid #bfdbfe; color:#1e3a5f; border-radius:10px; padding:7px 12px; font-size:13px; margin-bottom:8px; } .einv-gyn.wr{ background:#fffbeb; border-color:#f59e0b; color:#7c3f06; } .einv-gyn.mu{ background:#f8fafc; border-color:#e2e8f0; color:#475569; font-size:12.5px; } .einv-gye{ line-height:2.3; color:#334155; }' +
+    '.einv-gygo{ display:inline-flex; flex-wrap:wrap; gap:5px; vertical-align:middle; } .einv-gygo button{ border:1px solid #155e63; background:#fff; color:#0f3b46; border-radius:999px; padding:3px 12px; min-height:30px; font-size:12.5px; cursor:pointer; } .einv-gygo button.all{ background:#155e63; color:#fff; font-weight:700; } .einv-gygo button:focus-visible, .einv-gyal button:focus-visible{ outline:2px solid #c9a24a; outline-offset:2px; }' +
+    '.einv-gyal{ background:#fff7ed; border:1px solid #fb923c; border-radius:10px; margin-bottom:8px; font-size:13px; color:#7c2d12; } .einv-gyal summary{ cursor:pointer; padding:8px 12px; } .einv-gyal .ls{ display:flex; flex-direction:column; gap:4px; padding:0 10px 10px; max-height:260px; overflow:auto; } .einv-gyal .ls button{ display:flex; flex-wrap:wrap; gap:4px 12px; align-items:center; text-align:start; border:1px solid #fed7aa; background:#fff; border-radius:8px; padding:6px 10px; color:#334155; cursor:pointer; }' +
+    '#section-einv .einv-yr[data-one] .yh{ cursor:default; box-sizing:border-box; } #section-einv .einv-yr[data-one] .yh:hover{ background:transparent; } #section-einv .einv-yr[data-one] .yh::after{ display:none; }' +
+    '@media (max-width:640px){ #section-einv .einv-gyb{ flex:1 1 100%; flex-direction:row; align-items:center; justify-content:space-between; gap:10px; min-height:44px; } .einv-gyb select{ min-height:36px; font-size:18px; } .einv-gygo button{ min-height:36px; } .eip-hd{ flex-wrap:wrap; } }';
+  document.head.appendChild(st);
+}
 function einvDraw_() {
   var b = document.getElementById('einvBody'), k = EIV.tab, c = EIV.c[k]; if (!b) return;
   var l0 = EIV.lng; einvLangLd_(); einvLangBar_();   // (V4.888)
@@ -73604,7 +74157,7 @@ function einvDraw_() {
   var full = rows, YR = einvYrOn_(k) && rows.length ? einvYrCut_(k, rows) : null; if (YR) rows = YR.rows; EIV._yr = YR; EIV._all = YR && !YR.flat ? full : null; EIV._yk = YR ? YR.key : '';   // (V4.950) السنوات: الجدول = السنة/الشهر المفتوح، والعدد والكروت وExcel = كل المفلتر
   var PG = einvPgOn_() && einvPgTab_(k) ? einvPgCut_(k, id, rows) : null; if (PG) rows = PG.all;   // (V4.925 · einvpg925) صفحات: الترتيب + الشريحة الظاهرة
   EIV._vis = rows; EIV._pg0 = PG ? PG.a : 0; einvUiBar_(k, YR ? full : rows);
-  if (cnt) cnt.textContent = full.length.toLocaleString('en-US') + T(' صف', ' rows') + (full.length !== (c.rows || []).length ? T(' من ', ' of ') + (c.rows || []).length.toLocaleString('en-US') : '') + (c.more ? T(' (⏳ جارٍ استكمال التحميل…)', ' (⏳ still loading…)') : '');
+  if (cnt) cnt.textContent = full.length.toLocaleString('en-US') + T(' صف', ' rows') + (full.length !== einvGyTot_(k, c) ? T(' من ', ' of ') + einvGyTot_(k, c).toLocaleString('en-US') : '') + einvGySfx_(k, ' · ') + (c.more ? T(' (⏳ جارٍ استكمال التحميل…)', ' (⏳ still loading…)') : '');
   if (chip) chip.innerHTML = einvHfAny_(id) ? '<span class="einv-chip">' + T('▾ فلاتر/ترتيب الأعمدة', '▾ Column filters/sort') + ' <button onclick="einvHfClr_()" title="' + T('مسح', 'Clear') + '">✕</button></span>' : '';
   var shown = PG ? PG.rows : rows.slice(0, 2000), tot = 0; rows.forEach(function (r) { var v = Number(r.tt); if (isFinite(v) && r.s !== 'Cancelled' && r.s !== 'Rejected' && r.s !== 'Invalid') tot += v; });
   var td = function (r) {
@@ -73624,12 +74177,12 @@ function einvDraw_() {
   var head = _tblHead_(id, EIV._hd[id], 'mf-thic').replace(/ title="اسحب لإعادة ترتيب الأعمدة"/g, ' title="' + T('اضغط على اسم العمود للترتيب · ▾ للتصفية', 'Click the column name to sort · ▾ to filter') + '"');
   if (en) head = head.replace(/ title="تصفية هذا العمود"/g, ' title="Filter this column"').replace(/ title="ترتيب تصاعدي\/تنازلي"/g, ' title="Sort ascending/descending"').replace(/_tblColFilter_\(/g, 'einvCf_(');   // (V4.889) قائمة الفلتر بالإنجليزي
   var html = '<div class="einv-tbl"><table class="table table-sm table-hover align-middle mb-0"><thead><tr>' + head + '</tr></thead><tbody>' +
-    (shown.length ? shown.map(function (r) { return '<tr' + (k === 'iss' || k === 'rec' || k === 'rcpt' ? (einvUi_() ? ' class="einv-rw" onclick="if(!event.target.closest(\'button,a\'))einvDet_(\'' + einvE_(r.u) + '\')"' : ' ondblclick="einvDet_(\'' + einvE_(r.u) + '\')"') : '') + '>' + td(r) + '</tr>'; }).join('') : '<tr><td colspan="' + D.length + '" class="text-center text-muted py-4">' + ((c.rows || []).length ? T('لا توجد صفوف بهذه الفلاتر', 'No rows match these filters') : k === 'rcpt' ? T('لا توجد إيصالات (وهذا طبيعي إذا لم تكن الشركة على منظومة الإيصال الإلكتروني)', 'No receipts (normal if the company is not on the e-receipt system)') : T('لا توجد بيانات بعد — اضغط «🔄 مزامنة الآن»', 'No data yet — press «🔄 Sync now»')) + '</td></tr>') +
+    (shown.length ? shown.map(function (r) { return '<tr' + (k === 'iss' || k === 'rec' || k === 'rcpt' ? (einvUi_() ? ' class="einv-rw" onclick="if(!event.target.closest(\'button,a\'))einvDet_(\'' + einvE_(r.u) + '\')"' : ' ondblclick="einvDet_(\'' + einvE_(r.u) + '\')"') : '') + '>' + td(r) + '</tr>'; }).join('') : '<tr><td colspan="' + D.length + '" class="text-center text-muted py-4">' + (einvGyNone_(k) || ((c.rows || []).length ? T('لا توجد صفوف بهذه الفلاتر', 'No rows match these filters') : k === 'rcpt' ? T('لا توجد إيصالات (وهذا طبيعي إذا لم تكن الشركة على منظومة الإيصال الإلكتروني)', 'No receipts (normal if the company is not on the e-receipt system)') : T('لا توجد بيانات بعد — اضغط «🔄 مزامنة الآن»', 'No data yet — press «🔄 Sync now»'))) + '</td></tr>') +
     '</tbody>' + ((k === 'iss' || k === 'rec' || k === 'rcpt') && rows.length ? YR ? '<tfoot><tr><td colspan="' + D.length + '" class="einv-mut">' + einvYrFoot_(k, YR, rows) + '</td></tr></tfoot>' : '<tfoot><tr><td colspan="' + D.length + '" class="einv-mut">' + rows.length.toLocaleString('en-US') + T(' مستند · إجمالي الصالح: ', ' documents · valid total: ') + '<b dir="ltr">' + einvN_(tot) + '</b>' + T(' (بدون الملغي/المرفوض)', ' (excluding cancelled/rejected)') + '</td></tr></tfoot>' : '') + '</table></div>' + (PG ? einvPgBar_(k, PG) : '') +
     (!PG && rows.length > shown.length ? '<div class="einv-mut p-2">' + T('ظاهر أول 2000 — استخدم البحث/الفلاتر أو Excel للكل', 'Showing the first 2000 — use search/filters or Excel for all') + '</div>' : '');
-  if (k === 'runs' && c.audit) {
+  if (k === 'runs' && c.audit) { var au = einvGyAt_(c.audit);
     html += '<h6 class="mt-3 fw-bold">' + T('🛡️ سجل التدقيق (المدير)', '🛡️ Audit log (admin)') + '</h6><div class="einv-tbl"><table class="table table-sm mb-0"><thead><tr><th>' + T('الوقت', 'Time') + '</th><th>' + T('المستخدم', 'User') + '</th><th>' + T('العملية', 'Action') + '</th><th>' + T('التفاصيل', 'Details') + '</th></tr></thead><tbody>' +
-      (c.audit.length ? c.audit.map(function (a) { return '<tr><td class="text-nowrap">' + einvDt_(a.at, 1) + '</td><td>' + einvE_(a.who) + '</td><td>' + einvE_((en ? EINV_ACT_EN_ : EINV_ACT_)[a.act] || a.act) + '</td><td class="small" dir="ltr">' + einvE_(JSON.stringify(a.info || {})).slice(0, 220) + '</td></tr>'; }).join('') : '<tr><td colspan="4" class="text-muted">' + T('فارغ', 'Empty') + '</td></tr>') + '</tbody></table></div>';
+      (au.length ? au.map(function (a) { return '<tr><td class="text-nowrap">' + einvDt_(a.at, 1) + '</td><td>' + einvE_(a.who) + '</td><td>' + einvE_((en ? EINV_ACT_EN_ : EINV_ACT_)[a.act] || a.act) + '</td><td class="small" dir="ltr">' + einvE_(JSON.stringify(a.info || {})).slice(0, 220) + '</td></tr>'; }).join('') : '<tr><td colspan="4" class="text-muted">' + T('فارغ', 'Empty') + '</td></tr>') + '</tbody></table></div>';
   }
   b.innerHTML = YR ? einvYrWrap_(k, YR, html, !!c.more) : html;
 }
@@ -73936,7 +74489,7 @@ function einvXlsx_() {
   rows.forEach(function (r) { aoa.push(D.map(function (d) { var x; try { x = d.v(r); } catch (e) { x = ''; } return d.t === 'n' ? (x === '' || x == null || isNaN(+x) ? '' : +x) : d.t === 'd' ? einvDt_(x, k === 'runs') : (x == null ? '' : String(x)); }).concat(k === 'iss' || k === 'rec' || k === 'rcpt' ? [r.u] : [])); });
   var ws = XLSX.utils.aoa_to_sheet(aoa), wb = XLSX.utils.book_new(); wb.Workbook = { Views: [{ RTL: !einvEn_() }] };
   ws['!cols'] = aoa[0].map(function (h) { return { wch: Math.max(12, String(h).length + 4) }; });
-  var nm = einvTabNm_(EINV_TABS_.filter(function (x) { return x[0] === k; })[0] || [0, 0, k, k]);
+  var nm = einvTabNm_(EINV_TABS_.filter(function (x) { return x[0] === k; })[0] || [0, 0, k, k]) + einvGySfx_(k, ' ', 1);
   XLSX.utils.book_append_sheet(wb, ws, String(nm).slice(0, 30)); XLSX.writeFile(wb, einvT_('الفاتورة الإلكترونية - ', 'E-Invoice - ') + nm + ' - ' + new Date().toISOString().slice(0, 10) + '.xlsx');
 }
 
@@ -74001,13 +74554,13 @@ function einvUiBar_(k, rows) {
   var bs = einvChipF_(base, 'sf'), cs = {}; bs.forEach(function (r) { var s = r.s || ''; if (s) cs[s] = (cs[s] || 0) + 1; });
   var sk = Object.keys(cs).sort(function (a, b) { return cs[b] - cs[a]; }); if (EIV.sf && !cs[EIV.sf]) sk.push(EIV.sf);
   h += '<div class="einv-fg"><span class="einv-fl">' + T('الحالة', 'Status') + '</span>' + chip('sf', '', T('الكل', 'All'), bs.length) + sk.map(function (s) { var x = EINV_ST_[s] || EINV_ST_[s.charAt(0).toUpperCase() + s.slice(1).toLowerCase()]; return chip('sf', s.replace(/[^\w ]/g, ''), '<span class="einv-sd ' + (x ? x[1] : 'mu') + '"></span>' + E(einvStL_(s)), cs[s] || 0); }).join('') + '</div>';
-  var ms = {}; base.forEach(function (r) { var m = einvYm_(r.it); if (m) ms[m] = 1; });
+  var ms = {}; (EIV._gy && EIV._base0 || base).forEach(function (r) { var m = einvYm_(r.it); if (m) ms[m] = 1; });   // (V4.952) شهور كل السنوات: اختيار شهر من سنة تانية بيغيّر السنة
   var MN = en ? EINV_MON_EN_ : ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
-  var po = [['', T('كل الفترات', 'All periods')], ['m0', T('هذا الشهر', 'This month')], ['m1', T('الشهر الماضي', 'Last month')], ['q', T('آخر 3 شهور', 'Last 3 months')], ['y0', T('هذه السنة', 'This year')], ['y1', T('السنة الماضية', 'Last year')]].concat(Object.keys(ms).sort().reverse().slice(0, 24).map(function (m) { return [m, MN[+m.slice(5) - 1] + ' ' + m.slice(0, 4)]; }));
+  var po = [['', T('كل الفترات', 'All periods') + einvGySfx_(k, ' — ')], ['m0', T('هذا الشهر', 'This month')], ['m1', T('الشهر الماضي', 'Last month')], ['q', T('آخر 3 شهور', 'Last 3 months')], ['y0', T('هذه السنة', 'This year')], ['y1', T('السنة الماضية', 'Last year')]].concat(Object.keys(ms).sort().reverse().slice(0, 24).map(function (m) { return [m, MN[+m.slice(5) - 1] + ' ' + m.slice(0, 4)]; }));
   h += '<div class="einv-fg"><span class="einv-fl">' + T('الفترة', 'Period') + '</span><select class="einv-sel" id="einvPer" onchange="einvChip_(\'per\',this.value)">' + po.map(function (o) { return '<option value="' + o[0] + '"' + ((EIV.per || '') === o[0] ? ' selected' : '') + '>' + E(o[1]) + '</option>'; }).join('') + '</select>' +
     (EIV.ty || EIV.sf || EIV.per ? '<button class="einv-fc clr" onclick="EIV.ty=\'\';EIV.sf=\'\';EIV.per=\'\';einvDraw_()">' + T('✕ مسح الفلاتر', '✕ Clear filters') + '</button>' : '') + '</div>';
   F.innerHTML = '<div class="einv-flt">' + h + '</div>';
-  S.innerHTML = einvSumHtml_(k, rows);
+  S.innerHTML = einvGyTtl_(k) + einvSumHtml_(k, rows);
 }
 // كروت الملخص: بتمشي مع الفلاتر الظاهرة · الصالح بس (من غير الملغي/المرفوض/غير الصالح) · الإشعار الدائن بيتخصم · الضريبة = الإجمالي − الصافي
 function einvSumHtml_(k, rows) {
@@ -74807,6 +75360,7 @@ function einvRpRange_(pr, ym, fr, to) {
   var a, b, q0 = Math.floor((m - 1) / 3) * 3 + 1;
   if (pr === 'm1') { a = mm(y, m - 1); b = a; } else if (pr === 'q3') { a = mm(y, m - 2); b = [y, m]; } else if (pr === 'q0') { a = [y, q0]; b = [y, q0 + 2]; } else if (pr === 'q1') { a = mm(y, q0 - 3); b = mm(y, q0 - 1); }
   else if (pr === 'y0') { a = [y, 1]; b = [y, 12]; } else if (pr === 'y1') { a = [y - 1, 1]; b = [y - 1, 12]; }
+  else if (pr === 'yr' && /^\d{4}/.test(ym || '')) { a = [+ym.slice(0, 4), 1]; b = [a[0], 12]; }   // (V4.952) سنة كاملة من زر السنة
   else if (pr === 'mon' && /^\d{4}-\d{2}$/.test(ym || '')) { a = [+ym.slice(0, 4), +ym.slice(5)]; b = a; }
   else if (pr === 'cus' && /^\d{4}-\d{2}-\d{2}$/.test(fr || '') && /^\d{4}-\d{2}-\d{2}$/.test(to || '') && fr <= to) return { pr: pr, ym: ym || '', from: fr, to: to };
   else { a = [y, m]; b = a; pr = pr === 'mon' || pr === 'cus' ? pr : 'm0'; }
@@ -74817,7 +75371,7 @@ function einvRpF0_() {   // أول مرة: من فلتر الفترة الحال
   if (/^\d{4}-\d{2}$/.test(p)) return einvRpRange_('mon', p); return einvRpRange_(map[p] || 'm0');
 }
 function einvRpPrm_(x) { var f = EIVR.f || (EIVR.f = einvRpF0_()); return Object.assign({ from: f.from, to: f.to, cos: einvCsL_().slice(), dir: EIVR.dir }, x || {}); }
-function einvRpPer_(pr) { var f = EIVR.f || einvRpF0_(); EIVR.f = einvRpRange_(pr, f.ym, f.from, f.to); einvRpShow_(); }
+function einvRpPer_(pr) { var f = EIVR.f || einvRpF0_(); EIVR.f = einvRpRange_(pr, pr === 'yr' && einvGy_().k === 'y' ? einvGy_().y + '-01' : f.ym, f.from, f.to); einvRpShow_(); }
 function einvRpYm_(v) { if (/^\d{4}-\d{2}$/.test(v)) { EIVR.f = einvRpRange_('mon', v); einvRpShow_(); } }
 function einvRpCus_() { var a = (document.getElementById('einvRpFr') || {}).value, b = (document.getElementById('einvRpTo') || {}).value, f = einvRpRange_('cus', EIVR.f && EIVR.f.ym, a, b);
   if (f.pr !== 'cus') { _showPopup(einvT_('الفترة غير صالحة (من ≤ إلى)', 'Invalid period (from ≤ to)'), 'warning'); return; } EIVR.f = f; einvRpShow_(); }
@@ -74825,14 +75379,14 @@ function einvRpSet_(k, v) { EIVR[k] = v; einvRpShow_(); }
 function einvRpBar_(rep) {
   var T = einvT_, E = einvE_, f = EIVR.f || (EIVR.f = einvRpF0_());
   var pr = [['m0', T('هذا الشهر', 'This month')], ['m1', T('الشهر الماضي', 'Last month')], ['q0', T('هذا الربع', 'This quarter')], ['q1', T('الربع الماضي', 'Last quarter')], ['q3', T('آخر 3 شهور', 'Last 3 months')],
-    ['y0', T('هذه السنة', 'This year')], ['y1', T('السنة الماضية', 'Last year')], ['mon', T('شهر معيّن', 'A specific month')], ['cus', T('من … إلى', 'From … to')]];
+    ['y0', T('هذه السنة', 'This year')], ['y1', T('السنة الماضية', 'Last year')], ['mon', T('شهر معيّن', 'A specific month')], ['cus', T('من … إلى', 'From … to')]].concat(einvGyRpOpt_(f));
   var chip = function (k, v, l) { return '<button class="einv-fc' + (String(EIVR[k]) === String(v) ? ' on' : '') + '" data-rpk="' + k + '" onclick="einvRpSet_(\'' + k + '\',' + (typeof v === 'boolean' ? v : '\'' + v + '\'') + ')">' + l + '</button>'; };
   var cs = einvCsL_(), coL = !einvCos_().length ? '' : !cs.length ? T('كل الشركات', 'All companies') : cs.length === 1 ? einvCoNm_(cs[0]) : cs.length + T(' شركات', ' companies');
   return '<div class="einv-flt einv-rpf" id="einvRpF"><div class="einv-fg"><span class="einv-fl">' + T('الفترة', 'Period') + '</span><select class="einv-sel" id="einvRpPr" onchange="einvRpPer_(this.value)">' +
       pr.map(function (o) { return '<option value="' + o[0] + '"' + (f.pr === o[0] ? ' selected' : '') + '>' + E(o[1]) + '</option>'; }).join('') + '</select>' +
       (f.pr === 'mon' ? ' <input type="month" class="einv-sel" id="einvRpM" dir="ltr" value="' + E(f.ym) + '" onchange="einvRpYm_(this.value)">' : '') +
       (f.pr === 'cus' ? ' <input type="date" class="einv-sel" id="einvRpFr" dir="ltr" value="' + E(f.from) + '"> → <input type="date" class="einv-sel" id="einvRpTo" dir="ltr" value="' + E(f.to) + '"> <button class="einv-fc" onclick="einvRpCus_()">' + T('تطبيق', 'Apply') + '</button>' : '') +
-      ' <span class="einv-mut" dir="ltr" id="einvRpRng">' + E(f.from) + ' → ' + E(f.to) + '</span></div>' +
+      ' <span class="einv-mut" dir="ltr" id="einvRpRng">' + E(f.from) + ' → ' + E(f.to) + '</span>' + einvGyRpNote_(f) + '</div>' +
     '<div class="einv-fg"><span class="einv-fl">' + T('الاتجاه', 'Direction') + '</span>' + chip('dir', 'b', T('الكل', 'Both')) + chip('dir', 'i', T('📤 المصدرة', '📤 Sent')) + chip('dir', 'r', T('📥 المستلمة', '📥 Received')) + '</div>' +
     (rep ? '<div class="einv-fg"><span class="einv-fl">' + T('الحالة', 'Status') + '</span>' + chip('valid', true, T('الصالح فقط', 'Valid only')) + chip('valid', false, T('الكل', 'All')) + '</div>' : '') +
     (coL ? '<div class="einv-fg"><span class="einv-fl">🏢</span><span class="einv-mut" title="' + T('من اختيار الشركات أعلاه', 'From the company picker above') + '">' + E(coL) + '</span></div>' : '') + '</div>';
@@ -75475,7 +76029,7 @@ function einvRpLogUi_() {
   einvRpCall_({ a: 'log' }).then(function (j) {
     if (j.err || j.off) { o.innerHTML = einvRpMsg_(j); return; } EIVR.lg = j.rows || [];
     o.innerHTML = '<div class="einv-rpc"><h6>' + T('🕘 سجل التقارير', '🕘 Report log') + '</h6><div style="overflow:auto"><table class="table table-sm mb-0"><thead><tr><th>' + T('الوقت', 'Time') + '</th><th>' + T('المستخدم', 'User') + '</th><th>' + T('التقرير', 'Report') + '</th><th>' + T('الفلاتر', 'Filters') + '</th><th class="n">' + T('العدد', 'Count') + '</th><th></th></tr></thead><tbody>' +
-      (EIVR.lg.length ? EIVR.lg.map(function (r, i) { var f = r.f || {}, kn = EINV_RP_KN_[r.kind]; return '<tr><td class="text-nowrap">' + einvDt_(r.at, 1) + '</td><td>' + einvE_(r.who) + '</td><td>' + einvE_(kn ? T(kn[0], kn[1]) : r.kind) + '</td><td class="small" dir="ltr">' + einvE_([f.from && f.from + ' → ' + f.to, f.dir, f.rin, (f.cos || []).join('+'), f.valid === false ? 'all' : ''].filter(Boolean).join(' · ')) + '</td><td class="n">' + (r.n == null ? '' : r.n) + '</td><td>' +
+      (einvGyAt_(EIVR.lg).length ? EIVR.lg.map(function (r, i) { if (!einvGyHas_(r.at)) return ''; var f = r.f || {}, kn = EINV_RP_KN_[r.kind]; return '<tr><td class="text-nowrap">' + einvDt_(r.at, 1) + '</td><td>' + einvE_(r.who) + '</td><td>' + einvE_(kn ? T(kn[0], kn[1]) : r.kind) + '</td><td class="small" dir="ltr">' + einvE_([f.from && f.from + ' → ' + f.to, f.dir, f.rin, (f.cos || []).join('+'), f.valid === false ? 'all' : ''].filter(Boolean).join(' · ')) + '</td><td class="n">' + (r.n == null ? '' : r.n) + '</td><td>' +
         (/^(rep|stmt|cert|wht|lines|archive|custom|recon)$/.test(r.kind) && f.from ? '<button class="einv-btn sm" data-lg="' + i + '" onclick="einvRpRegen_(' + i + ')" title="' + T('إعادة التوليد بنفس الفلاتر', 'Regenerate with the same filters') + '">↻</button>' : '') + '</td></tr>'; }).join('') : '<tr><td colspan="6" class="einv-mut">' + T('فارغ', 'Empty') + '</td></tr>') + '</tbody></table></div></div>';
   });
 }
@@ -76122,7 +76676,7 @@ var EIVD = { d: {}, busy: false, q: '', sk: 'lm', sd: -1, open: null, dc: {}, dk
 })();
 function einvDrTab_() {
   var t = document.getElementById('einvTabs'); if (!t || !einvDrCan_()) return;
-  var n = 0, any = false; einvDrSel_().forEach(function (r) { var x = EIVD.d[r]; if (x && x.rows) { any = true; n += x.rows.length; } });
+  var n = 0, any = false; einvDrSel_().forEach(function (r) { var x = EIVD.d[r]; if (x && x.rows) { any = true; n += einvGyDrN_(x.rows); } });
   t.insertAdjacentHTML('beforeend', '<button class="' + (EIV.tab === 'draft' ? 'on' : '') + '" data-dr="draft" onclick="einvTab_(\'draft\')">📝 ' + einvT_('المسودات', 'Drafts') + (any ? ' <i>' + n.toLocaleString('en-US') + '</i>' : '') + '</button>');
 }
 function einvDrLeave_() {
@@ -76202,7 +76756,7 @@ function einvDrTbl_() {
   var shown = rows.slice(0, 2000);
   o.innerHTML = '<div class="einv-tbl"><table class="table table-sm table-hover align-middle mb-0"><thead><tr>' + C.map(function (c) { return '<th data-dk="' + c[0] + '" onclick="einvDrSort_(\'' + c[0] + '\')" title="' + T('اضغط للترتيب', 'Click to sort') + '">' + E(c[1]) + (EIVD.sk === c[0] ? (EIVD.sd > 0 ? ' ▲' : ' ▼') : '') + '</th>'; }).join('') + '</tr></thead><tbody>' +
     (shown.length ? shown.map(function (w) { return '<tr class="einv-rw" data-id="' + E(w.id) + '" data-co="' + E(w.co) + '" onclick="einvDrDet_(this.getAttribute(\'data-co\'), this.getAttribute(\'data-id\'))">' + C.map(function (c) { return cell(w, c[0]); }).join('') + '</tr>'; }).join('')
-      : '<tr><td colspan="' + C.length + '" class="text-center text-muted py-4">' + (EIVD.q ? T('لا توجد نتائج للبحث', 'No search results') : T('لا توجد مسودات على البوابة', 'No drafts on the portal')) + '</td></tr>') + '</tbody></table></div>' +
+      : '<tr><td colspan="' + C.length + '" class="text-center text-muted py-4">' + (einvGyDrNone_() || EIVD.q ? einvGyDrNone_() || T('لا توجد نتائج للبحث', 'No search results') : T('لا توجد مسودات على البوابة', 'No drafts on the portal')) + '</td></tr>') + '</tbody></table></div>' +
     (rows.length > shown.length ? '<div class="einv-mut p-2">' + T('ظاهر أول 2000 — استخدم البحث', 'Showing the first 2000 — use search') + '</div>' : '');
 }
 // ── تفاصيل المسودة: نفس عارض التفاصيل (einvDocHtml_) بالمستند الكامل + شريط «مسودة» + «إرسال» مقفول ──
@@ -76379,8 +76933,8 @@ function einvAllOff_() { EIV.tab = 'iss'; einvHead_(); einvTabs_(); einvLoadTab_
     var rows = c.rows || [], q = String(EIV.q || '').trim().toLowerCase();
     if (q) rows = rows.filter(function (r) { return [r.n, r.rn, r.ri, r.in, r.ii, r.u].some(function (x) { return x != null && String(x).toLowerCase().indexOf(q) >= 0; }); });
     if (einvCsL_().length) rows = rows.filter(function (r) { return einvCsIn_(r.ii) || einvCsIn_(r.ri); });
-    EIV._base = rows; if (einvUi_()) rows = einvChipF_(rows, '');
-    return einvHf_('einv_all', rows, einvCols_('all'));
+    rows = EIV._base = einvGyRows_('all', rows);   // (V4.952)
+    return einvGyEnd_('all', rows, function (a) { return einvHf_('einv_all', einvUi_() ? einvChipF_(a, '') : a, einvCols_('all')); });
   };
   // الأعمدة: زي المصدرة/المستلمة + «الاتجاه» · الطرف ورقم تسجيله والشركة على حسب الاتجاه
   einvCols0_ = function (k, allCo) {
@@ -76400,7 +76954,7 @@ function einvAllOff_() { EIV.tab = 'iss'; einvHead_(); einvTabs_(); einvLoadTab_
     if (k !== 'all') return oBar.apply(this, arguments);
     var r = oBar.call(this, 'iss', rows), S = document.getElementById('einvSum'); if (!S || !S.innerHTML) return r;
     var T = einvT_, a = (rows || []).filter(function (x) { return x._dir !== 'rec'; }), b = (rows || []).filter(function (x) { return x._dir === 'rec'; });
-    S.innerHTML = '<div class="einv-allg i"><div class="einv-allh">📤 ' + T('المصدرة — المبيعات', 'Issued — sales') + '</div>' + einvSumHtml_('iss', a) + '</div>' +
+    S.innerHTML = einvGyTtl_('all') + '<div class="einv-allg i"><div class="einv-allh">📤 ' + T('المصدرة — المبيعات', 'Issued — sales') + '</div>' + einvSumHtml_('iss', a) + '</div>' +
       '<div class="einv-allg r"><div class="einv-allh">📥 ' + T('المستلمة — المشتريات', 'Received — purchases') + '</div>' + einvSumHtml_('rec', b) + '</div>';
     return r;
   };
@@ -76411,7 +76965,7 @@ function einvAllOff_() { EIV.tab = 'iss'; einvHead_(); einvTabs_(); einvLoadTab_
     if (typeof XLSX === 'undefined') { _showPopup(T('مكتبة Excel غير محمّلة', 'The Excel library is not loaded'), 'error'); return; }
     var aoa = [D.map(function (d) { return d.label; }).concat(['UUID'])];
     rows.forEach(function (r) { aoa.push(D.map(function (d) { var x; try { x = d.v(r); } catch (e) { x = ''; } return d.t === 'n' ? (x === '' || x == null || isNaN(+x) ? '' : +x) : d.t === 'd' ? einvDt_(x) : (x == null ? '' : String(x)); }).concat([r.u])); });
-    var ws = XLSX.utils.aoa_to_sheet(aoa), wb = XLSX.utils.book_new(), nm = T('الكل', 'All'); wb.Workbook = { Views: [{ RTL: !einvEn_() }] };
+    var ws = XLSX.utils.aoa_to_sheet(aoa), wb = XLSX.utils.book_new(), nm = T('الكل', 'All') + einvGySfx_('all', ' ', 1); wb.Workbook = { Views: [{ RTL: !einvEn_() }] };
     ws['!cols'] = aoa[0].map(function (h) { return { wch: Math.max(12, String(h).length + 4) }; });
     XLSX.utils.book_append_sheet(wb, ws, nm); XLSX.writeFile(wb, T('الفاتورة الإلكترونية - ', 'E-Invoice - ') + nm + ' - ' + new Date().toISOString().slice(0, 10) + '.xlsx');
   };
@@ -78030,11 +78584,12 @@ function einvVpHtml_() {
   var J = r.job, run = J && /^(queued|running)$/.test(J.status), why = r.on === false ? einvVjErr_('off') : !r.cred ? einvVjErr_('no-cred') : run ? '' : r.locked ? einvVjErr_('locked') : Number(r.nall) >= Number(r.maxall) ? einvVjErr_('limit-all') : Number(r.n24) >= Number(r.max24) ? einvVjErr_('limit') : '';
   var cn = (einvVtCo_() || {}).nm || co, my = function (y) { return y.slice(5) + '/' + y.slice(0, 4); };
   h += '<div class="d-flex flex-wrap gap-2 align-items-center mt-1"><button type="button" class="einv-btn" id="einvVpSync" onclick="einvVpSync_()"' + (why || run || EIVP.busy ? ' disabled' : '') + '>🔄 ' + T('تحديث من الموقع', 'Update from the site') + '</button><span class="einv-mut small">' + (run || EIVP.busy ? '⏳ ' + T('جارٍ القراءة من الموقع…', 'Reading from the site…') : J ? T('آخر تحديث: ', 'Last update: ') + einvAgo_(J.at) + (J.status === 'failed' ? ' — <span class="vj-bad">' + E(EINV_VJ_STOP_[J.stop] ? T(EINV_VJ_STOP_[J.stop][0], EINV_VJ_STOP_[J.stop][1]) : T('لم يكتمل', 'Did not finish')) + '</span>' : '') : T('لم تُقرأ من الموقع بعد', 'Not read from the site yet')) + '</span></div>' + (why ? '<div class="vj-why">' + E(why) + '</div>' : '');
+  var gyR = einvGyVp_(r.rows);
   if (!r.rows.length) return h + '<div class="einv-mut small mt-1">' + T('لا توجد إقرارات محفوظة لهذه الشركة — اضغط «تحديث من الموقع».', 'No returns saved for this company — press «Update from the site».') + '</div></div>';
   var miss = r.rows.filter(function (f) { return f.kb == null; }).length;
   return h + (miss ? '<div class="einv-mut small">' + miss + T(' ملف لم يُنزَّل بعد — ينزّل كل تحديث 12 ملفاً بحد أقصى، الأحدث أولاً.', ' file(s) not downloaded yet — each update fetches up to 12, newest first.') + '</div>' : '') +
-    '<div style="overflow:auto"><table class="table table-sm mb-1" id="einvVpT"><thead><tr><th>' + T('الشركة', 'Company') + '</th><th>' + T('الشهر', 'Month') + '</th><th>' + T('رقم النموذج', 'Form no.') + '</th><th>' + T('تاريخ التقديم', 'Submitted on') + '</th><th>' + T('الحالة', 'Status') + '</th><th>' + T('النموذج', 'Form') + '</th></tr></thead><tbody>' +
-    r.rows.map(function (f) { var a = "'" + E(co) + "','" + E(f.id) + "'"; return '<tr><td>' + E(cn) + '</td><td dir="ltr">' + my(f.ym) + '</td><td dir="ltr">' + E(f.id) + '</td><td dir="ltr">' + E(f.at ? f.at.split('-').reverse().join('/') : '—') + '</td><td>' + E(f.txt || f.st) + '</td><td>' +
+    einvGyVpNone_(r.rows, gyR) + '<div style="overflow:auto"><table class="table table-sm mb-1" id="einvVpT"><thead><tr><th>' + T('الشركة', 'Company') + '</th><th>' + T('الشهر', 'Month') + '</th><th>' + T('رقم النموذج', 'Form no.') + '</th><th>' + T('تاريخ التقديم', 'Submitted on') + '</th><th>' + T('الحالة', 'Status') + '</th><th>' + T('النموذج', 'Form') + '</th></tr></thead><tbody>' +
+    gyR.map(function (f) { var a = "'" + E(co) + "','" + E(f.id) + "'"; return '<tr><td>' + E(cn) + '</td><td dir="ltr">' + my(f.ym) + '</td><td dir="ltr">' + E(f.id) + '</td><td dir="ltr">' + E(f.at ? f.at.split('-').reverse().join('/') : '—') + '</td><td>' + E(f.txt || f.st) + '</td><td>' +
       (f.kb == null ? '<span class="einv-mut small">' + T('لم يُنزَّل', 'Not downloaded') + '</span>' : '<button type="button" class="einv-btn" data-vp="open" onclick="einvVpPdf_(' + a + ')">🖨️ ' + T('عرض وطباعة', 'View & print') + '</button> <button type="button" class="einv-btn" data-vp="dl" onclick="einvVpPdf_(' + a + ',1)">⬇ PDF</button>') + '</td></tr>'; }).join('') + '</tbody></table></div></div>';
 }
 function einvVjCmpHtml_(rep, P) {
@@ -78268,11 +78823,13 @@ function einvVuVpHtml_() {
   else {
     var J = r.job, run = J && /^(queued|running)$/.test(J.status), why = r.on === false ? einvVjErr_('off') : !r.cred ? einvVjErr_('no-cred') : run ? '' : r.locked ? einvVjErr_('locked') : Number(r.nall) >= Number(r.maxall) ? einvVjErr_('limit-all') : Number(r.n24) >= Number(r.max24) ? einvVjErr_('limit') : '', miss = r.rows.filter(function (f) { return f.kb == null; }).length, last = r.rows[0], sts = {}, MS = einvVpMsOn_() ? einvVpMiss_(r) : null, js = J && (MS && MS.old && J.stop === 'pdf_failed' ? 'pdf_quota' : J.stop);
     r.rows.forEach(function (f) { sts[f.txt || f.st] = 1; if (f.ym > last.ym) last = f; }); var one = Object.keys(sts).length === 1 ? Object.keys(sts)[0] : '', my = function (y) { return y.slice(5) + '/' + y.slice(0, 4); };
-    sum = r.rows.length ? einvVuTag_('', nn(r.rows.length) + T(' إقرار', ' returns')) + '<small class="einv-mut">' + T('آخرها ', 'latest ') + '<span dir="ltr">' + my(last.ym) + '</span></small>' : '<small class="einv-mut">' + T('لم تُقرأ بعد', 'Not read yet') + '</small>';
+    var gyR = einvGyVp_(r.rows);   // (V4.952) السنة بتفلتر القائمة بس — الشارة/التنبيهات/الإقرار المفتوح زي ما هم
+    sum = r.rows.length ? einvVuTag_('', nn(gyR.length) + T(' إقرار', ' returns') + einvGySfx_('vat', ' — ')) + '<small class="einv-mut">' + T('آخرها ', 'latest ') + '<span dir="ltr">' + my(last.ym) + '</span></small>' : '<small class="einv-mut">' + T('لم تُقرأ بعد', 'Not read yet') + '</small>';
     b = '<div class="vu-act"><button type="button" class="einv-btn" id="einvVpSync" onclick="einvVpSync_()"' + (why || run || EIVP.busy ? ' disabled' : '') + '>🔄 ' + T('تحديث من الموقع', 'Update from the site') + '</button><span class="einv-mut small">' + (run || EIVP.busy ? '⏳ ' + T('جارٍ القراءة من الموقع…', 'Reading from the site…') : J ? T('آخر تحديث: ', 'Last update: ') + einvAgo_(J.at) + (J.status === 'failed' ? ' — <span class="vj-bad">' + E(EINV_VJ_STOP_[js] ? T(EINV_VJ_STOP_[js][0], EINV_VJ_STOP_[js][1]) : T('لم يكتمل', 'Did not finish')) + '</span>' : '') : T('لم تُقرأ من الموقع بعد', 'Not read from the site yet')) +
       (one ? ' · ' + T('الحالة: ', 'Status: ') + E(one) : '') + (miss && !MS ? ' · ' + nn(miss) + T(' ملف لم يُنزَّل (12 في كل تحديث)', ' files not downloaded (12 per update)') : '') + '</span></div>' + (why ? '<div class="vj-why">' + E(why) + '</div>' : '') + (MS ? einvVpMissHtml_(MS, r, !!(why || run || EIVP.busy)) : '');
     if (!r.rows.length) b += '<div class="einv-mut small">' + T('لا توجد إقرارات محفوظة لهذه الشركة — اضغط «تحديث من الموقع».', 'No returns saved for this company — press «Update from the site».') + '</div>';
-    var Y = {}; r.rows.forEach(function (f) { var y = f.ym.slice(0, 4); (Y[y] = Y[y] || []).push(f); });
+    b += einvGyVpNone_(r.rows, gyR);
+    var Y = {}; gyR.forEach(function (f) { var y = f.ym.slice(0, 4); (Y[y] = Y[y] || []).push(f); });
     b += '<div id="einvVpT">' + Object.keys(Y).sort().reverse().map(function (y, i) {
       var k = co + '|' + y, op = EIVU.yr[k] == null ? i === 0 : EIVU.yr[k], L = Y[y].slice().sort(function (p, q) { return p.ym < q.ym ? 1 : p.ym > q.ym ? -1 : String(q.at || '').localeCompare(String(p.at || '')); }), nf = L.filter(function (f) { return f.kb != null; }).length;
       return '<details class="vu-m vu-yr" data-yr="' + E(y) + '"' + (op ? ' open' : '') + '><summary onclick="einvVuYr_(this,\'' + E(k) + '\')"><b dir="ltr">' + E(y) + '</b> <small class="einv-mut">' + nn(L.length) + T(' إقرار', ' returns') + (nf ? ' · <bdi>' + nn(nf) + ' PDF</bdi>' : '') + (MS && nf < L.length ? ' · <bdi class="vp-w">' + nn(L.length - nf) + T(' ناقص', ' missing') + '</bdi>' : '') + '</small></summary><div class="vu-vl">' +
@@ -78563,12 +79120,12 @@ function einvStxCls_(r) {
 function einvStxAll_() {
   var out = [];
   ['iss', 'rec'].forEach(function (k) { var c = EIV.c[k]; (c && c.rows || []).forEach(function (r) { if (einvCsL_().length && !(einvCsIn_(r.ii) || einvCsIn_(r.ri))) return; out.push({ r: r, k: k, c: einvStxCls_(r) }); }); });
-  return out;
+  return einvGyStx_(out);   // (V4.952)
 }
 function einvStxAtt_(c) { return c === 'inv' || c === 'rej' || c === 'can' || c === 'req' || c === 'sub'; }
 function einvStxTab_() {
   var t = document.getElementById('einvTabs'); if (!t || !einvStxCan_()) return; var n = 0;
-  if (EIV.c.iss || EIV.c.rec) einvStxAll_().forEach(function (o) { if (o.c === 'inv' || o.c === 'rej' || o.c === 'req') n++; });
+  if (EIV.c.iss || EIV.c.rec) einvStxAll_().forEach(function (o) { if (o.c === 'inv' || o.c === 'rej' || o.c === 'req') n++; }); if (EIV.c.iss || EIV.c.rec) (EIVX.gyOut || []).forEach(function (o) { if (o.c === 'req') n++; });   // (V4.952) الطلبات المعلّقة بتتعدّ من كل السنوات
   t.insertAdjacentHTML('beforeend', '<button class="' + (EIV.tab === 'stx' ? 'on' : '') + '" data-stx="stx" onclick="einvTab_(\'stx\')">🚦 ' + einvT_('الحالات والطلبات', 'Statuses & requests') + (n ? ' <i>' + n.toLocaleString('en-US') + '</i>' : '') + '</button>');
 }
 function einvStxLeave_() { var root = document.getElementById('einvRoot'); if (!root || !root.classList.contains('einv-st-on')) return; root.classList.remove('einv-st-on'); if (!root.getAttribute('class')) root.removeAttribute('class'); }
@@ -78621,7 +79178,7 @@ function einvStxShow_() {
     (shown.length ? shown.map(function (o) {
       var r = o.r, pn = o.k === 'iss' ? (r.rn || r.ri || '') : (r.in || r.ii || '');
       return '<tr class="einv-rw" data-u="' + E(r.u) + '" data-c="' + o.c + '" onclick="einvDet_(this.getAttribute(\'data-u\'))" style="cursor:pointer"><td><span class="einv-dir ' + (o.k === 'iss' ? 'i' : 'r') + '">' + (o.k === 'iss' ? T('مصدرة', 'Issued') : T('مستلمة', 'Received')) + '</span></td><td dir="ltr" class="text-start">' + E(r.n || '') + '</td><td>' + E(String(pn).slice(0, 60)) + '</td><td class="text-nowrap">' + einvDt_(r.it) + '</td><td class="text-end" dir="ltr">' + einvN_(r.tt) + '</td><td>' + einvSt_(r.s) + (o.c === 'req' ? ' <span class="einv-pill wr">✋</span>' : '') + '</td><td class="small">' + why(o) + '</td></tr>';
-    }).join('') : '<tr><td colspan="7" class="text-center text-muted py-4">' + (f === 'att' ? T('👌 لا توجد مستندات تحتاج إلى انتباه', '👌 No documents need attention') : T('لا توجد مستندات', 'No documents')) + '</td></tr>') + '</tbody></table></div>' +
+    }).join('') : '<tr><td colspan="7" class="text-center text-muted py-4">' + (einvGyStxNone_(f) || (f === 'att' ? T('👌 لا توجد مستندات تحتاج إلى انتباه', '👌 No documents need attention') : T('لا توجد مستندات', 'No documents'))) + '</td></tr>') + '</tbody></table></div>' +
     (sel.length > shown.length ? '<div class="einv-mut p-2">' + T('ظاهر أول 500', 'Showing the first 500') + '</div>' : '') + einvStxSvc_() + '</div>';
 }
 // ── «🧪 نتيجة التحقق» + طلبات الإلغاء/الرفض في عارض التفاصيل ──
@@ -82685,6 +83242,18 @@ function einvNtCell_(key, extra) {   // تحديث الخانة في مكانه�
     einvR2Val_ = function (k, key, r, m, j) { if (key === 'nt') { if (EINT.st === '') einvNtLoad_(false); return r && r[0] ? einvNt_('u:' + r[0]) : ''; } return V0.apply(this, arguments); };
   }
   document.addEventListener('scroll', function () { if (EINT.ed && document.getElementById('einvNtDd')) { var i = EINT.ed.td.querySelector('input'); if (i) einvNtDdPaint_(i); } }, true);
+})();
+
+/* ───── (V4.952 · einvy952) 📅 السنة العامة: اللف الأخير (الزر في الرأس، الشارات، الشريط، المسودات، التقارير، تجهيز العمرة). الإيقاف: localStorage.v952_off_einvyear='1' ───── */
+(function () {
+  var wrap = function (f, after) { return function () { var r = f.apply(this, arguments); try { after(); } catch (e) { try { console.warn('einvGy', e); } catch (e2) { } } return r; }; };
+  einvHead_ = wrap(einvHead_, einvGyPaint_); einvTabs_ = wrap(einvTabs_, einvGyPaint_);
+  einvDraw_ = wrap(einvDraw_, function () { einvGyPaint_(); einvGyBar_(); }); einvLoadTab_ = wrap(einvLoadTab_, einvGyBar_); einvStxShow_ = wrap(einvStxShow_, einvGyBar_); einvDrTbl_ = wrap(einvDrTbl_, einvGyBar_);
+  var R0 = einvDrRows_, S0 = einvRpShow_, P0 = eipAmtPerSet_, E0 = eirSet_;
+  einvDrRows_ = function () { return einvGyDrCut_(R0.apply(this, arguments)); };
+  einvRpShow_ = function () { if (einvRpIs_(EIV.tab)) einvGyRp_(); var r = S0.apply(this, arguments); einvGyPaint_(); einvGyBar_(); return r; };
+  eipAmtPerSet_ = function () { var R, r = P0.apply(this, arguments); R = EIP.amP; if (einvGyOn_() && R && (R.db || 'ret') === 'ret' && R.from <= R.to && !einvGyIn_(R.from, R.to)) { einvGyPut_(R.from, R.to, ''); if (EIP.d) eipDraw_(); } return r; };
+  eirSet_ = function (k, v) { if (k === 'ym' && einvGyOn_()) { if (!v) { EIVG.y = 'all'; EIVG.src = ''; EIVG.p = null; EIVG.v++; } else if (!einvGyIn_(v + '-01', v + '-01')) einvGyPut_(v + '-01', v + '-28', ''); } return E0.apply(this, arguments); };
 })();
 
 /* ───── (V4.911 · einvcopy911 / nextno911) «📄 نسخة من الفاتورة» + «الرقم المقترح طبقاً لآخر فاتورة مصدرة لنفس المنتج» — طلب المالك 20/12:

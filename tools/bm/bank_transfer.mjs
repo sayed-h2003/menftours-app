@@ -1143,7 +1143,7 @@ async function newAchShape() {
 }
 async function newAchMark() {   // data-bmdry-na = acct | name | bank ⇒ عدد كل واحدة + المعروض في البنك
   return page.evaluate(() => {
-    const vis = (e) => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length), out = { acct: 0, name: 0, bank: 0, shown: '' };
+    const vis = (e) => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length), out = { acct: 0, name: 0, bank: 0, shown: '', card: '', chg: 0 };
     document.querySelectorAll('[data-bmdry-na]').forEach((e) => e.removeAttribute('data-bmdry-na'));
     const lab = (e) => { const w = e.closest('[id$="-input"], mat-form-field, .form-group, .form-field') || (e.parentElement && e.parentElement.querySelectorAll('input, select, textarea, button').length === 1 ? e.parentElement : null), f = e.id && document.querySelector('label[for="' + CSS.escape(e.id) + '"]'), l = f || (w && w.querySelector('label, mat-label')) || e.closest('label');
       return [e.id, e.getAttribute('formcontrolname'), e.getAttribute('name'), e.getAttribute('placeholder'), e.getAttribute('aria-label'), w && w.id, l && l.innerText].filter(Boolean).join(' '); };
@@ -1153,42 +1153,92 @@ async function newAchMark() {   // data-bmdry-na = acct | name | bank ⇒ عدد
     const ac = inp.filter((e) => e.id === 'accountNumber'), nm = inp.filter((e) => e.id === 'beneficiariesName');
     mk(ac.length ? ac : inp.filter((e) => /iban|آيبان|ايبان|account.?num|رقم\s*الحساب/i.test(lab(e))), 'acct');
     mk(nm.length ? nm : inp.filter((e) => !e.hasAttribute('data-bmdry-na') && /beneficiar\w*.?name|payee.?name|اسم\s*(المستفيد|صاحب)/i.test(lab(e)) && !/nick|لقب|مختصر/i.test(lab(e))), 'name');
-    let bk = [...document.querySelectorAll('select, mat-select, ng-select, [role="combobox"], app-custom-dropdown-menu, button')].filter((e) => vis(e) && !skip(e) && (e.tagName === 'BUTTON' ? /selecte?-?bank|bank.?(name|list|select)/i.test(e.id) || /^\s*(اختر|اختار|حدد)\s*(اسم\s*)?البنك\s*$/.test(e.innerText || '') : /bank|البنك|swift/i.test(lab(e))));
+    let bk = [...document.querySelectorAll('select, mat-select, ng-select, [role="combobox"], app-custom-dropdown-menu, button')].filter((e) => vis(e) && !skip(e) && (e.tagName === 'BUTTON' ? /select\w*-?bank|bank.?(name|list|select)/i.test(e.id) || /^\s*(اختر|اختار|حدد)\s*(اسم\s*)?(ال)?بنك(\s*المستفيد)?\s*$/.test(e.innerText || '') : /bank|البنك|swift/i.test(lab(e))));
     bk = bk.filter((e) => !bk.some((o) => o !== e && e.contains(o)));   // الأعمق (الزرار جوه القايمة)
     mk(bk, 'bank'); if (bk.length === 1) { const e = bk[0]; out.shown = String(e.tagName === 'SELECT' ? (e.selectedOptions[0] || {}).text || '' : e.value || e.innerText || ''); }
+    const tc = !bk.length && document.querySelector('[data-bmdry-na="acct"]') && document.querySelector('[data-bmdry-na="acct"]').closest('[id^="bm-tab-content-"]');   // (bnk952) الزرار اتبدّل بكارت البنك المختار
+    if (tc) { const lf = [...tc.querySelectorAll('*')].filter((e) => vis(e) && !e.closest('[id$="-input"], button') && [...e.childNodes].some((n) => n.nodeType === 3 && n.nodeValue.trim())); out.card = lf.map((e) => e.innerText).join('\n'); out.chg = [...tc.querySelectorAll('button')].filter((e) => vis(e) && /^\s*(تغيير|تعديل)\s*$/.test(e.innerText || '')).length; }
     return out;
   }).catch(() => ({ acct: 0, name: 0, bank: 0, shown: '', err: 1 }));
 }
 const naLoc = (k) => page.locator('[data-bmdry-na="' + k + '"]').first();
-async function pickNewBank(b) {   // اختيار البنك بالاسم **بالظبط** (قايمة البنك هي مصدر الأسماء في البرنامج) ⇒ '' تمام
-  const l = naLoc('bank');
-  if ((await l.evaluate((e) => e.tagName).catch(() => '')) === 'SELECT') {
-    const os = await l.locator('option').evaluateAll((a) => a.map((o) => o.textContent)).catch(() => []), i = os.findIndex((t) => N.bankSame(t, b)); if (i < 0) return 'bank-not-listed';
-    await l.selectOption({ index: i }); await sleep(600);
-  } else {
-    await dryClick(l, 'new-bank-open'); await sleep(900);
-    const find = () => page.evaluate(([ar, en]) => {
-      const vis = (e) => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length), f = (s) => String(s || '').toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/[^\p{L}\p{N}]+/gu, ''), W = [ar, en].map(f).filter((x) => x.length >= 3);
-      document.querySelectorAll('[data-bmdry-nb]').forEach((e) => e.removeAttribute('data-bmdry-nb'));
-      let h = [...document.querySelectorAll('[role="option"], mat-option, .ng-option, li, button, a, label, span, p, div')].filter((e) => vis(e) && !e.closest('[data-bmdry-na]') && W.includes(f(e.innerText)));
-      h = h.filter((e) => !h.some((o) => o !== e && e.contains(o))); if (h.length !== 1) return h.length;
-      h[0].setAttribute('data-bmdry-nb', '1'); return 1;
-    }, [b.bank_ar || '', b.bank_en || '']).catch(() => 0);
-    let n = await find();
-    if (!n) { const q = page.locator('input[type="search"]:visible, input[id*="search" i]:visible, input[placeholder*="بحث"]:visible').first(); if (await q.count().catch(() => 0)) { await q.fill(String(b.bank_ar || b.bank_en || '').slice(0, 30)).catch(() => {}); await sleep(900); n = await find(); } }
-    if (n !== 1) { await page.keyboard.press('Escape').catch(() => {}); return n ? 'bank-many' : 'bank-not-listed'; }
-    await dryClick(page.locator('[data-bmdry-nb="1"]').first(), 'new-bank-pick'); await sleep(700);
+// (bnk952 · مهمة #628) الشكل الحقيقي: زرار trx-btn-selectBeneficiersBank («اختار بنك المستفيد») بيفتح درج · بعد الاختيار الاسم بيظهر على الزرار أو في كارت مكانه
+//  ⇒ ok (الاسم المطلوب بالظبط ظاهر) · empty (لسه ما اتختارش) · diff (بنك تاني) · many · none (مفيش اختيار بنك)
+function bankState(m, b) {
+  const L = (t) => String(t || '').split(/\n+/).map((x) => x.trim()).filter(Boolean), hit = (t) => N.bankSame(t, b) || L(t).some((x) => N.bankSame(x, b));
+  if (m.bank > 1) return 'many';
+  if (m.bank === 1) { const t = String(m.shown || '').replace(/\s+/g, ' ').replace(/^[^\p{L}]+|[^\p{L}]+$/gu, ''); return hit(m.shown) ? 'ok' : !t || /^(اختر|اختار|حدد|select|choose)(\s|$)/i.test(t) || /^(اسم\s*)?(ال)?بنك(\s*المستفيد)?$/.test(t) ? 'empty' : 'diff'; }
+  return hit(m.card) ? 'ok' : m.chg ? 'diff' : 'none';
+}
+const NEWBANK_IN = ([W, C, mode]) => {   // عناصر ظهرت بعد فتح القايمة بس (window.__bmV0 = اللي كان ظاهر قبلها) · mode: find ⇒ عدد البنوك المطابقة بالظبط (العلامة data-bmdry-nb) · shape ⇒ الهيكل من غير قيم
+  const vis = (e) => { if (!(e.offsetWidth || e.offsetHeight || e.getClientRects().length)) return false; const s = getComputedStyle(e); return s.visibility !== 'hidden' && s.display !== 'none'; };
+  const f = (s) => String(s || '').toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/[^\p{L}\p{N}]+/gu, '');
+  const V0 = window.__bmV0 || new WeakSet(), nw = [...document.body.querySelectorAll('*')].filter((e) => !V0.has(e) && !/^(SCRIPT|STYLE|SVG|PATH)$/i.test(e.tagName) && vis(e) && !e.closest('[data-bmdry-na]'));
+  const own = (e) => [...e.childNodes].some((n) => n.nodeType === 3 && n.nodeValue.trim()), leaf = nw.filter(own), w = W.map(f).filter((x) => x.length >= 3), c = C.map(f).filter(Boolean);
+  const same = (t) => { const x = f(t); return !!x && (w.includes(x) || w.some((n) => c.some((k) => x === n + k || x === k + n) || w.some((n2) => n !== n2 && x === n + n2))); };
+  if (mode === 'find') {
+    document.querySelectorAll('[data-bmdry-nb]').forEach((e) => e.removeAttribute('data-bmdry-nb'));
+    let h = nw.filter((e) => e.tagName !== 'INPUT' && same(e.innerText)); h = h.filter((e) => !h.some((o) => o !== e && e.contains(o)));
+    if (h.length > 1) { let p = h[0]; while (p && !h.every((e) => p.contains(e))) p = p.parentElement; let r = f(p && p.innerText); for (const x of [...w, ...c]) r = r.replace(x, ''); if (p && r.length <= 4) h = [h[0]]; }   // العربي والإنجليزي لنفس الصف
+    if (h.length === 1) h[0].setAttribute('data-bmdry-nb', '1');
+    return { n: h.length, nw: nw.length, txt: leaf.length, q: nw.filter((e) => e.matches('input:not([type="radio"]):not([type="checkbox"])')).length };
   }
-  await page.waitForLoadState('networkidle', { timeout: 4000 }).catch(() => {});
-  const m = await newAchMark(); return N.bankSame(m.shown, b) ? '' : 'bank-field';
+  document.querySelectorAll('[data-bmdry-nv],[data-bmdry-nq]').forEach((e) => { e.removeAttribute('data-bmdry-nv'); e.removeAttribute('data-bmdry-nq'); });
+  leaf.forEach((e) => { if (!e.closest('button, h1, h2, h3, h4, h5')) e.setAttribute('data-bmdry-nv', '1'); });   // للتغطية في اللقطة
+  const q = nw.find((e) => e.matches('input:not([type="radio"]):not([type="checkbox"])')); if (q) q.setAttribute('data-bmdry-nq', '1');
+  if (mode === 'mark') return !!q;
+  const cl = (s, n) => String(s || '').replace(/\s+/g, ' ').trim().replace(/[\d٠-٩]+/g, '#').slice(0, n || 40), isBank = (t) => /بنك|مصرف|\bbank\b/i.test(t);
+  const words = W.join(' ').toLowerCase().split(/[^\p{L}]+/u).map(f).filter((x) => x.length >= 4 && !/^(البنك|بنك|bank|مصر|المصري|egypt)$/.test(x));
+  const kinds = new Map();   // نوع العنصر (الوسم + المعرّف + الكلاس) ⇒ عدده
+  for (const e of nw) { const par = e.parentElement, k = [e.tagName.toLowerCase(), cl(e.id), cl(e.getAttribute('class'), 60), cl(e.getAttribute('role')), cl(e.getAttribute('type')), par ? par.tagName.toLowerCase() + '#' + cl(par.id) : ''].join('|'), v = kinds.get(k) || { k, n: 0, own: 0, dis: 0 }; v.n++; if (own(e)) v.own++; if (e.disabled || e.getAttribute('aria-disabled') === 'true') v.dis++; kinds.set(k, v); }
+  return { nw: nw.length, txt: leaf.length, banks: leaf.filter((e) => isBank(e.innerText || '')).length, kinds: [...kinds.values()].slice(0, 40),
+    inp: nw.filter((e) => e.matches('input, select, textarea')).slice(0, 6).map((e) => ({ id: cl(e.id), type: cl(e.type), ph: cl(e.getAttribute('placeholder')), len: String(e.value || '').length })),
+    btn: nw.filter((e) => e.matches('button, [role="button"]')).slice(0, 10).map((e) => ({ id: cl(e.id), t: (e.innerText || '').length <= 30 ? cl(e.innerText) : 'len' + e.innerText.length, dis: e.disabled || undefined })),
+    near: leaf.map((e) => String(e.innerText || '')).filter((t) => t.length <= 80 && isBank(t) && words.some((x) => f(t).includes(x))).slice(0, 5).map((t) => cl(t, 60)) };   // أسماء بنوك قريبة بس (مش بيانات مستفيد)
+};
+async function pickNewBank(b, o = {}) {   // اختيار البنك بالاسم **بالظبط** (قايمة البنك هي مصدر الأسماء في البرنامج) ⇒ '' تمام
+  const l = naLoc('bank'), W = [b.bank_ar || '', b.bank_en || ''], C = [b.bic || '', String(b.bic || '').replace(/X+$/, ''), String(b.bic || '').slice(0, 4), b.bank_code || ''];
+  const run = (m) => page.evaluate(NEWBANK_IN, [W, C, m]).catch(() => null), okNow = async (ms) => { for (let t = 0; ; t += 300) { if (bankState(await newAchMark(), b) === 'ok') return true; if (t >= ms) return false; await sleep(300); } };
+  if ((await l.evaluate((e) => e.tagName).catch(() => '')) === 'SELECT') {
+    const os = await l.locator('option').evaluateAll((a) => a.map((x) => x.textContent)).catch(() => []), i = os.map((t, k) => (N.bankSame(t, b) ? k : -1)).filter((k) => k >= 0); if (i.length !== 1) return i.length ? 'bank-many' : 'bank-not-listed';
+    await l.selectOption({ index: i[0] }); await sleep(600); return (await okNow(2000)) ? '' : 'bank-field';
+  }
+  for (let w = 0; w < 10 && (await l.isDisabled().catch(() => false)); w++) await sleep(400);
+  if (await l.isDisabled().catch(() => false)) return 'bank-disabled';
+  await page.evaluate(() => { const s = new WeakSet(); for (const e of document.body.querySelectorAll('*')) if (e.offsetWidth || e.offsetHeight || e.getClientRects().length) { const c = getComputedStyle(e); if (c.visibility !== 'hidden' && c.display !== 'none') s.add(e); } window.__bmV0 = s; }).catch(() => {});
+  await dryClick(l, 'new-bank-open'); await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {});
+  let r = null; for (let w = 0; w < 14; w++) { await sleep(500); r = await run('find'); if (r && (r.n || (r.txt > 3 && w > 4))) break; }
+  const rec = o.bank_pick = { open: !!(r && r.nw), search: !!(r && r.q), via: 'list' };
+  const fail = async (st) => { const sh = await run('shape'); rec.shape = sh ? JSON.parse(scrubOut(JSON.stringify(sh))) : null; await shot('new-bank-' + (st === 'bank-field' ? 'after' : 'list'), '[data-bmdry-nv]'); if (!(await recPanelClose().catch(() => false)) || (sh && sh.nw)) await page.keyboard.press('Escape').catch(() => {});
+    return st === 'bank-not-listed' && !(sh && sh.nw) ? 'bank-no-open' : st === 'bank-not-listed' && sh.banks < 3 ? 'bank-panel' : st; };
+  if (r && r.nw && DRY_MODE) { await run('mark'); await shot('new-bank', '[data-bmdry-nv]'); }
+  if (r && r.n !== 1 && r.q) {   // بحث: الاسم كامل ⇒ أول كلمتين ⇒ الإنجليزي ⇒ الكود — من غير Enter، والاختيار برضه بالتطابق الكامل
+    const two = String(b.bank_ar || '').trim().split(/\s+/).slice(0, 2).join(' ');
+    for (const q of [...new Set([b.bank_ar, two, b.bank_en, C[2]].map((x) => String(x || '').trim()).filter(Boolean))]) {
+      await run('mark'); const si = page.locator('[data-bmdry-nq="1"]').first(); if (!(await si.isEditable().catch(() => false))) break;
+      const type = async (v) => { await si.click({ timeout: 3000 }).catch(() => {}); await si.fill('').catch(() => {}); if (v) await si.pressSequentially(v, { delay: 30 }).catch(() => {}); await si.evaluate((e) => e.dispatchEvent(new Event('change', { bubbles: true }))).catch(() => {}); await page.waitForLoadState('networkidle', { timeout: 4000 }).catch(() => {}); await sleep(900); };
+      await type(q); r = await run('find'); rec.via = 'search'; if (r && r.n === 1) break;
+      await type('');   // نرجّع القايمة كاملة
+    }
+    if (!r || r.n !== 1) r = await run('find');
+  }
+  if (!r || r.n !== 1) return fail(r && r.n > 1 ? 'bank-many' : 'bank-not-listed');
+  const it = page.locator('[data-bmdry-nb="1"]').first();
+  await dryClick(it, 'new-bank-pick'); await page.waitForLoadState('networkidle', { timeout: 4000 }).catch(() => {});
+  if (await okNow(3500)) return '';
+  if (await it.isVisible().catch(() => false)) {   // القايمة لسه مفتوحة ⇒ صف البنك نفسه مرة واحدة (أعلى أب نصه نص البنك ده بس)
+    const up = await it.evaluate((e) => { const t = (x) => String(x.innerText || '').replace(/\s+/g, ' ').trim(), n = t(e).length; let c = e; for (let p = e.parentElement, k = 0; p && k < 5 && t(p).length <= n + 60 && !p.querySelector('input:not([type="radio"]):not([type="checkbox"])') && p.parentElement && p.parentElement.children.length >= 1; p = p.parentElement, k++) { c = p; if (p.parentElement.children.length > 2) break; } if (c === e) return false; c.setAttribute('data-bmdry-nbc', '1'); return true; }).catch(() => false);
+    if (up) { rec.via += '+row'; await dryClick(page.locator('[data-bmdry-nbc="1"]').first(), 'new-bank-row'); if (await okNow(3000)) return ''; }
+  }
+  return fail('bank-field');
 }
 async function newAchCheck(tx) {
   const b = tx.benef, m = await newAchMark(), nz = (x) => String(x || '').replace(/\s+/g, ' ').trim().toLowerCase();
   const val = async (k) => (m[k] === 1 ? naLoc(k).inputValue().catch(() => '') : '');
   const bad = async (k) => (m[k] !== 1 ? true : naLoc(k).evaluate((e) => /\bng-invalid\b/.test(e.className) || e.getAttribute('aria-invalid') === 'true').catch(() => true));
-  const r = { acct: N.cleanAcct(await val('acct')) === N.cleanAcct(b.acct), name: nz(await val('name')) === nz(b.name), acct_err: await bad('acct'), name_err: await bad('name'), bank: m.bank === 1 ? (N.bankSame(m.shown, b) ? 'ok' : 'diff') : m.bank ? 'many' : 'none' };
+  const r = { acct: N.cleanAcct(await val('acct')) === N.cleanAcct(b.acct), name: nz(await val('name')) === nz(b.name), acct_err: await bad('acct'), name_err: await bad('name'), bank: bankState(m, b) };
   const iban = /^EG/.test(N.cleanAcct(b.acct));
-  r.why = !r.acct ? 'acct-field' : r.acct_err ? 'acct-rejected' : !r.name ? 'name-field' : r.name_err ? 'name-rejected' : r.bank === 'diff' || r.bank === 'many' ? 'bank-field' : r.bank === 'none' && !iban ? 'no-bank' : '';   // الآيبان فيه كود البنك · رقم الحساب العادي لازم معاه بنك مختار
+  r.why = !r.acct ? 'acct-field' : r.acct_err ? 'acct-rejected' : !r.name ? 'name-field' : r.name_err ? 'name-rejected' : /^(diff|many|empty)$/.test(r.bank) ? 'bank-field' : r.bank === 'none' && !iban ? 'no-bank' : '';   // الآيبان فيه كود البنك · رقم الحساب العادي لازم معاه بنك مختار
   return r;
 }
 async function fillNewAch(tx, o) {
@@ -1197,15 +1247,24 @@ async function fillNewAch(tx, o) {
   o.found = { acct: m.acct, name: m.name, bank: m.bank };
   const b0 = blockedN();
   const put = async (k, v, d) => { const l = naLoc(k); if (!(await l.isEditable().catch(() => false))) return false; await l.focus(); await l.fill(''); await l.pressSequentially(v, { delay: d }); await page.keyboard.press('Tab'); await page.waitForLoadState('networkidle', { timeout: 6000 }).catch(() => {}); await sleep(700); return true; };
-  try {
+  const want = N.cleanAcct(b.acct), acctNow = async () => N.cleanAcct(await naLoc('acct').inputValue().catch(() => '')), iban = /^EG/.test(want);
+  try {   // (bnk952) الحساب الأول (كارت البنك ممكن يفضل مقفول لحد ما يتكتب، والآيبان ممكن يحدد البنك لوحده) — ولو خانة الحساب هي المقفولة ⇒ البنك الأول
     if (m.bank > 1) return fin('bank-many');
-    if (m.bank === 1 && !N.bankSame(m.shown, b) && !(await naLoc('bank').isDisabled().catch(() => false))) { const w = await pickNewBank(b); if (w) return fin(w); m = await newAchMark(); }
+    let picked = false; const pick = async () => { picked = true; return pickNewBank(b, o); };
+    if (m.acct === 1 && m.bank === 1 && !(await naLoc('acct').isEditable().catch(() => false)) && bankState(m, b) === 'empty') { const w = await pick(); if (w) return fin(w); m = await newAchMark(); }
     if (m.acct !== 1) return fin(m.acct ? 'acct-many' : 'no-field');
-    if (!(await put('acct', N.cleanAcct(b.acct), 45))) return fin('acct-locked');
+    if (!(await put('acct', want, 45))) return fin('acct-locked');
     if (blockedN() > b0) return fin('acct-check-blocked');
     m = await newAchMark(); for (let w = 0; w < 8 && !m.name; w++) { await sleep(400); m = await newAchMark(); }
-    o.found = { acct: m.acct, name: m.name, bank: m.bank };
-    if (m.bank === 1 && !N.bankSame(m.shown, b)) { const w = await pickNewBank(b); if (w) return fin(w); m = await newAchMark(); }
+    for (let w = 0; w < (iban ? 10 : 3) && /^(empty|none)$/.test(bankState(m, b)); w++) { await sleep(400); m = await newAchMark(); }   // مهلة للتحديد التلقائي
+    o.found = { acct: m.acct, name: m.name, bank: m.bank }; let bs = bankState(m, b); o.bank_auto = picked ? undefined : bs;
+    if (bs === 'many') return fin('bank-many');
+    if (bs === 'diff') return fin(picked ? 'bank-field' : 'bank-auto-diff');   // البنك اتحدد لوحده لبنك غير المطلوب ⇒ وقوف (مش تغيير)
+    if (bs === 'empty') { const w = await pick(); if (w) return fin(w);
+      if ((await acctNow()) !== want) { o.acct_again = 1; m = await newAchMark(); if (m.acct !== 1 || !(await put('acct', want, 45))) return fin('acct-locked'); }   // اختيار البنك مسح الحساب ⇒ مرة واحدة كمان
+      m = await newAchMark(); bs = bankState(m, b); if (bs !== 'ok') return fin('bank-field'); }
+    if (bs === 'none' && !iban) return fin('no-bank');
+    if (blockedN() > b0) return fin('acct-check-blocked');
     if (m.name !== 1) return fin(m.name ? 'name-many' : 'no-name');
     if (!(await put('name', String(b.name || '').replace(/\s+/g, ' ').trim(), 30))) return fin('name-locked');
   } catch (e) { if (e instanceof Stop) throw e; return fin('type-err'); }
