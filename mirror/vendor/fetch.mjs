@@ -44,7 +44,7 @@ for (const [fam, axes] of Object.entries(man.fonts)) {
 mkdirSync(join(out, 'pages'), { recursive: true });
 for (const n of man.pages) {
   const t = process.env.PAGES_DIR ? readFileSync(join(process.env.PAGES_DIR, n), 'utf8') : await (async r => { if (!r.ok) throw new Error(n + ' HTTP ' + r.status); return r.text(); })(await fetch('https://sayed-h2003.github.io/umrah-menftours/' + n));
-  if (t.length < 5000 || !/<\/html>\s*$/i.test(t)) throw new Error('bad page ' + n); writeFileSync(join(out, 'pages', n), t); versions.push('page ' + n + ' md5 ' + createHash('md5').update(t).digest('hex'));
+  if (t.length < 5000 || !/<\/(html|script|body|div)>\s*$/i.test(t) || !/<title>/i.test(t)) throw new Error('bad page ' + n); writeFileSync(join(out, 'pages', n), t); versions.push('page ' + n + ' md5 ' + createHash('md5').update(t).digest('hex'));
 }
 writeFileSync(join(out, 'VERSIONS.txt'), 'fetched ' + new Date().toISOString() + '\n' + versions.join('\n') + '\n');
 rmSync(tmp, { recursive: true, force: true });
