@@ -1,6 +1,6 @@
 // Local Mirror — اختبار كامل للبرنامج المبني (SmartManagerMirror.exe) على سحابة وهمية (fake_cloud.cjs — بيانات مخترعة، عمره ما بيلمس القاعدة الحقيقية)
 //   node e2e_app.cjs --app <فولدر البرنامج> --cloud http://127.0.0.1:19900 --fake "<أمر تشغيل السحابة الوهمية>" --rest "<أمر PostgREST السحابة الوهمية>" --rest-config <mirror.json> --delta "<أمر فرق اليوم>" --shots <فولدر> --backup <فولدر النسخ> [--driver x.cjs] [--no-webview]
-// الخطوات: أول تشغيل (كلمة سر غلط ثم صح) ⇒ initdb + أول مزامنة ⇒ الواجهة بالمتصفح ⇒ رفض الكتابة ⇒ فرق يوم ⇒ نسخة ⇒ استرجاع + تبديل ⇒ WebView2 أونلاين/أوفلاين ⇒ خروج نضيف ⇒ فتح تاني من غير نت ⇒ خروج
+// الخطوات: أول تشغيل (كلمة سر غلط ثم صح) ⇒ initdb + أول مزامنة (+ اختصارات سطح المكتب) ⇒ الواجهة بالمتصفح ⇒ رفض الكتابة ⇒ فرق يوم ⇒ نسخة ⇒ استرجاع + تبديل ⇒ WebView2 أونلاين/أوفلاين ⇒ خروج نضيف ⇒ فتح تاني من غير نت ⇒ خروج ⇒ (0.3.4) تشغيل --app: نافذة البرنامج مباشرة ⇒ خروج
 const { spawn, spawnSync } = require('node:child_process'), fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
 const arg = (n, d) => { const i = process.argv.indexOf('--' + n); return i > 0 ? process.argv[i + 1] : d; }, has = n => process.argv.includes('--' + n);
 const app = arg('app'), cloud = arg('cloud'), shots = arg('shots'), backup = arg('backup'), log = path.join(app, 'mirror.log'), GW = 'http://127.0.0.1:18766', USER = 'mirror_test', PW = 'mirror123';
@@ -12,7 +12,7 @@ function psDriver() {
   const p = spawn('pwsh', ['-NoProfile', '-File', path.join(__dirname, 'e2e_ui.ps1')], { stdio: ['pipe', 'pipe', 'inherit'] }); let buf = '', q = [];
   p.stdout.on('data', d => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { const l = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (l && q.length) q.shift()(l); } });
   const run = o => new Promise((res, rej) => { q.push(l => l.startsWith('OK') ? res(l.slice(3)) : rej(new Error(JSON.stringify(o.op) + ' ' + l))); p.stdin.write(JSON.stringify(o) + '\n'); });
-  return { launch: () => spawn(path.join(app, 'SmartManagerMirror.exe'), [], { cwd: app, detached: true, stdio: 'ignore', env: { ...process.env, SMM_CONFIG: '', WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=9222' } }).unref(),
+  return { launch: (args = []) => spawn(path.join(app, 'SmartManagerMirror.exe'), args, { cwd: app, detached: true, stdio: 'ignore', env: { ...process.env, SMM_CONFIG: '', WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=9222' } }).unref(),
     // السحابة الوهمية بتشغّل postgres من dist\mirror ⇒ مستبعدة
     procs: () => spawnSync('pwsh', ['-NoProfile', '-Command', "Get-CimInstance Win32_Process | Where-Object { $_.Name -match '^(SmartManagerMirror|postgrest|postgres|pg_ctl|msedgewebview2)\\.exe$' -and $_.ExecutablePath -notmatch 'dist.mirror' } | ForEach-Object { $_.Name }"], { encoding: 'utf8' }).stdout.trim().split(/\s+/).filter(Boolean),
     fill: (id, v) => run({ op: 'fill', id, v }), click: name => run({ op: 'click', name }), msg: btn => run({ op: 'msg', btn }), file: v => run({ op: 'file', v }), clickat: name => run({ op: 'clickat', name }), has: async (name, sec) => (await run({ op: 'has', name, sec })) === 'True',
@@ -27,6 +27,13 @@ const stopFake = () => { if (!fake) return; if (process.platform === 'win32') sp
 const smoke = tag => { const r = spawnSync(process.execPath, [path.join(__dirname, 'smoke.cjs'), GW, USER, PW], { encoding: 'utf8', env: { ...process.env, SMOKE_OUT: path.join(shots, tag) }, timeout: 240000 }); return [r.status === 0, r.status === 0 ? 'الدخول وفتح الصفحة بس — دوال الشاشات نفسها مش موجودة في السحابة الصغيرة' : (r.stderr || '').slice(-400)]; };
 const security = () => { const pr = JSON.parse(fs.readFileSync(path.join(app, 'mirror.json'), 'utf8').replace(/^\uFEFF/, '')), port = pr.postgrestPort || pr.PostgrestPort || 3001; const r = spawnSync(process.execPath, [path.join(__dirname, 'security.cjs'), '--gw', GW, '--pgrst', String(port), '--user', USER, '--pass', PW], { encoding: 'utf8', timeout: 60000 }); console.log(r.stdout.replace(/^/gm, '    ')); return [r.status === 0, (r.stdout.match(/^✖.*/gm) || [(r.stderr || '').slice(-300)]).join(' | ').slice(0, 400)]; };
 async function rpc(fn, body, tok) { const r = await fetch(GW + '/rest/v1/' + fn, { method: 'POST', headers: { 'content-type': 'application/json', ...(tok ? { Authorization: 'Bearer ' + tok } : {}) }, body: JSON.stringify(body) }); return [r.status, await r.text()]; }
+// CDP خام على WebView2 (من غير connectOverCDP: بيطلب أوامر سياقات مش موجودة في WebView2)
+const CDP = 'http://127.0.0.1:9222'; let last = '';
+const pg = async () => { try { const l = await (await fetch(CDP + '/json/list', { signal: AbortSignal.timeout(4000) })).json(); return l.find(p => p.type === 'page' && p.url.startsWith('http')) || null; } catch (e) { last = String(e.cause || e); return null; } };
+const js = (p, x) => new Promise((res, rej) => { const w = new WebSocket(p.webSocketDebuggerUrl), t = setTimeout(() => { w.close(); rej(new Error('cdp timeout')); }, 8000); w.onopen = () => w.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: x, returnByValue: true } })); w.onmessage = m => { const d = JSON.parse(m.data); if (d.id === 1) { clearTimeout(t); w.close(); res(d.result && d.result.result && d.result.result.value); } }; w.onerror = () => { clearTimeout(t); rej(new Error('cdp ws')); }; });
+const until = async (f, sec) => { for (let i = 0; i < sec; i++) { const p = await pg(); if (p && f(p)) return p; await sleep(1000); } return null; };
+const loginVisible = async (p, sec) => { let vis = false; for (let i = 0; p && i < sec && !vis; i++) { vis = await js(await pg() || p, "(()=>{const e=document.querySelector('#loginUsername');return !!e&&e.offsetParent!==null})()").catch(() => false); if (!vis) await sleep(1000); } return vis; };
+const smmProcs = () => ui.procs().filter(x => /^SmartManagerMirror/i.test(x));
 async function exitApp(tag) { await ui.click('خروج'); await sleep(1500); await ui.shot(tag); await ui.msg('yes'); const t = Date.now(); let left = ['?']; while (Date.now() - t < 60000) { left = ui.procs(); if (!left.length) break; await sleep(1000); } ok('خروج نضيف من غير عمليات فاضلة (' + tag + ')', !left.length, left.join(',') || Math.round((Date.now() - t) / 1000) + ' ث'); }
 
 (async () => {
@@ -36,6 +43,12 @@ async function exitApp(tag) { await ui.click('خروج'); await sleep(1500); awa
   await ui.fill('pw', PW); await ui.shot('03-first-run-filled'); await ui.click('ابدأ');
   await waitLog(/التجهيز خلص/, 60); await waitLog(/Postgres شغال على/, 180); await sleep(1500); await ui.shot('04-first-sync');
   await waitLog(/أول مزامنة خلصت/, 600); ok('أول تشغيل: initdb + البنية + أول مزامنة', true, (/بذرة المخطط.*/.exec(readLog()) || [''])[0]);
+  if (process.platform === 'win32') {   // (0.3.4) بعد أول مزامنة: اختصارين على سطح المكتب — «Smart Manager» (--app) و«إعدادات Smart Manager»
+    await waitLog(/اختصارات سطح المكتب/, 60); const desk = path.join(process.env.USERPROFILE || '', 'Desktop'), lnks = ['Smart Manager.lnk', 'إعدادات Smart Manager.lnk'].map(f => fs.existsSync(path.join(desk, f)));
+    ok('اختصارات سطح المكتب (البرنامج + الإعدادات)', lnks.every(Boolean), lnks.join(','));
+    const r = spawnSync('pwsh', ['-NoProfile', '-Command', "$w = New-Object -ComObject WScript.Shell; foreach ($f in 'Smart Manager.lnk', 'إعدادات Smart Manager.lnk') { $s = $w.CreateShortcut((Join-Path '" + desk.replace(/'/g, "''") + "' $f)); $s.TargetPath + ' ' + $s.Arguments + ' | ' + $s.IconLocation }"], { encoding: 'utf8' }); const ls = r.stdout.trim().split(/\r?\n/);
+    ok('اختصار Smart Manager ⇒ exe --app · الإعدادات ⇒ exe بأيقونة الترس', /SmartManagerMirror\.exe --app \| .*SmartManagerMirror\.exe,0/.test(ls[0] || '') && /SmartManagerMirror\.exe  \| .*settings\.ico,0/.test(ls[1] || ''), ls.join(' // '));
+  }
   await waitLog(/النسخة اليومية ✓ .*/, 180); await sleep(3000); await ui.shot('05-main-window');
   ok('الواجهة بالمتصفح من البوابة + دخول محلي', ...smoke('browser'));
   const [, lg] = await rpc('rpc/app_login', { p_user: USER, p_hash: crypto.createHash('sha256').update(PW).digest('hex') }), tok = (JSON.parse(lg).token || '');
@@ -53,22 +66,28 @@ async function exitApp(tag) { await ui.click('خروج'); await sleep(1500); awa
   n = readLog().length; await sleep(1000); await ui.click('مزامنة الآن'); ok('بعد الاسترجاع: فرق اليوم اتعوّض', await waitLog(/المزامنة ✓ .* 1 يوم فرق.*/, 90, n)); ok('الصفوف اتعوّضت صح', await phone(7) === '0111111111' && await phone(9) === '' && await phone(5001) === '0122222222'); ok('الواجهة شغالة على القاعدة المسترجعة', ...smoke('browser-restored'));
   let wvErr = null;
   if (!has('no-webview')) try {
-    // CDP خام (من غير connectOverCDP: بيطلب أوامر سياقات مش موجودة في WebView2)
-    await ui.click('فتح البرنامج (النسخة المحلية)'); let last = ''; const CDP = 'http://127.0.0.1:9222';
-    const pg = async () => { try { const l = await (await fetch(CDP + '/json/list', { signal: AbortSignal.timeout(4000) })).json(); return l.find(p => p.type === 'page' && p.url.startsWith('http')) || null; } catch (e) { last = String(e.cause || e); return null; } };
-    const js = (p, x) => new Promise((res, rej) => { const w = new WebSocket(p.webSocketDebuggerUrl), t = setTimeout(() => { w.close(); rej(new Error('cdp timeout')); }, 8000); w.onopen = () => w.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: x, returnByValue: true } })); w.onmessage = m => { const d = JSON.parse(m.data); if (d.id === 1) { clearTimeout(t); w.close(); res(d.result && d.result.result && d.result.result.value); } }; w.onerror = () => { clearTimeout(t); rej(new Error('cdp ws')); }; });
-    const until = async (f, sec) => { for (let i = 0; i < sec; i++) { const p = await pg(); if (p && f(p)) return p; await sleep(1000); } return null; };
+    await ui.click('فتح البرنامج (النسخة المحلية)');
     const p1 = await until(() => true, 40);
     if (!p1) console.log('تشخيص WebView2: ' + last + ' · ' + spawnSync('pwsh', ['-NoProfile', '-Command', "Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" | Where-Object { $_.CommandLine -notmatch '--type=' } | ForEach-Object { $_.CommandLine }; netstat -ano | Select-String 9222"], { encoding: 'utf8' }).stdout.slice(0, 1500));
     ok('WebView2 اشتغل', !!p1); ok('متصل ⇒ صفحة البرنامج الأونلاين', !!await until(p => p.url.startsWith(cloud + '/umrah'), 20)); await ui.shot('07-window-online');
     stopFake(); ok('الشريط بيقول النت مقطوع', await ui.has('النت مقطوع', 90)); await ui.shot('08-window-net-lost'); await ui.clickat('النت مقطوع');
-    const p2 = await until(p => p.url.startsWith(GW), 60); let vis = false; for (let i = 0; p2 && i < 60 && !vis; i++) { vis = await js(await pg() || p2, "(()=>{const e=document.querySelector('#loginUsername');return !!e&&e.offsetParent!==null})()").catch(() => false); if (!vis) await sleep(1000); }
+    const p2 = await until(p => p.url.startsWith(GW), 60); const vis = await loginVisible(p2, 60);
     ok('أوفلاين ⇒ الشاشة المحلية جوه نافذة البرنامج', vis, p2 && p2.url); await sleep(1500); await ui.shot('09-window-offline');
   } catch (e) { wvErr = e; console.error('✖ (نكمّل الباقي) ' + e.message); await ui.shot('99-webview').catch(() => { }); }
   stopFake();
   await exitApp('10-exit');
   n = readLog().length; ui.launch(); await waitLog(/البوابة شغالة/, 120, n); await sleep(4000); await ui.shot('11-reopened-offline'); ok('فتح تاني من غير نت: الواجهة والدخول شغالين', ...smoke('browser-offline')); ok('القفل ثابت أوفلاين', ...security()); ok('من غير إعادة تجهيز', !/initdb|التجهيز خلص|ملفات الترحيل/.test(readLog(n)));
   await exitApp('12-exit2');
+  if (!has('no-webview')) try {
+    // (0.3.4) أيقونة «Smart Manager» (--app): مفيش لوحة حالة — «جارٍ التشغيل…» ثم نافذة البرنامج بشاشة الدخول (أوفلاين ⇒ المحلي)
+    n = readLog().length; ui.launch(['--app']); await sleep(2500); await ui.shot('13-app-splash');
+    await waitLog(/البوابة شغالة/, 120, n); ok('--app: نافذة البرنامج اتفتحت لوحدها', await ui.has('Smart Manager Pro', 90));
+    const p3 = await until(p => p.url.startsWith(GW), 60); ok('--app: شاشة الدخول جوه النافذة', await loginVisible(p3, 60), p3 && p3.url); await sleep(1000); await ui.shot('14-app-mode');
+    console.log('    لوحة الحالة ظاهرة؟ ' + (await ui.has('سجل التشغيل', 2)) + ' (المفروض False)');
+    ui.launch(['--app']); await sleep(5000); const smm = smmProcs(); ok('--app مرتين ⇒ نفس النسخة (عملية واحدة)', smm.length === 1, smm.length + ' عملية');
+    ui.launch([]); ok('أيقونة الإعدادات والبرنامج شغال ⇒ لوحة الحالة', await ui.has('سجل التشغيل', 30)); await sleep(1000); await ui.shot('15-settings-over-app');
+    await exitApp('16-exit-app');
+  } catch (e) { wvErr = wvErr || e; console.error('✖ (وضع --app) ' + e.message); await ui.shot('99-app-mode').catch(() => { }); try { if (smmProcs().length) await exitApp('99-exit-app'); } catch { } }
   const secret = /eyJ[A-Za-z0-9_-]{10,}\.|mirror123/.exec(readLog()); ok('السجل من غير أسرار', !secret);
   if (wvErr) throw wvErr;
 })().then(() => 0, async e => { console.error('✖ ' + (e.stack || e)); try { if (ui.texts) console.error('المكتوب على الشاشة: ' + (await ui.texts()).slice(0, 1500)); } catch { } try { await ui.shot('99-failure'); } catch { } return 1; }).then(async c => { stopFake(); if (rest) { fake = rest; stopFake(); } ui.end && ui.end(); fs.writeFileSync(path.join(shots, 'results.json'), JSON.stringify(results, null, 1)); try { fs.copyFileSync(log, path.join(shots, 'mirror.log')); } catch { } console.log((c ? 'E2E FAIL' : 'E2E OK') + ' — ' + results.filter(r => r[1]).length + ' فحص نجح'); process.exit(c); });

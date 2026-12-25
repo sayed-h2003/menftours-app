@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V4.954  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V4.956  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -16541,7 +16541,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "4.954";
+var CLIENT_APP_VERSION = "4.956";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -64782,6 +64782,7 @@ var BMTF_ERR_ = { off: 'زر التحويل موقوف (bm_tf)', 'dry-off': 'ا�
   // (930 · bmsub) التقديم من الشاشة
   'admin-only': 'التقديم إلى البنك للمدير فقط', cap: 'المبلغ أكبر من الحد المسموح للتقديم من البرنامج', 'review-mismatch': 'شاشة المراجعة في البنك مختلفة عن الطلب — تم الرجوع بدون تأكيد',
   'review-not-found': 'لم تظهر شاشة المراجعة بعد «استمر» — لم يُقدَّم الطلب', 'sync-busy': 'المزامنة جارية بنفس حساب الدخول — انتظر دقائق وأعد المحاولة (لم يُقدَّم الطلب)', 'continue-invalid': 'يُظهر البنك خانة ناقصة بعد «استمر» — لم يُقدَّم الطلب', 'continue-msg': 'أظهر البنك رسالة بعد «استمر» — لم يُقدَّم الطلب', 'continue-no-effect': 'لم يستجب البنك لزر «استمر» (لا طلب ولا رسالة) حتى بعد محاولة ثانية — لم يُقدَّم الطلب', 'no-otp-field': 'لم تظهر خانة الرمز بعد «تأكيد» — لم يُقدَّم الطلب', 'bank-reject': 'رفض البنك (غالباً الرمز غير صحيح) — لم يُقدَّم الطلب',
+  'reject-unsure': 'رد البنك برفض، لكن تعذّر التأكد من قوائم البنك أن التحويل لم يُسجَّل — راجع موقع البنك أولاً ولا تُنشئ طلباً جديداً قبلها', 'double-match': 'ظهر في قائمة البنك أكثر من تحويل جديد بنفس المبلغ والمستفيد — راجع موقع البنك فوراً قبل التصريح', 'no-result': 'لم تظهر نتيجة واضحة من البنك — راجع موقع البنك أولاً ولا تُنشئ طلباً جديداً قبلها', 'bank-http-0': 'انقطع الاتصال بعد إرسال الطلب ولم يصل رد من البنك — راجع موقع البنك أولاً ولا تُنشئ طلباً جديداً قبلها',
   // (943 · 778) المستفيدين المحليين
   'benef-local-off': 'قائمة المستفيدين المسجلين على البرنامج فقط موقوفة', 'benef-inactive': 'المستفيد موقوف', 'benef-linked': 'أصبح المستفيد مسجّلاً في البنك — استخدم المسجّل من القائمة', 'benef-changed': 'تغيّرت بيانات المستفيد — يتطلب موافقة جديدة', 'benef-not-yours': 'التعديل لصاحب الإضافة أو المدير فقط',
   'benef-name': 'اكتب اسم المستفيد (3 حروف على الأقل)', 'benef-bank-list': 'اختر البنك من القائمة', 'iban-bank-pick': 'رقم الآيبان يخص بنكًا آخر غير البنك المختار', 'reason-req': 'سبب التحويل إجباري عند التحويل إلى بنك آخر', 'reason-long': 'سبب التحويل يجب ألا يزيد على 100 حرف', 'benef-bank': 'اكتب اسم البنك', 'iban-format': 'يجب أن يبدأ الآيبان المصري بـEG يليه 27 رقماً', 'iban-check': 'في الآيبان رقم خاطئ (رقم التحقق غير مطابق) — راجعه', 'iban-bank': 'هذا الآيبان لا يتبع نوع البنك المختار', 'acct-format': 'رقم الحساب غير صحيح',
@@ -64802,7 +64803,7 @@ function bmtfErr_(e) { e = String(e || '').replace(/^((?:stop:|job:)?)dry-(benef
   if (bn) return bn[1] === 'none' ? 'لم تعرض شاشة المراجعة في البنك اسم صاحب الحساب، لذلك لا يمكن التأكد من أن الحساب يخص هذا المستفيد — تم الرجوع دون تأكيد ولم يتم تحويل أي مبلغ.'
     : (bn[2] ? 'البنك كاتب إن صاحب الحساب اسمه «' + bn[2].replace(/\d{4,}/g, '#') + '»، وهو مختلف عن الاسم المسجّل في البرنامج' : 'اسم صاحب الحساب في البنك مختلف عن الاسم المسجّل في البرنامج') + ' — لم يتم تحويل أي مبلغ. راجع رقم الحساب مع المستفيد؛ وإذا كان صحيحاً فعدّل الاسم في «📒 مستفيدين مسجلين على البرنامج فقط» ووافق عليه.';
   if (k === 'account-changed') return /:unread/.test(e) ? 'تعذّرت قراءة الحساب الذي سيُخصم منه في شاشة البنك قبل «استمر» — تم التوقف ولم يتم تحويل أي مبلغ.' : /:same/.test(e) ? 'للشركة حسابان بنفس آخر 4 أرقام ولا يتضح من أيهما سيُخصم — تم التوقف ولم يتم تحويل أي مبلغ.' : 'غيّرت شاشة البنك الحساب الذي سيُخصم منه إلى حساب آخر غير المختار — تم التوقف قبل «استمر» ولم يتم تحويل أي مبلغ. أعد المحاولة، وإذا تكرر ذلك فأبلغ الدعم.';
-  if (k === 'review-mismatch') e = e.replace('benef-not-full', 'رقم حساب المستفيد غير ظاهر بالكامل أو مختلف').replace('benef-other', 'يوجد رقم حساب غير معروف').replace('acct-other', 'يوجد حساب آخر للشركة').replace('benef-name', 'اسم صاحب الحساب مختلف أو غير ظاهر'); if (k === 'bank-reject' && e.indexOf(':') > 0) return BMTF_ERR_[k] + ' — رسالة البنك: ' + e.slice(e.indexOf(':') + 1); if (k === 'review-mismatch' && e.indexOf(':') > 0) return BMTF_ERR_[k] + ' (' + e.slice(e.indexOf(':') + 1).replace(/amount/, 'المبلغ').replace(/acct/, 'الحساب').replace(/benef/, 'المستفيد').replace(/total/, 'الإجمالي').replace(/fee-by/, 'من يدفع العمولة').replace(/mode/, 'نوع التحويل').replace(/fees/, 'العمولة غير ظاهرة').replace(/bank/, 'بنك المستفيد') + ')'; if (/^(form-not-ready|continue-msg|continue-invalid)$/.test(k)) { var bs = e.replace(/^(stop:|job:)/, ''); bs = bs.indexOf(':') > 0 ? bs.slice(bs.indexOf(':') + 1) : ''; if (/[\u0600-\u06FF]{3}/.test(bs)) return BMTF_ERR_[k] + ' — رسالة البنك: «' + bs + '»'; } return BMTF_ERR_[e] || BMTF_ERR_[k] || e || 'خطأ'; }
+  if (k === 'review-mismatch') e = e.replace('benef-not-full', 'رقم حساب المستفيد غير ظاهر بالكامل أو مختلف').replace('benef-other', 'يوجد رقم حساب غير معروف').replace('acct-other', 'يوجد حساب آخر للشركة').replace('benef-name', 'اسم صاحب الحساب مختلف أو غير ظاهر'); if (/^(bank-reject|reject-unsure)$/.test(k) && e.indexOf(':') > 0) return BMTF_ERR_[k] + ' — رسالة البنك: ' + e.slice(e.indexOf(':') + 1); if (k === 'review-mismatch' && e.indexOf(':') > 0) return BMTF_ERR_[k] + ' (' + e.slice(e.indexOf(':') + 1).replace(/amount/, 'المبلغ').replace(/acct/, 'الحساب').replace(/benef/, 'المستفيد').replace(/total/, 'الإجمالي').replace(/fee-by/, 'من يدفع العمولة').replace(/mode/, 'نوع التحويل').replace(/fees/, 'العمولة غير ظاهرة').replace(/bank/, 'بنك المستفيد') + ')'; if (/^(form-not-ready|continue-msg|continue-invalid)$/.test(k)) { var bs = e.replace(/^(stop:|job:)/, ''); bs = bs.indexOf(':') > 0 ? bs.slice(bs.indexOf(':') + 1) : ''; if (/[\u0600-\u06FF]{3}/.test(bs)) return BMTF_ERR_[k] + ' — رسالة البنك: «' + bs + '»'; } return BMTF_ERR_[e] || BMTF_ERR_[k] || e || 'خطأ'; }
 function bmtfMoney_(n, c) { var v = Number(n); return (isFinite(v) ? v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '—') + ' ' + (c || ''); }
 /* 🔢 (V4.948 · 791) أرقام الحسابات والآيبان كاملة (لو القاعدة بعتتها)، وإلا آخر 4. الإيقاف: localStorage.v948_off_bmno='1' */
 function bmNoOn_() { try { return localStorage.getItem('v948_off_bmno') !== '1'; } catch (e) { return true; } }
@@ -64820,7 +64821,7 @@ function bmtfLoad_(cb) {
 function bmtfBenLoad_(cb) {
   vzMasarRpc_('bm_benef_list', {}, function (res, why) {
     BMTF.ben = res && res.ok === true ? res : { rows: [], err: why || (res && res.err) || 'تعذّر' };
-    if (cb) cb(); else if (BMX.tab === 'tf') bmxRender_();
+    bmadLoad_(function () { if (cb) cb(); else if (BMX.tab === 'tf') bmxRender_(); });   // (840)
   });
 }
 /* 📄 (V4.941 · bmpg941) طلب المالك 23/12: تحويلات البنوك على دفعات — 10/20/50/100/200 (الافتراضي 10) · الأحدث الأول (بوقت الإنشاء) · شريط تحت الجدول «عرض 1–10 من N» + السابق/التالي + اختيار الحجم
@@ -64943,7 +64944,7 @@ function bmtfHtml_() {
       }
       act += bmrpBtn_(r, ' ');   // (V4.954 · bnk954)
       if (adm && bmdryOn_() && /^(draft|failed)$/.test(r.st)) act += ' <button class="btn btn-sm btn-outline-info py-0" onclick="bmdryGo_(' + Number(r.id) + ')" title="يفتح شاشة التحويل في البنك بمستخدم Maker ويملأ البيانات ويتوقف قبل زر التأكيد — بدون تقديم أو OTP">🧪 تجربة جافة</button>';
-      return '<tr><td>' + Number(r.id) + '</td><td><b>' + E(r.nick || '') + '</b> <span dir="ltr">' + E(bmNo_(r.b_no, r.b_tail)) + '</span><div class="text-muted">' + E(r.kind === 'ibm' ? 'داخل بنك مصر' : 'بنك محلي (غير بنك مصر)') + (bmmdOn_() && r.mode ? ' · <span class="bmmd-t">' + BMMD_T_[r.mode] + '</span>' : '') + ' · ' + E(r.bank || '') + (r.src === 'local' ? ' · 📒 غير مسجّل في البنك' : '') + (r.benef_ok === false && r.st === 'draft' ? ' · <span class="text-danger">' + E('المستفيد غير جاهز') + '</span>' : '') + '</div></td>'
+      return '<tr><td>' + Number(r.id) + '</td><td><b>' + E(r.nick || '') + '</b> <span dir="ltr">' + E(bmNo_(r.b_no, r.b_tail)) + '</span><div class="text-muted">' + E(r.kind === 'own' ? '↔️ بين حسابات الشركة' : r.kind === 'ibm' ? 'داخل بنك مصر' : 'بنك محلي (غير بنك مصر)') + (bmmdOn_() && r.mode ? ' · <span class="bmmd-t">' + BMMD_T_[r.mode] + '</span>' : '') + ' · ' + E(r.bank || '') + (r.src === 'local' ? ' · 📒 غير مسجّل في البنك' : '') + (r.benef_ok === false && r.st === 'draft' ? ' · <span class="text-danger">' + E('المستفيد غير جاهز') + '</span>' : '') + '</div></td>'
         + '<td><span dir="ltr">' + E(bmNo_(r.from_no, r.from_tail)) + '</span><div class="text-muted">' + E(co(r.login_id)) + '</div></td><td dir="ltr" class="fw-bold">' + E(bmtfMoney_(r.amount, r.cur)) + (bmrvOn_() && bmrvNum_(r.fees) != null ? '<div class="text-muted fw-normal bmrv-lf" dir="rtl">العمولة: ' + bmrvM_(r.fees, '') + (r.fee_by === 'benef' ? ' على المستفيد' : '') + '</div>' : '') + '</td>'
         + '<td><span style="color:' + s[1] + ';font-weight:700">' + E(s[0]) + '</span>' + (r.err && /failed|unknown/.test(r.st) ? '<div class="text-muted"' + (/benef-name:|account-changed/.test(r.err) ? ' style="min-width:210px"' : '') + '>' + E(bmtfErr_(r.err)) + bmmdHint_(r) + '</div>' : '') + (r.ref ? '<div class="text-muted">مرجع البنك: <span dir="ltr">' + E(r.ref) + '</span></div>' : '') + (adm && bmdryOn_() && r.dry && r.dry.job ? bmdryRowHtml_(r.dry) : '') + '</td>'
         + '<td>' + E(r.by || '') + '<div class="text-muted">' + E(bmAt_(r.at)) + '</div></td><td class="text-nowrap">' + act + '</td></tr>';
@@ -65001,19 +65002,19 @@ function bmnbHtml_() {
   if (!B) return '<div class="bx-card text-muted">⏳ جارٍ التحميل…</div>';
   var AP = { pending: ['⏳ بانتظار موافقة المدير', '#d97706'], approved: ['✔ معتمد', '#16a34a'], blocked: ['⛔ محظور', '#dc2626'] };
   var co = function (id) { var L = (BMB.d && BMB.d.logins) || []; if (L.length < 2) return ''; var l = L.filter(function (x) { return String(x.id) === String(id); })[0]; return l ? (l.label || '') : ''; };
-  return '<div class="bx-card mb-2"><div class="d-flex flex-wrap gap-2 align-items-center"><b>📒 مستفيدين على البرنامج</b><span class="small text-muted">غير مسجّلين في قائمة البنك — كل مستفيد يتطلب موافقة المدير قبل أي تحويل</span><button class="btn btn-sm btn-success ms-auto" id="bmnbAdd" onclick="bmnbForm_(0)">➕ مستفيد جديد</button></div></div>'
+  return '<div class="bx-card mb-2"><div class="d-flex flex-wrap gap-2 align-items-center"><b>📒 مستفيدين على البرنامج</b><span class="small text-muted">غير مسجّلين في قائمة البنك — كل مستفيد يتطلب موافقة المدير قبل أي تحويل</span><button class="btn btn-sm btn-success ms-auto" id="bmnbAdd" onclick="BMAD.next=0;bmnbForm_(0)">➕ مستفيد جديد</button></div></div>' + bmadHtml_()
     + (!rows.length ? '<div class="bx-card text-muted">لا يوجد مستفيدون مسجلون على البرنامج فقط بعد.</div>'
     : '<div class="table-responsive"><table id="bmnbTbl" class="table table-sm align-middle small mb-0"><thead><tr><th>المستفيد</th><th>البنك</th><th>الحساب</th><th>الحالة</th><th></th></tr></thead><tbody>' + rows.map(function (b) {
       var id = Number(b.id), a = AP[b.appr] || [b.appr, '#64748b'], can = adm || b.mine, h = [];
       if (adm && !b.linked && b.active && b.appr !== 'approved') h.push('<button class="btn btn-sm btn-success py-0" onclick="bmnbReview_(' + id + ')">🔎 مراجعة وموافقة</button>');
       if (can && !b.linked) h.push('<button class="btn btn-sm btn-outline-primary py-0" onclick="bmnbForm_(' + id + ')">✏️ تعديل</button>');
       if (adm && b.appr !== 'blocked') h.push('<button class="btn btn-sm btn-outline-danger py-0" onclick="bmnbBlock_(' + id + ')">⛔ حظر</button>');
-      if (!b.linked && b.active && b.appr === 'approved') h.push('<button class="btn btn-sm btn-outline-secondary py-0" onclick="bmnbBank_(' + id + ')">🏦 ' + (b.add_req ? 'مطلوب إضافته للبنك' : 'إضافته للبنك') + '</button>');
+      if (!b.linked && b.active && b.appr === 'approved') h.push(bmadOn_() ? bmadBtn_(b) : '<button class="btn btn-sm btn-outline-secondary py-0" onclick="bmnbBank_(' + id + ')">🏦 ' + (b.add_req ? 'مطلوب إضافته للبنك' : 'إضافته للبنك') + '</button>');
       return '<tr data-nid="' + id + '"' + (b.active && !b.linked ? '' : ' style="opacity:.6"') + '><td><b>' + E(b.nick || b.name || '') + '</b>' + (b.nick ? '<div class="text-muted" dir="auto">' + E(b.name || '') + '</div>' : '') + (b.notes ? '<div class="text-muted">📝 ' + E(b.notes) + '</div>' : '') + (co(b.login_id) ? '<div class="text-muted">' + E(co(b.login_id)) + '</div>' : '') + '</td>'
         + '<td>' + E(b.bank || '') + '<div class="text-muted">' + (b.kind === 'ibm' ? 'داخل بنك مصر' : 'بنك محلي (غير بنك مصر)') + '</div></td><td class="text-nowrap"><span dir="ltr">' + E(bmNo_(b.no, b.tail)) + '</span><div class="text-muted">' + (b.iban ? 'آيبان' : 'رقم حساب') + '</div></td>'
         + '<td><span style="color:' + a[1] + ';font-weight:700">' + E(a[0]) + '</span>' + (b.chg ? '<div class="text-danger">تغيّرت بياناته بعد الموافقة</div>' : '') + (b.active ? '' : '<div class="text-muted">⏸ موقوف</div>')
           + (b.linked ? '<div class="text-success">🔗 أصبح مسجّلاً في البنك — استخدم المسجّل</div>' : b.maybe ? '<div class="text-warning">⚠️ يوجد رقم مطابق في قائمة البنك — راجعه</div>' : '')
-          + (b.kind === 'ach' ? bmmdLocSt_(b) : '') + '<div class="text-muted">أضافه ' + E(b.cby || '') + (b.by ? ' · ' + E(b.by) + ' ' + E(bmAt_(b.at)) : '') + '</div></td>'
+          + (b.kind === 'ach' ? bmmdLocSt_(b) : '') + bmadLine_(b) + '<div class="text-muted">أضافه ' + E(b.cby || '') + (b.by ? ' · ' + E(b.by) + ' ' + E(bmAt_(b.at)) : '') + '</div></td>'
         + '<td><div class="d-flex flex-wrap gap-1">' + h.join('') + '</div></td></tr>';
     }).join('') + '</tbody></table></div>');
 }
@@ -65069,7 +65070,7 @@ function bmnbSave_(id) {
   vzMasarRpc_('bm_benef_local_save', { p: p }, function (res, why) {
     bt.disabled = false; delete bt.dataset.lastGuardedClick;
     if (!res || res.ok !== true) { msg.innerHTML = '<span class="text-danger">' + vzEsc(bmtfErr_(why || (res && res.err))) + '</span>'; return; }
-    showToast(res.same ? 'البيانات نفسها — لا يوجد تغيير' : res.appr === 'pending' ? 'تم الحفظ ✓ — بانتظار موافقة المدير' : 'تم الحفظ ✓'); bmtfClose_(); BMTF.view = 'local'; bmtfBenLoad_();
+    showToast(res.same ? 'البيانات نفسها — لا يوجد تغيير' : res.appr === 'pending' ? 'تم الحفظ ✓ — بانتظار موافقة المدير' : 'تم الحفظ ✓'); bmtfClose_(); BMTF.view = 'local'; if (!id && bmadSaved_(res)) return; bmtfBenLoad_();
   });
 }
 function bmnbReview_(id) {
@@ -65088,7 +65089,7 @@ function bmnbBlock_(id) { if (confirm('هل تريد حظر هذا المستف�
 function bmnbAppr_(id, ok) {
   vzMasarRpc_('bm_benef_local_appr', { p_id: id, p_ok: !!ok, p_fp: ok ? String(BMTF.nbFp || '') : '' }, function (res, why) {
     if (!res || res.ok !== true) { showToast('تعذّر: ' + bmtfErr_(why || (res && res.err)), true); return; }
-    BMTF.nbFp = ''; showToast(ok ? '✔ تمت الموافقة على المستفيد' : '⛔ محظور'); bmtfClose_(); bmtfBenLoad_();
+    BMTF.nbFp = ''; showToast(ok ? '✔ تمت الموافقة على المستفيد' : '⛔ محظور'); bmtfClose_(); if (ok && BMAD.after === Number(id)) { BMAD.after = 0; bmtfBenLoad_(function () { bmxRender_(); bmadReq_(id); }); return; } bmtfBenLoad_();
   });
 }
 function bmnbBank_(id) {
@@ -65196,7 +65197,7 @@ function bmdryRowHtml_(d) {
   return '<div class="text-muted">🧪 آخر تجربة جافة: ' + E(BMDRY_ST_[d.st] || d.st || '') + (d.at ? ' · ' + E(bmAt_(d.at)) : '') + ' <a href="#" onclick="bmdryShow_(' + Number(d.job) + ');return false">النتيجة</a></div>';
 }
 function bmdryGo_(id) {
-  var r = bmtfRow_(id); if (!r) return;
+  var r = bmtfRow_(id); if (!r) return; if (r.kind === 'own') return bmownDry_(id);
   if (!confirm('🧪 تجربة جافة للطلب #' + Number(id) + ' (' + (r.kind === 'ibm' ? 'داخل بنك مصر' : 'بنك محلي (غير بنك مصر)') + ')\n\nسيدخل البرنامج إلى البنك بمستخدم Maker، ويفتح شاشة التحويل، ويختار الحساب والمستفيد ويكتب المبلغ والوصف — ' + (r.kind === 'ach' && BMTF.d && BMTF.d.ach_new_dry != null && (r.src === 'local' || r.mode === 'instant') ? 'ثم يضغط «استمر» ويقرأ شاشة المراجعة ويطابقها بالطلب، ويتوقف قبل زر «تنفيذ التحويل».' : 'ثم يتوقف قبل زر التأكيد.') + '\nلا يتم تقديم ولا طلب رمز OTP، ولن تتغيّر حالة الطلب. لا تفتح موقع البنك بمستخدم الـMaker نفسه وقت التجربة.\n\nأكمل؟')) return;
   var m = document.getElementById('bmtfMsg'); if (m) m.innerHTML = '<span class="text-muted">⏳ جارٍ طلب التجربة الجافة…</span>';
   bmtfEdge_({ tx: id, dry: true }, function (j) {
@@ -65288,6 +65289,7 @@ var BMRP_WHY_ = { none: 'لم نجد هذا المستفيد في قائمتنا
   off: 'هذا المستفيد موقوف — فعّله أو اختر مستفيداً آخر.', blocked: 'هذا المستفيد محظور — لا يمكن التحويل إليه إلا إذا وافق عليه المدير من جديد.', pending: 'هذا المستفيد بانتظار موافقة المدير — لا يمكن التحويل إليه قبل الموافقة.', chg: 'تغيّرت بيانات هذا المستفيد في البنك — يحتاج موافقة المدير من جديد قبل التحويل.', co: 'غيّرت الشركة — اختر المستفيد والحساب من جديد.' };
 function bmtfRep_(id) {
   var r = bmtfRow_(id); if (!r || !bmrpOn_() || !bmtfCan_()) return;
+  if (r.kind === 'own') return bmownRep_(r);   // (840)
   bmrpGo_({ src: 'الطلب #' + Number(r.id), login: r.login_id, kind: r.kind, from: r.from_no, from_t: r.from_tail, to: r.b_no, to_t: r.b_tail, nick: r.nick, name: r.b_name, amt: r.amount, cur: r.cur, why: r.reason || '', mode: r.kind === 'ach' ? (r.mode || 'normal') : '', fee: r.fee_by || '',
     warn: /^(queued|otp_wait|submitting)$/.test(r.st) ? 'الطلب الأصلي ما زال قيد التنفيذ — تأكد أنك تريد تحويلاً ثانياً.' : r.st === 'unknown' || (r.st === 'failed' && /^(job:\w+:)?(bank-reject|no-final-request|maybe-posted)/.test(r.err || '')) ? 'نتيجة الطلب الأصلي غير مؤكدة — راجع موقع البنك أولاً حتى لا يتكرر التحويل.' : '' });
 }
@@ -65413,7 +65415,7 @@ function bmrvCard_(r) {
   var E = vzEsc, v = r.review || {}, c = r.cur || 'EGP', amt = bmrvNum_(v.amount) != null ? Number(v.amount) : Number(r.amount), f = bmrvFees_(r), by = v.fee_by || (r.kind === 'ach' ? (r.fee_by || 'us') : ''), tot = bmrvNum_(v.total), calc = false;
   if (tot == null && f != null) { tot = by === 'benef' ? amt : amt + f; calc = true; }
   var ac = ((BMB.d && BMB.d.accounts) || []).filter(function (a) { return String(a.login_id) === String(r.login_id) && String(a.no || '').slice(-4) === String(r.from_tail || ''); })[0] || {}, lg = ((BMB.d && BMB.d.logins) || []).filter(function (l) { return String(l.id) === String(r.login_id); })[0];
-  var mode = r.kind === 'ibm' ? 'تحويل داخل بنك مصر' : (v.mode || r.mode) === 'instant' ? 'تحويل لحظي' : 'تحويل عادي', nm = r.b_name || r.nick || '', note = v.note || (r.st === 'otp_wait' ? r.cutoff : '');
+  var mode = r.kind === 'own' ? 'تحويل بين حسابات الشركة' : r.kind === 'ibm' ? 'تحويل داخل بنك مصر' : (v.mode || r.mode) === 'instant' ? 'تحويل لحظي' : 'تحويل عادي', nm = r.b_name || r.nick || '', note = v.note || (r.st === 'otp_wait' ? r.cutoff : '');
   return '<div class="rv" id="bmrvCard"><div class="rv-l">من</div><div class="rv-b"><div class="rv-p"><div class="rv-ic">🏦</div><div class="rv-n"><span class="k">' + E(ac.name || 'حساب الشركة') + '</span><b>' + E((lg && lg.label) || ac.company || 'الشركة') + '</b><span class="rv-no">' + E(bmNo_(r.from_no, r.from_tail)) + ' · ' + E(c) + '</span></div></div>'
     + (bmrvNum_(v.after) != null ? '<div class="rv-af"><span>رصيد الحساب بعد التحويل</span><b>' + bmrvM_(v.after, c) + '</b></div>' : '') + '</div>'
     + '<div class="rv-l">إلى</div><div class="rv-b"><div class="rv-p"><div class="rv-ic">👤</div><div class="rv-n"><span class="k">حساب — ' + E(r.bank || '') + '</span><b>' + E(nm) + '</b><span class="rv-no">' + E(bmNo_(r.b_no, r.b_tail)) + '</span></div></div></div>'
@@ -65432,7 +65434,7 @@ function bmtfNew_() {
     BMTF.nl = lid; BMTF.idem = BMTF.idem || ('tf' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
     var my = accs.filter(function (a) { return String(a.login_id) === String(lid); });
     var bs = ((BMTF.ben && BMTF.ben.rows) || []).filter(function (b) { return String(b.login_id) === String(lid) && !b.gone && (b.kind === 'ibm' || b.kind === 'ach') && b.appr !== 'blocked'; }), nb = bmnbOpts_(lid);
-    m.innerHTML = '<div class="bx-md"><div class="bx-mdb" style="width:min(620px,98vw)"><div class="bx-mh"><div><b>💸 تحويل جديد</b><div class="small text-muted">قيد التقديم على موقع البنك وبانتظار موافقة المدير هناك</div></div><button class="bx-mx" onclick="bmtfClose_()">✕</button></div><div class="p-3" id="bmtfForm">'
+    m.innerHTML = '<div class="bx-md"><div class="bx-mdb" style="width:min(620px,98vw)"><div class="bx-mh"><div><b>💸 تحويل جديد</b><div class="small text-muted">قيد التقديم على موقع البنك وبانتظار موافقة المدير هناك</div></div><button class="bx-mx" onclick="bmtfClose_()">✕</button></div><div class="p-3" id="bmtfForm">' + bmownSw_(false)
       + (logins.length > 1 ? '<label class="small fw-bold">الشركة</label><select class="form-select form-select-sm mb-2" id="bmtfCo" onchange="BMTF.nl=this.value;bmtfNew_()">' + logins.map(function (l) { return '<option value="' + E(String(l.id)) + '"' + (String(l.id) === String(lid) ? ' selected' : '') + '>' + E(l.label || ('#' + l.id)) + '</option>'; }).join('') + '</select>' : '')
       + '<label class="small fw-bold">من حساب</label><select class="form-select form-select-sm mb-2" id="bmtfAcc" onchange="bmtfCur_()">' + (my.length ? my.map(function (a) { return '<option value="' + E(String(a.id)) + '" data-cur="' + E(a.cur || '') + '">' + E((a.name || 'حساب') + ' ') + E(bmNoOn_() && a.no && String(a.no).indexOf('*') < 0 ? a.no : bmtfT4_(a.no || a.tail)) + ' · ' + E(a.cur || '') + '</option>'; }).join('') : '<option value="">لا توجد حسابات لهذه الشركة</option>') + '</select>'
       + '<label class="small fw-bold">إلى مستفيد</label><select class="form-select form-select-sm mb-1" id="bmtfBen" onchange="bmnbBenHint_()">' + (bs.length || nb ? '<option value="">— اختر —</option>' + bs.map(function (b) {
@@ -65468,7 +65470,7 @@ function bmtfSave_() {
 }
 function bmtfRow_(id) { return ((BMTF.d && BMTF.d.rows) || []).filter(function (r) { return Number(r.id) === Number(id); })[0] || null; }
 function bmtfConfirm_(id) {
-  var r = bmtfRow_(id), m = document.getElementById('bmxMd'); if (!r || !m) return; var E = vzEsc;
+  var r = bmtfRow_(id), m = document.getElementById('bmxMd'); if (!r || !m) return; if (r.kind === 'own') return bmownConfirm_(id); var E = vzEsc;
   m.innerHTML = '<div class="bx-md"><div class="bx-mdb" style="width:min(520px,98vw)"><div class="bx-mh"><div><b>تأكيد التحويل #' + Number(r.id) + '</b></div><button class="bx-mx" onclick="bmtfClose_()">✕</button></div><div class="p-3">'
     + '<table class="table table-sm small mb-2"><tr><th>إلى</th><td><b>' + E(r.nick || '') + '</b> <span dir="ltr">' + E(bmNo_(r.b_no, r.b_tail)) + '</span> · ' + E(r.bank || '') + '</td></tr>'
     + '<tr><th>النوع</th><td>' + E(r.kind === 'ibm' ? 'تحويل داخل بنك مصر' : 'تحويل إلى بنك محلي (غير بنك مصر)') + (bmmdOn_() && r.mode ? ' — <b id="bmmdCf">' + BMMD_T_[r.mode] + '</b>' : '') + '</td></tr><tr><th>من</th><td dir="ltr">' + E(bmNo_(r.from_no, r.from_tail)) + '</td></tr>'
@@ -65562,6 +65564,159 @@ function bmtfOtpSend_(id) {
     var box = document.getElementById('bmtfPan'); if (box) { var o = document.getElementById('bmtfOtp'); if (o) o.closest('.bx-card').outerHTML = '<div class="text-muted"><span class="spinner-border spinner-border-sm"></span> وصل الرمز — جارٍ التقديم إلى البنك…</div>'; }
     clearTimeout(BMTF.pt); BMTF.pt = setTimeout(bmtfPanelPoll_, 1500);
   });
+}
+/* 🏦 (840 · bnk955) ① إضافة المستفيد المحلي لقائمة البنك نفسها ② التحويل بين حسابات الشركة.
+   ① مسودة ⇒ (المدير) تجربة جافة/إرسال ⇒ رمز التوكين ⇒ «ينتظر اعتماد الأدمن في البنك» ⇒ بيظهر في قائمة البنك مع أول تحديث (الربط تلقائي). الرفض بيتسجّل يدوي بعد مراجعة موقع البنك.
+   ② نفس جدول طلبات التحويل (kind='own'): التقديم للمدير بس + شاشة تأكيد (من/إلى/المبلغ + علامة) — القاعدة بتقارن اللي اتأكد (seen).
+   أرقام الحسابات هنا آخر 4 بس. المفاتيح الحقيقية في القاعدة مقفولة افتراضياً. الإيقاف: localStorage.v955_off_bmad='1' / v955_off_bmown='1'. */
+var BMAD = { d: null, id: 0, t: 0, busy: 0, left: -1, leftAt: 0, tick: 0, next: 0 };
+function bmadOff_(k) { try { return localStorage.getItem('v955_off_' + k) === '1'; } catch (e) { return false; } }
+function bmadOn_() { return !bmadOff_('bmad') && bmnbOn_() && !!(BMAD.d && BMAD.d.ok === true && !BMAD.d.off); }
+function bmownOn_() { return !bmadOff_('bmown') && bmtfCan_() && !!(BMTF.d && BMTF.d.own === true); }
+Object.assign(BMTF_ERR_, { 'add-off': 'إضافة المستفيدين إلى البنك موقوفة (bm_benef_add)', 'add-submit-off': 'الإرسال الفعلي لإضافة المستفيد موقوف حالياً — التجربة الجافة متاحة', 'add-off-env': 'إضافة المستفيدين موقوفة من إعداد GitHub (BM_BNF_ADD)', 'no-840': 'ملف القاعدة 840 غير مطبَّق بعد', 'benef-add-live': 'يوجد طلب إضافة لهذا المستفيد لدى البنك — لا يمكن تغيير الرقم أو البنك الآن',
+  'own-off': 'التحويل بين حسابات الشركة موقوف (bm_tf_own)', 'own-submit-off': 'التقديم الفعلي بين حسابات الشركة موقوف حالياً — التجربة الجافة متاحة', 'own-off-env': 'التحويل بين الحسابات موقوف من إعداد GitHub (BM_TF_OWN)', 'own-to': 'اختر الحساب المحوَّل إليه من حسابات الشركة نفسها', 'own-same': 'اختر حسابين مختلفين', 'own-path': 'هذا الطلب بين حسابات الشركة — افتحه من زر المراجعة',
+  'own-confirm-old': 'مرّ وقت طويل على التأكيد — لم يُنفَّذ شيء، أعد التقديم', 'own-not-in-bank': 'أحد الحسابين غير ظاهر لهذا المستخدم في البنك', 'own-tail-same': 'يوجد حسابان بنفس آخر 4 أرقام ولا يمكن التمييز بينهما بأمان — لم يُنفَّذ شيء', 'otp-rejected': 'رفض البنك الرمز — لم يُنفَّذ الطلب، أعد المحاولة برمز جديد', 'acct-rejected': 'رفض البنك رقم الحساب', 'bank-validate': 'رفض البنك بيانات الطلب قبل المراجعة',
+  'acct-not-found': 'لم يُعثر على خانة رقم الحساب في شاشة البنك', 'type-not-found': 'لم يُعثر على اختيار نوع المستفيد في شاشة البنك', 'name-not-found': 'لم يُعثر على خانة اسم المستفيد في شاشة البنك', 'from-not-found': 'لم يُعثر على اختيار الحساب المحوَّل منه في شاشة البنك', 'to-not-found': 'لم يُعثر على اختيار الحساب المحوَّل إليه في شاشة البنك', 'amount-not-found': 'لم يُعثر على خانة المبلغ في شاشة البنك', 'bank-acct-diff': 'أظهر البنك رقم حساب مختلفاً عن المطلوب', 'write-blocked': 'منع الحارس طلباً غير مطابق — لم يُنفَّذ شيء', 'aux-mismatch': 'نوع المهمة لا يطابق الطلب' });
+Object.assign(BMDRY_STEP_, { type: 'اختيار النوع', bank: 'اختيار البنك', name: 'اسم المستفيد', nick: 'الاسم المختصر', from: 'الحساب المحوَّل منه', to: 'الحساب المحوَّل إليه', now: 'التنفيذ الآن', cur: 'العملة' });
+function bmadErr_(e) { e = String(e || 'تعذّر'); var c = e.replace(/^(stop:|job:|dry-)+/, ''), k = c.split(':')[0]; if (BMTF_ERR_[k]) { var x = /^(acct-rejected|bank-validate|bank-reject)$/.test(k) && c.indexOf(':') > 0 ? ' — رسالة البنك: ' + c.slice(c.indexOf(':') + 1) : ''; return BMTF_ERR_[k] + x; } return bmtfErr_(e); }
+function bmadLoad_(cb) {
+  if (bmadOff_('bmad') || !bmnbOn_()) { if (cb) cb(); return; }
+  vzMasarRpc_('bm_ben_add_list', {}, function (res) { BMAD.d = res && res.ok === true ? res : null; if (cb) cb(); });   // قاعدة من غير 840 ⇒ الشكل القديم
+}
+var BMAD_ST_ = { draft: ['📝 مسودة — لم تُرسل إلى البنك', '#64748b'], queued: ['⏳ جارٍ فتح البنك', '#0284c7'], otp_wait: ['🔐 بانتظار رمز التوكين', '#d97706'], submitting: ['🚀 جارٍ الإرسال إلى البنك…', '#0284c7'], submitted: ['⏳ ينتظر اعتماد الأدمن في البنك', '#d97706'],
+  approved: ['✅ اعتُمد وظهر في قائمة البنك', '#15803d'], rejected: ['✖ رُفض من البنك', '#b91c1c'], failed: ['✖ لم يُرسَل', '#dc2626'], unknown: ['⚠️ غير معروف — راجع موقع البنك', '#b91c1c'], cancelled: ['🚫 أُلغي', '#64748b'] };
+function bmadRows_() { return bmadOn_() ? (BMAD.d.rows || []) : []; }
+function bmadBy_(bid) { return bmadRows_().filter(function (r) { return Number(r.benef_id) === Number(bid); })[0] || null; }
+function bmadT4_(t) { return '<span dir="ltr">••••' + vzEsc(String(t || '').slice(-4)) + '</span>'; }
+function bmadSt_(r) { var s = BMAD_ST_[r.st] || [r.st, '#64748b']; return '<span style="color:' + s[1] + ';font-weight:700">' + vzEsc(s[0]) + '</span>'; }
+function bmadHtml_() {   // كروت المتابعة فوق المحليين (بتلف على الموبايل)
+  if (!bmadOn_()) return ''; var E = vzEsc, R = bmadRows_();
+  return '<div class="bx-card mb-2" id="bmadBox"><div class="d-flex flex-wrap gap-2 align-items-center mb-1"><b>🏦 طلبات الإضافة إلى قائمة البنك</b><button class="btn btn-sm btn-primary ms-auto" id="bmadNew" onclick="bmadNew_()">➕ إضافة مباشرة إلى البنك</button></div>'
+    + (BMAD.d.submit_on ? '' : '<div class="alert alert-warning py-1 small mb-2">🔒 الإرسال الفعلي إلى البنك موقوف حالياً — يمكن تجهيز الطلبات والتجربة الجافة فقط.</div>')
+    + (R.length ? '<div class="d-flex flex-wrap gap-2">' + R.map(function (r) {
+      return '<div class="border rounded p-2 small bmad-c" data-aid="' + Number(r.id) + '" style="flex:1 1 250px;max-width:100%;min-width:0"><div class="fw-bold text-truncate">' + E(r.nick || r.name || '') + '</div><div class="text-muted">' + E(r.bank || '') + ' · ' + bmadT4_(r.tail) + '</div><div class="my-1">' + bmadSt_(r) + '</div>' + (r.err && /failed|unknown/.test(r.st) ? '<div class="text-muted">' + E(bmadErr_(r.err)) + '</div>' : '')
+        + '<div class="d-flex flex-wrap gap-1 align-items-center"><button class="btn btn-sm ' + (r.st === 'otp_wait' && r.otp_mine ? 'btn-warning fw-bold' : 'btn-outline-primary') + ' py-0" onclick="bmadOpen_(' + Number(r.id) + ')">' + (r.st === 'otp_wait' && r.otp_mine ? '🔐 اكتب الرمز' : r.st === 'draft' ? 'متابعة الإرسال' : 'تفاصيل') + '</button><span class="text-muted">' + E(r.by || '') + ' · ' + E(bmAt_(r.at)) + '</span></div></div>';
+    }).join('') + '</div>' : '<div class="small text-muted">لا توجد طلبات. اضغط «إضافة إلى قائمة البنك» بجوار أي مستفيد معتمد.</div>') + '</div>';
+}
+function bmadBtn_(b) { var r = bmadBy_(b.id), live = r && !/^(approved|rejected|cancelled)$/.test(r.st); return '<button class="btn btn-sm btn-outline-primary py-0 bmad-b" onclick="' + (live ? 'bmadOpen_(' + Number(r.id) + ')' : 'bmadReq_(' + Number(b.id) + ')') + '">🏦 ' + (live ? 'متابعة الإضافة للبنك' : 'إضافة إلى قائمة البنك') + '</button>'; }
+function bmadLine_(b) { var r = bmadBy_(b.id); return r && !b.linked && r.st !== 'cancelled' ? '<div class="small">البنك: ' + bmadSt_(r) + '</div>' : ''; }
+function bmadNew_() { BMAD.next = 1; bmnbForm_(0); var m = document.getElementById('bmnbMsg'); if (m) m.innerHTML = '<span class="text-muted">بعد الحفظ وموافقة المدير على الرقم ينتقل الطلب مباشرة إلى الإضافة في قائمة البنك.</span>'; }
+function bmadSaved_(res) {   // إضافة مباشرة: المدير يراجع الرقم فوراً ثم يُفتح طلب الإضافة
+  if (!BMAD.next) return false; BMAD.next = 0; var id = Number(res && res.id || 0); if (!id || !bmadOn_()) return false;
+  if (res.appr === 'approved') { bmtfBenLoad_(function () { bmadReq_(id); }); return true; }
+  if (!bmtfAdm_()) { showToast('تم الحفظ — بعد موافقة المدير اضغط «إضافة إلى قائمة البنك»'); return false; }
+  BMAD.after = id; bmtfBenLoad_(function () { bmxRender_(); bmnbReview_(id); }); return true;
+}
+function bmadReq_(bid) {
+  if (BMAD.busy) return; BMAD.busy = 1;
+  vzMasarRpc_('bm_ben_add_req', { p_benef: Number(bid) }, function (res, why) {
+    BMAD.busy = 0; if (!res || (res.ok !== true && !res.id)) { showToast('تعذّر: ' + bmadErr_(why || (res && res.err)), true); return; }
+    bmadLoad_(function () { if (BMX.tab === 'tf') bmxRender_(); bmadOpen_(Number(res.id)); });
+  });
+}
+function bmadOpen_(id) {
+  BMAD.id = Number(id); BMAD.left = -1; if (!bmnbMd_('🏦 إضافة مستفيد إلى قائمة البنك', 'طلب #' + Number(id), '<div id="bmadPan"><div class="text-muted">⏳ …</div></div>', 540)) return;
+  clearInterval(BMAD.tick); BMAD.tick = setInterval(bmadTick_, 1000); bmadPoll_();
+}
+function bmadTick_() {
+  if (!document.getElementById('bmadPan')) { clearInterval(BMAD.tick); clearTimeout(BMAD.t); return; } var el = document.getElementById('bmadLeft'); if (!el || BMAD.left < 0) return;
+  var s = Math.max(0, BMAD.left - Math.floor((Date.now() - BMAD.leftAt) / 1000)); el.textContent = s; if (!s) ['bmadOtp', 'bmadOtpB'].forEach(function (i) { var x = document.getElementById(i); if (x) x.disabled = true; });
+}
+function bmadPoll_() {
+  clearTimeout(BMAD.t); var id = BMAD.id; if (!document.getElementById('bmadPan')) return;
+  vzMasarRpc_('bm_ben_add_list', { p_id: id }, function (res, why) {
+    var box = document.getElementById('bmadPan'); if (BMAD.id !== id || !box) return; var r = res && res.ok === true && (res.rows || [])[0];
+    if (!r) { if (!BMAD.cur || BMAD.cur.id !== id) box.innerHTML = '<div class="text-danger">' + vzEsc(bmadErr_(why || (res && res.err) || 'not-found')) + '</div>'; BMAD.t = setTimeout(bmadPoll_, 6000); return; }
+    var was = BMAD.cur && BMAD.cur.id === id ? BMAD.cur.st : ''; BMAD.cur = r; bmadPan_(r, res); var live = /^(queued|otp_wait|submitting)$/.test(r.st), dl = r.dry && /^(queued|dispatched|running)$/.test(r.dry.st || '');
+    if (live || dl) BMAD.t = setTimeout(bmadPoll_, live ? 3000 : 6000); if (!live && was && was !== r.st) bmadLoad_(function () { if (BMX.tab === 'tf') bmxRender_(); });
+  });
+}
+function bmadPan_(r, S) {
+  var E = vzEsc, box = document.getElementById('bmadPan'), adm = bmtfAdm_(), id = Number(r.id), h = [], b = '';
+  if (r.st === 'otp_wait' && r.otp_mine && !r.otp_sent) { var L = Number(r.otp_left || 0); if (BMAD.left < 0 || Math.abs(BMAD.left - Math.floor((Date.now() - BMAD.leftAt) / 1000) - L) > 3) { BMAD.left = L; BMAD.leftAt = Date.now(); } if (document.getElementById('bmadOtp')) return; }   // ما نمسحش اللي بيكتبه
+  h.push('<table class="table table-sm small mb-2"><tr><th>المستفيد</th><td dir="auto"><b>' + E(r.name || '') + '</b></td></tr><tr><th>البنك</th><td>' + E(r.bank || '') + ' — ' + (r.kind === 'ibm' ? 'داخل بنك مصر' : 'بنك محلي (غير بنك مصر)') + '</td></tr><tr><th>الحساب</th><td>' + bmadT4_(r.tail) + '</td></tr>'
+    + (r.bank_name ? '<tr><th>الاسم في البنك</th><td dir="auto">' + E(r.bank_name) + '</td></tr>' : '') + (r.ref ? '<tr><th>مرجع البنك</th><td dir="ltr">' + E(r.ref) + '</td></tr>' : '') + '</table><div class="fs-6 mb-2" id="bmadSt">' + bmadSt_(r) + '</div>');
+  if (r.st === 'draft') {
+    if (r.chg) h.push('<div class="alert alert-warning py-1 small">تغيّرت بيانات المستفيد بعد إنشاء الطلب — <a href="#" onclick="bmadReq_(' + Number(r.benef_id) + ');return false">تحديث الطلب</a></div>');
+    if (r.why) h.push('<div class="alert alert-warning py-1 small">' + E(bmadErr_(r.why)) + '</div>');
+    var no = !!(r.chg || r.why), dl = r.dry && /^(queued|dispatched|running)$/.test(r.dry.st || '');
+    h.push('<div class="alert alert-info py-1 small">يفتح البرنامج شاشة «إضافة مستفيد» بمستخدم Maker ويطابق رقم الحساب، ثم يطلب <b>رمز التوكين</b> من موبايلك. بعدها ينتظر الطلب اعتماد أدمن البنك من موقع البنك. المطابقة بالرقم، واختلاف الاسم تنبيه فقط.</div>');
+    if (adm) b = '<button class="btn btn-success fw-bold" id="bmadGo"' + (S.submit_on && !no ? '' : ' disabled') + ' onclick="bmadGo_()">🏦 إرسال إلى البنك</button><button class="btn btn-outline-info" id="bmadDry"' + (S.dry_on && !no && !dl ? '' : ' disabled') + ' onclick="bmadDry_()">🧪 تجربة جافة</button>'; else h.push('<div class="small text-muted">الإرسال إلى البنك من المدير فقط.</div>');
+    if (!S.submit_on) h.push('<div class="alert alert-warning py-1 small">🔒 الإرسال الفعلي موقوف حالياً.</div>');
+    b += '<button class="btn btn-outline-danger" onclick="bmadCancel_()">إلغاء الطلب</button>';
+  } else if (r.st === 'otp_wait' && r.otp_mine && !r.otp_sent) {
+    h.push('<div class="bx-card" style="border:2px solid #d97706"><label class="fw-bold mb-1" for="bmadOtp">اكتب الرمز من تطبيق التوكين</label><div class="d-flex gap-2"><input class="form-control form-control-lg text-center" style="max-width:200px;letter-spacing:4px" id="bmadOtp" dir="ltr" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="••••••" onkeydown="if(event.key===\'Enter\')bmadOtp_()"><button class="btn btn-warning fw-bold" id="bmadOtpB" onclick="bmadOtp_()">إرسال</button></div><div class="small mt-1">⏱ باقي <b id="bmadLeft">' + Math.max(0, BMAD.left) + '</b> ثانية · يُرسل الرمز إلى البنك مرة واحدة ويُمسح فوراً.</div><div id="bmadOM" class="small"></div></div>');
+    b = '<button class="btn btn-sm btn-outline-danger" onclick="bmadCancel_()">إلغاء الطلب</button>';
+  } else if (r.st === 'otp_wait') h.push('<div class="text-muted">' + (r.otp_sent ? '<span class="spinner-border spinner-border-sm"></span> وصل الرمز — جارٍ الإرسال إلى البنك…' : 'بانتظار الرمز من ' + E(r.sub_by || '')) + '</div>');
+  else if (r.st === 'queued') { h.push('<div class="text-muted"><span class="spinner-border spinner-border-sm"></span> جارٍ فتح البنك وملء الشاشة (دقيقة إلى دقيقتين) — جهّز تطبيق التوكين.</div>'); b = '<button class="btn btn-sm btn-outline-danger" onclick="bmadCancel_()">إلغاء الطلب</button>'; }
+  else if (r.st === 'submitted') h.push('<div class="alert alert-warning py-2 small">وصل الطلب إلى البنك. يعتمده أدمن البنك من موقع البنك، ثم اضغط «🔄 تحديث المستفيدين من البنك» — سيربطه البرنامج تلقائياً ويصلك تنبيه.</div>');
+  else if (r.st === 'unknown') h.push('<div class="alert alert-danger py-2 small">أُرسل الطلب ولم يكن رد البنك واضحاً. <b>راجع طلبات المستفيدين في موقع البنك.</b> لا يمكن إعادة الإرسال من البرنامج حتى يظهر المستفيد في القائمة أو تسجّل أنه مرفوض.</div>');
+  else if (r.st === 'failed') { h.push('<div class="alert alert-warning py-2 small">' + E(bmadErr_(r.err)) + '<div>لم تتم إضافة المستفيد إلى البنك.</div></div>'); b = '<button class="btn btn-outline-success" id="bmadAgain" onclick="bmadReq_(' + Number(r.benef_id) + ')">🔁 إعادة كمسودة</button>'; }
+  if (adm && (r.st === 'submitted' || r.st === 'unknown')) b += '<button class="btn btn-sm btn-outline-danger" id="bmadRej" onclick="bmadRej_()">✖ رُفض في موقع البنك</button>';
+  if (adm && r.job && /^(failed|unknown|submitted)$/.test(r.st)) b += '<button class="btn btn-sm btn-outline-info" onclick="bmdryShow_(' + Number(r.job) + ')">📸 لقطات المحاولة</button>';
+  if (r.dry && r.dry.job) h.push('<div class="small text-muted mb-2">🧪 آخر تجربة جافة: ' + E(r.dry.sum || BMDRY_ST_[r.dry.st] || r.dry.st || '') + (r.dry.stop ? ' — ' + E(bmadErr_(r.dry.stop)) : '') + (adm && !/^(queued|dispatched|running)$/.test(r.dry.st || '') ? ' <a href="#" onclick="bmdryShow_(' + Number(r.dry.job) + ');return false">📸 النتيجة</a>' : '') + '</div>');
+  box.innerHTML = h.join('') + '<div class="d-flex flex-wrap gap-2">' + b + '<button class="btn btn-outline-secondary" onclick="bmtfClose_()">إغلاق</button></div><div id="bmadMsg" class="small mt-2"></div>'; bmadTick_();
+}
+function bmadMsg_(t, bad) { var m = document.getElementById('bmadMsg'); if (m) m.innerHTML = '<span class="' + (bad ? 'text-danger' : 'text-muted') + '">' + vzEsc(t) + '</span>'; }
+function bmadRun_(body, wait) {
+  if (BMAD.busy) return; BMAD.busy = 1; ['bmadGo', 'bmadDry'].forEach(function (i) { var x = document.getElementById(i); if (x) x.disabled = true; }); bmadMsg_(wait);
+  bmtfEdge_(Object.assign({ add: BMAD.id }, body), function (j) { BMAD.busy = 0; if (!j || !j.ok) { var e = bmadErr_(j && (j.err || j.error)); bmadPoll_(); setTimeout(function () { bmadMsg_(e, true); }, 900); showToast(e, true); return; } bmadPoll_(); });
+}
+function bmadDry_() { if (confirm('🧪 تجربة جافة لشاشة «إضافة مستفيد»\n\nيملأ البرنامج الشاشة ويقرأ المراجعة ويتوقف قبل التأكيد — لا إرسال ولا رمز.\nلا تفتح موقع البنك بمستخدم الـMaker نفسه الآن.\n\nأكمل؟')) bmadRun_({ dry: true }, '⏳ جارٍ طلب التجربة…'); }
+function bmadGo_() { var r = BMAD.cur; if (r && confirm('إرسال طلب إضافة المستفيد إلى البنك؟\n\n' + (r.name || '') + '\n' + (r.bank || '') + ' · ••••' + r.tail + '\n\nسيُطلب رمز التوكين من موبايلك، ثم ينتظر الطلب اعتماد أدمن البنك.')) bmadRun_({ seen: { tail: r.tail, name: r.name } }, '⏳ جارٍ طلب التشغيل…'); }
+function bmadOtp_() {
+  var i = document.getElementById('bmadOtp'), b = document.getElementById('bmadOtpB'), m = document.getElementById('bmadOM'), v = i ? bmnbClean_(i.value).replace(/\D/g, '') : ''; if (!/^\d{6,8}$/.test(v)) { if (m) m.innerHTML = '<span class="text-danger">يجب أن يتكون الرمز من 6 إلى 8 أرقام</span>'; return; }
+  if (BMAD.busy) return; BMAD.busy = 1; if (b) b.disabled = true;
+  vzMasarRpc_('bm_ben_add_otp', { p_id: BMAD.id, p_otp: v }, function (res, why) { BMAD.busy = 0; if (i) i.value = ''; if (!res || res.ok !== true) { if (b) b.disabled = false; if (m) m.innerHTML = '<span class="text-danger">' + vzEsc(bmadErr_(why || (res && res.err))) + '</span>'; return; } if (i) i.closest('.bx-card').outerHTML = '<div class="text-muted"><span class="spinner-border spinner-border-sm"></span> وصل الرمز — جارٍ الإرسال إلى البنك…</div>'; clearTimeout(BMAD.t); BMAD.t = setTimeout(bmadPoll_, 1500); });
+}
+function bmadAct_(fn, p, ok) { vzMasarRpc_(fn, p, function (res, why) { if (!res || res.ok !== true) { showToast('تعذّر: ' + bmadErr_(why || (res && res.err)), true); bmadPoll_(); return; } showToast(ok); bmtfClose_(); bmadLoad_(function () { if (BMX.tab === 'tf') bmxRender_(); }); }); }
+function bmadCancel_() { if (confirm('إلغاء طلب إضافة المستفيد؟')) bmadAct_('bm_ben_add_cancel', { p_id: BMAD.id }, 'أُلغي الطلب'); }
+function bmadRej_() { if (confirm('هل راجعت موقع البنك وتأكدت أن طلب الإضافة مرفوض أو غير موجود؟\n\nبعد التسجيل يمكن إنشاء طلب إضافة جديد لهذا المستفيد.')) bmadAct_('bm_ben_add_mark', { p_id: BMAD.id, p_st: 'rejected' }, 'سُجّل الرفض'); }
+// ── ↔️ بين حسابات الشركة ──
+function bmownSw_(own) { return bmownOn_() ? '<div class="btn-group w-100 mb-2" role="group" id="bmownSw"><button type="button" class="btn btn-sm ' + (own ? 'btn-outline-dark' : 'btn-dark') + '" onclick="bmtfNew_()">👤 إلى مستفيد</button><button type="button" class="btn btn-sm ' + (own ? 'btn-dark' : 'btn-outline-dark') + '" id="bmownBtn" onclick="bmownNew_()">↔️ بين حسابات الشركة</button></div>' : ''; }
+function bmownAcc_(id) { return ((BMB.d && BMB.d.accounts) || []).filter(function (a) { return String(a.id) === String(id); })[0] || null; }
+function bmownLb_(a) { return a ? (a.name || 'حساب') + ' ••••' + String(a.tail || a.no || '').slice(-4) + ' · ' + (a.cur || '') : ''; }
+function bmownNew_() {
+  var m = document.getElementById('bmxMd'); if (!m || !bmownOn_()) return; var E = vzEsc, L = (BMB.d && BMB.d.logins) || [], A = (BMB.d && BMB.d.accounts) || [], lid = BMTF.nl != null ? BMTF.nl : (L[0] ? L[0].id : (A[0] ? A[0].login_id : 0)); BMTF.nl = lid; BMTF.rep = null; BMTF.idemO = BMTF.idemO || ('ow' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
+  var my = A.filter(function (a) { return String(a.login_id) === String(lid); }), op = my.map(function (a) { return '<option value="' + E(String(a.id)) + '">' + E(bmownLb_(a)) + '</option>'; }).join('');
+  m.innerHTML = '<div class="bx-md"><div class="bx-mdb" style="width:min(620px,98vw)"><div class="bx-mh"><div><b>↔️ تحويل بين حسابات الشركة</b><div class="small text-muted">نفس الشركة ونفس العملة</div></div><button class="bx-mx" onclick="bmtfClose_()">✕</button></div><div class="p-3" id="bmownForm">' + bmownSw_(true)
+    + (L.length > 1 ? '<label class="small fw-bold">الشركة</label><select class="form-select form-select-sm mb-2" id="bmownCo" onchange="BMTF.nl=this.value;bmownNew_()">' + L.map(function (l) { return '<option value="' + E(String(l.id)) + '"' + (String(l.id) === String(lid) ? ' selected' : '') + '>' + E(l.label || ('#' + l.id)) + '</option>'; }).join('') + '</select>' : '')
+    + '<label class="small fw-bold" for="bmownF">من حساب</label><select class="form-select form-select-sm mb-2" id="bmownF" onchange="bmownTo_()">' + op + '</select><label class="small fw-bold" for="bmownT">إلى حساب</label><select class="form-select form-select-sm mb-2" id="bmownT"></select>'
+    + '<label class="small fw-bold" for="bmownA">المبلغ <span id="bmownC" class="text-muted"></span></label><input class="form-control form-control-sm mb-2" id="bmownA" dir="ltr" inputmode="decimal" placeholder="0.00"><label class="small fw-bold" for="bmownW">السبب / البيان (اختياري)</label><input class="form-control form-control-sm mb-3" id="bmownW" maxlength="100">'
+    + '<div class="d-flex gap-2"><button class="btn btn-success fw-bold" id="bmownS" onclick="bmownSave_()">مراجعة وتأكيد ←</button><button class="btn btn-outline-secondary" onclick="bmtfClose_()">إلغاء</button></div><div id="bmownM" class="small mt-2"></div></div></div></div>';
+  bmownTo_();
+}
+function bmownRep_(r) {   // «تكرار» لطلب بين الحسابات ⇒ نموذج جديد معبّأ وقابل للتعديل (طلب مستقل دائماً)
+  if (!bmownOn_()) { showToast(BMTF_ERR_['own-off'], true); return; }
+  BMTF.pid = 0; clearTimeout(BMTF.pt); clearInterval(BMTF.tick); BMTF.idemO = ''; BMTF.nl = r.login_id; bmownNew_(); var g = function (i) { return document.getElementById(i); }; if (!g('bmownForm')) return;
+  g('bmownF').value = String(r.from_id); bmownTo_(); g('bmownT').value = String(r.to_id); g('bmownA').value = String(r.amount); g('bmownW').value = r.reason || '';
+  var w = /^(queued|otp_wait|submitting)$/.test(r.st) ? 'الطلب الأصلي ما زال قيد التنفيذ — تأكد أنك تريد تحويلاً ثانياً.' : r.st === 'unknown' ? 'نتيجة الطلب الأصلي غير مؤكدة — راجع موقع البنك أولاً حتى لا يتكرر التحويل.' : ''; g('bmownM').innerHTML = (w ? '<div class="alert alert-danger py-1 mb-0">' + vzEsc(w) + '</div>' : '<span class="text-muted">🔂 تكرار الطلب #' + Number(r.id) + ' — راجع البيانات قبل الحفظ.</span>');
+}
+function bmownTo_() {
+  var f = bmownAcc_((document.getElementById('bmownF') || {}).value), t = document.getElementById('bmownT'), v = t && t.value; if (!t) return;
+  var R = f ? ((BMB.d && BMB.d.accounts) || []).filter(function (a) { return String(a.login_id) === String(f.login_id) && String(a.id) !== String(f.id) && a.cur && a.cur === f.cur; }) : []; document.getElementById('bmownC').textContent = f && f.cur ? '(' + f.cur + ')' : '';
+  t.innerHTML = R.length ? '<option value="">— اختر —</option>' + R.map(function (a) { return '<option value="' + vzEsc(String(a.id)) + '"' + (String(a.id) === v ? ' selected' : '') + '>' + vzEsc(bmownLb_(a)) + '</option>'; }).join('') : '<option value="">لا يوجد حساب آخر بنفس العملة</option>';
+}
+function bmownSave_() {
+  var g = function (i) { return (document.getElementById(i) || {}).value || ''; }, amt = g('bmownA').replace(/[٠-٩]/g, function (d) { return String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)); }).replace(/٫/g, '.').replace(/[,٬\s]/g, ''), M = document.getElementById('bmownM'), b = document.getElementById('bmownS'), er = function (t) { if (b) { b.disabled = false; delete b.dataset.lastGuardedClick; } M.innerHTML = '<span class="text-danger">' + vzEsc(t) + '</span>'; };
+  if (!g('bmownF') || !g('bmownT')) return er('اختر الحسابين'); if (g('bmownF') === g('bmownT')) return er(BMTF_ERR_['own-same']); if (!/^\d+(\.\d{1,2})?$/.test(amt) || !(Number(amt) > 0)) return er('اكتب المبلغ بشكل صحيح (رقم بمنزلتين عشريتين كحد أقصى)');
+  b.disabled = true; vzMasarRpc_('bm_own_save', { p: { idem: BMTF.idemO, login: Number(BMTF.nl || 0), acct_id: Number(g('bmownF')), to_acct_id: Number(g('bmownT')), amount: amt, reason: g('bmownW').trim() } }, function (res, why) { if (!res || res.ok !== true) return er(bmadErr_(why || (res && res.err))); BMTF.idemO = ''; BMTF.d = null; bmtfLoad_(function () { bmownConfirm_(Number(res.id)); }); });
+}
+function bmownConfirm_(id) {   // البديل عن الرمز: المدير + مراجعة من/إلى/المبلغ + علامة — القاعدة بتقارن بنفس القيم
+  var r = bmtfRow_(id); if (!r) return; var E = vzEsc, adm = bmtfAdm_(), on = !!(BMTF.d && BMTF.d.own_on), ln = function (i, t) { var a = bmownAcc_(i); return a ? E(a.name || 'حساب') + ' ' + bmadT4_(a.tail || a.no) : bmadT4_(t); };
+  if (!bmnbMd_('↔️ تأكيد التحويل بين حسابات الشركة #' + Number(id), '', '<div class="border rounded p-3 mb-2" id="bmownCf"><div class="small text-muted">من</div><div class="fw-bold mb-2">' + ln(r.from_id, r.from_tail) + '</div><div class="small text-muted">إلى</div><div class="fw-bold mb-2">' + ln(r.to_id, r.b_tail) + '</div><div class="small text-muted">المبلغ</div><div class="fs-4 fw-bold" dir="ltr" style="text-align:right">' + E(bmtfMoney_(r.amount, r.cur)) + '</div>' + (r.reason ? '<div class="small mt-2">' + E(r.reason) + '</div>' : '') + '</div>'
+    + (r.benef_ok === false ? '<div class="alert alert-warning py-1 small">أحد الحسابين لم يعد صالحاً لهذا التحويل.</div>' : '') + '<div class="alert alert-warning py-1 small">⚠️ قد لا يطلب البنك رمز التوكين في هذا النوع، لذلك <b>تأكيدك هنا هو الموافقة النهائية</b>. إذا طلب البنك الرمز فسيُطلب منك كالمعتاد.</div>'
+    + (on ? '' : '<div class="alert alert-warning py-1 small">🔒 التقديم الفعلي بين الحسابات موقوف حالياً — سيبقى الطلب مسودة، والتجربة الجافة متاحة.</div>') + (adm ? '<label class="d-flex gap-2 align-items-start mb-3"><input type="checkbox" class="form-check-input mt-1" id="bmownK"' + (on ? '' : ' disabled') + ' onchange="document.getElementById(\'bmownG\').disabled=!this.checked"> <span>راجعت الحسابين والمبلغ وأوافق على تنفيذ التحويل</span></label>' : '<div class="alert alert-info py-1 small">التقديم في هذا النوع من المدير فقط.</div>')
+    + '<div class="d-flex flex-wrap gap-2">' + (adm ? '<button class="btn btn-success fw-bold" id="bmownG" disabled onclick="bmownGo_(' + Number(id) + ')">✅ تنفيذ التحويل</button>' + (bmdryOn_() ? '<button class="btn btn-outline-info" id="bmownD" onclick="bmownDry_(' + Number(id) + ')">🧪 تجربة جافة</button>' : '') : '') + '<button class="btn btn-outline-secondary" onclick="bmtfClose_();bmxRender_()">ليس الآن — إبقاؤه مسودة</button></div><div id="bmownX" class="small mt-2"></div>', 520)) return;
+  BMTF.ownSeen = { id: Number(id), from: String(r.from_id), to: String(r.to_id), amount: String(r.amount), cur: r.cur, confirm: 'yes' };
+}
+function bmownGo_(id) {
+  var s = BMTF.ownSeen, k = document.getElementById('bmownK'), b = document.getElementById('bmownG'), x = document.getElementById('bmownX'); if (!s || s.id !== Number(id) || !k || !k.checked) return; b.disabled = true; k.disabled = true; x.innerHTML = '<span class="text-muted">⏳ جارٍ طلب التشغيل…</span>';
+  bmtfEdge_({ own: Number(id), seen: { from: s.from, to: s.to, amount: s.amount, cur: s.cur, confirm: 'yes' } }, function (j) { if (!j || !j.ok) { k.disabled = false; k.checked = false; x.innerHTML = '<span class="text-danger">' + vzEsc(bmadErr_(j && (j.err || j.error))) + '</span>'; bmtfLoad_(); return; } bmtfPanel_(id); });
+}
+function bmownDry_(id) {
+  if (!confirm('🧪 تجربة جافة للتحويل بين الحسابات #' + Number(id) + '\n\nيملأ البرنامج شاشة البنك ويقرأ المراجعة ويتوقف قبل التأكيد — لا يتم أي تحويل.\nلا تفتح موقع البنك بمستخدم الـMaker نفسه الآن.\n\nأكمل؟')) return; bmtfClose_(); bmxRender_();
+  bmtfEdge_({ own: Number(id), dry: true }, function (j) { var ok = j && j.ok && Number(j.id) > 0, m = document.getElementById('bmtfMsg'); BMTF.jmsg = ok ? '<span class="text-success">✓ التجربة الجافة #' + Number(j.id) + ' أُرسلت — النتيجة خلال 2–3 دقائق.</span>' : '<span class="text-danger">' + vzEsc(bmadErr_(j && (j.err || j.error))) + '</span>'; if (m) m.innerHTML = BMTF.jmsg; if (ok) { BMTF.job = { id: Number(j.id), at: Date.now(), fin: 0, st: '', dry: 1 }; clearTimeout(BMTF.jt); BMTF.jt = setTimeout(bmtfJobPoll_, 4000); } });
 }
 function bmxRender_() {
   var E = vzEsc, d = BMB.d || {}, logins = d.logins || [];
@@ -86752,6 +86907,9 @@ function vzOpenAgrHa_(agrNo, kind) {
    ============================================================ */
 function vzHaOpen() {
   HA._st = HA._st || '';
+  // 🐛 (V4.957) فتح الشاشة مرتين (ضغطتين متتاليتين أو فتح من رقم اتفاقية والشاشة مفتوحة) كان يركّب نافذة ثانية بنفس المعرّفات،
+  // فيكتب التحميل في «haBody» الأولى (المخفية) وتبقى الظاهرة على «جارٍ التحميل…» — نغلق القديمة أولاً ونعرض المحمَّل فوراً
+  vzHaClose();
   var ov = document.createElement('div'); ov.className = 'vz-dlg-ov'; ov.id = 'vzHaOv';
   ov.innerHTML = '<div class="vz-dlg" style="width:min(1250px,98vw);"><div class="vz-hd"><b>🏨 اتفاقيات سكن مكة والمدينة</b>' +
     '<span class="d-flex gap-2"><button class="vz-btn sm" onclick="vzHaExport(this)">📸 صورة</button>' +
@@ -86783,6 +86941,7 @@ function vzHaOpen() {
     '</div></div>';
   document.body.appendChild(ov);
   ov.addEventListener('mousedown', function (e) { if (e.target === ov) vzHaClose(); });
+  if (HA.loaded) vzHaRender();
   vzHaLoad(!HA.loaded);
 }
 function vzHaTogglePeriod(force) {

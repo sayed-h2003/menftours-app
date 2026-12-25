@@ -11,7 +11,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>SmartManagerMirror</AssemblyName>
     <RootNamespace>Mirror.App</RootNamespace>
-    <Version>0.3.3</Version>
+    <Version>0.3.4</Version>
     <ApplicationIcon>assets\app.ico</ApplicationIcon>
     <Product>S.H Smart Manager — النسخة المحلية</Product>
     <AssemblyTitle>S.H Smart Manager Local Mirror — النسخة المحلية من البرنامج</AssemblyTitle>
@@ -30,6 +30,8 @@
     <!-- نفس شعار وأيقونة برنامج التوقيع (signer/src/SmartSigner.App/assets) — بينسخهم build.ps1/build.sh قبل البناء -->
     <EmbeddedResource Include="assets\sh_tile.png" LogicalName="sh_tile.png" Condition="Exists('assets\sh_tile.png')" />
     <EmbeddedResource Include="assets\app.ico" LogicalName="app.ico" Condition="Exists('assets\app.ico')" />
+    <!-- (0.3.4) أيقونة اختصار «إعدادات Smart Manager» (نفس الشعار + ترس) — في الريبو، بتتكتب جنب البرنامج عند إنشاء الاختصارات -->
+    <EmbeddedResource Include="icons\settings.ico" LogicalName="settings.ico" />
   </ItemGroup>
   <ItemGroup>
     <!-- WebView2 Evergreen موجود في ويندوز 10/11 (التحديثات) — الحزمة بتجيب الـloader بس -->

@@ -7,7 +7,7 @@ namespace Mirror;
 
 public sealed class MirrorConfig
 {
-    public const string Version = "0.3.2";
+    public const string Version = "0.3.4";
     public int Port { get; set; } = 18766;                         // البوابة المحلية (الواجهة بتفتح http://127.0.0.1:18766)
     public int PgPort { get; set; } = 5433;                        // Postgres المحمول
     public int PostgrestPort { get; set; } = 3001;                 // PostgREST المحلي
@@ -41,6 +41,7 @@ public sealed class MirrorConfig
     public string DbName { get; set; } = "smp_local";
     public bool AutoStart { get; set; } = true;
     public bool FirstRunDone { get; set; }
+    public bool ShortcutsMade { get; set; }                    // (0.3.4) اختصارات سطح المكتب اتعملت بعد أول مزامنة (مرة واحدة؛ زر في الإعدادات يعيدها)
     // الجداول اللي ما بتتنسخش من السحابة (القياس والأداء مستبعدين) — الأسرار والطوابير والكاش برضه
     public List<string> ExcludeTables { get; set; } = new()
     {
