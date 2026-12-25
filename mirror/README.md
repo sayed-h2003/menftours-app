@@ -26,7 +26,7 @@ mirror/
 3. **الدخول أوفلاين** بنفس `app_login` على `app_users` المحلي (كلمات السر مجزّأة أصلاً) — الرمز بيتوقّع بسر محلي (`app_secrets.jwt_secret` المحلي = سر PostgREST).
 4. **المزامنة الليلية** (03:15 القاهرة بعد `bak.run` 02:40، أو عند أول فتح لو الجهاز كان قافل): `bak.delta(day)` ⇒ `put` upsert بالمفتاح، `end` من غير `put` ⇒ حذف، معاملة واحدة بـ `session_replication_role=replica` + مؤشر `mirror.state('sync_cursor')`. البذرة الأولى صفحات من `bak.ver` المفتوحة بميزانية لكل ليلة. **مستبعد:** الأسرار (`app_secrets`, `gas_props`…)، القياس (`perf_*`, `csn_runs`, `aud_trail`, `slow_ops`…)، الطوابير (`app_outbox`, `gl_outbox`, `bm_jobs`…) — القائمة في `mirror.json` → `excludeTables`.
 5. **النسخة اليومية**: `pg_dump -Fc -Z6 --schema=public --schema=mirror` من القاعدة المحلية ⇒ `<فولدر>\smp_YYYY-MM-DD.dump` + تحقق `pg_restore --list` + احتفاظ N يوم + نسخة أول الشهر M شهر + `backup.log`. الفولدر والاحتفاظ من **الإعدادات** داخل البرنامج (داخلي أو هارد خارجي).
-6. **متصل/أوفلاين**: طلب خفيف لدالة `app?v=1` كل 30 ث. الوضع `auto`: متصل ⇒ نافذة البرنامج على السحابة زي النهاردة والنسخة المحلية بتتحدّث في الخلفية · أوفلاين ⇒ البوابة المحلية (قراءة). `local` = المحلي دايماً (للاختبار).
+6. **متصل/أوفلاين** (`Online.cs`، 0.3.4 بتلات حالات): كل 30 ث طلبين خفاف مع بعض — دالة `app?v=1` (≈100 بايت) + `HEAD` على PostgREST السحابي (`app_config?limit=1` بالمفتاح العام؛ أي رد < 500 معناه إن الـAPI والقاعدة وصلوا). الاتنين ردّوا ⇒ `ok` · واحد فشل ⇒ محاولة تانية بعد 1.5 ث ثم فحص «النت شغال؟» (`netProbeUrl`، نفس رابط ويندوز msftconnecttest) ⇒ `cloud_down` (النت شغال والسحابة/القاعدة مش بترد: 5xx، مهلة، مشروع موقوف) أو `no_internet`. `Online` = `ok` بس ⇒ في `cloud_down` كمان البرنامج بيشتغل من نسخة الجهاز، والرجوع من أول فحص ناجح. الحالة والسبب في `/_mirror/status` (`net`, `netText`, `netWhy`) وشريط صغير تحت الصفحة بيقول الحالة. الوضع `auto`: متصل ⇒ نافذة البرنامج على السحابة والنسخة المحلية بتتحدّث في الخلفية · غير كده ⇒ البوابة المحلية. (0.3.5) نافذة البرنامج في `Mirror.App` بتتحوّل لوحدها بين الاتنين مع تغيّر الحالة، والضغط على الشريط = محاولة فورية. `local` = المحلي دايماً (للاختبار). اختبار الحالات: `fake_cloud.cjs --mode down|slow|503|dbdown|nonet` (أو `/_mode?m=…` وهو شغال) + `mirror-host net`.
 
 ## الأمان
 - كل الخدمات على `127.0.0.1` بس + فحص `Host` ضد DNS rebinding (زي برنامج التوقيع).
@@ -49,6 +49,7 @@ powershell -ExecutionPolicy Bypass -File mirror\build.ps1 -PgZip C:\dl\postgresq
 |---|---|---|
 | `port` / `pgPort` / `postgrestPort` | 18766 / 5433 / 3001 | المنافذ على 127.0.0.1 |
 | `cloudUrl` / `cloudAnon` | فاضي | رابط Supabase + المفتاح العام (anon) — من الإعدادات |
+| `netProbeUrl` | `http://www.msftconnecttest.com/connecttest.txt` | فحص «النت شغال؟» لما السحابة ما تردش (يفرّق `cloud_down` عن `no_internet`) — فاضي = اعتبر النت شغال لو فيه شبكة |
 | `mode` | `auto` | `auto` / `local` / `cloud` |
 | `backupDir` / `retentionDays` / `monthlyKeepMonths` | `backups\` / 30 / 12 | النسخة اليومية |
 | `syncTime` / `syncOnStartIfMissed` / `backupAfterSync` | 03:15 / true / true | الجدولة |

@@ -7,7 +7,7 @@ namespace Mirror;
 
 public sealed class MirrorConfig
 {
-    public const string Version = "0.3.4";
+    public const string Version = "0.3.5";
     public int Port { get; set; } = 18766;                         // البوابة المحلية (الواجهة بتفتح http://127.0.0.1:18766)
     public int PgPort { get; set; } = 5433;                        // Postgres المحمول
     public int PostgrestPort { get; set; } = 3001;                 // PostgREST المحلي
@@ -15,6 +15,7 @@ public sealed class MirrorConfig
     public string AppPageUrl { get; set; } = "";                   // رابط البرنامج اللي بيتفتح كل يوم (صفحة الغلاف) — نافذة «متصل» بتفتحه، ومنه بنعرف CloudUrl/CloudAnon (CloudDiscovery)
     public string CloudAnon { get; set; } = "";                    // المفتاح العام anon (عام بطبيعته — نفس اللي الصفحة بتحقنه)
     public string CloudRestUrl { get; set; } = "";                 // فاضي = CloudUrl + /rest/v1 (للاختبار: PostgREST محلي مباشرة)
+    public string NetProbeUrl { get; set; } = "http://www.msftconnecttest.com/connecttest.txt";   // فحص «النت شغال؟» لما السحابة ما تردش (نفس رابط ويندوز NCSI) — فاضي = ما نفحصش
     public int SeedRowsPerRun { get; set; } = 80000;               // ميزانية صفوف البذرة الأولى في المزامنة الواحدة (الباقي الليلة الجاية) — رفقاً بالخروج (egress)
     public bool SchemaFromCloud { get; set; } = true;              // أول مزامنة: سحب مخطط القاعدة كامل من pg_catalog (mirror_schema) قبل البذرة
     public string Mode { get; set; } = "auto";                     // auto: متصل ⇒ السحابة زي النهاردة · أوفلاين ⇒ المحلي | local: المحلي دايماً | cloud: السحابة دايماً

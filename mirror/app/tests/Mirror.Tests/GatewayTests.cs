@@ -9,14 +9,14 @@ using Xunit;
 public sealed class GatewayTests : IAsyncLifetime
 {
     readonly string _dir = Path.Combine(Path.GetTempPath(), "gwt" + Guid.NewGuid().ToString("N")); readonly HttpListener _up = new(); readonly List<(string path, string auth, string apikey)> _seen = new();
-    readonly HttpClient _http = new(new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false }); LocalSecrets _sec = null!; MirrorConfig _cfg = null!; Gateway _gw = null!; string Me => "http://127.0.0.1:" + _cfg.Port;
+    readonly HttpClient _http = new(new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false }); LocalSecrets _sec = null!; MirrorConfig _cfg = null!; Gateway _gw = null!; readonly GatewayState _state = new(); string Me => "http://127.0.0.1:" + _cfg.Port;
 
     public async Task InitializeAsync()
     {
         Directory.CreateDirectory(_dir); var html = Path.Combine(_dir, "p.html"); await File.WriteAllTextAsync(html, "<title>x</title>");
         var up = Free(); _up.Prefixes.Add($"http://127.0.0.1:{up}/"); _up.Start(); _ = Task.Run(Serve);
         _sec = LocalSecrets.LoadOrCreate(Path.Combine(_dir, "s.dat"), new PlainFileProtector());
-        _cfg = new MirrorConfig { Port = Free(), PostgrestPort = up, AppHtmlPath = html }; _gw = new Gateway(_cfg, _sec, () => new GatewayState(), _ => { }); await _gw.StartAsync();
+        _cfg = new MirrorConfig { Port = Free(), PostgrestPort = up, AppHtmlPath = html }; _gw = new Gateway(_cfg, _sec, () => _state, _ => { }); await _gw.StartAsync();
     }
     static int Free() { var l = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0); l.Start(); var p = ((IPEndPoint)l.LocalEndpoint).Port; l.Stop(); return p; }   // من النظام (رقم ثابت ممكن يكون ماسكه اتصال خارج)
     async Task Serve() { while (true) { HttpListenerContext c; try { c = await _up.GetContextAsync(); } catch { return; } lock (_seen) _seen.Add((c.Request.RawUrl!, c.Request.Headers["Authorization"] ?? "", c.Request.Headers["apikey"] ?? "")); c.Response.Headers["Access-Control-Allow-Origin"] = "*"; c.Response.OutputStream.Write("1"u8); c.Response.Close(); } }
@@ -95,5 +95,18 @@ public sealed class GatewayTests : IAsyncLifetime
         Assert.True(await Q("has_table_privilege('authenticated', 'public.lk_t', 'SELECT')")); Assert.False(await Q("has_table_privilege('authenticated', 'public.lk_t', 'TRUNCATE')")); Assert.True(await Q("(select reloptions::text like '%security_invoker=true%' from pg_class where relname = 'lk_v')"));
         await X("update mirror.acl set priv = '{\"authenticated\": [\"SELECT\"]}' where obj = 't:lk_v'; delete from mirror.acl where obj = 'f:lk_a()'"); await DbInit.LockdownAsync(conn!, DbDir());
         Assert.False(await Q(F("authenticated", "lk_a()"))); Assert.False(await Q("has_table_privilege('authenticated', 'public.lk_v', 'SELECT')")); await X(clean);
+    }
+
+    [Fact]
+    public async Task CloudDownAndNoInternetAreToldApart()
+    {   // (0.3.4) السحابة واقعة والنت شغال ≠ مفيش نت: الحالة في /_mirror/status والرسالة على خدمات السحابة بتقول السبب الصح — والاتنين بيقفلوا /functions/v1 (503)
+        static async Task<System.Text.Json.JsonElement> J(HttpResponseMessage r) => System.Text.Json.JsonDocument.Parse(await r.Content.ReadAsStringAsync()).RootElement;
+        _cfg.CloudUrl = "https://example.invalid"; _state.Online = false; _state.Net = NetState.CloudDown; _state.NetWhy = "rest 503";
+        var st = await J(await Send("GET", "/_mirror/status")); Assert.Equal("cloud_down", st.GetProperty("net").GetString()); Assert.Contains("مش بترد", st.GetProperty("netText").GetString()); Assert.Equal("rest 503", st.GetProperty("netWhy").GetString());
+        var r = await Send("POST", "/functions/v1/tg", Tok()); Assert.Equal(503, (int)r.StatusCode); var b = await J(r); Assert.Equal("cloud_down", b.GetProperty("net").GetString()); Assert.Contains("السحابة مش بترد", b.GetProperty("msg").GetString());
+        _state.Net = NetState.NoInternet; r = await Send("POST", "/functions/v1/tg", Tok()); Assert.Equal(503, (int)r.StatusCode); b = await J(r); Assert.Equal("no_internet", b.GetProperty("net").GetString()); Assert.Contains("محتاجة إنترنت", b.GetProperty("msg").GetString());
+        Assert.True((await J(await Send("GET", "/functions/v1/app?v=1"))).GetProperty("local").GetBoolean());   // رقم الإصدار من الملف المحلي في الحالتين
+        _state.Net = NetState.Ok; _state.Online = true; Assert.Equal("ok", (await J(await Send("GET", "/_mirror/status"))).GetProperty("net").GetString());
+        _cfg.CloudUrl = "";
     }
 }

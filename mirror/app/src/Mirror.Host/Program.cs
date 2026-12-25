@@ -16,7 +16,7 @@ switch (cmd)
         var online = new OnlineMonitor(cfg, on => Log(on ? "🟢 متصل بالسحابة" : "🔴 أوفلاين"));
         if (!args.Contains("--no-online")) online.Start();
         state.PgUp = Proc.PortOpen(cfg.PgPort); state.PostgrestUp = Proc.PortOpen(cfg.PostgrestPort);
-        await using var gw = new Gateway(cfg, sec, () => { state.Online = online.Online; state.PgUp = Proc.PortOpen(cfg.PgPort); state.PostgrestUp = Proc.PortOpen(cfg.PostgrestPort); return state; }, Log, Offw.Create(cfg, sec, Log));
+        await using var gw = new Gateway(cfg, sec, () => { state.Online = online.Online; state.Net = online.State; state.NetWhy = online.Why; state.PgUp = Proc.PortOpen(cfg.PgPort); state.PostgrestUp = Proc.PortOpen(cfg.PostgrestPort); return state; }, Log, Offw.Create(cfg, sec, Log));
         await gw.StartAsync();
         Console.WriteLine("READY " + cfg.LocalUrl);
         await Task.Delay(Timeout.Infinite);
@@ -33,7 +33,7 @@ switch (cmd)
         await DbInit.EnsureLocalAsync(cfg, sec);
         if (!await pr.StartAsync(sec.AuthenticatorPw, sec.GatewaySecret)) return 2;
         var online = new OnlineMonitor(cfg); online.Start();
-        await using var gw = new Gateway(cfg, sec, () => { state.Online = online.Online; state.PgUp = pg.Up; state.PostgrestUp = pr.Up; return state; }, Log, Offw.Create(cfg, sec, Log));
+        await using var gw = new Gateway(cfg, sec, () => { state.Online = online.Online; state.Net = online.State; state.NetWhy = online.Why; state.PgUp = pg.Up; state.PostgrestUp = pr.Up; return state; }, Log, Offw.Create(cfg, sec, Log));
         await gw.StartAsync(); Console.WriteLine("READY " + cfg.LocalUrl);
         Console.CancelKeyPress += (_, e) => { e.Cancel = true; pr.Stop(); pg.StopAsync().Wait(); Environment.Exit(0); };
         await Task.Delay(Timeout.Infinite);
@@ -142,6 +142,10 @@ switch (cmd)
     }
     case "ensure-local": await DbInit.EnsureLocalAsync(cfg, sec); Console.WriteLine("ok"); break;
     case "anon": Console.WriteLine(anon); break;
+    case "net":
+    {   // حالة الاتصال مرة واحدة (اختبار السحابة الوهمية بأوضاعها): ok / cloud_down / no_internet / unset + السبب
+        using var on = new OnlineMonitor(cfg); await on.CheckAsync(); Console.WriteLine(OnlineMonitor.Key(on.State) + (on.Why.Length > 0 ? " " + on.Why : "") + (on.CloudVersion.Length > 0 ? " v=" + on.CloudVersion : "")); break;
+    }
     case "html":
     {
         // الواجهة المحقونة زي ما البوابة بتقدّمها (للفحص)

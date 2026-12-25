@@ -33,7 +33,7 @@ var __PERF_T0__ = (typeof __PERF_T0__ === 'number') ? __PERF_T0__ : Date.now();
 // 🏷️ رقم إصدار الخادم — يُطبع في سجل Executions مع كل طلب، وارفعه مع كل نشر
 // جنباً إلى جنب مع شارة الإصدار في index_web.html (سطر الـ badge بالشريط العلوي)
 // حتى تتأكد من مطابقة الاثنين بعد أي Deploy.
-var APP_VERSION = "4.956";
+var APP_VERSION = "4.958";
 
 // يستدعيها العميل (index_web.html) لمقارنة إصدار الخادم الفعلي المنشور بإصدار الواجهة الظاهر بالشريط العلوي
 function getAppVersion() {
@@ -2447,6 +2447,8 @@ function deleteTicketFile(authToken, fileId) {
         error: "fileId مطلوب"
       };
     }
+
+    if (/^sb:/.test(String(fileId))) { _sbDel957_('bk-att', String(fileId).slice(3)); return { success: true, sb: true }; }   // 🗑️ (V4.957) تذكرة في مخزن Supabase (bk-att) — بتشتغل على edge كمان
 
     _driveSafeTrash_(fileId);   // 🔒 (V4.360) لا شيتات/مستندات/مجلدات
 
@@ -8127,6 +8129,8 @@ function sendArrivalAlerts() {
 
   // 🔕 (V4.125) مفتاح التفعيل من قسم التنبيهات بشاشة الإعدادات
   if (!_notifEnabled_('email_tomorrow')) { Logger.log('email_tomorrow alert disabled from settings'); return { ok: true, sent: 0, disabled: true }; }
+  // ✉️ (V4.957 · 843) p2.q2_mail_edge شغال ⇒ المهمة بتتنفّذ على edge (tg_jobs_tick ⇒ gas ?botrun&job=sendArrivalAlerts) ونسخة Apps Script بتسكت (من غير حذف المشغّل)
+  if (typeof __EDGE === 'undefined' && typeof _asP2_957_ === 'function' && _asP2_957_('q2_mail_edge', true) === true) { Logger.log('email_tomorrow: edge owns it (p2.q2_mail_edge)'); return { ok: true, sent: 0, skipped: 'edge' }; }
 
   try {
 
@@ -8275,25 +8279,13 @@ ${tomorrowMovements.length}
     // إرسال الإيميل
     // =========================
 
-    GmailApp.sendEmail(
-
-      _notificationEmail_(),
-
-      subject,
-
-      '',
-
-      {
-
-        htmlBody:
-          body,
-
-        name:
-          'نظام التشغيل'
-
-      }
-
-    );
+    // ✉️ (V4.957) Resend لو مفتاحه موجود (هنا وعلى edge) وإلا Gmail (Apps Script بس) — على edge من غير مفتاح ⇒ تسجيل في diag_kv 'mail_edge' من غير إرسال
+    try { _mailSend957_(_notificationEmail_(), subject, body); }
+    catch (eM) {
+      if (String(eM && eM.message) !== 'NOMAILKEY') throw eM;
+      try { _supaReq_('post', 'rpc/diag_kv_put', { p_k: 'mail_edge', p_v: { nokey: true, day: targetDate, n: tomorrowMovements.length, at: new Date().toISOString() } }); } catch (eD) {}
+      return { ok: true, sent: 0, nokey: true, n: tomorrowMovements.length };
+    }
 
     Logger.log(
       'تم إرسال ' +
@@ -12550,6 +12542,7 @@ function cleanupTempFiles_(maxAgeHours) {
   // تُرجع NaN فتسقط بأمان على الافتراضي — التشغيل اليدوي بلا معامل يمسح كل شيء صراحةً (age=0)،
   // والتشغيل التلقائي بالحدث (كائن) يحتفظ بحد الأمان 6 ساعات كي لا يمسح ملفات ما زال المستخدم يعمل عليها
   var isTriggerEvent = maxAgeHours && typeof maxAgeHours === 'object';
+  if (isTriggerEvent && typeof _asTrigOff957_ === 'function' && _asTrigOff957_('cleanupTempFiles_')) return { skipped: true };   // (V4.957) المشغّل بس — التشغيل اليدوي زي ما هو
   var hours = Number(maxAgeHours) >= 0 ? Number(maxAgeHours) : (isTriggerEvent ? 6 : 0);
   var cutoff = hours > 0 ? (new Date().getTime() - hours * 3600000) : Number.POSITIVE_INFINITY;
   var trashed = 0, kept = 0, scanned = [], perFolder = [], outsideFolders = 0;
@@ -12702,6 +12695,7 @@ function _doSystemBackup_() {
 
 // 🕐 معالج المؤقّت اليومي — بلا شرطة سفلية ليقبله ScriptApp.newTrigger بالاسم
 function dailyBackupTick() {
+  if (typeof _asTrigOff957_ === 'function' && _asTrigOff957_('dailyBackupTick')) return;   // (V4.957) bak.run الليلي في القاعدة هو النسخة — p2.q2_as_trig_off
   try { _doSystemBackup_(); } catch (e) { Logger.log('dailyBackupTick failed: ' + e); }
 }
 
@@ -22754,6 +22748,12 @@ function extractPassportDataManual(authToken, base64Image, mimeType) {
         }
       }
     } catch (eOs_) { Logger.log('extractPassportDataManual ocr.space: ' + eOs_); }
+    // 🛂 (V4.957) من غير مفتاح OCR.Space (أو فشله): Gemini كمحرك OCR نصي ثم نفس المحلّل الحتمي — بدل الرجوع لـ Drive OCR على Apps Script
+    try {
+      var gt_ = _ocrGem957_(base64Image, mimeType || 'image/jpeg'), pg_ = _parsePassportMulti_(gt_);
+      if (pg_ && pg_.success !== false) { try { pg_.ocrVia = 'gemini'; } catch (eV2_) {} return pg_; }
+      if (pg_ && pg_.error) return { success: false, error: pg_.error, ocrVia: 'gemini' };
+    } catch (eGm_) { if (!/OCRGEM_OFF/.test(String(eGm_))) return { success: false, error: 'تعذّرت قراءة الجواز: ' + (eGm_ && eGm_.message || eGm_), ocrVia: 'gemini' }; }
   }
   try {
     var blob = Utilities.newBlob(Utilities.base64Decode(base64Image), mimeType || 'image/jpeg', isPdf ? 'passport_ocr.pdf' : 'passport_ocr');
@@ -29518,8 +29518,10 @@ function _driveOcrText_(base64, mimeType, lang) {
 }
 function flightPrintOcr(authToken, base64, mimeType) {
   _need943_(requireAuth_(authToken), 'pass');
+  // 🖨️ (V4.957) على edge (ولو Drive وقع على Apps Script): Gemini كمحرك OCR نصي — نفس القارئ بعده (fltParseText_ في الواجهة)
+  if (typeof __EDGE !== 'undefined') { try { return { success: true, text: _ocrGem957_(base64, mimeType), via: 'gemini' }; } catch (eG) { return { success: false, error: 'تعذّرت القراءة بدون ذكاء اصطناعي: ' + eG.message + ' — الصق نص البرنت بدلاً من ذلك' }; } }
   try { return { success: true, text: _driveOcrText_(base64, mimeType, 'en') }; }
-  catch (e) { return { success: false, error: 'تعذّرت القراءة بدون ذكاء اصطناعي: ' + e.message + ' — الصق نص البرنت بدلاً من ذلك' }; }
+  catch (eD) { try { return { success: true, text: _ocrGem957_(base64, mimeType), via: 'gemini' }; } catch (eG2) { return { success: false, error: 'تعذّرت القراءة بدون ذكاء اصطناعي: ' + eD.message + ' — الصق نص البرنت بدلاً من ذلك' }; } }
 }
 // قراءة نص البرنت — نفس منطق الواجهة (fltParseText_) مع تسامح مع أخطاء OCR (مسافات حول النقطة والشرطة المائلة)
 function _fltParseText_(txt) {
@@ -29923,7 +29925,7 @@ function _apiHook_(e) {
     out = { ok: false, error: (err && err.message) || String(err), name: (err && err.name) || 'Error' };
   }
   try { if (typeof _audFlushSoft_ === 'function' && PropertiesService.getScriptProperties().getProperty('V951_OFF_APIAUD') !== '1') _audFlushSoft_(); } catch (eAu) {}   // (V4.951) سجل التتبع اللي النداء ده كتبه يتفرّغ حالاً (كان مستني إيقاظ tg)
-  try { if (typeof _asVerMark951_ === 'function') _asVerMark951_(); } catch (eQt) {}   // (V4.951) العلامة بس — تفريغ الطوابير من audFlushCron والإيقاظ، مش من نداء المستخدم (كان هيأخّر الرد)
+  try { if (typeof _asVerMark951_ === 'function') _asVerMark951_(); if (typeof _asTrigReport957_ === 'function') _asTrigReport957_(); } catch (eQt) {}   // (V4.951) العلامة بس — تفريغ الطوابير من audFlushCron والإيقاظ، مش من نداء المستخدم (كان هيأخّر الرد)
   var txt; try { txt = JSON.stringify(out); } catch (eJ) { txt = JSON.stringify({ ok: false, error: 'تعذّر تحويل الرد: ' + eJ.message }); }
   return ContentService.createTextOutput(txt).setMimeType(ContentService.MimeType.JSON);
 }
@@ -29992,7 +29994,7 @@ function _wakeHook_(e) {
   try { if (typeof _glMig592_ === 'function' && !PropertiesService.getScriptProperties().getProperty('GL_MIG592') && _glSSId_()) { _UF_CTX_ = 'wake:mig592'; out.mig592 = _glMig592_(); } } catch (eM1) { out.mig592 = 'err: ' + eM1.message; }
   try { if (typeof _glMig590_ === 'function' && !PropertiesService.getScriptProperties().getProperty('GL_MIG590') && _glSSId_()) { _UF_CTX_ = 'wake:mig590'; out.mig590 = _glMig590_(); } } catch (eM9) { out.mig590 = 'err: ' + eM9.message; }   // 🏦 (V4.590) مرة واحدة
   try { var _wAt = Date.now(); c.put('wake_last_at', String(_wAt), 21600); c.put('wake_last', JSON.stringify({ at: _wAt, out: out }).slice(0, 900), 21600); } catch (e1) {}   // (V4.738) wake_last_at مفتاح مستقل: wake_last مقصوص لـ 900 حرف فقد لا يكون JSON صالحاً
-  try { if (typeof _asQTick951_ === 'function') { _asQTick951_(); _asVerMark951_(); } } catch (eQt) {}   // (V4.951)
+  try { if (typeof _asQTick951_ === 'function') { _asQTick951_(); _asVerMark951_(); } if (typeof _asTrigReport957_ === 'function') _asTrigReport957_(); } catch (eQt) {}   // (V4.951) · (V4.957) تقرير المشغّلات
   try { _UF_CTX_ = 'wake:diag'; _ufPush_(); } catch (eUf) {}
   return ContentService.createTextOutput(JSON.stringify(out));
 }

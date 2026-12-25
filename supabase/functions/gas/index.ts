@@ -116,6 +116,8 @@ async function renderGoogle(q: { as: string; html?: string; pdfB64?: string; nam
 async function renderDoc(q: { as: string; html?: string; pdfB64?: string; name?: string }) {
   const errs: string[] = [];
   const a = await renderExternal(q); if (a && 'b64' in a) return { code: 200, b64: a.b64, ct: a.ct, name: a.via }; if (a && 'err' in a) errs.push(a.err);
+  // (mig957 · 843) p2.q2_render_noas (مقفول افتراضياً): محرك خارجي مضبوط ⇒ من غير الرجوع لـApps Script ?conv=1 (الملف يتسلّم كـ HTML للمتصفح بدل PDF)
+  if (Deno.env.get('RENDER_KIND') && await db('p2_edge_on', { p_key: 'q2_render_noas' }).then((v) => v === true).catch(() => false)) return { code: 502, text: ('بدون Apps Script: ' + errs.join(' · ')).slice(0, 400), ct: 'text/plain' };
   const g = await renderGoogle(q); if ('b64' in g) return { code: 200, b64: g.b64, ct: g.ct, name: g.via + (errs.length ? ' (بعد تعذّر: ' + errs.join(' · ').slice(0, 120) + ')' : '') }; errs.push(g.err);
   return { code: 502, text: errs.join(' · ').slice(0, 400), ct: 'text/plain' };
 }
@@ -179,7 +181,7 @@ Deno.serve(async (req) => {
     const cl = await verifyJwt(String(req.headers.get('authorization') || '').replace(/^Bearer\s+/i, ''), Deno.env.get('APP_JWT_SECRET') || '').catch(() => null);
     if (!cl) return json({ ok: false, error: 'unauthorized' }, 401);
     // 🔑 (V4.738 A4) ?web=ver ⇒ بصمات المحتوى (h للـ.gs، rh لبيئة التشغيل) + رقم APP_VERSION الحالي — العميل يطلب ?web=src&h=<h> فيبقى مخزَّناً بالمتصفح بين الإصدارات
-    if (W === 'ver') return new Response(JSON.stringify({ ok: true, h: SRC_H, rh: RT_H, av: SRC_AV }), { status: 200, headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+    if (W === 'ver') return new Response(JSON.stringify({ ok: true, h: SRC_H, rh: RT_H, av: SRC_AV, rk: String(Deno.env.get('RENDER_KIND') || '') /* (mig957) rk: محرك العرض الخارجي المضبوط ('' = لا شيء ⇒ renderGoogle لسه لازم) */ }), { status: 200, headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
     // بصمة مطلوبة ≠ الحالية (نشر جارٍ/صفحة قديمة) ⇒ النص الحالي بلا تخزين (لا يُحفظ محتوى تحت بصمة لا تطابقه). الرابط القديم ?v= كما كان.
     const txt = W === 'rt' ? WEB_RT : SRC, HH = W === 'rt' ? RT_H : SRC_H, qh = WQ.get('h');
     const hd: Record<string, string> = { ...cors, 'Vary': 'Origin, Accept-Encoding', 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': qh && qh !== HH ? 'no-store' : 'private, max-age=31536000, immutable', 'X-Gas-H': HH, 'Access-Control-Expose-Headers': 'X-Gas-H', 'Timing-Allow-Origin': origin };
@@ -200,6 +202,7 @@ Deno.serve(async (req) => {
     const upd = await req.text();
     const q = String(U.searchParams.get('q') || '').replace(/^\?/, '');
     const target = String(P.TG_RELAY_EXEC).split('?')[0] + (q ? '?' + q : '');
+    // (mig957 مراجعة) q5_relay_off ما بيتطبّقش هنا: المسار ده تمرير صِرف من غير محاولة edge ⇒ إسقاطه = ضياع تحديثات. الإسكات في دالة tg بس بعد «غير مدعوم» فعلي.
     const fwd = fetch(target, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: upd, redirect: 'follow' })
       .then((r) => { if (r.status >= 400) console.log('tg relay', r.status, q.slice(0, 40)); return r.text(); }).catch((e) => console.log('tg relay err', String(e)));
     // (V4.483) انتظار التمرير حتى 25 ث قبل الرد: المهام الخلفية (waitUntil) قد تُقطع بخطة Free فلا يصل الأمر للبرنامج أبداً
@@ -327,7 +330,7 @@ async function runFn(fn: string, args: unknown[], session: Record<string, unknow
 
 // ===== 🤖 (V4.523) البوتات داخل Supabase =====
 const BOT_STATE_RX = /^(glbot_ask_|glbot_pt_|tgseenc_|tglastseen_|tgsess_|tgupd_|tgact_|TGCC_STATE_|tgbn_|mvq_|srchq_|supphq_|supphres_|srchres_|fltq_|tgedge_|gem_rr|glbot_u_)/;
-const BOT_JOBS = /^(tgDailyArrivalsJob|tgDailyMissingJob|sendTelegramArrivalAlerts)$/;
+const BOT_JOBS = /^(tgDailyArrivalsJob|tgDailyMissingJob|sendTelegramArrivalAlerts|sendArrivalAlerts)$/;   // (mig957 · 843) + بريد تحركات الغد (Resend أو تسجيل nokey)
 // 🐘 (V4.574) مهام الحسابات العامة (178): تحميل كامل للقيود (لا «خفيف») وقفل أطول
 const GL_JOBS = /^(glEdgeAutoJob|glEdgeCsJob|glEdgeOutJob|glEdgeFxJob|fxOnDemandJob|ppOcrProbeJob|supaGlAuxJob|audAnchorCron)$/;
 const BOT_READ_TAPE = /^(get |post rpc\/(cs_get|cs_stamps|cs_fix_state|store_read|store_vers|gas_\w+|rx\w*|app_kv_get\w*|hbx_\w+|gl_entry_ver_raw)\b|ext \w+ https:\/\/api\.telegram\.org\/(file\/)?bot[^/]+\/(getFile|getMe|getChat|getWebhookInfo|sendChatAction|answerCallbackQuery|[^ ]+\.(jpg|jpeg|png|pdf|webp|oga|mp4)))/i;

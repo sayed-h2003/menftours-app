@@ -52,7 +52,7 @@
   };
   // ── Apps Script مش موجود على الجهاز: القراية بمحرك البرنامج نفسه (نفس كود .gs فوق القاعدة المحلية، وضع قراءة بس)، والإكسل بيتبني هنا ──
   //   بالاسم علشان دالة كتابة ما ترجّعش «تم» كداب: أي اسم مش قراية ⇒ رسالة الإنترنت
-  var READ = /^(get|list|find|is|check)[A-Z]|^(audList2|audStatus|audVerify|snapPoints|snapRowList|ai(ChatList|ChatOpen|GetSettings))$/;
+  var READ = /^(get|list|find|is|check)[A-Z]|^(audList2|audStatus|audVerify|snapPoints|snapRowList|glReconLast|ai(ChatList|ChatOpen|GetSettings))$/;   // glReconLast: «آخر مطابقة» من إعدادات الحسابات (0.3.4)
   function xl(title, sub, cols, rows, tot, sheet, name) {
     if (!window.ExcelJS) return Promise.reject(new Error('تعذّر تحميل أداة الإكسل'));
     var wb = new window.ExcelJS.Workbook(), ws = wb.addWorksheet(sheet, { views: [{ rightToLeft: true, state: 'frozen', ySplit: sub ? 3 : 2 }] }), n = Math.max(1, cols.length), line = { style: 'thin', color: { argb: 'FFCBD5D1' } }, box = { top: line, left: line, bottom: line, right: line };
@@ -82,6 +82,19 @@
     if (!READ.test(fn) || !window.__gasLocal || !TOK || expired()) { bad(); return; }
     window.__gasLocal.run({ fn: fn, args: a, raw: false, url: pub.url, anon: pub.anon, token: TOK, timeout: 60000, roRpc: /^rpc\/(aud_head|aud_page|aud_verify|ai_chat_list|ai_chat_get)$/ }).then(ok, bad);
   };
+  // ── (0.3.4) شريط حالة الاتصال جوه الصفحة: بيفرّق «مفيش إنترنت» عن «النت شغال والسحابة/القاعدة مش بترد» (Online.cs عبر /_mirror/status)
+  //    بيظهر بس في الحالتين دول (مش في الوضع المحلي الاختياري ولا لما السحابة شغالة)، وبيختفي لوحده أول ما الحالة ترجع ok. ما بيلمسش أي قراية.
+  (function () {
+    var el = null, cur = '';
+    function draw(net, text) {
+      if (net === cur) return; cur = net;
+      if (net !== 'cloud_down' && net !== 'no_internet') { if (el) { el.remove(); el = null; } return; }
+      if (!el) { el = document.createElement('div'); el.id = 'mirrNet'; el.dir = 'rtl'; el.setAttribute('role', 'status'); el.style.cssText = 'position:fixed;bottom:0;left:0;right:0;z-index:2147479000;padding:3px 12px;text-align:center;font:13px/1.6 system-ui,sans-serif;pointer-events:none;'; document.documentElement.appendChild(el); }
+      el.style.background = net === 'cloud_down' ? '#ffedd5' : '#fee2e2'; el.style.color = net === 'cloud_down' ? '#9a3412' : '#991b1b'; el.textContent = text || '';
+    }
+    function tick() { F.call(window, '/_mirror/status').then(function (r) { return r.json(); }).then(function (j) { if (j && j.net) draw(j.net, j.netText); }).catch(function () {}); }
+    setTimeout(tick, 1500); setInterval(tick, 30000);
+  })();
   // النسخ الاحتياطية القديمة فيها هاشات كلمات سر: بعد ما نسخة نضيفة تتعمل ويتأكد منها، نعرض على المدير مسحها. «بعدين» = نسأل تاني بعد أسبوع
   (function () {
     var K = 'mirr_oldbk_at', tm = setInterval(function () {

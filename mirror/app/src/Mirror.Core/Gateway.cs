@@ -4,7 +4,7 @@
 //   GET  /vendor/{jsdelivr|cdnjs}/… ⇒ الملفات من mirror/vendor/files (fetch.mjs) · /vendor/fonts/css2?family=X ⇒ خطوط جوجل المحلية
 //   *    /rest/v1/…                ⇒ PostgREST المحلي (127.0.0.1:<PostgrestPort>) — بس برمز مستخدم موقّع محلياً وساري (أو واحدة من PreLogin) والبوابة بتوقّعه بسرها
 //   *    /functions/v1/… /storage/v1/… ⇒ متصل: تمرير للسحابة (المفتاح العام المحلي يتبدّل بمفتاح السحابة) · أوفلاين: 503 {offline:true}
-//   GET  /_mirror/status           ⇒ حالة الخدمات (من غير أسرار)
+//   GET  /_mirror/status           ⇒ حالة الخدمات (من غير أسرار) + حالة الاتصال net: ok / cloud_down / no_internet / unset (Online.cs) ونصها وسببها
 //   GET  /_mirror/offw/list · POST /_mirror/offw/{cancel,reapply} ⇒ الأوراق المستنية الرفع (رمز مستخدم) — بس لو offlineWrites مفتوح
 // كل حاجة على 127.0.0.1 بس + Refuse() قبل أي تنفيذ: Host بمنفذ البوابة (ضد DNS rebinding) · Origin غريب أو طلب جاي من موقع تاني ⇒ 403. مفيش CORS لأي موقع.
 using System.Net;
@@ -22,6 +22,8 @@ namespace Mirror;
 public sealed class GatewayState
 {
     public bool Online { get; set; }            // السحابة متاحة (Online.cs)
+    public NetState Net { get; set; }           // الحالة بالتفصيل: ok / cloud_down / no_internet / unset (Online.cs)
+    public string NetWhy { get; set; } = "";    // سبب قصير (app 503 · rest مهلة)
     public bool PgUp { get; set; }
     public bool PostgrestUp { get; set; }
     public string LastSync { get; set; } = "";  // آخر يوم فرق اتطبّق
@@ -110,7 +112,7 @@ public sealed class Gateway : IAsyncDisposable
                 if (path == "/functions/v1/app" && req.Query.ContainsKey("v") && (!st.Online || _cfg.CloudUrl.Length == 0))
                 { await Json(res, 200, new { v = HtmlVersion(), min = "", local = true }); return; }   // الواجهة بتسأل رقم الإصدار عند الإقلاع — أوفلاين: إصدار الملف المحلي
                 if (!st.Online || _cfg.CloudUrl.Length == 0)
-                { res.Headers["Cache-Control"] = "no-store"; await Json(res, 503, new { ok = false, offline = true, error = "offline", msg = "النسخة المحلية للعرض بس — الخدمة دي محتاجة إنترنت" }); return; }
+                { res.Headers["Cache-Control"] = "no-store"; await Json(res, 503, new { ok = false, offline = true, error = "offline", net = OnlineMonitor.Key(st.Net), msg = st.Net == NetState.CloudDown ? "السحابة مش بترد دلوقتي — الخدمة دي محتاجة السحابة، جرّب تاني بعد شوية" : "الخدمة دي محتاجة إنترنت — نفّذها لما النت يرجع" }); return; }
                 await Proxy(ctx, _cloud, _cfg.CloudUrl.TrimEnd('/') + req.Path.ToUriComponent(), null); return;
             }
             res.StatusCode = 404; await res.WriteAsync("not found");
@@ -248,7 +250,7 @@ public sealed class Gateway : IAsyncDisposable
     object Status()
     {
         var s = _st();
-        return new { ok = true, app = "SmartManagerMirror", ver = MirrorConfig.Version, mode = _cfg.Mode, online = s.Online, pg = s.PgUp, postgrest = s.PostgrestUp, updateNote = s.UpdateNote, sqlFailed = s.SqlFailed, lastSync = s.LastSync, lastBackup = s.LastBackup, htmlVer = HtmlVersion(), rights = s.RightsKnown, note = s.Note, url = _cfg.LocalUrl };
+        return new { ok = true, app = "SmartManagerMirror", ver = MirrorConfig.Version, mode = _cfg.Mode, online = s.Online, net = OnlineMonitor.Key(s.Net), netText = OnlineMonitor.Text(s.Net), netWhy = s.NetWhy, pg = s.PgUp, postgrest = s.PostgrestUp, updateNote = s.UpdateNote, sqlFailed = s.SqlFailed, lastSync = s.LastSync, lastBackup = s.LastBackup, htmlVer = HtmlVersion(), rights = s.RightsKnown, note = s.Note, url = _cfg.LocalUrl };
     }
     static async Task Json(HttpResponse res, int status, object o)
     {

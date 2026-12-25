@@ -1362,7 +1362,8 @@ function setupDriveAccess() {
 // حذف قسري لكل ملف تجاوز عمره SHARE_TEMP_RETENTION_MIN_ — سواء تمت المشاركة أم لا.
 // تُستدعى: (1) عند كل إنشاء ملف جديد، (2) من مؤقّت لمرة واحدة يُنشأ مع كل ملف ليضمن
 // الحذف حتى لو أغلق المستخدم المتصفح ولم يُنشئ أي ملف بعدها.
-function purgeShareTempFolder() {
+function purgeShareTempFolder(e) {
+  if (e && typeof e === 'object' && typeof _asTrigOff957_ === 'function' && _asTrigOff957_('purgeShareTempFolder')) return 0;   // (V4.957) من المشغّل بس — النداءات الداخلية زي ما هي
   try {
     var folder = ensureTempShareFolder_();
     var cutoff = new Date(Date.now() - SHARE_TEMP_RETENTION_MIN_ * 60 * 1000);

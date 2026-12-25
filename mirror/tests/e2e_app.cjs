@@ -1,6 +1,6 @@
 // Local Mirror — اختبار كامل للبرنامج المبني (SmartManagerMirror.exe) على سحابة وهمية (fake_cloud.cjs — بيانات مخترعة، عمره ما بيلمس القاعدة الحقيقية)
 //   node e2e_app.cjs --app <فولدر البرنامج> --cloud http://127.0.0.1:19900 --fake "<أمر تشغيل السحابة الوهمية>" --rest "<أمر PostgREST السحابة الوهمية>" --rest-config <mirror.json> --delta "<أمر فرق اليوم>" --shots <فولدر> --backup <فولدر النسخ> [--driver x.cjs] [--no-webview]
-// الخطوات: أول تشغيل (كلمة سر غلط ثم صح) ⇒ initdb + أول مزامنة (+ اختصارات سطح المكتب) ⇒ الواجهة بالمتصفح ⇒ رفض الكتابة ⇒ فرق يوم ⇒ نسخة ⇒ استرجاع + تبديل ⇒ WebView2 أونلاين/أوفلاين ⇒ خروج نضيف ⇒ فتح تاني من غير نت ⇒ خروج ⇒ (0.3.4) تشغيل --app: نافذة البرنامج مباشرة ⇒ خروج
+// الخطوات: أول تشغيل (كلمة سر غلط ثم صح) ⇒ initdb + أول مزامنة (+ اختصارات سطح المكتب) ⇒ الواجهة بالمتصفح ⇒ رفض الكتابة ⇒ فرق يوم ⇒ نسخة ⇒ استرجاع + تبديل ⇒ WebView2 أونلاين/أوفلاين ⇒ خروج نضيف ⇒ فتح تاني من غير نت ⇒ خروج ⇒ (0.3.4) تشغيل --app: نافذة البرنامج مباشرة ⇒ خروج · (0.3.5) السحابة الوهمية dbdown ⇒ الشريط «السحابة مش بترد» والنافذة اتحوّلت لوحدها للمحلي ⇒ ok ⇒ رجعت لوحدها للسحابة ⇒ السحابة واقفة كلها ⇒ «مفيش إنترنت»
 const { spawn, spawnSync } = require('node:child_process'), fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
 const arg = (n, d) => { const i = process.argv.indexOf('--' + n); return i > 0 ? process.argv[i + 1] : d; }, has = n => process.argv.includes('--' + n);
 const app = arg('app'), cloud = arg('cloud'), shots = arg('shots'), backup = arg('backup'), log = path.join(app, 'mirror.log'), GW = 'http://127.0.0.1:18766', USER = 'mirror_test', PW = 'mirror123';
@@ -23,6 +23,10 @@ let rest; const startRest = () => { if (arg('rest')) rest = spawn(arg('rest'), {
 // السحابة الوهمية لازم ترد فعلاً (دخول غلط ⇒ success:false) قبل ما نفتح البرنامج — من غير كده الفشل كان بيبان كأنه من البرنامج
 async function cloudUp() { let last = ''; for (let i = 0; i < 40; i++) { try { const r = await fetch(cloud + '/rest/v1/rpc/mirror_login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"p_user":"x","p_hash":"x"}' }), b = await r.text(); if (r.status === 200 && /"success": ?false/.test(b)) return [true, r.status]; last = r.status + ' ' + b.slice(0, 200); } catch (e) { last = String(e.cause || e).slice(0, 200); } await sleep(1000); } return [false, last]; }
 let fake; const startFake = () => { fake = spawn(arg('fake'), { shell: true, stdio: 'ignore', detached: process.platform !== 'win32' }); };
+// (0.3.5) تبديل وضع السحابة الوهمية وهي شغالة (ok · dbdown · …) — fake_cloud.cjs /_mode
+const mode = async m => { const r = await fetch(cloud + '/_mode?m=' + m); return (await r.json()).mode === m; };
+// نص الشريط (أو أي نص على الشاشة) خلال sec ثانية ⇒ النص الكامل المطابق أو null
+const barSays = async (rx, sec) => { for (let i = 0; i < sec; i++) { const t = await ui.texts().catch(() => ''); const m = rx.exec(t); if (m) return m[0]; await sleep(1000); } return null; };
 const stopFake = () => { if (!fake) return; if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(fake.pid), '/T', '/F']); else try { process.kill(-fake.pid); } catch { } fake = null; };
 const smoke = tag => { const r = spawnSync(process.execPath, [path.join(__dirname, 'smoke.cjs'), GW, USER, PW], { encoding: 'utf8', env: { ...process.env, SMOKE_OUT: path.join(shots, tag) }, timeout: 240000 }); return [r.status === 0, r.status === 0 ? 'الدخول وفتح الصفحة بس — دوال الشاشات نفسها مش موجودة في السحابة الصغيرة' : (r.stderr || '').slice(-400)]; };
 const security = () => { const pr = JSON.parse(fs.readFileSync(path.join(app, 'mirror.json'), 'utf8').replace(/^\uFEFF/, '')), port = pr.postgrestPort || pr.PostgrestPort || 3001; const r = spawnSync(process.execPath, [path.join(__dirname, 'security.cjs'), '--gw', GW, '--pgrst', String(port), '--user', USER, '--pass', PW], { encoding: 'utf8', timeout: 60000 }); console.log(r.stdout.replace(/^/gm, '    ')); return [r.status === 0, (r.stdout.match(/^✖.*/gm) || [(r.stderr || '').slice(-300)]).join(' | ').slice(0, 400)]; };
@@ -37,6 +41,8 @@ const smmProcs = () => ui.procs().filter(x => /^SmartManagerMirror/i.test(x));
 async function exitApp(tag) { await ui.click('خروج'); await sleep(1500); await ui.shot(tag); await ui.msg('yes'); const t = Date.now(); let left = ['?']; while (Date.now() - t < 60000) { left = ui.procs(); if (!left.length) break; await sleep(1000); } ok('خروج نضيف من غير عمليات فاضلة (' + tag + ')', !left.length, left.join(',') || Math.round((Date.now() - t) / 1000) + ' ث'); }
 
 (async () => {
+  // (0.3.5) فحص «النت شغال؟» على السحابة الوهمية نفسها (/_net) ⇒ لما نوقفها كلها الحالة تبقى «مفيش إنترنت» مش «السحابة مش بترد» (الـrunner عنده نت حقيقي)
+  const cfgPath = path.join(app, 'mirror.json'); if (!fs.existsSync(cfgPath)) fs.writeFileSync(cfgPath, JSON.stringify({ netProbeUrl: cloud + '/_net' }));
   startRest(); startFake(); ok('السحابة الوهمية بترد', ...await cloudUp()); ui.launch(); await sleep(6000);
   await ui.shot('01-first-run'); await ui.fill('link', cloud + '/umrah/'); await ui.fill('user', USER); await ui.fill('pw', 'wrong-pw'); if (backup) await ui.fill('dir', backup);
   await ui.click('ابدأ'); const said = await ui.has('كلمة السر غلط', 40); await sleep(1000); await ui.shot('02-first-run-wrong-password'); ok('كلمة سر غلط ⇒ رسالة واضحة والشاشة فاضلة ومفيش حاجة اتحفظت', said && !/التجهيز خلص/.test(readLog()));
@@ -73,9 +79,15 @@ async function exitApp(tag) { await ui.click('خروج'); await sleep(1500); awa
     const p1 = await until(() => true, 40);
     if (!p1) console.log('تشخيص WebView2: ' + last + ' · ' + spawnSync('pwsh', ['-NoProfile', '-Command', "Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" | Where-Object { $_.CommandLine -notmatch '--type=' } | ForEach-Object { $_.CommandLine }; netstat -ano | Select-String 9222"], { encoding: 'utf8' }).stdout.slice(0, 1500));
     ok('WebView2 اشتغل', !!p1); ok('متصل ⇒ صفحة البرنامج الأونلاين', !!await until(p => p.url.startsWith(cloud + '/umrah'), 20)); await ui.shot('07-window-online');
-    stopFake(); ok('الشريط بيقول النت مقطوع', await ui.has('النت مقطوع', 90)); await ui.shot('08-window-net-lost'); await ui.clickat('النت مقطوع');
+    // (0.3.5) القاعدة واقعة ودالة app شغالة (dbdown) ⇒ «السحابة مش بترد» (مش «مفيش إنترنت») والنافذة اتحوّلت لوحدها للمحلي من غير ضغط
+    ok('السحابة الوهمية ⇒ dbdown', await mode('dbdown'));
+    const t1 = await barSays(/🟠[^|]*السحابة \(قاعدة البيانات\) مش بترد[^|]*/, 90); ok('الشريط بيقول السحابة مش بترد (برتقاني)', !!t1, (t1 || '').slice(0, 80)); ok('الشريط ما بيقولش مفيش إنترنت', !/مفيش إنترنت/.test(t1 || ''));
     const p2 = await until(p => p.url.startsWith(GW), 60); const vis = await loginVisible(p2, 60);
-    ok('أوفلاين ⇒ الشاشة المحلية جوه نافذة البرنامج', vis, p2 && p2.url); await sleep(1500); await ui.shot('09-window-offline');
+    ok('السحابة مش بترد ⇒ النافذة اتحوّلت لوحدها للشاشة المحلية', vis, p2 && p2.url); await sleep(1500); await ui.shot('08-window-cloud-down');
+    ok('السحابة الوهمية ⇒ ok', await mode('ok')); const back = await until(p => p.url.startsWith(cloud + '/umrah'), 90);
+    ok('السحابة ردّت ⇒ رجعت لوحدها للبرنامج الأونلاين', !!back && !!await barSays(/🟢 متصل — بتشتغل على السحابة/, 30), back && back.url); await ui.shot('08b-window-back-online');
+    stopFake(); const t2 = await barSays(/🔴 مفيش إنترنت[^|]*/, 90); ok('السحابة والنت واقفين ⇒ الشريط بيقول مفيش إنترنت (أحمر)', !!t2, (t2 || '').slice(0, 60));
+    const p3 = await until(p => p.url.startsWith(GW), 60); ok('مفيش إنترنت ⇒ الشاشة المحلية جوه نافذة البرنامج', await loginVisible(p3, 60), p3 && p3.url); await sleep(1500); await ui.shot('09-window-offline');
   } catch (e) { wvErr = e; console.error('✖ (نكمّل الباقي) ' + e.message); await ui.shot('99-webview').catch(() => { }); }
   stopFake();
   await exitApp('10-exit');

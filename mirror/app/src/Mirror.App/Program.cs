@@ -1,6 +1,7 @@
 // Smart Manager Local Mirror — برنامج ويندوز: نافذة الحالة + أيقونة جنب الساعة + الإعدادات + نافذة البرنامج (WebView2) على البوابة المحلية
 // نفس أسلوب برنامج التوقيع (signer/src/SmartSigner.App/Program.cs): WinForms بس، Mutex نسخة واحدة، RightToLeft، كحلي/دهبي، DPAPI للأسرار.
 // (0.3.4) أيقونتين: SmartManagerMirror.exe --app = نافذة البرنامج مباشرة (أي مستخدم) · من غير وسائط = الإعدادات ولوحة الحالة (أول مرة بس) — Mirror.Core/Launch.cs
+// (0.3.5) تلات حالات اتصال (Mirror.Core/Online.cs: ok · cloud_down · no_internet): نص الشريط من OnlineMonitor.Text، ونافذة البرنامج بتتحوّل لوحدها لنسخة الجهاز لما السحابة ما تردش وبترجع لوحدها — في وضع --app كمان
 // (0.1.0 · المرحلة 1) قراءة فقط: Postgres محمول + PostgREST + البوابة ⇒ الواجهة زي ما هي أوفلاين · مزامنة ليلية من bak.delta · نسخة يومية pg_dump
 //   untested-here: المشروع ده بيتبني على ويندوز (أو بـ SDK مايكروسوفت على لينكس) — المنطق كله في Mirror.Core واتبنى واتاختبر على لينكس.
 using System.Drawing;
@@ -274,9 +275,11 @@ sealed class MainForm : Form
         _logPath = Path.Combine(cfg.BaseDir, "mirror.log");
         _sec = LocalSecrets.LoadOrCreate(Path.Combine(cfg.BaseDir, "secrets.dat"), new Dpapi(), Log);
         _pg = new PostgresService(cfg, Log); _pr = new PostgrestService(cfg, Log);
-        _online = new OnlineMonitor(cfg, on => { Log(on ? "🟢 متصل بالسحابة" : "🔴 أوفلاين — النسخة المحلية " + (cfg.OfflineWrites ? "شغالة والتسجيل متاح" : "للعرض بس")); try { if (IsHandleCreated) BeginInvoke(new Action(Paint2)); } catch { }
+        _online = new OnlineMonitor(cfg, on => { try { if (IsHandleCreated) BeginInvoke(new Action(Paint2)); } catch { }
             // الجهاز اتفتح من غير نت والمزامنة اتأجّلت ⇒ تتعمل أول ما النت يرجع (مش بكرة)
             if (on && _sched != null && !_quit && !_state.LastSync.StartsWith(Scheduler.NowCairo().ToString("yyyy-MM-dd"))) _ = Task.Run(() => RunSyncAsync(false)); });
+        // (0.3.5) السجل بيقول الحالة التلاتة (مش متصل/أوفلاين بس) + السبب المختصر من غير روابط
+        _online.StateChanged += st => { Log(OnlineMonitor.Text(st) + (_online.Why.Length > 0 ? " (" + _online.Why + ")" : "") + (st == NetState.Ok ? "" : cfg.OfflineWrites ? " · التسجيل متاح" : " · للعرض بس")); try { if (IsHandleCreated) BeginInvoke(new Action(Paint2)); } catch { } };
         WinPath.Warn = Log;
         if (cfg.FirstRunDone) WinReg.AutoStart(cfg.AutoStart);
         Listen(ref _showEv, Program.ShowEvent, ShowMe); Listen(ref _appEv, Program.AppEvent, RequestApp);
@@ -583,8 +586,12 @@ sealed class MainForm : Form
         _cPr.Set(_pr.Up ? St.Ok : St.Off, _pr.Up ? "شغال" : "واقف", "بتوصّل الشاشة بالبيانات · منفذ " + _cfg.PostgrestPort);
         _cGw.Set(_gw == null ? St.Off : !_state.RightsKnown || _state.SqlFailed > 0 ? St.Warn : St.Ok, _gw != null ? (!_state.RightsKnown ? "شغالة · الشاشات مقفولة (صلاحياتها لسه ما وصلتش من السحابة)" : _state.SqlFailed > 0 ? $"شغالة · {_state.SqlFailed} عنصر مخطط/SQL فاشل" : "شغالة") : "واقفة",
             _cfg.LocalUrl + (_gw != null && _gw.HtmlVersion().Length > 0 ? " · واجهة " + _gw.HtmlVersion() : "") + (_online.CloudVersion.Length > 0 ? " · السحابة " + _online.CloudVersion : "") + (_state.UpdateNote.Length > 0 ? " · " + _state.UpdateNote : ""));
-        _cNet.Set(_cfg.CloudUrl.Length == 0 ? St.Warn : _online.Online ? St.Ok : St.Err, _cfg.CloudUrl.Length == 0 ? "مش متضبّطة" : _online.Online ? "متصل" : "أوفلاين",
-            _cfg.CloudUrl.Length == 0 ? "افتح «الإعدادات» واكتب رابط البرنامج" : _online.Online ? (_cfg.LiveRefresh ? "نسخة الجهاز بتتحدّث كل دقيقة" : "نسخة الجهاز بتتحدّث كل ليلة") + (_online.CloudVersion.Length > 0 ? " · إصدار السحابة " + _online.CloudVersion : "") : _cfg.OfflineWrites ? "التسجيل متاح على الجهاز ويُرفع عند عودة الإنترنت" : "عرض بس من بيانات الجهاز لحد ما النت يرجع");
+        // (0.3.5) الكارت بيفرّق: متصل · السحابة مش بترد (النت شغال) · مفيش إنترنت · لسه بنفحص
+        var ns = _online.State;
+        _cNet.Set(_cfg.CloudUrl.Length == 0 ? St.Warn : ns == NetState.Ok ? St.Ok : ns == NetState.CloudDown ? St.Warn : ns == NetState.NoInternet ? St.Err : St.Busy,
+            _cfg.CloudUrl.Length == 0 ? "مش متضبّطة" : ns == NetState.Ok ? "متصل" : ns == NetState.CloudDown ? "السحابة مش بترد" : ns == NetState.NoInternet ? "مفيش إنترنت" : "بنفحص…",
+            _cfg.CloudUrl.Length == 0 ? "افتح «الإعدادات» واكتب رابط البرنامج" : ns == NetState.Ok ? (_cfg.LiveRefresh ? "نسخة الجهاز بتتحدّث كل دقيقة" : "نسخة الجهاز بتتحدّث كل ليلة") + (_online.CloudVersion.Length > 0 ? " · إصدار السحابة " + _online.CloudVersion : "")
+            : ns == NetState.Unset ? "أول فحص للسحابة لسه ما خلصش" : (ns == NetState.CloudDown ? "النت شغال لكن السحابة/قاعدتها مش بترد" + (_online.Why.Length > 0 ? " (" + _online.Why + ")" : "") + " · " : "") + (_cfg.OfflineWrites ? "التسجيل متاح على الجهاز ويُرفع عند عودة السحابة" : "عرض بس من بيانات الجهاز لحد ما السحابة ترجع") + " — بنرجع تلقائياً");
         _cSync.Set(_state.LastSync.Length > 0 ? St.Ok : St.Warn, _state.LastSync.Length > 0 ? "حتى " + _state.LastSync : "لسه", _verify.Length > 0 || LiveText().Length > 0 ? string.Join(" · ", new[] { LiveText(), _verify }.Where(x => x.Length > 0)) : "لوحدها كل ليلة الساعة " + _cfg.SyncTime + "، أو أول ما تفتح الجهاز");
         var lb = LastBackupDay();
         _cBk.Set(lb == null ? St.Warn : lb == DateOnly.FromDateTime(DateTime.Now) ? St.Ok : St.Warn, lb?.ToString("yyyy-MM-dd") ?? "لسه مفيش", _cfg.BackupDirR);
@@ -592,10 +599,12 @@ sealed class MainForm : Form
     }
 }
 
-/// <summary>نافذة البرنامج نفسه: WebView2 على البوابة المحلية (أوفلاين) أو على رابط السحابة (متصل) حسب Mode — مع شريط حالة فوق.</summary>
+/// <summary>نافذة البرنامج نفسه: WebView2 على البوابة المحلية (السحابة مش بترد / مفيش نت) أو على رابط السحابة (ok) حسب Mode — مع شريط حالة فوق.
+/// (0.3.5) التحويل تلقائي في الاتجاهين مع تغيّر حالة OnlineMonitor (ok ⇄ cloud_down/no_internet)؛ الضغط على الشريط خيار يدوي تاني (محاولة فورية / مراجعة الأوراق).</summary>
 sealed class AppWindow : Form
 {
-    readonly MirrorConfig _cfg; readonly OnlineMonitor _online; readonly WebView2 _web = new() { Dock = DockStyle.Fill }; readonly Label _bar; bool _onCloud, _review; readonly Func<bool> _papers; readonly System.Windows.Forms.Timer _t = new() { Interval = 5000 };
+    readonly MirrorConfig _cfg; readonly OnlineMonitor _online; readonly WebView2 _web = new() { Dock = DockStyle.Fill }; readonly Label _bar; bool _onCloud, _review, _checking; readonly Func<bool> _papers; readonly System.Windows.Forms.Timer _t = new() { Interval = 5000 };
+    readonly Action<NetState> _onState;
     public AppWindow(MirrorConfig cfg, OnlineMonitor online, Func<bool> papers)
     {
         _papers = papers; _cfg = cfg; _online = online; Theme.Rtl(this); int P(int v) => Theme.P(v);
@@ -609,7 +618,7 @@ sealed class AppWindow : Form
                 var env = await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(null, Path.Combine(cfg.BaseDir, "data", "webview2"));
                 await _web.EnsureCoreWebView2Async(env);
                 _web.CoreWebView2.Settings.IsStatusBarEnabled = false;
-                _web.CoreWebView2.NavigationCompleted += (_, e) => { if (!e.IsSuccess && _onCloud && !_online.Online) Navigate(false); };   // الصفحة ما فتحتش والنت مقطوع ⇒ المحلي
+                _web.CoreWebView2.NavigationCompleted += (_, e) => { if (!e.IsSuccess && _onCloud) { if (!_online.Online) Navigate(false); else _ = _online.CheckAsync(); } };   // الصفحة ما فتحتش على السحابة ⇒ المحلي لو الحالة مش ok، وإلا نفحص فوراً (مش نستنى الـ30 ث)
                 Navigate();
             }
             catch (Exception)
@@ -619,11 +628,22 @@ sealed class AppWindow : Form
                 try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(ShouldUseCloud() ? _cfg.AppPageUrl : _cfg.LocalUrl + "/") { UseShellExecute = true }); } catch { }
             }
         };
-        // التحويل بين الأونلاين والمحلي بإيد المستخدم (ضغطة على الشريط): التحويل التلقائي كان ممكن يضيّع شاشة نصها مكتوب مع أي قطعة نت قصيرة
-        _bar.Cursor = Cursors.Hand; _bar.Click += (_, _) => { if (_review) _review = false; else if (_onCloud && ShouldUseCloud() && _papers()) _review = true; if (ShouldUseCloud() != _onCloud) Navigate(ShouldUseCloud()); };
-        _t.Tick += (_, _) => PaintBar(); _t.Start(); FormClosed += (_, _) => _t.Dispose();
+        // (0.3.5) التحويل تلقائي: الحالة اتغيّرت (OnlineMonitor بيعيد المحاولة قبل ما يعلن، فقطعة نت قصيرة ما بتقلبش) ⇒ المحلي لما السحابة ما تردش، والرجوع للسحابة أول ما ترد
+        _onState = _ => { try { if (IsHandleCreated && !IsDisposed) BeginInvoke(new Action(AutoSwitch)); } catch { } };
+        _online.StateChanged += _onState;
+        // الضغط على الشريط = الخيار اليدوي التاني: مراجعة الأوراق وانت أونلاين، أو محاولة فورية للسحابة من غير انتظار الفحص الجاي
+        _bar.Cursor = Cursors.Hand; _bar.Click += (_, _) => { if (_review) _review = false; else if (_onCloud && ShouldUseCloud() && _papers()) _review = true; else if (!_onCloud && !_online.Online && _cfg.Mode == "auto") { _ = RetryNowAsync(); return; } if (ShouldUseCloud() != _onCloud) Navigate(ShouldUseCloud()); else PaintBar(); };
+        _t.Tick += (_, _) => AutoSwitch(); _t.Start(); FormClosed += (_, _) => { _online.StateChanged -= _onState; _t.Dispose(); };
     }
     bool ShouldUseCloud() => !_review && _cfg.AppPageUrl.Length > 0 && (_cfg.Mode == "cloud" || (_cfg.Mode == "auto" && _online.Online));
+    /// <summary>الحالة تقول مكان غير اللي النافذة عليه ⇒ انتقل؛ وإلا حدّث الشريط بس.</summary>
+    void AutoSwitch() { if (_web.CoreWebView2 == null) return; if (ShouldUseCloud() != _onCloud) Navigate(ShouldUseCloud()); else PaintBar(); }
+    async Task RetryNowAsync()
+    {
+        if (_checking) return; _checking = true;
+        try { _bar.Text = "⏳ بنجرّب السحابة دلوقتي…"; await _online.CheckAsync(); } catch { } finally { _checking = false; }
+        AutoSwitch();
+    }
     void Navigate() => Navigate(ShouldUseCloud());
     void Navigate(bool cloud)
     {
@@ -633,19 +653,24 @@ sealed class AppWindow : Form
         _web.CoreWebView2.Navigate(_onCloud ? _cfg.AppPageUrl : _cfg.LocalUrl + "/");
         PaintBar();
     }
+    static readonly Color BgRed = Color.FromArgb(0xfe, 0xe2, 0xe2), BgGreen = Color.FromArgb(0xdc, 0xfc, 0xe7), BgAmber = Color.FromArgb(0xfe, 0xf3, 0xc7), BgOrange = Color.FromArgb(0xff, 0xed, 0xd5);
     void PaintBar()
     {
-        if (_web.CoreWebView2 == null) return;
+        if (_web.CoreWebView2 == null || _checking) return;
         if (ShouldUseCloud() != _onCloud)
-        {
-            _bar.Text = _onCloud ? "🔴 النت مقطوع — اضغط هنا للتحويل للنسخة المحلية (عرض بس)" : "🟢 النت رجع — اضغط هنا للرجوع للبرنامج الأونلاين";
-            _bar.BackColor = _onCloud ? Color.FromArgb(0xfe, 0xe2, 0xe2) : Color.FromArgb(0xdc, 0xfc, 0xe7); _bar.ForeColor = _onCloud ? Theme.Err : Theme.Ok; return;
+        {   // لحظة التحويل (AutoSwitch بينقل فوراً؛ لو اتأخر لأي سبب الضغط على الشريط بينقل)
+            _bar.Text = _onCloud ? OnlineMonitor.Text(_online.State) + " — بنحوّل لنسخة الجهاز… (أو اضغط هنا)" : "🟢 السحابة رجعت — بنرجع للبرنامج الأونلاين… (أو اضغط هنا)";
+            _bar.BackColor = _onCloud ? BgRed : BgGreen; _bar.ForeColor = _onCloud ? Theme.Err : Theme.Ok; return;
         }
         // الأوراق بتتراجع وتترفع من الصفحة المحلية ⇒ الشريط هو الباب ليها وانت أونلاين
         if (_review) { _bar.Text = "مراجعة الأوراق المسجّلة دون اتصال. اضغط هنا للعودة إلى البرنامج عبر الإنترنت"; _bar.BackColor = Color.FromArgb(0xfe, 0xf3, 0xc7); _bar.ForeColor = Theme.Warn; return; }
         if (_onCloud && _papers()) { _bar.Text = "🟢 متصل. توجد أوراق مسجّلة دون اتصال لم تُرفع بعد، اضغط هنا لمراجعتها ورفعها"; _bar.BackColor = Color.FromArgb(0xfe, 0xf3, 0xc7); _bar.ForeColor = Theme.Warn; return; }
-        if (_onCloud) { _bar.Text = "🟢 متصل — بتشتغل على السحابة · النسخة المحلية بتتحدّث في الخلفية"; _bar.BackColor = Color.FromArgb(0xdc, 0xfc, 0xe7); _bar.ForeColor = Theme.Ok; }
-        else { _bar.Text = (_online.Online ? "🟡 النسخة المحلية (وضع محلي)" : "🔴 أوفلاين") + (_cfg.OfflineWrites ? " — ما تسجّله يُحفظ على هذا الجهاز ثم يُرفع بعد مراجعتك" : " — للعرض بس من بيانات الجهاز · التسجيل من البرنامج الأونلاين"); _bar.BackColor = Color.FromArgb(0xfe, 0xf3, 0xc7); _bar.ForeColor = Theme.Warn; }
+        if (_onCloud) { _bar.Text = "🟢 متصل — بتشتغل على السحابة · النسخة المحلية بتتحدّث في الخلفية"; _bar.BackColor = BgGreen; _bar.ForeColor = Theme.Ok; return; }
+        var offw = _cfg.OfflineWrites ? " · ما تسجّله يُحفظ على هذا الجهاز ثم يُرفع بعد مراجعتك" : " · للعرض بس من بيانات الجهاز";
+        if (_online.Online || _cfg.Mode != "auto") { _bar.Text = "🟡 النسخة المحلية (وضع محلي)" + offw; _bar.BackColor = BgAmber; _bar.ForeColor = Theme.Warn; return; }
+        // (0.3.5) السحابة مش بترد (برتقاني) ≠ مفيش إنترنت (أحمر): النص من Online.cs نفسه، والرجوع تلقائي — والضغط بيجرّب فوراً
+        var st = _online.State; _bar.Text = (st == NetState.Unset && _cfg.CloudUrl.Length > 0 ? "⏳ بنفحص الاتصال بالسحابة…" : OnlineMonitor.Text(st)) + offw + " · اضغط هنا للمحاولة دلوقتي";
+        _bar.BackColor = st == NetState.CloudDown ? BgOrange : st == NetState.NoInternet ? BgRed : BgAmber; _bar.ForeColor = st == NetState.NoInternet ? Theme.Err : Theme.Warn;
     }
 }
 

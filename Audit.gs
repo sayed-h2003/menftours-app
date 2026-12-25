@@ -272,6 +272,104 @@ function _asVerMark951_() {
     if (r.code >= 200 && r.code < 300) P.setProperty('AS_VER_MARK', APP_VERSION);
   } catch (e) {}
 }
+/* (V4.957 · mig957) مفاتيح p2 من القاعدة لمشغّلات Apps Script — قراءة واحدة كل 6 ساعات (كاش) بدل خاصية لكل مفتاح:
+   true/false = قيمة المفتاح (غيابه = true زي _p2_on؛ explicit=true ⇒ غيابه = false — للمفاتيح اللي لازم تتفتح بقرار زي q2_mail_edge) · null = تعذّرت القراءة (الـcaller يقرر: المشغّلات تفضل شغالة). */
+var _P2_957_ = null;
+function _asP2_957_(key, explicit) {
+  try {
+    if (!_P2_957_) {
+      var C = CacheService.getScriptCache(), raw = C.get('p2_957');
+      if (raw) { try { _P2_957_ = JSON.parse(raw) || {}; } catch (e0) { _P2_957_ = null; } }
+      if (!_P2_957_) {
+        if (typeof _supaOn_ !== 'function' || !_supaOn_()) return null;
+        var r = _supaReq_('get', 'app_config?key=eq.p2&select=value'); if (r.code < 200 || r.code >= 300) return null;
+        var j = JSON.parse(r.text || '[]'); _P2_957_ = (j && j[0] && j[0].value && typeof j[0].value === 'object') ? j[0].value : {};
+        try { C.put('p2_957', JSON.stringify(_P2_957_).slice(0, 90000), 21600); } catch (eC) {}
+      }
+    }
+    var v = _P2_957_[key]; if (v === undefined || v === null) return !explicit;
+    return typeof v === 'boolean' ? v : !/^(false|0|off|no)$/i.test(String(v));
+  } catch (e) { return null; }
+}
+/* (V4.957) مشغّلات Apps Script اللي ليها بديل في القاعدة (النسخة اليومية · اللقطات · تنظيف المؤقت/المشاركة) بتسكت لما p2.q2_as_trig_off شغال —
+   من غير حذف المشغّل نفسه. خاصية السكربت V957_TRIG_ON = 1 ⇒ يفضلوا شغالين مهما كان المفتاح. تعذّر قراءة المفتاح ⇒ شغالين (الأمان). */
+function _asTrigOff957_(what) {
+  try {
+    if (typeof __EDGE !== 'undefined') return false;
+    if (PropertiesService.getScriptProperties().getProperty('V957_TRIG_ON') === '1') return false;
+    if (_asP2_957_('q2_as_trig_off') !== true) return false;
+    Logger.log('trigger ' + what + ': skipped (p2.q2_as_trig_off)'); return true;
+  } catch (e) { return false; }
+}
+/* (V4.957) تقرير المشغّلات المثبّتة ⇒ diag_kv 'as_triggers' مرة في اليوم (يوم لوس أنجلوس زي عدّاد UrlFetch) من أي نداء/إيقاظ/مشغّل —
+   المالك مش محتاج يشغّل triggersReport() من المحرر. الإيقاف: خاصية السكربت V957_OFF_TRIGREP = 1. */
+function _asTrigReport957_() {
+  try {
+    if (typeof __EDGE !== 'undefined' || typeof _supaOn_ !== 'function' || !_supaOn_()) return;
+    var P = PropertiesService.getScriptProperties(); if (P.getProperty('V957_OFF_TRIGREP') === '1') return;
+    var day = _ufDay_(); if (P.getProperty('AS_TRIG_REPORT_DAY') === day) return;
+    var C = CacheService.getScriptCache(); if (C.get('trigrep957')) return; C.put('trigrep957', '1', 600);
+    var list = ScriptApp.getProjectTriggers().map(function (t) { var ty = ''; try { ty = String(t.getEventType()); } catch (e) {} return { f: t.getHandlerFunction(), t: ty }; });
+    list.sort(function (a, b) { return a.f < b.f ? -1 : a.f > b.f ? 1 : 0; });
+    var r = _supaReq_('post', 'rpc/diag_kv_put', { p_k: 'as_triggers', p_v: { v: APP_VERSION, day: day, n: list.length, trig: list } });
+    if (r.code >= 200 && r.code < 300) P.setProperty('AS_TRIG_REPORT_DAY', day);
+  } catch (e) {}
+}
+/* (V4.957) إرسال بريد: Resend (RESEND_API_KEY + RESEND_FROM في خصائص السكربت/gas_props) يشتغل هنا وعلى edge — وإلا Gmail على Apps Script بس.
+   على edge من غير مفتاح ⇒ خطأ NOMAILKEY (الـcaller بيسجّله). بيرجّع 'resend' أو 'gmail'. */
+function _mailSend957_(to, subject, html) {
+  var P = PropertiesService.getScriptProperties(), key = String(P.getProperty('RESEND_API_KEY') || '').trim(), from = String(P.getProperty('RESEND_FROM') || '').trim();
+  if (key && from) {
+    var tos = String(to || '').split(/[,;\s]+/).filter(function (x) { return /@/.test(x); });
+    if (!tos.length) throw new Error('لا يوجد بريد مستلم');
+    var r = UrlFetchApp.fetch('https://api.resend.com/emails', { method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + key },
+      payload: JSON.stringify({ from: from, to: tos, subject: String(subject || ''), html: String(html || '') }) });
+    if (r.getResponseCode() >= 300) throw new Error('Resend ' + r.getResponseCode() + ': ' + String(r.getContentText() || '').replace(/[A-Za-z0-9_-]{30,}/g, '…').slice(0, 160));
+    return 'resend';
+  }
+  if (typeof __EDGE !== 'undefined') throw new Error('NOMAILKEY');
+  GmailApp.sendEmail(to, subject, '', { htmlBody: html, name: 'نظام التشغيل' });
+  return 'gmail';
+}
+/* (V4.957 · 844) المفاتيح المملوكة لـ edge/القاعدة (app_config q5_props_owned + البادئتين CRON_DAY_/AI_ACC_USE_) — Apps Script ما يرفعهاش في supaPropsSync_.
+   نفس استثناءات _q5_owned (_VER$ · _AT$ · ^API_CNT_ · ^GL_ENGINE_). تعذّرت القراءة ⇒ من غير فلترة (القاعدة بتحمي المملوك من 768). كاش 6 ساعات. الإيقاف: V957_OFF_OWNED = 1 */
+function _q5Owned957_() {
+  var out = { set: {}, rx: /^(CRON_DAY_|AI_ACC_USE_)/ };
+  try {
+    if (PropertiesService.getScriptProperties().getProperty('V957_OFF_OWNED') === '1') return { set: {}, rx: /^$/ };
+    var C = CacheService.getScriptCache(), raw = C.get('q5own957');
+    if (!raw) {
+      var r = _supaReq_('get', 'app_config?key=eq.q5_props_owned&select=value'); if (r.code < 200 || r.code >= 300) return { set: {}, rx: /^$/ };
+      var j = JSON.parse(r.text || '[]'), v = j && j[0] && j[0].value; raw = JSON.stringify(Array.isArray(v) ? v : []);
+      try { C.put('q5own957', raw, 21600); } catch (eC) {}
+    }
+    JSON.parse(raw).forEach(function (k) { if (typeof k === 'string' && k) out.set[k] = 1; });
+  } catch (e) { return { set: {}, rx: /^$/ }; }
+  return out;
+}
+function _q5IsOwned957_(k, own) { k = String(k || ''); return !/(_VER$|_AT$|^API_CNT_|^GL_ENGINE_)/.test(k) && (own.rx.test(k) || !!own.set[k]); }
+/* (V4.957) مخزن Supabase من .gs (بالمفتاح الخدمي): رفع/حذف كائن — بيشتغل على Apps Script وعلى edge (UrlFetchApp ⇒ ext) */
+function _sbPath957_(path) { path = String(path || ''); if (!/^[A-Za-z0-9_./-]{3,300}$/.test(path) || path.indexOf('..') >= 0 || path.charAt(0) === '/') throw new Error('مسار المخزن غير صالح'); return path.split('/').map(encodeURIComponent).join('/'); }
+function _sbPut957_(bucket, path, bytes, mime) {
+  var key = _supaP_('SUPA_SERVICE_KEY'), base = _supaP_('SUPA_URL').replace(/\/+$/, ''); if (!key || !base) throw new Error('إعداد المخزن غير مكتمل');
+  var r = UrlFetchApp.fetch(base + '/storage/v1/object/' + bucket + '/' + _sbPath957_(path), { method: 'post', contentType: mime, payload: Utilities.newBlob(bytes, mime, 'f').setContentType(mime),
+    headers: { apikey: key, Authorization: 'Bearer ' + key, 'x-upsert': 'false' }, muteHttpExceptions: true });
+  if (r.getResponseCode() >= 300) throw new Error('رفع الملف للمخزن فشل (' + r.getResponseCode() + ')');
+  return 'sb:' + path;
+}
+function _sbDel957_(bucket, path) {
+  var key = _supaP_('SUPA_SERVICE_KEY'), base = _supaP_('SUPA_URL').replace(/\/+$/, ''); if (!key || !base) throw new Error('إعداد المخزن غير مكتمل');
+  var r = UrlFetchApp.fetch(base + '/storage/v1/object/' + bucket + '/' + _sbPath957_(path), { method: 'delete', headers: { apikey: key, Authorization: 'Bearer ' + key }, muteHttpExceptions: true });
+  var c = r.getResponseCode(); if (c >= 300 && c !== 404) throw new Error('حذف الملف من المخزن فشل (' + c + ')');
+  return c !== 404;
+}
+/* (V4.957) OCR نصي من غير Drive (على edge وعلى Apps Script لو Drive وقع): Gemini بنفس محرك قراءة الجواز (_ppOcrGemini_) — بيرجع النص أو يرمي خطأ. الإيقاف: V957_OFF_OCRGEM = 1 */
+function _ocrGem957_(base64, mimeType) {
+  if (PropertiesService.getScriptProperties().getProperty('V957_OFF_OCRGEM') === '1') throw new Error('OCRGEM_OFF');
+  var g = _ppOcrGemini_(String(base64 || '').replace(/^data:[^,]*,/, ''), mimeType || 'image/jpeg');
+  if (!g || !g.text || String(g.text).trim().length < 5) throw new Error('لم يُستخرج أي نص من الملف');
+  return g.text;
+}
 /* (V4.951) «صفر إيقاظ» من القاعدة ⇒ wake_last_at بيقدم طبيعي ⇒ كان المشغّل يرجع يسأل صندوقي الإخراج كل دقيقة (≈2,880 UrlFetch/يوم).
    دلوقتي: لما الإيقاظ يكون قديم السؤال مرة كل 30 د بس (شبكة أمان لو pg_cron وقف). الإيقاف: خاصية السكربت V951_OFF_AUDCRON = 1 ⇒ كل دقيقة زي الأول */
 function _audCronSlow951_() {
@@ -283,7 +381,8 @@ function _audCronSlow951_() {
   } catch (e) { return false; }
 }
 function audFlushCron() { try { if (typeof visaDriveTick_ === 'function') visaDriveTick_(); } catch (eV) { Logger.log('visaDrive: ' + eV.message); }   // (V4.799) ترحيل التأشيرات لـ Drive
-  _asQTick951_();   // (V4.951) قبل الخروج المبكر · العلامة من النداء/الإيقاظ بس (المشغّل بيشتغل على الكود المرفوع حتى لو النسخة ما اتنشرتش)
+  _asQTick951_();   // (V4.951) قبل الخروج المبكر
+  if (typeof _asTrigReport957_ === 'function') _asTrigReport957_();   // (V4.957) تقرير المشغّلات المثبّتة ⇒ diag_kv مرة في اليوم · العلامة من النداء/الإيقاظ بس (المشغّل بيشتغل على الكود المرفوع حتى لو النسخة ما اتنشرتش)
   if (typeof __EDGE === 'undefined' && (_audCronIdle_() || _audCronSlow951_())) { try { if (_audQKeys_().length) _audFlushQ_(50000, 1000); } catch (eQ) { _audFail_(eQ); } return; }   // (V4.738) A29
   try { if (typeof _outboxDrain_ === 'function') _outboxDrain_(20000); } catch (eO) { Logger.log('outbox: ' + eO.message); } try { if (typeof _glOutboxDrain_ === 'function') _glOutboxDrain_(20000); } catch (eG) { Logger.log('gl_outbox: ' + eG.message); } try { _audFlushQ_(50000, 1000); } catch (e) { _audFail_(e); } }   // ⚡ (V4.465) ≤ 50 ث (لا تتداخل دورات المشغّل) ولا ينتظر قفلاً يمسكه مُفرِّغ آخر   // (V4.379) صندوق إخراج Postgres أولاً ثم طابور السجل
 function _audSetOk_() {

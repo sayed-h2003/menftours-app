@@ -667,7 +667,10 @@ function supaPropsSync_(force) {
   if (!o.APP_TZ) { try { o.APP_TZ = Session.getScriptTimeZone(); } catch (eTz) {} }
   try { o.STORE_INFO = JSON.stringify({ glStore: _supaP_('GL_STORE') === 'supabase', store: _supaStoreInfo_() }); } catch (eSi) {}   // (V4.625) المجموعات الحيّة تُقرأ من القاعدة (app_store_info) عند الدخول/التجديد بلا Apps Script
   o.TG_EDGE_ACK = '4.523';   // (V4.523) Apps Script المنشور يتقاسم المهام اليومية للبوتات مع Supabase (tg_job_claim: من يسبق يرسل)
-  o.TG_PG_ACK = '4.517';   // (V4.517) يعلن لدالة tg ولـPostgres أن Apps Script يفهم pgdone=2 (يتخطّى ما أجابه المحرك) ⇒ قبلها لا يجيب المحرك شيئاً (منع الرد المزدوج)   // (V4.455) gas بنفس منطقة السكربت (كانت افتراضياً القاهرة ⇒ تواريخ منتصف الليل تظهر باليوم السابق)
+  o.TG_PG_ACK = '4.517';
+  // 🔑 (V4.957 · 844) المفاتيح المملوكة لـ edge/القاعدة ما تترفعش من هنا (القائمة من app_config q5_props_owned + CRON_DAY_/AI_ACC_USE_) — القاعدة كمان بتحميها (768)
+  var own957 = (typeof _q5Owned957_ === 'function') ? _q5Owned957_() : null;
+  if (own957) Object.keys(o).forEach(function (k) { if (_q5IsOwned957_(k, own957)) delete o[k]; });   // (V4.517) يعلن لدالة tg ولـPostgres أن Apps Script يفهم pgdone=2 (يتخطّى ما أجابه المحرك) ⇒ قبلها لا يجيب المحرك شيئاً (منع الرد المزدوج)   // (V4.455) gas بنفس منطقة السكربت (كانت افتراضياً القاهرة ⇒ تواريخ منتصف الليل تظهر باليوم السابق)
   var h = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, JSON.stringify(o)));
   var c = CacheService.getScriptCache(); if (!force && c.get('gas_props_h') === h) return 'same';
   // ⚡ (V4.738) A14: رفع جزئي — المفاتيح التي تغيّرت فقط (بصمة لكل مفتاح بالكاش) + حذف صريح + أسماء كل المفاتيح (p_keep) ليبقى حذف الغائب
@@ -681,7 +684,7 @@ function supaPropsSync_(force) {
       var prev = null; if (!force) { try { prev = JSON.parse(c.get('gas_props_kh') || 'null'); } catch (eKh) { prev = null; } }
       var put = {}, del = [];
       Object.keys(o).forEach(function (k) { if (!prev || prev[k] !== kh[k]) put[k] = o[k]; });
-      if (prev) Object.keys(prev).forEach(function (k) { if (!Object.prototype.hasOwnProperty.call(o, k)) del.push(k); });
+      if (prev) Object.keys(prev).forEach(function (k) { if (!Object.prototype.hasOwnProperty.call(o, k) && !(own957 && _q5IsOwned957_(k, own957))) del.push(k); });   // (V4.957) المملوك ما يتمسحش من هنا
       var rp = _supaReq_('post', 'rpc/gas_props_patch', { p: put, p_del: del, p_keep: Object.keys(o) });
       if (rp.code >= 200 && rp.code < 300) { c.put('gas_props_h', h, 21600); if (khS.length < 95000) c.put('gas_props_kh', khS, 21600); Logger.log('gas_props_patch: ' + Object.keys(put).length + ' put / ' + del.length + ' del'); return 'ok'; }
     } catch (eP) { Logger.log('gas_props_patch: ' + eP); }
