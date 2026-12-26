@@ -45,8 +45,9 @@ public sealed class AdminApi
     string? _pendingRestore; DateTime _pendingAt; string _pendingTok = "";
     (long bytes, DateTime at)? _size;
 
-    public AdminApi(MirrorConfig cfg, LocalSecrets sec, Func<GatewayState> st, Action<string> log, IMirrorHost? host, Func<string, Task<bool?>>? dbAdmin = null, Func<object?>? render = null)
-    { _cfg = cfg; _sec = sec; _st = st; _log = log; _host = host; _dbAdmin = dbAdmin ?? DbAdminAsync; _render = render; }
+    public AdminApi(MirrorConfig cfg, LocalSecrets sec, Func<GatewayState> st, Action<string> log, IMirrorHost? host, Func<string, Task<bool?>>? dbAdmin = null, Func<object?>? render = null, OpsWorker? ops = null, Action? saveOps = null)
+    { _cfg = cfg; _sec = sec; _st = st; _log = log; _host = host; _dbAdmin = dbAdmin ?? DbAdminAsync; _render = render; _ops = ops; _saveOps = saveOps ?? (() => { }); }
+    readonly OpsWorker? _ops; readonly Action _saveOps;
 
     /// <summary>المستخدم ده مدير في app_users المحلي؟ null = القاعدة مش بترد (نكتفي بالرمز).</summary>
     async Task<bool?> DbAdminAsync(string user)
@@ -89,6 +90,7 @@ public sealed class AdminApi
         if (ctx.Request.Method != "POST") { await Json(res, 405, new { ok = false }); return; }
         JsonElement b; try { using var d = await JsonDocument.ParseAsync(ctx.Request.Body); b = d.RootElement.Clone(); } catch (JsonException) { b = default; }
         if (op == "settings") { await Json(res, 200, Settings(b)); return; }
+        if (op.StartsWith("ops/", StringComparison.Ordinal)) { await Json(res, 200, await OpsAsync(op[4..], b)); return; }   // (0.3.9) عامل العمليات — من غير مضيف ويندوز كمان (الحالة/الإعدادات)
         if (_host == null) { await Json(res, 503, new { ok = false, msg = "هذه العملية متاحة من برنامج ويندوز فقط." }); return; }
         switch (op)
         {
@@ -182,6 +184,43 @@ public sealed class AdminApi
         }
         else _log("الإعدادات من داخل البرنامج: اتحفظت ✓");
         return new { ok = true, msg = "تم حفظ الإعدادات." };
+    }
+    // ── (0.3.9) عامل العمليات: state · settings · secrets · runtime/install · run · backup/now · bridge/install · bridge/remove ──
+    async Task<object> OpsAsync(string op, JsonElement b)
+    {
+        if (_ops == null) return new { ok = false, msg = "عامل العمليات غير متاح." };
+        string S(string k) => b.ValueKind == JsonValueKind.Object && b.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()!.Trim() : "";
+        bool? B(string k) => b.ValueKind == JsonValueKind.Object && b.TryGetProperty(k, out var v) && (v.ValueKind == JsonValueKind.True || v.ValueKind == JsonValueKind.False) ? v.GetBoolean() : null;
+        switch (op)
+        {
+            case "state": return new { ok = true, ops = _ops.Status() };
+            case "settings":
+            {
+                if (b.ValueKind != JsonValueKind.Object) return new { ok = false, msg = "بيانات غير صالحة." };
+                var kinds = b.TryGetProperty("kinds", out var kj) && kj.ValueKind == JsonValueKind.Array ? kj.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).ToArray() : null;
+                if (kinds != null && kinds.Any(k => k is not ("balance" or "probe" or "explore" or "vat" or "transfer"))) return new { ok = false, msg = "نوع مهمة غير معروف." };
+                var bdir = S("backupDir"); if (b.TryGetProperty("backupDir", out _) && bdir.Length > 0 && !FolderOk(bdir, out var why)) return new { ok = false, msg = why };
+                var bt = S("backupTime"); if (bt.Length > 0 && !TimeOnly.TryParse(bt, out _)) return new { ok = false, msg = "وقت النسخة بالشكل HH:mm." };
+                var repo = S("bridgeRepo"); if (repo.Length > 0 && !OpsBridge.RepoOk(repo)) return new { ok = false, msg = "اسم الريبو بالشكل owner/name." };
+                if (B("on") is { } on) { if (on != _cfg.OpsWorker) _log("الإعدادات من داخل البرنامج: عامل العمليات " + (on ? "اتفتح" : "اتقفل")); _cfg.OpsWorker = on; }
+                if (kinds != null) { var nk = string.Join(",", kinds.Distinct()); if (nk != _cfg.OpsKinds) _log("الإعدادات من داخل البرنامج: أنواع عامل العمليات ⇒ " + (nk.Length > 0 ? nk : "لا شيء") + (kinds.Contains("transfer") && !_cfg.OpsKindList.Contains("transfer") ? " ⚠ التحويلات الحقيقية اتفتحت على الجهاز" : "")); _cfg.OpsKinds = nk; }
+                if (B("backup") is { } bk) _cfg.OpsBackup = bk; if (b.TryGetProperty("backupDir", out _)) _cfg.OpsBackupDir = bdir; if (bt.Length > 0) _cfg.OpsBackupTime = bt; if (repo.Length > 0) _cfg.OpsBridgeRepo = repo;
+                if (b.TryGetProperty("vars", out var vj) && vj.ValueKind == JsonValueKind.Object) { var d = new Dictionary<string, string>(); foreach (var pr in vj.EnumerateObject()) if (pr.Value.ValueKind == JsonValueKind.String && Regex.IsMatch(pr.Name, "^(BM|VAT)_[A-Z0-9_]{1,40}$") && pr.Value.GetString()!.Length <= 200) d[pr.Name] = pr.Value.GetString()!.Trim(); _cfg.OpsVars = d; }
+                _cfg.Save(); return new { ok = true, msg = "تم الحفظ.", ops = _ops.Status() };
+            }
+            case "secrets":
+            {
+                var (changed, err) = _ops.Secrets.Apply(b); if (err.Length > 0) return new { ok = false, msg = err };
+                if (changed) { _saveOps(); _log("الإعدادات من داخل البرنامج: أسرار عامل العمليات اتحدّثت"); }
+                return new { ok = true, msg = changed ? "محفوظ ✓" : "لا تغيير.", secrets = _ops.Secrets.Masked() };
+            }
+            case "runtime/install": { if (_ops.Runtime.Installing) return new { ok = false, msg = "التنزيل شغّال بالفعل." }; _log("الإعدادات من داخل البرنامج: تنزيل بيئة التشغيل"); _ = Task.Run(() => _ops.Runtime.InstallAsync()); return new { ok = true, msg = "بدأ التنزيل — تابع التقدّم." }; }
+            case "run": { var w = S("which"); return _ops.RunSelfTest(w) ? new { ok = true, msg = "بدأت التجربة (" + w + ") — النتيجة في سجل العامل." } : new { ok = false, msg = "تعذّر البدء: بيئة التشغيل مش جاهزة أو فيه مهمة/تجربة شغّالة." }; }
+            case "backup/now": { var ok = await _ops.BackupTickAsync(Scheduler.NowCairo(), force: true); return new { ok, msg = ok ? "تمت النسخة المشفّرة." : "تعذّر — راجع سجل العامل." }; }
+            case "bridge/install": { var (ok, msg) = await OpsBridge.InstallAsync(_cfg, _ops.Runtime, S("version"), S("sha256").ToLowerInvariant(), S("token"), _log); return new { ok, msg }; }
+            case "bridge/remove": { var (ok, msg) = await OpsBridge.RemoveAsync(_cfg, _ops.Runtime, S("token"), _log); return new { ok, msg }; }
+        }
+        return new { ok = false, msg = "عملية غير معروفة." };
     }
     static bool FolderOk(string dir, out string why)
     {

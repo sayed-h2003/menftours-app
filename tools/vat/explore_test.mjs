@@ -1,0 +1,57 @@
+// (V4.962 · vat962) اختبار portal_explore.mjs ضد الموقع الوهمي (mock_site.mjs): دخول ⇒ خريطة الرئيسية والكروت والخدمات ⇒ خروج —
+//  ومفيش أي كتابة وصلت السيرفر غير UnlockObjects، ومفيش قيم سرية في المخرجات ولا في explore.json. الاستخدام: PW_MODULE=<playwright>/index.js node tools/vat/explore_test.mjs
+import path from 'node:path'; import fs from 'node:fs'; import os from 'node:os'; import { spawn } from 'node:child_process'; import { fileURLToPath } from 'node:url';
+import { startMock, SECRET } from './mock_site.mjs';
+const HERE = path.dirname(fileURLToPath(import.meta.url)); let fails = 0, n = 0;
+const ok = (c, l) => { n++; console.log((c ? '  ✔ ' : '  ✖ ') + l); if (!c) fails++; };
+const m = await startMock({ mode: 'ok' });
+const out = fs.mkdtempSync(path.join(os.tmpdir(), 'explore-t-'));
+const r = await new Promise((done) => { const p = spawn(process.execPath, [path.join(HERE, 'portal_explore.mjs')], { env: { ...process.env, VAT_DRY: '1', VAT_DRY_SITE: m.site, ETA_USER: SECRET.user, ETA_PASS: SECRET.pw, OUT_DIR: out, EXPLORE_PAYROLL: '0', EXPLORE_MINUTES: '3', EXPLORE_SHOTS: '1', EXPLORE_ROWS: process.env.EXPLORE_ROWS || '0' }, stdio: ['ignore', 'pipe', 'pipe'] }); let o = ''; p.stdout.on('data', (d) => (o += d)); p.stderr.on('data', (d) => (o += d)); p.on('exit', (code) => done({ code, out: o })); });
+await m.close();
+if (process.env.VAT_DEBUG) console.log(r.out.slice(0, 6000));
+const J = JSON.parse(fs.readFileSync(path.join(out, 'explore.json'), 'utf8')); const S = J.portals.site || {};
+ok(r.code === 0, 'خرج 0 (code=' + r.code + ')');
+ok(S.login && S.login.st === 'ok', 'الدخول ok ' + JSON.stringify(S.login));
+ok(S.pages.length >= 2 && S.pages[0].tiles && S.pages[0].tiles.length >= 1, 'الرئيسية فيها كروت + صفحات اتزارت (' + S.pages.length + ')');
+ok(S.pages.some((p) => p.via === 'tile' && /filing_obligations/.test(p.hash || '')), 'كارت الالتزامات اتفتح وسجّل hash');
+ok(S.pages.some((p) => p.tables && p.tables.some((t) => t.cols.length)), 'أعمدة جدول اتسجلت');
+ok(Object.keys(S.services).length >= 1 && Object.values(S.services).some((s) => s.sets && s.sets.length), 'كتالوج خدمة OData (EntitySets) ' + Object.keys(S.services).join(','));
+ok(S.logout && S.logout.verified === 'yes' && m.st.logoff >= 1, 'الخروج اتأكد');
+const VALUES = [SECRET.user, SECRET.pw, SECRET.saml, SECRET.sess, SECRET.acct, SECRET.rin, SECRET.signer, SECRET.cust, SECRET.custReg];
+const txt = r.out + fs.readFileSync(path.join(out, 'explore.json'), 'utf8');
+ok(!VALUES.some((v) => txt.includes(v)), 'مفيش قيم سرية في المخرجات ولا explore.json');
+ok(m.st.violations.length === 0 && !m.st.writes.some((w) => w.ent && w.ent !== 'UnlockObjects'), 'مفيش كتابة وصلت السيرفر غير UnlockObjects ' + JSON.stringify(m.st.writes.map((w) => w.ent)));
+ok(!m.st.ev.some((e) => /^(submit_click|att_click|save_click)/.test(e)), 'ولا زرار خطر اتداس (' + m.st.ev.filter((e) => /click/.test(e)).join(',') + ')');
+ok(/\[explore-json\] /.test(r.out) && !/"user"|"pw"/.test(r.out), 'ملخص JSON في السجل');
+ok(fs.existsSync(path.join(out, 'shots')) && fs.readdirSync(path.join(out, 'shots')).length >= 1, 'لقطات اتحفظت');
+ok(!S.pages.some((p) => /تقديم المستندات/.test(p.tile || '') && /filing_obligations/.test(p.hash || '')), '(963) كارت «تقديم المستندات المطلوبة» ما بقاش بيفتح «التزامات التقديم» (التحديد بالنص كامل)');
+ok(S.tm && S.tm.login >= 0 && S.tm.tiles >= 0 && S.tm.catalog >= 0 && S.login.ms > 0 && S.login.ms < S.ms, '(963) توقيت المراحل ' + JSON.stringify(S.tm) + ' · الدخول ' + S.login.ms + ' من ' + S.ms);
+ok(!txt.includes(SECRET.company), '(963) اسم المنشأة (من Accounts) اتشال من العناوين');
+fs.rmSync(out, { recursive: true, force: true });
+
+// ── (963) المرحلة 2: deep=1 + منظومة المرتبات بدخول موحّد ──
+console.log('▶ deep=1 + payroll SSO');
+const m2 = await startMock({ mode: 'ok', paySso: true });
+const out2 = fs.mkdtempSync(path.join(os.tmpdir(), 'explore-d-'));
+const r2 = await new Promise((done) => { const p = spawn(process.execPath, [path.join(HERE, 'portal_explore.mjs')], { env: { ...process.env, VAT_DRY: '1', VAT_DRY_SITE: m2.site, VAT_DRY_PAYROLL: m2.pay, ETA_USER: SECRET.user, ETA_PASS: SECRET.pw, OUT_DIR: out2, EXPLORE_DEEP: '1', EXPLORE_MINUTES: '3' }, stdio: ['ignore', 'pipe', 'pipe'] }); let o = ''; p.stdout.on('data', (d) => (o += d)); p.stderr.on('data', (d) => (o += d)); p.on('exit', (code) => done({ code, out: o })); });
+await m2.close();
+if (process.env.VAT_DEBUG) console.log(r2.out.slice(0, 6000));
+const J2 = JSON.parse(fs.readFileSync(path.join(out2, 'explore.json'), 'utf8')), S2 = J2.portals.site || {}, Y2 = J2.portals.pay || {}, g = (S2.deep && S2.deep.agg) || {}, gy = (Y2.deep && Y2.deep.agg) || {};
+ok(r2.code === 0 && S2.login.st === 'ok' && S2.deep && S2.deep.acct === true, 'خرج 0 + الحساب اتعرف ' + JSON.stringify({ c: r2.code, l: S2.login.st, a: S2.deep && S2.deep.acct }));
+ok(!Object.keys(S2.services).length && S2.tm.deep >= 0 && S2.tm.catalog === undefined, 'الكتالوج اتشال في العميق (الخريطة اتعملت) ' + JSON.stringify(S2.tm));
+ok(g.obligations && g.obligations.total === 3 && g.obligations.open === 2 && g.obligations.overdue === 2 && g.obligations.by_form.PYM1 && g.obligations.by_form.VATS.done === 1 && g.obligations.list[0].due === '2026-11-30', 'الالتزامات: الكل/المفتوح/المتأخر لكل نوع ' + JSON.stringify(g.obligations && { t: g.obligations.total, o: g.obligations.open, d: g.obligations.overdue }));
+ok(g.balances && g.balances.n === 2 && g.balances.total.CurrentBalance === 12500 && g.balances.list[0].Currency === 'EGP' && g.balances.account.CurrentBalance === 12500, 'أرصدة حسابات التعاقد (مقرّبة) ' + JSON.stringify(g.balances && g.balances.total));
+ok(g.alerts && g.alerts.n === 2 && g.alerts.by_priority['عالية'] === 1 && g.trm && g.trm.n === 1 && g.trm.latest[0].date === '2026-12-20', 'التنبيهات بالأولوية + إشعارات TRM');
+ok(S2.deep.sets.payments.why === 'http-400' && /\*\*\*|##|#/.test(S2.deep.sets.payments.msg) && !S2.deep.sets.payments.msg.includes(SECRET.acct), 'المدفوعات 400 + رسالة الخطأ متخفية: ' + S2.deep.sets.payments.msg);
+ok(S2.deep.sets.alerts.sample[0].AlertID === '<x>' && /\*\*\*/.test(S2.deep.sets.alerts.sample[0].Title) && S2.deep.sets.balances.sample[0].ContractAccountID === '<x>', 'العينة متخفية (المعرّفات <x> · رقم الحساب ***)');
+ok((S2.deep.captured || []).some((c) => /FilingObligations\?.*\$filter/.test(c)) && Object.keys(S2.deep.sets).some((k) => /^cap:/.test(k)), 'نداءات الواجهة اتسجلت واتعادت ' + Object.keys(S2.deep.sets).filter((k) => /^cap:/.test(k)).join(','));
+ok(Y2.sso === 'carried' && Y2.login.st === 'sso' && gy.kpi && gy.kpi.KPISet[0].Employees === 13 && gy.kpi.KPISet[0].Year === '2026', 'المرتبات: SSO + مؤشرات الرئيسية من نفس نداء الكروت (بفلتر السنة) ' + JSON.stringify(gy.kpi));
+ok(gy.forms && gy.forms.by_type.PYM1 && gy.forms.by_type.PYM1.DRAFT === 1 && gy.forms.list[0].period === '1126', 'نماذج المرتبات بالحالة والفترة ' + JSON.stringify(gy.forms && gy.forms.by_type));
+ok(Y2.pages.filter((p) => p.via === 'kpi').length === 3 && !m2.st.ev.some((e) => /^paytile:k/.test(e)), 'كروت المؤشرات اتسجلت من غير ضغط');
+ok(Y2.logout && Y2.logout.verified === 'yes' && m2.st.payLogoff === 1 && S2.logout.verified === 'yes', 'خروج من الاتنين');
+const txt2 = r2.out + fs.readFileSync(path.join(out2, 'explore.json'), 'utf8');
+ok(![...VALUES, SECRET.company, SECRET.ca].some((v) => txt2.includes(v)), 'مفيش قيم سرية (ولا اسم المنشأة ولا رقم حساب التعاقد)');
+ok(m2.st.violations.length === 0 && m2.st.writes.every((w) => w.ent === 'UnlockObjects') && (m2.st.gets || []).length >= 10, 'قراءة بس: ولا كتابة غير UnlockObjects · GET مباشر ' + (m2.st.gets || []).length);
+console.log('  ⏱ site ' + S2.ms + ' ms ' + JSON.stringify(S2.tm) + ' · pay ' + Y2.ms + ' ms ' + JSON.stringify(Y2.tm));
+fs.rmSync(out2, { recursive: true, force: true });
+console.log(fails ? `FAIL ${fails}/${n}` : `ALL OK (${n})`); process.exit(fails ? 1 : 0);

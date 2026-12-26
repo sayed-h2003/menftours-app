@@ -13,6 +13,7 @@ cp signer/src/SmartSigner.App/assets/app.ico signer/src/SmartSigner.App/assets/s
 cp -r mirror/db "$APP/db"; rm -rf "$APP/db/tools"; mkdir -p "$APP/app" "$APP/vendor"; cp index_web.html "$APP/app/index_web.html"
 node mirror/engine/build.mjs "$APP/app/engine"   # محرك قراءات الحسابات من غير نت
 [ -d mirror/vendor/files ] || node mirror/vendor/fetch.mjs; cp -r mirror/vendor/files "$APP/vendor/files"
+mkdir -p "$APP/tools"; for t in bm vat opsw; do cp -r "tools/$t" "$APP/tools/$t"; rm -rf "$APP/tools/$t/node_modules"; done   # (0.3.9) عامل العمليات
 [ -n "${PG_ZIP:-}" ] && { unzip -q "$PG_ZIP" -d "$APP"; cp mirror/db/ext/* "$APP/pgsql/share/extension/"; }
 [ -n "${POSTGREST_ZIP:-}" ] && { mkdir -p "$APP/postgrest"; unzip -q "$POSTGREST_ZIP" -d "$APP/postgrest"; }
 echo portable > "$APP/portable.txt"; echo "$VER" > "$OUT/VERSION"

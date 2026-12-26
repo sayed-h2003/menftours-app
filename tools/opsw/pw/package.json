@@ -1,0 +1,1 @@
+{"name":"smm-opsw-runtime","private":true,"dependencies":{"playwright":"1.49.1","xlsx":"0.18.5"}}

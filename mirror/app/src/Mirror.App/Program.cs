@@ -377,7 +377,7 @@ sealed class MainForm : Form, IMirrorHost
             await DbInit.EnsureLocalAsync(_cfg, _sec); _state.RightsKnown = await init.RightsKnownAsync();
             if (_state.LastSync.Length == 0) _state.LastSync = await init.LastSyncAsync(); _verify = await VerifyTextAsync();
             if (!await _pr.StartAsync(_sec.AuthenticatorPw, _sec.GatewaySecret)) { SetupFailed(); return; }
-            if (_gw == null) { _gw = new Gateway(_cfg, _sec, State, Log, Offw.Create(_cfg, _sec, Log), this, em: Emergency.Create(_cfg, new Dpapi(), Log)); await _gw.StartAsync(); }   // (0.3.6) الإعدادات من داخل البرنامج (IMirrorHost) + وضع الطوارئ
+            if (_gw == null) { _gw = new Gateway(_cfg, _sec, State, Log, Offw.Create(_cfg, _sec, Log), this, em: Emergency.Create(_cfg, new Dpapi(), Log), opsProtector: new Dpapi()); await _gw.StartAsync(); }   // (0.3.9) أسرار عامل العمليات بـ DPAPI   // (0.3.6) الإعدادات من داخل البرنامج (IMirrorHost) + وضع الطوارئ
             _online.Start();
             if (CloudSync.Configured(_cfg, _sec) && !await init.SchemaSeededAsync())
             {

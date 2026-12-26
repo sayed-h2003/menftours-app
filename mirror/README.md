@@ -5,7 +5,7 @@
 ```
 mirror/
 ├─ app/            .NET 8 — Mirror.sln
-│  ├─ src/Mirror.Core/   المنطق كله (net8.0، اتبنى واتاختبر على لينكس): Config · Secrets/JWT · Gateway (Kestrel) · Render (0.3.7 طابور التحويل المحلي) · RenderWorker (0.3.8 خدمة التحويل للسحابة) · Services (postgres/postgrest) · DbInit · DeltaSync · CloudSource/CloudSync (المعلم 2) · AutoUpdate (المعلم 3) · Backup · Scheduler · Online
+│  ├─ src/Mirror.Core/   المنطق كله (net8.0، اتبنى واتاختبر على لينكس): Config · Secrets/JWT · Gateway (Kestrel) · Render (0.3.7 طابور التحويل المحلي) · RenderWorker (0.3.8 خدمة التحويل للسحابة) · Ops (0.3.9 عامل العمليات) · Services (postgres/postgrest) · DbInit · DeltaSync · CloudSource/CloudSync (المعلم 2) · AutoUpdate (المعلم 3) · Backup · Scheduler · Online
 │  ├─ src/Mirror.Host/   مُشغّل طرفية لنفس المنطق (اختبار لينكس + تشخيص ويندوز)
 │  ├─ src/Mirror.App/    برنامج ويندوز WinForms + WebView2 (أيقونة جنب الساعة، لوحة حالة، إعدادات، نافذة البرنامج) — بيتبني من لينكس بـSDK مايكروسوفت أو من `.github/workflows/mirror-build.yml` على ويندوز
 │  └─ tests/Mirror.Tests/ xunit: الحقنة/CDN/JWT/الاحتفاظ/الجدولة + المزامنة على Postgres حقيقي (SMM_TEST_CONN)
@@ -31,7 +31,7 @@ mirror/
 ## الأمان
 - كل الخدمات على `127.0.0.1` بس + فحص `Host` ضد DNS rebinding (زي برنامج التوقيع).
 - `secrets.dat` (سر JWT + كلمات سر `authenticator`/`mirror`) بيتولّد أول تشغيل ومتشفّر **DPAPI** لمستخدم ويندوز الحالي. على لينكس (اختبار بس) ملف 600 من غير تشفير — TODO.
-- **مفيش `service_role` سحابي على الجهاز** — الإعدادات بترفض مفتاح فيه `role=service_role`. `app_secrets`/`gas_props` ما بيتنسخوش.
+- **مفيش `service_role` سحابي على الجهاز** — الإعدادات بترفض مفتاح فيه `role=service_role` (الاستثناء الوحيد: `ops_secrets.dat` لعامل العمليات 0.3.9 — راجع قسمه). `app_secrets`/`gas_props` ما بيتنسخوش.
 - الجهاز شايل كل بيانات الشركة ⇒ BitLocker + كلمة سر ويندوز (قرار المالك).
 
 ## البناء على ويندوز 10/11 (x64)
@@ -123,6 +123,17 @@ bash mirror/tests/linux_setup.sh       # Postgres من apt + PostgREST (ملف �
 - **الشروط (`RenderWorker.Ready`):** `cloudRender` + محرك متاح (ويندوز + WebView2 + `localRender`) + `net = ok` + مستخدم مزامنة + مش في تراجع (`{off:true}` ⇒ 3 دقايق · فشل الدخول ⇒ 12 دقيقة). المحرك مشغول بتحويل تفاعلي ⇒ ما ياخدش وظيفة. `/_mirror/status.render.cloud` = `{on, active, why, worker, taken, done, failed, rejected, polls, lastMs, lastErr, lastAt, lastPoll, until}` وبيظهر جنب العلامة في التبويب.
 - **السجل:** «تحويل للسحابة: pdf ✓ 2300ms (1a2b3c4d · 230KB)» — من غير HTML ولا اسم الملف. الخصوصية: المستند في ذاكرة البرنامج وقت التحويل بس.
 - **الاختبار:** `RenderWorkerTests.cs` (7: take⇒render⇒PUT⇒done بالشكل الصح وبـp_worker · تعذّر التحويل/الرفع ⇒ done ok=false بسبب · رابط رفع على مضيف/مخزن/وظيفة تانية ⇒ ولا بايت · فشل الدخول/403 ⇒ مرة واحدة لكل نافذة تراجع و`{off:true}` ⇒ تراجع · رد done `{ok:false}` ⇒ rejected والمحرك المشغول ⇒ ما ياخدش · الشروط والاسم · بوابة كاملة: مقفول ⇒ ولا نداء، الإعداد من `/_mirror/admin/settings` بيفتحه ويقفله).
+
+## عامل العمليات (0.3.9 · ملف 858 · V4.963 — مقفول افتراضياً)
+- **الفكرة:** الجهاز الدائم ينفّذ مهام GitHub Actions (مزامنة الأرصدة · التحويلات · الإقرار الضريبي · الاستكشاف) **محلياً** بنفس `tools/bm` و`tools/vat` (بيتنسخوا في `<app>\tools`) عن طريق `tools/opsw/runner.mjs` على Node محمول + Playwright + Chromium headless shell (`OpsRuntime` — «تنزيل بيئة التشغيل» من `tools/opsw/runtime.json`: Node 22.24.0 بـSHA-256 الرسمية + `tools/opsw/pw/package-lock.json` بالـintegrity + المتصفح من CDN بلاي رايت؛ ≈ 140 ميجا تنزيل / ≈ 380 ميجا على القرص). قرار المالك 26/12.
+- **التوجيه (858):** دالة الحافة `bm` بتنادي `ops_enqueue` قبل `dispatchWf` — `{id}` (جهاز حي ≤ 60 ث + النوع ضمن `kinds` + `env.ready` + `p2.ops_device = true` صريحة) ⇒ المهمة في `ops_jobs` و`bm_job_dispatched(p_ref='pc:…')` · `{skip}/{off}`/خطأ ⇒ GitHub زي النهاردة.
+- **الدورة (`OpsWorker`):** `Ready` = `opsWorker` + أنواع + مفتاح الخدمة + بيئة جاهزة + قفل `data/ops.lock` (نسخة واحدة) + `net = ok` + مش في الطوارئ + مستخدم مزامنة + مش في تراجع ⇒ `ops_take(p_worker, p_kinds, p_env)` كل 10 ث بتوكن mirror ⇒ `runner.mjs` كعملية ابن (ميزانية 80 د للأرصدة / 20 د للباقي، قتل شجرة العمليات) + `ops_beat` كل 20 ث ⇒ `ops_done(…, p_worker)`. `{off}` ⇒ 3 دقايق · auth ⇒ 12 دقيقة.
+- **الأمان:** كل نوع مقفول افتراضياً؛ **التحويل** لازم يتفتح صراحة (تأكيد في الواجهة) ومن غيره `OPSW_ALLOW_TRANSFER=0` ⇒ المشغّل بيجبر `BM_TF_DRYRUN=1` من غير `BM_TF_SUBMIT`؛ نموذج OTP/التأكيد زي ما هو. السكربت لو وقع قبل ما يكتب نتيجته ⇒ `bm_job_finish/vat_job_done (crash)` (زي خطوة Mark job failed) وفي القاعدة عامل مات ⇒ `worker lost`. السجل الحلقي (200 سطر) + آخر 20 مهمة محجوبين (مفتاح الخدمة/كلمة السر/JWT/hex64).
+- **⚠ سياسة جديدة:** `ops_secrets.dat` (DPAPI · write-only · آخر 4 حروف) بيشيل **مفتاح الخدمة** لأن سكربتات البنوك/الضرائب محتاجاه زي الـworkflows — ده استثناء من قاعدة «مفيش service_role على الجهاز» تحت، ومحصور في العامل (الإعدادات العامة لسه بترفضه). من غيره العامل مش بيشتغل (`why=no-key`).
+- **النسخة المشفّرة (`OpsBackup`):** آخر `smp_*.dump` ⇒ `data/opsbak/smpb_YYYY-MM-DD.smpb` (PBKDF2-SHA256 200k + AES-256-GCM، AAD `SMPB1`) + تدوير 14 يومية + 8 أسبوعية + نسخة لفولدر اختياري (Google Drive). فك: `tools/opsw/backup_decrypt.mjs` (اتأكد من التطابق في xunit).
+- **الجسر (`OpsBridge`، اختياري):** تثبيت/إزالة GitHub self-hosted runner كخدمة ويندوز على `OpsBridgeRepo` (`config.cmd --unattended --runasservice --labels smm-device`) — الإصدار + SHA-256 من صفحة الإصدارات (المدير بيكتبهم)، التوكن مرة واحدة ومش بيتخزن.
+- **المسارات:** `/_mirror/admin/ops/{state,settings,secrets,runtime/install,run,backup/now,bridge/install,bridge/remove}` (مدير + CSRF). الواجهة: قسم «⚙️ عامل العمليات» في بطاقة «🖥️ نسخة الجهاز» (`opsw*_` في index_web.html، إيقاف `localStorage.v963_off_opsw`).
+- **الاختبار:** `OpsTests.cs` (14: الشروط بالترتيب · take⇒run⇒beat⇒done · فشل/رفض من غير أسرار · نوع مش مفتوح ⇒ رفض · off/auth ⇒ تراجع · بيئة المشغّل · الأسرار · التشفير/التدوير/التشغيل · بيئة التشغيل بالبصمات · الجسر · selftest · دخان لينكس بـnode الحقيقي) + `AdminTests.OpsRoutes…` · `tools/opsw/runner_test.mjs` (مشغّل على البنك الوهمي: استكشاف كامل، crash ⇒ finish، حلقة 12/10، تحويل جاف إجباري) · `tools/ops858_pg/run.sh` (34 ✔).
 
 ## البناء من الريبو العام
 `docs/MIRROR_BUILD_PUBLIC.md` + `tools/pub/mirror_build_copy.sh`. دورة الرفع: `tools/offw_pg/cycle.sh`.

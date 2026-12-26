@@ -7128,7 +7128,8 @@ function tgIssueStatementDoc_(chatId, from, ctx, chatType, party, format) {
   var target = tgDocTarget_(ctx, chatId, chatType);
   tgSendDocFormat_(target.id, format, buildStatementHtml_(st), name,
     '📊 <b>كشف حساب — ' + tgEsc_(party) + '</b>\n' +
-    'الرصيد: <b>' + tgEsc_(st.totals.balance) + '</b>\nأصدره: ' + tgEsc_(staffDisplayName_(ctx.user)) + ' · عبر البوت');
+    'الرصيد: <b>' + tgEsc_(st.totals.balance) + '</b>\nأصدره: ' + tgEsc_(staffDisplayName_(ctx.user)) + ' · عبر البوت',
+    { type: 'hb_stmt', data: { party: st.party, start: st.start, end: st.end, today: st.today, opening: st.opening, totals: st.totals, rows: (st.rows || []).map(function (r) { return { qaid: r.qaid, ref: r.ref, dateDisp: r.dateDisp, note: r.note, debit: r.debit, credit: r.credit, balance: r.balance, excluded: !!r.excluded }; }) } });   // (V4.962)
   hbLogChange_(ctx.user, 'كشف حساب', party, 'إصدار كشف حساب ' + (format === 'image' ? 'صورة' : 'PDF') + ' عبر بوت تليجرام', '', '',
     { clientName: party, recordKey: 'PARTY:' + party });
   if (target.isGroup && String(target.id) !== String(chatId)) tgSendTo_(chatId, '✅ أُرسل الكشف إلى الجروب.');
@@ -7234,19 +7235,20 @@ function tgConfirmIssue_(chatId, from, ctx, chatType, format) {
   var stamp = Utilities.formatDate(new Date(), 'GMT+3', 'dd/MM/yyyy');
   var fileStamp = Utilities.formatDate(new Date(), 'GMT+3', 'dd-MM-yyyy HH-mm');
   var typeLabel = d.confirmType === 'tentative' ? 'Tentative Confirmation' : 'Definite Confirmation';
-  var html = buildConfirmationHtml_({
+  var cd = {
     confirmType: d.confirmType, dateStamp: stamp, to: b.client, attn: d.attn || '',
     resNo: b.innerRef, hotel: b.hotel, arrival: b.checkIn, departure: b.checkOut,
     guestName: d.guestName || '', rooms: b.rooms, totalNet: tgConfirmTotal_(b),
     optionDate: d.optionDate || '', remarks: d.remarks || '', meal: '',
     // مسؤول الحجز = الاسم الذي أكّده أو عدّله المستخدم في خطوة "مسؤول الحجز" أعلاه
     manager: d.manager || tgConfirmManager_(b)
-  });
+  };
+  var html = buildConfirmationHtml_(cd);
   var target = tgDocTarget_(ctx, chatId, chatType);
   tgSendDocFormat_(target.id, format, html, typeLabel + ' - ' + b.innerRef + ' - ' + fileStamp,
     '📄 <b>' + typeLabel + '</b>\n👤 ' + tgEsc_(b.client) + ' · 🔖 ' + tgEsc_(b.innerRef) +
     '\n🏨 ' + tgEsc_(b.hotel) + ' · 📅 ' + tgEsc_(b.checkIn) + ' ← ' + tgEsc_(b.checkOut) +
-    '\nأصدره: ' + tgEsc_(staffDisplayName_(ctx.user)) + ' · عبر البوت');
+    '\nأصدره: ' + tgEsc_(staffDisplayName_(ctx.user)) + ' · عبر البوت', { type: 'hb_confirm', data: cd });   // (V4.962)
   hbLogChange_(ctx.user, 'إصدار تأكيد حجز', b.innerRef,
     '[' + (d.confirmType === 'tentative' ? 'Tentative' : 'Definite') + '] إصدار مستند تأكيد حجز (' + (format === 'image' ? 'صورة' : 'PDF') + ') عبر بوت تليجرام',
     '', '', { hotelRef: b.innerRef, clientName: b.client, recordKey: bookingRecordKey_(b.innerRef) });
@@ -8434,7 +8436,11 @@ function tgHtmlToImageBlob_(html, name) {
   return img;
 }
 // يُرسل المستند بالصيغة المطلوبة إلى وجهة محدَّدة، مع تراجع تلقائي لـPDF لو تعذّرت الصورة
-function tgSendDocFormat_(targetId, format, html, baseName, caption) {
+function tgSendDocFormat_(targetId, format, html, baseName, caption, doc) {
+  tgDocHint_(doc || null);   // (V4.962) بيانات المستند ⇒ مولّد PDF/صورة بالكود داخل Supabase أولاً (HTML احتياطي)
+  try { tgSendDocFormat0_(targetId, format, html, baseName, caption); } finally { tgDocHint_(null); }
+}
+function tgSendDocFormat0_(targetId, format, html, baseName, caption) {
   if (format === 'image') {
     try {
       var img = tgHtmlToImageBlob_(html, baseName);
@@ -8558,7 +8564,8 @@ function tgIssueArrivalsDoc_(chatId, from, ctx, chatType, d, format) {
   var name = 'كشف وصول عميل - ' + d.client + ' - ' + Utilities.formatDate(new Date(), 'GMT+3', 'dd-MM-yyyy HH-mm');
   var target = tgDocTarget_(ctx, chatId, chatType);
   tgSendDocFormat_(target.id, format, html, name,
-    '📋 <b>كشف وصول — ' + tgEsc_(d.client) + '</b>\n📦 ' + items.length + ' حجزًا\nأصدره: ' + tgEsc_(staffDisplayName_(ctx.user)) + ' · عبر البوت');
+    '📋 <b>كشف وصول — ' + tgEsc_(d.client) + '</b>\n📦 ' + items.length + ' حجزًا\nأصدره: ' + tgEsc_(staffDisplayName_(ctx.user)) + ' · عبر البوت',
+    { type: 'hb_arrivals', data: { client: d.client, startDisp: startDisp, endDisp: endDisp, stamp: Utilities.formatDate(new Date(), 'GMT+3', 'dd/MM/yyyy HH:mm'), items: items.map(function (b) { return { city: b.city, hotel: b.hotel, checkIn: b.checkIn, checkOut: b.checkOut, rooms: b.rooms, innerRef: b.innerRef, status: b.status }; }) } });   // (V4.962)
   hbLogChange_(ctx.user, 'كشف وصول', d.client, 'إصدار كشف وصول (' + (format === 'image' ? 'صورة' : 'PDF') + ') عبر بوت تليجرام', '', '',
     { clientName: d.client, recordKey: 'ARR:' + d.client });
   if (target.isGroup && String(target.id) !== String(chatId)) tgSendTo_(chatId, '✅ أُرسل الكشف إلى الجروب.');

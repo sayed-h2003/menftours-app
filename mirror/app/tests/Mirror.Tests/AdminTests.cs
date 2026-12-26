@@ -138,4 +138,23 @@ public sealed class AdminTests : IAsyncLifetime
         Assert.Equal("هاش …", AdminApi.Scrub("هاش " + new string('b', 64)));
         Assert.Equal("المزامنة ✓ بذرة 12 صف", AdminApi.Scrub("المزامنة ✓ بذرة 12 صف"));
     }
+    [Fact]
+    public async Task OpsRoutesAreAdminOnlyWriteOnlyAndValidated()
+    {
+        // (0.3.9) عامل العمليات: الحالة (مقفول افتراضياً) · الإعدادات بأنواع معروفة بس · الأسرار write-only (anon مرفوض · service_role ⇒ «محفوظ ✓» وآخر 4 بس) · موظف ⇒ 403
+        Assert.Equal(HttpStatusCode.Forbidden, (await Call("POST", "ops/state", Tok("umrah"))).StatusCode);
+        var st = await J(await Call("POST", "ops/state", Tok("admin"))); var ops = st.GetProperty("ops"); Assert.False(ops.GetProperty("on").GetBoolean()); Assert.Equal("off", ops.GetProperty("why").GetString()); Assert.Equal(0, ops.GetProperty("kinds").GetArrayLength()); Assert.False(ops.GetProperty("runtime").GetProperty("ready").GetBoolean()); Assert.False(ops.GetProperty("secrets").GetProperty("sbReady").GetBoolean());
+        Assert.False((await J(await Call("POST", "ops/settings", Tok("admin"), new { kinds = new[] { "balance", "nuke" } }))).GetProperty("ok").GetBoolean());
+        var r = await J(await Call("POST", "ops/settings", Tok("admin"), new { on = true, kinds = new[] { "balance", "probe" }, backup = true, backupTime = "03:40", vars = new Dictionary<string, string> { ["BM_WAIT_MAX"] = "240", ["PATH"] = "x" } })); Assert.True(r.GetProperty("ok").GetBoolean());
+        Assert.True(_cfg.OpsWorker); Assert.Equal("balance,probe", _cfg.OpsKinds); Assert.True(_cfg.OpsBackup); Assert.Equal(new[] { "BM_WAIT_MAX" }, _cfg.OpsVars.Keys.ToArray()); Assert.Equal("no-key", r.GetProperty("ops").GetProperty("why").GetString());
+        var anon = LocalJwt.Sign("s", "anon", TimeSpan.FromDays(1)); var svc = LocalJwt.Sign("s", "service_role", TimeSpan.FromDays(1));
+        Assert.False((await J(await Call("POST", "ops/secrets", Tok("admin"), new { sbKey = anon }))).GetProperty("ok").GetBoolean());
+        var sr = await J(await Call("POST", "ops/secrets", Tok("admin"), new { sbKey = svc, backupPass = "strong-pass-word" })); Assert.True(sr.GetProperty("ok").GetBoolean()); Assert.Equal("محفوظ ✓", sr.GetProperty("msg").GetString()); Assert.Equal("••••" + svc[^4..], sr.GetProperty("secrets").GetProperty("sbKey").GetString());
+        var txt = await (await Call("POST", "ops/state", Tok("admin"))).Content.ReadAsStringAsync(); Assert.DoesNotContain(svc[..30], txt); Assert.DoesNotContain("strong-pass-word", txt); Assert.True(File.Exists(Path.Combine(_dir, "ops_secrets.dat")));
+        Assert.Equal("no-runtime", (await J(await Call("POST", "ops/state", Tok("admin")))).GetProperty("ops").GetProperty("why").GetString());
+        Assert.False((await J(await Call("POST", "ops/run", Tok("admin"), new { which = "probe" }))).GetProperty("ok").GetBoolean());   // بيئة التشغيل مش جاهزة
+        Assert.False((await J(await Call("POST", "ops/bridge/install", Tok("admin"), new { version = "2.321.0", sha256 = "", token = "x" }))).GetProperty("ok").GetBoolean());
+        Assert.False((await J(await Call("POST", "ops/nope", Tok("admin")))).GetProperty("ok").GetBoolean());
+        Assert.Contains(_log, l => l.Contains("عامل العمليات اتفتح")); Assert.DoesNotContain(_log, l => l.Contains(svc[..30]));
+    }
 }

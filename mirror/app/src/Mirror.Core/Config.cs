@@ -7,7 +7,7 @@ namespace Mirror;
 
 public sealed class MirrorConfig
 {
-    public const string Version = "0.3.8";
+    public const string Version = "0.3.9";
     public int Port { get; set; } = 18766;                         // البوابة المحلية (الواجهة بتفتح http://127.0.0.1:18766)
     public int PgPort { get; set; } = 5433;                        // Postgres المحمول
     public int PostgrestPort { get; set; } = 3001;                 // PostgREST المحلي
@@ -35,6 +35,15 @@ public sealed class MirrorConfig
     public bool LocalRender { get; set; } = true;                   // (0.3.7) تحويل PDF/صورة من الجهاز (WebView2 مخفي) لما الصفحة من البوابة المحلية — Render.cs (الإيقاف من الواجهة: localStorage.v960_off_lrender)
     public int RenderTimeoutSec { get; set; } = 60;                 // مهلة التحويل الواحد
     public bool CloudRender { get; set; }                           // (0.3.8) «خدمة التحويل للسحابة»: الجهاز ده بيحوّل مستندات السحابة (render_jobs · ملف 853) بمحركه — مقفول افتراضياً، المدير بيفتحه من الإعدادات ← نسخة الجهاز (RenderWorker.cs)
+    // (0.3.9) «عامل العمليات» (Ops.cs): الجهاز بيشغّل مهام البنوك/الإقرار الضريبي بدل GitHub Actions — كله مقفول افتراضياً، المدير بيفتح كل نوع لوحده من الإعدادات ← نسخة الجهاز
+    public bool OpsWorker { get; set; }                             // المفتاح الرئيسي للعامل (من غيره ولا نداء للسحابة)
+    public string OpsKinds { get; set; } = "";                      // الأنواع المفتوحة مفصولة بفاصلة: balance · probe · explore · vat · transfer (التحويل لازم يتفتح صراحة — ومن غيره أي مهمة تحويل بتتنفّذ جافة)
+    public bool OpsBackup { get; set; }                             // النسخة الليلية المشفّرة (.smpb) من آخر smp_*.dump + تدوير 14 يومية + 8 أسبوعية + نسخة لفولدر اختياري
+    public string OpsBackupDir { get; set; } = "";                  // فولدر النسخة المشفّرة الإضافي (مثلاً فولدر Google Drive) — فاضي = من غير نسخة إضافية
+    public string OpsBackupTime { get; set; } = "03:40";            // وقت النسخة المشفّرة (القاهرة) — بعد المزامنة والنسخة العادية
+    public string OpsRuntimeDir { get; set; } = "";                 // فاضي = <base>\runtime (Node المحمول + playwright + المتصفح)
+    public string OpsBridgeRepo { get; set; } = "sayed-h2003/menftours-app";   // جسر GitHub الاختياري: الريبو اللي الـrunner الذاتي بيتسجّل عليه
+    public Dictionary<string, string> OpsVars { get; set; } = new();   // متغيّرات BM_* غير سرية (BM_WAIT_MAX, BM_TXSCAN_IN…) بتتبعت للسكربتات زي الـworkflows
     public string PgBinDir { get; set; } = "";                     // فاضي = <base>\pgsql\bin (ويندوز) أو من PATH (لينكس)
     public string PostgrestPath { get; set; } = "";                // فاضي = <base>\postgrest\postgrest.exe أو من PATH
     public string DataDir { get; set; } = "";                      // فاضي = <base>\data\pg
@@ -64,6 +73,8 @@ public sealed class MirrorConfig
     [JsonIgnore] public string AppHtmlR => Resolve(AppHtmlPath, "app", "index_web.html");
     [JsonIgnore] public string VendorDirR => Resolve(VendorDir, "vendor", "files");
     [JsonIgnore] public string MigrationsDirR => Resolve(MigrationsDir, "sql");
+    [JsonIgnore] public string OpsRuntimeDirR => Resolve(OpsRuntimeDir, "runtime");
+    [JsonIgnore] public string[] OpsKindList => OpsKinds.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Where(k => k is "balance" or "probe" or "explore" or "vat" or "transfer").Distinct().ToArray();
     [JsonIgnore] public string LocalUrl => "http://127.0.0.1:" + Port;
     public string PgBin(string exe)
     {

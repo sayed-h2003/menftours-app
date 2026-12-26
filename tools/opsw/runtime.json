@@ -1,0 +1,21 @@
+{
+  "_": "(opsw963 · V4.963) بيئة تشغيل «عامل العمليات» على جهاز الويندوز — نسخ مثبّتة ببصماتها. Node من nodejs.org (SHASUMS256.txt الرسمي)، playwright/xlsx بنفس نسخ الـworkflows (tools/opsw/pw/package-lock.json بالـintegrity)، المتصفح من CDN بلاي رايت (نفس اللي الـworkflows بتنزّله). الحجم التقريبي: تنزيل ≈ 140 ميجا · على القرص ≈ 380 ميجا.",
+  "node": {
+    "version": "22.24.0",
+    "url": "https://nodejs.org/dist/v22.24.0/node-v22.24.0-win-x64.zip",
+    "sha256": "4263b6f719b291ceec663d4416100e745429f3981e76eb97d362409e635e3366",
+    "dir": "node-v22.24.0-win-x64",
+    "zipMb": 31,
+    "diskMb": 100
+  },
+  "playwright": "1.49.1",
+  "xlsx": "0.18.5",
+  "browser": "chromium-headless-shell",
+  "browserDiskMb": 230,
+  "runner": {
+    "_": "جسر GitHub الاختياري (self-hosted runner كخدمة ويندوز): الإصدار والبصمة SHA-256 من صفحة إصدارات actions/runner — المدير بيكتبهم في الشاشة (مش ثابتين هنا علشان يتغيّروا كل أسابيع)",
+    "url": "https://github.com/actions/runner/releases/download/v{ver}/actions-runner-win-x64-{ver}.zip",
+    "version": "",
+    "sha256": ""
+  }
+}

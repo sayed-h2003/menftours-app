@@ -1,0 +1,301 @@
+#!/usr/bin/env node
+// (V4.926 · vat926) اختبار vat_return.mjs محلياً ضد موقع إقرارات وهمي + قاعدة وهمية (mock_site.mjs) — من غير أي اتصال بالموقع الحقيقي.
+// الاستخدام: PW_MODULE=/path/to/playwright node tools/vat/dryrun_test.mjs   (VAT_ONLY='inject' لسيناريو واحد)
+// بيثبت: المسار الكامل (دخول ⇒ الالتزامات ⇒ نموذج 10 ⇒ المشتريات ثم المبيعات ⇒ التحقق ⇒ مسودة DRAFT ⇒ الخانات + الرسائل ⇒ خروج) ·
+//        «حفظ» بيبعت SUBMITTED (حقن) ⇒ الحارس منع وما وصلش للسيرفر والسكربت فشل بوضوح · دخول فاشل · فترة مش موجودة · إقرار متقدّم قبل كده (ولا رفع ولا كتابة) ·
+//        مسودة موجودة ⇒ تعديل بنفس المعرّف · رد التحقق من غير FormData ⇒ القراءة من الموديلات · مفيش أسرار/بيانات عملاء في المخرجات ولا التقرير.
+import { spawn } from 'node:child_process';
+import path from 'node:path';
+import { startMock, SECRET } from './mock_site.mjs';
+
+const HERE = path.dirname(new URL(import.meta.url).pathname);
+let fails = 0;
+const ok = (c, m) => { if (!c) { fails++; console.log('  ✖ ' + m); } else console.log('  ✔ ' + m); };
+const H_S = ['نوع المستند *', 'نوع الضريبة *', 'نوع سلع الجدول *', 'رقم الفاتورة *', 'اسم العميل *', 'رقم التسجيل الضريبي للعميل *', 'رقم الملف الضريبي للعميل', 'العنوان *', 'الرقم القومي / رقم جواز السفر', 'رقم الموبيل', 'تاريخ الفاتورة *', 'إسم المنتج *', 'كود المنتج', 'نوع البيان *', 'نوع السلعة *', 'وحدة قياس المنتج', 'سعر الوحدة *', 'فئة الضريبة *', 'كمية المنتج *', 'المبلغ الإجمالي *', 'قيمة الخصم', 'المبلغ الصافي *', 'قيمة الضريبة *', 'الإجمالي *'];
+const C_S = ['DOC_TYP_S', 'TAX_TYP', 'TYP_SCH', 'INVNUM', 'CUST_NAME', 'CUST_REG_NO', 'CUST_FILE_NO', 'ADDRESS', 'ID', 'PHONE', 'DOC_TIN_NUM', 'PROD_NAME', 'PROD_CODE', 'STAT_TYPE_S', 'COMM_TYPE_S', 'PMU', 'UNITP', 'TAX_CAT', 'QOP', 'TAMMOUNT', 'DISC', 'NET_AMM', 'TAX_VAL', 'TOTAL'];
+const C_P = C_S.map((c) => c.replace(/_S$/, '_P'));
+const csv = (H, C, rows) => '\ufeff' + [H, C, ...rows].map((r) => r.map((v) => (/[",\r\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v))).join(',')).join('\r\n') + '\r\n';
+const S = SECRET;
+const CSV_S = csv(H_S, C_S, [
+  [1, 1, 0, 'INV-1', S.cust, S.custReg, '', S.addr, '', '01012345678', '05.11.2026', 'باقة عمرة', 'EG-1', 4, 1, 'EA', 1000, 0.14, 1, 1000, 0, 1000, 140, 1140],
+  [1, 1, 0, 'INV-2', 'شركة تانية للتجارة', '322222222', '', 'الجيزة شارع النيل', '', '', '06.11.2026', 'سلعة', 'EG-2', 3, 1, 'EA', 500, 0.14, 1, 500, 0, 500, 70, 570],
+  [3, 1, 0, 'CN-1', S.cust, S.custReg, '', S.addr, '', '', '07.11.2026', 'رد', 'EG-1', 5, 1, 'EA', 100, 0.14, 1, 100, 0, 100, 14, 114]]);
+const CSV_P = csv(H_S.map((h) => h.replace('العميل', 'المورد')), C_P, [[1, 1, 0, 'B-77', S.sup, '333333333', '', 'العنوان السري للمورد', '', '', '04.11.2026', 'ورق', '622', 1, 3, 'EA', 300, 0.14, 1, 300, 0, 300, 42, 342]]);
+const VALUES = [S.user, S.pw, S.saml, S.sess, S.acct, S.rin, S.signer, S.cust, S.custReg, S.addr, S.sup, '333333333', '01012345678', 'العنوان السري للمورد'];
+const noValues = (txt, label) => { const hit = VALUES.filter((v) => txt.includes(v)); ok(!hit.length, label + ' — مفيهوش قيم سرية/بيانات عملاء' + (hit.length ? ' (لقى: ' + hit.join(' | ').replace(/[^\s|]/g, '*').slice(0, 40) + ' ×' + hit.length + ')' : '')); };
+
+function run(port, extraEnv = {}, site) {
+  return new Promise((done) => {
+    const p = spawn(process.execPath, [path.join(HERE, 'vat_return.mjs')], { env: { ...process.env, SB_URL: `http://127.0.0.1:${port}`, SB_KEY: 'mock-service-key', JOB_ID: '926', VAT_DRY: '1', VAT_DRY_SITE: site, GITHUB_ACTIONS: '', ...extraEnv }, stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = ''; p.stdout.on('data', (d) => (out += d)); p.stderr.on('data', (d) => (out += d));
+    p.on('exit', (code) => done({ code, out }));
+  });
+}
+async function scenario(name, opts, check) {
+  if (process.env.VAT_ONLY && !name.includes(process.env.VAT_ONLY)) return;
+  console.log('▶ ' + name);
+  const m = await startMock({ csv_s: CSV_S, csv_p: CSV_P, ...opts });
+  const r = await run(m.port, { ...(opts.explore && (/^pay/.test(opts.mode || '') || opts.paySso) ? { VAT_DRY_PAYROLL: m.pay } : {}), ...(opts.env || {}) }, m.site);
+  await m.close();
+  const f = m.st.done || {}, rep = f.p_report || {};
+  if (process.env.VAT_DEBUG) console.log(r.out, JSON.stringify(rep, null, 1).slice(0, 6000));
+  noValues(r.out, 'المخرجات (stdout/stderr)');
+  noValues(JSON.stringify(f), 'التقرير + الملخص');
+  ok(m.st.violations.length === 0, 'مفيش كتابة ممنوعة وصلت للسيرفر' + (m.st.violations.length ? ' ' + JSON.stringify(m.st.violations) : ''));
+  ok(!m.st.ev.some((e) => /^(submit_click|att_click)/.test(e)), 'ولا «تقديم» ولا «إضافة مرفق» اتداسوا (' + m.st.ev.join(',') + ')');
+  ok(m.st.claimed === 1, 'claim مرة واحدة');
+  if (rep.login && rep.login.st === 'ok') ok(rep.kind === 'explore' ? Object.keys((rep.explore || {}).thirdparty || {}).length >= 1 : rep.guard && rep.guard.blocked.some((b) => b.rule === 'other-host'), 'الدومين التالت (tracker من صفحة التطبيق) اتمنع واتسجل');
+  await check({ r, st: m.st, rep, f, m });
+}
+
+(async () => {
+  // ── (948) المسودة فيها صفوف قبل الرفع (المهمة #25: الفواتير اتكررت) ──
+  const cmpOk = (rep) => rep.cmp && rep.cmp.s.ok && rep.cmp.p.ok && rep.cmp.s.site.rows === 3 && rep.cmp.s.ours.inv === 3 && rep.cmp.s.ours.net === 1400 && rep.cmp.s.site.tax === 196 && rep.cmp.p.site.rows === 1 && rep.cmp.p.site.tax === 42;
+  await scenario('draft rows: old rows deleted first ⇒ nothing doubled', { mode: 'draft' }, ({ st, rep, f }) => {
+    ok(f.p_st === 'done' && rep.save.st === 'DRAFT', 'المسودة اتحفظت (' + f.p_st + ':' + f.p_stop + ')');
+    ok(rep.upload.p.before === 1 && rep.upload.p.cleared === 1 && rep.upload.s.before === 3 && rep.upload.s.cleared === 3 && rep.upload.p.model_n === 1 && rep.upload.s.model_n === 3, 'اتمسح القديم والعدد = الملف ' + JSON.stringify(rep.upload));
+    ok(st.ev.filter((e) => /^tb_/.test(e)).join() === 'tb_del:1,tb_del:3', 'زرار «حذف» بتاع الجدول بس'); ok(rep.site.main.A_300_TOT_SAL_TAX === 196 && rep.site.main.A_310_TOT_PUR_TAX === 42, 'الضريبة ما اتضاعفتش');
+    ok(cmpOk(rep) && rep.cmp.s.cleared === 3, 'المقارنة ' + JSON.stringify(rep.cmp)); ok(/3 صف \/ 3 فاتورة ✓/.test(f.p_sum) && /اتمسح 3 صف قديم/.test(f.p_sum), f.p_sum);
+  });
+  await scenario('delpage: delete removes a page at a time ⇒ repeats until 0', { mode: 'delpage' }, ({ rep, f }) => ok(f.p_st === 'done' && rep.upload.s.cleared === 3 && cmpOk(rep), f.p_stop + ' ' + JSON.stringify(rep.upload.s)));
+  for (const [md, why] of [['delfail', 'no-effect'], ['deldis', 'disabled'], ['nomodel', 'model']]) await scenario(md + ': cannot clear ⇒ clear_failed, no upload/validate/save', { mode: md }, ({ st, rep, f }) =>
+    ok(f.p_stop === 'clear_failed' && rep.stop.detail === 'p:' + why && !st.ev.some((e) => /^up_/.test(e)) && !st.saved && !st.writes.some((w) => w.rid === '01'), f.p_stop + ' ' + rep.stop.detail));
+  await scenario('short: site took fewer rows ⇒ count_mismatch before validate/save', { mode: 'short' }, ({ st, rep, f }) => ok(f.p_stop === 'count_mismatch' && rep.stop.detail === 's:2/3' && !st.saved && !st.writes.some((w) => w.rid === '01'), f.p_stop + ' ' + rep.stop.detail));
+  await scenario('late: rows appear after the upload ⇒ count_mismatch before validate', { mode: 'late' }, ({ st, rep, f }) => ok(f.p_stop === 'count_mismatch' && /^validate-p/.test(rep.stop.detail) && !st.saved && !st.writes.some((w) => w.rid === '01'), f.p_stop + ' ' + rep.stop.detail));
+  // ── (948) الإقرارات المقدّمة + PDF — قراءة بس ──
+  const ro = (st) => !st.saved && !st.writes.some((w) => w.ent !== 'UnlockObjects') && !st.ev.some((e) => /^(up_|tile:t_forms)/.test(e));
+  // (962 · 856) مهمة explore: الاستكشاف بيدخل ويقرا البنية ويخرج — مفيش أي كتابة غير UnlockObjects، والملخص في التقرير
+  await scenario('explore: read-only map of the site ⇒ report + logout', { mode: 'ok', explore: true }, ({ st, rep, f }) => {
+    const S = (rep.explore && rep.explore.portals && rep.explore.portals.site) || {};
+    ok(f.p_st === 'done' && rep.kind === 'explore' && rep.result === 'explored', f.p_st + ':' + f.p_stop + ' ' + rep.result);
+    ok(S.login && S.login.st === 'ok' && (S.pages || []).length >= 2 && Object.keys(S.services || {}).length >= 1 && S.logout && S.logout.verified === 'yes', 'الدخول + الشاشات + الخدمات + الخروج ' + JSON.stringify({ l: S.login && S.login.st, p: (S.pages || []).length, s: Object.keys(S.services || {}).length, o: S.logout && S.logout.verified }));
+    ok(st.writes.every((w) => w.ent === 'UnlockObjects') && !st.ev.some((e) => /^(submit_click|att_click|save_click)/.test(e)), 'ولا كتابة على الموقع ' + JSON.stringify(st.writes.map((w) => w.ent)));
+    ok(/دخل ✓ · موقع الإقرارات: \d+ شاشة/.test(f.p_sum) && /مفيش أي كتابة ✓/.test(f.p_sum), 'الملخص: ' + f.p_sum);
+    ok(JSON.stringify(rep).length < 180000 && !/"pw"|"password":"/.test(JSON.stringify(rep)), 'التقرير ≤180KB ومن غير أسرار');
+    ok(rep.logout.verified === 'yes' && /خرج ✓/.test(f.p_sum), 'خرج (' + rep.logout.verified + ')');
+  });
+  // (963 · 860) explore + deep (من opts المهمة) + منظومة المرتبات بدخول موحّد ⇒ التجميعات في التقرير + الملخص · الدخول ms = الدخول فعلاً · قراءة بس
+  await scenario('explore deep: obligations/balances/alerts + payroll KPIs ⇒ report', { mode: 'ok', explore: true, deep: true, paySso: true }, ({ st, rep, f }) => {
+    const X = rep.explore || {}, S = (X.portals && X.portals.site) || {}, Y = (X.portals && X.portals.pay) || {}, g = (S.deep && S.deep.agg) || {}, gy = (Y.deep && Y.deep.agg) || {};
+    ok(f.p_st === 'done' && rep.result === 'explored' && X.deep === true && X.catalog === false, f.p_st + ':' + f.p_stop + ' deep=' + X.deep);
+    ok(g.obligations && g.obligations.open === 2 && g.balances && g.balances.n === 2 && g.alerts && g.alerts.n === 2 && gy.kpi && gy.forms, 'التجميعات في التقرير ' + Object.keys(g).join(',') + ' | ' + Object.keys(gy).join(','));
+    ok(/عميق \(الإقرارات\): التزامات مفتوحة 2 \(متأخر 2\)/.test(f.p_sum) && /عميق \(المرتبات\): /.test(f.p_sum) && /منظومة المرتبات: دخول موحّد ✓/.test(f.p_sum), 'الملخص: ' + f.p_sum);
+    ok(rep.login.ms > 0 && rep.login.ms < rep.login.site_ms && S.tm && S.tm.deep >= 0, '(963) login.ms = الدخول بس ' + rep.login.ms + ' من ' + rep.login.site_ms);
+    ok(st.writes.every((w) => w.ent === 'UnlockObjects') && st.violations.length === 0 && rep.logout.verified === 'yes' && st.payLogoff === 1, 'ولا كتابة + خروج من الاتنين');
+    ok(JSON.stringify(rep).length < 180000 && ![SECRET.company, SECRET.ca, SECRET.acct].some((v) => JSON.stringify(rep).includes(v)), 'التقرير ≤180KB ومن غير اسم المنشأة/أرقام الحسابات');
+  });
+  // (962) منظومة المرتبات: الدخول الموحّد ما اتنقلش والموقع رفض ⇒ المهمة بتقف login_failed/login_action (البوابة تحسب المحاولة) مش «نجاح» · موقع الإقرارات نفسه اتقري وخرج
+  for (const [md, stop, rx] of [['paybad', 'login_failed', /Invalid username/], ['paylock', 'login_action', /Account is disabled/]]) await scenario(md + ': payroll SSO not carried + login refused ⇒ ' + stop, { mode: md, explore: true, env: {} }, ({ st, rep, f, m }) => {
+    const Y = (rep.explore && rep.explore.portals && rep.explore.portals.pay) || {};
+    ok(f.p_st === 'failed' && f.p_stop === stop && rep.stop && rep.stop.reason === stop && rep.stop.page === 'pay' && /^pay: /.test(rep.stop.detail) && rep.result === stop, f.p_st + ':' + f.p_stop + ' ' + JSON.stringify(rep.stop));
+    ok(Y.sso === 'not-carried' && Y.login && Y.login.st === stop && rx.test(Y.login.msg || '') && st.payOpen >= 1 && st.payLogin === 1 && st.login === 1, 'المرتبات: ' + JSON.stringify({ sso: Y.sso, st: Y.login && Y.login.st, msg: Y.login && Y.login.msg, open: st.payOpen, tries: st.payLogin }));
+    ok(rep.login.st === 'ok' && (rep.explore.portals.site.pages || []).length >= 2 && rep.logout.verified === 'yes', 'موقع الإقرارات دخل واتقري وخرج');
+    ok(st.writes.every((w) => w.ent === 'UnlockObjects') && /دخل ✓/.test(f.p_sum) && /منظومة المرتبات: طلب دخول ⇒ /.test(f.p_sum) && /خرج ✓/.test(f.p_sum), 'الملخص: ' + f.p_sum);
+  });
+  await scenario('pdf: submitted returns listed + PDFs saved (missing only, newest first)', { mode: 'pdf', have: ['100000000003'] }, ({ st, rep, f }) => {
+    ok(f.p_st === 'done' && rep.kind === 'pdf' && rep.pdf.n === 3 && rep.pdf.got === 2 && !rep.pdf.left, f.p_st + ':' + f.p_stop + ' ' + JSON.stringify(rep.pdf)); ok(ro(st), 'ولا كتابة على الموقع');
+    ok(st.filed.map((x) => x.ym + x.id.slice(-1)).join() === '2026-102,2026-091,2026-083' && st.filed[0].at === '2026-11-30' && !st.filed.some((x) => /draft/i.test(x.st)), 'القايمة من غير المسودة، الأحدث الأول ' + JSON.stringify(st.filed.map((x) => x.ym + ' ' + x.at)));
+    ok(st.pdfGet.join() === 'GET 100000000002,GET 100000000001', 'اللي ناقص بس ' + st.pdfGet); ok(/إقرارات متقدّمة 3 · PDF جديد 2/.test(f.p_sum) && !JSON.stringify(rep).includes('1000000000'), f.p_sum); ok(rep.logout.verified === 'yes', 'خرج');
+  });
+  await scenario('pdfbad: one reply is not a PDF ⇒ not stored, the rest is', { mode: 'pdfbad' }, ({ st, rep, f }) => ok(f.p_st === 'done' && rep.pdf.got === 2 && rep.pdf.fail === 1 && !st.pdfs['100000000001'] && rep.pdf.list.some((x) => x.why === 'not-pdf') && ro(st), JSON.stringify(rep.pdf)));
+  // (V4.950) ملف فاشل ما بيوقفش الباقي · إعادة مرة · سبب لكل ملف (أكواد بس) · السقف · الصفحات
+  await scenario('pdfmix: each failure has its reason, the rest is saved', { mode: 'pdfmix' }, ({ st, rep, f }) => { const M = Object.fromEntries(rep.pdf.miss.map((x) => [x.k, x]));
+    ok(f.p_st === 'done' && rep.pdf.got === 2 && rep.pdf.fail === 4 && st.pdfs['100000000002'] && st.pdfs['100000000006'], '503 ثم نجح + الأخير اتحفظ ' + JSON.stringify(rep.pdf));
+    ok(M['00001'].why === 'not-pdf' && M['00001'].hd === 'html' && M['00001'].ct === 'text/html' && M['00003'].why === 'http-404' && M['00003'].ec === 'ZMCF/404' && M['00003'].try === 1 && M['00004'].why === 'timeout' && M['00004'].try === 2 && M['00005'].why === 'empty', 'الأسباب ' + JSON.stringify(M));
+    ok(rep.pdf.drop.period === 1 && rep.pdf.drop.draft === 1 && /ما اتحفظش 4 \(/.test(f.p_sum) && ro(st), 'اللي ما دخلش القايمة متعدود + الملخص ' + f.p_sum); });
+  await scenario('pdf401: 3 in a row ⇒ the rest is reported, not hammered', { mode: 'pdf401' }, ({ st, rep, f }) => ok(f.p_stop === 'pdf_failed' && st.pdfGet.length === 6 && rep.pdf.miss.length === 6 && rep.pdf.miss.filter((x) => x.why === 'after-fail').length === 3 && rep.logout.verified === 'yes', f.p_stop + ' ' + st.pdfGet.length + ' ' + JSON.stringify(rep.pdf.miss)));
+  await scenario('pdfqfull: our storage is full ⇒ list saved, nothing downloaded', { mode: 'pdfqfull' }, ({ st, rep, f }) => ok(f.p_stop === 'pdf_quota' && st.filed.length === 6 && !st.pdfGet.length && rep.pdf.miss.length === 6 && rep.pdf.miss.every((x) => x.why === 'quota'), f.p_stop + ' ' + f.p_sum));
+  await scenario('pdfqmid: storage fills half way ⇒ stops downloading, reason on every file', { mode: 'pdfqmid' }, ({ st, rep, f }) => ok(f.p_st === 'done' && rep.pdf.got === 2 && st.pdfGet.length === 3 && rep.pdf.miss.length === 4 && rep.pdf.miss.every((x) => x.why === 'quota'), JSON.stringify(rep.pdf)));
+  await scenario('pdfpage: the list comes in pages ⇒ all read', { mode: 'pdfpage' }, ({ st, rep, f }) => ok(f.p_st === 'done' && rep.pdf.n === 6 && rep.pdf.got === 6 && !rep.pdf.more && ro(st), JSON.stringify(rep.pdf)));
+  await scenario('pdfnone: nothing submitted ⇒ no_filed', { mode: 'pdfnone' }, ({ st, f }) => ok(f.p_stop === 'no_filed' && ro(st) && !st.filed, f.p_stop));
+  const SIGV = { rep: '2', nm: 'موقّع تجريبي وهمي', idt: '1', id: '299' + '01010100001', sg: 'موقّع تجريبي وهمي', aut: '' };
+  await scenario('sig: نوع الإقرار + بيانات الموقّع اتملوا قبل التحقق', { mode: 'sig', sig: SIGV }, ({ st, rep, f }) => {
+    ok(f.p_st === 'done' && rep.save.st === 'DRAFT', 'المسودة اتحفظت');
+    ok(rep.sig.type === 'A' && rep.sig.set.length === 6 && !rep.sig.miss.length, 'الست خانات ' + JSON.stringify(rep.sig));
+    ok(!rep.msgs.some((m) => /SIG_|SIG$|TAXP_AME2/.test(m.f)), 'ولا رسالة من الخمسة فضلت');
+    ok(rep.site.main.A_154_SIG_NID && rep.site.main.A_154_SIG_NID.filled === true && rep.site.main.A_150_SIG_NAM.filled === true, 'الهوية والاسم «filled» بس');
+    ok(![SIGV.id, SIGV.nm].some((v) => JSON.stringify(f).includes(v)), 'ولا قيمة من بيانات الموقّع في التقرير'); ok(/بيانات الموقّع اتكتبت/.test(f.p_sum), 'الملخص');
+  });
+  await scenario('sig0: من غير بيانات موقّع ⇒ نوع الإقرار بس', { mode: 'sig' }, ({ rep, f }) => {
+    ok(f.p_st === 'done' && rep.sig.on === false && rep.sig.set.join() === 'A_258_TAXP_AME2' && rep.msgs.filter((m) => /SIG_|SIG$/.test(m.f)).length === 4, 'أربع رسايل فضلت والمسودة اتحفظت'); ok(/مش متسجلة/.test(f.p_sum), 'الملخص بيقول');
+  });
+  await scenario('nosigctl: الخانات مش موجودة ⇒ يكمل ويسجل الناقص', { mode: 'nosigctl', sig: SIGV }, ({ rep, f }) => { ok(f.p_st === 'done' && rep.sig.miss.length === 6, JSON.stringify(rep.sig)); });
+  await scenario('slowform: #24 — «موافق» Timeout والنموذج فتح فعلاً ⇒ يكمّل بضغطة واحدة', { mode: 'slowform' }, ({ st, rep, f }) => {
+    ok(f.p_st === 'done' && rep.save.st === 'DRAFT', 'المسودة اتحفظت (' + f.p_st + ':' + f.p_stop + ')');
+    ok(JSON.stringify(rep.ui.slow) === '["form-ok"]' && st.ev.filter((e) => e === 'ok_click').length === 1, 'اتسجّل البطء ومفيش ضغطة تانية ' + JSON.stringify(rep.ui.slow));
+  });
+  await scenario('ok: full path ⇒ DRAFT saved + fields + messages', { mode: 'ok' }, ({ r, st, rep, f }) => {
+    ok(f.p_st === 'done' && r.code === 0, 'الحالة done (' + f.p_st + ' ' + (f.p_stop || '') + ' code=' + r.code + ')');
+    ok(st.saved && st.saved.st === 'DRAFT' && st.saved.mode === 'create', 'المسودة اتحفظت DRAFT (إنشاء) على السيرفر ' + JSON.stringify(st.saved));
+    const ups = st.ev.filter((e) => /^up_/.test(e));
+    ok(ups.join(',') === 'up_p:1,up_s:3', 'المشتريات اترفعت الأول ثم المبيعات (بعدد الصفوف) ' + ups.join(','));
+    ok(st.writes.some((w) => w.ent === 'UnlockObjects') && st.writes.some((w) => w.ent === 'FormBundleRules' && w.rid === '21') && st.writes.some((w) => w.ent === 'FormBundleRules' && w.rid === '01'), 'UnlockObjects + القاعدة 21 + التحقق 01 وصلوا (مسموحين)');
+    ok(st.writes.filter((w) => w.ent === 'FormBundles').length === 1, 'طلب حفظ واحد بس');
+    ok(rep.result === 'draft_saved' && rep.save.st === 'DRAFT' && rep.save.mode === 'create' && rep.bundle.mode === 'create', 'التقرير: draft_saved · save ' + JSON.stringify(rep.save));
+    const sal = rep.site && rep.site.tables && rep.site.tables.VTF3T_FORM10_SALES, row = sal && sal[0] && sal[0].f;
+    ok(rep.site && rep.site.src === 'rule01' && row && row.A_018_SAL_TAXRAT === 14 && row.A_020_SAL_GOODS === 500 && row.A_022_SAL_SERV === 1000 && row.A_024_SAL_TOTVAL === 1400 && row.A_026_SAL_PTAX === 196 && row.A_229_SAL_ADJ_DED === 100,
+      'خانات المبيعات من رد التحقق ' + JSON.stringify(row));
+    const inp = rep.site.tables.VTF3T_FORM10_INPUT; ok(inp && inp[0].f.A_120_PUR_GOODS === 300 && inp[0].f.A_126_PUR_PTAX === 42, 'خانات المشتريات ' + JSON.stringify(inp && inp[0].f));
+    ok(rep.site.main.A_300_TOT_SAL_TAX === 196 && rep.site.main.A_320_NET_TAX === 154 && rep.site.main.A_401_SIGN_NAME && rep.site.main.A_401_SIGN_NAME.filled === true, 'الخانات الرئيسية: أرقام + الاسم «filled» بس من غير قيمة');
+    ok(!Object.keys(rep.site.tables).some((k) => /ZVTF1/.test(k)), 'سطور ZVTF1 (بيانات العملاء) ما اتقريتش');
+    ok(rep.msgs.length === 4 && rep.msgs.some((m) => m.f === 'A_400_SIGN_CAP' && /صفة الموقّع/.test(m.t)) && rep.msgs.some((m) => m.f === 'A_001_RET_TYPE'), 'رسائل التحقق (4) بالخانة والنص');
+    const lm = rep.msgs.find((m) => m.form === 'ZVTF1_SALES');
+    ok(lm && lm.line === '1' && /«محذوف»/.test(lm.t) && !lm.t.includes(S.custReg), 'رسالة السطر: رقم السطر + اسم/تسجيل العميل اتشالوا من النص ' + JSON.stringify(lm && lm.t));
+    ok(rep.login.st === 'ok' && rep.login.sel.user === 'input#username' && rep.login.sel.pw === 'input#password' && rep.login.sel.submit === 'input#kc-login' && rep.login.form.names.includes('username') && /login-actions\/authenticate/.test(rep.login.form.action), 'الدخول: الـselectors + أسماء خانات الفورم + المسار (من غير قيم) ' + JSON.stringify(rep.login.sel));
+    // (942) شكل التسجيل 23/12: الصف بالـindex من الداتا · FormBundleSubmitted بدل status · «أختر النموذج» ⇒ «موافق» · «يرجى الإنتباه» ⇒ «لا» · زرار الرفع جوه النافذة «تحميل» · «حفظ المسودة» من غير تأكيد
+    ok(rep.obl.match === 'index' && rep.obl.in_data === 1 && rep.obl.periods.includes('1126') && rep.obl.keys.includes('FormBundleSubmitted') && rep.obl.keys.includes('Period') && !rep.obl.index_mismatch, 'الالتزامات: الصف اتلقى بالـindex + أسماء الحقول ' + JSON.stringify(rep.obl.keys));
+    ok(rep.ui.tab_p && rep.ui.up_p === 'تحميل' && rep.ui.rise_p === 'تحميل' && rep.ui.validate === 'التحقق' && rep.ui.save === 'حفظ المسودة' && rep.ui.confirm === undefined && rep.ui.form_choice === 'موافق' && rep.ui.attn === 'لا' && rep.ui.choose && /نموذج 10/.test(rep.ui.choose.sel) && !rep.ui.obl_filter, 'نصوص الأزرار اللي اتداست اتسجلت ' + JSON.stringify(rep.ui));
+    ok(st.ev.includes('attn_no') && !st.ev.includes('attn_yes') && !st.ev.includes('choose_cancel') && !st.ev.includes('up_cancel'), '«لا» على «يرجى الإنتباه» و«موافق» على «أختر النموذج» (مش إلغاء) ' + st.ev.filter((e) => /attn|choose|cancel/.test(e)).join(','));
+    ok(st.ops.includes('GET ICR_FormsSet') && st.ops.includes('GET TINSet') && st.ops.includes('GET ZAPI_INDICTSet') && st.ops.includes('GET GetEnable') && st.ops.includes('GET ExcludedFormSet') && st.ev.includes('tin:200') && st.anno >= 1, 'قراءات التسجيل (ICR_FormsSet · TINSet · ZAPI_INDICTSet · GetEnable · ExcludedFormSet · annotations) وصلت');
+    ok(rep.guard.allowed['site:meta-only'] >= 4 && rep.guard.allowed['site:catalog-anno'] >= 1 && rep.guard.allowed['site:direct:draft-create'] === 1 && st.writes.find((w) => w.ent === 'FormBundles').batch === false, '$metadata الخدمات الأربعة + annotations مسموحين · إنشاء المسودة POST مباشر (من غير batch) ' + JSON.stringify(rep.guard.allowed));
+    ok(rep.upload.p.model_n === 1 && rep.upload.s.model_n === 3 && /^__uploader/.test(rep.upload.p.input) && rep.upload.p.closed === true && !rep.upload.p.rejected, 'عدد صفوف الموديل بعد الرفع = الملف + اسم خانة الملف ' + JSON.stringify(rep.upload.p));
+    ok(!rep.validate.sheet_err, 'مفيش نافذة أخطاء شيت في المسار العادي');
+    ok(rep.reqs['POST FormBundles st=DRAFT'] === 1 && rep.reqs['POST FormBundleRules rule=01'] === 1, 'أسماء الطلبات اتسجلت (من غير قيم) ' + JSON.stringify(rep.reqs));
+    ok(rep.acct === '…3456' && rep.rin === '…6001', 'الحساب ورقم التسجيل: آخر 4 بس');
+    ok(st.logoff === 1 && rep.logout.called && rep.logout.verified === 'yes' && rep.logout.ui === 'btn', 'الخروج بزرار الصفحة واتأكد (' + JSON.stringify(rep.logout) + ')');
+    ok(/اتحفظت مسودة ✓/.test(f.p_sum) && /التقديم خطوتك/.test(f.p_sum), 'الملخص: ' + f.p_sum);
+    // (V4.933) فتح التطبيق زي #15: القراءات المسموحة عدّت · CDN + FunctionImport بـGET اتمنعوا بهدوء من غير وقف · UnlockObjects/RequestChange لسه برّه القراءة
+    const al = rep.guard.allowed, bl = rep.guard.blocked;
+    ok(al['site:ro-meta'] >= 1 && al['site:service-root'] === 2 && al['site:batch'] >= 1 && st.ops.includes('GET $count') && st.ev.includes('trm:2'), 'USERMANAGEMENT/$metadata + جذر البحث (HEAD+GET) + batch TRMNotificationSet عدّوا ' + JSON.stringify(al));
+    ok(bl.filter((b) => b.rule === 'other-host' && /cdnjs\.invalid/.test(b.p) && b.q === 1).length === 2 && bl.some((b) => b.rule === 'batch:unknown-name' && /ERP_FMCA_MC_SRV\/\$batch/.test(b.p) && b.q === 1) && !st.ops.includes('GET RequestChange'), 'CDN ×2 + batch RequestChange (FI ممنوع) اتمنعوا بهدوء وما وصلوش ' + JSON.stringify(bl.map((b) => b.rule)));
+    // (V4.934) زي #16: CurrentUser + GetAgentUserGroup ⇒ صفحة البداية ⇒ الالتزامات · GetForms/GetFormData في النموذج
+    ok(st.ops.includes('GET GetAgentUserGroup') && st.ops.includes('GET CurrentUser') && st.ops.includes('GET GetForms') && st.ops.includes('GET GetFormData') && st.ev.includes('agentgrp:ok') && st.ev.includes('getforms:ok') && st.ev.includes('curuser:200'), 'FI القراءة (GetAgentUserGroup/CurrentUser/GetForms/GetFormData) وصلت والتطبيق بنى صفحة البداية والنموذج');
+    ok(rep.guard.fim && rep.guard.fim.ERP_FMCA_MC_SRV.GetAgentUserGroup === 'GET' && rep.guard.fim.ERP_FMCA_MC_SRV.GetUserGroups === '-' && rep.guard.fim.USERMANAGEMENT.CurrentUser === 'GET', 'HttpMethod للقائمة من $metadata في التقرير ' + JSON.stringify(rep.guard.fim));
+    ok(Array.isArray(rep.trail) && rep.trail.some((x) => x.r === 'batch' && (x.ops || []).some((o) => /GetAgentUserGroup/.test(o))) && rep.trail.some((x) => x.r === 'um-batch') && !JSON.stringify(rep.trail).includes('7000123456'), 'سجل طلبات الموقع بالترتيب (من غير قيم) ' + rep.trail.length);
+    ok(rep.guard.quiet_blocked >= 3 && rep.guard.sets && rep.guard.sets.ZGW_SEARCHHELPS_MCF_SRV === 3, 'المنع الهادي اتعدّ (' + rep.guard.quiet_blocked + ') + أسماء الكيانات من $metadata ' + JSON.stringify(rep.guard.sets));
+    // (V4.935) زي #17: الصفحة الرئيسية كروت ⇒ ضغط كارت «التزامات التقديم» ⇒ FilingObligations (القايمة العليا) ⇒ الحساب من صف الفترة ⇒ «لم يتم التقديم»/NOT_SUBMITTED مش متقدّم
+    ok(st.ev.includes('tile:obl') && !st.ev.some((e) => /^tile:t_/.test(e)) && rep.ui.obl_tile && /التزامات التقديم/.test(rep.ui.obl_tile) && rep.ui.obl_tiles === 1 && rep.ui.obl_via === 'tile' && !st.ev.includes('row:no-model') && rep.ui.obl_hash === '#/filing_obligations', 'كارت الالتزامات بس اتضغط (مش «تقديم المستندات») ' + JSON.stringify({ t: rep.ui.obl_tile, n: rep.ui.obl_tiles, h: rep.ui.obl_hash }));
+    ok(st.ops.includes('GET FilingObligations/$count') || st.ops.some((o) => /\$count/.test(o)), 'عدّادات الصفحة الرئيسية اتطلبت');
+    ok(rep.obl.acct_from === 'AccountID' && rep.acct === '…3456' && rep.obl.status && rep.obl.status.k === 'FormBundleSubmitted' && rep.obl.status.v === '', 'الحساب اتثبت من صف الفترة + FormBundleSubmitted فاضي = مش متقدّم ' + JSON.stringify({ a: rep.obl.acct_from, s: rep.obl.status }));
+    ok(!rep.trail.some((x) => x.pg === 'login' && /\/sap\/opu\//.test(x.p)) && rep.trail.some((x) => x.pg === 'app') && rep.trail.some((x) => x.pg === 'obligations') && rep.trail.some((x) => x.pg === 'form'), 'الصفحة في السجل (app/obligations/form) ' + [...new Set(rep.trail.map((x) => x.pg))].join(','));
+    ok(st.cred === 1 && rep.leak_fixed >= 0 && JSON.stringify(rep).length < 60000, 'cred مرة واحدة + حجم التقرير ' + JSON.stringify(rep).length);
+  });
+
+  await scenario('inject: «حفظ» sends SUBMITTED ⇒ guard blocks, script fails clearly', { mode: 'inject' }, ({ r, st, rep, f }) => {
+    ok(f.p_st === 'failed' && f.p_stop === 'guard_blocked' && r.code === 1, 'فشل بوضوح: guard_blocked (' + f.p_stop + ')');
+    ok(!st.writes.some((w) => w.ent === 'FormBundles') && !st.saved, 'ولا طلب حفظ وصل للسيرفر');
+    const b = rep.guard.blocked.find((x) => /FormBundles st=SUBMITTED/.test((x.ops || []).join()));
+    ok(b && b.m === 'POST' && /Accounts\(':k'\)\/FormBundles$/.test(b.p) && b.rule === 'direct:status', 'الحارس سجّل (POST مباشر · الحساب متخفي): ' + JSON.stringify(b));
+    ok(/BLOCK POST .*FormBundles \(direct:status\)/.test(r.out), 'سطر BLOCK في السجل');
+    ok(/الحارس منع/.test(f.p_sum) && rep.logout.verified === 'yes' && st.logoff === 1, 'الملخص + الخروج حصل برضه: ' + f.p_sum);
+    ok(rep.msgs.length === 4 && rep.site && rep.site.n > 0, 'نتيجة «التحقق» (قبل الحفظ) اتقرت برضه');
+  });
+
+  await scenario('badpw: login fails with the site message', { mode: 'badpw' }, ({ st, rep, f }) => {
+    ok(f.p_st === 'failed' && f.p_stop === 'login_failed' && rep.login.msg === 'Invalid username or password.' && !rep.login.retry, 'login_failed + رسالة الموقع (' + rep.login.msg + ')');
+    ok(st.login === 1 && st.acs === 0 && !st.writes.length, 'محاولة دخول واحدة بس ومفيش أي حاجة بعدها');
+    ok(rep.logout.verified === 'n/a' && !rep.logout.called, 'مفيش خروج (ما دخلش)');
+    ok(/الدخول فشل/.test(f.p_sum), 'الملخص: ' + f.p_sum);
+  });
+
+  // ── (V4.931 · vat931) الدخول بالدليل — المهمتين #12/#13 ──
+  await scenario('register: SAML ACS on /sap/saml2/sp/register/300 (the real site) ⇒ full path', { mode: 'register' }, ({ st, rep, f }) => {
+    ok(f.p_st === 'done' && rep.login.st === 'ok', 'done + الدخول ok (' + f.p_st + ' ' + (f.p_stop || '') + ')');
+    ok(st.login === 1 && st.acs === 1 && rep.login.acs === 1 && rep.login.kc_post === 1 && !rep.login.retry, 'محاولة كلمة مرور واحدة + رد SAML واحد عدّى من الحارس');
+    ok(st.saved && st.saved.st === 'DRAFT', 'المسودة اتحفظت DRAFT');
+  });
+  await scenario('regblock: auth accepted but the SAML POST path is blocked ⇒ sso_blocked (not «wrong credentials»)', { mode: 'regblock' }, ({ st, rep, f }) => {
+    ok(f.p_st === 'failed' && f.p_stop === 'sso_blocked' && /saml2\/sp\/newacs/.test(rep.login.acs_blocked || ''), 'sso_blocked + المسار (' + f.p_stop + ' ' + rep.login.acs_blocked + ')');
+    ok(st.login === 1 && st.acs === 0 && !rep.login.retry, 'محاولة كلمة مرور واحدة ومفيش إعادة');
+    ok(!/البيانات غلط/.test(f.p_sum) && /مش غلط في البيانات/.test(f.p_sum), 'الملخص مش «بيانات غلط»: ' + f.p_sum);
+  });
+  await scenario('acsstuck: session created but page did not move ⇒ wait + ONE SSO retry without password ⇒ ok', { mode: 'acsstuck' }, ({ st, rep, f }) => {
+    ok(f.p_st === 'done' && rep.login.st === 'ok' && rep.login.retry === 'sso', 'done بعد محاولة SSO واحدة (' + f.p_st + ' ' + (f.p_stop || '') + ' retry=' + rep.login.retry + ')');
+    ok(st.login === 1, 'كلمة المرور اتكتبت مرة واحدة بس (' + st.login + ')');
+  });
+  // (V4.932 · vat932) المهمة #14: بعد register، SAP بيعمل POST تلقائي لـindex.html — الحارس بيسمحه مرة (بعد استقبال ناجح) ⇒ التطبيق بيفتح
+  await scenario('relaypost: #14 — ACS ⇒ auto POST to index.html ⇒ app opens (no retry)', { mode: 'relaypost' }, ({ st, rep, f }) => {
+    ok(f.p_st === 'done' && rep.login.st === 'ok', 'done + الدخول ok (' + f.p_st + ' ' + (f.p_stop || '') + ')');
+    ok(st.login === 1 && st.acs === 1 && st.appPost === 1 && rep.login.app_entry === 1 && !rep.login.retry, 'كلمة مرور مرة + استقبال مرة + POST للتطبيق مرة ومفيش إعادة');
+    ok(rep.guard.allowed['site:app-entry'] === 1 && !rep.guard.blocked.some((b) => /ZETA_MCFAPP\/index\.html/.test(b.p)), 'app-entry مسموح مرة ومفيش منع على المدخل ' + JSON.stringify(rep.guard.allowed));
+    ok(st.saved && st.saved.st === 'DRAFT', 'المسودة اتحفظت DRAFT');
+  });
+  await scenario('relaybad: auto POST to index.html with a foreign field ⇒ blocked ⇒ sso_blocked (credentials OK), field names only', { mode: 'relaybad' }, ({ st, rep, f }) => {
+    ok(f.p_stop === 'sso_blocked' && /^app-entry:app-post-body/.test(rep.stop.detail) && !rep.login.retry, 'sso_blocked (' + f.p_stop + ' ' + rep.stop.detail + ')');
+    ok(rep.login.app_post && rep.login.app_post.keys.join() === 'RelayState,sap-language,j_username' && !JSON.stringify(rep.login.app_post).includes('rs1'), 'أسماء الحقول بس من غير قيم ' + JSON.stringify(rep.login.app_post));
+    ok(st.login === 1 && !st.appPost, 'محاولة كلمة مرور واحدة والطلب ما وصلش للسيرفر');
+    ok(/مش غلط في البيانات/.test(f.p_sum), 'الملخص: ' + f.p_sum);
+  });
+  await scenario('fiblock: #16 — GetAgentUserGroup blocked (metadata says POST) ⇒ app never builds the start page ⇒ unexpected + full diag', { mode: 'fiblock' }, ({ st, rep, f }) => {
+    ok(f.p_stop === 'unexpected' && rep.stop.detail === 'no-obligations-tile' && rep.login.st === 'ok', 'unexpected no-obligations-page بعد دخول ok (' + f.p_stop + ')');
+    ok(!st.ops.includes('GET GetAgentUserGroup') && !st.writes.some((w) => w.ent !== 'UnlockObjects'), 'GetAgentUserGroup ما وصلش ومفيش كتابة');
+    const d = rep.diag || {};
+    ok(d.hash === '#/filing_obligations' && d.page === 'obligations' && d.ui5 && d.ui5.sap === true && typeof d.body_len === 'number' && Array.isArray(d.texts) && d.texts.some((x) => /بوابة الإقرارات/.test(x)), 'التشخيص: hash + UI5 + النصوص ' + JSON.stringify({ h: d.hash, u: d.ui5, t: (d.texts || []).slice(0, 3) }));
+    ok((d.quiet || []).some((x) => /GetAgentUserGroup ✖fi-method/.test(x)) && (d.quiet || []).some((x) => /other-host/.test(x)), 'المنع الهادي بالأسماء في التشخيص ' + JSON.stringify(d.quiet));
+    ok(rep.logout.verified === 'yes', 'خرج');
+  });
+  await scenario('blank: still on the login page with no message ⇒ login_unknown + diagnosis + masked shot, no retry', { mode: 'blank', env: { VAT_DRY_SHOT: '1' } }, ({ st, rep, f }) => {
+    ok(f.p_st === 'failed' && f.p_stop === 'login_unknown' && rep.stop.detail === 'still-on-login', 'login_unknown (' + f.p_stop + ' ' + rep.stop.detail + ')');
+    ok(st.login === 1 && !rep.login.retry, 'محاولة واحدة ومفيش إعادة (مفيش دليل قبول)');
+    const d = rep.login.diag || {};
+    ok(d.host === 'auth' && d.pw === true && d.fields.some((x) => /input:password:password/.test(x)) && d.forms.some((x) => /kc-form-login POST/.test(x)) && d.texts.some((x) => /تسجيل الدخول/.test(x)), 'التشخيص: الخانات + الفورم + النصوص ' + JSON.stringify(d).slice(0, 200));
+    ok(d.texts.some((x) => /مرحباً «محذوف»/.test(x)), 'اسم المستخدم الظاهر في الصفحة اتشال من النصوص');
+    ok(rep.login.shot && rep.login.shot.st === 'ok' && rep.login.shot.masked >= 4 && st.shot && /^vat\/j926\/login\.jpg$/.test(st.shot.path), 'لقطة مغطّاة اترفعت ' + JSON.stringify(rep.login.shot));
+    ok(!/البيانات غلط/.test(f.p_sum), 'الملخص مش «بيانات غلط»: ' + f.p_sum);
+  });
+  await scenario('locked: site says the account is disabled ⇒ login_action', { mode: 'locked' }, ({ st, f }) => {
+    ok(f.p_stop === 'login_action' && /account: Account is disabled/.test(f.p_report.stop.detail) && st.login === 1, 'login_action (' + f.p_stop + ')');
+  });
+  await scenario('otp: site asks for a code ⇒ login_action, nothing typed', { mode: 'otp' }, ({ st, f }) => {
+    ok(f.p_stop === 'login_action' && /required-action:kc-otp-login-form|required-action:otp/.test(f.p_report.stop.detail) && st.login === 1, 'login_action (' + f.p_report.stop.detail + ')');
+  });
+  await scenario('captcha: captcha on the page ⇒ login_unknown(captcha)', { mode: 'captcha' }, ({ st, f }) => {
+    ok(f.p_stop === 'login_unknown' && f.p_report.stop.detail === 'captcha' && f.p_report.login.diag.captcha === true && st.login === 1, 'login_unknown captcha (' + f.p_stop + ' ' + f.p_report.stop.detail + ')');
+  });
+
+  await scenario('acctpath: old shape (#/filing_obligations shows the list · Accounts(…)/FilingObligations) still works', { mode: 'acctpath' }, ({ st, rep, f }) => {
+    ok(f.p_st === 'done' && rep.acct === '…3456' && !rep.obl.acct_from, 'done والحساب من المسار (' + JSON.stringify([rep.ui.obl_via, rep.ui.obl_tile, rep.acct, rep.obl.acct_from]) + f.p_st + ' ' + (f.p_stop || '') + ')');
+  });
+
+  await scenario('noperiod: period not in obligations', { mode: 'noperiod' }, ({ st, rep, f }) => {
+    ok(f.p_st === 'failed' && f.p_stop === 'period_not_found', 'period_not_found (' + f.p_stop + ')');
+    ok(rep.obl.periods.join() === '0926,1126' && rep.obl.near[0] === 'PYM1/PY01' && rep.obl.in_data === 0 && rep.ui.obl_filter === 'الكل' && st.ev.includes('oblfilter:all'), 'الفلتر اتحوّل لـ«الكل» والفترات اللي على الموقع اتسجلت ' + JSON.stringify(rep.obl.periods));
+    ok(!st.writes.some((w) => w.ent !== 'UnlockObjects') && !st.ev.some((e) => /^up_/.test(e)), 'مفيش رفع ولا كتابة');
+    ok(rep.logout.verified === 'yes', 'خرج');
+  });
+
+  await scenario('filed: return already submitted ⇒ nothing done', { mode: 'filed' }, ({ st, rep, f }) => {
+    ok(f.p_st === 'failed' && f.p_stop === 'already_filed' && /obligation:FormBundleSubmitted=X/.test(rep.stop.detail) && rep.ui.obl_filter === 'الكل', 'already_filed من الالتزامات بعد الفلتر «الكل» (' + rep.stop.detail + ')');
+    ok(!st.writes.some((w) => w.ent !== 'UnlockObjects') && !st.ev.some((e) => /^up_/.test(e)), 'ولا رفع ولا تحقق ولا حفظ');
+    ok(/متقدّم قبل كده/.test(f.p_sum) && rep.logout.verified === 'yes', 'الملخص: ' + f.p_sum);
+  });
+
+  await scenario('filedb: obligation open but the period bundle is SUBMITTED ⇒ stop before upload', { mode: 'filedb' }, ({ st, rep, f }) => {
+    ok(f.p_stop === 'already_filed' && /bundle:SUBMITTED/.test(rep.stop.detail) && rep.bundle.list[0].st === 'SUBMITTED', 'already_filed من FormBundles (' + rep.stop.detail + ')');
+    ok(!st.ev.some((e) => /^up_/.test(e)) && !st.writes.some((w) => w.ent === 'FormBundles' || w.rid === '01'), 'ولا رفع ولا تحقق ولا حفظ');
+  });
+
+  await scenario('draft: existing DRAFT ⇒ update same FormBundleID', { mode: 'draft' }, ({ st, rep, f }) => {
+    ok(f.p_st === 'done', 'done (' + f.p_stop + ')');
+    const w = st.writes.find((x) => x.ent === 'FormBundles');
+    ok(w && w.m === 'MERGE' && w.key === 'FB-DRAFT-77' && w.st === 'DRAFT' && w.ifm === 'W/"20261201"' && w.path === "Accounts(':k')/FormBundles(':k')" && w.batch === true, "MERGE على Accounts('…')/FormBundles(نفس المعرّف) + If-Match " + JSON.stringify(w));
+    ok(rep.ui.attn === 'none' && st.ops.includes('GET ZDIGITAL_SIGNATURESet'), 'مسودة موجودة ⇒ مفيش نافذة «يرجى الإنتباه» + قراءة حالة التوقيع');
+    ok(st.bundles.length === 1 && st.saved.mode === 'update', 'مفيش مسودة جديدة اتعملت');
+    ok(rep.bundle.mode === 'update' && rep.bundle.draft_id === 'FB-DRAFT-77' && rep.save.mode === 'update' && rep.save.id === 'FB-DRAFT-77', 'التقرير: update ' + JSON.stringify(rep.save));
+    ok(/تعديل المسودة الموجودة/.test(f.p_sum), 'الملخص: ' + f.p_sum);
+  });
+
+  await scenario('nofd: validation reply without FormData ⇒ fields from page models', { mode: 'nofd' }, ({ rep, f }) => {
+    ok(f.p_st === 'done', 'done');
+    ok(rep.site.src === 'model' && rep.site.models.includes('VTF3Model'), 'المصدر: الموديلات ' + JSON.stringify(rep.site.models));
+    const t = rep.site.tables.VTF3T_FORM10_SALES; ok(t && t[0].f.A_018_SAL_TAXRAT === 14 && t[0].f.A_026_SAL_PTAX === 196 && rep.site.main.A_300_TOT_SAL_TAX === 196 && rep.site.main.A_401_SIGN_NAME.filled, 'خانات المبيعات من الموديل ' + JSON.stringify(t && t[0].f));
+    ok(rep.msgs.length === 4, 'الرسائل من رد التحقق برضه');
+  });
+
+  // (942) نافذة أخطاء الشيت (SalesPurchasesErrorDialog): بتتقري متخفية وتتقفل، والمسار يكمل لحد المسودة
+  await scenario('errdlg: validation returns ERROR_PURCHASES ⇒ sheet-error dialog read (masked) + closed ⇒ draft saved', { mode: 'errdlg' }, ({ st, rep, f }) => {
+    ok(f.p_st === 'done', 'done (' + (f.p_stop || '') + ')');
+    const e = rep.validate.sheet_err || {};
+    ok(e.form === 'ERROR_PURCHASES' && e.dialog === true && e.rows === 2 && e.closed_by === 'إغلاق' && st.ev.includes('errdlg:2') && st.ev.includes('err_close') && !st.ev.includes('err_export'), 'النافذة اتقرت (صفّين) واتقفلت بـ«إغلاق» من غير تصدير ' + JSON.stringify(e));
+    ok(Array.isArray(e.sample) && e.sample.length === 2 && e.sample.some((x) => /«محذوف»/.test(x)) && !JSON.stringify(e).includes(S.sup) && !JSON.stringify(e).includes('333333333'), 'عيّنة الصفوف متخفية (المورد/التسجيل) ' + JSON.stringify(e.sample));
+    ok(rep.msgs.some((m) => m.f === 'ERROR_PURCHASES') && st.ops.includes('GET ErrorMessageSet') && st.saved && st.saved.st === 'DRAFT', 'رسالة ERROR_PURCHASES في التقرير + ErrorMessageSet اتقرا + المسودة اتحفظت');
+  });
+  await scenario('badenc: purchases file rejected («UTF-8») ⇒ upload_rejected, no validate/save', { mode: 'badenc' }, ({ st, rep, f }) => {
+    ok(f.p_st === 'failed' && f.p_stop === 'upload_rejected' && /^p:/.test(rep.stop.detail) && /UTF-8/i.test(rep.stop.detail), 'upload_rejected (' + rep.stop.detail + ')');
+    ok(st.ev.includes('up_badenc') && !st.writes.some((w) => w.rid === '01' || w.ent === 'FormBundles') && rep.upload.p.rejected, 'ولا تحقق ولا حفظ بعد الرفض ' + JSON.stringify(rep.upload.p));
+    ok(/رفض ملف الشيت/.test(f.p_sum) && rep.logout.verified === 'yes', 'الملخص + الخروج: ' + f.p_sum);
+  });
+
+  console.log(fails ? 'FAIL ' + fails : 'ALL OK');
+  process.exit(fails ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });

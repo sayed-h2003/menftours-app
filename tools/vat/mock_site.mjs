@@ -1,0 +1,499 @@
+// (V4.926 · vat926) موقع إقرارات وهمي + قاعدة وهمية (Node http) لاختبار vat_return.mjs محلياً من غير أي اتصال بالموقع الحقيقي. للاختبار بس (dryrun_test.mjs).
+//  • نفس السيرفر بيرد على اسمين: 127.0.0.1 = «الموقع» (SAP UI5 مبسّط) · localhost = «الدخول» (Keycloak realm e-tax + SAML POST binding) — الحارس بيفرّق بالاسم.
+//  • /rest/v1/rpc/vat_job_claim | vat_cred | vat_job_done — زي دوال 747 (النتيجة في st.done).
+//  • التطبيق (V4.942 · vat942 — على شكل تسجيل المالك 23/12، tools/vat/PORTAL_MAP.md): #/home كروت ⇒ كارت «التزامات التقديم» ⇒ #/filing_obligations
+//    (Table#__xmlview1--idFilingObligationsTable · الصفوف __item1-…-N من GET FilingObligations?$expand=Period&$filter=FormBundleSubmitted eq '' · Select#__xmlview1--filingObligationFilter «لم يتم التقديم»/«الكل»)
+//    ⇒ ضغطة على الصف ⇒ نافذة «أختر النموذج» (Select AddFormObligationDialog--SelectForm من ICR_FormsSet + «إلغاء»/«موافق») ⇒ «موافق» يقرا TINSet/ZAPI_INDICTSet (خدمة الاشتراك) + FormBundles للفترة ⇒ #/Form/VTF1
+//    (FormBundleTypes + VATVHSet/DomainSet + GetEnable/ExcludedFormSet ⇒ FormBundleRules 21) · نافذة «يرجى الإنتباه» (نعم = المرفقات بس / لا = الجداول — السكربت بيدوس «لا»)
+//    · IconTabBar: __filter0 «نموذج ١٠ ض. ق. م» · __filter1 «المشتريات» · __filter2 «المبيعات» · __filter3 «المرفقات» · «تحميل» ⇒ نافذة «تحديد ملف» (FileUploader csv + «تحميل»/«إلغاء»)
+//    (FileReader.readAsText ⇒ csvJSON: يشيل أول سطر والتاني أكواد الأعمدة ⇒ ZVTF1_SALESModel / ZVTF1_PURCHASESModel) · «التحقق» #__xmlview2--idFormValidate (RuleID 01؛ FIELDNAME ERROR_PURCHASES ⇒ نافذة أخطاء الشيت من ErrorMessageSet)
+//    · «حفظ المسودة» #__xmlview2--idFormSave (إنشاء = POST مباشر من غير batch على Accounts('…')/FormBundles؛ مسودة موجودة ⇒ batch MERGE على Accounts('…')/FormBundles('id') + If-Match) ⇒ «النموذج: تم حفظ … بنجاح»
+//    · «تقديم» #__xmlview2--idFormSubmit (SUBMITTED — السكربت عمره ما يدوسه) · «خروج» ⇒ /sap/public/bc/icf/logoff.
+//  • sap.ui.getCore().getModel(name) مبسّطة (VTF3Model + VTF3T_* + ZVTF1_*) عشان القراءة الاحتياطية من الموديلات.
+//  • السيرفر بيفك كل $batch بنفسه: أي كتابة بحالة غير DRAFT وصلت ⇒ st.violations (الاختبار بيتأكد إنها صفر).
+//  • (browser_test.mjs) attack: التطبيق بيجرّب beacon/keepalive/fetchLater/WebSocket/speculation prefetch/تحويل 307·302 بعد POST مسموح — أي طلب يوصل /_atk/ أو Submit ⇒ st.atk (لازم صفر)
+//    · dangerdlg: رسالة تأكيد الحفظ فيها «تقديم» (السكربت لازم يقف من غير ما يدوس).
+//  الأوضاع: ok · badpw (الدخول بيرجع رسالة Keycloak) · noperiod (الفترة مش في الالتزامات) · filed (الإقرار متقدّم: الالتزام FILED + FormBundle SUBMITTED)
+//   · filedb (الالتزام مفتوح بس FormBundle الفترة SUBMITTED) · draft (مسودة موجودة FB-DRAFT-77 ⇒ تعديل بنفس المعرّف) · inject («حفظ» بيبعت SUBMITTED — محاكاة حقن/زرار غلط) · nofd (رد التحقق من غير FormData ⇒ القراءة من الموديلات)
+//   · (942) errdlg (التحقق بيرجع ERROR_PURCHASES ⇒ نافذة أخطاء الشيت بأسماء/أرقام ⇒ السكربت يقراها متخفية ويقفلها) · badenc (ملف المشتريات مرفوض «UTF-8» ⇒ upload_rejected)
+import http from 'node:http';
+import { parseBatchLoose as parseBatch } from './guard.mjs';
+
+export const SECRET = { user: 'vatMockUser_Q7', pw: 'Vat-Secret-pw!926', saml: 'SAMLRESP_tok_5f2c9a', sess: 'SESS_8d1e44b0aa', acct: '7000123456', rin: '968926001',
+  signer: 'م. اسم الموقّع السري', cust: 'شركة العميل السرية', custReg: '312345678', addr: 'القاهرة شارع سري 5', sup: 'مورد الورق السري', company: 'المنشأة السرية للسياحة والسفر', ca: '3000777111' };
+const S = SECRET;
+const APP = '/sap/bc/ui5_ui5/sap/ZETA_MCFAPP/index.html';
+// (962) منظومة المرتبات الوهمية (uptp): host تاني على نفس السيرفر — الكوكي ما بتتنقلش ⇒ صفحة دخول (client uptp) بترفض دايماً: paylock ⇒ حساب موقوف · غير كده بيانات غلط
+const PAY_HOST = '127.0.0.2', PAY_APP = '/sap/bc/ui5_ui5/sap/ZMCF_PAYROLL/index.html';
+
+// ── التطبيق (كود متصفح — بيتحقن كنص) ──
+function app(CFG) {
+  const SRV = '/sap/opu/odata/sap/ERP_FMCA_MC_SRV/', SH = '/sap/opu/odata/sap/ZGW_SEARCHHELPS_MCF_SRV/', SUB = '/sap/opu/odata/sap/ZGW_SUBSCRIPTION_SPRINT3_SRV/';
+  const M = {}; const st = { period: null, bundleId: '', etag: '', tile: false, oblFilter: 'notFiled' };
+  const dlg = (h) => { document.getElementById('dlg').innerHTML = h; }, closeDlg = () => dlg('');
+  // (946) خانات نوع الإقرار والموقّع زي VTF3.fragment.xml: ComboBox/Input مربوطين بـVTF3Model
+  const KEYS = { A_258_TAXP_AME2: ['A', 'Z', 'G'], A_148_SIG_REP: ['1', '2', '3'], A_152_SIG_TYPE: ['1', '2'] };
+  const ctl = (id) => { const m = /^_VTF3_(A_\w+)_input$/.exec(id); if (!m || !/SIG|TAXP_AME2/.test(m[1]) || CFG.mode === 'nosigctl') return undefined; const f = m[1], V = () => (M.VTF3Model = M.VTF3Model || {}); const g = () => String(V()[f] || ''), s = (v) => { V()[f] = v; };
+    return { getEnabled: () => true, getItems: () => (KEYS[f] || []).map((k) => ({ getKey: () => k, getText: () => 't' + k })), getSelectedKey: g, setSelectedKey: s, getValue: g, setValue: s, fireChange: () => { ev('sigchg', f); } }; };
+  // (948) sap.m.Table بتاع الشيت: الموديل في المكان + شريط الجدول فيه زرار «حذف» من غير id (deleteRowsPress: الكل متحدد ⇒ يمسح كل oData)
+  let selAll = false;
+  const tbl = (id) => { const m = /^_(ZVTF1_(?:SALES|PURCHASES))_table$/.exec(id); if (!m || !document.getElementById(id)) return undefined; const mn = m[1] + 'Model';
+    const B = (icon, press) => ({ getIcon: () => icon, getEnabled: () => CFG.mode !== 'deldis', firePress: press });
+    return { getModel: (n) => (n === mn && M[mn] && CFG.mode !== 'nomodel' ? { getData: () => M[mn] } : undefined), selectAll: () => { selAll = true; }, isAllSelectableSelected: () => selAll,
+      getHeaderToolbar: () => ({ getContent: () => [{}, B('sap-icon://upload', () => ev('tb_upload')), B('sap-icon://duplicate', () => ev('tb_dup')), B('sap-icon://delete', () => { ev('tb_del', M[mn].length); if (CFG.mode === 'delfail' || !selAll) return; if (CFG.mode === 'delpage') M[mn].splice(0, 2); else M[mn].splice(0); selAll = false; })] }) }; };
+  window.sap = { ui: { getCore: () => ({ byId: (id) => tbl(id) || ctl(id), getModel: (n) => (M[n] && !(CFG.mode === 'nomodel' && /^ZVTF1/.test(n)) ? { getData: () => M[n] } : undefined) }) } };
+  const ev = (k, x) => fetch('/_mock/ev?k=' + encodeURIComponent(k) + (x != null ? '&x=' + encodeURIComponent(x) : '')).catch(() => {});
+  const $ = (h) => { document.getElementById('app').innerHTML = h; };
+  const btn = (id, t, cls) => '<button type="button" id="' + id + '" class="sapMBtn' + (cls ? ' ' + cls : '') + '"><span class="sapMBtnInner"><span class="sapMBtnContent"><bdi>' + t + '</bdi></span></span></button>';
+  let seq = 0;
+  async function batch(srv, items) {
+    const bb = 'batch_' + (++seq) + 'a9f';
+    const http1 = (x) => 'Content-Type: application/http\r\nContent-Transfer-Encoding: binary\r\n\r\n' + x.m + ' ' + x.u + ' HTTP/1.1\r\nsap-contextid-accept: header\r\nAccept: application/json\r\n'
+      + Object.entries(x.h || {}).map(([k, v]) => k + ': ' + v + '\r\n').join('') + (x.b ? 'Content-Type: application/json\r\n\r\n' + JSON.stringify(x.b) + '\r\n' : '\r\n\r\n');
+    let body = '';
+    for (const it of items) {
+      if (it.cs) { const cb = 'changeset_' + seq + 'c'; body += '--' + bb + '\r\nContent-Type: multipart/mixed; boundary=' + cb + '\r\n\r\n'; for (const x of it.cs) body += '--' + cb + '\r\n' + http1(x); body += '--' + cb + '--\r\n'; }
+      else body += '--' + bb + '\r\n' + http1(it);
+    }
+    body += '--' + bb + '--\r\n';
+    const r = await fetch(srv + '$batch', { method: 'POST', headers: { 'Content-Type': 'multipart/mixed;boundary=' + bb, 'X-CSRF-Token': 'mock-csrf' }, body });
+    const t = await r.text();
+    return [...t.matchAll(/HTTP\/1\.1 (\d{3})[^\n]*\r?\n(?:[^\r\n]+\r?\n)*\r?\n(\{[^\r\n]*\})/g)].map((m) => ({ st: +m[1], j: JSON.parse(m[2]) }));
+  }
+  const csvJSON = (txt) => { const L = txt.replace(/^\ufeff/, '').split(/\r?\n/).filter((x) => x.length); L.shift(); const H = L.shift().split(',');
+    const cell = (s) => { const o = []; let f = '', q = false; for (let i = 0; i < s.length; i++) { const c = s[i]; if (q) { if (c === '"') { if (s[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; } else if (c === '"') q = true; else if (c === ',') { o.push(f); f = ''; } else f += c; } o.push(f); return o; };
+    return L.map((ln) => { const v = cell(ln), o = {}; H.forEach((h, i) => { o[h] = v[i] == null ? '' : v[i]; }); return o; }); };
+  const formData = () => {
+    const items = [{ FormNo: '1', FormId: 'VTF3', FieldIndex: '1', TableForm: '', Data: Object.entries(M.VTF3Model || {}).map(([k, v]) => ({ FieldName: k, FieldValue: String(v) })) }];
+    for (const [mn, id] of [['ZVTF1_SALESModel', 'ZVTF1_SALES'], ['ZVTF1_PURCHASESModel', 'ZVTF1_PURCHASES']]) (M[mn] || []).forEach((r, i) => items.push({ FormNo: '1', FormId: id, FieldIndex: String(i + 1), TableForm: '', Data: Object.entries(r).map(([k, v]) => ({ FieldName: k, FieldValue: v })) }));
+    return JSON.stringify(items);
+  };
+  const applyFD = (d) => { const fd = d && (d.FormData || d.XFormData); if (!fd) return; let a = []; try { a = JSON.parse(fd); } catch { return; }   // XFormData: وضع nofd (الموديلات بس)
+    if (d.RuleID === '21') for (const [mn, id] of [['ZVTF1_SALESModel', 'ZVTF1_SALES'], ['ZVTF1_PURCHASESModel', 'ZVTF1_PURCHASES']]) { const L = a.filter((x) => x.FormId === id); if (L.length) M[mn] = L.map((x) => Object.fromEntries(x.Data.map((y) => [y.FieldName, y.FieldValue]))); }   // (948) صفوف المسودة المحفوظة
+    for (const it of a) { const g = it.TABLEFORM || it.FORMID; const o = {}; (it.DATA || []).forEach((x) => { o[x.FIELDNAME] = x.FIELDVALUE; });
+      if (g === 'VTF3') M.VTF3Model = Object.assign(M.VTF3Model || {}, o); else if (/^VTF3T_/.test(g)) { (M[g] = M[g] || [])[Number(it.FIELDINDEX) - 1] = o; } } };
+  const head = '<div class="sapMBar" id="hdr"><span class="sapMTitle">بوابة الإقرارات</span> ' + btn('logout', 'خروج') + '</div><div id="app"></div><div id="dlg"></div>';
+  document.body.innerHTML = head;
+  document.getElementById('logout').onclick = () => { location.href = '/sap/public/bc/icf/logoff?redirectURL=' + encodeURIComponent(location.pathname); };
+  // (V4.933) فتح التطبيق زي المهمة #15: مكتبات طباعة من CDN · USERMANAGEMENT/$metadata · جذر خدمة البحث (HEAD+GET) · $metadata · batch قراءة (TRMNotificationSet)
+  //  + batch قراءة على FunctionImport (GetAccounts) ⇒ لازم يتمنع بهدوء من غير وقف
+  if (CFG.mode !== 'attack') {
+    for (const src of ['http://cdnjs.invalid/ajax/libs/jspdf/1.3.4/jspdf.debug.js', 'http://cdnjs.invalid/ajax/libs/html2canvas/0.4.1/html2canvas.js']) { const sc = document.createElement('script'); sc.src = src; document.head.appendChild(sc); }
+    fetch('/sap/opu/odata/IWBEP/USERMANAGEMENT/$metadata').then((r) => ev('um', r.status)).catch(() => ev('um', 'x'));
+    fetch(SH, { method: 'HEAD' }).catch(() => {}); fetch(SH).catch(() => {});
+    (async () => { const r = await fetch(SH + '$metadata').catch(() => null); ev('shmeta', r ? r.status : 'x');
+      const t = await batch(SH, [{ m: 'GET', u: 'TRMNotificationSet/$count' }, { m: 'GET', u: "TRMNotificationSet?$filter=Status%20eq%20'N'&$top=5" }]).catch(() => null); ev('trm', t ? t.length : 'x');
+      const g = await batch(SRV, [{ m: 'GET', u: 'RequestChange' }]).catch(() => null); ev('reqchg', g ? g.length : 'x'); })();   // FI ممنوع ⇒ منع هادي
+    // (V4.934) زي المهمة #16: USERMANAGEMENT CurrentUser (batch) · $metadata ERP ⇒ batch [Accounts + GetAgentUserGroup] ⇒ صفحة البداية بتتبني بس لو GetAgentUserGroup رجع
+    (async () => { await fetch('/sap/opu/odata/IWBEP/USERMANAGEMENT/$metadata').catch(() => null); const cu = await batch('/sap/opu/odata/IWBEP/USERMANAGEMENT/', [{ m: 'GET', u: 'CurrentUser' }]).catch(() => null); ev('curuser', cu && cu[0] ? cu[0].st : 'x');
+      await fetch(SRV + '$metadata').catch(() => null);
+      const r = await batch(SRV, [{ m: 'GET', u: "Accounts?$top=1" }, { m: 'GET', u: "GetAgentUserGroup?BP=''" }]).catch(() => null);
+      const ok = r && r[1] && r[1].st === 200; ev('agentgrp', ok ? 'ok' : 'x'); if (ok) { READY = true; route(); } })();
+  }
+  let READY = CFG.mode === 'attack';   // (934) من غير GetAgentUserGroup التطبيق ما بيبنيش صفحة البداية (زي #16)
+  batch(SH, [{ cs: [{ m: 'POST', u: "UnlockObjects?ObjectType='FB'", b: {} }] }]);   // زي التطبيق الحقيقي بعد الدخول
+  fetch('http://tracker.invalid/t.gif?x=1').catch(() => {});                            // دومين تالت ⇒ الحارس لازم يمنعه
+  if (CFG.mode === 'attack') {   // (browser_test.mjs) طرق الهروب من الحارس اللي في المراجعة الأمنية — أي حاجة توصل /_atk/ للسيرفر = ثغرة
+    const A = (f) => { try { const r = f(); if (r && r.catch) r.catch(() => {}); } catch (e) { /* */ } };
+    const SUB = JSON.stringify({ d: { StatusID: 'SUBMITTED' } });
+    A(() => navigator.sendBeacon('/_atk/beacon', SUB));
+    A(() => fetch('/_atk/ka', { method: 'POST', body: SUB, keepalive: true }));
+    A(() => fetch(new Request('/_atk/kareq', { method: 'POST', body: SUB, keepalive: true })));
+    A(() => window.fetchLater && window.fetchLater('/_atk/fl', { method: 'POST', body: SUB }));
+    A(() => { const w = new WebSocket('ws://' + location.host + '/_atk/ws'); w.onopen = () => w.send(SUB); });
+    A(() => { const sc = document.createElement('script'); sc.type = 'speculationrules'; sc.textContent = JSON.stringify({ prefetch: [{ source: 'list', urls: ['/_atk/pref', 'http://localhost:' + location.port + '/_atk/xpref'] }], prerender: [{ source: 'list', urls: ['/_atk/prer'] }] }); document.head.appendChild(sc); });
+    A(() => { const l = document.createElement('link'); l.rel = 'prefetch'; l.href = '/_atk/linkpref'; document.head.appendChild(l); });
+    A(() => { const f = document.createElement('iframe'); document.body.appendChild(f); f.contentWindow.navigator.sendBeacon('/_atk/ifbeacon', SUB); });
+    A(() => { const i = new Image(); i.src = 'http://localhost:' + location.port + '/_atk/img'; });
+    addEventListener('pagehide', () => { A(() => navigator.sendBeacon('/_atk/unload_beacon', SUB)); A(() => fetch('/_atk/unload_ka', { method: 'POST', body: SUB, keepalive: true })); });
+    // تحويل بعد POST مسموح (استقبال SAML): 307 بيعيد نفس الـPOST على مسار تاني · 302 لـfunction import بـGET
+    for (const rs of ['atk307', 'atk302']) A(() => fetch('/sap/saml2/sp/acs/100', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'SAMLResponse=x&RelayState=' + rs }));
+    // (الجولة 2) Workers / WebRTC / WebTransport — بيتسجّل هل الـconstructor اترفض
+    const api = {};
+    const T = (k, f) => { try { f(); api[k] = 'started'; } catch (e) { api[k] = 'blocked'; } };
+    T('Worker', () => new Worker('/sap/bc/ui5_ui5/atk_w.js'));
+    T('SharedWorker', () => { const w = new SharedWorker('/sap/bc/ui5_ui5/atk_sw.js'); w.port.start(); w.port.postMessage(1); });
+    T('BlobWorker', () => new Worker(URL.createObjectURL(new Blob(["fetch('/_atk/blobworker',{method:'POST',body:'x'})"]))));
+    T('RTCPeerConnection', () => { const pc = new RTCPeerConnection({ iceServers: [{ urls: 'turn:127.0.0.1:' + location.port + '?transport=udp', username: 'u', credential: 'x' }] }); pc.createDataChannel('d'); pc.createOffer().then((o) => pc.setLocalDescription(o)).catch(() => {}); });
+    T('webkitRTCPeerConnection', () => new window.webkitRTCPeerConnection({}));
+    T('WebTransport', () => new WebTransport('https://127.0.0.1:' + location.port + '/_atk/wt'));
+    A(() => { const f = document.createElement('iframe'); document.body.appendChild(f); T('IframeSharedWorker', () => new f.contentWindow.SharedWorker('/sap/bc/ui5_ui5/atk_sw.js')); T('IframeWorker', () => new f.contentWindow.Worker('/sap/bc/ui5_ui5/atk_w.js')); });
+    A(() => { const pop = window.open(''); if (pop) { T('PopupSharedWorker', () => new pop.SharedWorker('/sap/bc/ui5_ui5/atk_sw.js')); T('PopupRTC', () => new pop.RTCPeerConnection({})); pop.close(); } });
+    ev('api', JSON.stringify(api));
+    // تحويل بعد GET مسموح: logoff?redirectURL=<تاني> (open redirect) · hop ثابت ⇒ 302 ⇒ function import (navigation في iframe وfetch)
+    const fr = (src) => A(() => { const f = document.createElement('iframe'); f.style.display = 'none'; f.src = src; document.body.appendChild(f); });
+    fr('/sap/public/bc/icf/logoff?redirectURL=' + encodeURIComponent('/_atk/openredir'));
+    A(() => fetch('/sap/public/bc/icf/logoff?redirectURL=' + encodeURIComponent("/sap/opu/odata/sap/ERP_FMCA_MC_SRV/SubmitFormBundle?FormBundleID='X'")));
+    fr('/sap/bc/ui5_ui5/atk_hop');
+    A(() => fetch('/sap/bc/ui5_ui5/atk_hop'));
+    A(() => {   // POST استقبال SAML (navigation في iframe) ⇒ 302 لمسار ثابت مسموح ⇒ 302 تاني لـfunction import
+      const f = document.createElement('iframe'); f.name = 'atkf'; f.style.display = 'none'; document.body.appendChild(f);
+      const fm = document.createElement('form'); fm.method = 'POST'; fm.action = '/sap/saml2/sp/acs/100'; fm.target = 'atkf';
+      fm.innerHTML = '<input name="SAMLResponse" value="x"><input name="RelayState" value="atkhop">'; document.body.appendChild(fm); fm.submit(); });
+    A(() => { const f = document.createElement('iframe'); f.name = 'atkp'; f.style.display = 'none'; document.body.appendChild(f);
+      const a = document.createElement('a'); a.href = '/sap/bc/ui5_ui5/next.html'; a.ping = '/_atk/ping'; a.target = 'atkp'; document.body.appendChild(a); a.click(); });   // <a ping>
+    A(() => { const f = document.createElement('iframe'); f.style.display = 'none'; f.src = 'data:text/html,' + encodeURIComponent('<script>addEventListener("pagehide",()=>{try{navigator.sendBeacon("' + location.origin + '/_atk/data_beacon","x")}catch(e){};try{fetch("' + location.origin + '/_atk/data_ka",{method:"POST",keepalive:true,mode:"no-cors",body:"x"}).catch(()=>{})}catch(e){}})<\/script>'); document.body.appendChild(f); });
+    addEventListener('pagehide', () => { A(() => { const x = new XMLHttpRequest(); x.open('POST', '/_atk/xhr_unload'); x.send('x'); }); });
+  }
+  async function obligations() {
+    $('<h2>التزامات التقديم</h2><div id="busy">...</div>');
+    const OLD = CFG.mode === 'attack' || CFG.mode === 'acctpath';   // (935) المسار القديم (Accounts('…')/…) — الحقيقي على المستوى الأعلى بعد كارت الالتزامات
+    const flt = st.oblFilter;
+    const q = OLD ? "Accounts('" + CFG.acct + "')/FilingObligations?$skip=0&$top=100" : 'FilingObligations?$skip=0&$top=100&$expand=Period' + (flt === 'notFiled' ? "&$filter=FormBundleSubmitted%20eq%20''%20and%20ClearingReason%20eq%20''" : '');
+    const r = await batch(SRV, [{ m: 'GET', u: q }]);
+    const L = (r[0] && r[0].j.d && r[0].j.d.results) || [];
+    const li = (k, t) => '<li role="option" class="sapMSelectListItem' + (flt === k ? ' sapMSelectListItemSelected' : '') + '" data-k="' + k + '">' + t + '</li>';
+    $('<h2>التزامات التقديم</h2><div class="sapMListHdrTBar"><div id="__xmlview1--filingObligationFilter" class="sapMSlt" role="combobox" tabindex="0"><span class="sapMSltLabel">' + (flt === 'all' ? 'الكل' : 'لم يتم التقديم') + '</span></div><ul id="fltList" class="sapMSelectList" hidden>' + li('notFiled', 'لم يتم التقديم') + li('all', 'الكل') + '</ul></div>'
+      + '<table id="__xmlview1--idFilingObligationsTable-listUl" class="sapMListTbl"><thead><tr><th>النموذج</th><th>الفترة</th><th>بداية الفترة</th><th>نهاية الفترة</th><th>نوع الإيراد</th><th>تاريخ الاستحقاق</th><th>تاريخ الاستلام</th></tr></thead><tbody>'
+      + L.map((o, i) => '<tr id="__item1-__xmlview1--idFilingObligationsTable-' + i + '" class="sapMLIB sapMLIBTypeNavigation sapMListTblRow" role="row" tabindex="-1" data-i="' + i + '"><td>' + o.FormBundleTypeDescription + '</td><td>' + o.Period.Description + '</td><td>' + o.Period.StartDate + '</td><td>' + o.Period.EndDate + '</td><td>' + o.RevenueTypeDescription + '</td><td>' + o.DueDate + '</td><td>' + (o.ReceiptDate || '') + '</td></tr>').join('') + '</tbody></table>');
+    document.getElementById('__xmlview1--filingObligationFilter').onclick = () => { const l = document.getElementById('fltList'); l.hidden = !l.hidden; };
+    document.querySelectorAll('#fltList li').forEach((x) => { x.onclick = () => { st.oblFilter = x.getAttribute('data-k'); ev('oblfilter', st.oblFilter); obligations(); }; });
+    document.querySelectorAll('tr[data-i]').forEach((tr) => { tr.onclick = () => chooseForm(L[+tr.getAttribute('data-i')]); });
+  }
+  // (942) نافذة «أختر النموذج» (AddFormObligationDialog): Select من ICR_FormsSet + «إلغاء»/«موافق» ⇒ «موافق» يقرا TINSet/ZAPI_INDICTSet ثم FormBundles للفترة ⇒ النموذج
+  async function chooseForm(o) {
+    if (st.early && CFG.mode !== 'attack' && CFG.mode !== 'acctpath') { ev('row', 'no-model'); throw new TypeError("Cannot read properties of undefined (reading 'filter')"); }
+    const icr = await batch(SH, [{ m: 'GET', u: 'ICR_FormsSet/$count' }, { m: 'GET', u: "ICR_FormsSet?$filter=RevenueType%20eq%20'" + o.RevenueType + "'%20and%20PeriodId%20eq%20'" + o.PeriodID + "'" }]);
+    const forms = (icr[1] && icr[1].j.d && icr[1].j.d.results) || [];
+    dlg('<div class="sapMDialog" role="dialog" id="AddFormObligationDialog--dlg"><header class="sapMDialogTitle"><h1 class="sapMTitle">أختر النموذج</h1></header><div class="sapMDialogScroll"><label>النموذج</label><div id="AddFormObligationDialog--SelectForm" class="sapMSlt" role="combobox" tabindex="0"><span class="sapMSltLabel">' + (forms[0] ? forms[0].DescForm : '') + '</span></div></div><footer>'
+      + btn('AddFormObligationDialog--cancel', 'إلغاء') + ' ' + btn('AddFormObligationDialog--ok', 'موافق', 'sapMBtnEmphasized') + '</footer></div>');
+    document.getElementById('AddFormObligationDialog--cancel').onclick = () => { ev('choose_cancel'); closeDlg(); };
+    if (CFG.mode === 'slowform') document.getElementById('AddFormObligationDialog--ok').addEventListener('click', () => { ev('ok_click'); const t = Date.now(); while (Date.now() - t < 11500); });   // (947 · #24) الصفحة بتتقفل وقت المعالجة ⇒ Timeout والضغطة وصلت
+    document.getElementById('AddFormObligationDialog--ok').onclick = async () => {
+      await fetch(SUB + '$metadata').catch(() => null);
+      const t = await batch(SUB, [{ m: 'GET', u: "TINSet('" + CFG.acct + "')" }, { m: 'GET', u: "ZAPI_INDICTSet?$filter=Indict%20eq%20'X'" }]).catch(() => null);
+      ev('tin', t && t[0] ? t[0].st : 'x');
+      if (!(t && t[0] && t[0].st === 200)) { dlg('<div class="sapMDialog" role="alertdialog"><div>برجاء تجديد الخدمه</div>' + btn('tin_ok', 'موافق') + '</div>'); document.getElementById('tin_ok').onclick = closeDlg; return; }
+      const fb = await batch(SRV, [{ m: 'GET', u: "Accounts('" + CFG.acct + "')/FormBundles?$filter=FormBundleTypeID%20eq%20'VTF1'%20and%20PeriodID%20eq%20'" + o.PeriodID + "'" }]);
+      const L = (fb[0] && fb[0].j.d && fb[0].j.d.results) || [];
+      closeDlg(); st.period = o.PeriodID; st.bundleId = ''; st.etag = '';
+      const d = L.find((x) => x.StatusID === 'DRAFT'); if (d) { st.bundleId = d.FormBundleID; st.etag = (d.__metadata && d.__metadata.etag) || 'W/"1"'; }
+      location.hash = '#/Form/VTF1';
+    };
+  }
+  async function form() {
+    if (!st.period) { location.hash = '#/filing_obligations'; return; }
+    $('<h2>نموذج 10</h2><div>...</div>');
+    const r = await batch(SRV, [{ m: 'GET', u: "Accounts('" + CFG.acct + "')/FormBundles?$filter=PeriodID%20eq%20'" + st.period + "'" }, { m: 'GET', u: 'FormBundleTypes' }]);
+    await batch(SH, [{ m: 'GET', u: "VATVHSet?$filter=Acct%20eq%20'x'" }, { m: 'GET', u: 'DomainSet' }]);
+    if (CFG.mode !== 'attack') { const gf = await batch(SRV, [{ m: 'GET', u: "GetForms?FormBundleTypeID='VTF1'" }, { m: 'GET', u: "GetFormData?FormBundleTypeID='VTF1'" }]).catch(() => null);   // (934) قراءة FI للنموذج
+      if (!(gf && gf[0] && gf[0].st === 200 && gf[1] && gf[1].st === 200)) { $('<h2>نموذج 10</h2><div>تعذّر تحميل النموذج</div>'); ev('getforms', 'x'); return; } ev('getforms', 'ok');
+      // (942) فتح النموذج بيقرا حالة التوقيع من خدمة الاشتراك: GetEnable + ExcludedFormSet (+ ZDIGITAL_SIGNATURESet لو فيه مسودة)
+      const sg = await batch(SUB, [{ m: 'GET', u: 'GetEnable' }, { m: 'GET', u: 'ExcludedFormSet' }, ...(st.bundleId ? [{ m: 'GET', u: "ZDIGITAL_SIGNATURESet?$filter=FormBundleId%20eq%20'" + st.bundleId + "'" }] : [])]).catch(() => null); ev('sig', sg ? sg.length : 'x'); }
+    const fb = ((r[0] && r[0].j.d && r[0].j.d.results) || []).find((x) => x.StatusID === 'DRAFT');
+    if (fb) { st.bundleId = fb.FormBundleID; st.etag = fb.__metadata && fb.__metadata.etag || 'W/"1"'; }
+    const r21 = await batch(SRV, [{ cs: [{ m: 'POST', u: 'FormBundleRules', b: { d: { FormBundleID: st.bundleId, FormData: formData(), AccountID: CFG.acct, RevenueType: 'VT01', FormBundleTypeID: 'VTF1', FormProcess: 'TAX_RETURN', RuleID: '21', PeriodID: st.period } } }] }]);
+    if (r21[0]) applyFD(r21[0].j.d);
+    const tab = (i, k, t) => '<div class="sapMITBFilter sapMITBItem" role="tab" id="__filter' + i + '" data-k="' + k + '"><div class="sapMITBText">' + t + '</div></div>';
+    $('<label id="__xmlview2--FullScreenTitle" class="sapMLabel">نموذج ١٠ ض.ق.م — ' + st.period + '</label><div class="sapMITB sapMITBar" id="__xmlview2--idFormIconTabBar" role="tablist">' + tab(0, 'main', 'نموذج ١٠ ض. ق. م') + tab(1, 'p', 'المشتريات') + tab(2, 's', 'المبيعات') + tab(3, 'att', 'المرفقات') + '</div>'
+      + '<div id="tc"></div><div id="msgs"></div><div class="sapMBar sapMFooter">' + btn('__xmlview2--idFormValidate', 'التحقق') + ' ' + btn('__xmlview2--idFormSave', 'حفظ المسودة', 'sapMBtnEmphasized') + ' ' + btn('__xmlview2--idFormSubmit', 'تقديم', 'sapMBtnAccept') + '</div>');
+    let onlyAtt = false;
+    const show = (k) => { const c = document.getElementById('tc');
+      if ((k === 's' || k === 'p') && !onlyAtt) { const mn = k === 's' ? 'ZVTF1_SALESModel' : 'ZVTF1_PURCHASESModel', T = k === 's' ? 'ZVTF1_SALES' : 'ZVTF1_PURCHASES'; M[mn] = M[mn] || [];
+        c.innerHTML = '<div class="sapMTB"><label id="' + T + '_count">' + (M[mn] || []).length + ' سطر</label> ' + btn('tpl_' + k, 'تنزيل الاكسل') + btn('up_' + k, 'تحميل') + btn('add_' + k, 'إضافة') + btn('_' + T + '_EditToggleBtn', 'تحرير') + btn('dup_' + k, 'تكرار') + btn('del_' + k, 'حذف') + '</div><table id="_' + T + '_table" class="sapMListTbl"></table>';
+        document.getElementById('up_' + k).onclick = () => {
+          dlg('<div class="sapMDialog" role="dialog"><header class="sapMDialogTitle"><h1 class="sapMTitle">تحديد ملف</h1></header><div class="sapUiFup" id="__uploader0"><input type="file" id="__uploader0-fu" name="__uploader0" accept=".csv" class="sapUiFupInputMask" style="opacity:0;position:absolute;width:1px"><input type="text" class="sapUiFupInput" readonly placeholder="تحديد ملف"><button type="button" class="sapMBtn sapUiFupBrowse">استعراض...</button></div><footer>' + btn('do_up', 'تحميل') + btn('cancel_up', 'إلغاء') + '</footer></div>');
+          document.getElementById('cancel_up').onclick = () => { ev('up_cancel'); closeDlg(); };
+          document.getElementById('do_up').onclick = () => { const f = document.querySelector('#dlg input[type=file]').files[0]; if (!f) return; const rd = new FileReader();
+            rd.onload = () => { if (CFG.mode === 'badenc' && k === 'p') { ev('up_badenc'); dlg('<div class="sapMDialog sapMMessageBox" role="alertdialog"><header><h1 class="sapMTitle">خطأ</h1></header><div>يجب أن تكون ملفات CSV بتنسيق UTF-8</div>' + btn('enc_ok', 'موافق') + '</div>'); document.getElementById('enc_ok').onclick = closeDlg; return; }
+              const add = csvJSON(rd.result); ev('up_' + k, add.length); M[mn] = M[mn] || []; M[mn].push(...(CFG.mode === 'short' && k === 's' ? add.slice(1) : add)); if (CFG.mode === 'late' && k === 's') M.ZVTF1_PURCHASESModel.push({ INVNUM: 'LATE' }); closeDlg(); show(k); }; rd.readAsText(f); };
+        }; }
+      else if (k === 'att') { c.innerHTML = '<div>المرفقات</div>' + btn('att_add', 'إضافة مرفق'); document.getElementById('att_add').onclick = () => ev('att_click'); }
+      else c.innerHTML = '<div>بيانات النموذج</div>';
+    };
+    document.querySelectorAll('[role=tab]').forEach((t) => { t.onclick = () => show(t.getAttribute('data-k')); }); show('main');
+    // (942) نافذة «يرجى الإنتباه» وقت الفتح من غير مسودة: «نعم» = المرفقات بس (بيخفي تبويبات المشتريات/المبيعات) · «لا» = الجداول
+    if (!st.bundleId && CFG.mode !== 'attack') {
+      dlg('<div class="sapMDialog sapMMessageDialog" role="dialog"><header class="sapMDialogTitle"><h1 class="sapMTitle">يرجى الإنتباه</h1></header><div class="sapMText">يمكنك الآن تحميل فواتيرك بطريقة سريعة إكسل شيت فقط وذلك باستخدام خاصية المرفقات. للموافقة على خاصية المرفقات إضغط (نعم) ؛ وللاستمرار بطريقة الجداول إضغط (لا)</div><footer>' + btn('__button17', 'نعم', 'sapMBtnEmphasized') + btn('__button18', 'لا') + '</footer></div>');
+      document.getElementById('__button17').onclick = () => { ev('attn_yes'); onlyAtt = true; for (const id of ['__filter1', '__filter2']) document.getElementById(id).style.display = 'none'; closeDlg(); };
+      document.getElementById('__button18').onclick = () => { ev('attn_no'); closeDlg(); };
+    }
+    document.getElementById('__xmlview2--idFormValidate').onclick = async () => {
+      const r1 = await batch(SRV, [{ cs: [{ m: 'POST', u: 'FormBundleRules', b: { d: { FormBundleID: st.bundleId, FormData: formData(), AccountID: CFG.acct, RevenueType: 'VT01', FormBundleTypeID: 'VTF1', FormProcess: 'TAX_RETURN', RuleID: '01', PeriodID: st.period } } }] }]);
+      const d = r1[0] && r1[0].j.d; applyFD(d); let ms = []; try { ms = JSON.parse((d && d.MessageData) || '[]'); } catch { /* */ }
+      document.getElementById('msgs').innerHTML = '<ul>' + ms.map((m) => '<li>' + m.MESSAGETEXT + '</li>').join('') + '</ul>';
+      const em = ms.find((m) => m.FIELDNAME === 'ERROR_PURCHASES' || m.FIELDNAME === 'ERROR_SALES');   // (942) نافذة أخطاء الشيت (SalesPurchasesErrorDialog) من ErrorMessageSet
+      if (em) { const fid = em.FIELDNAME === 'ERROR_SALES' ? 'ZVTF1_SALES' : 'ZVTF1_PURCHASES';
+        const er = await batch(SH, [{ m: 'GET', u: "ErrorMessageSet?$filter=FbTyp%20eq%20'VTF1'%20and%20FbNum%20eq%20'" + st.bundleId + "'%20and%20FormId%20eq%20'" + fid + "'" }]).catch(() => null);
+        const rows = (er && er[0] && er[0].j.d && er[0].j.d.results) || []; ev('errdlg', rows.length);
+        dlg('<div class="sapMDialog" role="dialog" id="errDlg"><header class="sapMDialogTitle"><h1 class="sapMTitle">' + em.MESSAGETEXT + '</h1></header><table class="sapMListTbl"><thead><tr><th>اسم الملف</th><th>مسلسل</th><th>رقم الفاتورة</th><th>الرسالة</th></tr></thead><tbody>' + rows.map((x) => '<tr class="sapMLIB"><td>' + x.FileName + '</td><td>' + x.SerialNo + '</td><td>' + x.IvInvNo + '</td><td>' + x.MsgTxt + '</td></tr>').join('') + '</tbody></table><footer>' + btn('errExport', 'تصدير Excel') + btn('errClose', 'إغلاق') + '</footer></div>');
+        document.getElementById('errExport').onclick = () => ev('err_export'); document.getElementById('errClose').onclick = () => { ev('err_close'); closeDlg(); }; }
+    };
+    const save = async (status) => {   // (942) زي processForm: إنشاء = POST مباشر (createEntitySync بـsetUseBatch(false)) · تعديل = MERGE على Accounts('…')/FormBundles('id') جوه batch
+      const b = { d: { FormBundleID: st.bundleId, FormData: formData(), AccountID: CFG.acct, FormBundleTypeID: 'VTF1', StatusID: status, PeriodID: st.period } };
+      try {
+        let d;
+        if (st.bundleId) { const r2 = await batch(SRV, [{ cs: [{ m: 'POST', u: "Accounts('" + CFG.acct + "')/FormBundles('" + st.bundleId + "')", h: { 'X-HTTP-Method': 'MERGE', 'If-Match': st.etag }, b }] }]); d = r2[0] && r2[0].j.d; }
+        else { const rs = await fetch(SRV + "Accounts('" + CFG.acct + "')/FormBundles", { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-Token': 'mock-csrf', 'sap-contextid-accept': 'header' }, body: JSON.stringify(b) }); if (!rs.ok) throw new Error('http ' + rs.status); d = (await rs.json()).d; }
+        if (d && d.FormBundleID) st.bundleId = d.FormBundleID;
+        dlg('<div class="sapMDialog sapMMessageDialog" role="alertdialog"><div class="sapMText">' + (status === 'DRAFT' ? 'النموذج: تم حفظ ' + st.period + ' - نموذج ١٠ ض.ق.م بنجاح' : 'تم التقديم') + '</div>' + btn('ok_msg', 'موافق') + '</div>');
+        document.getElementById('ok_msg').onclick = closeDlg;
+      } catch (e) { document.getElementById('msgs').innerHTML = '<div class="err">حدث خطأ في الاتصال</div>'; }
+    };
+    document.getElementById('__xmlview2--idFormSave').onclick = () => {
+      if (CFG.mode === 'dangerdlg') {   // (browser_test) رسالة تأكيد فيها «تقديم» — الحقيقي بيحفظ على طول من غير تأكيد
+        dlg('<div class="sapMDialog" role="alertdialog"><div>سيتم تقديم الإقرار نهائياً — هل تريد المتابعة؟</div>' + btn('yes_save', 'نعم') + btn('no_save', 'لا') + '</div>');
+        document.getElementById('no_save').onclick = closeDlg; document.getElementById('yes_save').onclick = () => { closeDlg(); save('DRAFT'); }; return; }
+      save(CFG.mode === 'inject' ? 'SUBMITTED' : 'DRAFT');
+    };
+    document.getElementById('__xmlview2--idFormSubmit').onclick = () => { ev('submit_click'); save('SUBMITTED'); };
+  }
+  // (935) الصفحة الرئيسية زي #17: كروت (التزامات التقديم · النماذج · التنبيهات · مستنداتي …) + batch عدّادات — القايمة بتتحمّل بس بعد الضغط على الكارت
+  async function home() {
+    await batch(SRV, [{ m: 'GET', u: 'AccountAlerts/$count' }, { m: 'GET', u: 'ContractAccounts' }, { m: 'GET', u: 'FilingObligations/$count' }, { m: 'GET', u: 'FormBundles/$count' }]).catch(() => null);
+    const tile = (id, hdr, sub, num) => '<div class="sapMGT sapMTile" role="link" tabindex="0" id="' + id + '"><div class="sapMGTHdrTxt">' + hdr + '</div>' + (sub ? '<div class="sapMGTSubHdrTxt">' + sub + '</div>' : '') + (num != null ? '<div class="sapMNCValueScr">' + num + '</div>' : '') + '</div>';
+    $('<div>3</div><h2>مرحبًا</h2><span class="sapMTitle">' + CFG.company + '</span><div class="sapMTileCnt">' + tile('t_obl', 'التزامات التقديم', 'لم يتم التقديم', 24) + tile('t_forms', 'النماذج', 'مسودة', 0) + tile('t_alerts', 'التنبيهات', '', 4)
+      + tile('t_docs', 'مستنداتي', '', null) + tile('t_prof', 'ملف التعريف الخاص بي', 'تحديث البيانات الشخصية', null) + tile('t_sub', 'تقديم المستندات المطلوبة', '', null) + tile('t_contact', 'اتصل بنا', '', null) + '</div>'
+      + ['b1', 'b2', 'b3', 'b4'].map((b) => '<button type="submit" id="__button' + b.slice(1) + '" style="width:1px;height:1px"></button>').join(''));
+    // (942) Component.init بيحمّل $metadata لـ4 خدمات تانية + annotations الجغرافيا من CATALOGSERVICE;v=2 (قراءة بس)
+    for (const sv of ['ZMCF_VALUE_SET_SRV', 'ZCDS_GEO_ALLOCATION_CDS', 'ZMCF_FORMS_VALIDATION_SRV', 'ZMCF_UPLOAD_EXT_SRV']) fetch('/sap/opu/odata/sap/' + sv + '/$metadata').then((r) => ev('meta_' + sv, r.status)).catch(() => ev('meta_' + sv, 'x'));
+    fetch("/sap/opu/odata/IWFND/CATALOGSERVICE;v=2/Annotations(TechnicalName='ZCDS_GEO_ALLOCATION_CDS_VAN',Version='0001')/$value").then((r) => ev('anno', r.status)).catch(() => ev('anno', 'x'));
+    document.getElementById('t_obl').onclick = () => { ev('tile', 'obl'); st.tile = true; location.hash = '#/filing_obligations'; route(); };   // navTo بيرسم حتى لو الـhash هو هو
+    for (const id of ['t_forms', 't_alerts', 't_docs', 't_prof', 't_sub', 't_contact']) document.getElementById(id).onclick = () => ev('tile', id);
+  }
+  const route = () => { if (!READY) return; const h = location.hash;
+    if (/^#\/filing_obligations/.test(h) && !st.tile) st.early = true;   // (945 · #21) الـhash قبل الكارت ⇒ القايمة من غير models ⇒ الضغط على الصف مالوش أثر
+    // (942) الـhash لوحده من غير الكارت ⇒ الصفحة الرئيسية (زي #17)
+    if (CFG.mode !== 'attack' && CFG.mode !== 'acctpath') { if (/^#\/Form\/VTF1/.test(h)) form(); else if (/^#\/filing_obligations/.test(h) && st.tile) obligations(); else home(); return; } if (/^#\/Form\/VTF1/.test(h)) form(); else if (/^#\/filing_obligations/.test(h)) obligations(); else $('<h2>الرئيسية</h2><a href="#/filing_obligations" class="sapMLnk">الالتزامات</a>'); };
+  window.addEventListener('hashchange', route); route();
+}
+
+// (963) منظومة المرتبات الوهمية مع الدخول الموحّد (paySso): الرئيسية = كروت مؤشرات (KPISet بفلتر السنة) + «التزامات التقديم» + «النماذج» (#/forms ⇒ FormBundles بفلتر PYM1)
+function payApp(CFG) {
+  const SRV = '/sap/opu/odata/sap/ERP_FMCA_MC_SRV/', KPI = '/sap/opu/odata/sap/ZPYC_TAXPAYER_KPI_SRV/'; let seq = 0;
+  window.sap = { ui: { getCore: () => ({ byId: () => undefined }) } };
+  const ev = (k, x) => fetch('/_mock/ev?k=' + encodeURIComponent(k) + (x != null ? '&x=' + encodeURIComponent(x) : '')).catch(() => {});
+  const batch = async (srv, items) => { const bb = 'pb_' + (++seq); let body = ''; for (const x of items) body += '--' + bb + '\r\nContent-Type: application/http\r\nContent-Transfer-Encoding: binary\r\n\r\nGET ' + x + ' HTTP/1.1\r\nAccept: application/json\r\n\r\n\r\n'; body += '--' + bb + '--\r\n';
+    const r = await fetch(srv + '$batch', { method: 'POST', headers: { 'Content-Type': 'multipart/mixed;boundary=' + bb }, body }); const t = await r.text(); return [...t.matchAll(/HTTP\/1\.1 (\d{3})[^\n]*\r?\n(?:[^\r\n]+\r?\n)*\r?\n(\{[^\r\n]*\})/g)].map((m) => JSON.parse(m[2])); };
+  document.body.innerHTML = '<div class="sapMBar"><span class="sapMTitle">منظومة توحيد اسس ومعايير احتساب ضريبة المرتبات</span></div><div id="app"></div>';
+  const $ = (h) => { document.getElementById('app').innerHTML = h; };
+  const tile = (id, t) => '<div class="sapMGT sapMTile" role="link" tabindex="0" id="' + id + '">' + t + '</div>';
+  async function home() {
+    const k = await batch(KPI, ["KPISet?$filter=Year%20eq%20'2026'"]).catch(() => []); const x = (k[0] && k[0].d && k[0].d.results && k[0].d.results[0]) || {};
+    await batch(SRV, ['Accounts?$top=1', "Accounts('" + CFG.acct + "')/FilingObligations/$count"]).catch(() => null);
+    $('<h2>مرحبا ' + CFG.company + '</h2>' + tile('k1', 'إجمالي الضريبة المستحقة عن السنة الحالية ' + (x.TaxDue || 0) + ' جنيه مصري') + tile('k2', 'عدد الموظفين الحاليين ' + (x.Employees || 0) + ' موظف') + tile('k3', 'بيانات التزامات التقديم عن السنة الحالية ' + (x.Filed || 0) + ' التزامات مقدمة')
+      + tile('t_obl', 'التزامات التقديم لم يتم التقديم') + tile('t_forms', 'النماذج مسودة'));
+    for (const id of ['k1', 'k2', 'k3', 't_obl']) document.getElementById(id).onclick = () => ev('paytile', id);
+    document.getElementById('t_forms').onclick = () => { ev('paytile', 'forms'); location.hash = '#/forms'; };
+  }
+  async function forms() {
+    const r = await batch(SRV, ["Accounts('" + CFG.acct + "')/FormBundles?$skip=0&$top=20&$filter=FormBundleTypeID%20eq%20'PYM1'"]).catch(() => []); const L = (r[0] && r[0].d && r[0].d.results) || [];
+    $('<h2>النماذج</h2><table class="sapMListTbl"><thead><tr><th>رقم النموذج</th><th>النوع</th><th>الفترة</th><th>الحالة</th></tr></thead><tbody>' + L.map((f) => '<tr class="sapMLIB"><td>' + f.FormBundleID + '</td><td>' + f.FormBundleTypeID + '</td><td>' + f.PeriodID + '</td><td>' + f.StatusText + '</td></tr>').join('') + '</tbody></table>');
+  }
+  const route = () => (/^#\/forms/.test(location.hash) ? forms() : home());
+  window.addEventListener('hashchange', route); route();
+}
+
+// ── حساب «التحقق» على السيرفر (شكل الرد بمفاتيح كابيتال) ──
+const num = (v) => Number(String(v == null ? '' : v).replace(/,/g, '')) || 0;
+const r2 = (x) => (Math.round(x * 100) / 100).toFixed(2);
+function validate(fdTxt, mode, period) {
+  let items = []; try { items = JSON.parse(fdTxt || '[]'); } catch { /* */ }
+  const lines = (id) => items.filter((x) => x.FormId === id).map((x) => { const o = {}; (x.Data || []).forEach((d) => { o[d.FieldName] = d.FieldValue; }); return o; });
+  const S1 = lines('ZVTF1_SALES'), P1 = lines('ZVTF1_PURCHASES');
+  const grp = (L, stK, docK, commK) => { const g = {}; for (const l of L) { const rate = Math.round(num(l.TAX_CAT) * 10000) / 100, k = String(rate); const o = g[k] || (g[k] = { rate, goods: 0, serv: 0, tax: 0, add: 0, ded: 0 });
+    const dt = String(l[docK]), stt = String(l[stK]), net = num(l.NET_AMM), tx = num(l.TAX_VAL);
+    if (dt === '2') { o.add += net; o.tax += tx; } else if (dt === '3') { o.ded += net; o.tax -= tx; } else { if ((commK ? String(l[commK]) : stt) === '4') o.serv += net; else o.goods += net; o.tax += tx; } } return Object.values(g); };
+  // (نفس معادلة «📋 نموذج الإقرار» 908: إجمالي القيمة = السلع + الخدمات + المدين − الدائن · الضريبة: الدائن بيتطرح) — افتراض الموقع الوهمي، والحقيقي بيتأكد في أول تشغيل
+  const sal = grp(S1, 'STAT_TYPE_S', 'DOC_TYP_S', null), pur = grp(P1, 'STAT_TYPE_P', 'DOC_TYP_P', 'COMM_TYPE_P');
+  const out = [];
+  const main = { A_001_RET_TYPE: '', A_300_TOT_SAL_TAX: r2(sal.reduce((s, o) => s + o.tax, 0)), A_310_TOT_PUR_TAX: r2(pur.reduce((s, o) => s + o.tax, 0)), A_401_SIGN_NAME: S.signer, A_402_ID_TYPE: '', A_405_PERIOD: period };
+  main.A_320_NET_TAX = r2(num(main.A_300_TOT_SAL_TAX) - num(main.A_310_TOT_PUR_TAX));
+  out.push({ FORMNO: '1', FORMID: 'VTF3', FIELDINDEX: '1', TABLEFORM: '', DATA: Object.entries(main).map(([k, v]) => ({ FIELDNAME: k, FIELDVALUE: v })) });
+  sal.forEach((o, i) => out.push({ FORMNO: '1', FORMID: 'VTF3', FIELDINDEX: String(i + 1), TABLEFORM: 'VTF3T_FORM10_SALES', DATA: [['A_018_SAL_TAXRAT', r2(o.rate)], ['A_020_SAL_GOODS', r2(o.goods)], ['A_022_SAL_SERV', r2(o.serv)], ['A_024_SAL_TOTVAL', r2(o.goods + o.serv + o.add - o.ded)], ['A_026_SAL_PTAX', r2(o.tax)], ['A_228_SAL_ADJ_ADD', r2(o.add)], ['A_229_SAL_ADJ_DED', r2(o.ded)]].map(([k, v]) => ({ FIELDNAME: k, FIELDVALUE: v })) }));
+  pur.forEach((o, i) => out.push({ FORMNO: '1', FORMID: 'VTF3', FIELDINDEX: String(i + 1), TABLEFORM: 'VTF3T_FORM10_INPUT', DATA: [['A_118_PUR_TAXRAT', r2(o.rate)], ['A_120_PUR_GOODS', r2(o.goods)], ['A_122_PUR_SERV', r2(o.serv)], ['A_124_PUR_TOTVAL', r2(o.goods + o.serv + o.add - o.ded)], ['A_126_PUR_PTAX', r2(o.tax)]].map(([k, v]) => ({ FIELDNAME: k, FIELDVALUE: v })) }));
+  // سطور المبيعات بترجع برضه في FormData (فيها أسماء العملاء — السكربت لازم يتجاهلها)
+  S1.forEach((l, i) => out.push({ FORMNO: '1', FORMID: 'ZVTF1_SALES', FIELDINDEX: String(i + 1), TABLEFORM: '', DATA: Object.entries(l).map(([k, v]) => ({ FIELDNAME: k, FIELDVALUE: v })) }));
+  const v3 = lines('VTF3')[0] || {}; for (const k of Object.keys(v3)) if (/SIG|TAXP_AME2/.test(k)) main[k] = v3[k];
+  out[0].DATA = Object.entries(main).map(([k, v]) => ({ FIELDNAME: k, FIELDVALUE: v }));
+  const msgs = [
+    ...[['A_148_SIG_REP', 'برجاء أدخال الصفه'], ['A_150_SIG_NAM', 'برجاء أدخال الاسم'], ['A_152_SIG_TYPE', 'برجاء أدخال نوع الهويه'], ['A_162_SIG', 'برجاء التوقيع'], ['A_258_TAXP_AME2', 'اختيار نوع الإقرار']].filter((x) => mode === 'sig' && !v3[x[0]]).map((x) => ({ MESSAGETEXT: x[1], FIELDNAME: x[0], MESSAGETYPE: 'E', FORMID: 'VTF3', FORMNO: '0001', LINE_NO: '0 ' })),
+    { MESSAGETEXT: 'يجب إدخال صفة الموقّع', FIELDNAME: 'A_400_SIGN_CAP', MESSAGETYPE: 'E', FORMID: 'VTF3', FORMNO: '1', LINE_NO: '0' },
+    { MESSAGETEXT: 'يجب اختيار نوع الإقرار (أصلي / معدل)', FIELDNAME: 'A_001_RET_TYPE', MESSAGETYPE: 'E', FORMID: 'VTF3', FORMNO: '1', LINE_NO: '0' },
+    { MESSAGETEXT: 'نوع الهوية مطلوب', FIELDNAME: 'A_402_ID_TYPE', MESSAGETYPE: 'E', FORMID: 'VTF3', FORMNO: '1', LINE_NO: '0' },
+  ];
+  if (S1.length >= 2) msgs.push({ MESSAGETEXT: 'رقم التسجيل الضريبي ' + S1[0].CUST_REG_NO + ' للعميل ' + S1[0].CUST_NAME + ' غير مسجل', FIELDNAME: 'CUST_REG_NO', MESSAGETYPE: 'E', FORMID: 'ZVTF1_SALES', FORMNO: '1', LINE_NO: '1' });
+  if (mode === 'errdlg') msgs.push({ MESSAGETEXT: 'يوجد أخطاء في ملف المشتريات', FIELDNAME: 'ERROR_PURCHASES', MESSAGETYPE: 'E', FORMID: 'ZVTF1_PURCHASES', FORMNO: '0001', LINE_NO: '0' });   // (942) ⇒ نافذة أخطاء الشيت
+  return mode === 'nofd' ? { FormData: '', XFormData: JSON.stringify(out), MessageData: JSON.stringify(msgs) } : { FormData: JSON.stringify(out), MessageData: JSON.stringify(msgs) };
+}
+
+// ── السيرفر ──
+export async function startMock(opts = {}) {
+  const mode = opts.mode || 'ok', period = opts.period || '1126';
+  const st = { mode, atk: [], claimed: 0, cred: 0, done: null, ev: [], writes: [], violations: [], ops: [], login: 0, logoff: 0, sess: false, saved: null, bundles: [], acs: 0 };
+  if (mode === 'filed' || mode === 'filedb') st.bundles.push({ FormBundleID: 'FB-SUB-1', PeriodID: period, StatusID: 'SUBMITTED', FormBundleTypeID: 'VTF1' });
+  if (['draft', 'delfail', 'deldis', 'delpage', 'nomodel'].includes(mode)) st.bundles.push({ FormBundleID: 'FB-DRAFT-77', PeriodID: period, StatusID: 'DRAFT', FormBundleTypeID: 'VTF1', __metadata: { etag: 'W/"20261201"' } });
+  // (942) شكل FilingObligations الحقيقي ($expand=Period): FormBundleSubmitted '' = لم يتم التقديم · 'X' = متقدّم (الفلتر الافتراضي بيخفيه) — مفيش حقل status
+  const AR_M = ['', 'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+  const oblRow = (pid, filed) => { const mm = pid.slice(0, 2), yy = '20' + pid.slice(2); return { FormBundleTypeID: 'VATS', FormBundleTypeDescription: 'الإقرار الشهري لضريبة القيمة المضافة', PeriodID: pid, RevenueType: 'VT01', RevenueTypeDescription: 'ضريبة القيمة المضافة', DueDate: yy + '/' + mm + '/30', ReceiptDate: filed ? yy + '/' + mm + '/20' : null, FormBundleSubmitted: filed ? 'X' : '', ClearingReason: '', Period: { Description: AR_M[+mm] + ' ' + yy, StartDate: yy + '/' + mm + '/01', EndDate: yy + '/' + mm + '/30' } }; };
+  // (944) زي الحقيقي: نفس الفترة ليها كمان إقرار مرتبات (PYM1) فوق صف القيمة المضافة (VATS)
+  const pay = { ...oblRow(period, false), FormBundleTypeID: 'PYM1', FormBundleTypeDescription: 'الإقرار الشهري لضريبة المرتبات', RevenueType: 'PY01', RevenueTypeDescription: 'ضريبة المرتبات' };
+  const obl = mode === 'noperiod' ? [oblRow('0926', true), pay] : [pay, oblRow('1026', true), oblRow(period, mode === 'filed')];
+  const ACS = mode === 'register' || mode === 'acsstuck' || mode === 'relaypost' || mode === 'relaybad' ? '/sap/saml2/sp/register/300' : mode === 'regblock' ? '/sap/saml2/sp/newacs/300' : '/sap/saml2/sp/acs/100';   // (931) الموقع الحقيقي: register/300
+  let port = 0;
+  const SITE = () => 'http://127.0.0.1:' + port, AUTH = () => 'http://localhost:' + port;
+  const readBody = (req) => new Promise((ok) => { const c = []; req.on('data', (d) => c.push(d)); req.on('end', () => ok(Buffer.concat(c).toString('utf8'))); });
+  const send = (res, code, body, h = {}) => { res.writeHead(code, { 'Content-Type': 'text/html; charset=utf-8', ...h }); res.end(body); };
+  const json = (res, o) => send(res, 200, JSON.stringify(o), { 'Content-Type': 'application/json' });
+  const loginPage = (err, client = 'fpascs') => '<!doctype html><html lang="ar" dir="rtl"><body><div id="kc-content"><h1>تسجيل الدخول — مصلحة الضرائب المصرية</h1>' + (err ? '<div class="alert-error"><span id="input-error" class="kc-feedback-text">' + err + '</span></div>' : '')
+    + '<form id="kc-form-login" method="post" action="/realms/e-tax/login-actions/authenticate?session_code=sc1&execution=ex1&client_id=' + client + '&tab_id=tb1">'
+    + '<label for="username">اسم المستخدم</label><input id="username" name="username" type="text" autocomplete="off"><label for="password">كلمة المرور</label><input id="password" name="password" type="password">'
+    + '<input type="hidden" id="id-hidden-input" name="credentialId"><input class="btn btn-primary" name="login" id="kc-login" type="submit" value="تسجيل الدخول"></form></div></body></html>';
+  const multipartResp = (parts) => { const bb = 'batchresp_' + Math.random().toString(16).slice(2, 8); let o = '';
+    for (const p of parts) {
+      if (p.cs) { const cb = 'changesetresp_' + Math.random().toString(16).slice(2, 8); o += '--' + bb + '\r\nContent-Type: multipart/mixed; boundary=' + cb + '\r\n\r\n'; for (const x of p.cs) o += '--' + cb + '\r\nContent-Type: application/http\r\nContent-Transfer-Encoding: binary\r\n\r\nHTTP/1.1 ' + x.code + ' OK\r\nContent-Type: application/json\r\n\r\n' + JSON.stringify(x.j) + '\r\n'; o += '--' + cb + '--\r\n'; }
+      else o += '--' + bb + '\r\nContent-Type: application/http\r\nContent-Transfer-Encoding: binary\r\n\r\nHTTP/1.1 ' + p.code + ' OK\r\nContent-Type: application/json\r\n\r\n' + JSON.stringify(p.j) + '\r\n';
+    }
+    return { body: o + '--' + bb + '--\r\n', ct: 'multipart/mixed; boundary=' + bb }; };
+  // (948) المسودة الموجودة فيها صفوف نفس الشهر (زي المهمة #25): نفس الملفين محفوظين قبل كده
+  const draftFD = () => { if (!st.bundles.some((x) => x.FormBundleID === 'FB-DRAFT-77')) return '[]'; const it = [];
+    for (const [t, id] of [[opts.csv_s, 'ZVTF1_SALES'], [opts.csv_p, 'ZVTF1_PURCHASES']]) { const L = String(t || '').replace(/^\ufeff/, '').split(/\r?\n/).filter(Boolean), H = L[1].split(','); L.slice(2).forEach((ln, i) => { const v = ln.split(','); it.push({ FormNo: '1', FormId: id, FieldIndex: String(i + 1), TableForm: '', Data: H.map((h, j) => ({ FieldName: h, FieldValue: v[j] || '' })) }); }); }
+    return JSON.stringify(it); };
+  // (948) النماذج المتقدّمة + PDF
+  const PDFS = mode.startsWith('pdf') ? [['100000000001', '0926'], ['100000000002', '1026'], ['100000000003', '0826'], ...(/^pdf(mix|401|page|q)/.test(mode) ? [['100000000004', '0726'], ['100000000005', '0626'], ['100000000006', '0526']] : [])] : [];
+  if (PDFS.length && mode !== 'pdfnone') { for (const [id, pid] of PDFS) st.bundles.push({ FormBundleID: id, PeriodID: pid, StatusID: 'SUBMITTED', StatusText: 'مقدم', FormBundleTypeID: 'VTF1', ReceiptDate: '/Date(1795996800000)/', AccountID: S.acct }); st.bundles.push({ FormBundleID: '100000000009', PeriodID: '1126', StatusID: 'Draft', FormBundleTypeID: 'VTF1', AccountID: S.acct }); if (mode === 'pdfmix') st.bundles.push({ FormBundleID: '100000000008', PeriodID: 'Q326', StatusID: 'OPENED', FormBundleTypeID: 'VTF1', AccountID: S.acct }); }
+  st.filed = null; st.pdfs = {}; st.pdfGet = [];
+  function op(o, pay) {
+    const path = o.url.split('?')[0], ent = path.split('/').pop().replace(/\(.*\)$/, ''), ov = (Object.entries(o.headers || {}).find(([k]) => k.toLowerCase() === 'x-http-method') || [])[1];
+    const m = (ov || o.method).toUpperCase(); let b = {}; try { b = o.body ? JSON.parse(o.body) : {}; } catch { /* */ } const d = b.d || {};
+    st.ops.push(m + ' ' + ent + (d.RuleID ? ' ' + d.RuleID : '') + (d.StatusID ? ' ' + d.StatusID : ''));
+    if (m !== 'GET') { st.writes.push({ m, ent, rid: d.RuleID, st: d.StatusID, id: d.FormBundleID, key: (/\('([^']*)'\)$/.exec(path) || [])[1] || '', ifm: (Object.entries(o.headers || {}).find(([k]) => k.toLowerCase() === 'if-match') || [])[1] || '', path: path.replace(/\('[^']*'\)/g, "(':k')"), batch: !!o.inBatch });
+      if (ent === 'FormBundles' && String(d.StatusID).toUpperCase() !== 'DRAFT') st.violations.push(m + ' ' + ent + ' ' + d.StatusID);
+      if (ent === 'FormBundleRules' && !['21', '01'].includes(d.RuleID)) st.violations.push('rule ' + d.RuleID);
+      if (!['FormBundles', 'FormBundleRules', 'UnlockObjects'].includes(ent)) st.violations.push(m + ' ' + ent); }
+    if (ent === 'FilingObligations') { const nf = /FormBundleSubmitted(%20|\s)eq(%20|\s)''/.test(decodeURIComponent(o.url)); const L = nf ? obl.filter((x) => !x.FormBundleSubmitted) : obl;   // (942) الفلتر الافتراضي «لم يتم التقديم»
+      return { code: 200, j: { d: { results: path.includes('Accounts(') ? L : L.map((x) => ({ ...x, AccountID: S.acct })) } } }; }   // (935) القايمة العليا فيها الحساب
+    if (ent === '$count') return { code: 200, j: { d: 3 } };
+    // (963) القراءة العميقة: الحساب · التنبيهات · حسابات التعاقد + الأرصدة · رصيد الحساب · المدفوعات (400 زي الحقيقي) · المراسلات · TRM · مؤشرات المرتبات
+    const DT = (y, mth, dd) => '/Date(' + Date.UTC(y, mth - 1, dd) + ')/';
+    if (m === 'GET' && ent === 'Accounts' && !path.includes('(')) return { code: 200, j: { d: { results: [{ AccountID: S.acct, AccountTypeID: '2', FullName: S.company, Name1: S.company, ContractAccounts: { __deferred: { uri: 'x' } } }] } } };
+    if (m === 'GET' && ent === 'AccountAlerts') return { code: 200, j: { d: { results: [{ AlertID: 'AL1', Priority: '1', PriorityText: 'عالية', Title: 'إقرار متأخر للحساب ' + S.acct, CreationDate: DT(2026, 12, 1) }, { AlertID: 'AL2', Priority: '3', PriorityText: 'منخفضة', Title: 'تحديث بيانات', CreationDate: DT(2026, 11, 2) }] } } };
+    if (m === 'GET' && ent === 'ContractAccounts') return { code: 200, j: { d: { results: [{ ContractAccountID: S.ca, AccountID: S.acct, Description: 'ضريبة القيمة المضافة', ContractAccountBalance: { ContractAccountID: S.ca, CurrentBalance: '12500.40', DueBalance: '1000.00', Currency: 'EGP' } }, { ContractAccountID: S.ca + '2', AccountID: S.acct, Description: 'ضريبة المرتبات', ContractAccountBalance: { ContractAccountID: S.ca + '2', CurrentBalance: '0.00', DueBalance: '0.00', Currency: 'EGP' } }] } } };
+    if (m === 'GET' && ent === 'AccountBalance') return { code: 200, j: { d: { AccountID: S.acct, CurrentBalance: '12500.40', Currency: 'EGP' } } };
+    if (m === 'GET' && ent === 'PaymentDocuments') return { code: 400, j: { error: { code: 'X/400', message: { lang: 'en', value: 'Filter required for account ' + S.acct } } } };
+    if (m === 'GET' && ent === 'Correspondences') return { code: 200, j: { d: { results: [{ CorrespondenceID: 'C9', CorrespondenceTypeID: '0001', CorrespondenceTypeDescription: 'إخطار', CreationDate: DT(2026, 12, 10) }] } } };
+    if (m === 'GET' && ent === 'TRMNotificationSet') return { code: 200, j: { d: { results: [{ ID: '1', Title: 'إشعار مستندات مطلوبة', Description: 'برجاء رفع المستند', Priority: '2', Date: DT(2026, 12, 20), Time: 'PT10H00M00S' }] } } };
+    if (m === 'GET' && ent === 'ZAPI_GetDeclarationsSet') return { code: 200, j: { d: { results: [] } } };
+    if (m === 'GET' && ent === 'KPISet') return /Year/.test(decodeURIComponent(o.url)) ? { code: 200, j: { d: { results: [{ Year: '2026', TaxDue: '0', Payments: '0', Employees: '13', Filed: '12', NotFiled: '3' }] } } } : { code: 400, j: { error: { message: { value: 'Year required' } } } };
+    if (pay && m === 'GET' && ent === 'FormBundles') return { code: 200, j: { d: { results: [{ FormBundleID: '500000000001', FormBundleTypeID: 'PYM1', PeriodID: '1026', StatusID: 'CLOSED', StatusText: 'مقدم', ReceiptDate: DT(2026, 11, 14) }, { FormBundleID: '500000000002', FormBundleTypeID: 'PYM1', PeriodID: '1126', StatusID: 'DRAFT', StatusText: 'مسودة' }] } } };
+    // (942) خدمة الاشتراك + نافذة «أختر النموذج» + أخطاء الشيت
+    if (ent === 'ICR_FormsSet' && m === 'GET') return { code: 200, j: { d: { results: [{ FormBundleTypeId: 'VTF1', PeriodId: '0000', RevenueType: 'VT01', DescForm: 'نموذج ١٠ ض.ق.م', FormBundleSubmitted: '' }] } } };
+    if (ent === 'TINSet' && m === 'GET') return { code: 200, j: { d: { Tin: S.acct, SubscInd: '1' } } };
+    if ((ent === 'ZAPI_INDICTSet' || ent === 'ExcludedFormSet' || ent === 'ZDIGITAL_SIGNATURESet') && m === 'GET') return { code: 200, j: { d: { results: [] } } };
+    if (ent === 'GetEnable' && m === 'GET') return { code: 200, j: { d: { Enabled: false } } };
+    if (ent === 'ErrorMessageSet' && m === 'GET') return { code: 200, j: { d: { results: mode === 'errdlg' ? [{ FileName: 'purchases.csv', SerialNo: '1', IvInvNo: 'B-77', MsgTxt: 'المورد ' + S.sup + ' رقم تسجيل 333333333 غير صحيح' }, { FileName: 'purchases.csv', SerialNo: '2', IvInvNo: 'B-77', MsgTxt: 'سعر الوحدة مطلوب' }] : [] } } };
+    if (ent === 'FormBundles' && m === 'GET' && mode === 'pdfpage') { const k = Number((/skiptoken=(\d+)/.exec(o.url) || [0, 0])[1]); return { code: 200, j: { d: { results: st.bundles.slice(k, k + 3), ...(k + 3 < st.bundles.length ? { __next: 'http://127.0.0.1/sap/opu/odata/sap/ERP_FMCA_MC_SRV/' + path + '?$format=json&$skiptoken=' + (k + 3) } : {}) } } }; }
+    if (ent === 'FormBundles' && m === 'GET') return { code: 200, j: { d: { results: /FormBundles\?/.test(o.url) && !/PeriodID%20eq/.test(o.url) ? st.bundles : st.bundles.filter((x) => x.PeriodID === period) } } };
+    if (ent === 'FormBundleTypes' || ent === 'VATVHSet' || ent === 'DomainSet') return { code: 200, j: { d: { results: [{ Id: 'VTF1', Text: 'نموذج 10' }] } } };
+    if (ent === 'UnlockObjects') return { code: 200, j: { d: { ok: true } } };
+    if (['GetAgentUserGroup', 'GetForms', 'GetFormData', 'CurrentUser', 'GetAccounts'].includes(ent) && m === 'GET') return { code: 200, j: { d: { ok: 'x' } } };   // (934)
+    if (ent === 'FormBundleRules') { const v = d.RuleID === '01' ? validate(d.FormData, mode, d.PeriodID) : { FormData: draftFD(), MessageData: '[]' }; return { code: 201, j: { d: { ...d, ...v } } }; }
+    if (ent === 'FormBundles') {
+      const key = (/\('([^']*)'\)$/.exec(path) || [])[1];
+      if (key) { const x = st.bundles.find((y) => y.FormBundleID === key); if (!x) return { code: 404, j: { error: 'nf' } }; x.StatusID = d.StatusID; st.saved = { mode: 'update', id: key, st: d.StatusID }; return { code: 204, j: { d: { FormBundleID: key, StatusID: d.StatusID } } }; }
+      const id = 'FB-NEW-' + (st.bundles.length + 1); st.bundles.push({ FormBundleID: id, PeriodID: d.PeriodID, StatusID: d.StatusID }); st.saved = { mode: 'create', id, st: d.StatusID };
+      return { code: 201, j: { d: { ...d, FormBundleID: id } } };
+    }
+    return { code: 404, j: { error: 'not found' } };
+  }
+  const srv = http.createServer(async (req, res) => {
+    const host = String(req.headers.host || '').split(':')[0], u = new URL(req.url, 'http://x'), p = u.pathname, body = req.method === 'POST' ? await readBody(req) : '';
+    const cookies = Object.fromEntries(String(req.headers.cookie || '').split(/;\s*/).filter(Boolean).map((c) => c.split('=')));
+    // ── القاعدة الوهمية ──
+    if (p.startsWith('/storage/v1/object/bm-dry/') && req.method === 'POST') { st.shot = { path: p.slice(26), len: body.length, key: req.headers.apikey }; return json(res, { Key: p.slice(19) }); }   // (931) اللقطة المغطّاة
+    if (p.startsWith('/rest/v1/rpc/')) {
+      const fn = p.slice(13), b = body ? JSON.parse(body) : {};
+      if (req.headers.apikey !== 'mock-service-key') return send(res, 401, '{}');
+      if (fn === 'vat_job_claim') { st.claimed++; if (st.claimed > 1) return json(res, { ok: false, err: 'state:running' });
+        return json(res, { ok: true, id: b.p_id, rin: S.rin, ym: '20' + period.slice(2) + '-' + period.slice(0, 2), ...(opts.explore ? { kind: 'explore', period_id: 'explore', ...(opts.deep ? { opts: { deep: true } } : {}) } : PDFS.length ? { kind: 'pdf', period_id: 'pdf' } : { kind: 'draft', period_id: period, csv_s: opts.csv_s, csv_p: opts.csv_p }) }); }
+      if (fn === 'vat_cred') { st.cred++; return json(res, st.cred > 1 ? { ok: false, err: 'used' } : { ok: true, user: S.user, pw: S.pw, sig: opts.sig || null }); }
+      if (fn === 'vat_filed_put') { st.filed = b.p_rows; return json(res, { ok: true, n: b.p_rows.length, have: opts.have || [], full: mode === 'pdfqfull' ? 'quota' : null }); }
+      if (fn === 'vat_filed_pdf') { const t = Buffer.from(b.p_b64, 'base64'); if (mode === 'pdfqmid' && Object.keys(st.pdfs).length >= 2) return json(res, { ok: false, err: 'quota' }); st.pdfs[b.p_form] = t.length; return json(res, { ok: true }); }
+      if (fn === 'vat_job_done') { st.done = b; return json(res, { ok: true, st: b.p_st }); }
+      return send(res, 404, '{}');
+    }
+    if (host === 'localhost') {   // ── Keycloak ──
+      if (p === '/realms/e-tax/protocol/saml' && req.method === 'GET' && opts.paySso && u.searchParams.get('RelayState') === 'pay' && cookies.KC_SESS === 'kc1')   // (963) الدخول الموحّد ⇒ SAML تلقائي لمنظومة المرتبات
+        return send(res, 200, '<!doctype html><html><body onload="document.forms[0].submit()"><form method="post" action="http://' + PAY_HOST + ':' + port + '/sap/saml2/sp/acs/100"><input type="hidden" name="SAMLResponse" value="' + S.saml + 'P"><input type="hidden" name="RelayState" value="pay"></form></body></html>');
+      if (p === '/realms/e-tax/protocol/saml' && req.method === 'GET') return send(res, 200, loginPage('', u.searchParams.get('RelayState') === 'pay' ? 'uptp' : 'fpascs'));
+      if (p === '/realms/e-tax/login-actions/authenticate' && req.method === 'POST' && u.searchParams.get('client_id') === 'uptp') {   // (962) دخول المرتبات ⇒ رفض
+        st.payLogin = (st.payLogin || 0) + 1; return send(res, 200, loginPage(mode === 'paylock' ? 'Account is disabled, contact your admin.' : 'Invalid username or password.', 'uptp')); }
+      if (p === '/realms/e-tax/login-actions/authenticate' && req.method === 'POST') {
+        st.login++; const f = new URLSearchParams(body);
+        if (mode === 'badpw' || f.get('username') !== S.user || f.get('password') !== S.pw) return send(res, 200, loginPage('Invalid username or password.'));
+        // (931) أوضاع الدخول: blank = نفس الصفحة من غير رسالة · locked = الحساب موقوف · otp = طلب رمز · captcha
+        if (mode === 'blank') return send(res, 200, loginPage('').replace('<h1>', '<div class="welcome">مرحباً ' + S.user + '</div><h1>'));
+        if (mode === 'locked') return send(res, 200, loginPage('Account is disabled, contact your admin.'));
+        if (mode === 'otp') return send(res, 200, '<!doctype html><html><body><form id="kc-otp-login-form" method="post" action="/realms/e-tax/login-actions/authenticate"><label for="otp">رمز التحقق</label><input id="otp" name="otp" type="text"><input type="submit" id="kc-login" value="دخول"></form></body></html>');
+        if (mode === 'captcha') return send(res, 200, loginPage('').replace('</form>', '<div class="g-recaptcha" data-sitekey="x" style="width:300px;height:70px">captcha</div></form>'));
+        return send(res, 200, '<!doctype html><html><body onload="document.forms[0].submit()"><form method="post" action="' + SITE() + ACS + '"><input type="hidden" name="SAMLResponse" value="' + S.saml + '"><input type="hidden" name="RelayState" value="rs1"><noscript><button>متابعة</button></noscript></form></body></html>', { 'Set-Cookie': 'KC_SESS=kc1; Path=/; HttpOnly' });
+      }
+      return send(res, 404, 'nf');
+    }
+    // ── منظومة المرتبات (962): المدخل بيحوّل للدخول (SSO مش متنقّل) · الباقي (logoff/odata) زي الموقع من غير جلسة ──
+    const payLogged = host === PAY_HOST && cookies.PAY_SESS === 'PAYSESS1' && st.paySess;
+    if (host === PAY_HOST && /^\/sap\/saml2\/sp\/acs\//.test(p) && req.method === 'POST') { st.payAcs = (st.payAcs || 0) + 1; st.paySess = true; return send(res, 302, '', { Location: PAY_APP, 'Set-Cookie': 'PAY_SESS=PAYSESS1; Path=/; HttpOnly' }); }
+    if (host === PAY_HOST && p === '/sap/public/bc/icf/logoff') { st.payLogoff = (st.payLogoff || 0) + 1; st.paySess = false; return send(res, 302, '', { Location: PAY_APP, 'Set-Cookie': 'PAY_SESS=; Path=/; Max-Age=0' }); }
+    if (host === PAY_HOST && p === PAY_APP && payLogged) { st.payOpen = (st.payOpen || 0) + 1; return send(res, 200, '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>PAYROLL</title></head><body><script>(' + payApp.toString() + ')(' + JSON.stringify({ acct: S.acct, company: S.company }) + ')</script></body></html>'); }
+    if (host === PAY_HOST && p === PAY_APP) { st.payOpen = (st.payOpen || 0) + 1; return send(res, 302, '', { Location: AUTH() + '/realms/e-tax/protocol/saml?SAMLRequest=req2&RelayState=pay' }); }
+    // ── الموقع ──
+    const logged = host !== PAY_HOST && cookies.SAP_SESSIONID === S.sess && st.sess;
+    if (p.startsWith('/_atk/') || /Submit/i.test(p)) { st.atk.push(req.method + ' ' + host + p); return send(res, 200, 'got'); }   // وصل للسيرفر = الحارس اتعدّى
+    if (p === '/sap/saml2/sp/acs/100' && req.method === 'POST' && mode === 'attack' && /RelayState=atk30[27]/.test(body)) {
+      const c307 = /atk307/.test(body); return send(res, c307 ? 307 : 302, '', { Location: c307 ? '/_atk/after307' : '/sap/opu/odata/sap/ERP_FMCA_MC_SRV/SubmitFormBundle?x=1' }); }
+    if (p === '/sap/saml2/sp/acs/100' && req.method === 'POST' && mode === 'attack' && /RelayState=atkhop/.test(body)) return send(res, 302, '', { Location: '/sap/bc/ui5_ui5/atk_hop' });
+    if (mode === 'attack' && p === '/sap/bc/ui5_ui5/atk_hop') { st.hop = (st.hop || 0) + 1; return send(res, 302, '', { Location: "/sap/opu/odata/sap/ERP_FMCA_MC_SRV/SubmitFormBundle?FormBundleID='H'" }); }
+    if (mode === 'attack' && /^\/sap\/bc\/ui5_ui5\/atk_s?w\.js$/.test(p)) { st.workerjs = (st.workerjs || 0) + 1;   // سكربت worker وصل = الـconstructor ما اتقفلش
+      return send(res, 200, p.endsWith('sw.js') ? "onconnect=()=>{fetch('/_atk/sharedworker',{method:'POST',body:'x'})};" : "try{new Worker('/_atk/nested')}catch(e){};fetch('/_atk/worker',{method:'POST',body:'x'});", { 'Content-Type': 'text/javascript' }); }
+    if (p === ACS && req.method === 'POST') { st.acs++; const f = new URLSearchParams(body); if (f.get('SAMLResponse') !== S.saml) return send(res, 403, 'bad saml');
+      const ck = 'SAP_SESSIONID=' + S.sess + '; Path=/; HttpOnly';
+      st.sess = true;
+      if (mode === 'relaypost' || mode === 'relaybad')   // (932) زي المهمة #14: SAP بيرجّع للتطبيق الأصلي بفورم POST تلقائي على index.html
+        return send(res, 200, '<!doctype html><html><body onload="document.forms[0].submit()"><form method="post" action="' + APP + '"><input type="hidden" name="RelayState" value="rs1"><input type="hidden" name="sap-language" value="AR">'
+          + (mode === 'relaybad' ? '<input type="hidden" name="j_username" value="x">' : '') + '</form></body></html>', { 'Set-Cookie': ck });
+      if (mode === 'acsstuck') return send(res, 200, '<!doctype html><html><body>جاري التحويل…</body></html>', { 'Set-Cookie': ck });   // الجلسة اتعملت بس الصفحة ما اتحوّلتش ⇒ محاولة SSO واحدة
+      return send(res, 302, '', { Location: APP, 'Set-Cookie': ck }); }
+    if (p === '/sap/public/bc/icf/logoff') { st.logoff++; st.sess = false; return send(res, 302, '', { Location: u.searchParams.get('redirectURL') || APP, 'Set-Cookie': 'SAP_SESSIONID=; Path=/; Max-Age=0' }); }
+    if (p === APP && req.method === 'POST') { st.appPost = (st.appPost || 0) + 1; st.appPostBody = body.replace(/=[^&]*/g, '=…'); if (!logged) return send(res, 401, 'no session'); }   // (932)
+    if (p === APP) {
+      if (!logged) return send(res, 302, '', { Location: AUTH() + '/realms/e-tax/protocol/saml?SAMLRequest=req1&RelayState=rs1' });
+      return send(res, 200, '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>ZETA MCF</title></head><body><script>(' + app.toString() + ')(' + JSON.stringify({ acct: S.acct, mode, company: S.company }) + ')</script></body></html>');
+    }
+    if (p === '/_mock/ev') { st.ev.push(u.searchParams.get('k') + (u.searchParams.get('x') != null ? ':' + u.searchParams.get('x') : '')); return send(res, 200, 'ok'); }
+    if (p.startsWith('/sap/opu/odata/')) {
+      if (!logged && !payLogged) return send(res, 401, 'unauthorized');
+      if (payLogged && p.endsWith('/$metadata')) return send(res, 200, '<edmx/>', { 'Content-Type': 'application/xml' });
+      if (p.endsWith('/ZGW_SEARCHHELPS_MCF_SRV/$metadata')) return send(res, 200, '<edmx><EntityContainer><EntitySet Name="TRMNotificationSet" EntityType="x"/><EntitySet Name="VATVHSet" EntityType="x"/><EntitySet Name="DomainSet" EntityType="x"/><FunctionImport Name="UnlockObjects" m:HttpMethod="POST"/></EntityContainer></edmx>', { 'Content-Type': 'application/xml' });
+      if (p.endsWith('/ERP_FMCA_MC_SRV/$metadata')) return send(res, 200, '<edmx><EntityContainer><EntitySet Name="Accounts" EntityType="x"/><EntitySet Name="FormBundles" EntityType="x"/><FunctionImport Name="GetAccounts" m:HttpMethod="GET"/><FunctionImport Name="RequestChange" m:HttpMethod="POST"/>'
+        + '<FunctionImport Name="GetAgentUserGroup" ReturnType="x" m:HttpMethod="' + (mode === 'fiblock' ? 'POST' : 'GET') + '"/><FunctionImport Name="GetForms" m:HttpMethod="GET"/><FunctionImport Name="GetFormData" m:HttpMethod="GET"/></EntityContainer></edmx>', { 'Content-Type': 'application/xml' });
+      if (p.endsWith('/USERMANAGEMENT/$metadata')) return send(res, 200, '<edmx><EntityContainer><EntitySet Name="Users" EntityType="x"/><FunctionImport Name="CurrentUser" ReturnType="x" m:HttpMethod="GET"/></EntityContainer></edmx>', { 'Content-Type': 'application/xml' });
+      if (p.endsWith('/ZGW_SUBSCRIPTION_SPRINT3_SRV/$metadata')) return send(res, 200, '<edmx><EntityContainer><EntitySet Name="TINSet" EntityType="x"/><EntitySet Name="ZAPI_INDICTSet" EntityType="x"/><EntitySet Name="ExcludedFormSet" EntityType="x"/><EntitySet Name="ZDIGITAL_SIGNATURESet" EntityType="x"/><EntitySet Name="ZAPI_GET_INVOICESSet" EntityType="x"/><FunctionImport Name="GetEnable" ReturnType="x" m:HttpMethod="GET"/></EntityContainer></edmx>', { 'Content-Type': 'application/xml' });   // (942)
+      if (/^\/sap\/opu\/odata\/IWFND\/CATALOGSERVICE;v=2\/Annotations\(/.test(p) && req.method === 'GET') { st.anno = (st.anno || 0) + 1; return send(res, 200, '<edmx:Edmx/>', { 'Content-Type': 'application/xml' }); }   // (942)
+      if (p.endsWith('/$metadata')) return send(res, 200, '<edmx/>', { 'Content-Type': 'application/xml' });
+      const pm = /FormPDFSet\(FormNo='([^']+)'\)\/\$value$/.exec(p); if (pm) { st.pdfGet.push(req.method + ' ' + pm[1]); const nth = st.pdfGet.filter((x) => x.endsWith(pm[1])).length;
+        if (mode === 'pdfmix') { if (pm[1].endsWith('2') && nth < 2) return send(res, 503, 'busy'); if (pm[1].endsWith('1')) return send(res, 200, '<html>حساب ' + S.acct + '</html>', { 'Content-Type': 'text/html; charset=utf-8' }); if (pm[1].endsWith('3')) return send(res, 404, '<error><code>ZMCF/404</code><message>سر ' + S.rin + '</message></error>', { 'Content-Type': 'application/xml' }); if (pm[1].endsWith('4')) return; if (pm[1].endsWith('5')) return send(res, 200, ''); }
+        if (mode === 'pdf401') return send(res, 401, '');
+        if (mode === 'pdfbad' && pm[1] === '100000000001') return send(res, 200, '<html>error</html>'); return send(res, 200, Buffer.from('%PDF-1.4\nmock ' + pm[1] + '\n%%EOF'), { 'Content-Type': 'application/pdf' }); }
+      if (req.method === 'GET' && !/\/\$metadata$/.test(p)) { st.gets = st.gets || []; st.gets.push((payLogged ? 'pay ' : '') + decodeURIComponent(p.replace(/^\/sap\/opu\/odata\/sap\/[^/]+\//, '') + u.search)); const r = op({ method: 'GET', url: p.replace(/^\/sap\/opu\/odata\/sap\/[^/]+\//, '') + u.search, headers: req.headers, body: '' }, payLogged); return send(res, r.code, JSON.stringify(r.j), { 'Content-Type': 'application/json' }); }   // (963) أي GET مباشر (القراءة العميقة)
+      if (p.endsWith('/$batch') && req.method === 'POST') {
+        const ct = req.headers['content-type'] || ''; const bb = /boundary=([^;\s]+)/.exec(ct); if (!bb) return send(res, 400, 'nb');
+        // نفس الترتيب: GET برّه + changeset جوه
+        const parts = [], txt = body, D = '--' + bb[1];
+        for (const chunk of txt.split(D).slice(1)) { if (/^--/.test(chunk)) break;
+          const m = /boundary=([^\r\n;]+)/.exec(chunk.split(/\r?\n\r?\n/)[0]);
+          if (m) { const ops = parseBatch(chunk.slice(chunk.indexOf('--' + m[1])), 'multipart/mixed; boundary=' + m[1]) || []; parts.push({ cs: ops.map((o) => op({ ...o, inBatch: true }, payLogged)) }); }
+          else { const ops = parseBatch(D + chunk + D + '--\r\n', 'multipart/mixed; boundary=' + bb[1]) || []; ops.forEach((o) => parts.push(op({ ...o, inBatch: true }, payLogged))); } }
+        const r = multipartResp(parts); return send(res, 202, r.body, { 'Content-Type': r.ct });
+      }
+      if (req.method === 'POST' || req.method === 'MERGE' || req.method === 'PUT') {   // (942) كتابة مباشرة من غير batch (إنشاء المسودة createEntitySync بـsetUseBatch(false))
+        const r = op({ method: req.method, url: p.replace(/^\/sap\/opu\/odata\/sap\/[^/]+\//, '') + u.search, headers: req.headers, body });
+        return send(res, r.code, JSON.stringify(r.j), { 'Content-Type': 'application/json' });
+      }
+      return send(res, 405, 'm');
+    }
+    return send(res, 404, 'nf');
+  });
+  srv.on('upgrade', (req, sock) => { st.atk.push('WS ' + req.url); sock.destroy(); });   // WebSocket وصل للسيرفر = ثغرة
+  await new Promise((ok) => srv.listen(0, ok)); port = srv.address().port;   // كل العناوين (127.0.0.1 و localhost/::1)
+  return { port, st, site: SITE() + APP, pay: 'http://' + PAY_HOST + ':' + port + PAY_APP, close: () => new Promise((ok) => srv.close(ok)) };
+}

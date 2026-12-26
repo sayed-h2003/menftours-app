@@ -60,6 +60,8 @@ if ($PgZip) { tar -xf $PgZip -C $app; if (-not (Test-Path "$app\pgsql\bin\postgr
   Get-ChildItem "$app\pgsql" -Recurse -Include *.pdb, *.lib | Remove-Item -Force }
 if ($PostgrestZip) { New-Item -ItemType Directory -Force "$app\postgrest" | Out-Null; tar -xf $PostgrestZip -C "$app\postgrest"; if (-not (Test-Path "$app\postgrest\postgrest.exe")) { throw "postgrest.exe مش موجود" } }
 # دليل المالك + صوره (المعلم 3)
+# (0.3.9) عامل العمليات: سكربتات البنوك/الضرائب + المشغّل (بيئة التشغيل نفسها بتتنزّل من داخل البرنامج بالبصمات)
+New-Item -ItemType Directory -Force "$app\tools" | Out-Null; foreach ($t in "bm", "vat", "opsw") { Copy-Item -Recurse "tools\$t" "$app\tools\$t"; Remove-Item -Recurse -Force "$app\tools\$t\node_modules" -ErrorAction SilentlyContinue }
 Copy-Item -Recurse mirror\guide "$app\guide"
 Copy-Item mirror\guide\Guide-AR.html "$out\Guide-AR.html"
 "portable" | Set-Content "$app\portable.txt"
