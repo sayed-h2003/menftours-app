@@ -205,7 +205,8 @@ function takeOp(op, resp, base = '') {   // base = مسار الخدمة لعم�
   const d = resp ? odataD(resp.body) : null;
   if (ent === 'FilingObligations' && m === 'GET' && d) NET.obl = Array.isArray(d.results) ? d.results : Array.isArray(d) ? d : [];
   else if (ent === 'FormBundles' && m === 'GET' && d) NET.bundles = Array.isArray(d.results) ? d.results : d.FormBundleID !== undefined ? [d] : [];
-  else if (ent === 'FormBundleRules' && rd.RuleID === '01') NET.rule01 = { st: resp ? resp.status : 0, d };
+  else if (ent === 'FormBundleRules' && rd.RuleID === '01') NET.rule01 = NET.rule = { id: '01', st: resp ? resp.status : 0, d };
+  else if (ent === 'FormBundleRules') NET.rule = { id: rd.RuleID, st: resp ? resp.status : 0, d };
   else if (ent === 'FormBundles' && m !== 'GET' && SAVE_WAIT.on) NET.save = { st: resp ? resp.status : 0, m, key: (/\('([^']*)'\)$/.exec(path) || [])[1] || '', d, sent: rd.StatusID };
   if (ent === 'FormBundles' && m === 'POST' && resp && resp.status >= 200 && resp.status < 300 && d && d.FormBundleID) pinDraft(d.FormBundleID);   // أول إنشاء ناجح ⇒ المعرّف بيتثبت
 }
@@ -1070,6 +1071,29 @@ function payParseFD(arr) {   // خانات النموذج الرئيسية بس 
     for (const d0 of (Array.isArray(it.DATA) ? it.DATA : []).slice(0, 300)) { const d = lc(d0), k = String(d.FIELDNAME || '').slice(0, 40); if (!/^[\w.-]+$/.test(k)) continue; out.main[k] = /SIGN|SIG_|NAM|NID|PID|_ID$/.test(k) ? { filled: String(d.FIELDVALUE == null ? '' : d.FIELDVALUE).trim() !== '' } : fieldVal(d.FIELDVALUE); out.n++; } }
   return out;
 }
+// (V4.972) «احتساب» = حساب الإجمالي والضريبة على الموقع (مش تقديم). أي رسالة فيها تقديم/إرسال/نهائي ⇒ وقف من غير ضغط · رسالة خطأ ⇒ وقف قبل الحفظ ونصها في التقرير
+async function payCalc() {
+  curPage = 'calc'; const C = R.pay.calc = { msgs: [] }; R.validate = { skipped: 'no-button' }; NET.rule01 = null; NET.rule = null; const wb0 = WRITE_BLOCKED;
+  if (!(await clickText('calc', /^(احتساب|احتساب الضريبة|احتساب الضريبه)$/, { wait: 10000 }))) throw new Stop('no_calc_btn');
+  const t0 = Date.now(); let quiet = 0;
+  for (let k = 0; k < 4 && !timedOut; k++) {
+    quiet = 0;
+    const d = await waitFor(async () => { if (WRITE_BLOCKED > wb0) return 'blocked'; const x = await lastDialog(); if (x) return x; if (await busyUi()) { quiet = 0; return null; } quiet = quiet || Date.now(); return Date.now() - quiet > (NET.rule || k ? 1500 : 6000) * MS ? 'idle' : null; }, 90000);
+    if (d === 'blocked') throw new Stop(/^submit:/.test(TRIP) ? 'submit_blocked' : 'guard_blocked', 'calc:' + String(TRIP || '').slice(0, 24));
+    if (!d) throw new Stop('calc_timeout'); if (d === 'idle') break;
+    const raw = (await d.innerText({ timeout: 2000 }).catch(() => '')) || '', n = G.normText(raw), bad = G.DLG_DANGER.exec(n); C.msgs.push(scrubText(raw).slice(0, 160));
+    if (bad) { R.ui.confirm_danger = bad[0].slice(0, 20); throw new Stop('confirm_danger', 'calc:' + bad[0].slice(0, 20)); }
+    if (/خطا|خطأ|فشل|غير صحيح|غير صالح|يجب |يرجي|يرجى|برجاء|error|invalid/i.test(n)) throw new Stop('calc_failed', scrubText(raw).replace(/\s+/g, ' ').slice(0, 80));
+    const y = await findText(/^(نعم|موافق|OK|Yes|إغلاق|اغلاق|Close)$/i, { scope: d }); if (!y) throw new Stop('calc_failed', 'dialog:no-button');
+    await y.el.click({ timeout: 5000 }).catch(() => {}); await waitFor(async () => !(await d.isVisible().catch(() => false)), 5000);
+  }
+  C.ms = Date.now() - t0; const rv = NET.rule01 || NET.rule; C.http = rv ? rv.st : null; C.rid = rv ? String(rv.id || '').slice(0, 8) : '';
+  if (rv && rv.st >= 400) throw new Stop('calc_failed', 'http-' + rv.st);
+  let fd = null; try { fd = rv && rv.d && rv.d.FormData ? JSON.parse(rv.d.FormData) : null; } catch { fd = null; } R.site = { ...payParseFD(fd), src: fd ? 'calc' : 'none' };
+  if ((await empN(PAYT)) !== ((JOBD.pay && JOBD.pay.emps) || []).length) {   // الاحتساب ممكن ينقل لتبويب تاني ⇒ نرجع للجدول عشان مراجعة قبل الحفظ
+    await clickText('tab_emp3', /^(بيانات الرواتب|بيانات العاملين)$/, { sel: '[role="tab"], .sapMITBFilter, .sapMITBItem', wait: 5000 }); await settle(3000); }
+  step('calc', true, { msgs: C.msgs.length });
+}
 async function payVerify() {
   curPage = 'pay-verify'; const V = R.pay.verify = {};
   const u = "/sap/opu/odata/sap/ERP_FMCA_MC_SRV/Accounts('" + ACCT + "')/FormBundles?$format=json&$filter=PeriodID%20eq%20'" + PID + "'";
@@ -1188,7 +1212,7 @@ const stopTxt = (stop, det) => (stop === 'map_needed' && DISB_AR[det] ? DISB_AR[
 const STOP_AR = { login_failed: 'الدخول فشل — الموقع قال البيانات غلط', sso_blocked: 'الموقع قبل البيانات لكن الحارس منع خطوة استقبال الدخول — مش غلط في البيانات', login_unknown: 'الدخول ما كملش من غير رسالة من الموقع (حالة مش معروفة — مش بالضرورة البيانات)', login_action: 'الموقع طالب إجراء على الحساب (تغيير كلمة المرور/رمز)', period_not_found: 'الفترة مش موجودة في الالتزامات', already_filed: 'الإقرار متقدّم قبل كده للفترة دي — ما اتعملش حاجة',
   guard_blocked: 'الحارس منع طلب كتابة مش مسموح — وقف', confirm_danger: 'رسالة على الموقع مش رسالة حفظ مسودة (أو فيها تقديم/إرسال/اعتماد) — ما اتداسش عليها ووقف', no_tab: 'تبويب المبيعات/المشتريات مش ظاهر', no_upload_btn: 'زرار «تحميل» مش ظاهر', no_file_input: 'خانة اختيار الملف مش ظاهرة', no_rise_btn: 'زرار «تحميل» جوه نافذة «تحديد ملف» مش ظاهر',
   upload_rejected: 'الموقع رفض ملف الشيت (الترميز/الشكل) — وقف قبل التحقق', site_message: 'الموقع عرض رسالة بعد اختيار النموذج (تجديد الخدمة / أكتر من نموذج للفترة) — وقف من غير ضغط',
-  no_validate_btn: 'زرار «التحقق» مش ظاهر', validate_timeout: 'رد «التحقق» ما وصلش', validate_failed: '«التحقق» رجع خطأ', no_save_btn: 'زرار «حفظ» مش ظاهر', save_timeout: 'رد الحفظ ما وصلش', save_failed: 'الحفظ فشل', save_status: 'الحفظ رجع حالة غير المسودة',
+  no_validate_btn: 'زرار «التحقق» مش ظاهر', no_calc_btn: 'زرار «احتساب» مش ظاهر — ما اتحفظش حاجة على الموقع', calc_timeout: '«احتساب» ما خلصش في الوقت — ما اتحفظش حاجة', calc_failed: 'الموقع رفض «احتساب» — ما اتحفظش حاجة على الموقع', validate_timeout: 'رد «التحقق» ما وصلش', validate_failed: '«التحقق» رجع خطأ', no_save_btn: 'زرار «حفظ» مش ظاهر', save_timeout: 'رد الحفظ ما وصلش', save_failed: 'الحفظ فشل', save_status: 'الحفظ رجع حالة غير المسودة',
   clear_failed: 'المسودة على الموقع فيها صفوف قديمة وما اتمسحتش كلها — وقف من غير رفع ولا حفظ', count_mismatch: 'عدد الصفوف على الموقع مش زي الملف بعد الرفع — وقف قبل الحفظ', no_filed: 'مفيش إقرارات ض.ق.م متقدّمة ظاهرة على الموقع', pdf_list: 'قايمة النماذج ما اتقريتش من الموقع', pdf_failed: 'ولا ملف PDF اتجاب من الموقع', pdf_quota: 'القايمة اتحدّثت، لكن مساحة حفظ ملفات الإقرارات في البرنامج ممتلئة', pdf_dbsize: 'القايمة اتحدّثت، لكن قاعدة البيانات قربت من سقفها فحفظ الملفات موقوف',
   unexpected: 'شكل الموقع مختلف عن المتوقع',
   disb_needed: 'الموقع طالب «نوع الصرفية» والإقرار من غيره — اختار النوع من الخيارات (اتقرت من الموقع) واحفظ واطلب تاني — ما اتحفظش حاجة',
@@ -1207,7 +1231,7 @@ function summary(st, stop) {
   if (R.kind === 'paydraft') { const P = R.pay || {}, e = P.enter || {}, c = (P.cmp || []).filter((x) => x.site !== null), bad = c.filter((x) => x.ok === false);
     const pl = P.logout ? (P.logout.verified === 'yes' ? 'خرج من المرتبات ✓' : 'خروج المرتبات (' + (P.logout.verified || '?') + ')') : '';
     if (st === 'done') return ['دخل ✓', e.sso === 'carried' ? 'المرتبات: دخول موحّد ✓' : 'المرتبات: دخل ✓', 'اترفع ' + ((R.upload.emp && R.upload.emp.rows) || 0) + ' موظف' + (R.upload.emp && R.upload.emp.cleared ? ' (اتمسح ' + R.upload.emp.cleared + ' صف قديم)' : ''), P.disb && P.disb.chosen ? 'نوع الصرفية اتختار ✓' : '', R.upload.emp && R.upload.emp.fmt === 'site' ? 'بقالب الموقع (الأكواد)' : '',
-      '«التحقق» ✓ (' + R.msgs.length + ' رسالة)', c.length ? (bad.length ? '⚠ مختلف: ' + bad.map((x) => x.ar).join('، ') : 'الإجماليات زي إقرارنا ✓') : 'الإجماليات ما اتقريتش', 'اتحفظت مسودة ✓' + (R.save.mode === 'update' ? ' (تعديل المسودة الموجودة)' : '') + ' وظاهرة في النماذج ✓', pl, lo, 'التقديم خطوتك على الموقع'].filter(Boolean).join(' · ');
+      ...(R.validate && R.validate.skipped ? ['الصفوف والمرتب الأساسي زي إقرارنا ✓', '«احتساب» ✓'] : ['«التحقق» ✓ (' + R.msgs.length + ' رسالة)', c.length ? (bad.length ? '⚠ مختلف: ' + bad.map((x) => x.ar).join('، ') : 'الإجماليات زي إقرارنا ✓') : 'الإجماليات ما اتقريتش']), 'اتحفظت مسودة ✓' + (R.save.mode === 'update' ? ' (تعديل المسودة الموجودة)' : '') + ' وظاهرة في النماذج ✓', pl, lo, 'التقديم خطوتك على الموقع'].filter(Boolean).join(' · ');
     return [(stopTxt(stop, R.stop && R.stop.detail)) + (R.stop && R.stop.detail && stop !== 'already_filed' ? ' (' + String(R.stop.detail).slice(0, 40) + ')' : ''), R.login.st === 'ok' ? 'دخل ✓' : '', pl, lo].filter(Boolean).join(' · '); }
   const cs = (k, n) => { const c = R.cmp && R.cmp[k]; return c ? n + ' ' + c.ours.rows + ' صف / ' + c.ours.inv + ' فاتورة ' + (c.ok ? '✓ زي الموقع' : '⚠ مختلف عن الموقع') + (c.cleared ? ' (اتمسح ' + c.cleared + ' صف قديم)' : '') : ''; };
   if (st === 'done') return ['دخل ✓', cs('s', 'المبيعات'), cs('p', 'المشتريات'), '«التحقق» ✓ (' + R.msgs.length + ' رسالة)',
@@ -1286,7 +1310,11 @@ async function main() {
       await checkBundle(); gate();
       await payFill(); gate();
       curPage = 'validate'; NET.rule01 = null; await payRecheck('validate');
-      if (!(await clickText('validate', /^(التحقق|تحقق|التحقق من البيانات|Validate|Check)$/i, { wait: 10000 }))) throw new Stop('no_validate_btn');
+      // (V4.972) نموذج U001 الحقيقي مفيهوش «التحقق» (الشريط: احتساب · حفظ المسودة · تقديم — مهمة 91) ⇒ «احتساب» الأول (المالك 27/12: الموقع ما بيحفظش من غيره) ثم «حفظ المسودة»
+      const VRX = /^(التحقق|تحقق|التحقق من البيانات|Validate|Check)$/i, noVal = PAYSITE() && !(await waitFor(async () => !!(await findText(VRX)), 4000));
+      if (noVal) await payCalc();
+      else {
+      if (!(await clickText('validate', VRX, { wait: 10000 }))) throw new Stop('no_validate_btn');
       const rv = await waitFor(() => NET.rule01, 60000); if (!rv) throw new Stop(WRITE_BLOCKED ? 'guard_blocked' : 'validate_timeout');
       R.validate = { http: rv.st, has_fd: !!(rv.d && rv.d.FormData), has_msgs: !!(rv.d && rv.d.MessageData) }; if (rv.st >= 400) throw new Stop('validate_failed', 'http-' + rv.st);
       await settle(2000); gate();
@@ -1295,6 +1323,7 @@ async function main() {
       let ms = []; try { ms = rv.d && rv.d.MessageData ? JSON.parse(rv.d.MessageData) : []; } catch { ms = []; }
       R.msgs = (Array.isArray(ms) ? ms : []).slice(0, 300).map((m0) => { const m = lc(m0); return { t: scrubText(m.MESSAGETEXT || m.MESSAGE || m.TEXT), f: String(m.FIELDNAME || '').slice(0, 40), ty: String(m.MESSAGETYPE || m.TYPE || '').slice(0, 4), form: String(m.FORMID || '').slice(0, 30), line: String(m.LINE_NO || m.LINENO || '').slice(0, 8) }; });
       R.pay.cmp = PM.compareTotals(R.pay.ours, R.site.main); step('validate', true, { msgs: R.msgs.length });
+      }
       await saveDraft(); gate();
       await payVerify(); gate();
       R.result = 'draft_saved';
