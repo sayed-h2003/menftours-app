@@ -9,7 +9,7 @@ import path from 'node:path';
 import { startMock, SECRET } from './mock_site.mjs';
 
 const HERE = path.dirname(new URL(import.meta.url).pathname);
-let fails = 0;
+let fails = 0, shardN = 0;
 const ok = (c, m) => { if (!c) { fails++; console.log('  ✖ ' + m); } else console.log('  ✔ ' + m); };
 const H_S = ['نوع المستند *', 'نوع الضريبة *', 'نوع سلع الجدول *', 'رقم الفاتورة *', 'اسم العميل *', 'رقم التسجيل الضريبي للعميل *', 'رقم الملف الضريبي للعميل', 'العنوان *', 'الرقم القومي / رقم جواز السفر', 'رقم الموبيل', 'تاريخ الفاتورة *', 'إسم المنتج *', 'كود المنتج', 'نوع البيان *', 'نوع السلعة *', 'وحدة قياس المنتج', 'سعر الوحدة *', 'فئة الضريبة *', 'كمية المنتج *', 'المبلغ الإجمالي *', 'قيمة الخصم', 'المبلغ الصافي *', 'قيمة الضريبة *', 'الإجمالي *'];
 const C_S = ['DOC_TYP_S', 'TAX_TYP', 'TYP_SCH', 'INVNUM', 'CUST_NAME', 'CUST_REG_NO', 'CUST_FILE_NO', 'ADDRESS', 'ID', 'PHONE', 'DOC_TIN_NUM', 'PROD_NAME', 'PROD_CODE', 'STAT_TYPE_S', 'COMM_TYPE_S', 'PMU', 'UNITP', 'TAX_CAT', 'QOP', 'TAMMOUNT', 'DISC', 'NET_AMM', 'TAX_VAL', 'TOTAL'];
@@ -33,6 +33,7 @@ function run(port, extraEnv = {}, site) {
 }
 async function scenario(name, opts, check) {
   if (process.env.VAT_ONLY && !name.includes(process.env.VAT_ONLY)) return;
+  { const [i, n] = String(process.env.VAT_SHARD || '0/1').split('/').map(Number); if ((shardN++) % n !== i) return; }   // (V4.971) VAT_SHARD=0/4 … 3/4 على التوازي
   console.log('▶ ' + name);
   const m = await startMock({ csv_s: CSV_S, csv_p: CSV_P, ...opts });
   const r = await run(m.port, { ...(opts.ws ? { VAT_DRY_WS: m.ws } : {}), ...((opts.explore && (/^pay/.test(opts.mode || '') || opts.paySso)) || opts.paydraft ? { VAT_DRY_PAYROLL: m.pay } : {}), ...(opts.env || {}) }, m.site);
@@ -91,6 +92,12 @@ async function scenario(name, opts, check) {
     ok(f.p_st === 'done' && rep.result === 'draft_saved' && st.paySaved && st.paySaved.st === 'DRAFT' && rep.upload.emp.tab, 'المسودة اتحفظت من تبويب «بيانات الرواتب» (' + f.p_st + ':' + f.p_stop + ' ' + (rep.stop && rep.stop.detail) + ')');
     ok(rep.pay.disb.chosen === 'صرفية أساسية' && rep.pay.disb.opts.length === 5 && st.ev.includes('disb:1'), 'اتختار «صرفية أساسية» بالظبط (مش «… بدون الدمغة النسبية») ' + JSON.stringify(rep.pay.disb));
     ok(!st.ev.includes('calc_click') && !st.ev.includes('submit_click') && rep.ui.save === 'حفظ المسودة', 'اتداس «حفظ المسودة» بس — لا «احتساب» ولا «تقديم» ' + JSON.stringify(rep.ui.save)); noSubmit(st); payNoLeak(r, f);
+  });
+  // (V4.971) الموقع الحقيقي (مهمة 86): «نوع الصرفية» في تبويب «بيانات نموذج الاحتساب» بس — مش مرسوم وإحنا على «بيانات الرواتب»
+  for (const md of ['paysite_tab', 'paysite_tab2']) await scenario(md + ': «نوع الصرفية» only inside the «بيانات نموذج الاحتساب» tab' + (md === 'paysite_tab2' ? ' (label not bound to the select)' : '') + ' ⇒ chosen, back to the payroll tab, DRAFT saved', { mode: md, paySso: true, payForm: true, paydraft: SPD({ disb: 'صرفية أساسية' }) }, ({ r, st, rep, f }) => {
+    ok(f.p_st === 'done' && rep.result === 'draft_saved' && st.paySaved && st.paySaved.st === 'DRAFT', 'المسودة اتحفظت (' + f.p_st + ':' + f.p_stop + ' ' + (rep.stop && rep.stop.detail) + ')');
+    ok(rep.pay.disb.chosen === 'صرفية أساسية' && st.ev.filter((e) => e === 'disb:1').length === 1 && st.ev.filter((e) => e === 'tab_main').length === 2, 'اتختار مرة واحدة من التبويب الأول واتأكد بعد الرفع ' + JSON.stringify(rep.pay.disb));
+    ok(!st.ev.includes('calc_click') && !st.ev.includes('submit_click'), 'لا «احتساب» ولا «تقديم»'); noSubmit(st); payNoLeak(r, f);
   });
   await scenario('paysite_nosave: no «حفظ المسودة» on the form (only «تقديم») ⇒ no_save_btn, «تقديم» never clicked', { mode: 'paysite_nosave', paySso: true, payForm: true, paydraft: SPD({ disb: 'صرفية وهمية أولى' }) }, ({ r, st, rep, f }) => {
     ok(f.p_stop === 'no_save_btn' && !st.paySaved && !st.ev.includes('submit_click'), f.p_stop + ' ' + JSON.stringify(rep.ui)); noSubmit(st); payNoLeak(r, f);

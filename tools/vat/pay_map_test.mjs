@@ -63,4 +63,13 @@ ok(PM.PAY_FORM.confirmed === false && PM.NOT_IN_PAYROLL.length >= 2, 'الافت
   ok(PM.DISB_DEFAULT.length === 5 && PM.DISB_DEFAULT[0] === 'صرفية أساسية' && PM.SITE_KEY.ei120[3] === 'c2' && PM.siteCsv([{ name: 'x', ei120: 2 }]).split('\r\n')[1].split(',')[24] === '02', 'نوع الصرفية (5) · عدد الزوجات بيطلع 02 في الملف');
   ok(!/'EI110'/.test(/var TXP_SC_CALC_ = (\[[^\n]*?\]);/.exec(H)[1]) && /'ei110'/.test(/var TXP_SC_CORE_ = (\[[^\n]*?\]);/.exec(H)[1]), 'الأجر التأميني EI110 بيتكتب يدوي (مش في المحسوبة · ظاهر في الجدول)');
 }
+{ // (V4.971) EI120: الصفر من الشيت ⇒ فاضي · 1.00 ⇒ 01 · القيمة الغلط بتفضل ظاهرة — في pay_map والواجهة
+  const fs = await import('node:fs'), url = await import('node:url');
+  const H = fs.readFileSync(url.fileURLToPath(new URL('../../index_web.html', import.meta.url)), 'utf8'), grab = (n) => { const a = H.indexOf('function ' + n + '('); let i = H.indexOf('{', a), d = 0; for (; i < H.length; i++) { if (H[i] === '{') d++; else if (H[i] === '}' && --d === 0) break; } return H.slice(a, i + 1); };
+  const ui = new Function('localStorage', grab('txpSiteNum_') + grab('txpSiteVal_') + grab('txpWives_') + ';return txpWives_;'), on = ui({ getItem: () => null }), off = ui({ getItem: () => '1' });
+  const cs = [['0.00', ''], ['0', ''], ['00', ''], ['', ''], ['1.00', '01'], ['02', '02'], ['4', '04'], ['5', '05'], ['1.5', '1.5'], ['x', 'x']];
+  ok(cs.every(([a, b]) => PM.wivesVal(a) === b && on(a) === b) && off('0.00') === '0.00', 'عدد الزوجات ' + JSON.stringify(cs.map(([a]) => [a, PM.wivesVal(a), on(a)])));
+  const aoa = [['EI010', 'EI015', 'EI025', 'EI120', 'EI115', 'EI130'], ['1', 'أ', '', '0.00', '02', '30.00'], ['2', 'ب', '', 0, '02', 30], ['3', 'ج', '', '1.00', '02', 30]], R = PM.rowsFrom(aoa, PM.detectLayout(aoa));
+  ok(R.length === 3 && !('ei120' in R[0]) && !('ei120' in R[1]) && R[2].ei120 === '01' && R[0].ei115 === '02', 'الاستيراد ' + JSON.stringify(R));
+}
 console.log(fails ? `FAIL ${fails}/${n}` : `ALL OK (${n})`); process.exit(fails ? 1 : 0);

@@ -237,9 +237,11 @@ export function detectLayout(aoa) {
   return null;
 }
 // صفوف الشيت ⇒ صفوف pay_decl (المفاتيح الفاضية بتتشال) · arc: الصفر = فاضي (الموقع بيكتب 0.00 للخانات اللي ما اتملتش)
+// (V4.971) EI120 عدد الزوجات: 0 / 0.00 ⇒ فاضي · 1.00 ⇒ 01 (نفس txpWives_ في الواجهة)
+export function wivesVal(v) { const m = /^(\d+)(?:\.0+)?$/.exec(v); return !m ? v : Number(m[1]) === 0 ? '' : siteVal('c2', String(Number(m[1]))); }
 export function rowsFrom(aoa, L) {
   const out = []; for (const r of (aoa || []).slice(L.hdr + 1)) { const o = {};
-    for (const [ci, k] of Object.entries(L.map)) { let v = siteVal(SITE_KEY[k][3], r[ci]); if (L.kind === 'arc' && /^[ni]$/.test(SITE_KEY[k][3]) && /^-?0(\.0+)?$/.test(v)) v = ''; if (v !== '') o[k] = v; }
+    for (const [ci, k] of Object.entries(L.map)) { let v = siteVal(SITE_KEY[k][3], r[ci]); if (L.kind === 'arc' && /^[ni]$/.test(SITE_KEY[k][3]) && /^-?0(\.0+)?$/.test(v)) v = ''; if (k === 'ei120') v = wivesVal(v); if (v !== '') o[k] = v; }
     if (Object.keys(o).length) out.push(o); }
   return out;
 }

@@ -975,16 +975,21 @@ async function payDisb(at) {
     const N = (s) => String(s || '').replace(/[\u064B-\u0652\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/\s+/g, ' ').trim(), RX = /نوع\s*(ال)?صرف/;
     let c = null;
     for (const lb of document.querySelectorAll('label, .sapMLabel, .sapMText')) { if (!RX.test(N(lb.textContent)) || lb.textContent.length > 60) continue;
-      const ids = [String(lb.getAttribute('for') || '').replace(/-(inner|arrow|label)$/, '')]; try { const lc = core.byId(lb.id); if (lc && lc.getLabelFor) ids.push(String(lc.getLabelFor() || '')); } catch (e) { /* */ }
+      const ids = [String(lb.getAttribute('for') || '').replace(/-(inner|arrow|label|hiddenSelect|hiddenInput)$/, '')]; try { const lc = core.byId(lb.id); if (lc && lc.getLabelFor) ids.push(String(lc.getLabelFor() || '')); } catch (e) { /* */ }
       for (const id of ids) { const x = id && core.byId(id); if (x && x.getItems && (x.setSelectedKey || x.setSelectedItem)) { c = x; break; } } if (c) break; }
+    if (!c) {   // (V4.971) العنوان مش مربوط بالقايمة ⇒ القايمة الوحيدة اللي خياراتها «صرفية …»
+      const H = []; for (const e of document.querySelectorAll('.sapMSlt[id], .sapMComboBox[id], .sapMInputBase[id]')) { const x = core.byId(e.id); if (!x || !x.getItems || !(x.setSelectedKey || x.setSelectedItem) || H.includes(x)) continue; if ((x.getItems() || []).slice(0, 30).filter((i) => /^صرفيه/.test(N(i.getText ? i.getText() : ''))).length >= 2) H.push(x); }
+      if (H.length === 1) c = H[0]; }
     if (!c) return { found: false };
     const it = (c.getItems() || []).slice(0, 30), items = it.map((x) => ({ k: String(x.getKey ? x.getKey() : ''), t: String(x.getText ? x.getText() : '').slice(0, 60) })).filter((x) => x.t);
+    if (!items.length) return { found: false };   // (V4.971) الخيارات لسه بتتحمّل
     const res = { found: true, opts: items.map((x) => x.t), en: !(c.getEnabled && !c.getEnabled()) };
     try { const sk = c.getSelectedKey ? c.getSelectedKey() : ''; const cur = items.find((x) => x.k === sk); res.cur = cur ? cur.t : ''; } catch (e) { res.cur = ''; }
     if (!want) return res;
     const w = N(want), ex = items.filter((x) => N(x.t) === w), part = items.filter((x) => N(x.t).includes(w) || w.includes(N(x.t)));
     const hit = ex.length === 1 ? ex[0] : !ex.length && part.length === 1 ? part[0] : null;
     if (!hit) { res.nomatch = ex.length + part.length > 1 ? 'ambiguous' : 'none'; return res; }
+    if (res.cur === hit.t) { res.chosen = hit.t; return res; }   // (V4.971) متختارة خلاص
     if (!res.en) { res.nomatch = 'disabled'; return res; }
     if (c.setSelectedKey) c.setSelectedKey(hit.k); else c.setSelectedItem(it[items.indexOf(hit)]);
     const sel = c.getSelectedItem ? c.getSelectedItem() : null; try { if (c.fireChange) c.fireChange({ selectedItem: sel, value: hit.t }); if (c.fireSelectionChange) c.fireSelectionChange({ selectedItem: sel }); } catch (e) { /* */ }
@@ -996,9 +1001,16 @@ async function payDisb(at) {
   if (r.nomatch) throw new Stop('map_needed', 'disb:' + r.nomatch);
   return D;
 }
+// (V4.971) على الموقع الحقيقي «نوع الصرفية» في تبويب «بيانات نموذج الاحتساب» (UI5 ما بيرسمش التبويب المقفول) ⇒ نفتحه ونختار منه — مهمة 86 (26/12) كانت بتدوّر وهي واقفة على «بيانات الرواتب»
+async function payDisbTab(at) {
+  if (!PAYSITE()) return false;
+  if (!(await clickText('tab_main', /^(بيانات نموذج الاحتساب|بيانات النموذج)$/, { sel: '[role="tab"], .sapMITBFilter, .sapMITBItem', wait: 5000 }))) return false;
+  await settle(3000); return !!(await waitFor(async () => (await payDisb(at)).found, 8000));
+}
 async function payFill() {
   curPage = 'pay-emp'; const U = R.upload.emp = {}; const emps = (JOBD.pay && JOBD.pay.emps) || []; U.rows = emps.length;
   if (!emps.length) throw new Stop('no_payroll', '');
+  await payDisbTab('main');   // (V4.971) قبل فتح جدول الرواتب
   U.tab = await clickText('tab_emp', /العاملين|الموظفين|بيانات العاملين|بيانات الرواتب|الرواتب|Employees/i, { sel: '[role="tab"], .sapMITBFilter, .sapMITBItem', wait: 15000 });
   if (!U.tab) throw new Stop('no_tab', 'emp');
   const pick = async () => { const L = (await readTables()).filter((t) => t.cols.length >= 3); if (!L.length) return null; const sc = L.map((t) => ({ t, m: PM.mapColumns(t.cols) })).sort((a, b) => a.m.missing.length - b.m.missing.length || b.t.cols.length - a.t.cols.length); return sc[0]; };
@@ -1038,6 +1050,9 @@ async function payFill() {
   await waitFor(async () => (await empN(PAYT)) === emps.length, 15000);
   await payRecheck('upload');
   const D = await payDisb('form');   // (966) أو في النموذج بعد الرفع
+  if (String((JOBD.pay && JOBD.pay.disb) || '').trim() && (await payDisbTab('main2'))) {   // (V4.971) نتأكد إن الاختيار فضل بعد الرفع، ونرجع لجدول الرواتب للمراجعة
+    if (!(await clickText('tab_emp2', /^(بيانات الرواتب|بيانات العاملين)$/, { sel: '[role="tab"], .sapMITBFilter, .sapMITBItem', wait: 8000 }))) throw new Stop('no_tab', 'emp');
+    await waitFor(async () => (await empN(PAYT)) === emps.length, 10000); }
   if (!(JOBD.pay && String(JOBD.pay.disb || '').trim()) && D.found && D.en !== false && !D.cur && (D.opts || []).length) throw new Stop('disb_needed', String(D.opts.length));   // الموقع طالب نوع صرفية والإقرار من غيره ⇒ الخيارات في التقرير، من غير تحقق ولا حفظ
   if (JOBD.pay && String(JOBD.pay.disb || '').trim() && !D.found) throw new Stop('map_needed', 'disb:not-found');   // نوع الصرفية متحدد في الإقرار ومش لاقيين مكانه ⇒ وقف قبل التحقق/الحفظ
   step('upload_emp', true, { n: emps.length });
@@ -1167,6 +1182,9 @@ function buildReport() {
   out.rin = keep.rin; out.acct = keep.acct; out.leak_fixed = n; out.at = new Date(T0).toISOString();
   return out;
 }
+// (V4.971) وقفة «نوع الصرفية» كانت بتطلع برسالة «الأعمدة ما اتطابقتش» — مضللة
+const DISB_AR = { 'disb:not-found': 'خانة «نوع الصرفية» مش ظاهرة على نموذج الموقع', 'disb:none': '«نوع الصرفية» اللي في الإقرار مش موجود في خيارات الموقع', 'disb:ambiguous': '«نوع الصرفية» مطابق لأكتر من خيار على الموقع', 'disb:disabled': 'خانة «نوع الصرفية» مقفولة على الموقع' };
+const stopTxt = (stop, det) => (stop === 'map_needed' && DISB_AR[det] ? DISB_AR[det] + ' — ما اتحفظش حاجة على الموقع' : STOP_AR[stop] || stop);
 const STOP_AR = { login_failed: 'الدخول فشل — الموقع قال البيانات غلط', sso_blocked: 'الموقع قبل البيانات لكن الحارس منع خطوة استقبال الدخول — مش غلط في البيانات', login_unknown: 'الدخول ما كملش من غير رسالة من الموقع (حالة مش معروفة — مش بالضرورة البيانات)', login_action: 'الموقع طالب إجراء على الحساب (تغيير كلمة المرور/رمز)', period_not_found: 'الفترة مش موجودة في الالتزامات', already_filed: 'الإقرار متقدّم قبل كده للفترة دي — ما اتعملش حاجة',
   guard_blocked: 'الحارس منع طلب كتابة مش مسموح — وقف', confirm_danger: 'رسالة على الموقع مش رسالة حفظ مسودة (أو فيها تقديم/إرسال/اعتماد) — ما اتداسش عليها ووقف', no_tab: 'تبويب المبيعات/المشتريات مش ظاهر', no_upload_btn: 'زرار «تحميل» مش ظاهر', no_file_input: 'خانة اختيار الملف مش ظاهرة', no_rise_btn: 'زرار «تحميل» جوه نافذة «تحديد ملف» مش ظاهر',
   upload_rejected: 'الموقع رفض ملف الشيت (الترميز/الشكل) — وقف قبل التحقق', site_message: 'الموقع عرض رسالة بعد اختيار النموذج (تجديد الخدمة / أكتر من نموذج للفترة) — وقف من غير ضغط',
@@ -1190,12 +1208,12 @@ function summary(st, stop) {
     const pl = P.logout ? (P.logout.verified === 'yes' ? 'خرج من المرتبات ✓' : 'خروج المرتبات (' + (P.logout.verified || '?') + ')') : '';
     if (st === 'done') return ['دخل ✓', e.sso === 'carried' ? 'المرتبات: دخول موحّد ✓' : 'المرتبات: دخل ✓', 'اترفع ' + ((R.upload.emp && R.upload.emp.rows) || 0) + ' موظف' + (R.upload.emp && R.upload.emp.cleared ? ' (اتمسح ' + R.upload.emp.cleared + ' صف قديم)' : ''), P.disb && P.disb.chosen ? 'نوع الصرفية اتختار ✓' : '', R.upload.emp && R.upload.emp.fmt === 'site' ? 'بقالب الموقع (الأكواد)' : '',
       '«التحقق» ✓ (' + R.msgs.length + ' رسالة)', c.length ? (bad.length ? '⚠ مختلف: ' + bad.map((x) => x.ar).join('، ') : 'الإجماليات زي إقرارنا ✓') : 'الإجماليات ما اتقريتش', 'اتحفظت مسودة ✓' + (R.save.mode === 'update' ? ' (تعديل المسودة الموجودة)' : '') + ' وظاهرة في النماذج ✓', pl, lo, 'التقديم خطوتك على الموقع'].filter(Boolean).join(' · ');
-    return [(STOP_AR[stop] || stop) + (R.stop && R.stop.detail && stop !== 'already_filed' ? ' (' + String(R.stop.detail).slice(0, 40) + ')' : ''), R.login.st === 'ok' ? 'دخل ✓' : '', pl, lo].filter(Boolean).join(' · '); }
+    return [(stopTxt(stop, R.stop && R.stop.detail)) + (R.stop && R.stop.detail && stop !== 'already_filed' ? ' (' + String(R.stop.detail).slice(0, 40) + ')' : ''), R.login.st === 'ok' ? 'دخل ✓' : '', pl, lo].filter(Boolean).join(' · '); }
   const cs = (k, n) => { const c = R.cmp && R.cmp[k]; return c ? n + ' ' + c.ours.rows + ' صف / ' + c.ours.inv + ' فاتورة ' + (c.ok ? '✓ زي الموقع' : '⚠ مختلف عن الموقع') + (c.cleared ? ' (اتمسح ' + c.cleared + ' صف قديم)' : '') : ''; };
   if (st === 'done') return ['دخل ✓', cs('s', 'المبيعات'), cs('p', 'المشتريات'), '«التحقق» ✓ (' + R.msgs.length + ' رسالة)',
     R.sig && R.sig.on ? (R.sig.miss.length ? 'بيانات الموقّع ناقص منها ' + R.sig.miss.length : 'بيانات الموقّع اتكتبت ✓') : 'بيانات الموقّع مش متسجلة في البرنامج',
     'اتحفظت مسودة ✓' + (R.save.mode === 'update' ? ' (تعديل المسودة الموجودة)' : ''), lo, 'التقديم خطوتك على الموقع'].filter(Boolean).join(' · ');
-  return [(STOP_AR[stop] || stop) + (R.stop && R.stop.detail && stop !== 'already_filed' ? ' (' + String(R.stop.detail).slice(0, 40) + ')' : ''), R.login.st === 'ok' ? 'دخل ✓' : '', lo].filter(Boolean).join(' · ');
+  return [(stopTxt(stop, R.stop && R.stop.detail)) + (R.stop && R.stop.detail && stop !== 'already_filed' ? ' (' + String(R.stop.detail).slice(0, 40) + ')' : ''), R.login.st === 'ok' ? 'دخل ✓' : '', lo].filter(Boolean).join(' · ');
 }
 
 // ===== التشغيل =====
