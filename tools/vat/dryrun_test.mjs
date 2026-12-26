@@ -35,7 +35,7 @@ async function scenario(name, opts, check) {
   if (process.env.VAT_ONLY && !name.includes(process.env.VAT_ONLY)) return;
   console.log('▶ ' + name);
   const m = await startMock({ csv_s: CSV_S, csv_p: CSV_P, ...opts });
-  const r = await run(m.port, { ...(opts.explore && /^pay/.test(opts.mode || '') ? { VAT_DRY_PAYROLL: m.pay } : {}), ...(opts.env || {}) }, m.site);
+  const r = await run(m.port, { ...(opts.explore && (/^pay/.test(opts.mode || '') || opts.paySso) ? { VAT_DRY_PAYROLL: m.pay } : {}), ...(opts.env || {}) }, m.site);
   await m.close();
   const f = m.st.done || {}, rep = f.p_report || {};
   if (process.env.VAT_DEBUG) console.log(r.out, JSON.stringify(rep, null, 1).slice(0, 6000));
@@ -73,6 +73,16 @@ async function scenario(name, opts, check) {
     ok(/دخل ✓ · موقع الإقرارات: \d+ شاشة/.test(f.p_sum) && /مفيش أي كتابة ✓/.test(f.p_sum), 'الملخص: ' + f.p_sum);
     ok(JSON.stringify(rep).length < 180000 && !/"pw"|"password":"/.test(JSON.stringify(rep)), 'التقرير ≤180KB ومن غير أسرار');
     ok(rep.logout.verified === 'yes' && /خرج ✓/.test(f.p_sum), 'خرج (' + rep.logout.verified + ')');
+  });
+  // (963 · 860) explore + deep (من opts المهمة) + منظومة المرتبات بدخول موحّد ⇒ التجميعات في التقرير + الملخص · الدخول ms = الدخول فعلاً · قراءة بس
+  await scenario('explore deep: obligations/balances/alerts + payroll KPIs ⇒ report', { mode: 'ok', explore: true, deep: true, paySso: true }, ({ st, rep, f }) => {
+    const X = rep.explore || {}, S = (X.portals && X.portals.site) || {}, Y = (X.portals && X.portals.pay) || {}, g = (S.deep && S.deep.agg) || {}, gy = (Y.deep && Y.deep.agg) || {};
+    ok(f.p_st === 'done' && rep.result === 'explored' && X.deep === true && X.catalog === false, f.p_st + ':' + f.p_stop + ' deep=' + X.deep);
+    ok(g.obligations && g.obligations.open === 2 && g.balances && g.balances.n === 2 && g.alerts && g.alerts.n === 2 && gy.kpi && gy.forms, 'التجميعات في التقرير ' + Object.keys(g).join(',') + ' | ' + Object.keys(gy).join(','));
+    ok(/عميق \(الإقرارات\): التزامات مفتوحة 2 \(متأخر 2\)/.test(f.p_sum) && /عميق \(المرتبات\): /.test(f.p_sum) && /منظومة المرتبات: دخول موحّد ✓/.test(f.p_sum), 'الملخص: ' + f.p_sum);
+    ok(rep.login.ms > 0 && rep.login.ms < rep.login.site_ms && S.tm && S.tm.deep >= 0, '(963) login.ms = الدخول بس ' + rep.login.ms + ' من ' + rep.login.site_ms);
+    ok(st.writes.every((w) => w.ent === 'UnlockObjects') && st.violations.length === 0 && rep.logout.verified === 'yes' && st.payLogoff === 1, 'ولا كتابة + خروج من الاتنين');
+    ok(JSON.stringify(rep).length < 180000 && ![SECRET.company, SECRET.ca, SECRET.acct].some((v) => JSON.stringify(rep).includes(v)), 'التقرير ≤180KB ومن غير اسم المنشأة/أرقام الحسابات');
   });
   // (962) منظومة المرتبات: الدخول الموحّد ما اتنقلش والموقع رفض ⇒ المهمة بتقف login_failed/login_action (البوابة تحسب المحاولة) مش «نجاح» · موقع الإقرارات نفسه اتقري وخرج
   for (const [md, stop, rx] of [['paybad', 'login_failed', /Invalid username/], ['paylock', 'login_action', /Account is disabled/]]) await scenario(md + ': payroll SSO not carried + login refused ⇒ ' + stop, { mode: md, explore: true, env: {} }, ({ st, rep, f, m }) => {

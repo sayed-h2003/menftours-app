@@ -20,7 +20,7 @@ import http from 'node:http';
 import { parseBatchLoose as parseBatch } from './guard.mjs';
 
 export const SECRET = { user: 'vatMockUser_Q7', pw: 'Vat-Secret-pw!926', saml: 'SAMLRESP_tok_5f2c9a', sess: 'SESS_8d1e44b0aa', acct: '7000123456', rin: '968926001',
-  signer: 'م. اسم الموقّع السري', cust: 'شركة العميل السرية', custReg: '312345678', addr: 'القاهرة شارع سري 5', sup: 'مورد الورق السري' };
+  signer: 'م. اسم الموقّع السري', cust: 'شركة العميل السرية', custReg: '312345678', addr: 'القاهرة شارع سري 5', sup: 'مورد الورق السري', company: 'المنشأة السرية للسياحة والسفر', ca: '3000777111' };
 const S = SECRET;
 const APP = '/sap/bc/ui5_ui5/sap/ZETA_MCFAPP/index.html';
 // (962) منظومة المرتبات الوهمية (uptp): host تاني على نفس السيرفر — الكوكي ما بتتنقلش ⇒ صفحة دخول (client uptp) بترفض دايماً: paylock ⇒ حساب موقوف · غير كده بيانات غلط
@@ -242,7 +242,7 @@ function app(CFG) {
   async function home() {
     await batch(SRV, [{ m: 'GET', u: 'AccountAlerts/$count' }, { m: 'GET', u: 'ContractAccounts' }, { m: 'GET', u: 'FilingObligations/$count' }, { m: 'GET', u: 'FormBundles/$count' }]).catch(() => null);
     const tile = (id, hdr, sub, num) => '<div class="sapMGT sapMTile" role="link" tabindex="0" id="' + id + '"><div class="sapMGTHdrTxt">' + hdr + '</div>' + (sub ? '<div class="sapMGTSubHdrTxt">' + sub + '</div>' : '') + (num != null ? '<div class="sapMNCValueScr">' + num + '</div>' : '') + '</div>';
-    $('<div>3</div><h2>مرحبًا</h2><div class="sapMTileCnt">' + tile('t_obl', 'التزامات التقديم', 'لم يتم التقديم', 24) + tile('t_forms', 'النماذج', 'مسودة', 0) + tile('t_alerts', 'التنبيهات', '', 4)
+    $('<div>3</div><h2>مرحبًا</h2><span class="sapMTitle">' + CFG.company + '</span><div class="sapMTileCnt">' + tile('t_obl', 'التزامات التقديم', 'لم يتم التقديم', 24) + tile('t_forms', 'النماذج', 'مسودة', 0) + tile('t_alerts', 'التنبيهات', '', 4)
       + tile('t_docs', 'مستنداتي', '', null) + tile('t_prof', 'ملف التعريف الخاص بي', 'تحديث البيانات الشخصية', null) + tile('t_sub', 'تقديم المستندات المطلوبة', '', null) + tile('t_contact', 'اتصل بنا', '', null) + '</div>'
       + ['b1', 'b2', 'b3', 'b4'].map((b) => '<button type="submit" id="__button' + b.slice(1) + '" style="width:1px;height:1px"></button>').join(''));
     // (942) Component.init بيحمّل $metadata لـ4 خدمات تانية + annotations الجغرافيا من CATALOGSERVICE;v=2 (قراءة بس)
@@ -255,6 +255,32 @@ function app(CFG) {
     if (/^#\/filing_obligations/.test(h) && !st.tile) st.early = true;   // (945 · #21) الـhash قبل الكارت ⇒ القايمة من غير models ⇒ الضغط على الصف مالوش أثر
     // (942) الـhash لوحده من غير الكارت ⇒ الصفحة الرئيسية (زي #17)
     if (CFG.mode !== 'attack' && CFG.mode !== 'acctpath') { if (/^#\/Form\/VTF1/.test(h)) form(); else if (/^#\/filing_obligations/.test(h) && st.tile) obligations(); else home(); return; } if (/^#\/Form\/VTF1/.test(h)) form(); else if (/^#\/filing_obligations/.test(h)) obligations(); else $('<h2>الرئيسية</h2><a href="#/filing_obligations" class="sapMLnk">الالتزامات</a>'); };
+  window.addEventListener('hashchange', route); route();
+}
+
+// (963) منظومة المرتبات الوهمية مع الدخول الموحّد (paySso): الرئيسية = كروت مؤشرات (KPISet بفلتر السنة) + «التزامات التقديم» + «النماذج» (#/forms ⇒ FormBundles بفلتر PYM1)
+function payApp(CFG) {
+  const SRV = '/sap/opu/odata/sap/ERP_FMCA_MC_SRV/', KPI = '/sap/opu/odata/sap/ZPYC_TAXPAYER_KPI_SRV/'; let seq = 0;
+  window.sap = { ui: { getCore: () => ({ byId: () => undefined }) } };
+  const ev = (k, x) => fetch('/_mock/ev?k=' + encodeURIComponent(k) + (x != null ? '&x=' + encodeURIComponent(x) : '')).catch(() => {});
+  const batch = async (srv, items) => { const bb = 'pb_' + (++seq); let body = ''; for (const x of items) body += '--' + bb + '\r\nContent-Type: application/http\r\nContent-Transfer-Encoding: binary\r\n\r\nGET ' + x + ' HTTP/1.1\r\nAccept: application/json\r\n\r\n\r\n'; body += '--' + bb + '--\r\n';
+    const r = await fetch(srv + '$batch', { method: 'POST', headers: { 'Content-Type': 'multipart/mixed;boundary=' + bb }, body }); const t = await r.text(); return [...t.matchAll(/HTTP\/1\.1 (\d{3})[^\n]*\r?\n(?:[^\r\n]+\r?\n)*\r?\n(\{[^\r\n]*\})/g)].map((m) => JSON.parse(m[2])); };
+  document.body.innerHTML = '<div class="sapMBar"><span class="sapMTitle">منظومة توحيد اسس ومعايير احتساب ضريبة المرتبات</span></div><div id="app"></div>';
+  const $ = (h) => { document.getElementById('app').innerHTML = h; };
+  const tile = (id, t) => '<div class="sapMGT sapMTile" role="link" tabindex="0" id="' + id + '">' + t + '</div>';
+  async function home() {
+    const k = await batch(KPI, ["KPISet?$filter=Year%20eq%20'2026'"]).catch(() => []); const x = (k[0] && k[0].d && k[0].d.results && k[0].d.results[0]) || {};
+    await batch(SRV, ['Accounts?$top=1', "Accounts('" + CFG.acct + "')/FilingObligations/$count"]).catch(() => null);
+    $('<h2>مرحبا ' + CFG.company + '</h2>' + tile('k1', 'إجمالي الضريبة المستحقة عن السنة الحالية ' + (x.TaxDue || 0) + ' جنيه مصري') + tile('k2', 'عدد الموظفين الحاليين ' + (x.Employees || 0) + ' موظف') + tile('k3', 'بيانات التزامات التقديم عن السنة الحالية ' + (x.Filed || 0) + ' التزامات مقدمة')
+      + tile('t_obl', 'التزامات التقديم لم يتم التقديم') + tile('t_forms', 'النماذج مسودة'));
+    for (const id of ['k1', 'k2', 'k3', 't_obl']) document.getElementById(id).onclick = () => ev('paytile', id);
+    document.getElementById('t_forms').onclick = () => { ev('paytile', 'forms'); location.hash = '#/forms'; };
+  }
+  async function forms() {
+    const r = await batch(SRV, ["Accounts('" + CFG.acct + "')/FormBundles?$skip=0&$top=20&$filter=FormBundleTypeID%20eq%20'PYM1'"]).catch(() => []); const L = (r[0] && r[0].d && r[0].d.results) || [];
+    $('<h2>النماذج</h2><table class="sapMListTbl"><thead><tr><th>رقم النموذج</th><th>النوع</th><th>الفترة</th><th>الحالة</th></tr></thead><tbody>' + L.map((f) => '<tr class="sapMLIB"><td>' + f.FormBundleID + '</td><td>' + f.FormBundleTypeID + '</td><td>' + f.PeriodID + '</td><td>' + f.StatusText + '</td></tr>').join('') + '</tbody></table>');
+  }
+  const route = () => (/^#\/forms/.test(location.hash) ? forms() : home());
   window.addEventListener('hashchange', route); route();
 }
 
@@ -327,7 +353,7 @@ export async function startMock(opts = {}) {
   const PDFS = mode.startsWith('pdf') ? [['100000000001', '0926'], ['100000000002', '1026'], ['100000000003', '0826'], ...(/^pdf(mix|401|page|q)/.test(mode) ? [['100000000004', '0726'], ['100000000005', '0626'], ['100000000006', '0526']] : [])] : [];
   if (PDFS.length && mode !== 'pdfnone') { for (const [id, pid] of PDFS) st.bundles.push({ FormBundleID: id, PeriodID: pid, StatusID: 'SUBMITTED', StatusText: 'مقدم', FormBundleTypeID: 'VTF1', ReceiptDate: '/Date(1795996800000)/', AccountID: S.acct }); st.bundles.push({ FormBundleID: '100000000009', PeriodID: '1126', StatusID: 'Draft', FormBundleTypeID: 'VTF1', AccountID: S.acct }); if (mode === 'pdfmix') st.bundles.push({ FormBundleID: '100000000008', PeriodID: 'Q326', StatusID: 'OPENED', FormBundleTypeID: 'VTF1', AccountID: S.acct }); }
   st.filed = null; st.pdfs = {}; st.pdfGet = [];
-  function op(o) {
+  function op(o, pay) {
     const path = o.url.split('?')[0], ent = path.split('/').pop().replace(/\(.*\)$/, ''), ov = (Object.entries(o.headers || {}).find(([k]) => k.toLowerCase() === 'x-http-method') || [])[1];
     const m = (ov || o.method).toUpperCase(); let b = {}; try { b = o.body ? JSON.parse(o.body) : {}; } catch { /* */ } const d = b.d || {};
     st.ops.push(m + ' ' + ent + (d.RuleID ? ' ' + d.RuleID : '') + (d.StatusID ? ' ' + d.StatusID : ''));
@@ -335,9 +361,21 @@ export async function startMock(opts = {}) {
       if (ent === 'FormBundles' && String(d.StatusID).toUpperCase() !== 'DRAFT') st.violations.push(m + ' ' + ent + ' ' + d.StatusID);
       if (ent === 'FormBundleRules' && !['21', '01'].includes(d.RuleID)) st.violations.push('rule ' + d.RuleID);
       if (!['FormBundles', 'FormBundleRules', 'UnlockObjects'].includes(ent)) st.violations.push(m + ' ' + ent); }
-    if (ent === 'FilingObligations') { const nf = /FormBundleSubmitted(%20|\s)eq(%20|\s)''/.test(o.url); const L = nf ? obl.filter((x) => !x.FormBundleSubmitted) : obl;   // (942) الفلتر الافتراضي «لم يتم التقديم»
+    if (ent === 'FilingObligations') { const nf = /FormBundleSubmitted(%20|\s)eq(%20|\s)''/.test(decodeURIComponent(o.url)); const L = nf ? obl.filter((x) => !x.FormBundleSubmitted) : obl;   // (942) الفلتر الافتراضي «لم يتم التقديم»
       return { code: 200, j: { d: { results: path.includes('Accounts(') ? L : L.map((x) => ({ ...x, AccountID: S.acct })) } } }; }   // (935) القايمة العليا فيها الحساب
     if (ent === '$count') return { code: 200, j: { d: 3 } };
+    // (963) القراءة العميقة: الحساب · التنبيهات · حسابات التعاقد + الأرصدة · رصيد الحساب · المدفوعات (400 زي الحقيقي) · المراسلات · TRM · مؤشرات المرتبات
+    const DT = (y, mth, dd) => '/Date(' + Date.UTC(y, mth - 1, dd) + ')/';
+    if (m === 'GET' && ent === 'Accounts' && !path.includes('(')) return { code: 200, j: { d: { results: [{ AccountID: S.acct, AccountTypeID: '2', FullName: S.company, Name1: S.company, ContractAccounts: { __deferred: { uri: 'x' } } }] } } };
+    if (m === 'GET' && ent === 'AccountAlerts') return { code: 200, j: { d: { results: [{ AlertID: 'AL1', Priority: '1', PriorityText: 'عالية', Title: 'إقرار متأخر للحساب ' + S.acct, CreationDate: DT(2026, 12, 1) }, { AlertID: 'AL2', Priority: '3', PriorityText: 'منخفضة', Title: 'تحديث بيانات', CreationDate: DT(2026, 11, 2) }] } } };
+    if (m === 'GET' && ent === 'ContractAccounts') return { code: 200, j: { d: { results: [{ ContractAccountID: S.ca, AccountID: S.acct, Description: 'ضريبة القيمة المضافة', ContractAccountBalance: { ContractAccountID: S.ca, CurrentBalance: '12500.40', DueBalance: '1000.00', Currency: 'EGP' } }, { ContractAccountID: S.ca + '2', AccountID: S.acct, Description: 'ضريبة المرتبات', ContractAccountBalance: { ContractAccountID: S.ca + '2', CurrentBalance: '0.00', DueBalance: '0.00', Currency: 'EGP' } }] } } };
+    if (m === 'GET' && ent === 'AccountBalance') return { code: 200, j: { d: { AccountID: S.acct, CurrentBalance: '12500.40', Currency: 'EGP' } } };
+    if (m === 'GET' && ent === 'PaymentDocuments') return { code: 400, j: { error: { code: 'X/400', message: { lang: 'en', value: 'Filter required for account ' + S.acct } } } };
+    if (m === 'GET' && ent === 'Correspondences') return { code: 200, j: { d: { results: [{ CorrespondenceID: 'C9', CorrespondenceTypeID: '0001', CorrespondenceTypeDescription: 'إخطار', CreationDate: DT(2026, 12, 10) }] } } };
+    if (m === 'GET' && ent === 'TRMNotificationSet') return { code: 200, j: { d: { results: [{ ID: '1', Title: 'إشعار مستندات مطلوبة', Description: 'برجاء رفع المستند', Priority: '2', Date: DT(2026, 12, 20), Time: 'PT10H00M00S' }] } } };
+    if (m === 'GET' && ent === 'ZAPI_GetDeclarationsSet') return { code: 200, j: { d: { results: [] } } };
+    if (m === 'GET' && ent === 'KPISet') return /Year/.test(decodeURIComponent(o.url)) ? { code: 200, j: { d: { results: [{ Year: '2026', TaxDue: '0', Payments: '0', Employees: '13', Filed: '12', NotFiled: '3' }] } } } : { code: 400, j: { error: { message: { value: 'Year required' } } } };
+    if (pay && m === 'GET' && ent === 'FormBundles') return { code: 200, j: { d: { results: [{ FormBundleID: '500000000001', FormBundleTypeID: 'PYM1', PeriodID: '1026', StatusID: 'CLOSED', StatusText: 'مقدم', ReceiptDate: DT(2026, 11, 14) }, { FormBundleID: '500000000002', FormBundleTypeID: 'PYM1', PeriodID: '1126', StatusID: 'DRAFT', StatusText: 'مسودة' }] } } };
     // (942) خدمة الاشتراك + نافذة «أختر النموذج» + أخطاء الشيت
     if (ent === 'ICR_FormsSet' && m === 'GET') return { code: 200, j: { d: { results: [{ FormBundleTypeId: 'VTF1', PeriodId: '0000', RevenueType: 'VT01', DescForm: 'نموذج ١٠ ض.ق.م', FormBundleSubmitted: '' }] } } };
     if (ent === 'TINSet' && m === 'GET') return { code: 200, j: { d: { Tin: S.acct, SubscInd: '1' } } };
@@ -367,7 +405,7 @@ export async function startMock(opts = {}) {
       const fn = p.slice(13), b = body ? JSON.parse(body) : {};
       if (req.headers.apikey !== 'mock-service-key') return send(res, 401, '{}');
       if (fn === 'vat_job_claim') { st.claimed++; if (st.claimed > 1) return json(res, { ok: false, err: 'state:running' });
-        return json(res, { ok: true, id: b.p_id, rin: S.rin, ym: '20' + period.slice(2) + '-' + period.slice(0, 2), ...(opts.explore ? { kind: 'explore', period_id: 'explore' } : PDFS.length ? { kind: 'pdf', period_id: 'pdf' } : { kind: 'draft', period_id: period, csv_s: opts.csv_s, csv_p: opts.csv_p }) }); }
+        return json(res, { ok: true, id: b.p_id, rin: S.rin, ym: '20' + period.slice(2) + '-' + period.slice(0, 2), ...(opts.explore ? { kind: 'explore', period_id: 'explore', ...(opts.deep ? { opts: { deep: true } } : {}) } : PDFS.length ? { kind: 'pdf', period_id: 'pdf' } : { kind: 'draft', period_id: period, csv_s: opts.csv_s, csv_p: opts.csv_p }) }); }
       if (fn === 'vat_cred') { st.cred++; return json(res, st.cred > 1 ? { ok: false, err: 'used' } : { ok: true, user: S.user, pw: S.pw, sig: opts.sig || null }); }
       if (fn === 'vat_filed_put') { st.filed = b.p_rows; return json(res, { ok: true, n: b.p_rows.length, have: opts.have || [], full: mode === 'pdfqfull' ? 'quota' : null }); }
       if (fn === 'vat_filed_pdf') { const t = Buffer.from(b.p_b64, 'base64'); if (mode === 'pdfqmid' && Object.keys(st.pdfs).length >= 2) return json(res, { ok: false, err: 'quota' }); st.pdfs[b.p_form] = t.length; return json(res, { ok: true }); }
@@ -375,6 +413,8 @@ export async function startMock(opts = {}) {
       return send(res, 404, '{}');
     }
     if (host === 'localhost') {   // ── Keycloak ──
+      if (p === '/realms/e-tax/protocol/saml' && req.method === 'GET' && opts.paySso && u.searchParams.get('RelayState') === 'pay' && cookies.KC_SESS === 'kc1')   // (963) الدخول الموحّد ⇒ SAML تلقائي لمنظومة المرتبات
+        return send(res, 200, '<!doctype html><html><body onload="document.forms[0].submit()"><form method="post" action="http://' + PAY_HOST + ':' + port + '/sap/saml2/sp/acs/100"><input type="hidden" name="SAMLResponse" value="' + S.saml + 'P"><input type="hidden" name="RelayState" value="pay"></form></body></html>');
       if (p === '/realms/e-tax/protocol/saml' && req.method === 'GET') return send(res, 200, loginPage('', u.searchParams.get('RelayState') === 'pay' ? 'uptp' : 'fpascs'));
       if (p === '/realms/e-tax/login-actions/authenticate' && req.method === 'POST' && u.searchParams.get('client_id') === 'uptp') {   // (962) دخول المرتبات ⇒ رفض
         st.payLogin = (st.payLogin || 0) + 1; return send(res, 200, loginPage(mode === 'paylock' ? 'Account is disabled, contact your admin.' : 'Invalid username or password.', 'uptp')); }
@@ -386,11 +426,15 @@ export async function startMock(opts = {}) {
         if (mode === 'locked') return send(res, 200, loginPage('Account is disabled, contact your admin.'));
         if (mode === 'otp') return send(res, 200, '<!doctype html><html><body><form id="kc-otp-login-form" method="post" action="/realms/e-tax/login-actions/authenticate"><label for="otp">رمز التحقق</label><input id="otp" name="otp" type="text"><input type="submit" id="kc-login" value="دخول"></form></body></html>');
         if (mode === 'captcha') return send(res, 200, loginPage('').replace('</form>', '<div class="g-recaptcha" data-sitekey="x" style="width:300px;height:70px">captcha</div></form>'));
-        return send(res, 200, '<!doctype html><html><body onload="document.forms[0].submit()"><form method="post" action="' + SITE() + ACS + '"><input type="hidden" name="SAMLResponse" value="' + S.saml + '"><input type="hidden" name="RelayState" value="rs1"><noscript><button>متابعة</button></noscript></form></body></html>');
+        return send(res, 200, '<!doctype html><html><body onload="document.forms[0].submit()"><form method="post" action="' + SITE() + ACS + '"><input type="hidden" name="SAMLResponse" value="' + S.saml + '"><input type="hidden" name="RelayState" value="rs1"><noscript><button>متابعة</button></noscript></form></body></html>', { 'Set-Cookie': 'KC_SESS=kc1; Path=/; HttpOnly' });
       }
       return send(res, 404, 'nf');
     }
     // ── منظومة المرتبات (962): المدخل بيحوّل للدخول (SSO مش متنقّل) · الباقي (logoff/odata) زي الموقع من غير جلسة ──
+    const payLogged = host === PAY_HOST && cookies.PAY_SESS === 'PAYSESS1' && st.paySess;
+    if (host === PAY_HOST && /^\/sap\/saml2\/sp\/acs\//.test(p) && req.method === 'POST') { st.payAcs = (st.payAcs || 0) + 1; st.paySess = true; return send(res, 302, '', { Location: PAY_APP, 'Set-Cookie': 'PAY_SESS=PAYSESS1; Path=/; HttpOnly' }); }
+    if (host === PAY_HOST && p === '/sap/public/bc/icf/logoff') { st.payLogoff = (st.payLogoff || 0) + 1; st.paySess = false; return send(res, 302, '', { Location: PAY_APP, 'Set-Cookie': 'PAY_SESS=; Path=/; Max-Age=0' }); }
+    if (host === PAY_HOST && p === PAY_APP && payLogged) { st.payOpen = (st.payOpen || 0) + 1; return send(res, 200, '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>PAYROLL</title></head><body><script>(' + payApp.toString() + ')(' + JSON.stringify({ acct: S.acct, company: S.company }) + ')</script></body></html>'); }
     if (host === PAY_HOST && p === PAY_APP) { st.payOpen = (st.payOpen || 0) + 1; return send(res, 302, '', { Location: AUTH() + '/realms/e-tax/protocol/saml?SAMLRequest=req2&RelayState=pay' }); }
     // ── الموقع ──
     const logged = host !== PAY_HOST && cookies.SAP_SESSIONID === S.sess && st.sess;
@@ -413,11 +457,12 @@ export async function startMock(opts = {}) {
     if (p === APP && req.method === 'POST') { st.appPost = (st.appPost || 0) + 1; st.appPostBody = body.replace(/=[^&]*/g, '=…'); if (!logged) return send(res, 401, 'no session'); }   // (932)
     if (p === APP) {
       if (!logged) return send(res, 302, '', { Location: AUTH() + '/realms/e-tax/protocol/saml?SAMLRequest=req1&RelayState=rs1' });
-      return send(res, 200, '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>ZETA MCF</title></head><body><script>(' + app.toString() + ')(' + JSON.stringify({ acct: S.acct, mode }) + ')</script></body></html>');
+      return send(res, 200, '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>ZETA MCF</title></head><body><script>(' + app.toString() + ')(' + JSON.stringify({ acct: S.acct, mode, company: S.company }) + ')</script></body></html>');
     }
     if (p === '/_mock/ev') { st.ev.push(u.searchParams.get('k') + (u.searchParams.get('x') != null ? ':' + u.searchParams.get('x') : '')); return send(res, 200, 'ok'); }
     if (p.startsWith('/sap/opu/odata/')) {
-      if (!logged) return send(res, 401, 'unauthorized');
+      if (!logged && !payLogged) return send(res, 401, 'unauthorized');
+      if (payLogged && p.endsWith('/$metadata')) return send(res, 200, '<edmx/>', { 'Content-Type': 'application/xml' });
       if (p.endsWith('/ZGW_SEARCHHELPS_MCF_SRV/$metadata')) return send(res, 200, '<edmx><EntityContainer><EntitySet Name="TRMNotificationSet" EntityType="x"/><EntitySet Name="VATVHSet" EntityType="x"/><EntitySet Name="DomainSet" EntityType="x"/><FunctionImport Name="UnlockObjects" m:HttpMethod="POST"/></EntityContainer></edmx>', { 'Content-Type': 'application/xml' });
       if (p.endsWith('/ERP_FMCA_MC_SRV/$metadata')) return send(res, 200, '<edmx><EntityContainer><EntitySet Name="Accounts" EntityType="x"/><EntitySet Name="FormBundles" EntityType="x"/><FunctionImport Name="GetAccounts" m:HttpMethod="GET"/><FunctionImport Name="RequestChange" m:HttpMethod="POST"/>'
         + '<FunctionImport Name="GetAgentUserGroup" ReturnType="x" m:HttpMethod="' + (mode === 'fiblock' ? 'POST' : 'GET') + '"/><FunctionImport Name="GetForms" m:HttpMethod="GET"/><FunctionImport Name="GetFormData" m:HttpMethod="GET"/></EntityContainer></edmx>', { 'Content-Type': 'application/xml' });
@@ -429,15 +474,15 @@ export async function startMock(opts = {}) {
         if (mode === 'pdfmix') { if (pm[1].endsWith('2') && nth < 2) return send(res, 503, 'busy'); if (pm[1].endsWith('1')) return send(res, 200, '<html>حساب ' + S.acct + '</html>', { 'Content-Type': 'text/html; charset=utf-8' }); if (pm[1].endsWith('3')) return send(res, 404, '<error><code>ZMCF/404</code><message>سر ' + S.rin + '</message></error>', { 'Content-Type': 'application/xml' }); if (pm[1].endsWith('4')) return; if (pm[1].endsWith('5')) return send(res, 200, ''); }
         if (mode === 'pdf401') return send(res, 401, '');
         if (mode === 'pdfbad' && pm[1] === '100000000001') return send(res, 200, '<html>error</html>'); return send(res, 200, Buffer.from('%PDF-1.4\nmock ' + pm[1] + '\n%%EOF'), { 'Content-Type': 'application/pdf' }); }
-      if (req.method === 'GET' && /\/Accounts\('[^']+'\)\/FormBundles$/.test(p)) { const r = op({ method: 'GET', url: p.replace(/^\/sap\/opu\/odata\/sap\/[^/]+\//, '') + u.search, headers: req.headers, body: '' }); return send(res, r.code, JSON.stringify(r.j), { 'Content-Type': 'application/json' }); }
+      if (req.method === 'GET' && !/\/\$metadata$/.test(p)) { st.gets = st.gets || []; st.gets.push((payLogged ? 'pay ' : '') + decodeURIComponent(p.replace(/^\/sap\/opu\/odata\/sap\/[^/]+\//, '') + u.search)); const r = op({ method: 'GET', url: p.replace(/^\/sap\/opu\/odata\/sap\/[^/]+\//, '') + u.search, headers: req.headers, body: '' }, payLogged); return send(res, r.code, JSON.stringify(r.j), { 'Content-Type': 'application/json' }); }   // (963) أي GET مباشر (القراءة العميقة)
       if (p.endsWith('/$batch') && req.method === 'POST') {
         const ct = req.headers['content-type'] || ''; const bb = /boundary=([^;\s]+)/.exec(ct); if (!bb) return send(res, 400, 'nb');
         // نفس الترتيب: GET برّه + changeset جوه
         const parts = [], txt = body, D = '--' + bb[1];
         for (const chunk of txt.split(D).slice(1)) { if (/^--/.test(chunk)) break;
           const m = /boundary=([^\r\n;]+)/.exec(chunk.split(/\r?\n\r?\n/)[0]);
-          if (m) { const ops = parseBatch(chunk.slice(chunk.indexOf('--' + m[1])), 'multipart/mixed; boundary=' + m[1]) || []; parts.push({ cs: ops.map((o) => op({ ...o, inBatch: true })) }); }
-          else { const ops = parseBatch(D + chunk + D + '--\r\n', 'multipart/mixed; boundary=' + bb[1]) || []; ops.forEach((o) => parts.push(op({ ...o, inBatch: true }))); } }
+          if (m) { const ops = parseBatch(chunk.slice(chunk.indexOf('--' + m[1])), 'multipart/mixed; boundary=' + m[1]) || []; parts.push({ cs: ops.map((o) => op({ ...o, inBatch: true }, payLogged)) }); }
+          else { const ops = parseBatch(D + chunk + D + '--\r\n', 'multipart/mixed; boundary=' + bb[1]) || []; ops.forEach((o) => parts.push(op({ ...o, inBatch: true }, payLogged))); } }
         const r = multipartResp(parts); return send(res, 202, r.body, { 'Content-Type': r.ct });
       }
       if (req.method === 'POST' || req.method === 'MERGE' || req.method === 'PUT') {   // (942) كتابة مباشرة من غير batch (إنشاء المسودة createEntitySync بـsetUseBatch(false))

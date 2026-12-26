@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V4.962  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V4.963  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -16678,7 +16678,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "4.962";
+var CLIENT_APP_VERSION = "4.963";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -78810,38 +78810,74 @@ function einvVcrHtml_() {
 /* ───── (V4.962 · 856) 🗺 «استكشاف المواقع (قراءة فقط)» — المدير بس: مهمة vat_jobs kind=explore لكل شركة (vat_explore_req ⇒ bm kind vat ⇒ vat-return.yml ⇒ portal_explore.mjs):
    يدخل بحساب الشركة ويقرا بنية موقع الإقرارات + منظومة المرتبات (uptp) ويخرج — من غير أي كتابة. «كل الشركات» بتشغّلها ورا بعض (مش بالتوازي — نفس مستخدم Keycloak ممكن يكون مشترك).
    التقرير (الخريطة من غير قيم) في vat_jobs.report ⇒ زرار «⬇ JSON» بيحفظه. الإيقاف: localStorage.v962_off_vatexplore='1' · p2 'vat_explore'. ───── */
-var EIVXP = { busy: false, q: [], cur: null, last: {}, poll: null };
+var EIVXP = { busy: false, q: [], cur: null, last: {}, poll: null, deep: false };   // (V4.963 · 860) deep: «عميق» ⇒ قراءة الالتزامات/الأرصدة/التنبيهات (GET بس) + عرض التجميعات تحت الزرار
 function einvVxOn_() { try { return einvVcrOn_() && localStorage.getItem('v962_off_vatexplore') !== '1'; } catch (e) { return false; } }
 function einvVxHtml_(rows, dis) {
   if (!einvVxOn_()) return ''; var T = einvT_, E = einvE_, ok = rows.filter(function (r) { return r.in_cos !== false && r.has_user && r.has_pw; });
   if (!ok.length) return '';
   var h = '<div class="mt-2 small" id="einvVx"><b>🗺 ' + T('استكشاف المواقع (قراءة فقط)', 'Explore the portals (read-only)') + '</b> <span class="text-muted">' + T('— يدخل بحساب الشركة ويقرأ بنية موقع الإقرارات ومنظومة ضريبة المرتبات (الشاشات، الجداول، الخدمات) ويخرج، بلا أي كتابة. التقرير يُحفظ في المهمة.', '— logs in with the company account, reads the structure of the returns site and the payroll tax system (screens, tables, services) and logs out, without writing anything. The report is saved on the job.') + '</span><div class="d-flex flex-wrap gap-1 align-items-center mt-1">';
   ok.forEach(function (r) { var k = E(r.rin), L = EIVXP.last[r.rin]; h += '<button type="button" class="btn btn-sm btn-outline-secondary py-0" data-vx="' + k + '" onclick="einvVxGo_([this.getAttribute(\'data-vx\')])"' + (dis || EIVXP.busy ? ' disabled' : '') + '>🗺 ' + E(String(r.nm || r.rin).slice(0, 30)) + '</button>' +
-    (L ? '<span class="einv-mut">' + (L.status === 'done' ? '✓ ' : L.status === 'failed' ? '✖ ' : '⏳ ') + E(String(L.summary || L.stop || L.status || '').slice(0, 140)) + (L.report ? ' <button type="button" class="btn btn-sm btn-link p-0" onclick="einvVxDl_(\'' + k + '\')">⬇ JSON</button>' : '') + '</span>' : ''); });
+    (L ? '<span class="einv-mut">' + (L.status === 'done' ? '✓ ' : L.status === 'failed' ? '✖ ' : '⏳ ') + E(String(L.summary || L.stop || L.status || '').slice(0, 400)) + (L.note ? ' · ' + E(L.note) : '') + (L.report ? ' <button type="button" class="btn btn-sm btn-link p-0" onclick="einvVxDl_(\'' + k + '\')">⬇ JSON</button>' : '') + '</span>' : ''); });
   if (ok.length > 1) h += '<button type="button" class="btn btn-sm btn-outline-primary py-0" onclick="einvVxGo_(' + E(JSON.stringify(ok.map(function (r) { return r.rin; }))) + ')"' + (dis || EIVXP.busy ? ' disabled' : '') + '>🗺 ' + T('كل الشركات (واحدة تلو الأخرى)', 'All companies (one after another)') + '</button>';
-  return h + (EIVXP.cur ? '<span class="einv-mut">⏳ ' + T('جارٍ: ', 'Running: ') + E(EIVXP.cur) + '</span>' : '') + '</div></div>';
+  if (einvVxDeepOn_()) h += '<label class="small ms-1" style="cursor:pointer"><input type="checkbox" class="form-check-input me-1" id="einvVxDeep" onchange="EIVXP.deep=this.checked"' + (EIVXP.deep ? ' checked' : '') + (dis || EIVXP.busy ? ' disabled' : '') + '>' + T('عميق (قراءة الالتزامات والأرصدة والتنبيهات)', 'Deep (read obligations, balances and alerts)') + '</label>';
+  h += (EIVXP.cur ? '<span class="einv-mut">⏳ ' + T('جارٍ: ', 'Running: ') + E(EIVXP.cur) + '</span>' : '') + '</div>';
+  ok.forEach(function (r) { var L = EIVXP.last[r.rin]; if (L && L.report) h += einvVxDeepHtml_(L.report, r.nm || r.rin); });
+  return h + '</div>';
+}
+/* (V4.963 · 860) نتيجة «عميق»: لكل موقع (الإقرارات/المرتبات) — الالتزامات المفتوحة (الاستحقاق الفائت بالأحمر) · أرصدة حسابات التعاقد · التنبيهات/الإشعارات · النماذج · مؤشرات المرتبات.
+   القيم جاية من vat_jobs.report.explore.portals.<k>.deep.agg (متجمّعة ومتخفية في السكربت). الإيقاف: localStorage.v963_off_vxdeep='1' ⇒ الخيار والعرض يختفوا */
+function einvVxDeepOn_() { try { return localStorage.getItem('v963_off_vxdeep') !== '1'; } catch (e) { return true; } }
+function einvVxDeepHtml_(rep, nm) {
+  if (!einvVxDeepOn_()) return ''; var T = einvT_, E = einvE_, X = (rep && rep.explore) || {}, P = X.portals || {}, out = '';
+  var today = new Date(Date.now() + 2 * 3600e3).toISOString().slice(0, 10), n = function (v) { return typeof v === 'number' ? v.toLocaleString('en-US') : E(String(v == null ? '' : v)); };
+  var th = function (a) { return '<thead class="table-light"><tr>' + a.map(function (x) { return '<th>' + x + '</th>'; }).join('') + '</tr></thead>'; };
+  ['site', 'pay'].forEach(function (k) {
+    var g = P[k] && P[k].deep && P[k].deep.agg; if (!g) return; var h = '';
+    var o = g.obligations; if (o) {
+      h += '<div class="fw-bold mt-1">📅 ' + T('الالتزامات غير المقدَّمة', 'Unfiled obligations') + ': ' + o.open + (o.overdue ? ' · <span class="text-danger">' + T('متأخرة ', 'overdue ') + o.overdue + '</span>' : '') + (o.next_due ? ' · ' + T('أقرب استحقاق ', 'next due ') + E(o.next_due) : '') + '</div>';
+      if ((o.list || []).length) h += '<div class="table-responsive"><table class="table table-sm table-bordered mb-1 small">' + th([T('النموذج', 'Form'), T('الفترة', 'Period'), T('من', 'From'), T('إلى', 'To'), T('نوع الإيراد', 'Revenue type'), T('تاريخ الاستحقاق', 'Due date')]) + '<tbody>' +
+        o.list.map(function (x) { var late = x.due && x.due < today; return '<tr><td>' + E(x.desc || x.form) + ' <small class="text-muted" dir="ltr">' + E(x.form) + '</small></td><td>' + E(x.label || x.period) + '</td><td dir="ltr" class="text-nowrap">' + E(x.from || '') + '</td><td dir="ltr" class="text-nowrap">' + E(x.to || '') + '</td><td>' + E(x.rev || '') + '</td><td dir="ltr" class="text-nowrap' + (late ? ' text-danger fw-bold' : '') + '">' + E(x.due || '') + (late ? ' ⚠' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>';
+    }
+    var b = g.balances; if (b && (b.list || []).length) {
+      var cols = []; b.list.forEach(function (x) { Object.keys(x).forEach(function (c) { if (c !== 'ca' && c !== 'desc' && cols.indexOf(c) < 0) cols.push(c); }); });
+      h += '<div class="fw-bold mt-1">💰 ' + T('أرصدة حسابات التعاقد', 'Contract account balances') + ' (' + b.n + ')</div><div class="table-responsive"><table class="table table-sm table-bordered mb-1 small">' + th([T('الحساب', 'Account')].concat(cols.map(function (c) { var M = { CurrentBalance: T('الرصيد الحالي', 'Current balance'), DueBalance: T('المستحق', 'Due'), Currency: T('العملة', 'Currency') }; return M[c] || E(c); }))) + '<tbody>' +
+        b.list.map(function (x) { return '<tr><td>' + E(x.desc || x.ca) + '</td>' + cols.map(function (c) { return '<td dir="ltr">' + n(x[c]) + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div>';
+    }
+    [['alerts', '🔔 ' + T('التنبيهات', 'Alerts')], ['trm', '📨 ' + T('الإشعارات والمستندات المطلوبة', 'Notifications / requested documents')]].forEach(function (a) {
+      var x = g[a[0]]; if (!x || !x.n) return;
+      h += '<div class="fw-bold mt-1">' + a[1] + ': ' + x.n + ' ' + Object.keys(x.by_priority || {}).map(function (p) { return '<span class="badge bg-secondary">' + E(p) + ' ' + x.by_priority[p] + '</span>'; }).join(' ') + '</div>' +
+        '<ul class="mb-1 ps-3">' + (x.latest || []).slice(0, 5).map(function (y) { return '<li><span dir="ltr">' + E(y.date || '') + '</span> ' + (y.pri ? '<b>' + E(y.pri) + '</b> ' : '') + E(y.title || y.type || '') + '</li>'; }).join('') + '</ul>';
+    });
+    var f = g.forms; if (f && f.n) h += '<div class="fw-bold mt-1">🗂 ' + T('النماذج', 'Forms') + ': ' + f.n + ' — ' + Object.keys(f.by_type || {}).map(function (t) { return E(t) + ' (' + Object.keys(f.by_type[t]).map(function (s) { return E(s) + ' ' + f.by_type[t][s]; }).join('، ') + ')'; }).join(' · ') + '</div>' +
+      (k === 'pay' && (f.list || []).length ? '<div class="small text-muted">' + f.list.slice(0, 12).map(function (y) { return E(y.period) + ': ' + E(y.text || y.status); }).join(' · ') + '</div>' : '');
+    var K = g.kpi; if (K) Object.keys(K).forEach(function (s) { (K[s] || []).slice(0, 3).forEach(function (row) { h += '<div class="mt-1">📊 ' + Object.keys(row).map(function (c) { return '<span class="badge bg-light text-dark border">' + E(c) + ': ' + n(row[c]) + '</span>'; }).join(' ') + '</div>'; }); });
+    if (h) out += '<div class="border rounded p-2 mt-1"><div class="fw-bold">' + (k === 'site' ? '🧾 ' + T('موقع الإقرارات', 'Returns site') : '👥 ' + T('منظومة ضريبة المرتبات', 'Payroll tax system')) + ' — ' + E(String(nm || '').slice(0, 40)) + '</div>' + h + '</div>';
+  });
+  return out;
 }
 function einvVxGo_(rins) {
   if (!einvVxOn_() || EIVXP.busy || !rins || !rins.length) return; var T = einvT_;
-  if (!confirm(T('تشغيل الاستكشاف (قراءة فقط) لـ ' + rins.length + ' شركة؟\n\nيدخل البرنامج بحساب الشركة على موقع الإقرارات ثم يفتح منظومة ضريبة المرتبات بنفس الجلسة، يقرأ الشاشات والخدمات ويخرج. لا يحفظ ولا يقدّم ولا يكتب أي شيء. كل شركة تُحسب محاولة دخول واحدة (حد 6 في 24 ساعة).', 'Run the read-only exploration for ' + rins.length + ' company(ies)?\n\nIt logs in with the company account on the returns site, then opens the payroll tax system in the same session, reads screens and services and logs out. Nothing is saved, submitted or written. Each company counts as one login attempt (limit 6 per 24h).'))) return;
+  if (!confirm((EIVXP.deep ? T('[عميق] يقرأ أيضاً الالتزامات والنماذج وأرصدة الحسابات والتنبيهات (قراءة فقط).\n\n', '[Deep] also reads obligations, forms, account balances and alerts (read-only).\n\n') : '') + T('تشغيل الاستكشاف (قراءة فقط) لـ ' + rins.length + ' شركة؟\n\nيدخل البرنامج بحساب الشركة على موقع الإقرارات ثم يفتح منظومة ضريبة المرتبات بنفس الجلسة، يقرأ الشاشات والخدمات ويخرج. لا يحفظ ولا يقدّم ولا يكتب أي شيء. كل شركة تُحسب محاولة دخول واحدة (حد 6 في 24 ساعة).', 'Run the read-only exploration for ' + rins.length + ' company(ies)?\n\nIt logs in with the company account on the returns site, then opens the payroll tax system in the same session, reads screens and services and logs out. Nothing is saved, submitted or written. Each company counts as one login attempt (limit 6 per 24h).'))) return;
   EIVXP.busy = true; EIVXP.q = rins.slice(); einvVcrDraw_(); einvVxNext_();
 }
 function einvVxNext_() {
   var T = einvT_, rin = EIVXP.q.shift(); if (!rin) { EIVXP.busy = false; EIVXP.cur = null; einvVcrDraw_(); showToast(T('🗺 انتهى الاستكشاف — راجع النتائج', '🗺 Exploration finished — review the results')); return; }
   var r = einvVcrRow_(rin) || {}; EIVXP.cur = r.nm || rin; EIVXP.last[rin] = { status: 'queued' }; einvVcrDraw_();
   var fail = function (m) { EIVXP.last[rin] = { status: 'failed', summary: m }; einvVxNext_(); };
-  einvRpc_('vat_explore_req', { p: { rin: rin } }).then(function (j) {
+  var deep = !!EIVXP.deep && einvVxDeepOn_();
+  einvRpc_('vat_explore_req', { p: deep ? { rin: rin, deep: true } : { rin: rin } }).then(function (j) {
     if (!j || !j.ok) { fail(j && /vat_explore_req|PGRST202|Could not find/.test(j.err || '') ? T('ملف القاعدة 856 غير مطبَّق بعد', 'Database file 856 is not applied yet') : (j && j.off ? einvVjErr_('off') : einvVjErr_(j && (j.msg || j.err)))); return; }
-    var id = j.id; EIVXP.last[rin] = { status: 'queued', id: id };
+    var id = j.id, note = deep && j.deep === undefined ? T('ملف القاعدة 860 غير مطبَّق — اتشغّل استكشاف عادي', 'Database file 860 not applied — a normal exploration ran') : deep && j.deep === false ? T('«عميق» موقوف من الإعدادات — اتشغّل عادي', 'Deep is switched off — a normal exploration ran') : '';
+    EIVXP.last[rin] = { status: 'queued', id: id, note: note };
     einvVjEdge_({ job: id }, function (e) {
       if (!e || !e.ok) { fail(T('تعذّر تشغيل المهمة: ', 'Could not start the job: ') + einvVjErr_(e && (e.err || e.error))); return; }
       var t0 = Date.now(), go = function () {
         if (Date.now() - t0 > 25 * 60000) { fail(T('انتهت مهلة المتابعة', 'Follow-up timed out')); return; }
         einvRpc_('vat_job_get', { p_id: id }).then(function (x) {
           if (x && x.ok && /^(done|failed)$/.test(x.status)) {
-            einvRpc_('vat_job_get', { p_id: id, p_full: true }).then(function (fx) { EIVXP.last[rin] = { status: x.status, id: id, summary: x.summary, stop: x.stop, report: fx && fx.report }; einvVxNext_(); });
+            einvRpc_('vat_job_get', { p_id: id, p_full: true }).then(function (fx) { EIVXP.last[rin] = { status: x.status, id: id, summary: x.summary, stop: x.stop, report: fx && fx.report, note: note }; einvVxNext_(); });
             return; }
-          EIVXP.last[rin] = { status: (x && x.status) || 'running', id: id }; einvVcrDraw_(); setTimeout(go, 5000); }); };
+          EIVXP.last[rin] = { status: (x && x.status) || 'running', id: id, note: note }; einvVcrDraw_(); setTimeout(go, 5000); }); };
       setTimeout(go, 5000);
     });
   });
@@ -91388,6 +91424,7 @@ var KSW_DB_ = [
   ['einv_notif', 'other', '744', 'الفاتورة الإلكترونية: 📨 تنبيه (جرس + تليجرام) عند استلام أو إرسال فاتورة/إشعار دائن/إشعار مدين', 'مقفل ⇒ لا تنبيه ولا تسجيل في einv_notif_sent (المستندات التي تظهر وقت الإيقاف لن يُنبَّه عليها لاحقاً)'],
   ['einv_notif_tg', 'other', '744', 'الفاتورة الإلكترونية: تنبيهات الفواتير على تليجرام (bot:einv_doc — بوت الحسابات)', 'مقفل ⇒ الجرس فقط'],
   ['vat_explore', 'other', '856', 'الإقرار الضريبي: مهمة «استكشاف المواقع» (قراءة فقط — موقع الإقرارات + منظومة المرتبات) للمدير', 'موقوف ⇒ vat_explore_req بترجع off والمهمة القائمة تتقفل عند الـclaim · باقي مهام الإقرار كما هي'],
+  ['vat_explore_deep', 'other', '860', 'الإقرار الضريبي: «استكشاف عميق» — قراءة الالتزامات والنماذج وأرصدة الحسابات والتنبيهات من الموقعين (GET فقط)', 'موقوف ⇒ الطلب يتعمل استكشاف عادي (بنية الصفحات بس)'],
   ['visa_st', 'masar', '677', 'مسار: تنبيه تجاوز مدة البرنامج / متأخر +90 يوم / الخروج من المملكة (الجرس + تليجرام) + شاشة التجاوزات', 'موقوف ⇒ لا رصد ولا تنبيه ولا شاشة'],
   ['visa_st_send', 'masar', '677', 'مسار: بوابة إرسال تنبيهات حالة المعتمرين (الجرس + تليجرام + زر الملخص) — مقفلة عند أول تطبيق حتى نشر تحديث تليجرام', 'مقفل ⇒ الرصد والشاشة يعملان، وتُعلَّم التحوّلات «لم تُرسل» بدون إرسال'],
   ['visa_st_res', 'masar', '685', 'مسار: تنبيه «🔄 تغيّرت حالة متجاوز — هل حُلّت؟» (متجاوز/+90 تحوّل إلى أي حالة أخرى غير الخروج)', 'موقوف ⇒ لا يوجد تنبيه «حُلّت» ويُعلَّم المعلّق «لم يُرسل» · منع التكرار مثل 677 تماماً'],
@@ -91410,6 +91447,7 @@ var KSW_DEV_ = [
   ['v962_off_umrvd', 'acc', '', 'حسابات عملاء العمرة: الرحلات بتاريخ القيد (التأشيرات) في الجداول والكشف المطبوع عند اختيار «اكتمال التأشيرات» (موقوف ⇒ تاريخ السفر + الشارة)'],
   ['v962_off_bmquick', 'acc', '855', 'البنوك: زرار «⚡ تحديث سريع» (أرصدة بس) + المرحلة الحية في شريط الحالة والتحديث كل 7 ث (موقوف ⇒ مزامنة عادية والفاصل القديم 15 ث)'],
   ['v962_off_vatexplore', 'other', '856', 'الفاتورة الإلكترونية: زرار «🗺 استكشاف المواقع (قراءة فقط)» في كارت 🔐 (موقوف ⇒ الزرار يختفي)'],
+  ['v963_off_vxdeep', 'other', '860', 'الفاتورة الإلكترونية: خيار «عميق» في الاستكشاف + عرض الالتزامات/الأرصدة/التنبيهات (موقوف ⇒ استكشاف عادي)'],
   ['v962_off_touch', 'other', '', 'الموبايل/التابلت (لمس ≤ 768px): أهداف لمس ≥ 40px وخط ≥ 13px وحقول 16px (موقوف ⇒ المقاسات القديمة · الكمبيوتر ما بيتأثرش)'],
   ['v962_off_pageguard', 'perm', '', 'حارس switchPage: الحسابات العامة/الفنادق/بوابة العمرة/الفاتورة الإلكترونية/البنوك بنفس _canOpenScreen_ (موقوف ⇒ الشاشة تتفتح فاضية + 403 كما كان)'],
   ['v962_off_debounce', 'other', '', 'بحث الرحلات: الفلترة بعد توقف الكتابة 120 مللي (موقوف ⇒ مع كل حرف)'],

@@ -967,8 +967,10 @@ const STOP_AR = { login_failed: 'الدخول فشل — الموقع قال ا�
 function summary(st, stop) {
   const lo = R.logout.verified === 'yes' ? 'خرج ✓' : 'خرج (' + (R.logout.verified || '?') + ')';
   if (R.kind === 'explore') { const X = R.explore || {}, P = X.portals || {}, s0 = P.site || {}, p0 = P.pay || {};
-    return [R.login.st === 'ok' ? 'دخل ✓' : (STOP_AR[stop] || stop), s0.pages ? 'موقع الإقرارات: ' + s0.pages.length + ' شاشة · ' + Object.keys(s0.services || {}).length + ' خدمة' : '',
-      P.pay ? 'منظومة المرتبات: ' + (p0.sso === 'carried' ? 'دخول موحّد ✓' : p0.sso === 'not-carried' ? 'طلب دخول ⇒ ' + (p0.login && p0.login.st === 'ok' ? 'دخل ✓' : STOP_AR[p0.login && p0.login.st] || (p0.login && p0.login.st) || '?') : (p0.login && p0.login.st) || '?') + (p0.pages && p0.pages.length ? ' · ' + p0.pages.length + ' شاشة · ' + Object.keys(p0.services || {}).length + ' خدمة' : '') : 'منظومة المرتبات ما اتفتحتش',
+    return [R.login.st === 'ok' ? 'دخل ✓' : (STOP_AR[stop] || stop), s0.pages ? 'موقع الإقرارات: ' + s0.pages.length + ' شاشة' + (Object.keys(s0.services || {}).length ? ' · ' + Object.keys(s0.services || {}).length + ' خدمة' : '') : '',
+      P.pay ? 'منظومة المرتبات: ' + (p0.sso === 'carried' ? 'دخول موحّد ✓' : p0.sso === 'not-carried' ? 'طلب دخول ⇒ ' + (p0.login && p0.login.st === 'ok' ? 'دخل ✓' : STOP_AR[p0.login && p0.login.st] || (p0.login && p0.login.st) || '?') : (p0.login && p0.login.st) || '?') + (p0.pages && p0.pages.length ? ' · ' + p0.pages.length + ' شاشة' + (Object.keys(p0.services || {}).length ? ' · ' + Object.keys(p0.services || {}).length + ' خدمة' : '') : '') : 'منظومة المرتبات ما اتفتحتش',
+      ...['site', 'pay'].map((k) => { const g = P[k] && P[k].deep && P[k].deep.agg; if (!g) return ''; const o = g.obligations, a = g.alerts || g.trm;
+        return (k === 'site' ? 'عميق (الإقرارات): ' : 'عميق (المرتبات): ') + [o ? 'التزامات مفتوحة ' + o.open + (o.overdue ? ' (متأخر ' + o.overdue + ')' : '') : '', g.forms ? 'نماذج ' + g.forms.n : '', g.balances ? 'حسابات ' + g.balances.n : '', a ? 'تنبيهات ' + a.n : '', g.kpi ? 'مؤشرات ✓' : ''].filter(Boolean).join('، '); }),
       (X.blocked_writes || []).length ? '⚠ طلبات كتابة اتمنعت ' + X.blocked_writes.length : 'مفيش أي كتابة ✓', lo, X.trimmed && X.trimmed.length ? '(التقرير اتقلّم)' : ''].filter(Boolean).join(' · '); }
   if (R.kind === 'pdf' && st === 'done') return ['دخل ✓', 'إقرارات متقدّمة ' + R.pdf.n, 'PDF جديد ' + R.pdf.got, R.pdf.fail ? 'ما اتحفظش ' + R.pdf.fail + ' (' + [...new Set(R.pdf.miss.filter((x) => x.why !== 'next').map((x) => x.why))].slice(0, 4).join('، ') + ')' : '', R.pdf.left ? 'باقي ' + R.pdf.left + ' (اضغط «تحديث» تاني)' : '', lo].filter(Boolean).join(' · ');
   const cs = (k, n) => { const c = R.cmp && R.cmp[k]; return c ? n + ' ' + c.ours.rows + ' صف / ' + c.ours.inv + ' فاتورة ' + (c.ok ? '✓ زي الموقع' : '⚠ مختلف عن الموقع') + (c.cleared ? ' (اتمسح ' + c.cleared + ' صف قديم)' : '') : ''; };
@@ -1009,11 +1011,12 @@ async function main() {
     if (EXP) {   // (962 · 856) الاستكشاف: متصفح وحارس قراءة-فقط خاصين بـportal_explore.mjs (الموقع + المرتبات) ⇒ الملخص في التقرير · مفيش رفع ولا حفظ ولا أي كتابة
       const cred = await credP;
       const X = await import('./portal_explore.mjs');
-      const out = await X.runExplore({ chromium, user: cred.user, pw: cred.pw, log, opts: { payroll: true, payrollLogin: true, rows: false, minutes: 8, maxBytes: 170000 } });
+      const deep = !!(JOBD.opts && JOBD.opts.deep) || env.VAT_EXPLORE_DEEP === '1';   // (963 · 860) «عميق»: قراءة الالتزامات/الأرصدة/التنبيهات (GET بس) — من غير الكتالوج
+      const out = await X.runExplore({ chromium, user: cred.user, pw: cred.pw, log, opts: { payroll: true, payrollLogin: true, rows: false, minutes: 8, maxBytes: 170000, deep } });
       R.explore = out.report; const S = (out.report.portals || {}).site || {};
-      R.login = { st: S.login && S.login.st === 'ok' ? 'ok' : S.login && S.login.st === 'sso' ? 'ok' : (S.login && S.login.st) || 'login_unknown', ms: S.ms };
+      R.login = { st: S.login && S.login.st === 'ok' ? 'ok' : S.login && S.login.st === 'sso' ? 'ok' : (S.login && S.login.st) || 'login_unknown', ms: (S.login && S.login.ms) || S.ms, site_ms: S.ms };   // (963) ms = الدخول فعلاً (كان زمن موقع الإقرارات كله)
       R.logout = { called: true, verified: (S.logout && S.logout.verified) || 'unknown' };
-      step('explore', true, { pages: (S.pages || []).length, services: Object.keys(S.services || {}).length });
+      step('explore', true, { pages: (S.pages || []).length, services: Object.keys(S.services || {}).length, deep });
       if (R.login.st !== 'ok') throw new Stop(/^login_/.test(R.login.st) ? R.login.st : 'login_unknown', String(S.login && S.login.msg || '').slice(0, 40));
       // (962) منظومة المرتبات: لو الدخول الموحّد ما اتنقلش والموقع رفض البيانات/طلب إجراء ⇒ نفس وقف موقع الإقرارات (login_failed/login_action) عشان البوابة تحسب المحاولة — مش «نجاح»
       const Y = (out.report.portals || {}).pay || {}, yst = String((Y.login && Y.login.st) || '');
