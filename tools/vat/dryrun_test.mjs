@@ -64,6 +64,28 @@ async function scenario(name, opts, check) {
     ok(st.writes.every((w) => ['FormBundleRules', 'FormBundles', 'UnlockObjects'].includes(w.ent)) && st.writes.filter((w) => w.ent === 'FormBundles').length === 1, 'الكتابة: القواعد + مسودة واحدة بس ' + JSON.stringify(st.writes.map((w) => w.ent + (w.rid ? w.rid : '') + (w.st ? ':' + w.st : ''))));
     ok(/اتحفظت مسودة ✓/.test(f.p_sum) && /التقديم خطوتك/.test(f.p_sum) && /زي إقرارنا ✓/.test(f.p_sum), f.p_sum); noSubmit(st); payNoLeak(r, f);
   });
+  // ── (966 · 868) قالب الموقع (EI/DTE…) + نوع الصرفية ──
+  const SEMPS = [{ ei010: '1', name: 'موظف سري أول', nat: '01', nid: ('290' + '01011234567'), phone: '01099999901', job: 'محاسب', ei055: 'فرع وهمي', ei060: '01', ei130: 30, ei070: '01', ins_no: '7654321', hire: '20200225', ei100: 3500, ei105: 625, ei115: '02', basic: 3350 },
+    { ei010: '2', name: 'موظفة سرية تانية', nat: '01', nid: ('295' + '05051234568'), ei060: '01', ei130: 30, ei070: '21', ei115: '02', basic: 4000 }];
+  const SPD = (x) => ({ emps: SEMPS, warn: [], fmt: 'site', ...x });
+  await scenario('paysite: site-format CSV (95 codes, one header row, CRLF) + «نوع الصرفية» chosen ⇒ DRAFT saved', { mode: 'paysite', paySso: true, payForm: true, paydraft: SPD({ disb: 'صرفية وهمية ب' }) }, ({ r, st, rep, f }) => {
+    ok(f.p_st === 'done' && rep.result === 'draft_saved' && st.paySaved && st.paySaved.st === 'DRAFT', 'المسودة اتحفظت (' + f.p_st + ':' + f.p_stop + ' ' + (rep.stop && rep.stop.detail) + ')');
+    ok(st.ev.includes('pay_hdr:95:EI005:CLD820:crlf') && st.ev.includes('pay_upload:2') && rep.upload.emp.fmt === 'site' && rep.upload.emp.cols === 95, 'ملف الرفع بقالب الموقع (95 كود · سطر عناوين واحد · CRLF) ' + JSON.stringify(st.ev.filter((e) => /^pay_(hdr|upload)/.test(e))));
+    ok(st.ev.includes('disb:02') && rep.pay.disb.chosen === 'صرفية وهمية ب' && rep.pay.disb.opts.length === 2 && /نوع الصرفية اتختار/.test(f.p_sum), 'نوع الصرفية اتختار من خيارات الموقع ' + JSON.stringify(rep.pay.disb));
+    ok(rep.pay.map.missing.length === 0 && rep.pay.map.cols.nid === 'EI025' && rep.pay.rows_cmp.site.n === 2 && rep.pay.rows_cmp.site.basic === 7350, 'المطابقة بالأكواد (العدد + المرتب الأساسي) ' + JSON.stringify(rep.pay.rows_cmp)); noSubmit(st); payNoLeak(r, f);
+  });
+  await scenario('paysite_need: no «نوع الصرفية» in the declaration but the site asks ⇒ disb_needed + options, nothing validated/saved', { mode: 'paysite', paySso: true, payForm: true, paydraft: SPD({}) }, ({ r, st, rep, f }) => {
+    ok(f.p_stop === 'disb_needed' && !st.paySaved && !st.ev.includes('pay_validate') && rep.pay.disb.opts.join('|') === 'صرفية وهمية أولى|صرفية وهمية ب', f.p_stop + ' ' + JSON.stringify(rep.pay.disb)); noSubmit(st); payNoLeak(r, f);
+  });
+  await scenario('paysite_bad: «نوع الصرفية» not among the site options ⇒ map_needed (disb:none), nothing saved', { mode: 'paysite', paySso: true, payForm: true, paydraft: SPD({ disb: 'نوع مش موجود' }) }, ({ st, rep, f }) => {
+    ok(f.p_stop === 'map_needed' && /^disb:none/.test(rep.stop.detail) && !st.paySaved && !st.ev.some((e) => /^disb:/.test(e)), f.p_stop + ' ' + (rep.stop && rep.stop.detail)); noSubmit(st);
+  });
+  await scenario('paysite_inject: site format + «حفظ» sends SUBMITTED ⇒ blocked, job stops (submit_blocked) — the never-submit guard holds', { mode: 'paysite_inject', paySso: true, payForm: true, paydraft: SPD({ disb: 'صرفية وهمية أولى' }) }, ({ r, st, rep, f }) => {
+    ok(f.p_st === 'failed' && f.p_stop === 'submit_blocked' && !st.paySaved && rep.pay.submit_blocked >= 1 && st.ev.includes('disb:01'), 'وقف ' + f.p_stop + ' ' + JSON.stringify(rep.pay.submit_why)); noSubmit(st); payNoLeak(r, f);
+  });
+  await scenario('paysite_nodisb: the site has no «نوع الصرفية» field but the declaration has one ⇒ map_needed (disb:not-found) before validate', { mode: 'paysite_nodisb', paySso: true, payForm: true, paydraft: SPD({ disb: 'صرفية وهمية أولى' }) }, ({ st, rep, f }) => {
+    ok(f.p_stop === 'map_needed' && rep.stop.detail === 'disb:not-found' && !st.paySaved && !st.ev.includes('pay_validate'), f.p_stop + ' ' + (rep.stop && rep.stop.detail)); noSubmit(st);
+  });
   await scenario('paydraft2: existing draft rows ⇒ cleared then MERGE on the same id', { mode: 'paydraft2', paySso: true, payForm: true, paydraft: PD }, ({ r, st, rep, f }) => {
     ok(f.p_st === 'done' && rep.save.mode === 'update' && st.paySaved && st.paySaved.mode === 'update' && st.paySaved.id === '700000000009' && rep.upload.emp.cleared === 1 && st.ev.includes('pay_del:1'), 'اتمسح القديم + تعديل نفس المسودة ' + JSON.stringify({ s: rep.save, u: rep.upload.emp })); noSubmit(st); payNoLeak(r, f);
   });

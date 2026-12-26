@@ -964,6 +964,37 @@ const readTables = () => page.evaluate(() => {
 const empRows = (T) => page.evaluate((T) => { try { const c = sap.ui.getCore().byId(T.id), m = c.getModel(T.model || undefined), d = m.getData(); const a = !T.path || T.path === '/' ? d : T.path.split('/').filter(Boolean).reduce((o, k) => (o ? o[k] : undefined), d); return Array.isArray(a) ? JSON.stringify(a) : null; } catch (e) { return null; } }, T).then((t) => { try { return t ? JSON.parse(t) : null; } catch { return null; } }).catch(() => null);
 const empN = async (T) => { const a = await empRows(T); return a ? a.length : null; };
 let PAYT = null, PAYMAP = null;
+const PAYSITE = () => !!(JOBD && JOBD.pay && JOBD.pay.fmt === 'site');   // (966 · 868) إقرار بقالب الموقع (EI/DTE…) ⇒ ملف الرفع زي ملف المالك بالظبط (سطر أكواد واحد) · الموقع بيحسب الضريبة/الإجماليات
+// (966) «نوع الصرفية» — القايمة المنسدلة اللي جنب الرفع على الموقع (UI5 Select/ComboBox بعنوان «نوع الصرفية»): بنقرا الخيارات (نصوص الموقع — مش بيانات شخصية) ونختار اللي في الإقرار.
+//  ده اختيار في الشاشة بس (مفيش طلب كتابة) — الحفظ لسه «حفظ مسودة» بس والحارس payHardCheck زي ما هو.
+async function payDisb(at) {
+  const want = String((JOBD.pay && JOBD.pay.disb) || '').trim(), D = R.pay.disb = R.pay.disb || { want: !!want };
+  const r = await page.evaluate((want) => {
+    let core; try { core = sap.ui.getCore(); } catch (e) { return { found: false }; }
+    const N = (s) => String(s || '').replace(/[\u064B-\u0652\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/\s+/g, ' ').trim(), RX = /نوع\s*(ال)?صرف/;
+    let c = null;
+    for (const lb of document.querySelectorAll('label, .sapMLabel, .sapMText')) { if (!RX.test(N(lb.textContent)) || lb.textContent.length > 60) continue;
+      const ids = [String(lb.getAttribute('for') || '').replace(/-(inner|arrow|label)$/, '')]; try { const lc = core.byId(lb.id); if (lc && lc.getLabelFor) ids.push(String(lc.getLabelFor() || '')); } catch (e) { /* */ }
+      for (const id of ids) { const x = id && core.byId(id); if (x && x.getItems && (x.setSelectedKey || x.setSelectedItem)) { c = x; break; } } if (c) break; }
+    if (!c) return { found: false };
+    const it = (c.getItems() || []).slice(0, 30), items = it.map((x) => ({ k: String(x.getKey ? x.getKey() : ''), t: String(x.getText ? x.getText() : '').slice(0, 60) })).filter((x) => x.t);
+    const res = { found: true, opts: items.map((x) => x.t), en: !(c.getEnabled && !c.getEnabled()) };
+    try { const sk = c.getSelectedKey ? c.getSelectedKey() : ''; const cur = items.find((x) => x.k === sk); res.cur = cur ? cur.t : ''; } catch (e) { res.cur = ''; }
+    if (!want) return res;
+    const w = N(want), ex = items.filter((x) => N(x.t) === w), part = items.filter((x) => N(x.t).includes(w) || w.includes(N(x.t)));
+    const hit = ex.length === 1 ? ex[0] : !ex.length && part.length === 1 ? part[0] : null;
+    if (!hit) { res.nomatch = ex.length + part.length > 1 ? 'ambiguous' : 'none'; return res; }
+    if (!res.en) { res.nomatch = 'disabled'; return res; }
+    if (c.setSelectedKey) c.setSelectedKey(hit.k); else c.setSelectedItem(it[items.indexOf(hit)]);
+    const sel = c.getSelectedItem ? c.getSelectedItem() : null; try { if (c.fireChange) c.fireChange({ selectedItem: sel, value: hit.t }); if (c.fireSelectionChange) c.fireSelectionChange({ selectedItem: sel }); } catch (e) { /* */ }
+    res.chosen = hit.t; res.cur = hit.t; return res;
+  }, want).catch(() => ({ found: false, err: true }));
+  if (!r.found) { if (!D.found) D.found = false; return D; }
+  Object.assign(D, { found: true, at, opts: (r.opts || []).map((x) => scrubText(x).slice(0, 60)).slice(0, 30), cur: r.cur ? scrubText(r.cur).slice(0, 60) : '' });
+  if (r.chosen) D.chosen = scrubText(r.chosen).slice(0, 60);
+  if (r.nomatch) throw new Stop('map_needed', 'disb:' + r.nomatch);
+  return D;
+}
 async function payFill() {
   curPage = 'pay-emp'; const U = R.upload.emp = {}; const emps = (JOBD.pay && JOBD.pay.emps) || []; U.rows = emps.length;
   if (!emps.length) throw new Stop('no_payroll', '');
@@ -971,6 +1002,7 @@ async function payFill() {
   if (!U.tab) throw new Stop('no_tab', 'emp');
   const pick = async () => { const L = (await readTables()).filter((t) => t.cols.length >= 3); if (!L.length) return null; const sc = L.map((t) => ({ t, m: PM.mapColumns(t.cols) })).sort((a, b) => a.m.missing.length - b.m.missing.length || b.t.cols.length - a.t.cols.length); return sc[0]; };
   const best = await waitFor(pick, 10000);
+  if (PAYSITE() && best) best.m = PM.mapColumns(best.t.cols, PM.EMP_COLS, ['nid', 'name']);   // (966) قالب الموقع: الملف بالأكواد مش بأعمدة الجدول ⇒ الإجباري للمطابقة = الرقم القومي والاسم (لعدّ الصفوف بس)
   R.pay.tables = (await readTables()).map((t) => ({ model: t.model.slice(0, 40), n: t.n, cols: t.cols.map((c) => ({ l: scrubText(c.label).slice(0, 40), p: c.path })) })).slice(0, 6);
   if (!best) throw new Stop('no_emp_table');
   PAYT = best.t; PAYMAP = best.m.map; R.pay.map = { by: best.m.by, cols: best.m.map, missing: best.m.missing, unused: best.m.unused, confirmed: PM.PAY_FORM.confirmed };
@@ -986,12 +1018,13 @@ async function payFill() {
   }
   U.cleared = (U.before || 0) - (n0 || 0);
   // الرفع
-  const csv = PM.buildCsv(PAYT.cols, PAYMAP, emps); U.cols = PAYT.cols.length;
+  const csv = PAYSITE() ? PM.siteCsv(emps) : PM.buildCsv(PAYT.cols, PAYMAP, emps); U.cols = PAYSITE() ? PM.SITE_CODES.length : PAYT.cols.length; U.fmt = PAYSITE() ? 'site' : 'cols';
   U.btn = await clickText('up_emp', /^(تحميل|رفع|Upload|استيراد|Import)$/i, { wait: 10000 });
   if (!U.btn) throw new Stop('no_upload_btn', 'emp');
   const dlg = await waitFor(lastDialog, 10000); U.dialog = !!dlg;
   const inp = await waitFor(async () => { const l = (dlg || page).locator('input[type="file"]'); return (await l.count()) ? l.last() : null; }, 10000);
   if (!inp) throw new Stop('no_file_input', 'emp');
+  await payDisb('dialog');   // (966) لو «نوع الصرفية» في نافذة الرفع
   U.accept = String((await inp.getAttribute('accept').catch(() => '')) || '').slice(0, 60);
   if (U.accept && !/csv|text\/|\*/i.test(U.accept)) { const cb = dlg && (await findText(/^(إلغاء|Cancel|إغلاق|Close)$/i, { scope: dlg, danger: null })); if (cb) await cb.el.click({ timeout: 4000 }).catch(() => {}); throw new Stop('upload_format', U.accept.slice(0, 30)); }   // القالب xlsx بس ⇒ محتاج مولّد xlsx (بعد الاستكشاف)
   await inp.setInputFiles({ name: 'payroll_' + PID + '.csv', mimeType: 'text/csv', buffer: Buffer.from(csv, 'utf8') });
@@ -1002,13 +1035,18 @@ async function payFill() {
     return dlg && !(await dlg.isVisible().catch(() => false)) ? { closed: true } : null; }, 20000);
   if (res && res.err) throw new Stop('upload_rejected', 'emp:' + res.err.slice(0, 50));
   await waitFor(async () => (await empN(PAYT)) === emps.length, 15000);
-  await payRecheck('upload'); step('upload_emp', true, { n: emps.length });
+  await payRecheck('upload');
+  const D = await payDisb('form');   // (966) أو في النموذج بعد الرفع
+  if (!(JOBD.pay && String(JOBD.pay.disb || '').trim()) && D.found && D.en !== false && !D.cur && (D.opts || []).length) throw new Stop('disb_needed', String(D.opts.length));   // الموقع طالب نوع صرفية والإقرار من غيره ⇒ الخيارات في التقرير، من غير تحقق ولا حفظ
+  if (JOBD.pay && String(JOBD.pay.disb || '').trim() && !D.found) throw new Stop('map_needed', 'disb:not-found');   // نوع الصرفية متحدد في الإقرار ومش لاقيين مكانه ⇒ وقف قبل التحقق/الحفظ
+  step('upload_emp', true, { n: emps.length });
 }
 // صفوف الجدول على الموقع = إقرارنا (pay_decl) (العدد + الإجمالي + الضريبة) ⇒ وإلا وقف قبل التحقق/الحفظ
 async function payRecheck(at) {
-  const rows = await empRows(PAYT); const site = rows ? PM.siteTotals(rows, PAYMAP) : null, ours = PM.empTotals(JOBD.pay.emps);
+  const rows = await empRows(PAYT); const K = PAYSITE() ? ['basic'].filter((k) => PAYMAP.basic) : ['gross', 'tax'];   // (966) قالب الموقع: الضريبة/الإجمالي بيحسبهم الموقع ⇒ العدد + المرتب الأساسي بس
+  const site = rows ? PM.siteTotals(rows, PAYMAP, PAYSITE() ? K : undefined) : null, ours = PM.empTotals(JOBD.pay.emps);
   R.pay.rows_cmp = { at, ours: { n: ours.n, gross: ours.gross, tax: ours.tax, si: ours.si }, site };
-  if (!site || site.n !== ours.n || (site.gross !== undefined && Math.abs(site.gross - ours.gross) > 0.05) || (site.tax !== undefined && Math.abs(site.tax - ours.tax) > 0.05)) throw new Stop('count_mismatch', at + ':' + (site ? site.n + '/' + ours.n : 'model'));
+  if (!site || site.n !== ours.n || (site.basic !== undefined && Math.abs(site.basic - ours.basic) > 0.05) || (site.gross !== undefined && Math.abs(site.gross - ours.gross) > 0.05) || (site.tax !== undefined && Math.abs(site.tax - ours.tax) > 0.05)) throw new Stop('count_mismatch', at + ':' + (site ? site.n + '/' + ours.n : 'model'));
 }
 function payParseFD(arr) {   // خانات النموذج الرئيسية بس (FormId = U001 من غير TableForm) — سطور العاملين (أسماء/أرقام قومية) ما بتتقريش
   const out = { main: {}, n: 0 };
@@ -1134,6 +1172,7 @@ const STOP_AR = { login_failed: 'الدخول فشل — الموقع قال ا�
   no_validate_btn: 'زرار «التحقق» مش ظاهر', validate_timeout: 'رد «التحقق» ما وصلش', validate_failed: '«التحقق» رجع خطأ', no_save_btn: 'زرار «حفظ» مش ظاهر', save_timeout: 'رد الحفظ ما وصلش', save_failed: 'الحفظ فشل', save_status: 'الحفظ رجع حالة غير المسودة',
   clear_failed: 'المسودة على الموقع فيها صفوف قديمة وما اتمسحتش كلها — وقف من غير رفع ولا حفظ', count_mismatch: 'عدد الصفوف على الموقع مش زي الملف بعد الرفع — وقف قبل الحفظ', no_filed: 'مفيش إقرارات ض.ق.م متقدّمة ظاهرة على الموقع', pdf_list: 'قايمة النماذج ما اتقريتش من الموقع', pdf_failed: 'ولا ملف PDF اتجاب من الموقع', pdf_quota: 'القايمة اتحدّثت، لكن مساحة حفظ ملفات الإقرارات في البرنامج ممتلئة', pdf_dbsize: 'القايمة اتحدّثت، لكن قاعدة البيانات قربت من سقفها فحفظ الملفات موقوف',
   unexpected: 'شكل الموقع مختلف عن المتوقع',
+  disb_needed: 'الموقع طالب «نوع الصرفية» والإقرار من غيره — اختار النوع من الخيارات (اتقرت من الموقع) واحفظ واطلب تاني — ما اتحفظش حاجة',
   map_needed: 'أعمدة جدول العاملين على الموقع ما اتطابقتش مع أعمدة إقرارنا (الناقص في التقرير) — ما اترفعش ولا اتحفظ حاجة', no_emp_table: 'جدول العاملين مش ظاهر في النموذج', no_payroll: 'مفيش إقرار مرتبات محفوظ للشهر ده', upload_format: 'الموقع بيقبل ملف Excel بس — لسه محتاجين قالبه (من الاستكشاف)', verify_failed: 'الحفظ رجع تمام بس المسودة ما ظهرتش في قايمة النماذج', submit_blocked: 'الحارس منع طلب شكله تقديم/توقيع/دفع — وقف', timeout: 'المهلة خلصت', error: 'خطأ غير متوقع' };
 function summary(st, stop) {
   const lo = R.logout.verified === 'yes' ? 'خرج ✓' : 'خرج (' + (R.logout.verified || '?') + ')';
@@ -1148,7 +1187,7 @@ function summary(st, stop) {
   if (R.kind === 'pdf' && st === 'done') return ['دخل ✓', 'إقرارات متقدّمة ' + R.pdf.n, 'PDF جديد ' + R.pdf.got, R.pdf.fail ? 'ما اتحفظش ' + R.pdf.fail + ' (' + [...new Set(R.pdf.miss.filter((x) => x.why !== 'next').map((x) => x.why))].slice(0, 4).join('، ') + ')' : '', R.pdf.left ? 'باقي ' + R.pdf.left + ' (اضغط «تحديث» تاني)' : '', lo].filter(Boolean).join(' · ');
   if (R.kind === 'paydraft') { const P = R.pay || {}, e = P.enter || {}, c = (P.cmp || []).filter((x) => x.site !== null), bad = c.filter((x) => x.ok === false);
     const pl = P.logout ? (P.logout.verified === 'yes' ? 'خرج من المرتبات ✓' : 'خروج المرتبات (' + (P.logout.verified || '?') + ')') : '';
-    if (st === 'done') return ['دخل ✓', e.sso === 'carried' ? 'المرتبات: دخول موحّد ✓' : 'المرتبات: دخل ✓', 'اترفع ' + ((R.upload.emp && R.upload.emp.rows) || 0) + ' موظف' + (R.upload.emp && R.upload.emp.cleared ? ' (اتمسح ' + R.upload.emp.cleared + ' صف قديم)' : ''),
+    if (st === 'done') return ['دخل ✓', e.sso === 'carried' ? 'المرتبات: دخول موحّد ✓' : 'المرتبات: دخل ✓', 'اترفع ' + ((R.upload.emp && R.upload.emp.rows) || 0) + ' موظف' + (R.upload.emp && R.upload.emp.cleared ? ' (اتمسح ' + R.upload.emp.cleared + ' صف قديم)' : ''), P.disb && P.disb.chosen ? 'نوع الصرفية اتختار ✓' : '', R.upload.emp && R.upload.emp.fmt === 'site' ? 'بقالب الموقع (الأكواد)' : '',
       '«التحقق» ✓ (' + R.msgs.length + ' رسالة)', c.length ? (bad.length ? '⚠ مختلف: ' + bad.map((x) => x.ar).join('، ') : 'الإجماليات زي إقرارنا ✓') : 'الإجماليات ما اتقريتش', 'اتحفظت مسودة ✓' + (R.save.mode === 'update' ? ' (تعديل المسودة الموجودة)' : '') + ' وظاهرة في النماذج ✓', pl, lo, 'التقديم خطوتك على الموقع'].filter(Boolean).join(' · ');
     return [(STOP_AR[stop] || stop) + (R.stop && R.stop.detail && stop !== 'already_filed' ? ' (' + String(R.stop.detail).slice(0, 40) + ')' : ''), R.login.st === 'ok' ? 'دخل ✓' : '', pl, lo].filter(Boolean).join(' · '); }
   const cs = (k, n) => { const c = R.cmp && R.cmp[k]; return c ? n + ' ' + c.ours.rows + ' صف / ' + c.ours.inv + ' فاتورة ' + (c.ok ? '✓ زي الموقع' : '⚠ مختلف عن الموقع') + (c.cleared ? ' (اتمسح ' + c.cleared + ' صف قديم)' : '') : ''; };

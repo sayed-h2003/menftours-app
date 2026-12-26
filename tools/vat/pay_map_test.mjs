@@ -27,4 +27,33 @@ ok(PM.PAY_FORM.confirmed === false && PM.NOT_IN_PAYROLL.length >= 2, 'الافت
   const m = PM.mapColumns(cols); const csv = PM.buildCsv(cols, m.map, [{ nid: ('290' + '01011234567'), phone: '01000000009', exempt: 1250 }]);
   ok(m.map.phone === 'MOBILE_NO' && m.map.exempt === 'EXEMPTIONS' && /,01000000009,1250\.00/.test(csv) && PM.empTotals([{ exempt: 1250 }]).exempt === 1250 && PM.PII_KEYS.includes('phone'), 'تليفون/إعفاءات (نص/رقم)');
 }
+{ // (966) قالب الموقع: 95 كود بترتيب ملف الرفع · العناوين العربي · الذهاب والعودة على fixture اصطناعي · ملف الأرشيف · شيت التجهيز (أكواد في الصف التاني)
+  const fs = await import('node:fs'), url = await import('node:url');
+  // fixture اصطناعي بيتبني وقت التشغيل (مفيش أرقام قومية مكتوبة في ملفات بتتنسخ للريبو العام) · السطر الأول متكتب يدوي (مستقل عن siteCsv)
+  const N = (a, b) => a + b, FX = [
+    { ei010: '1', name: 'موظف وهمي أول', nat: '01', nid: N('290', '01011234567'), phone: '01000000001', job: 'محاسب', ei055: 'فرع تجريبي', ei060: '01', ei130: '30', ei070: '21', ei115: '02', basic: '3350' },
+    { ei010: '2', name: 'موظفة وهمية تانية', nat: '01', nid: N('295', '05051234568'), phone: '01200000002', job: 'مندوب مبيعات', ei055: 'فرع تجريبي', ei060: '01', ei130: '30', ei070: '01', ins_no: '1234567', hire: '20200225', ei100: '3500', ei105: '625', ei115: '02', basic: '3350.5' },
+    { ei010: '3', name: 'موظف, بفاصلة', nat: '01', nid: N('298', '12121234569'), phone: '01100000003', job: 'سائق', ei055: 'فرع تجريبي', ei060: '01', ei130: '15', ei070: '01', ins_no: '7654321', hire: '20251001', leave: '20251015', ei100: '3350', ei115: '02', basic: '1675' }];
+  const raw = PM.siteCsv(FX), L1 = PM.SITE_CODES.map((c) => ({ EI010: '1', EI015: 'موظف وهمي أول', EI020: '01', EI025: N('290', '01011234567'), EI030: '01000000001', EI045: 'محاسب', EI055: 'فرع تجريبي', EI060: '01', EI130: '30', EI070: '21', EI115: '02', DTE160: '3350' }[c] || '')).join(',');
+  ok(raw.startsWith('\ufeff' + PM.SITE_CODES.join(',') + '\r\n' + L1 + '\r\n') && raw.split('\r\n').length === 5 && raw.includes(',"موظف, بفاصلة",'), 'شكل ملف الرفع بايت ببايت (BOM · صف أكواد · CRLF · تنصيص)');
+  ok(PM.SITE_COLS.length === 95 && new Set(PM.SITE_CODES).size === 95 && new Set(PM.SITE_COLS.map((c) => c[2])).size === 95 && PM.SITE_CODES[0] === 'EI005' && PM.SITE_CODES[94] === 'CLD820' && PM.SITE_CODES.every((c) => PM.CODE_RX.test(c)), '95 كود فريد بالترتيب');
+  ok(['nid', 'name', 'phone', 'ins_no', 'job', 'nat', 'hire', 'leave', 'basic', 'add', 'gross', 'si', 'exempt', 'tax', 'net'].every((k) => PM.SITE_KEY[k]) && PM.SITE_KEY.nid[0] === 'EI025' && PM.SITE_KEY.basic[0] === 'DTE160' && PM.SITE_KEY.tax[0] === 'END705', 'المفاتيح الـ15 القديمة ليها أكواد');
+  ok(PM.DL_ALIAS.length === 8 && PM.DL_EXTRA.length === 16 && 95 + PM.DL_EXTRA.length === 111, 'ملف التنزيل: 95 + 16 = 111 عمود');
+  const aoa = PM.parseCsv(raw), L = PM.detectLayout(aoa), rows = PM.rowsFrom(aoa, L);
+  ok(raw.charCodeAt(0) === 0xfeff && /\r\n$/.test(raw) && L.kind === 'codes' && L.hdr === 0 && L.n === 95 && rows.length === 3 && rows[2].name === 'موظف, بفاصلة' && rows[0].nat === '01', 'قراءة ملف الرفع (BOM · تنصيص · الأصفار) ' + JSON.stringify(L && { k: L.kind, n: L.n }));
+  ok(PM.siteCsv(rows) === raw, 'الذهاب والعودة: استيراد ⇒ تصدير = نفس البايتات');
+  const num = rows.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, /^[ni]$/.test(PM.SITE_KEY[k][3]) ? Number(v) : v])));   // زي ما القاعدة بترجّعها (أرقام JSON)
+  ok(PM.siteCsv(num) === raw, 'الذهاب والعودة بعد القاعدة (أرقام) = نفس البايتات');
+  ok(PM.siteVal('c2', 1) === '01' && PM.siteVal('ph', 1012345678) === '01012345678' && PM.siteVal('d', '2020-02-25') === '20200225' && PM.siteVal('d', '25/02/2020') === '20200225' && PM.siteVal('d', '00000000') === '' && PM.siteVal('n', '3,500.00') === '3500' && PM.siteVal('n', '625.50 ') === '625.5' && PM.siteVal('nid', '٢٩٠٠١٠١١٢٣٤٥٦٧') === N('290', '01011234567'), 'تطبيع القيم');
+  // ملف الأرشيف (عناوين عربي، أعمدة زيادة، الصفر = فاضي) ⇒ نفس صفوف الإقرار
+  const ar = [['مسلسل', 'كود الموظف', 'اسم الموظف', 'الجنسية / الحالة التعاقدية', 'الرقم القومي', 'رقم جواز السفر الجديد', 'رقم التليفون', 'المرتب الأساسي', 'علاوات خاصة معفاة', 'علاوات خاصة معفاة', 'تاريخ نهاية الخدمة', 'اجمالى الاستحقاقات'], ['1', '1', 'س', '01', N('290', '01011234567'), '', '01000000001', '3350.00 ', '0.00 ', '5.00 ', '00000000', '3350.00 ']];
+  const LA = PM.detectLayout(ar), RA = PM.rowsFrom(ar, LA);
+  ok(LA.kind === 'arc' && RA.length === 1 && RA[0].basic === '3350' && RA[0].nat === '01' && !('dte180' in RA[0]) && RA[0].dae420 === '5' && !('leave' in RA[0]) && RA[0].gross === '3350', 'ملف الأرشيف: عناوين مكررة بالترتيب · الصفر فاضي · 00000000 فاضي ' + JSON.stringify(RA[0]));
+  // شيت التجهيز: صف عناوين عربي ثم صف أكواد
+  const prep = [PM.SITE_COLS.map((c) => c[1]), PM.SITE_CODES, PM.SITE_COLS.map((c) => (c[2] === 'nid' ? ('290' + '01011234567') : c[2] === 'name' ? 'س' : ''))]; const LP = PM.detectLayout(prep);
+  ok(LP.kind === 'codes' && LP.hdr === 1 && PM.rowsFrom(prep, LP).length === 1, 'شيت التجهيز (العناوين فوق الأكواد)');
+  // الواجهة: نفس الجدول بالظبط في index_web.html (TXP_SC_)
+  const H = fs.readFileSync(url.fileURLToPath(new URL('../../index_web.html', import.meta.url)), 'utf8'), m = /var TXP_SC_ = (\[[\s\S]*?\]\]);/.exec(H);
+  ok(m && JSON.stringify(JSON.parse(m[1])) === JSON.stringify(PM.SITE_COLS), 'الواجهة (TXP_SC_) = pay_map.mjs (SITE_COLS)');
+}
 console.log(fails ? `FAIL ${fails}/${n}` : `ALL OK (${n})`); process.exit(fails ? 1 : 0);
