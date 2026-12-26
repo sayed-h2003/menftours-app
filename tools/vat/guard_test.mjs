@@ -619,6 +619,13 @@ console.log('▶ (V4.942 · vat942) تسجيل المالك 23/12 — قراءا
   ok(H('POST', SRV + 'FormBundles', JSON.stringify({ d: D() })).why === '' && H('POST', SRV + 'FormBundleRules', JSON.stringify({ d: { ...D(), RuleID: '01' } })).why === '' && H('POST', '/sap/opu/odata/sap/ZGW_SEARCHHELPS_MCF_SRV/UnlockObjects', '').why === '', 'المسودة + التحقق + UnlockObjects ⇒ بيعدّوا للحارس العادي');
 }
 
+{ // (973) المرتبات: خانات زيادة في حفظ المسودة
+  const B = (o, c = { softKeys: true }, ent = 'FormBundles') => G.checkBody(JSON.stringify({ d: { StatusID: 'DRAFT', FormBundleTypeID: 'U001', ...o } }), ent, J, c);
+  ok(B({ ContractObject: '000123' }).ok && B({ ContractObject: '000123' }).soft[0] === 'ContractObject' && B({ TaxOfficer: null, X1: {} }).ok, 'softKeys: ContractObject وخانات بسيطة ⇒ مسموح في المرتبات');
+  ok(B({ ContractObject: '1' }, {}).rule === 'unknown-key' && B({ ContractObject: '1', RuleID: '01' }, { softKeys: true }, 'FormBundleRules').rule === 'unknown-key', 'من غير softKeys (ق.م) أو على FormBundleRules ⇒ زي الأول');
+  ok([{ SubmitFlag: 'X' }, { SignedBy: 'a' }, { PaymentAmount: '1' }, { Kind: 'SUBMITTED' }, { StatusText: 'x' }, { ActionID: 'x' }, { Deep: { a: 1 } }, { FormMode: 'x' }].every((o) => !B(o).ok), 'softKeys: اسم/قيمة فيها تقديم/توقيع/دفع/حالة/كائن متداخل ⇒ ممنوع');
+  ok(!G.checkBody('{"StatusID":"SUBMITTED","ContractObject":"1"}', 'FormBundles', J, { softKeys: true }).ok, 'StatusID غير DRAFT ⇒ ممنوع دايماً');
+}
 { // (967) أزرار U001: «حفظ المسودة» مسموح (save) · «احتساب» مسموح ومش save · «تقديم» وأي شكل منه ممنوع
   const V = G.payBtnVerdict;
   ok(V('حفظ المسودة').ok && V('حفظ المسودة').save && V(' حفظ  المسوده ').save && V('حفظ مسودة').save, 'payBtn: «حفظ المسودة» = حفظ مسموح');

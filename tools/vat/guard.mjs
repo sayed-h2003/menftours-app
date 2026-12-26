@@ -291,7 +291,11 @@ export function strictJson(text) {
 }
 const scalar = (x) => x.t === 'str' || x.t === 'num' || x.t === 'bool' || x.t === 'null';
 // جسم الكتابة ⇒ {ok, rule, v (القيم البسيطة), names} · ctype: هيدر Content-Type (undefined = ما تفحصهوش — جسم فاضي)
-export function checkBody(text, ent, ctype) {
+// (V4.973 · المالك 27/12: «حل جذري») حفظ مسودة المرتبات: مهمة 96 وقفت على ContractObject بس لأنها مش في القايمة. القاعدة بدل القايمة (cfg.softKeys — المرتبات بس · FormBundles بس):
+//  أي خانة زيادة مسموحة لو قيمة بسيطة (أو null/كائن فاضي) واسمها مش خطر وقيمتها مش كلمة تقديم/توقيع/دفع — والحماية من الثوابت: StatusID=DRAFT بالظبط + الحساب + الفترة + U001/UP01 + المسار (بعد checkBody زي ما هي)
+const SOFT_KEY = /^[A-Za-z][A-Za-z0-9_]{0,40}$/;
+const softOk = (k, x) => SOFT_KEY.test(k) && !PAY_DANGER_NAME.test(k) && !/status|action|rule|process|operation|mode|method|function|event/i.test(k) && ((scalar(x) && !(x.t === 'str' && (x.v.length > 120 || PAY_DANGER_VAL.test(x.v)))) || (x.t === 'obj' && !x.keys.length));
+export function checkBody(text, ent, ctype, cfg = {}) {
   const out = { ok: false, rule: '', v: {}, names: [] };
   const t = text == null ? '' : String(text);
   if (ent === 'UnlockObjects' && t.trim() === '') { out.ok = true; return out; }
@@ -306,6 +310,7 @@ export function checkBody(text, ent, ctype) {
   for (const k of v.keys) {
     const x = v.o[k];
     if (k === '__metadata') { if (x.t !== 'obj' || x.keys.some((mk) => !META_KEYS.has(mk) || x.o[mk].t !== 'str')) { out.rule = 'nested'; out.names.push(ent + '.__metadata'); return out; } continue; }
+    if (!allow.has(k) && cfg.softKeys && ent === 'FormBundles' && softOk(k, x)) { (out.soft = out.soft || []).push(nm(k)); continue; }
     if (!allow.has(k)) { out.rule = 'unknown-key'; out.names.push(ent + '.' + nm(k)); return out; }
     if (!scalar(x)) { out.rule = 'nested'; out.names.push(ent + '.' + nm(k)); return out; }
     out.v[k] = x.v;
@@ -452,7 +457,7 @@ export function checkOp(op, ctx) {
   if (cfg.requireAcct !== false && !cfg.acct) return no('no-acct');   // أي كتابة قبل ما رقم الحساب يتثبت (من FilingObligations/FormBundles تحت Accounts) ⇒ منع
   if (ctx.srv !== SRV_ERP) return no('write-srv', ctx.srv + '/' + ent);
   if (!queryOk(q, true)) return no('bad-query');
-  const b = checkBody(op.body, ent, hdr(h, 'content-type') ?? ''); o.names.push(...b.names);
+  const b = checkBody(op.body, ent, hdr(h, 'content-type') ?? '', cfg); o.names.push(...b.names); if (b.soft) o.soft = b.soft;
   const pinBad = b.ok ? pinCheck(b.v, segs, cfg) : ''; if (pinBad) { o.rid = typeof b.v.RuleID === 'string' ? b.v.RuleID.slice(0, 8) : ''; return no(pinBad, ent + '.' + pinBad.slice(4)); }
   if (ent === 'FormBundleRules') {
     o.rid = typeof b.v.RuleID === 'string' ? b.v.RuleID.slice(0, 8) : '';

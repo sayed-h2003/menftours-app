@@ -1247,7 +1247,7 @@ async function main() {
   if (!c.ok || !c.data || c.data.ok !== true) { log('skip: ' + String((c.data && c.data.err) || c.status).slice(0, 40)); return 1; }
   JOBD = c.data; R.kind = { pdf: 'pdf', explore: 'explore', paydraft: 'paydraft', draft: 'vat' }[String(JOBD.kind || '')] || 'unknown';   // (964 · مراجعة 863) نوع مش معروف ⇒ وقف قبل الدخول (أبداً مش «إقرار ق.م» افتراضي)
   if (R.kind === 'paydraft') {   // (964) الحارس: الموقعين «site» · ثوابت U001/UP01 · مدخل المرتبات · بيانات الإقرار (أسماء/أرقام قومية/تليفونات) أسرار في كل المخرجات
-    PAYD = true; R.pay = { form: PM.PAY_FORM.form, confirmed: PM.PAY_FORM.confirmed }; GCFG.site = [...GCFG.site, ...PAY_HOSTS_RT]; GCFG.pin = G.PAY_PIN; GCFG.appPaths = [G.PAY_APP_PATH];
+    PAYD = true; R.pay = { form: PM.PAY_FORM.form, confirmed: PM.PAY_FORM.confirmed }; GCFG.site = [...GCFG.site, ...PAY_HOSTS_RT]; GCFG.pin = G.PAY_PIN; GCFG.softKeys = true; GCFG.appPaths = [G.PAY_APP_PATH];
     const P0 = JOBD.pay || {}; for (const e of P0.emps || []) { addSecret(e.name, 4); addSecret(e.nid, 6); addSecret(e.phone, 6); addSecret(e.ins_no, 5); for (const w of String(e.name || '').split(/\s+/)) if (w.length >= 4) addSecret(w, 4); }   /* (تصميم 26/12) كل البيانات الشخصية من pay_decl ⇒ أسرار (ما تظهرش في السجلات ولا التقرير) */
     R.pay.ours = PM.empTotals(P0.emps || []); R.pay.warn = (P0.warn || []).slice(0, 10).map((x) => String(x).slice(0, 80)); R.pay.src = 'pay_decl';
   } const PDF = R.kind === 'pdf', EXP = R.kind === 'explore'; GCFG.pdf = PDF;   // (948) pdf = قراءة بس: الحارس بيمنع أي كتابة · (962 · 856) explore = استكشاف قراءة بس (portal_explore.mjs)
