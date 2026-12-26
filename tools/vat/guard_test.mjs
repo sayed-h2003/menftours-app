@@ -619,5 +619,11 @@ console.log('▶ (V4.942 · vat942) تسجيل المالك 23/12 — قراءا
   ok(H('POST', SRV + 'FormBundles', JSON.stringify({ d: D() })).why === '' && H('POST', SRV + 'FormBundleRules', JSON.stringify({ d: { ...D(), RuleID: '01' } })).why === '' && H('POST', '/sap/opu/odata/sap/ZGW_SEARCHHELPS_MCF_SRV/UnlockObjects', '').why === '', 'المسودة + التحقق + UnlockObjects ⇒ بيعدّوا للحارس العادي');
 }
 
+{ // (967) أزرار U001: «حفظ المسودة» مسموح (save) · «احتساب» مسموح ومش save · «تقديم» وأي شكل منه ممنوع
+  const V = G.payBtnVerdict;
+  ok(V('حفظ المسودة').ok && V('حفظ المسودة').save && V(' حفظ  المسوده ').save && V('حفظ مسودة').save, 'payBtn: «حفظ المسودة» = حفظ مسموح');
+  ok(V('احتساب').ok && !V('احتساب').save && V('التحقق').ok && !V('التحقق').save && ['بيانات الرواتب', 'بيانات نموذج الاحتساب', 'تحميل', 'موافق', 'نعم', 'اختر النموذج', 'تنزيل القالب من الموقع', 'Payroll', 'Design'].every((t) => V(t).ok), 'payBtn: «احتساب»/«التحقق» مسموح ومش حفظ');
+  ok(['تقديم', 'تقـديم', 'تَقديم', 'تقديم النموذج', 'حفظ وتقديم', 'Submit', 'S u b m i t', 'إرسال', 'اعتماد', 'توقيع', 'دفع', '\u200fتقديم'].every((t) => V(t).ok === false), 'payBtn: «تقديم» بأي شكل ممنوع');
+}
 console.log(fails ? 'FAIL ' + fails + '/' + n : 'ALL OK (' + n + ')');
 process.exit(fails ? 1 : 0);

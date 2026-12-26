@@ -55,5 +55,12 @@ ok(PM.PAY_FORM.confirmed === false && PM.NOT_IN_PAYROLL.length >= 2, 'الافت
   // الواجهة: نفس الجدول بالظبط في index_web.html (TXP_SC_)
   const H = fs.readFileSync(url.fileURLToPath(new URL('../../index_web.html', import.meta.url)), 'utf8'), m = /var TXP_SC_ = (\[[\s\S]*?\]\]);/.exec(H);
   ok(m && JSON.stringify(JSON.parse(m[1])) === JSON.stringify(PM.SITE_COLS), 'الواجهة (TXP_SC_) = pay_map.mjs (SITE_COLS)');
+  // (967) قاموس الأكواد من القالب الرسمي 2026 · القايمة الافتراضية لنوع الصرفية · الأجر التأميني مش محسوب
+  const g = (rx) => { const x = rx.exec(H); return x ? JSON.parse(x[1]) : null; };
+  ok(JSON.stringify(g(/var TXP_SC_CODES_ = (\{[^\n]*\});/)) === JSON.stringify(PM.SITE_CODE_DICT) && JSON.stringify(g(/var TXP_SC_DISB0_ = (\[[^\n]*?\]);/)) === JSON.stringify(PM.DISB_DEFAULT) && JSON.stringify(g(/var TXP_SC_TPLX_ = (\[[^\n]*?\]\]);/)) === JSON.stringify(PM.TPL_EXTRA), 'الواجهة = pay_map.mjs (قاموس الأكواد · نوع الصرفية · أعمدة القالب الزيادة)');
+  ok(Object.keys(PM.SITE_CODE_DICT).every((c) => PM.SITE_CODES.includes(c) && ['c2'].includes(PM.SITE_COLS.find((x) => x[0] === c)[3])) && PM.SITE_CODE_DICT.EI020.length === 5 && PM.SITE_CODE_DICT.EI070.length === 28 && PM.SITE_CODE_DICT.EI060.length === 8, 'الأعمدة المكوّدة كلها خانتين (EI020 ×5 · EI060 ×8 · EI070 01–28 · EI035 · EI115 · EI120)');
+  ok(PM.codeOk('EI020', '1') && PM.codeOk('EI020', 5) && !PM.codeOk('EI020', '06') && PM.codeOk('EI070', 21) && !PM.codeOk('EI070', '29') && !PM.codeOk('EI115', '03') && PM.codeOk('EI115', '') && PM.codeOk('EI010', 'x'), 'codeOk (1 ⇒ 01 · خارج القايمة ⇒ غلط · الفاضي مقبول)');
+  ok(PM.DISB_DEFAULT.length === 5 && PM.DISB_DEFAULT[0] === 'صرفية أساسية' && PM.SITE_KEY.ei120[3] === 'c2' && PM.siteCsv([{ name: 'x', ei120: 2 }]).split('\r\n')[1].split(',')[24] === '02', 'نوع الصرفية (5) · عدد الزوجات بيطلع 02 في الملف');
+  ok(!/'EI110'/.test(/var TXP_SC_CALC_ = (\[[^\n]*?\]);/.exec(H)[1]) && /'ei110'/.test(/var TXP_SC_CORE_ = (\[[^\n]*?\]);/.exec(H)[1]), 'الأجر التأميني EI110 بيتكتب يدوي (مش في المحسوبة · ظاهر في الجدول)');
 }
 console.log(fails ? `FAIL ${fails}/${n}` : `ALL OK (${n})`); process.exit(fails ? 1 : 0);

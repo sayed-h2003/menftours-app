@@ -253,6 +253,7 @@ async function clickText(key, rx, opts = {}) {
   const t0 = Date.now(), wait = (opts.wait || 15000) * MS;
   while (Date.now() - t0 < wait && !timedOut) {
     const f = await findText(rx, opts); if (f) {
+      if (PAYD) { const v = G.payBtnVerdict(f.text); if (!v.ok) { (R.ui.refused = R.ui.refused || []).push(key + ':' + v.why); throw new Stop('submit_blocked', 'btn:' + key); } }   // (967) «تقديم» عمره ما يتداس
       // (947) Timeout = الموقع بطيء والضغطة غالباً وصلت ⇒ ما بنعيدهاش أبداً (ممكن تكون تحقق/حفظ) ونسيب الخطوة اللي بعدها تتأكد من النتيجة
       try { await f.el.click({ timeout: 15000 * MS }); } catch (e) { if (!/Timeout/i.test(String((e && (e.name + ' ' + e.message)) || e))) throw e; (R.ui.slow = R.ui.slow || []).push(key); }
       R.ui[key] = f.text; return true; }
@@ -824,7 +825,7 @@ async function saveDraft() {
   if (PAYD) await payRecheck('save'); else await recheckCounts('save');
   curPage = 'save'; NET.save = null; NET.saveErr = null; const wb0 = WRITE_BLOCKED; SAVE_WAIT.on = true;
   try {
-    const ok = await clickText('save', /^(حفظ|حفظ كمسودة|حفظ مسودة|حفظ المسودة|Save|Save as draft|Save draft)$/i, { wait: 10000 });
+    const ok = await clickText('save', PAYD ? /^(حفظ المسودة|حفظ مسودة|حفظ كمسودة)$/ : /^(حفظ|حفظ كمسودة|حفظ مسودة|حفظ المسودة|Save|Save as draft|Save draft)$/i, { wait: 10000 });   // (967) المرتبات: «حفظ المسودة» بالاسم بس
     if (!ok) throw new Stop('no_save_btn');
     if (!(await waitFor(() => NET.save || NET.saveErr || WRITE_BLOCKED > wb0, 2500))) await confirmIfAsked();
     const r = await waitFor(() => NET.save || NET.saveErr || (WRITE_BLOCKED > wb0 ? 'blocked' : null), 60000);
@@ -998,7 +999,7 @@ async function payDisb(at) {
 async function payFill() {
   curPage = 'pay-emp'; const U = R.upload.emp = {}; const emps = (JOBD.pay && JOBD.pay.emps) || []; U.rows = emps.length;
   if (!emps.length) throw new Stop('no_payroll', '');
-  U.tab = await clickText('tab_emp', /العاملين|الموظفين|بيانات العاملين|Employees/i, { sel: '[role="tab"], .sapMITBFilter, .sapMITBItem', wait: 15000 });
+  U.tab = await clickText('tab_emp', /العاملين|الموظفين|بيانات العاملين|بيانات الرواتب|الرواتب|Employees/i, { sel: '[role="tab"], .sapMITBFilter, .sapMITBItem', wait: 15000 });
   if (!U.tab) throw new Stop('no_tab', 'emp');
   const pick = async () => { const L = (await readTables()).filter((t) => t.cols.length >= 3); if (!L.length) return null; const sc = L.map((t) => ({ t, m: PM.mapColumns(t.cols) })).sort((a, b) => a.m.missing.length - b.m.missing.length || b.t.cols.length - a.t.cols.length); return sc[0]; };
   const best = await waitFor(pick, 10000);
