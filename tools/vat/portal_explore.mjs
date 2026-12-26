@@ -32,6 +32,8 @@ let DO_PAY = env.EXPLORE_PAYROLL !== '0', PAY_LOGIN = env.EXPLORE_PAYROLL_LOGIN 
 // (963) deep=1: المرحلة 2 — قراءات OData بمفتاح الحساب/الفلاتر اللي الواجهة نفسها بتعملها (GET بس) ⇒ عدد/أعمدة/عينة متخفية + تجميعات · الكتالوج بيتشال افتراضياً معاه (الخريطة اتعملت خلاص — 66)
 let DEEP = env.EXPLORE_DEEP === '1', CATALOG = env.EXPLORE_CATALOG ? env.EXPLORE_CATALOG !== '0' : !DEEP;
 let LIMIT = (Number(env.EXPLORE_MINUTES) || 12) * 60e3;
+// (964) payform=U001:MMYY ⇒ المرحلة A لإقرار المرتبات (U001 بس) · EXPLORE_PAYPROBE=1 ⇒ تجربة زرار الحفظ والطلب بيتمنع
+export const parsePayform = (v) => { const m = /^(U001):(0[1-9]|1[0-2])(\d{2})$/.exec(String(v || '').trim()); return m ? { form: m[1], period: m[2] + m[3] } : null; };
 const MS = DRY ? 0.4 : 1;
 
 // ===== إخفاء القيم من كل المخرجات =====
@@ -56,8 +58,8 @@ let CAP = { site: new Map(), pay: new Map() };
 const capOdata = (kind, abs) => { try { const u = new URL(abs), M = CAP[kind]; if (!M || M.size >= 80 || !/^\/sap\/opu\/odata\//i.test(u.pathname) || /\/(\$metadata|\$batch|\$count|\$value)$/i.test(u.pathname)) return; let q = u.search; try { q = decodeURIComponent(q); } catch { /* */ } const k = pathShape(u.pathname) + q.replace(/'[^']*'/g, "':k'").replace(/[0-9]{4,}/g, '#').slice(0, 120); if (!M.has(k)) M.set(k, u.href); } catch { /* */ } };
 const bump = (o, k) => { o[k] = (o[k] || 0) + 1; };
 let ctx = null, page = null, timedOut = false;
-const pathShape = (p) => String(p || '').replace(/\('[^']*'\)/g, "(':k')").replace(/\(([^)]*=)[^)]*\)/g, '(:k)').replace(/[0-9]{4,}/g, '#').slice(0, 160);
-const hostKind = (u) => { try { const h = new URL(u).hostname; if (HOSTS.site.includes(h)) return 'site'; if (HOSTS.auth.includes(h)) return 'auth'; if (HOSTS.pay.includes(h)) return 'pay'; } catch { /* */ } return 'other'; };
+const pathShape = (p) => String(p || '').replace(/(\/company\/)[^/?#]+/i, '$1:id').replace(/\/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, '/:uuid').replace(/\('[^']*'\)/g, "(':k')").replace(/\(([^)]*=)[^)]*\)/g, '(:k)').replace(/[0-9]{4,}/g, '#').slice(0, 160);
+const hostKind = (u) => { try { const h = new URL(u).hostname; if (HOSTS.site.includes(h)) return 'site'; if (HOSTS.auth.includes(h)) return 'auth'; if (HOSTS.pay.includes(h)) return 'pay'; if ((HOSTS.ws || []).includes(h)) return 'ws'; } catch { /* */ } return 'other'; };
 
 // ===== الحارس (قراءة فقط) =====
 function postAllowed(kind, u, rq) {
@@ -78,11 +80,14 @@ function postAllowed(kind, u, rq) {
 async function guardRoute(route) {
   const rq = route.request(); const u = (() => { try { return new URL(rq.url()); } catch { return null; } })();
   const kind = u ? hostKind(rq.url()) : 'other', m = rq.method().toUpperCase();
+  if (WSH && u && kind !== 'ws' && rq.isNavigationRequest()) { WSH.push({ host: wsHostOf(rq.url()), p: wsPath(u.pathname), q: [...u.searchParams.keys()].slice(0, 8) }); return route.abort('blockedbyclient').catch(() => {}); }   // (964) تحويل من بوابة الممول ⇒ يتسجّل بس
   if (!u || kind === 'other' || !/^https?:$/.test(u.protocol) || (!DRY && u.protocol !== 'https:')) { bump(R.thirdparty, u ? u.hostname : ':bad'); return route.abort('blockedbyclient').catch(() => {}); }
   let why = '';
-  if (!['GET', 'HEAD', 'OPTIONS'].includes(m)) why = m === 'POST' ? postAllowed(kind, u, rq) : 'method:' + m;
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(m)) why = kind === 'ws' ? 'ws-write' : m === 'POST' ? postAllowed(kind, u, rq) : 'method:' + m;   // (964) بوابة الممول: قراءة بس
+  if (PF && kind === 'pay' && m === 'POST' && /^\/sap\/opu\/odata\//i.test(u.pathname)) { why = payFormAllowed(u, rq); if (why) { if (PFW.length < 10) PFW.push(writeShape(m, u, rq, why)); } }   // (964) payform: القواعد 21/01 مسموحة · الحفظ ⇒ منع + شكله
+  else if (PF && kind === 'pay' && !['GET', 'HEAD', 'OPTIONS', 'POST'].includes(m) && PFW.length < 10) PFW.push(writeShape(m, u, rq, why));
   if (why) {
-    const b = { m, host: kind, p: pathShape(u.pathname), why }; (why === 'write' || /^batch-|^method/.test(why) ? R.blocked_writes : R.blocked).push(b);
+    const b = { m, host: kind, p: pathShape(u.pathname), why }; (why === 'write' || /^batch-|^method|^ws-write/.test(why) ? R.blocked_writes : R.blocked).push(b);
     log('BLOCK ' + m + ' ' + kind + ' ' + b.p + ' (' + why + ')');
     return route.abort('blockedbyclient').catch(() => {});
   }
@@ -102,6 +107,15 @@ async function onResponse(resp) {
     const e = { host: kind, m: rq.method(), p: pathShape(u.pathname + (u.search ? '?' + u.search.replace(/'[^']*'/g, "':k'").replace(/[0-9]{4,}/g, '#').slice(0, 80) : '')), st: resp.status(), ct, rt: rq.resourceType(), t: Date.now() - T0 };
     if (/\/sap\/opu\/odata\//i.test(u.pathname) && /json/i.test(ct) && rq.method() === 'GET') {
       try { const j = await resp.json(); const d = j && j.d; const first = d && Array.isArray(d.results) ? d.results[0] : d; e.n = d && Array.isArray(d.results) ? d.results.length : d ? 1 : 0; if (first && typeof first === 'object') e.keys = Object.keys(first).filter((k) => k !== '__metadata').slice(0, 40); if (d && d.__count !== undefined) e.count = Number(d.__count); } catch { /* */ }
+    }
+    if (kind === 'ws' && rq.method() === 'GET' && /json/i.test(ct) && resp.status() < 400) {   // (964) بوابة الممول: ردود JSON ⇒ في الذاكرة للتجميع (الأسماء أسرار) + شكلها
+      try { const j = await resp.json(); wsSecrets(j); const k = wsPath(u.pathname); if (!WSJ.has(k) && WSJ.size < 80) WSJ.set(k, { st: resp.status(), j }); const it = wsItems(j); e.n = it ? it.length : 1; } catch { /* */ }
+    }
+    if (PF && kind === 'pay' && rq.method() === 'POST' && /\/sap\/opu\/odata\//i.test(u.pathname) && resp.status() < 400) {   // (964) ردود FormBundleRules (21 الملء الأولي · 01 التحقق) ⇒ شكل FormData + الرسائل
+      try { const t = await resp.text(); const ops = /\$batch$/i.test(u.pathname) ? (G.parseBatchLoose(rq.postData() || '', String(rq.headers()['content-type'] || '')) || []) : [{ url: u.pathname, body: rq.postData() || '' }];
+        const rs = /\$batch$/i.test(u.pathname) ? (G.parseBatchResponse(t, resp.headers()['content-type']) || []) : [{ status: resp.status(), body: t }];
+        ops.forEach((o, i) => { if (!/FormBundleRules/.test(String(o.url || ''))) return; let rid = ''; try { rid = String((JSON.parse(o.body || '{}').d || {}).RuleID || ''); } catch { /* */ } const r = rs[i]; let d = null; try { d = JSON.parse((r && r.body) || '{}').d || null; } catch { /* */ }
+          if (rid && !PFR[rid]) PFR[rid] = { http: r ? r.status : 0, keys: d ? Object.keys(d).filter((k) => k !== '__metadata').slice(0, 20) : [], fd: d && d.FormData ? fdShape(d.FormData) : null, msgs: d && d.MessageData ? msgShape(d.MessageData) : [] }; }); } catch { /* */ }
     }
     if (R.reqs.length < 600) R.reqs.push(e);
   } catch { /* */ }
@@ -264,6 +278,7 @@ async function explorePortal(key, url, cred) {
   await page.evaluate((h) => { location.hash = h || '#/home'; }, homeHash).catch(() => {}); await settle(3000); lap('routes');
   // (963) 2.5) القراءة العميقة (deep=1)
   if (DEEP && !timedOut) { await deepRead(P, key, url).catch((e) => { R.errors.push(key + ':deep:' + safeErr(e)); }); lap('deep'); }
+  if (key === 'pay' && PF && !timedOut) { await payFormCapture(P, homeHash).catch((e) => { R.errors.push('pay:payform:' + safeErr(e)); (P.payform = P.payform || {}).err = safeErr(e); }); if (P.payform) { P.payform.rules = PFR; P.payform.would_save = PFW.slice(0, 10); } lap('payform'); }
   if (!CATALOG) { P.ms = Date.now() - T0 - P.t0; return P; }
   // 3) كتالوج الخدمات: dataSources من manifest + أي خدمة ظهرت في النداءات
   const svc = new Set(P.manifests.flatMap((m) => (m.ds || []).filter((d) => /odata/i.test(d.type || 'OData')).map((d) => d.uri)));
@@ -346,6 +361,188 @@ export function aggGeneric(rows) {
   }
   return out;
 }
+// ===== (964 · تصميم المالك 26/12) «منصة بوابة الممول» — workspace.eta.gov.eg (قراءة بس) =====
+//  نفس الحساب ونفس الجلسة (SSO). بيسجّل: اسم الموقع من العنوان · نافذة «تنويه» (بتتقفل بـ«إغلاق» من غير ما نعلّم الاختيار) · القايمة (والمنسدلة) ·
+//  روابط التحويل لموقع الإقرارات/منظومة المرتبات (الرابط بس — ولو زرار من غير رابط: الضغطة بتتسجّل والتنقّل لبرّه بيتمنع) · صفحات القايمة (GET) ·
+//  صفحة الشركة /workspace/company/<id> وزرار «منظومة توحيد احتساب ضريبة المرتبات» · ردود JSON (GET) ⇒ شكلها + تجميعات: المطالبات وحالة السداد،
+//  الرصيد، المدفوعات، الإشعارات، الاشتراكات (الانتهاء). أرقام المطالبات = آخر 4 بس. أي POST/PUT/DELETE على الموقع ده ⇒ ممنوع ومتسجّل (ws-write).
+//  نطاقات API تانية (*.eta.gov.eg) بتتمنع وبتتسجّل في ws.hosts_seen ⇒ تتضاف بالاسم في EXPLORE_WS_HOSTS / opts.wsHosts للتشغيل الجاي.
+const WS_REAL = ['workspace.eta.gov.eg'];
+export const wsHostList = (v) => String(v || '').split(/[\s,]+/).filter((h) => /^[a-z0-9-]+(\.[a-z0-9-]+)*\.eta\.gov\.eg$/i.test(h)).map((h) => h.toLowerCase());
+let WS_URL = DRY ? (env.VAT_DRY_WS || '') : 'https://workspace.eta.gov.eg/workspace/dashboard';
+const wsHostsFor = (extra) => (DRY ? (env.VAT_DRY_WS ? [new URL(env.VAT_DRY_WS).hostname] : []) : [...new Set([...WS_REAL, ...wsHostList(extra)])]);
+HOSTS.ws = wsHostsFor(env.EXPLORE_WS_HOSTS);
+let DO_WS = env.EXPLORE_WS !== '0', WSH = null; const WSJ = new Map();
+const WS_READ_OK = /رصيد|المدفوعات|الإشعارات|اشعارات|الاشتراكات|المطالبات|الإقرارات|الاقرارات|الطعون|بيانات|الممول|الخدمات|الفواتير|dashboard|الرئيسية/i;
+const WS_HANDOFF = /توحيد\s*احتساب|ضريبة\s*المرتبات|الخدمات\s*الضريبية|الفواتير\s*الإلكترونية|منظومة\s*التحفيز/;
+const t4 = (v) => { const s = String(v == null ? '' : v).replace(/\s+/g, ''); return s ? '…' + s.slice(-4) : ''; };
+const wsPath = (p) => pathShape(String(p || '').replace(/(\/company\/)[^/?#]+/i, '$1:id').replace(/\/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, '/:uuid'));
+const wsHostOf = (u) => { try { const x = new URL(u); return /\.eta\.gov\.eg$/i.test(x.hostname) || HOSTS.ws.includes(x.hostname) ? x.hostname : hostKind(u); } catch { return ''; } };
+// الرد JSON ⇒ مصفوفة العناصر (لو فيه)
+export function wsItems(j) {
+  if (Array.isArray(j)) return j;
+  if (!j || typeof j !== 'object') return null;
+  for (const k of ['data', 'items', 'result', 'results', 'content', 'value', 'list', 'records', 'rows', 'Data', 'Items', 'Result']) { const v = j[k]; if (Array.isArray(v)) return v; if (v && typeof v === 'object') { const w = wsItems(v); if (w) return w; } }
+  let best = null; for (const v of Object.values(j)) if (Array.isArray(v) && v.length && typeof v[0] === 'object' && (!best || v.length > best.length)) best = v; return best;
+}
+const WS_CLS = [['claims', /claim|liabilit|debt|demand|mutalab|motalab|مطالب/i], ['payments', /payment|paid|sadad|settle|سداد|مدفوع/i], ['balance', /balance|wallet|رصيد/i],
+  ['notifications', /notif|inbox|alert|message|إشعار|اشعار/i], ['subscriptions', /subscri|اشتراك|licen[cs]e|package/i], ['returns', /declar|return|filing|إقرار|اقرار/i], ['company', /compan|taxpayer|profile|ممول/i]];
+export function wsClass(p, keys) { const s = String(p || ''); for (const [c, rx] of WS_CLS) if (rx.test(s)) return c; const k = (keys || []).join(' '); for (const [c, rx] of WS_CLS) if (rx.test(k)) return c; return 'other'; }
+const kOf = (r, rx, not) => Object.keys(r || {}).find((k) => rx.test(k) && !(not && not.test(k)));
+const numOf = (v) => (typeof v === 'number' ? v : isNumLike(v) ? Number(v) : null);
+// المطالبات ⇒ {n, by_status, by_type, sums, unpaid, list: [{no: …1234, type, period, status, amount, paid, due, date}]}
+export function wsClaims(rows) {
+  const R0 = (rows || []).filter((r) => r && typeof r === 'object'); if (!R0.length) return { n: 0 };
+  const f = R0[0], K = { no: kOf(f, /claim.?(no|num|id|ref)|demand.?(no|id)|^(no|number|ref|reference|claimNumber)$/i), type: kOf(f, /tax.?type|taxtype|revenue|^type(name|desc)?$|category|form/i),
+    period: kOf(f, /period|month/i), status: kOf(f, /pay(ment)?.?status|status|state/i, /date/i), amount: kOf(f, /amount|amt|total|value|outstanding|remain|net/i, /paid|date|status/i), paid: kOf(f, /paid/i, /date|status/i),
+    due: kOf(f, /due.?date|deadline|expir/i), date: kOf(f, /creat|issue|date/i, /due/i) };
+  const L = R0.map((r) => ({ no: K.no ? t4(r[K.no]) : '', type: K.type ? mask(String(r[K.type] == null ? '' : r[K.type])).slice(0, 40) : '', period: K.period ? (odDate(r[K.period]) || safeCode(r[K.period])) : '',
+    status: K.status ? mask(String(r[K.status] == null ? '' : r[K.status])).slice(0, 30) : '', amount: K.amount ? numOf(r[K.amount]) : null, paid: K.paid ? numOf(r[K.paid]) : null, due: K.due ? odDate(r[K.due]) : '', date: K.date ? odDate(r[K.date]) : '' }));
+  const sum = (k) => Math.round(L.reduce((s, x) => s + (Number(x[k]) || 0), 0) * 100) / 100;
+  const unpaid = L.filter((x) => (x.paid != null && x.amount != null ? x.paid < x.amount : /غير|لم|unpaid|pending|open|مستحق/i.test(x.status))).length;
+  return { n: L.length, keys: K, by_status: cnt(L, (x) => x.status), by_type: cnt(L, (x) => x.type), sums: { amount: sum('amount'), paid: sum('paid') }, unpaid, list: L.sort((a, b) => (b.date || b.due || '').localeCompare(a.date || a.due || '')).slice(0, 40) };
+}
+export function wsSubs(rows) {
+  const R0 = (rows || []).filter((r) => r && typeof r === 'object'); if (!R0.length) return { n: 0 }; const f = R0[0], today = cairoToday();
+  const K = { name: kOf(f, /name|title|service|package|type|اسم/i, /user|company|taxpayer/i), status: kOf(f, /status|state|active/i, /date/i), start: kOf(f, /start|from|begin/i), end: kOf(f, /end|expir|to$|until|valid.?to/i) };
+  const L = R0.map((r) => { const end = K.end ? odDate(r[K.end]) : ''; return { name: K.name ? mask(String(r[K.name] == null ? '' : r[K.name])).slice(0, 50) : '', status: K.status ? mask(String(r[K.status])).slice(0, 20) : '', start: K.start ? odDate(r[K.start]) : '', end, days_left: end ? Math.round((Date.parse(end) - Date.parse(today)) / 864e5) : null }; });
+  return { n: L.length, keys: K, list: L.sort((a, b) => (a.end || '9').localeCompare(b.end || '9')).slice(0, 20), next_end: (L.filter((x) => x.end && x.end >= today).sort((a, b) => a.end.localeCompare(b.end))[0] || {}).end || '' };
+}
+export function wsNotifs(rows) {
+  const R0 = (rows || []).filter((r) => r && typeof r === 'object'); if (!R0.length) return { n: 0 }; const f = R0[0];
+  const K = { title: kOf(f, /title|subject|message|text|body|عنوان/i), date: kOf(f, /date|created|time|sent/i), read: kOf(f, /read|seen|opened/i), type: kOf(f, /type|category|priority/i) };
+  const L = R0.map((r) => ({ title: K.title ? mask(String(r[K.title] == null ? '' : r[K.title]).replace(/<[^>]+>/g, ' ')).slice(0, 80) : '', date: K.date ? odDate(r[K.date]) : '', read: K.read ? !!r[K.read] : null, type: K.type ? mask(String(r[K.type])).slice(0, 30) : '' }));
+  return { n: L.length, keys: K, unread: L.filter((x) => x.read === false).length, by_type: cnt(L, (x) => x.type), latest: L.sort((a, b) => (b.date || '').localeCompare(a.date || '')).slice(0, 10) };
+}
+// كل ردود JSON المتسجّلة ⇒ api (الشكل) + agg (أكبر رد لكل نوع)
+export function wsAgg(entries) {
+  const api = [], best = {};
+  for (const [p, x] of entries) {
+    const it = wsItems(x.j), one = !it && x.j && typeof x.j === 'object' ? x.j : null, rows = it || (one ? [one] : []), keys = colsOf(rows.filter((r) => r && typeof r === 'object')).slice(0, 30), cls = wsClass(p, keys);
+    api.push({ p, st: x.st, cls, n: it ? it.length : one ? 1 : 0, keys, sample: rows.slice(0, 2).filter((r) => r && typeof r === 'object').map(redactRow) });
+    if (rows.length && (!best[cls] || rows.length > best[cls].rows.length)) best[cls] = { p, rows };
+  }
+  const agg = {};
+  for (const [cls, b] of Object.entries(best)) agg[cls] = { src: b.p, ...(cls === 'claims' ? wsClaims(b.rows) : cls === 'subscriptions' ? wsSubs(b.rows) : cls === 'notifications' ? wsNotifs(b.rows) : aggGeneric(b.rows)) };
+  return { api: api.slice(0, 50), agg };
+}
+// اسم الشركة/المستخدم من ردود JSON ⇒ أسرار (ما تظهرش في أي مخرجات)
+function wsSecrets(j, d = 0) {
+  if (!j || typeof j !== 'object' || d > 4) return;
+  for (const [k, v] of Object.entries(Array.isArray(j) ? j.slice(0, 200) : j)) {
+    if (v && typeof v === 'object') { wsSecrets(v, d + 1); continue; }
+    if (typeof v === 'string' && /name|اسم|email|mail|phone|mobile|address|national|nid|tin|registration/i.test(k) && v.trim().length >= 4) { addSecret(v.trim()); const w = v.trim().split(/\s+/); for (let i = 0; i + 1 < w.length; i++) if ((w[i] + ' ' + w[i + 1]).length >= 7) addSecret(w[i] + ' ' + w[i + 1]); }
+  }
+}
+const wsSettle = async (ms = 12000) => { await page.waitForLoadState('networkidle', { timeout: ms * MS }).catch(() => {}); await sleep(400 * MS); };
+// نافذة «تنويه» أول زيارة ⇒ نسجّل نصها واختياراتها ونقفلها بـ«إغلاق» من غير ما نعلّم المربع
+async function wsNotice() {
+  const N = { seen: false };
+  const dlg = await firstVisible(['[role="dialog"]', '[role="alertdialog"]', '.modal.show', '.modal[style*="block"]', '.mat-dialog-container', '.mat-mdc-dialog-container', '.p-dialog', '.ant-modal', '.swal2-popup']);
+  if (!dlg) return N;
+  N.seen = true;
+  const info = await dlg.el.evaluate((e) => { const t = (x) => String((x && (x.innerText || x.textContent)) || '').replace(/\s+/g, ' ').trim();
+    return { title: t(e.querySelector('h1, h2, h3, h4, h5, .modal-title, [class*="title"]') || e).slice(0, 80), text: t(e).slice(0, 400),
+      checks: [...e.querySelectorAll('input[type="checkbox"], [role="checkbox"]')].map((c) => t(c.closest('label') || c.parentElement).slice(0, 80) || c.name || c.id), buttons: [...e.querySelectorAll('button, a, [role="button"]')].map((b) => (t(b) || b.getAttribute('aria-label') || '').slice(0, 30)).filter(Boolean).slice(0, 8) }; }).catch(() => null);
+  if (info) { N.title = mask(info.title); N.text = mask(info.text); N.checks = info.checks.map(mask); N.buttons = info.buttons.map(mask); }
+  const cb = dlg.el.locator('button, [role="button"], a').filter({ hasText: /^\s*(إغلاق|اغلاق|غلق|Close|×|✕)\s*$/ }).first();
+  if (await cb.isVisible().catch(() => false)) { await cb.click({ timeout: 5000 }).catch(() => {}); N.by = 'close-button'; }
+  else { const x = dlg.el.locator('[aria-label*="close" i], [aria-label*="إغلاق"], .btn-close, .close').first(); if (await x.isVisible().catch(() => false)) { await x.click({ timeout: 5000 }).catch(() => {}); N.by = 'close-icon'; } else { await page.keyboard.press('Escape').catch(() => {}); N.by = 'escape'; } }
+  N.closed = !!(await waitFor(async () => !(await dlg.el.isVisible().catch(() => false)), 4000)); N.checkbox_ticked = false;
+  return N;
+}
+// روابط الصفحة (والقوايم المنسدلة) ⇒ [{t, href (للتنقّل جوه الكود بس), host, p, target}]
+async function wsLinks() {
+  return (await page.evaluate(() => { const vis = (e) => !!(e.offsetWidth || e.offsetHeight), t = (e) => String(e.innerText || e.textContent || e.getAttribute('aria-label') || e.title || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+    return [...document.querySelectorAll('a[href], [role="menuitem"], nav button, header button, aside button, .sidebar button, [class*="menu"] button, [class*="nav"] button')].filter(vis).map((a) => ({ t: t(a), href: a.href || '', target: a.target || '', tag: a.tagName.toLowerCase() })).filter((x) => x.t || x.href).slice(0, 150); }).catch(() => [])).map((l) => { const ci = /\/company\/([^/?#]+)/i.exec(l.href || ''); if (ci) addSecret(decodeURIComponent(ci[1]));   /* معرّف الشركة ⇒ سر */ let p = ''; try { const u = new URL(l.href); p = wsPath(u.pathname) + (u.hash ? wsPath(u.hash.split('?')[0]) : ''); } catch { /* */ } return { ...l, t: mask(l.t), host: l.href ? wsHostOf(l.href) : '', p }; });
+}
+async function wsMenu() {
+  const all = new Map(), add = (L, via) => { for (const l of L) { const k = l.t + '|' + l.href; if (!all.has(k)) all.set(k, { ...l, via }); } };
+  add(await wsLinks(), 'page');
+  const tg = page.locator('[aria-haspopup="true"], [aria-haspopup="menu"], .dropdown-toggle, [mat-menu-trigger-for], [ng-reflect-menu], [data-bs-toggle="dropdown"], [data-toggle="dropdown"]');
+  const n = Math.min(await tg.count().catch(() => 0), 12); const opened = [];
+  for (let i = 0; i < n && !timedOut; i++) {
+    const el = tg.nth(i); if (!(await el.isVisible().catch(() => false))) continue; const tx = mask(((await el.innerText().catch(() => '')) || '').replace(/\s+/g, ' ').trim()).slice(0, 60);
+    if (DANGER.test(tx) || /خروج|logout|log ?off/i.test(tx)) continue;
+    await el.click({ timeout: 4000 }).catch(() => {}); await sleep(600 * MS); const L = await wsLinks(); add(L, 'menu:' + tx); opened.push(tx);
+    await page.keyboard.press('Escape').catch(() => {}); await sleep(200 * MS);
+  }
+  return { list: [...all.values()], opened };
+}
+// زرار/رابط تحويل من غير href ⇒ الضغط مع تسجيل التنقّل لبرّه (اللي بيتمنع في الحارس) — أو تاب جديد بيتقفل
+async function wsHandoffClick(loc, t) {
+  const H = { t, via: 'click' }; WSH = []; const before = page.url();
+  const pop = ctx.waitForEvent('page', { timeout: 5000 * MS }).catch(() => null);
+  await loc.click({ timeout: 5000 }).catch((e) => { H.err = safeErr(e); });
+  const np = await pop; await sleep(1500 * MS);
+  if (np) { H.new_tab = true; try { H.tab_host = wsHostOf(np.url()); } catch { /* */ } await np.close().catch(() => {}); }
+  H.nav = WSH.slice(0, 5); WSH = null;
+  if (page.url() !== before) { H.after = wsHostOf(page.url()) + wsPath(new URL(page.url()).pathname); if (hostKind(page.url()) !== 'ws') await page.goto(before, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => {}); }
+  return H;
+}
+const wsPageRec = (via, t, m) => ({ via, t, path: (() => { try { return wsPath(new URL(page.url()).pathname); } catch { return ''; } })(), title: m && m.title, heads: m && m.heads, tabs: m && m.tabs, tables: m && m.tables, labels: m && m.labels && m.labels.slice(0, 30), buttons: m && m.buttons && m.buttons.slice(0, 30), danger: m && m.danger_buttons, dialogs: m && m.dialogs, text_len: m && m.text_len });
+async function exploreWs(cred) {
+  const P = R.portals.ws = { url: WS_URL.replace(/[?#].*$/, ''), t0: Date.now() - T0, pages: [], services: {}, login: {}, tm: {}, ws: {} }, W = P.ws;
+  let tq = Date.now(); const lap = (k) => { const n = Date.now(); P.tm[k] = (P.tm[k] || 0) + (n - tq); tq = n; };
+  const r = await page.goto(WS_URL, { waitUntil: 'domcontentloaded', timeout: 60000 }).catch((e) => { P.goto_err = safeErr(e); return null; });
+  P.http = r ? r.status() : 0;
+  const onWs = async () => hostKind(page.url()) === 'ws' && !(await firstVisible(PW_SELS)) && (await page.evaluate(() => !!(document.body && document.body.innerText.trim().length > 20)).catch(() => false));
+  const first = await waitFor(async () => (await firstVisible(PW_SELS)) ? 'pw' : (await onWs()) ? 'app' : null, 30000);
+  P.first = first || 'none'; P.at_host = wsHostOf(page.url()); lap('open');
+  if (first === 'pw') {
+    P.sso = 'not-carried'; P.login.realm = (() => { try { return (new URL(page.url()).pathname.match(/\/realms\/([^/]+)/) || [])[1] || ''; } catch { return ''; } })(); P.login.auth_host = wsHostOf(page.url());
+    if (!cred) { P.login.st = 'skipped'; return P; }
+    log('ws: login page (realm=' + P.login.realm + ') ⇒ login once');
+    if (!(await login(cred.user, cred.pw, P.login))) { log('ws: ' + P.login.st); return P; }
+    await waitFor(onWs, 30000); lap('login');
+  } else if (first === 'app') { P.sso = 'carried'; P.login.st = 'sso'; } else { P.login.st = 'unknown'; P.diag = await pageMap(); W.at = wsHostOf(page.url()); log('ws: neither login nor app'); return P; }
+  await wsSettle(); P.login.ms = Date.now() - T0 - P.t0;
+  W.title = mask(await page.title().catch(() => '')).slice(0, 100);
+  W.brand = (await page.evaluate(() => { const vis = (e) => !!(e.offsetWidth || e.offsetHeight); const o = [];
+    for (const e of document.querySelectorAll('header h1, header h2, .navbar-brand, [class*="brand"], [class*="logo"], h1')) if (vis(e)) o.push(String(e.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 80));
+    for (const i of document.querySelectorAll('img[alt]')) if (vis(i) && /ممول|بوابة|منصة|portal|workspace|ETA|الضرائب/i.test(i.alt)) o.push(i.alt.slice(0, 80));
+    return [...new Set(o.filter(Boolean))].slice(0, 8); }).catch(() => [])).map(mask);
+  W.notice = await wsNotice(); lap('notice');
+  const home = await pageMap(); P.pages.push(wsPageRec('start', '', home)); await shot('ws-home');
+  const M = await wsMenu(); W.menu_opened = M.opened; lap('menu');
+  W.menu = M.list.map((l) => ({ t: l.t, host: l.host, p: l.p, target: l.target || undefined, via: l.via, danger: DANGER.test(l.t) || undefined })).slice(0, 90);
+  W.handoff = W.menu.filter((l) => l.host && l.host !== 'ws' && l.host !== HOSTS.ws[0]);
+  // صفحات القايمة (GET بالرابط) — نفس الموقع بس، من غير أي رابط شكله فعل (سداد/حذف/…) إلا لو اسمه قراءة واضحة
+  const seen = new Set([wsPath(new URL(page.url()).pathname)]), raw = M.list.filter((l) => l.href && hostKind(l.href) === 'ws' && (!DANGER.test(l.t) || WS_READ_OK.test(l.t)) && !/سداد|دفع|خروج|logout/i.test(l.t));
+  let company = M.list.find((l) => l.href && /\/workspace\/company\/[^/?#]+/i.test(l.href));
+  for (const l of raw) {
+    if (timedOut || Date.now() - T0r > LIMIT - 60e3 || P.pages.length >= Math.min(MAX_PAGES, 25)) break;
+    let k = ''; try { const u = new URL(l.href); k = wsPath(u.pathname) + (u.hash ? wsPath(u.hash.split('?')[0]) : ''); } catch { continue; } if (seen.has(k)) continue; seen.add(k);
+    try { await page.goto(l.href, { waitUntil: 'domcontentloaded', timeout: 45000 }); await wsSettle(); if ((await wsNotice()).seen) W.notice_again = (W.notice_again || 0) + 1;
+      const m = await pageMap(); P.pages.push(wsPageRec('menu', l.t, m)); await shot('ws-' + k);
+      if (!company) { const L2 = await wsLinks(); company = L2.find((x) => x.href && /\/workspace\/company\/[^/?#]+/i.test(x.href)); }
+    } catch (e) { P.pages.push({ via: 'menu', t: l.t, err: safeErr(e) }); }
+  }
+  lap('pages');
+  // صفحة الشركة + زرار منظومة المرتبات + روابط التحويل
+  const HO = W.handoff_click = [];
+  const tryHandoff = async (where) => {
+    const L = page.locator('a, button, [role="button"], [role="menuitem"]'); const n = Math.min(await L.count().catch(() => 0), 300);
+    for (let i = 0; i < n && HO.length < 6 && !timedOut; i++) { const el = L.nth(i); if (!(await el.isVisible().catch(() => false))) continue; const tx = ((await el.innerText().catch(() => '')) || '').replace(/\s+/g, ' ').trim(); if (!WS_HANDOFF.test(tx) || tx.length > 80 || HO.some((h) => h.t === mask(tx))) continue;
+      const href = await el.getAttribute('href').catch(() => null), tgt = await el.getAttribute('target').catch(() => null);
+      if (href && !/^(#|javascript:)/i.test(href)) { let abs = ''; try { abs = new URL(href, page.url()).href; } catch { /* */ } if (hostKind(abs) === 'ws') continue; HO.push({ t: mask(tx), where, via: 'href', host: wsHostOf(abs), p: (() => { try { return wsPath(new URL(abs).pathname); } catch { return ''; } })(), q: (() => { try { return [...new URL(abs).searchParams.keys()].slice(0, 8); } catch { return []; } })(), target: tgt || undefined }); continue; }
+      HO.push({ ...(await wsHandoffClick(el, mask(tx))), where }); await wsSettle(6000);
+    }
+  };
+  if (company && !timedOut) {
+    try { await page.goto(company.href, { waitUntil: 'domcontentloaded', timeout: 45000 }); await wsSettle(); await wsNotice(); const m = await pageMap(); W.company = wsPageRec('company', company.t, m); P.pages.push(W.company); await shot('ws-company'); await tryHandoff('company'); }
+    catch (e) { W.company = { err: safeErr(e) }; }
+  } else W.company = { none: true };
+  if (!timedOut && HO.length < 3) { await page.goto(WS_URL, { waitUntil: 'domcontentloaded', timeout: 45000 }).catch(() => {}); await wsSettle(); await wsNotice(); await tryHandoff('dashboard'); }
+  lap('handoff');
+  const A = wsAgg([...WSJ.entries()]); W.api = A.api; W.agg = A.agg;
+  W.hosts_seen = Object.keys(R.thirdparty).filter((h) => /\.eta\.gov\.eg$/i.test(h) && !HOSTS.ws.includes(h)).slice(0, 20);
+  W.writes_blocked = R.blocked_writes.filter((b) => b.host === 'ws').length;
+  W.logout = { ui: 'none', note: 'الخروج من الموقع ده مش متجرّب (زرار «خروج» بيتسجّل بس) — الجلسة بتتقفل مع المتصفح + خروج موقع الإقرارات' };
+  P.ms = Date.now() - T0 - P.t0;
+  return P;
+}
+
 const withFmt = (u) => (/[?&]\$format=/.test(u) ? u : u + (u.includes('?') ? '&' : '?') + '$format=json');
 async function readSet(u) {
   const r = await pageGet(withFmt(u), 'application/json'); const rec = { st: r.st };
@@ -396,11 +593,152 @@ async function deepRead(P, key, url) {
   log(key + ': deep ' + Object.keys(D.sets).length + ' sets · ok ' + Object.values(D.sets).filter((x) => x.st === 200).length + ' · agg ' + Object.keys(D.agg).join(','));
 }
 
+// ===== (V4.964 · pay964) المرحلة A: «نموذج المرتبات» (payform=U001:1126) — قراءة بنية النموذج الشهري من غير حفظ =====
+//  طلب المالك 26/12: رفع إقرار المرتبات لغاية «حفظ مسودة». قبل ما نكتب أي حاجة لازم نعرف شكل النموذج الحقيقي ⇒ الاستكشاف بيفتح صف الالتزام U001 للفترة ⇒ «اختر النموذج» ⇒ «موافق»
+//  ⇒ النموذج: التبويبات · الجداول (عنوان العمود + مسار الربط bindingPath) · الخانات (ids) · رافع الملفات (accept) · روابط القالب (xlsx ⇒ عناوين الأعمدة بس) · الموديلات (أسماء + عدد + مفاتيح)
+//  · رد FormBundleRules 21 (الملء الأولي) و01 («التحقق» — بيتداس مرة على النموذج زي ما هو) ⇒ شكل FormData (FormId/TableForm/أسماء الخانات ونوعها) + الرسائل (متخفية)
+//  · كود التطبيق (Component-preload) ⇒ أسماء دوال الحفظ/التقديم/الرفع + الكيانات + أكواد الخانات · (payprobe=1 بس) «حفظ المسودة» بيتداس والطلب بيتمنع قبل ما يتبعت ⇒ شكله بالأسماء.
+//  الحارس: GET + الدخول + UnlockObjects + $batch قراءة + FormBundleRules 21/01 بس (ثوابت U001/UP01 والفترة) — أي حفظ/إنشاء/تعديل ⇒ منع ومتسجّل (would_save) · أي شكل تقديم/توقيع/دفع ⇒ منع (payHardCheck).
+let PF = null, PROBE = false, PFV = true; const PFW = [], PFR = {};
+const PF_OK_RULES = new Set(['read', 'metadata', 'fi-read', 'unlock', 'rules-21', 'rules-01']);
+export function fdShape(txt) {   // FormData (نص JSON) ⇒ [{form, table, n, fields:{name: num|txt|empty}}] — من غير قيم
+  let a; try { a = typeof txt === 'string' ? JSON.parse(txt || '[]') : txt; } catch { return { err: 'not-json' }; } if (!Array.isArray(a)) return { err: 'not-array' };
+  const G2 = new Map();
+  for (const it of a.slice(0, 3000)) { const o = {}; for (const [k, v] of Object.entries(it || {})) o[k.toUpperCase()] = v; const key = String(o.FORMID || '').slice(0, 40) + '|' + String(o.TABLEFORM || '').slice(0, 40);
+    const g = G2.get(key) || { form: String(o.FORMID || '').slice(0, 40), table: String(o.TABLEFORM || '').slice(0, 40), n: 0, fields: {} }; g.n++;
+    for (const d0 of (Array.isArray(o.DATA) ? o.DATA : []).slice(0, 300)) { const d = {}; for (const [k, v] of Object.entries(d0 || {})) d[k.toUpperCase()] = v; const f = String(d.FIELDNAME || '').slice(0, 40); if (!/^[\w.-]+$/.test(f) || Object.keys(g.fields).length >= 150) continue;
+      const v = String(d.FIELDVALUE == null ? '' : d.FIELDVALUE).trim(); const t = v === '' ? 'empty' : /^-?[\d,]+(\.\d+)?$/.test(v) ? 'num' : 'txt'; if (!g.fields[f] || g.fields[f] === 'empty') g.fields[f] = t; }
+    G2.set(key, g); }
+  return [...G2.values()].slice(0, 30);
+}
+const msgShape = (txt) => { let a = []; try { a = JSON.parse(txt || '[]'); } catch { return []; } return (Array.isArray(a) ? a : []).slice(0, 80).map((m0) => { const m = {}; for (const [k, v] of Object.entries(m0 || {})) m[k.toUpperCase()] = v; return { f: String(m.FIELDNAME || '').slice(0, 40), ty: String(m.MESSAGETYPE || m.TYPE || '').slice(0, 3), form: String(m.FORMID || '').slice(0, 20), t: mask(String(m.MESSAGETEXT || m.MESSAGE || '')).replace(/[\u0600-\u06FF]{2,}\s+[\u0600-\u06FF]{2,}\s+[\u0600-\u06FF]{2,}(\s+[\u0600-\u06FF]{2,})?(?=\s*(غير|$))/g, '<اسم>').slice(0, 90) }; }); };
+// شكل طلب كتابة اتمنع (would_save) — الأسماء بس
+function writeShape(m, u, rq, why) {
+  const ct = String(rq.headers()['content-type'] || ''), body = rq.postData() || ''; const hx = Object.entries(rq.headers()).find(([k]) => /^x-http-method$/i.test(k));
+  const one = (mm, url, b, xm) => { const o = { m: mm + (xm ? '/' + xm : ''), p: pathShape(String(url || '').split('?')[0]).replace(/^.*\/sap\/opu\/odata\/sap\//, '') }; let d = null; try { const j = JSON.parse(b || '{}'); d = j && j.d ? j.d : j; } catch { /* */ }
+    if (d && typeof d === 'object') { o.keys = Object.keys(d).filter((k) => k !== '__metadata').slice(0, 30); for (const k of ['StatusID', 'RuleID', 'FormBundleTypeID', 'RevenueType', 'FormProcess']) if (typeof d[k] === 'string') o[k] = safeCode(d[k]); if (typeof d.FormData === 'string') o.fd = fdShape(d.FormData); if (d.FormBundleID !== undefined) o.has_id = !!d.FormBundleID; }
+    return o; };
+  const out = { why, host: 'pay', ops: [] };
+  if (/\$batch$/i.test(u.pathname)) { for (const o of (G.parseBatchLoose(body, ct) || []).slice(0, 8)) { const h = Object.entries(o.headers || {}).find(([k]) => /^x-http-method$/i.test(k)); out.ops.push(one(String(o.m || o.method || ''), o.url, o.body, h && h[1])); } }
+  else out.ops.push(one(m, u.pathname, body, hx && hx[1]));
+  return out;
+}
+function payFormAllowed(u, rq) {   // ⇒ '' أو السبب
+  const body = rq.postData() || ''; const hc = G.payHardCheck({ method: rq.method(), url: u.href, headers: rq.headers(), body }); if (hc.why) return 'pay-hard:' + hc.why;
+  const res = G.check({ method: rq.method(), url: u.href, headers: rq.headers(), body }, { site: HOSTS.pay, auth: HOSTS.auth, dry: DRY, requireAcct: false, pin: G.PAY_PIN, period: PF.period, appPaths: [G.PAY_APP_PATH] });
+  if (!res.ok) return 'pf:' + res.rule; const bad = res.ops.find((o) => !PF_OK_RULES.has(o.rule)); return bad ? 'pf-write:' + bad.rule : '';
+}
+const ui5Ids = () => page.evaluate(() => [...new Set([...document.querySelectorAll('[id$="_input"], [id*="--"]')].map((e) => e.id).filter((x) => /^_[A-Z0-9]{3,8}_[A-Z0-9_]{3,40}_input$/.test(x)))].slice(0, 200)).catch(() => []);
+const pfTables = () => page.evaluate(() => { const out = []; let core; try { core = sap.ui.getCore(); } catch (e) { return out; }
+  const pathOf = (x) => { if (!x) return ''; for (const k of ['text', 'value', 'selectedKey', 'number']) { try { const p = (x.getBindingPath && x.getBindingPath(k)) || ((x.getBindingInfo && x.getBindingInfo(k) && x.getBindingInfo(k).parts && x.getBindingInfo(k).parts[0]) || {}).path; if (p) return String(p); } catch (e) { /* */ } } return ''; };
+  const head = (c) => { try { const h = (c.getHeader && c.getHeader()) || (c.getLabel && c.getLabel()); return String((h && h.getText && h.getText()) || ''); } catch (e) { return ''; } };
+  for (const el of [...document.querySelectorAll('.sapMList, .sapMListTbl, .sapUiTable, table')].filter((e) => e.id).slice(0, 30)) { let c = null; try { c = core.byId(el.id); } catch (e) { /* */ } if (!c || !c.getBindingInfo) continue;
+    const bi = c.getBindingInfo('items') || c.getBindingInfo('rows'); if (!bi) continue; const cols = c.getColumns ? c.getColumns() : [];
+    const paths = bi.template && bi.template.getCells ? bi.template.getCells().map(pathOf) : cols.map((col) => pathOf(col.getTemplate && col.getTemplate()));
+    const tb = c.getHeaderToolbar && c.getHeaderToolbar(); const icons = tb ? (tb.getContent() || []).map((x) => (x.getIcon ? String(x.getIcon()).replace('sap-icon://', '') : x.getText ? String(x.getText()).slice(0, 20) : '')).filter(Boolean).slice(0, 10) : [];
+    out.push({ id: el.id.replace(/\d{3,}/g, '#').slice(0, 60), model: String(bi.model || ''), path: String(bi.path || '').slice(0, 40), cols: paths.map((p, i) => ({ l: head(cols[i]).slice(0, 60), p: String(p).slice(0, 60) })), toolbar: icons }); }
+  return out; }).catch(() => []);
+const pfModels = () => page.evaluate(() => { const out = {}; try { const E = sap.ui.core.Element, reg = E && E.registry && E.registry.all ? E.registry.all() : {}; const seen = new Set();
+  for (const id of Object.keys(reg).slice(0, 4000)) { const el = reg[id]; for (const n of Object.keys((el && el.oModels) || {})) { if (seen.has(n) || seen.size > 40) continue; seen.add(n); try { const d = el.getModel(n).getData ? el.getModel(n).getData() : null; out[n || '(default)'] = Array.isArray(d) ? { arr: d.length, keys: d[0] && typeof d[0] === 'object' ? Object.keys(d[0]).slice(0, 60) : [] } : d && typeof d === 'object' ? { keys: Object.keys(d).slice(0, 60) } : { t: typeof d }; } catch (e) { out[n] = { err: 1 }; } } } } catch (e) { /* */ } return out; }).catch(() => ({}));
+const pageBin = (u) => page.evaluate(async (u) => { try { const r = await fetch(u, { credentials: 'same-origin' }); const a = new Uint8Array(await r.arrayBuffer()); if (a.length > 1500000) return { st: r.status, big: a.length }; let s = ''; for (let i = 0; i < a.length; i += 0x8000) s += String.fromCharCode.apply(null, a.subarray(i, i + 0x8000)); return { st: r.status, b64: btoa(s), ct: r.headers.get('content-type') || '' }; } catch (e) { return { st: 0 }; } }, u).catch(() => ({ st: 0 }));
+// xlsx (zip) ⇒ نصوص أول صفين من الشيت الأول (عناوين/أكواد الأعمدة) — من غير مكتبات
+export function xlsxHead(buf) {
+  const zlib = require('node:zlib'); const B = Buffer.from(buf); const files = {};
+  let e = B.length - 22; while (e >= 0 && B.readUInt32LE(e) !== 0x06054b50) e--; if (e < 0) return { err: 'not-zip' };
+  let p = B.readUInt32LE(e + 16); const n = B.readUInt16LE(e + 10);
+  for (let i = 0; i < n && p + 46 <= B.length; i++) { if (B.readUInt32LE(p) !== 0x02014b50) break; const meth = B.readUInt16LE(p + 10), csz = B.readUInt32LE(p + 20), nl = B.readUInt16LE(p + 28), xl = B.readUInt16LE(p + 30), cl = B.readUInt16LE(p + 32), lo = B.readUInt32LE(p + 42); const name = B.toString('utf8', p + 46, p + 46 + nl);
+    if (/^xl\/(sharedStrings\.xml|worksheets\/sheet1\.xml)$/.test(name)) { const ln = B.readUInt16LE(lo + 26), lx = B.readUInt16LE(lo + 28), st = lo + 30 + ln + lx, raw = B.subarray(st, st + csz); try { files[name] = (meth === 8 ? zlib.inflateRawSync(raw) : raw).toString('utf8'); } catch { /* */ } }
+    p += 46 + nl + xl + cl; }
+  const ss = [...String(files['xl/sharedStrings.xml'] || '').matchAll(/<si>([\s\S]*?)<\/si>/g)].map((m) => [...m[1].matchAll(/<t[^>]*>([^<]*)<\/t>/g)].map((x) => x[1]).join(''));
+  const rows = [...String(files['xl/worksheets/sheet1.xml'] || '').matchAll(/<row[^>]*>([\s\S]*?)<\/row>/g)].slice(0, 3).map((r) => [...r[1].matchAll(/<c[^>]*?(t="(\w+)")?[^>]*>(?:<v>([^<]*)<\/v>|<is><t>([^<]*)<\/t><\/is>)?/g)].map((c) => (c[2] === 's' ? ss[Number(c[3])] : c[4] != null ? c[4] : c[3]) || '').slice(0, 80));
+  return { rows: rows.map((r) => r.map((x) => mask(x).slice(0, 50))), strings: ss.length };
+}
+async function srcScan() {   // كود التطبيق ⇒ أسماء بس (دوال/كيانات/أكواد خانات/StatusID) — مش قيم
+  const roots = await page.evaluate(() => [...new Set(performance.getEntriesByType('resource').map((e) => e.name).filter((n) => /\/sap\/bc\/ui5_ui5\/sap\/Z[A-Z0-9_]+\//i.test(n)).map((n) => n.replace(/^(.*\/sap\/bc\/ui5_ui5\/sap\/Z[A-Z0-9_]+\/).*$/i, '$1')))].slice(0, 5)).catch(() => []);
+  const out = { roots: roots.map((r) => pathShape(new URL(r).pathname)), files: {} }; const agg = { handlers: new Set(), ents: new Set(), codes: new Set(), status: new Set(), files: new Set(), models: new Set() };
+  for (const r of roots) for (const f of ['Component-preload.js', 'Component.js']) {
+    const g = await pageGet(r + f, '*/*'); out.files[pathShape(new URL(r).pathname).split('/').slice(-2)[0] + '/' + f] = g.st + ':' + Math.round((g.t || '').length / 1024) + 'k'; if (g.st !== 200 || !g.t) continue; const t = g.t;
+    for (const m of t.matchAll(/\b(on|handle|_?press|_?do|_?save|_?submit)[A-Za-z]*(Save|Draft|Submit|Validat|Upload|Template|Download|Excel|Import|Sign|Pay)[A-Za-z]*\b/g)) if (agg.handlers.size < 80) agg.handlers.add(m[0].slice(0, 50));
+    for (const m of t.matchAll(/\b(create|callFunction|update|remove|read)\(\s*["'`]\/?([A-Za-z_][\w]*)/g)) if (agg.ents.size < 80) agg.ents.add(m[1] + ':' + m[2].slice(0, 40));
+    for (const m of t.matchAll(/\b[A-Z]_\d{3}_[A-Z0-9_]{2,30}\b/g)) if (agg.codes.size < 400) agg.codes.add(m[0]);
+    for (const m of t.matchAll(/StatusID["']?\s*[:=]+\s*["']([A-Za-z_]{2,20})["']/g)) agg.status.add(m[1].slice(0, 20));
+    for (const m of t.matchAll(/["'`]([\w./-]{1,60}\.(xlsx|xls|csv))["'`]/gi)) if (agg.files.size < 20) agg.files.add(m[1]);
+    for (const m of t.matchAll(/\b(Z[A-Z0-9_]*(U001|PY|EMP|SAL)[A-Z0-9_]*)(Model)?\b/g)) if (agg.models.size < 60) agg.models.add(m[0].slice(0, 50));
+    break;   // Component-preload لقى ⇒ مش محتاجين Component.js
+  }
+  for (const [k, v] of Object.entries(agg)) if (k !== 'files' || v.size) out[k] = [...v]; else out[k] = [];
+  return out;
+}
+async function closeDialogs(F, tag) {
+  for (let i = 0; i < 4; i++) { const d = page.locator('[role="dialog"], [role="alertdialog"], .sapMDialog').filter({ visible: true }).last(); if (!(await d.isVisible().catch(() => false))) return;
+    const tx = mask(((await d.innerText().catch(() => '')) || '').replace(/\s+/g, ' ')).slice(0, 160); (F.dialogs = F.dialogs || []).push({ at: tag, t: tx });
+    const b = d.locator('button, .sapMBtn').filter({ hasText: /^(إلغاء|إغلاق|اغلاق|Cancel|Close|لا|No|موافق|OK)$/ }).first();
+    if (await b.isVisible().catch(() => false)) await b.click({ timeout: 3000 }).catch(() => {}); else await page.keyboard.press('Escape').catch(() => {}); await settle(1500); }
+}
+async function payFormCapture(P, homeHash) {
+  const F = P.payform = { form: PF.form, period: PF.period, probe: PROBE, steps: [] }; const st = (s) => F.steps.push(s);
+  await page.evaluate((h) => { location.hash = h || '#/home'; }, homeHash).catch(() => {}); await settle(4000);
+  // كارت «التزامات التقديم» (مش كروت المؤشرات)
+  const tile = page.locator('.sapMGT, .sapMTile, .sapMStdTile, .sapMCustomTile, .sapUshellTile').filter({ hasText: /التزامات\s*التقديم/ }).filter({ hasNotText: /جنيه|موظف|عن السنة الحالية/ }).first();
+  if (!(await tile.isVisible().catch(() => false))) { F.stop = 'no-obl-tile'; return; }
+  await tile.click({ timeout: 8000 }).catch(() => {}); await waitFor(() => page.locator('tbody tr, .sapMLIB').first().isVisible(), 15000); await settle(4000); st('obligations');
+  const mm = PF.period.slice(0, 2), yy = '20' + PF.period.slice(2), AR = ['', 'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+  const prx = new RegExp('(' + AR[+mm] + '\\s*' + yy + '|' + mm + '/' + yy + '|' + yy + '/' + mm + '|\\b' + PF.period + '\\b)'), frx = /U001|الاحتساب\s*الشهري/;
+  const rows = page.locator('tbody tr, .sapMLIB'); const n = Math.min(await rows.count().catch(() => 0), 200); let row = null;
+  for (let i = 0; i < n && !row; i++) { const e = rows.nth(i); const t = ((await e.innerText().catch(() => '')) || '').replace(/[٠-٩]/g, (c) => String(c.charCodeAt(0) - 0x660)).replace(/\s+/g, ' '); if (frx.test(t) && prx.test(t) && (await e.isVisible().catch(() => false))) row = e; }
+  F.obl_rows = n; if (!row) { F.stop = 'no-row'; return; }
+  const h0 = await hashOf(); await row.click({ timeout: 8000 }).catch(() => {}); await settle(4000); st('row');
+  // «اختر النموذج»: النص + الاختيارات (أسماء) ⇒ U001 ⇒ «موافق» (تنقّل مش كتابة)
+  const dl = page.locator('[role="dialog"], .sapMDialog').filter({ visible: true }).last();
+  if (await dl.isVisible().catch(() => false)) {
+    F.choose = { t: mask(((await dl.innerText().catch(() => '')) || '').replace(/\s+/g, ' ')).slice(0, 160), opts: await page.evaluate(() => { try { const c = [...document.querySelectorAll('[id$="SelectForm"], .sapMSlt')].map((e) => sap.ui.getCore().byId(e.id)).find((x) => x && x.getItems); return c ? c.getItems().map((i) => (i.getKey() + ' ' + i.getText()).slice(0, 60)) : []; } catch (e) { return []; } }).catch(() => []) };
+    const sel = await page.evaluate(() => { const e = document.querySelector('[id$="SelectForm"], .sapMDialog .sapMSlt'); return e ? e.innerText : ''; }).catch(() => '');
+    if (!F.choose.opts.length && sel) F.choose.opts = [mask(sel.replace(/\s+/g, ' ')).slice(0, 60)];
+    if (!frx.test(sel)) { F.stop = 'choose-not-u001'; await closeDialogs(F, 'choose'); return; }
+    const ok = dl.locator('button, .sapMBtn').filter({ hasText: /^(موافق|OK)$/ }).first(); if (!(await ok.isVisible().catch(() => false))) { F.stop = 'choose-no-ok'; await closeDialogs(F, 'choose'); return; }
+    await ok.click({ timeout: 8000 }).catch(() => {}); st('choose-ok');
+  }
+  if (!(await waitFor(async () => (await hashOf()) !== h0, 25000))) { F.stop = 'form-not-opened'; F.diag = await pageMap(); await closeDialogs(F, 'open'); return; }
+  await settle(10000); F.hash = mask(await hashOf()); st('form');
+  const d0 = page.locator('[role="dialog"], .sapMDialog').filter({ visible: true }).last();
+  if (await d0.isVisible().catch(() => false)) { const tx = String((await d0.innerText().catch(() => '')) || ''); F.open_dialog = { t: mask(tx.replace(/\s+/g, ' ')).slice(0, 200) };
+    const no = d0.locator('button, .sapMBtn').filter({ hasText: /^(لا|No)$/ }).first(); if (/الانتباه|المرفقات/.test(tx) && (await no.isVisible().catch(() => false))) { await no.click({ timeout: 4000 }).catch(() => {}); F.open_dialog.pressed = 'لا'; await settle(4000); } else await closeDialogs(F, 'open'); }
+  F.map = await pageMap(); F.tables = await pfTables(); F.ids = await ui5Ids(); F.models = await pfModels();
+  F.tabs = []; for (const tb of (F.map && F.map.tabs ? F.map.tabs : []).slice(0, 8)) { if (/مرفق|attach/i.test(tb)) { F.tabs.push({ tab: tb, skipped: 'attach' }); continue; }
+    const te = page.locator('[role="tab"], .sapMITBFilter, .sapMITBItem').filter({ hasText: tb.replace(/#/g, '').trim() }).first(); if (!(await te.isVisible().catch(() => false))) continue;
+    await te.click({ timeout: 5000 }).catch(() => {}); await settle(5000); const m = await pageMap(); F.tabs.push({ tab: tb, tables: await pfTables(), labels: m && m.labels.slice(0, 50), inputs: m && m.inputs.slice(0, 50), buttons: m && m.buttons, danger: m && m.danger_buttons, uploaders: m && m.uploaders, links: m && m.links, ids: await ui5Ids() });
+    // زرار «تحميل/رفع» في التبويب ⇒ نافذة اختيار الملف: نوع الملف المقبول (accept) + نصها ⇒ «إلغاء» (فتح نافذة مش كتابة — الرفع نفسه ما بيحصلش)
+    const ub = page.locator('button, .sapMBtn').filter({ hasText: /^(تحميل|رفع|Upload|استيراد|Import|رفع ملف|تحميل ملف)$/ }).first();
+    if (await ub.isVisible().catch(() => false)) { await ub.click({ timeout: 5000 }).catch(() => {}); await settle(3000);
+      const ud = page.locator('[role="dialog"], .sapMDialog').filter({ visible: true }).last(); const T = F.tabs[F.tabs.length - 1];
+      T.upload = { dialog: await ud.isVisible().catch(() => false), t: mask(((await ud.innerText().catch(() => '')) || '').replace(/\s+/g, ' ')).slice(0, 160), inputs: await page.evaluate(() => [...document.querySelectorAll('input[type="file"]')].map((e) => ({ acc: e.accept || '', multi: !!e.multiple, ft: (e.closest('.sapUiFup, .sapUiFUp') || e).getAttribute('data-sap-ui-fileType') || '' })).slice(0, 4)).catch(() => []) };
+      await closeDialogs(F, 'upload'); } }
+  // القالب: روابط xlsx/csv/«قالب» على نفس الدومين ⇒ GET ⇒ عناوين الأعمدة بس
+  const links = [...((F.map && F.map.links) || []), ...F.tabs.flatMap((t) => t.links || [])];
+  const tpl = await page.evaluate(() => [...document.querySelectorAll('a[href]')].filter((a) => /قالب|template|xlsx|xls|csv|excel|اكسل|إكسل/i.test(a.innerText + ' ' + a.getAttribute('href'))).map((a) => a.href).slice(0, 3)).catch(() => []);
+  F.template = []; for (const h of tpl) { let host = ''; try { host = new URL(h).hostname; } catch { /* */ } if (!HOSTS.pay.includes(host)) { F.template.push({ h: pathShape(h), skip: 'host' }); continue; }
+    const b = await pageBin(h); const rec = { h: pathShape(new URL(h).pathname), st: b.st }; if (b.b64) { const buf = Buffer.from(b.b64, 'base64'); rec.kb = Math.round(buf.length / 1024); if (buf[0] === 0x50 && buf[1] === 0x4b) rec.xlsx = xlsxHead(buf); else rec.csv_head = mask(buf.toString('utf8').replace(/^\ufeff/, '').split(/\r?\n/).slice(0, 2).join(' ⏎ ')).slice(0, 400); } F.template.push(rec); }
+  void links; st('template');
+  // «التحقق» مرة (FormBundleRules 01 — حساب على الخادم من غير حفظ) ⇒ الخانات الإجبارية من الرسائل
+  if (PFV) { const vb = page.locator('button, .sapMBtn').filter({ hasText: /^(التحقق|تحقق|Validate|Check)$/ }).first();
+    if (await vb.isVisible().catch(() => false)) { await vb.click({ timeout: 8000 }).catch(() => {}); await waitFor(async () => PFR['01'], 30000); await settle(4000); await closeDialogs(F, 'validate'); st('validate'); } else F.no_validate = true; }
+  // (payprobe بس) «حفظ المسودة» ⇒ الطلب بيتمنع قبل ما يتبعت ⇒ شكله
+  if (PROBE) { const sb = page.locator('button, .sapMBtn').filter({ hasText: /^(حفظ|حفظ المسودة|حفظ كمسودة|حفظ مسودة|Save|Save draft)$/ }).first();
+    if (await sb.isVisible().catch(() => false)) { const w0 = PFW.length; await sb.click({ timeout: 8000 }).catch(() => {}); await settle(3000);
+      const cd = page.locator('[role="dialog"], [role="alertdialog"], .sapMDialog').filter({ visible: true }).last();
+      if (PFW.length === w0 && (await cd.isVisible().catch(() => false))) { const tx = (await cd.innerText().catch(() => '')) || ''; const v = G.dialogVerdict(tx); F.probe_confirm = { t: mask(tx.replace(/\s+/g, ' ')).slice(0, 160), ok: v.ok, why: v.why };
+        const y = cd.locator('button, .sapMBtn').filter({ hasText: /^(نعم|موافق|OK|Yes|حفظ)$/ }).first(); if (v.ok && (await y.isVisible().catch(() => false))) await y.click({ timeout: 4000 }).catch(() => {}); }
+      await waitFor(async () => PFW.length > w0, 15000); F.probe = PFW.length > w0 ? 'captured' : 'no-request'; await settle(3000); await closeDialogs(F, 'probe'); st('probe'); } else F.probe = 'no-button'; }
+  F.src = await srcScan().catch((e) => ({ err: safeErr(e) })); st('src');
+  // الخروج من النموذج من غير حفظ ⇒ الرئيسية (رسالة «خروج بدون حفظ» ⇒ لا/إلغاء — الكتابة ممنوعة أصلاً)
+  await page.evaluate((h) => { location.hash = h || '#/home'; }, homeHash).catch(() => {}); await settle(4000); await closeDialogs(F, 'leave'); st('closed');
+}
+
 // ===== الملخص للسجل (متخفي ومختصر) =====
 function summary() {
   const out = {}; for (const [k, P] of Object.entries(R.portals)) {
     out[k] = { login: P.login || {}, sso: P.sso, http: P.http, ms: P.ms, pages: (P.pages || []).map((p) => ({ via: p.via, hash: p.hash, tile: p.tile, tab: p.tab, route: p.route, heads: p.heads && p.heads.slice(0, 6), tiles: p.tiles && p.tiles.map((t) => t.t), tabs: p.tabs, tables: p.tables && p.tables.map((t) => ({ cols: t.cols, rows: t.rows })), labels: p.labels && p.labels.slice(0, 40), inputs: p.inputs && p.inputs.map((i) => i.n + ':' + i.t + (i.acc ? ':' + i.acc : '')), buttons: p.buttons, danger: p.danger_buttons, uploaders: p.uploaders, links: p.links && p.links.filter((l) => /xlsx|xls|csv|pdf|template|قالب|نموذج/i.test(l.t + l.h)), dialogs: p.dialogs, same: p.same, err: p.err })),
-      tm: P.tm, deep: P.deep, manifests: P.manifests, services: Object.fromEntries(Object.entries(P.services || {}).map(([n, s]) => [n, { st: s.meta_st, sets: s.sets && s.sets.length, fi: s.fi, set_info: s.set_info }])), logout: P.logout, ms: P.ms };
+      tm: P.tm, deep: P.deep, payform: P.payform, ws: P.ws, at_host: P.at_host, manifests: P.manifests, services: Object.fromEntries(Object.entries(P.services || {}).map(([n, s]) => [n, { st: s.meta_st, sets: s.sets && s.sets.length, fi: s.fi, set_info: s.set_info }])), logout: P.logout, ms: P.ms };
   }
   return { ms: R.ms, deep: DEEP, catalog: CATALOG, skipped_res: R.skipped_res || 0, portals: out, blocked_writes: R.blocked_writes.slice(0, 20), blocked: R.blocked.slice(0, 20), thirdparty: R.thirdparty, reqs: R.reqs.length, errors: R.errors.slice(0, 10) };
 }
@@ -408,6 +746,8 @@ function summary() {
 export function trimSummary(sum, max = 180000) {
   const size = () => JSON.stringify(sum).length; sum.trimmed = [];
   const steps = [
+    ['wsSample', () => Object.values(sum.portals).forEach((P) => { const W = P.ws; if (!W) return; (W.api || []).forEach((a) => { delete a.sample; }); W.menu = (W.menu || []).slice(0, 50); })],
+    ['payformSmall', () => Object.values(sum.portals).forEach((P) => { const F = P.payform; if (!F) return; delete F.map; delete F.models; if (F.src) { F.src.codes = (F.src.codes || []).slice(0, 150); } (F.tabs || []).forEach((t) => { delete t.inputs; delete t.links; t.labels = (t.labels || []).slice(0, 20); }); })],
     ['targets', () => Object.values(sum.portals).forEach((P) => (P.manifests || []).forEach((m) => { delete m.targets; }))],
     ['deepSample', () => Object.values(sum.portals).forEach((P) => Object.values((P.deep && P.deep.sets) || {}).forEach((x) => { delete x.sample; }))],   // (963) العينة أول حاجة تتشال — التجميعات أهم
     ['labels15', () => Object.values(sum.portals).forEach((P) => (P.pages || []).forEach((p) => { if (p.labels) p.labels = p.labels.slice(0, 15); if (p.buttons) p.buttons = p.buttons.slice(0, 15); }))],
@@ -416,11 +756,12 @@ export function trimSummary(sum, max = 180000) {
     ['tabs', () => Object.values(sum.portals).forEach((P) => { P.pages = (P.pages || []).filter((p) => p.via !== 'tab'); })],
     ['pages20', () => Object.values(sum.portals).forEach((P) => { P.pages = (P.pages || []).slice(0, 20); })],
     ['fi', () => Object.values(sum.portals).forEach((P) => Object.values(P.services || {}).forEach((s) => { delete s.fi; }))],
+    ['wsList', () => Object.values(sum.portals).forEach((P) => { const g = (P.ws && P.ws.agg) || {}; for (const x of Object.values(g)) { if (x.list) x.list = x.list.slice(0, 15); } if (P.ws) P.ws.api = (P.ws.api || []).slice(0, 25); })],
     ['deepList', () => Object.values(sum.portals).forEach((P) => { const g = (P.deep && P.deep.agg) || {}; if (g.obligations) g.obligations.list = g.obligations.list.slice(0, 20); if (g.forms) g.forms.list = g.forms.list.slice(0, 12); if (P.deep) P.deep.captured = (P.deep.captured || []).slice(0, 10); })],
     ['setinfo', () => Object.values(sum.portals).forEach((P) => Object.values(P.services || {}).forEach((s) => { s.set_info = Object.fromEntries(Object.entries(s.set_info || {}).map(([k, v]) => [k, v && v.n !== undefined ? v.n : v])); }))],
   ];
   for (const [name, fn] of steps) { if (size() <= max) break; fn(); sum.trimmed.push(name); }
-  if (size() > max) { sum.portals = Object.fromEntries(Object.entries(sum.portals).map(([k, P]) => [k, { login: P.login, sso: P.sso, pages: (P.pages || []).length, services: Object.keys(P.services || {}), tm: P.tm, deep: P.deep && { agg: P.deep.agg } }])); sum.trimmed.push('portals'); }
+  if (size() > max) { sum.portals = Object.fromEntries(Object.entries(sum.portals).map(([k, P]) => [k, { login: P.login, sso: P.sso, pages: (P.pages || []).length, services: Object.keys(P.services || {}), tm: P.tm, deep: P.deep && { agg: P.deep.agg }, ws: P.ws && { title: P.ws.title, notice: P.ws.notice && { seen: P.ws.notice.seen, closed: P.ws.notice.closed }, handoff: P.ws.handoff, handoff_click: P.ws.handoff_click, agg: P.ws.agg } }])); sum.trimmed.push('portals'); }
   return sum;
 }
 // (962) للاستدعاء من vat_return.mjs (مهمة kind=explore): نفس المسار من غير ملفات ولا لقطات — بيرجّع {report: الملخص (مقلّم ≤max), full: التقرير الكامل}
@@ -428,9 +769,11 @@ export async function runExplore({ chromium, user, pw, log: lg, opts = {} } = {}
   if (lg) log = lg; R = newR(); T0r = Date.now(); addSecret(user); addSecret(pw);
   DO_PAY = opts.payroll !== false; PAY_LOGIN = opts.payrollLogin !== false; DO_ROWS = !!opts.rows; SHOTS = false; LIMIT = (Number(opts.minutes) || 8) * 60e3;
   DEEP = !!opts.deep; CATALOG = opts.catalog !== undefined ? !!opts.catalog : !DEEP; CAP = { site: new Map(), pay: new Map() };
+  DO_WS = opts.ws !== false && !!WS_URL; HOSTS.ws = wsHostsFor(opts.wsHosts); WSJ.clear(); WSH = null;   // (964) بوابة الممول
+  PF = parsePayform(opts.payform); PROBE = !!(PF && opts.payprobe); PFV = opts.payvalidate !== false; PFW.length = 0; for (const k of Object.keys(PFR)) delete PFR[k];
   timedOut = false; const wd = setTimeout(() => { timedOut = true; log('timeout'); }, LIMIT);
   try {
-    ctx = await G.launchCtx(chromium, { dry: DRY, extraHosts: HOSTS.pay });
+    ctx = await G.launchCtx(chromium, { dry: DRY, extraHosts: [...HOSTS.pay, ...HOSTS.ws] });
     ctx.setDefaultTimeout(30000);
     await G.hardenCtx(ctx, { onWs: () => bump(R.thirdparty, ':ws') });
     await ctx.route('**/*', guardRoute); ctx.on('response', onResponse);
@@ -444,6 +787,7 @@ export async function runExplore({ chromium, user, pw, log: lg, opts = {} } = {}
       log('pay: sso=' + P.sso + ' login=' + (P.login && P.login.st) + ' pages=' + P.pages.length + ' services=' + Object.keys(P.services).length);
       await logoff('pay', PAYROLL_URL);
     }
+    if (DO_WS && WS_URL && !timedOut && S.login && S.login.st === 'ok') { const W = await exploreWs(cred).catch((e) => { R.errors.push('ws:' + safeErr(e)); return null; }); if (W) log('ws: sso=' + W.sso + ' login=' + (W.login && W.login.st) + ' pages=' + W.pages.length + ' api=' + ((W.ws && W.ws.api) || []).length); }
     await logoff('site', SITE_URL);
   } catch (e) { R.errors.push('main:' + safeErr(e)); log('error ' + safeErr(e)); }
   finally { try { if (ctx) await ctx.close(); } catch { /* */ } try { if (ctx && ctx.__dir) fs.rmSync(ctx.__dir, { recursive: true, force: true }); } catch { /* */ } ctx = null; page = null; }
@@ -457,11 +801,12 @@ async function main() {
   if (!user || !pw) { log('missing ETA_USER/ETA_PASS'); return 2; }
   addSecret(user); addSecret(pw);
   fs.mkdirSync(OUT, { recursive: true });
+  PF = parsePayform(env.EXPLORE_PAYFORM); PROBE = !!(PF && env.EXPLORE_PAYPROBE === '1'); PFV = env.EXPLORE_PAYVALIDATE !== '0';   // (964)
   const wd = setTimeout(() => { timedOut = true; log('timeout'); }, LIMIT); const hard = setTimeout(() => { log('hard timeout'); process.exit(3); }, LIMIT + 90e3);
   let code = 0;
   try {
     const { chromium } = require(env.PW_MODULE || 'playwright');
-    ctx = await G.launchCtx(chromium, { dry: DRY, extraHosts: HOSTS.pay });
+    ctx = await G.launchCtx(chromium, { dry: DRY, extraHosts: [...HOSTS.pay, ...HOSTS.ws] });
     ctx.setDefaultTimeout(30000);
     await G.hardenCtx(ctx, { onWs: () => bump(R.thirdparty, ':ws') });
     await ctx.route('**/*', guardRoute); ctx.on('response', onResponse);
@@ -475,6 +820,7 @@ async function main() {
       log('pay: sso=' + P.sso + ' login=' + (P.login && P.login.st) + ' pages=' + P.pages.length + ' services=' + Object.keys(P.services).length);
       await logoff('pay', PAYROLL_URL);
     }
+    if (DO_WS && WS_URL && !timedOut) { const W = await exploreWs(cred).catch((e) => { R.errors.push('ws:' + safeErr(e)); return null; }); if (W) log('ws: sso=' + W.sso + ' login=' + (W.login && W.login.st) + ' pages=' + W.pages.length + ' api=' + ((W.ws && W.ws.api) || []).length); }
     await logoff('site', SITE_URL);
   } catch (e) { R.errors.push('main:' + safeErr(e)); log('error ' + safeErr(e)); code = 1; }
   finally { try { if (ctx) await ctx.close(); } catch { /* */ } try { if (ctx && ctx.__dir) fs.rmSync(ctx.__dir, { recursive: true, force: true }); } catch { /* */ } }

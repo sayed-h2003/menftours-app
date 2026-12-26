@@ -89,7 +89,10 @@ jobs:
       - name: Prepare the return on the site (draft only — guarded)
         env:
           PW_MODULE: ${{ runner.temp }}/pw/node_modules/playwright/index.js
-        run: node tools/vat/vat_return.mjs
+        # (V4.964 · مراجعة 863) السجل عام: أي 14 رقم ورا بعض (حتى بمسافات/شُرَط) بيتشال تاني هنا فوق تنقية السكربت — ومهمة المرتبات بتطبع سطر الحالة الأخير بس
+        run: |
+          set -o pipefail
+          node tools/vat/vat_return.mjs 2>&1 | sed -E 's/[0-9]([ -]?[0-9]){13}/#/g'
       - name: Mark job failed if the script crashed before writing its result
         if: failure() || cancelled()
         run: |

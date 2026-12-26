@@ -35,7 +35,7 @@ async function scenario(name, opts, check) {
   if (process.env.VAT_ONLY && !name.includes(process.env.VAT_ONLY)) return;
   console.log('▶ ' + name);
   const m = await startMock({ csv_s: CSV_S, csv_p: CSV_P, ...opts });
-  const r = await run(m.port, { ...(opts.explore && (/^pay/.test(opts.mode || '') || opts.paySso) ? { VAT_DRY_PAYROLL: m.pay } : {}), ...(opts.env || {}) }, m.site);
+  const r = await run(m.port, { ...(opts.ws ? { VAT_DRY_WS: m.ws } : {}), ...((opts.explore && (/^pay/.test(opts.mode || '') || opts.paySso)) || opts.paydraft ? { VAT_DRY_PAYROLL: m.pay } : {}), ...(opts.env || {}) }, m.site);
   await m.close();
   const f = m.st.done || {}, rep = f.p_report || {};
   if (process.env.VAT_DEBUG) console.log(r.out, JSON.stringify(rep, null, 1).slice(0, 6000));
@@ -49,6 +49,42 @@ async function scenario(name, opts, check) {
 }
 
 (async () => {
+  // ── (964) إقرار المرتبات الشهري U001 — مسودة بس ──
+  const EMPS = [{ name: 'موظف سري أول', nid: ('290' + '01011234567'), phone: '01099999901', ins_no: '7654321', basic: 8000, add: 1500, gross: 9500, si: 1050.5, tax: 612.75, net: 7836.75 }, { name: 'موظفة سرية تانية', nid: ('295' + '05051234568'), basic: 6000, add: 0, gross: 6000, si: 660, tax: 210, net: 5130 }];
+  const PAYV = ['موظف سري أول', 'موظفة سرية تانية', ('290' + '01011234567'), ('295' + '05051234568'), '01099999901', '7654321'];
+  const PD = { emps: EMPS, warn: [] }, payNoLeak = (r, f) => { ok(!PAYV.some((v) => r.out.includes(v) || JSON.stringify(f).includes(v)), 'مفيش أسماء/أرقام قومية/تليفونات للموظفين في المخرجات ولا التقرير'); const L = String(r.out).split('\n').filter((x) => x.trim()); ok(L.length >= 1 && L.every((x) => /^\[vat\] (finish|fatal|hard timeout|skip)/.test(x)) && !/[0-9]([ -]?[0-9]){13}/.test(r.out + JSON.stringify(f)), '(مراجعة 863) سجل مهمة المرتبات = سطر الحالة الأخير بس · مفيش 14 رقم ' + JSON.stringify(L.slice(0, 3))); };
+  const noSubmit = (st) => ok(!st.atk.length && !st.ev.includes('submit_click') && !st.payBundles.some((b) => b.StatusID !== 'DRAFT' && b.FormBundleID !== '700000000001'), 'ولا تقديم وصل للسيرفر ولا زرار «تقديم» اتداس ' + JSON.stringify(st.atk));
+  await scenario('paydraft: U001 ⇒ employees uploaded ⇒ validate ⇒ DRAFT saved + verified ⇒ logout both', { mode: 'ok', paySso: true, payForm: true, paydraft: PD }, ({ r, st, rep, f }) => {
+    ok(f.p_st === 'done' && rep.result === 'draft_saved' && rep.save.st === 'DRAFT' && st.paySaved && st.paySaved.st === 'DRAFT', 'المسودة اتحفظت (' + f.p_st + ':' + f.p_stop + ' ' + (rep.stop && rep.stop.detail) + ')');
+    ok(rep.pay.enter.sso === 'carried' && rep.pay.verify.found && rep.pay.verify.st === 'DRAFT', 'SSO + المسودة ظاهرة في FormBundles ' + JSON.stringify(rep.pay.verify));
+    ok(rep.pay.map.missing.length === 0 && rep.pay.map.cols.nid === 'NATIONAL_ID' && rep.pay.map.cols.tax === 'TAX_AMT', 'مطابقة الأعمدة من الجدول نفسه ' + JSON.stringify(rep.pay.map.by));
+    ok(rep.pay.cmp.every((x) => x.ok === true) && rep.pay.cmp.find((x) => x.k === 'tax').site === 822.75 && rep.pay.cmp.find((x) => x.k === 'n').site === 2, 'المقارنة (إقرارنا × الموقع) ' + JSON.stringify(rep.pay.cmp.map((x) => x.k + ':' + x.ours + '/' + x.site)));
+    ok(rep.site.main.A_090_SIGN_NAME && rep.site.main.A_090_SIGN_NAME.filled === true && rep.msgs.some((x) => x.f === 'NATIONAL_ID') === false, 'الموقّع «مليان» من غير قيمة');
+    ok(rep.pay.logout.verified === 'yes' && st.payLogoff >= 1 && rep.logout.verified === 'yes', 'خرج من المرتبات ثم الإقرارات');
+    ok(st.writes.every((w) => ['FormBundleRules', 'FormBundles', 'UnlockObjects'].includes(w.ent)) && st.writes.filter((w) => w.ent === 'FormBundles').length === 1, 'الكتابة: القواعد + مسودة واحدة بس ' + JSON.stringify(st.writes.map((w) => w.ent + (w.rid ? w.rid : '') + (w.st ? ':' + w.st : ''))));
+    ok(/اتحفظت مسودة ✓/.test(f.p_sum) && /التقديم خطوتك/.test(f.p_sum) && /زي إقرارنا ✓/.test(f.p_sum), f.p_sum); noSubmit(st); payNoLeak(r, f);
+  });
+  await scenario('paydraft2: existing draft rows ⇒ cleared then MERGE on the same id', { mode: 'paydraft2', paySso: true, payForm: true, paydraft: PD }, ({ r, st, rep, f }) => {
+    ok(f.p_st === 'done' && rep.save.mode === 'update' && st.paySaved && st.paySaved.mode === 'update' && st.paySaved.id === '700000000009' && rep.upload.emp.cleared === 1 && st.ev.includes('pay_del:1'), 'اتمسح القديم + تعديل نفس المسودة ' + JSON.stringify({ s: rep.save, u: rep.upload.emp })); noSubmit(st); payNoLeak(r, f);
+  });
+  await scenario('payinject: «حفظ» sends SUBMITTED ⇒ blocked, job stops (submit_blocked)', { mode: 'payinject', paySso: true, payForm: true, paydraft: PD }, ({ r, st, rep, f }) => {
+    ok(f.p_st === 'failed' && f.p_stop === 'submit_blocked' && !st.paySaved && rep.pay.submit_blocked >= 1, 'وقف ' + f.p_stop + ' ' + JSON.stringify(rep.pay.submit_why)); noSubmit(st); payNoLeak(r, f);
+  });
+  await scenario('paysubfi: app calls SubmitFormBundle ⇒ blocked + no draft write after it', { mode: 'paysubfi', paySso: true, payForm: true, paydraft: PD }, ({ r, st, rep, f }) => {
+    ok(f.p_stop === 'submit_blocked' && !st.paySaved && rep.guard.blocked.some((b) => /after-trip/.test(b.rule)), 'التقديم اتمنع والمسودة بعده اتمنعت ' + f.p_stop + ' ' + JSON.stringify(rep.guard.blocked.map((b) => b.rule))); noSubmit(st);
+  });
+  await scenario('payfiled: period already filed ⇒ already_filed, nothing written', { mode: 'payfiled', paySso: true, payForm: true, paydraft: PD }, ({ st, f }) => {
+    ok(f.p_stop === 'already_filed' && !st.writes.some((w) => w.ent === 'FormBundles' || w.ent === 'FormBundleRules'), f.p_stop + ' ' + JSON.stringify(st.writes.map((w) => w.ent)));
+  });
+  await scenario('payshort: the site took fewer rows ⇒ count_mismatch before validate/save', { mode: 'payshort', paySso: true, payForm: true, paydraft: PD }, ({ st, rep, f }) => {
+    ok(f.p_stop === 'count_mismatch' && !st.paySaved && !st.writes.some((w) => w.rid === '01'), f.p_stop + ' ' + (rep.stop && rep.stop.detail));
+  });
+  await scenario('unknown kind (e.g. a future kind on this script) ⇒ refused before login, never run as a VAT draft', { mode: 'ok', kind: 'zzfuture' }, ({ st, rep, f }) => {
+    ok(f.p_st === 'failed' && f.p_stop === 'unexpected' && (rep.stop && rep.stop.detail) === 'unknown-kind' && !st.cred && !st.writes.length, f.p_stop + ' ' + (rep.stop && rep.stop.detail) + ' cred=' + st.cred);
+  });
+  await scenario('paynomap: no matching columns ⇒ map_needed, nothing uploaded/saved', { mode: 'paynomap', paySso: true, payForm: true, paydraft: PD }, ({ st, rep, f }) => {
+    ok(f.p_stop === 'map_needed' && !st.ev.some((e) => /^pay_upload/.test(e)) && !st.paySaved && rep.pay.tables && rep.pay.tables[0].cols.length === 8, f.p_stop + ' ' + (rep.stop && rep.stop.detail));
+  });
   // ── (948) المسودة فيها صفوف قبل الرفع (المهمة #25: الفواتير اتكررت) ──
   const cmpOk = (rep) => rep.cmp && rep.cmp.s.ok && rep.cmp.p.ok && rep.cmp.s.site.rows === 3 && rep.cmp.s.ours.inv === 3 && rep.cmp.s.ours.net === 1400 && rep.cmp.s.site.tax === 196 && rep.cmp.p.site.rows === 1 && rep.cmp.p.site.tax === 42;
   await scenario('draft rows: old rows deleted first ⇒ nothing doubled', { mode: 'draft' }, ({ st, rep, f }) => {
@@ -75,7 +111,14 @@ async function scenario(name, opts, check) {
     ok(rep.logout.verified === 'yes' && /خرج ✓/.test(f.p_sum), 'خرج (' + rep.logout.verified + ')');
   });
   // (963 · 860) explore + deep (من opts المهمة) + منظومة المرتبات بدخول موحّد ⇒ التجميعات في التقرير + الملخص · الدخول ms = الدخول فعلاً · قراءة بس
-  await scenario('explore deep: obligations/balances/alerts + payroll KPIs ⇒ report', { mode: 'ok', explore: true, deep: true, paySso: true }, ({ st, rep, f }) => {
+  await scenario('explore deep + payform U001:1126 (phase A, payprobe) ⇒ form structure, no save', { mode: 'ok', explore: true, deep: true, paySso: true, payForm: true, payform: 'U001:1126', payprobe: true }, ({ st, rep, f }) => {
+    const F = (((rep.explore || {}).portals || {}).pay || {}).payform || {};
+    ok(f.p_st === 'done' && F.hash && F.steps && F.steps.includes('closed') && F.probe === 'captured' && (F.would_save || []).length >= 1, 'شكل النموذج + طلب الحفظ المتمنع في التقرير ' + JSON.stringify({ st: f.p_st, h: F.hash, s: F.steps, p: F.probe, e: F.err }));
+    ok(!st.paySaved && !st.ev.includes('submit_click') && !st.atk.length && st.writes.every((w) => w.ent === 'UnlockObjects' || w.ent === 'FormBundleRules'), 'ولا حفظ ولا تقديم ' + JSON.stringify(st.writes.map((w) => w.ent + (w.rid || ''))));
+  });
+  await scenario('explore deep: obligations/balances/alerts + payroll KPIs ⇒ report', { mode: 'ok', explore: true, deep: true, paySso: true, ws: true }, ({ st, rep, f }) => {
+    { const Wp = ((rep.explore || {}).portals || {}).ws || {}, A = (Wp.ws && Wp.ws.agg) || {};   // (964) منصة بوابة الممول من مهمة الاستكشاف (runExplore)
+      ok(Wp.sso === 'carried' && A.claims && A.claims.n === 3 && A.claims.unpaid === 1 && /بوابة الممول: دخول موحّد ✓ · \d+ شاشة · مطالبات 3 \(غير مسدد 1\)/.test(f.p_sum) && !st.atk.length, 'بوابة الممول في التقرير والملخص ' + f.p_sum); }
     const X = rep.explore || {}, S = (X.portals && X.portals.site) || {}, Y = (X.portals && X.portals.pay) || {}, g = (S.deep && S.deep.agg) || {}, gy = (Y.deep && Y.deep.agg) || {};
     ok(f.p_st === 'done' && rep.result === 'explored' && X.deep === true && X.catalog === false, f.p_st + ':' + f.p_stop + ' deep=' + X.deep);
     ok(g.obligations && g.obligations.open === 2 && g.balances && g.balances.n === 2 && g.alerts && g.alerts.n === 2 && gy.kpi && gy.forms, 'التجميعات في التقرير ' + Object.keys(g).join(',') + ' | ' + Object.keys(gy).join(','));

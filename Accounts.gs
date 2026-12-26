@@ -2121,7 +2121,7 @@ function glEntryHistory(authToken, id) {
 }
 // 📜 (V4.237) سجل تعديلات صف بكشف الحساب: القيد نفسه + مصدره بشاشات البرنامج (الدفعة/البند/المجموعة/الملف/الإيصال…)
 function _glAutoSrc_(sk) { var m = _glStr_(sk).match(/^AUTO:([A-Z]+):(.*)$/); return m ? { src: m[1], id: m[2].replace(/#\d+$/, '') } : null; }
-var GL_SRC_LBL_ = { CP: 'دفعة العميل', CI: 'بنود العميل بالرحلة', TRIP: 'بنود العميل بالرحلة', AP: 'دفعة الوكيل', AI: 'بند حساب الوكيل', VZ: 'مجموعة التأشيرات',
+var GL_SRC_LBL_ = { TKT: 'تذاكر الرحلة', CP: 'دفعة العميل', CI: 'بنود العميل بالرحلة', TRIP: 'بنود العميل بالرحلة', AP: 'دفعة الوكيل', AI: 'بند حساب الوكيل', VZ: 'مجموعة التأشيرات',
   MF: 'ملف المراجعة', RF: 'إيصال رسوم الغرفة', TR: 'تشغيلة النقل', HB: 'حجز الفنادق', HBP: 'دفعة الحجوزات', OPEN: 'الأرصدة الافتتاحية', CAT: 'اتفاقية الإعاشة' };
 /* 🩺 (V4.321) قيود بلا رأس: أسطر GL_Lines تشير لرقم قيد لا صف له بـGL_Entries — تؤثر على الأرصدة (تُحسب من الأسطر
    مباشرة) لكن تظهر «القيد غير موجود» عند محاولة فتحه/تعديله/حذفه لأن كل هذه المسارات تبحث عن صف الرأس أولاً.
@@ -3740,7 +3740,8 @@ function _glAutoApply_(built, user, dry, opts) {
   var agDb = false; try { agDb = PropertiesService.getScriptProperties().getProperty('GL_ENGINE_AG') === '1'; } catch (eAd) {}   // 🐘 (V4.594) التأشيرات والنقل وبنود الوكلاء ودفعاتهم (gle_ag_apply)
   var clDb = false; try { clDb = PropertiesService.getScriptProperties().getProperty('GL_ENGINE_CL') === '1'; } catch (eCd) {}   // 🐘 (V4.595) حسابات العملاء (gle_cl_apply)
   var ctDb = false; try { ctDb = PropertiesService.getScriptProperties().getProperty('GL_ENGINE_CT') === '1'; } catch (eTd) {}   // 🐘 (V4.599) اتفاقيات الإعاشة (gle_ct_apply)
-  var skipK = function (k) { return ((hbDb && /^AUTO:HB[PL]?:/.test(k)) || (mfDb && /^AUTO:MF:/.test(k)) || (agDb && /^AUTO:(VZ|TR|AI|AP):/.test(k)) || (clDb && /^AUTO:(TRIP|CI|CP):/.test(k)) || (ctDb && /^AUTO:CAT:/.test(k))) && !(opts.approveKeys && opts.approveKeys[k]); };
+  var skipK = function (k) { if (/^AUTO:TKT:/.test(k)) return true;   // (V4.965) قيد التذاكر التلقائي من القاعدة بس (gle_tkt_apply) — المزامنة القديمة ما تلمسهوش
+  return ((hbDb && /^AUTO:HB[PL]?:/.test(k)) || (mfDb && /^AUTO:MF:/.test(k)) || (agDb && /^AUTO:(VZ|TR|AI|AP):/.test(k)) || (clDb && /^AUTO:(TRIP|CI|CP):/.test(k)) || (ctDb && /^AUTO:CAT:/.test(k))) && !(opts.approveKeys && opts.approveKeys[k]); };
   built.entries.forEach(function (e) {
     if (skipK(e.key)) { want[e.key] = 1; if (pend[e.key]) newPend[e.key] = pend[e.key].row; return; }
     if (ovr[e.key] && ovr[e.key].keep) unkeep.push(e.key);   // ✅ (V4.323 مراجعة) عاد مصدره ⇒ تنتهي قاعدة «الإبقاء» (حذفه لاحقاً يُقترح إلغاؤه من جديد)
@@ -5718,6 +5719,10 @@ function glCsConnectorSetup(authToken, code) {
       var _pr = x.cfg.prot || {}; if (/^[A-Z]{1,2}$/.test(_glStr_(_pr.lk))) it.lk = _glStr_(_pr.lk).toUpperCase();
       if (_pr.ul && _pr.ul.length) it.ul = _pr.ul.slice(0, 20);
     }
+    // 👤 (V4.964 · 864) cs-16: عمود «المسجِّل» (cfg.ucol — عمود فاضي بيختاره الأدمن) — الإيقاف V964_OFF_CSUSER
+    if (_glCsUserOn_() && /^[A-Z]{1,2}$/.test(_glStr_(x.cfg.ucol))) { it.uc = _glColIdx_(x.cfg.ucol) + 1; it.us = Math.max(2, parseInt(x.cfg.startRow, 10) || 2); }
+    // 👤 (864 · مراجعة المالك 26/12) cs-17: التعرّف التلقائي على اللي عدّل (Drive — حساب المالك) لكل شيتات العهد/الخزينة/البنوك، من غير تسجيل لكل مستخدم
+    if (_glCsUserOn_()) { it.ud = 1; if (!it.us) it.us = it.sr || Math.max(2, parseInt(x.cfg.startRow, 10) || 2); }
     list.push(it);
     logChange_(session.username, 'إنشاء موصل شيت عهدة', 'GL:' + x.code, 'شيت العهدة', '-', x.cfg.title || x.cfg.id);
   });
@@ -6049,9 +6054,283 @@ function _glBkRow_(vals, fms, o) {
   if (R < (ins ? ins.at : T)) for (i = 0; i < cols.length; i++) if (!E(V(R, cols[i])) || F(R, cols[i])) return { err: 'السطر ' + R + ' مش فاضي — اتلغت الكتابة', row: R, tot: T };
   return ins ? { row: R, tot: T, last: L, ins: ins } : { row: R, tot: T, last: L };
 }
+/* 👤 (V4.964 · 864 · طلب المالك 26/12) عمود «المسجِّل» جوه شيتات العهد/الخزينة — الدوال دي بتتنسخ نصاً في سكربت الموصل (cs-16) بأسمائها هناك
+   (csUStrip_ / csUCut_ / csWho …) ومش بتشتغل في البرنامج نفسه (زي دوال الحماية _glCsProt*_).
+   ① جوجل ما بيكشفش إيميل اللي عدّل لمشغّل مالك الملف (حسابات جيميل العادية) ⇒ كل مستخدم بيسجّل مرة واحدة من القائمة «👤 المسجِّل ← تسجيل هويتي»:
+      الإيميل بيتدوّر عليه في سجل الهوية المشترك في القاعدة (cs_ureg — اللي بيتملي من تسجيلات شيت الحجوزات) ⇒ لو موجود يتربط تلقائياً باسمه من غير ما يكتب حاجة،
+      ولو مش موجود بس بيتسأل عن اسمه مرة. بعدها بيتعمل له مشغّل تعديل خاص بيه (csWho) بيكتب اسمه في عمود المسجِّل قدام كل صف بيعدّله.
+   ② العمود ده **برّه** صورة الشيت اللي بتروح للقاعدة خالص (csUStrip_): بيتشال من الصفوف قبل البصمة/الإرسال ⇒ بصمة الصف (csSig_/_glCsSig_) ومرجع القيد
+      cs:<hash> وبصمة سجل التعديلات زي ما هما بالظبط، وما بيعملش قيود. قيمه بتروح لوحدها (cs_user_put) كفترات [من صف، لحد صف، الاسم] بس لما تتغير.
+   الإيقاف: p2 'cs_row_user' (الخادم بيرد {off} ⇒ الموصل بيبطّل ساعة) · خاصية السكربت V964_OFF_CSUSER=1 ⇒ الموصل بيتولّد من غير العمود (cs-15/14 زي ما هو). */
+function _glCsUStrip_(rows, uc, lc, lastCol, sr, colVals) {
+  var u = {}, out = rows, i, j, v, emp = function (x) { return x === '' || x === null || x === undefined; };
+  sr = Math.max(2, +sr || 2);
+  if (!uc) return { rows: rows, lc: lc, u: u };
+  if (uc <= lc) {
+    out = rows.map(function (r, k) { var c = r.slice(); v = c[uc - 1]; if (!emp(v) && k + 1 >= sr) u[k + 1] = String(v).trim(); c[uc - 1] = ''; return c; });
+  } else if (colVals) {
+    for (i = 0; i < colVals.length; i++) { v = colVals[i] && colVals[i][0]; if (!emp(v) && i + 1 >= sr) u[i + 1] = String(v).trim(); }
+  }
+  if (lastCol === uc) {   // عمود المسجِّل هو آخر عمود فيه محتوى ⇒ العرض = آخر عمود بيانات (زي ما كان getLastColumn هيرجع من غير العمود)
+    var mx = 1;
+    for (i = 0; i < out.length; i++) for (j = Math.min(out[i].length, uc - 1) - 1; j >= mx; j--) if (!emp(out[i][j])) { mx = j + 1; break; }
+    if (mx < lc) { lc = mx; out = out.map(function (r) { return r.slice(0, mx); }); }
+  }
+  Object.keys(u).forEach(function (k) { if (!u[k]) delete u[k]; });
+  return { rows: out, lc: lc, u: u };
+}
+function _glCsUSrc_(list) {
+  if (!(list || []).some(function (x) { return x && (+x.uc > 0 || x.ud); })) return '';
+  return ['// 👤 (cs-17 · 864) مين عدّل: مشغّل المالك بيسأل Drive عن آخر حساب عدّل الملف ⇒ الاسم من سجل هوية الحجوزات (من غير تسجيل لكل مستخدم، والموبايل كمان)',
+    '//   ⇒ عمود «المسجِّل» (لو متحدد) + سجل التعديلات + التنبيه + القيد. القائمة 👤 اختيارية (احتياطي). العمود برّه صورة الشيت اللي بتروح للقاعدة.',
+    [[_glCsUStrip_, 'csUStrip_'], [_glCsURuns_, 'csURuns_'], [_glCsUOn_, 'csUOn_'], [_glCsUCut_, 'csUCut_'], [_glCsUPut_, 'csUPut_'], [_glCsUSheet_, 'csUSheet_'],
+     [_glCsUWrite_, 'csUWrite_'], [_glCsUSync_, 'csUSync_'], [_glCsWho_, 'csWho'], [_glCsWhoChg_, 'csWhoChg'], [_glCsUSelf_, 'csUSelf_'], [_glCsUMask_, 'csUMask_'], [_glCsUserReg_, 'csUserReg'],
+     [_glCsUMenu_, 'csUMenu'], [_glCsUSetup_, 'csUSetup_'],
+     [_glCsUEd_, 'csUEd_'], [_glCsUDrive_, 'csUDrive_'], [_glCsUPerm_, 'csUPerm_'], [_glCsUName_, 'csUName_'], [_glCsUBy_, 'csUBy_'], [_glCsUScope_, 'csUScope_']].map(function (x) { return _glCsProtSrc_(x[0], x[1]); }).join('\n')].join('\n');
+}
+// {صف: اسم} ⇒ فترات متتالية [[من, لحد, الاسم], …] (صغيرة حتى لو الشيت آلاف الصفوف)
+function _glCsURuns_(u) {
+  var ks = Object.keys(u || {}).map(Number).filter(function (n) { return n > 0; }).sort(function (a, b) { return a - b; }), out = [], cur = null;
+  ks.forEach(function (r) { var n = String(u[r]).slice(0, 60); if (cur && cur[1] === r - 1 && cur[2] === n) cur[1] = r; else { cur = [r, r, n]; out.push(cur); } });
+  return out;
+}
+function _glCsUOn_(S) {
+  if (!S || !(+S.uc > 0)) return 0;
+  var P = PropertiesService.getDocumentProperties();
+  if (P.getProperty('cs_u_bad_' + S.code) === String(S.uc) || P.getProperty('cs_u_local_off') === '1') return 0;
+  return +S.uc;
+}
+// جوه csSyncL_ (بعد قراءة الصفوف): يشيل عمود المسجِّل من الصورة + يبعت قيمه لو اتغيرت
+function _glCsUCut_(sh, S, rows, lc, last) {
+  var uc = csUOn_(S); if (!uc) return null;
+  var lastCol = sh.getLastColumn(), colVals = null;
+  if (uc > lc && lastCol >= uc && last >= 1) colVals = sh.getRange(1, uc, last, 1).getValues();
+  return csUStrip_(rows, uc, lc, lastCol, S.us, colVals);
+}
+function _glCsUPut_(S, u, by) {
+  var P = PropertiesService.getDocumentProperties(), off = +P.getProperty('cs_u_off') || 0;
+  if (Date.now() < off) return '';
+  var body = { by: by || null }, uh = '';
+  if (u) {   // u = null ⇒ شيت من غير عمود: «مين عدّل» بس
+    var runs = csURuns_(u); uh = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, JSON.stringify(runs), Utilities.Charset.UTF_8));
+    if (uh === P.getProperty('cs_uh_' + S.code) && !by) return '';
+    body.u = runs; body.uh = uh;
+  } else if (!by) return '';
+  var r = null;
+  try { r = csCall_('cs_user_put', { p_code: S.code, p_key: S.key, p: body }) || {}; }
+  catch (e) { if (/ 404/.test(String(e.message))) P.setProperty('cs_u_off', String(Date.now() + 86400000)); console.log('cs_user_put: ' + e.message); return ''; }
+  if (r.off) { P.setProperty('cs_u_off', String(Date.now() + 3600000)); return ''; }
+  if (u) P.setProperty('cs_uh_' + S.code, uh);
+  return uh || 'by';
+}
+function _glCsUSheet_(ss, sh) {
+  var nm = sh.getName(), first = ss.getSheets()[0].getSheetId() === sh.getSheetId(), S = null;
+  CS.sheets.forEach(function (x) { if (!S && (+x.uc > 0 || x.ud) && (x.tab ? x.tab === nm : first)) S = x; });
+  return S;
+}
+// كتابة اسم المسجِّل قدام الصفوف r0..r1 (صف فاضي من البيانات ⇒ الخانة تتمسح) — الكتابة بس للخلايا اللي هتتغير · السكربت ما بيطلقش onEdit
+function _glCsUWrite_(sh, S, r0, r1, nm, soft) {   // soft (Drive التقريبي): ما يغطّيش اسم دقيق موجود
+  var uc = +S.uc, n = r1 - r0 + 1; if (n < 1) return 0;
+  if (sh.getMaxColumns() < uc) sh.insertColumnsAfter(sh.getMaxColumns(), uc - sh.getMaxColumns());
+  var w = Math.max(1, Math.min(26, sh.getLastColumn())), vals = sh.getRange(r0, 1, n, w).getValues(), cur = sh.getRange(r0, uc, n, 1).getValues(), out = [], ch = 0;
+  for (var i = 0; i < n; i++) {
+    var empty = vals[i].every(function (v, j) { return j === uc - 1 || v === '' || v === null; }), want = empty ? '' : nm, c0 = String(cur[i][0] === null ? '' : cur[i][0]);
+    if (soft && !empty && c0 && !/\(تقريبي\)$/.test(c0)) want = c0;   // (864) اسم دقيق من مشغّل المستخدم ⇒ يفضل
+    out.push([want]); if (c0 !== want) ch++;
+  }
+  if (ch) sh.getRange(r0, uc, n, 1).setValues(out);
+  var hr = Math.max(2, +S.us || 2) - 1;
+  try { var hc = sh.getRange(hr, uc); if (hc.getValue() === '') hc.setValue('👤 المسجِّل').setFontWeight('bold'); } catch (eH) {}
+  return ch;
+}
+function _glCsUSync_(sh, S, by) {
+  var last = sh.getLastRow(), uc = +S.uc, u = {}, sr = Math.max(2, +S.us || 2);
+  if (last >= sr && sh.getMaxColumns() >= uc) sh.getRange(1, uc, last, 1).getValues().forEach(function (v, i) { var x = v[0]; if (i + 1 >= sr && x !== '' && x !== null) u[i + 1] = String(x).trim(); });
+  return csUPut_(S, u, by);
+}
+// إيميل ⇒ أول حرفين + *** + @الدومين (ما يتكتبش إيميل كامل في الشيت ولا القاعدة)
+function _glCsUMask_(e) {
+  var m = /^([^@]*)@(.+)$/.exec(String(e || '')); return m ? m[1].slice(0, 2) + '***@' + m[2] : '***';
+}
+/* ⚠️ (864 · المراجعة التانية) ده بقى **احتياطي تقريبي** بس: الدقيق لكل صف من مشغّل كل مستخدم (sheet_scripts_src/hotels-1448/Who.js cuEdit — نفس رابط تسجيل الحجوزات).
+   (864 · مراجعة المالك 26/12) التعرّف التلقائي — مشغّل المالك (csOnEdit/csOnChange) بيشتغل مع تعديل أي حد (كمبيوتر أو موبايل)، بس جوجل
+   ما بيدّيلوش إيميل اللي عدّل (e.user فاضي لحسابات جيميل العادية). فبنسأل Drive (files.get ⇒ lastModifyingUser) بتوكن المالك نفسه:
+   الإيميل (أو permissionId ⇒ إيميل من صلاحيات الملف) ⇒ الاسم من سجل هوية الحجوزات (cs_ureg) ⇒ غير مسجَّل: اسم حساب جوجل ⇒ آخر حل: إيميل متخفي.
+   حدود الدقة: ① Drive بيرجّع آخر واحد عدّل الملف كله — لو اتنين بيعدّلوا في نفس الثواني ممكن صف ياخد اسم التاني ② لو Drive ما اتحدّثش (أقدم من دقيقتين)
+   بنعيد مرتين وبعدها «غير محدد» (مش تخمين) ③ حذف الصفوف (REMOVE_ROW) ما بيقولش أنهي ورقة ⇒ علامة حذف لكل أوراق الملف، بتتستخدم بس لو ظهر حذف فعلاً خلال 90 ثانية. */
+function _glCsUEd_(e, chg) {
+  try {
+    if (!CS.uid) return;
+    var P = PropertiesService.getDocumentProperties(), now = Date.now(), ss = (e && e.source) || SpreadsheetApp.getActive(), tg = [], sh = null, r0 = 0, r1 = 0;
+    if (now < (+P.getProperty('cs_u_off') || 0) || now < (+P.getProperty('cs_ud_off') || 0)) return;
+    if (chg) {
+      if (!e || e.changeType !== 'REMOVE_ROW') return;
+      tg = CS.sheets.slice();
+    } else {
+      if (!e || !e.range) return;
+      sh = e.range.getSheet(); var S = csUSheet_(ss, sh); if (!S) return;
+      if (+S.uc > 0 && e.range.getColumn() === +S.uc && e.range.getLastColumn() === +S.uc) return;   // تعديل في عمود المسجِّل نفسه
+      r0 = Math.max(e.range.getRow(), Math.max(2, +S.us || 2)); r1 = Math.min(e.range.getLastRow(), r0 + 499); if (r1 < r0) return;
+      tg = [S];
+    }
+    var w = csUDrive_(ss, 0); if (!w) return;
+    var nm = csUName_(tg[0], w); if (!nm) return;
+    nm = String(nm).slice(0, 48) + ' (تقريبي)';   // (864) Drive = آخر واحد عدّل الملف كله ⇒ احتياطي بس؛ الدقيق من مشغّل المستخدم (رابط تسجيل الحجوزات)
+    tg.forEach(function (S) {
+      var k = 'cs_uby_' + S.code, o = { n: nm, at: now };
+      if (chg) o.del = 1;
+      else {
+        if (csUOn_(S)) try { csUWrite_(sh, S, r0, r1, nm, 1); } catch (eW) { console.log('csUWrite: ' + (eW && eW.message)); }
+        var p0 = null; try { p0 = JSON.parse(P.getProperty(k) || 'null'); } catch (x) {}
+        o.rows = p0 && p0.n === nm && p0.rows && now - (+p0.at || 0) < 60000 ? [Math.min(p0.rows[0], r0), Math.max(p0.rows[1], r1)] : [r0, r1];
+      }
+      P.setProperty(k, JSON.stringify(o));
+    });
+  } catch (x2) { console.log('csUEd: ' + (x2 && x2.message)); }
+}
+// Drive: آخر حساب عدّل الملف {e: إيميل, d: اسم حساب جوجل} — test=1 من setup (بيرمي الخطأ)
+function _glCsUDrive_(ss, test) {
+  var P = PropertiesService.getDocumentProperties(), H = { headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true }, u = null;
+  var url = 'https://www.googleapis.com/drive/v3/files/' + ss.getId() + '?supportsAllDrives=true&fields=modifiedTime,lastModifyingUser(displayName,emailAddress,permissionId,me)';
+  for (var i = 0; i < 3 && !u; i++) {
+    if (i) Utilities.sleep(1500);
+    var r = UrlFetchApp.fetch(url, H), c = r.getResponseCode();
+    if (c >= 300) {
+      P.setProperty('cs_ud_off', String(Date.now() + (c === 401 || c === 403 ? 86400000 : 600000))); P.setProperty('cs_ud_err', String(c));
+      if (test) throw new Error('Drive ' + c); return null;
+    }
+    var j = JSON.parse(r.getContentText() || '{}'), mt = Date.parse(j.modifiedTime || '') || 0;
+    if (test || Date.now() - mt <= 120000) u = j.lastModifyingUser || { none: 1 };
+  }
+  if (!u || u.none) return null;
+  var em = String(u.emailAddress || '').toLowerCase();
+  if (!em && u.me) em = String(Session.getEffectiveUser().getEmail() || '').toLowerCase();
+  if (!em && u.permissionId) em = csUPerm_(ss, String(u.permissionId), H);
+  return { e: em, d: String(u.displayName || '').trim().slice(0, 60) };
+}
+// permissionId ⇒ إيميل من صلاحيات الملف (المالك شايفها) — كاش، وتحديث مرة كل 10 دقايق بالكتير
+function _glCsUPerm_(ss, pid, H) {
+  var P = PropertiesService.getDocumentProperties(), m = {};
+  try { m = JSON.parse(P.getProperty('cs_uperm') || '{}') || {}; } catch (e) { m = {}; }
+  if (m[pid]) return m[pid];
+  if (Date.now() - (+P.getProperty('cs_uperm_at') || 0) < 600000) return '';
+  P.setProperty('cs_uperm_at', String(Date.now()));
+  var r = UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + ss.getId() + '/permissions?supportsAllDrives=true&pageSize=100&fields=permissions(id,emailAddress)', H);
+  if (r.getResponseCode() >= 300) return '';
+  m = {}; (JSON.parse(r.getContentText() || '{}').permissions || []).forEach(function (x) { if (x && x.id && x.emailAddress) m[x.id] = String(x.emailAddress).toLowerCase(); });
+  P.setProperty('cs_uperm', JSON.stringify(m).slice(0, 8000));
+  return m[pid] || '';
+}
+// الاسم: مسجَّل من القائمة 👤 (اختياري) ⇒ سجل هوية الحجوزات (cs_ureg — كاش 6 ساعات، غير المسجَّل نص ساعة) ⇒ اسم حساب جوجل ⇒ إيميل متخفي
+function _glCsUName_(S, w) {
+  var P = PropertiesService.getDocumentProperties(), e = w.e, d = /@/.test(w.d) ? csUMask_(w.d) : w.d;
+  if (!e) return d || '';
+  var own = P.getProperty('cs_un_' + e); if (own) return own;
+  var ck = 'cs_ug_' + e, c = null; try { c = JSON.parse(P.getProperty(ck) || 'null'); } catch (x) {}
+  if (c && Date.now() - (+c.at || 0) < (c.n ? 21600000 : 1800000)) return c.n || d || csUMask_(e);
+  var n = '';
+  try { var r = csCall_('cs_ureg_who', { p_code: S.code, p_key: S.key, p: { e: e } }) || {}; if (r.off) return d || csUMask_(e); n = String(r.n || '').slice(0, 60); }
+  catch (eR) { console.log('cs_ureg_who: ' + (eR && eR.message)); return d || csUMask_(e); }
+  P.setProperty(ck, JSON.stringify({ n: n, at: Date.now() }));
+  return n || d || csUMask_(e);
+}
+// جوه csSyncL_: «مين عدّل» المعلّق للورقة دي (لو أحدث من 5 دقايق) — بيتشال بعد القراءة
+function _glCsUBy_(S) {
+  var P = PropertiesService.getDocumentProperties(), k = 'cs_uby_' + S.code, v = P.getProperty(k); if (!v) return null;
+  P.deleteProperty(k); var o = null; try { o = JSON.parse(v); } catch (e) { return null; }
+  if (!o || !o.n || Date.now() - (+o.at || 0) > 300000) return null;
+  delete o.at; return o;
+}
+// ما بتتناداش — وجودها بس بيخلّي جوجل يطلب صلاحية Drive وقت setup (التوكن ScriptApp.getOAuthToken بيبقى فيه الصلاحية دي)
+function _glCsUScope_() { return DriveApp.getFileById(SpreadsheetApp.getActive().getId()).getName(); }
+// مشغّل التعديل الخاص بكل مستخدم مسجَّل (بيشتغل بحسابه مع كل تعديل في الملف): تعديله هو بس ⇒ اسمه في عمود المسجِّل
+function _glCsWho_(e) {
+  try {
+    if (!e || !e.range) return;
+    var me = String(Session.getEffectiveUser().getEmail() || '').toLowerCase(), ed = '';
+    try { ed = String((e.user && e.user.getEmail && e.user.getEmail()) || '').toLowerCase(); } catch (x) {}
+    if (!me || ed !== me) return;   // تعديل حد تاني ⇒ مشغّله هو اللي يكتب
+    if (CS.uid && Date.now() >= (+PropertiesService.getDocumentProperties().getProperty('cs_ud_off') || 0)) return;   // (864) التعرّف التلقائي شغال ⇒ مشغّل المالك بيعمل ده
+    var sh = e.range.getSheet(), ss = e.source || SpreadsheetApp.getActive(), S = csUSheet_(ss, sh); if (!S || !csUOn_(S)) return;
+    var nm = PropertiesService.getDocumentProperties().getProperty('cs_un_' + me) || csUMask_(me);   // (864·n5) من غير اسم ⇒ الإيميل متخفي
+    var sr = Math.max(2, +S.us || 2), r0 = Math.max(e.range.getRow(), sr), r1 = Math.min(e.range.getLastRow(), r0 + 499); if (r1 < r0) return;
+    var lk = LockService.getDocumentLock(); if (!lk.tryLock(8000)) return;
+    try { csUWrite_(sh, S, r0, r1, nm); csUSync_(sh, S, { n: nm, rows: [r0, r1], f: 1 }); } finally { lk.releaseLock(); }
+  } catch (x2) { console.log('csWho: ' + (x2 && x2.message)); }
+}
+// حذف صفوف من مستخدم مسجَّل ⇒ اسمه يتسجل على سطور «حذف» في سجل تعديلات الشيت
+function _glCsWhoChg_(e) {
+  try {
+    if (!e || (e.changeType !== 'REMOVE_ROW' && e.changeType !== 'INSERT_ROW')) return;
+    var me = String(Session.getEffectiveUser().getEmail() || '').toLowerCase(), ed = '';
+    try { ed = String((e.user && e.user.getEmail && e.user.getEmail()) || '').toLowerCase(); } catch (x) {}
+    if (!me || ed !== me) return;
+    if (CS.uid && Date.now() >= (+PropertiesService.getDocumentProperties().getProperty('cs_ud_off') || 0)) return;   // (864) التعرّف التلقائي شغال
+    var ss = e.source || SpreadsheetApp.getActive(), sh = ss.getActiveSheet(), S = csUSheet_(ss, sh); if (!S || !csUOn_(S)) return;
+    var nm = PropertiesService.getDocumentProperties().getProperty('cs_un_' + me) || csUMask_(me);   // (864·n5) من غير اسم ⇒ الإيميل متخفي
+    var lk = LockService.getDocumentLock(); if (!lk.tryLock(8000)) return;
+    try { csUSync_(sh, S, e.changeType === 'REMOVE_ROW' ? { n: nm, del: 1 } : null); } finally { lk.releaseLock(); }
+  } catch (x2) { console.log('csWhoChg: ' + (x2 && x2.message)); }
+}
+function _glCsUSelf_(ss, me, nm) {
+  PropertiesService.getDocumentProperties().setProperty('cs_un_' + me, String(nm).slice(0, 60));
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (/^csWho(Chg)?$/.test(t.getHandlerFunction())) ScriptApp.deleteTrigger(t); });   // مشغّلات الحساب ده بس
+  ScriptApp.newTrigger('csWho').forSpreadsheet(ss).onEdit().create();
+  ScriptApp.newTrigger('csWhoChg').forSpreadsheet(ss).onChange().create();
+}
+// القائمة «👤 المسجِّل ← تسجيل هويتي»: بيشتغل بحساب اللي ضغط
+function _glCsUserReg_() {
+  var ui = SpreadsheetApp.getUi(), ss = SpreadsheetApp.getActive(), me = '';
+  try { me = String(Session.getActiveUser().getEmail() || Session.getEffectiveUser().getEmail() || '').toLowerCase(); } catch (e0) {}
+  if (!me) { ui.alert('تعذّر قراءة حسابك — افتح الشيت بحساب جوجل اللي بتعدّل بيه وجرّب تاني.'); return; }
+  var S0 = CS.sheets.filter(function (x) { return +x.uc > 0; })[0]; if (!S0) { ui.alert('عمود المسجِّل مش مفعّل في الملف ده.'); return; }
+  var r = csCall_('cs_ureg_who', { p_code: S0.code, p_key: S0.key, p: { e: me } }) || {};
+  if (r.off) { ui.alert('تسجيل الهوية متوقف حالياً من البرنامج.'); return; }
+  var nm = r.n || '', linked = !!nm;
+  if (!nm) {
+    var a = ui.prompt('👤 تسجيل هويتك (مرة واحدة)', 'حسابك: ' + me + '\nاكتب اسمك — هيظهر قدام كل صف تسجّله أو تعدّله في الشيت:', ui.ButtonSet.OK_CANCEL);
+    if (a.getSelectedButton() !== ui.Button.OK) return;
+    nm = String(a.getResponseText() || '').trim().slice(0, 60); if (!nm) { ui.alert('اكتب الاسم'); return; }
+    r = csCall_('cs_ureg_who', { p_code: S0.code, p_key: S0.key, p: { e: me, n: nm } }) || {}; nm = r.n || nm;
+  }
+  csUSelf_(ss, me, nm);
+  ui.alert('✅ ' + (linked ? 'اتربطت تلقائياً باسمك المسجَّل' + (r.src === 'hb' ? ' في شيت الحجوزات' : '') + ': ' : 'تم تسجيلك باسم: ') + nm + '\nمن دلوقتي أي صف تسجّله أو تعدّله يظهر اسمك قدامه.');
+}
+function _glCsUMenu_() { try { SpreadsheetApp.getUi().createMenu('👤 المسجِّل').addItem('تسجيل هويتي (مرة واحدة)', 'csUserReg').addToUi(); } catch (e) { console.log(e); } }
+// جوه setup (حساب المالك): العمود لازم يكون فاضي أو بعنوان المسجِّل · قائمة 👤 للكل · المالك نفسه يتربط تلقائياً لو اسمه في السجل
+function _glCsUSetup_(ss) {
+  var P = PropertiesService.getDocumentProperties(), msg = [];
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'csUMenu') ScriptApp.deleteTrigger(t); });
+  var any = false;
+  CS.sheets.forEach(function (S) {
+    if (!(+S.uc > 0)) return;
+    var sh = S.tab ? ss.getSheetByName(S.tab) : ss.getSheets()[0]; if (!sh) return;
+    var uc = +S.uc, sr = Math.max(2, +S.us || 2), last = sh.getLastRow(), bad = false;
+    if (sh.getMaxColumns() >= uc && last >= sr - 1) {
+      var v = sh.getRange(sr - 1, uc, last - sr + 2, 1).getValues(), hd = String(v[0][0] || '').trim();
+      if (hd && hd !== '👤 المسجِّل') bad = true;
+      else if (!hd && v.slice(1).some(function (x) { return x[0] !== '' && x[0] !== null; })) bad = true;   // عمود فيه بيانات من غير عنوان المسجِّل ⇒ مش هنلمسه
+    }
+    if (bad) { P.setProperty('cs_u_bad_' + S.code, String(uc)); msg.push(S.code + ': العمود ' + csColL_(uc) + ' فيه بيانات — اختار عمود فاضي من البرنامج'); return; }
+    P.deleteProperty('cs_u_bad_' + S.code); any = true;
+    if (sh.getMaxColumns() < uc) sh.insertColumnsAfter(sh.getMaxColumns(), uc - sh.getMaxColumns());
+    var hc = sh.getRange(sr - 1, uc); if (hc.getValue() === '') hc.setValue('👤 المسجِّل').setFontWeight('bold');
+  });
+  if (any) { ScriptApp.newTrigger('csUMenu').forSpreadsheet(ss).onOpen().create(); csUMenu(); }   // القائمة 👤 اختيارية (احتياطي لو التعرّف التلقائي وقف)
+  if (CS.uid) {
+    // (864) المالك متغطي بالتعرّف التلقائي ⇒ مشغّلاته الشخصية القديمة (csWho) تتشال · اختبار Drive مرة (لو الصلاحية ناقصة بيقول)
+    ScriptApp.getProjectTriggers().forEach(function (t) { if (/^csWho(Chg)?$/.test(t.getHandlerFunction())) ScriptApp.deleteTrigger(t); });
+    P.deleteProperty('cs_ud_off'); P.deleteProperty('cs_ud_err');
+    try { csUDrive_(ss, 1); msg.push('👤 التعرّف على اللي بيعدّل شغال تلقائياً — من غير تسجيل لأي مستخدم'); }
+    catch (eD) { msg.push('👤 التعرّف التلقائي مش شغال (' + eD.message + ') — شغّل setup تاني ووافق على صلاحية Drive'); }
+  }
+  return msg.join(' | ');
+}
 // (V4.452) عام: لكل ورقة cols (عدد الأعمدة، افتراضي 26) · txt=false (لا يحوّل الخلية لنص) · sc (عمود مفتاح الصف لتحديده بدل بصمة الصف كاملة)
 function _glCsConnScript_(list, cfg, label, pull) {
-  var C = { url: _supaP_('SUPA_URL').replace(/\/+$/, ''), anon: _supaP_('SUPA_ANON_KEY'), sheets: list, ver: list.some(function (x) { return x && x.pv === 927; }) ? 'cs-15' : 'cs-14', label: label || 'موصل العهدة' };
+  var C = { url: _supaP_('SUPA_URL').replace(/\/+$/, ''), anon: _supaP_('SUPA_ANON_KEY'), sheets: list, uid: list.some(function (x) { return x && x.ud; }) ? 1 : 0,
+    ver: list.some(function (x) { return x && x.ud; }) ? 'cs-17' : list.some(function (x) { return x && +x.uc > 0; }) ? 'cs-16' : list.some(function (x) { return x && x.pv === 927; }) ? 'cs-15' : 'cs-14',   // (V4.964) cs-16 = عمود المسجِّل
+    label: label || 'موصل العهدة' };
   if (pull) C.pull = 1;   // (V4.748) csPull (صفوف صفحة العهدة) بس لموصل شيت عهدة فيه مكتب وضعه مش off — موصل الحجوزات ما بيبعتهاش
   // (V4.571) cs-5: نداء شبكة واحد لكل أوراق الملف (cs_push_many) بدل نداء لكل ورقة · لا نداء إطلاقاً عند تعديل لم يغيّر محتوى الورقة ·
   //   onChange لتغييرات البنية فقط (التعديل العادي يلتقطه onEdit) · أقل فحص دوري 5 دقائق — كان ملف بسبع أوراق يستهلك ≈10,000 نداء يومياً من حصة الحساب
@@ -6068,6 +6347,7 @@ function _glCsConnScript_(list, cfg, label, pull) {
     '  ScriptApp.newTrigger(\'csOnChange\').forSpreadsheet(ss).onChange().create();',
     '  ScriptApp.newTrigger(\'csRefresh\').timeBased().everyMinutes(5).create(); csRefresh();',
     '  if (CS.pull) ScriptApp.newTrigger(\'csPull\').timeBased().everyMinutes(1).create();   // (V4.748) cs-8: صفوف صفحة العهدة (بس لو فيه مكتب وضعه مش off)',
+    '  if (typeof csUSetup_ === \'function\') try { var um = csUSetup_(ss); if (um) ss.toast(um, \'👤 المسجِّل\', 10); } catch (eU) { console.log(eU); }   // (V4.964) cs-16',
     '  var r = csSync_(\'force\', 30000); ss.toast(\'✅ تم ربط \' + CS.sheets.length + \' ورقة بالبرنامج — \' + r, CS.label, 10);',
     '}',
     '// 🔄 (V4.729) cs-6: خلية تحديث كل 5 دقائق — ورقة مخفية «cs_refresh» الخلية A1. أي IMPORTDATA يضيف لرابطه & \"&r=\" & cs_refresh!$A$1',
@@ -6090,8 +6370,8 @@ function _glCsConnScript_(list, cfg, label, pull) {
     '  } catch (x) { console.log(x); }',
     '}',
     '// لا يُرمى خطأ من المشغّلات أبداً: Google يعطّل المشغّل الذي يفشل مراراً',
-    'function csOnEdit(e) { try { csSync_(\'edit\', 3000, e && e.range && e.range.getSheet().getName()); } catch (x) { console.log(x); } }',
-    'function csOnChange(e) { try { if (e && e.changeType === \'EDIT\') return; csSync_(\'edit\', 3000); } catch (x) { console.log(x); } }',
+    'function csOnEdit(e) { if (typeof csUEd_ === \'function\') csUEd_(e, 0); try { csSync_(\'edit\', 3000, e && e.range && e.range.getSheet().getName()); } catch (x) { console.log(x); } }',   // (864) cs-17: مين عدّل قبل الدفعة
+    'function csOnChange(e) { try { if (e && e.changeType === \'EDIT\') return; if (typeof csUEd_ === \'function\') csUEd_(e, 1); csSync_(\'edit\', 3000); } catch (x) { console.log(x); } }',
     '// ساعات الخمول (بتوقيت القاهرة، يضبطها البرنامج): لا فحص دوري — التعديل اليدوي يُرسل فوراً كما هو',
     'function csQuiet_() { var q = PropertiesService.getDocumentProperties().getProperty(\'cs_quiet\') || \'2-10\'; if (q === \'off\') return false; var a = +q.split(\'-\')[0], b = +q.split(\'-\')[1], h = +Utilities.formatDate(new Date(), \'Africa/Cairo\', \'H\'); return a < b ? (h >= a && h < b) : (h >= a || h < b); }',
     'function csTick() { try { if (csQuiet_()) return; csSync_(\'tick\', 20000); } catch (x) { console.log(x); } }',
@@ -6128,8 +6408,11 @@ function _glCsConnScript_(list, cfg, label, pull) {
     '      if (only && sh.getName() !== only) return;',
     '      var last = sh.getLastRow(), lc = Math.min(S.cols || 26, Math.max(1, sh.getLastColumn()));',
     '      var rows = (last >= 1 ? sh.getRange(1, 1, last, lc).getValues() : []).map(function (r) { return r.map(csEnc_); });',
+    '      var U = typeof csUCut_ === \'function\' ? csUCut_(sh, S, rows, lc, last) : null; if (U) { rows = U.rows; lc = U.lc; }   // (V4.964) cs-16: عمود المسجِّل برّه الصورة والبصمة والقيود',
     '      var h = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, JSON.stringify(rows) + \'|\' + sh.getName(), Utilities.Charset.UTF_8));',
     '      var send = mode === \'force\' || h !== P.getProperty(\'cs_h_\' + S.code) || Date.now() - (+P.getProperty(\'cs_at_\' + S.code) || 0) > (P.getProperty(\'cs_hc\') === \'1\' ? 86400000 : 3600000);   // (V4.738) cs-7: الخادم يقارن البصمة (hc) ⇒ إعادة الإرسال الإجباري كل 24 ساعة',
+    '      var B = typeof csUBy_ === \'function\' ? csUBy_(S) : null;   // (864) cs-17: آخر تعديل اتعرف صاحبه (Drive) ⇒ يوصل قبل الصفوف',
+    '      if (U || B) try { csUPut_(S, U ? U.u : null, B); } catch (eU) { console.log(eU); }   // (V4.964) قيم عمود المسجِّل لوحدها — نداء بس لو اتغيرت',
     '      if (!send && mode === \'edit\') return;   // تعديل لم يغيّر المحتوى ⇒ لا نداء',
     '      ctx[S.code] = { S: S, sh: sh, rows: rows, h: h, send: send };',
     '      items.push({ c: S.code, k: S.key, p: send ? { sheetId: ss.getId(), tab: sh.getName(), title: ss.getName(), firstRow: 1, lastCol: lc, rows: rows, hash: h, agent: CS.ver } : { sheetId: ss.getId(), agent: CS.ver, hash: h } });',
@@ -6214,6 +6497,7 @@ function _glCsConnScript_(list, cfg, label, pull) {
     'var csProtPlan_ = ' + _glCsProtPlan_.toString() + ';',
     _glCsProtSrc_(_glCsProtList_, 'csProtList_'), _glCsProtSrc_(_glCsProtEd_, 'csProtEd_'), _glCsProtSrc_(_glCsProtNew_, 'csProtNew_'),
     _glCsProtSrc_(_glCsProtLog_, 'csProtLog_'), _glCsProtSrc_(_glCsProtEdit_, 'csProtectEdit'), _glCsProtSrc_(_glCsProtLogShow_, 'csProtectLog'),
+    _glCsUSrc_(list),   // 👤 (V4.964) cs-16: عمود المسجِّل — بس لو فيه ورقة ليها عمود (غير كده سطر فاضي)
     'function csColL_(n) { var s = \'\'; while (n > 0) { var m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; }',
     'function csBkSum_(sh, tot, row, cols, okEnd) {   // okEnd: مدى آخره السطر ده مسموح (هيتمد بعد الإضافة — csBkIns_)',
     '  var f = sh.getRange(tot, 1, 1, Math.max.apply(null, cols)).getFormulasR1C1()[0], rx = /R(\\[-?\\d+\\]|\\d+)?C(?:\\[-?\\d+\\]|\\d+)?\\s*:\\s*R(\\[-?\\d+\\]|\\d+)?C(?:\\[-?\\d+\\]|\\d+)?/g;',
@@ -6835,6 +7119,25 @@ function glCsProtSave(authToken, code, p) {
   logChange_(session.username, 'حماية شيت الخزينة/البنك (V4.927)', 'GL:' + code, 'عمود 🔓 / المسموح لهم بفك الحماية', (old.lk || '—') + ' · ' + mm(old.ul), (lk || '—') + ' · ' + mm(ul));
   return { success: true, prot: cfg.prot || {}, conn: !!cfg.conn };
 }
+/* 👤 (V4.964 · 864 · طلب المالك 26/12) عمود «المسجِّل» في شيت العهدة/الخزينة: حرف عمود فاضي (مش مستخدم في أعمدة المزامنة ولا عمود 🔓) — الأدمن بس.
+   بيتحفظ في custsheet:<code>.ucol وبيدخل الموصل (cs-16) ⇒ لازم «🔁 تجديد الموصل» ولصق السكربت وتشغيل setup. فارغ = إلغاء. */
+function _glCsUserOn_() { try { return PropertiesService.getScriptProperties().getProperty('V964_OFF_CSUSER') !== '1'; } catch (e) { return true; } }
+function glCsUserColSave(authToken, code, letter) {
+  var session = _glAdminPerm_(authToken); code = _glStr_(code);
+  var cfg = _glCsCfg_(code); if (!cfg || !cfg.id) throw new Error('اربط الشيت أولاً');
+  var L = _glStr_(letter).toUpperCase();
+  if (L && !/^[A-Z]{1,2}$/.test(L)) throw new Error('حرف عمود غير صالح: ' + L);
+  if (L) {
+    var C = _glCsCols_(cfg).letters, used = Object.keys(C).filter(function (k) { return _glStr_(C[k]).toUpperCase() === L; });
+    if (used.length) throw new Error('العمود ' + L + ' مستخدم في إعداد الشيت (' + used.join('، ') + ') — اختر عمود فاضي');
+    if (cfg.prot && _glStr_(cfg.prot.lk).toUpperCase() === L) throw new Error('العمود ' + L + ' هو عمود 🔓 — اختر عمود تاني');
+  }
+  var old = _glStr_(cfg.ucol);
+  if (L) cfg.ucol = L; else delete cfg.ucol;
+  _glSetSetting_('custsheet:' + code, JSON.stringify(cfg)); _GL_SET_MEMO_ = null;
+  logChange_(session.username, 'عمود المسجِّل في شيت العهدة (V4.964)', 'GL:' + code, 'عمود المسجِّل', old || '—', L || '—');
+  return { success: true, ucol: L, conn: !!cfg.conn };
+}
 function glCustSheetSave(authToken, code, cfg) {
   var session = _glAdminPerm_(authToken);
   var a = _glAccounts_().map[_glStr_(code)]; if (!a || a.isGroup) throw new Error('اختر عهدة');
@@ -6859,7 +7162,8 @@ function glCustSheetSave(authToken, code, cfg) {
     o.cols = cc;
   }
   var _oldC = _glCsCfg_(a.code); if (_oldC.conn && _oldC.id === o.id) o.conn = _oldC.conn;   // 🔌 (V4.438) الموصل يبقى مع نفس الشيت
-  if (_oldC.prot && _oldC.id === o.id) o.prot = _oldC.prot;   // 🔒 (V4.927) عمود 🔓 والمسموح لهم بيفضلوا مع نفس الشيت
+  if (_oldC.prot && _oldC.id === o.id) o.prot = _oldC.prot;
+  if (_oldC.ucol && _oldC.id === o.id) o.ucol = _oldC.ucol;   // 👤 (V4.964) عمود المسجِّل بيفضل مع نفس الشيت   // 🔒 (V4.927) عمود 🔓 والمسموح لهم بيفضلوا مع نفس الشيت
   var S = _glCsOpen_(o);
   o.tab = S.sh.getName(); o.title = S.ss.getName(); o.cur = _glCur_(a.currency || cfg.cur || 'SAR'); o.auto = !!cfg.auto;   // (V4.249) الافتراضي ريال ويمكن تغييره
   o.dupAutoLink = cfg.dupAutoLink !== false;   // (V4.284) ربط تلقائي صامت للصف المطابق لقيد قائم بنفس الطرف (افتراضي مُفعّل) — يقلّل زحمة الاعتمادات

@@ -54,4 +54,57 @@ ok(![...VALUES, SECRET.company, SECRET.ca].some((v) => txt2.includes(v)), 'مف�
 ok(m2.st.violations.length === 0 && m2.st.writes.every((w) => w.ent === 'UnlockObjects') && (m2.st.gets || []).length >= 10, 'قراءة بس: ولا كتابة غير UnlockObjects · GET مباشر ' + (m2.st.gets || []).length);
 console.log('  ⏱ site ' + S2.ms + ' ms ' + JSON.stringify(S2.tm) + ' · pay ' + Y2.ms + ' ms ' + JSON.stringify(Y2.tm));
 fs.rmSync(out2, { recursive: true, force: true });
+
+// ── (964) المرحلة A: payform=U001:1126 (+ payprobe) — بنية نموذج المرتبات من غير حفظ ──
+for (const probe of [false, true]) {
+  console.log('▶ payform U001:1126' + (probe ? ' + payprobe' : ''));
+  const m3 = await startMock({ mode: 'ok', paySso: true, payForm: true });
+  const out3 = fs.mkdtempSync(path.join(os.tmpdir(), 'explore-f-'));
+  const r3 = await new Promise((done) => { const p = spawn(process.execPath, [path.join(HERE, 'portal_explore.mjs')], { env: { ...process.env, VAT_DRY: '1', VAT_DRY_SITE: m3.site, VAT_DRY_PAYROLL: m3.pay, ETA_USER: SECRET.user, ETA_PASS: SECRET.pw, OUT_DIR: out3, EXPLORE_DEEP: '1', EXPLORE_MINUTES: '4', EXPLORE_PAYFORM: 'U001:1126', EXPLORE_PAYPROBE: probe ? '1' : '0' }, stdio: ['ignore', 'pipe', 'pipe'] }); let o = ''; p.stdout.on('data', (d) => (o += d)); p.stderr.on('data', (d) => (o += d)); p.on('exit', (code) => done({ code, out: o })); });
+  await m3.close();
+  if (process.env.VAT_DEBUG) console.log(r3.out.slice(0, 8000));
+  const J3 = JSON.parse(fs.readFileSync(path.join(out3, 'explore.json'), 'utf8')), F = ((J3.portals.pay || {}).payform) || {};
+  const emp = (F.tabs || []).flatMap((t) => t.tables || []).find((t) => t.model === 'ZU001_EMPModel');
+  ok(r3.code === 0 && F.hash && /Form/.test(F.hash) && !F.stop && F.steps.includes('closed'), 'النموذج اتفتح واتقفل ' + JSON.stringify({ c: r3.code, h: F.hash, st: F.stop, s: F.steps, e: F.err }));
+  ok(F.choose && F.choose.opts.some((x) => /U001/.test(x)), '«اختر النموذج» اتسجّل ' + JSON.stringify(F.choose && F.choose.opts));
+  ok(emp && emp.cols.length === 8 && emp.cols.some((c) => c.p === 'NATIONAL_ID' && /القومي/.test(c.l)) && emp.toolbar.includes('delete'), 'جدول العاملين: العناوين + مسارات الربط + أدوات الجدول ' + JSON.stringify(emp && emp.cols.map((c) => c.p)));
+  ok((F.tabs || []).some((t) => t.upload && t.upload.inputs.some((i) => i.acc === '.csv')) && (F.tabs || []).some((t) => t.skipped === 'attach') && !m3.st.ev.some((e) => /^pay_upload/.test(e)), 'نافذة الرفع اتسجلت (accept) واتقفلت من غير رفع + تبويب المرفقات اتساب ' + JSON.stringify((F.tabs || []).map((t) => t.tab + ':' + (t.skipped || (t.upload ? 'up' : '')))));
+  ok(F.rules && F.rules['21'] && F.rules['01'] && Array.isArray(F.rules['01'].fd) && F.rules['01'].fd.some((g) => g.form === 'U001' && g.fields.A_040_TOT_TAX) && F.rules['01'].msgs.length >= 1, 'ردود القواعد 21/01: شكل FormData + الرسائل ' + JSON.stringify(F.rules && Object.keys(F.rules)));
+  ok(F.template && F.template[0] && F.template[0].st === 200 && (F.template[0].xlsx || F.template[0].csv_head), 'القالب اتقرا (العناوين بس) ' + JSON.stringify(F.template && F.template[0] && { st: F.template[0].st, k: F.template[0].kb }));
+  if (probe) ok(F.probe === 'captured' && F.would_save.some((w) => w.ops.some((o) => /FormBundles/.test(o.p) && o.StatusID === 'DRAFT' && o.fd)) && !m3.st.paySaved, '«حفظ المسودة» اتداس والطلب اتمنع قبل ما يتبعت — شكله اتسجل ' + JSON.stringify(F.would_save && F.would_save.map((w) => w.ops.map((o) => o.m + ' ' + o.p + ' ' + (o.StatusID || '')))));
+  else ok(!F.probe && !m3.st.ev.includes('pay_save'), 'من غير payprobe: زرار الحفظ ما اتداسش');
+  const txt3 = r3.out + fs.readFileSync(path.join(out3, 'explore.json'), 'utf8');
+  ok(![...VALUES, SECRET.company].some((v) => txt3.includes(v)) && !txt3.includes('موظف تجريبي'), 'مفيش قيم سرية (ولا الموقّع ولا أسماء الموظفين)');
+  ok(m3.st.violations.length === 0 && m3.st.writes.every((w) => w.ent === 'UnlockObjects' || (w.ent === 'FormBundleRules' && ['21', '01'].includes(w.rid))) && !m3.st.paySaved && !m3.st.ev.includes('submit_click') && !m3.st.atk.length, 'الكتابة: القواعد 21/01 + UnlockObjects بس — ولا حفظ ولا تقديم ' + JSON.stringify(m3.st.writes.map((w) => w.ent + (w.rid || ''))));
+  fs.rmSync(out3, { recursive: true, force: true });
+}
+// ── (964 · تصميم 26/12) منصة بوابة الممول (workspace) — قراءة بس: SSO · «تنويه» من غير تعليم المربع · القايمة والمنسدلة · المطالبات وحالة السداد (آخر 4) · روابط/زراير التحويل · مفيش كتابة ──
+{
+  console.log('▶ workspace (منصة بوابة الممول)');
+  const m4 = await startMock({ mode: 'ok', paySso: true });
+  const out4 = fs.mkdtempSync(path.join(os.tmpdir(), 'explore-w-'));
+  const r4 = await new Promise((done) => { const p = spawn(process.execPath, [path.join(HERE, 'portal_explore.mjs')], { env: { ...process.env, VAT_DRY: '1', VAT_DRY_SITE: m4.site, VAT_DRY_PAYROLL: m4.pay, VAT_DRY_WS: m4.ws, ETA_USER: SECRET.user, ETA_PASS: SECRET.pw, OUT_DIR: out4, EXPLORE_PAYROLL: '0', EXPLORE_CATALOG: '0', EXPLORE_MINUTES: '4' }, stdio: ['ignore', 'pipe', 'pipe'] }); let o = ''; p.stdout.on('data', (d) => (o += d)); p.stderr.on('data', (d) => (o += d)); p.on('exit', (code) => done({ code, out: o })); });
+  await m4.close();
+  if (process.env.VAT_DEBUG) console.log(r4.out.slice(0, 8000));
+  const J4 = JSON.parse(fs.readFileSync(path.join(out4, 'explore.json'), 'utf8')), P4 = J4.portals.ws || {}, W = P4.ws || {}, A = W.agg || {};
+  ok(r4.code === 0 && P4.sso === 'carried' && P4.login.st === 'sso' && m4.st.wsAuth >= 1, 'SSO اتنقل (OIDC بنفس جلسة Keycloak) ' + JSON.stringify({ c: r4.code, sso: P4.sso, l: P4.login, e: J4.errors }));
+  ok(/منصة بوابة الممول/.test(W.title || ''), 'اسم الموقع من العنوان: ' + W.title);
+  ok(W.notice && W.notice.seen && W.notice.closed && W.notice.by === 'close-button' && /تنويه/.test(W.notice.title) && W.notice.checks.length === 1 && m4.st.wsNotice && m4.st.wsNotice.ticked === false, '«تنويه» اتقفلت بـ«إغلاق» من غير تعليم المربع ' + JSON.stringify(W.notice) + ' ' + JSON.stringify(m4.st.wsNotice));
+  ok(W.menu_opened && W.menu_opened.some((x) => /الإقرارات/.test(x)) && W.menu.some((l) => /رصيد الممول/.test(l.t)) && W.menu.some((l) => /الطعون/.test(l.t)), 'القايمة والمنسدلة «الإقرارات» ' + JSON.stringify(W.menu_opened));
+  ok(P4.pages.length >= 5 && P4.pages.some((p) => /balance/.test(p.path || '')) && !m4.st.wsGets.includes('/workspace/prepay'), 'صفحات القايمة اتزارت (GET) — و«السداد تحت الحساب» لأ (' + P4.pages.length + ')');
+  ok(W.company && /company\/:id/.test(W.company.path || '') && W.company.buttons.some((b) => /توحيد احتساب ضريبة المرتبات/.test(b)), 'صفحة الشركة + زرار منظومة المرتبات ' + JSON.stringify(W.company && W.company.path));
+  const hp = (W.handoff_click || []).find((h) => /توحيد احتساب/.test(h.t)), hr = (W.handoff_click || []).find((h) => /^الخدمات الضريبية$/.test(h.t) && h.via === 'click');
+  ok(hp && hp.nav.some((n) => n.host === 'pay' && /ZMCF_PAYROLL/.test(n.p) && n.q.includes('sap-client')) && !m4.st.payOpen, 'زرار المرتبات ⇒ التحويل اتسجّل (منظومة المرتبات) والتنقّل اتمنع ' + JSON.stringify(hp));
+  ok(hr && hr.nav.some((n) => n.host === 'site' && /ZETA_MCFAPP/.test(n.p)), 'زرار «الخدمات الضريبية» ⇒ موقع الإقرارات ' + JSON.stringify(hr));
+  ok((W.handoff || []).some((h) => h.host === 'site') && (W.handoff || []).some((h) => /الفواتير/.test(h.t)), 'روابط التحويل في القايمة ' + JSON.stringify(W.handoff));
+  ok(A.claims && A.claims.n === 3 && A.claims.unpaid === 1 && A.claims.sums.amount === 16623.25 && A.claims.list.every((c) => /^…\d{4}$/.test(c.no)) && A.claims.by_status['غير مسدد'] === 1 && A.claims.by_type['ضريبة المرتبات'] === 2, 'المطالبات: العدد/غير المسدد/الإجمالي/الحالة/النوع (الرقم آخر 4 بس) ' + JSON.stringify(A.claims && { n: A.claims.n, u: A.claims.unpaid, s: A.claims.sums, b: A.claims.by_status }));
+  ok(A.subscriptions && A.subscriptions.n === 2 && A.subscriptions.next_end === '2027-01-31' && A.notifications && A.notifications.unread === 1 && A.balance && A.balance.n === 1, 'الاشتراكات (الانتهاء) + الإشعارات (غير المقروء) + الرصيد ' + JSON.stringify({ s: A.subscriptions && A.subscriptions.next_end, u: A.notifications && A.notifications.unread }));
+  ok(W.api && W.api.some((a) => a.cls === 'claims' && a.keys.includes('paymentStatus')), 'شكل ردود الـAPI ' + JSON.stringify((W.api || []).map((a) => a.p + ':' + a.cls)));
+  ok(!m4.st.atk.length && J4.blocked_writes.some((b) => b.host === 'ws' && /track/.test(b.p)) && W.writes_blocked >= 1, 'POST التتبّع اتمنع · مفيش كتابة وصلت ' + JSON.stringify(m4.st.atk));
+  const txt4 = r4.out + fs.readFileSync(path.join(out4, 'explore.json'), 'utf8');
+  const LK = [...VALUES, SECRET.company, 'CLM-2026-00012345', '00012399', 'owner.mock@example.com', 'CMPX77AB'].filter((v) => txt4.includes(v));
+  ok(!LK.length, 'leak: ' + LK.map((v) => String(v).slice(0, 3) + '…'));
+  ok(!LK.length, 'مفيش اسم الشركة/أرقام المطالبات كاملة/الإيميل/معرّف الشركة في المخرجات');
+  fs.rmSync(out4, { recursive: true, force: true });
+}
 console.log(fails ? `FAIL ${fails}/${n}` : `ALL OK (${n})`); process.exit(fails ? 1 : 0);

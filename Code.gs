@@ -33,7 +33,7 @@ var __PERF_T0__ = (typeof __PERF_T0__ === 'number') ? __PERF_T0__ : Date.now();
 // 🏷️ رقم إصدار الخادم — يُطبع في سجل Executions مع كل طلب، وارفعه مع كل نشر
 // جنباً إلى جنب مع شارة الإصدار في index_web.html (سطر الـ badge بالشريط العلوي)
 // حتى تتأكد من مطابقة الاثنين بعد أي Deploy.
-var APP_VERSION = "4.964";
+var APP_VERSION = "4.965";
 
 // يستدعيها العميل (index_web.html) لمقارنة إصدار الخادم الفعلي المنشور بإصدار الواجهة الظاهر بالشريط العلوي
 function getAppVersion() {
@@ -2671,6 +2671,26 @@ function _bkFlushNew_(id) {
     throw e;
   }
 }
+/* 🛡️ (V4.965 · 866_bk_dedup.sql) مسار Apps Script لحفظ إشعار جديد (رجوع نادر): نفس حماية rw2_savebookingtoserver عن طريق bk_dedup_gas (service_role).
+   chk ⇒ {id, dedup} (نفس التوكن) | {dupId, error, canOverride} (مطابق خلال ساعتين) | {} · reg ⇒ تسجيل الإشعار الجديد. فشل النداء ⇒ null (السلوك القديم).
+   الإيقاف: خاصية السكربت V965_OFF_BKDEDUP = 1 (أو p2.bk_dedup = false في القاعدة) */
+function _bkDedupGas965_(session, d, mode) {
+  try { if (PropertiesService.getScriptProperties().getProperty('V965_OFF_BKDEDUP') === '1' || !_bkStoreBacked_()) return null; } catch (e0) { return null; }
+  try {
+    var who = String((session && session.username) || '');
+    if (!who || !d) return null;
+    var p = mode === 'reg'
+      ? { mode: 'reg', who: who, tok: String(d.clientTok || ''), id: String(d.id) }
+      : { mode: 'chk', who: who, canAdd: _sessionHasPerm_(session, 'bookings.add'),
+          d: { clientTok: String(d.clientTok || ''), dupOk: d.dupOk === true || d.dupOk === 'true', groupNumbers: String(d.groupNumbers || ''), client: String(d.client || ''),
+               count: String(d.count || ''), arrivalDate: String(d.arrivalDate || ''), arrivalFlight: String(d.arrivalFlight || ''),
+               departureDate: String(d.departureDate || ''), departureFlight: String(d.departureFlight || '') } };
+    var r = _supaReq_('post', 'rpc/bk_dedup_gas', { p: p });
+    if (r.code >= 200 && r.code < 300) return JSON.parse(r.text || 'null');
+    Logger.log('bk_dedup_gas ' + r.code + ' ' + String(r.text || '').slice(0, 200));
+  } catch (e) { Logger.log('bk_dedup_gas: ' + e); }
+  return null;
+}
 function _nextBookingId_() {
   if (typeof _audGate_ === 'function') _audGate_();   // 🛡️ (V4.345)
   var _pg747 = _bkAllocIdPg_();   // 🔢 (V4.747)
@@ -2838,6 +2858,12 @@ function _saveBookingToServer_impl_(authToken, bookingData) {
     // نسخة الشيت المقروءة أول الدالة، فإشعاران يُنشآن في نفس اللحظة تقريباً (نقرتان متتاليتان، أو
     // مستخدمان مختلفان) كانا يحصلان على نفس الرقم بالضبط، فيظهر أحدهما مكان الآخر أو يختفي من سجل
     // الإشعارات لأن كثيراً من الشاشات تبحث/تربط بالرقم كمفتاح فريد
+    // 🛡️ (V4.965 · 866) نفس توكن المتصفح ⇒ نفس الإشعار · نفس المستخدم + نفس (المجموعات/العميل/العدد/الوصول/المغادرة) خلال ساعتين ⇒ رفض (bookings.add: dupOk)
+    if (!bookingData.__fromTelegramBot__) {
+      var _dd965 = _bkDedupGas965_(session, bookingData, 'chk');
+      if (_dd965 && _dd965.id) return { success: true, id: /^\d{1,15}$/.test(String(_dd965.id)) ? Number(_dd965.id) : _dd965.id, dedup: true };
+      if (_dd965 && _dd965.dupId) return { success: false, error: String(_dd965.error || ''), dupId: String(_dd965.dupId), canOverride: !!_dd965.canOverride };
+    }
     finalId = _nextBookingId_();
   }
 
@@ -3074,6 +3100,7 @@ if (
   _perfStepIf_('_saveBookingToServer_impl_›transport', function () { _trInfo = _vzTransportAfterSave_(finalId, bookingData); });
 
   Logger.log('⏱️ saveBookingToServer(#' + finalId + '): ' + (new Date().getTime() - _perfStart) + 'ms');
+  if (bookingData.__isNew531 && !bookingData.__fromTelegramBot__) _bkDedupGas965_(session, { clientTok: bookingData.clientTok, id: finalId }, 'reg');   // 🛡️ (V4.965 · 866)
   var _res = { success: true, id: finalId };
   if (_trInfo) { _res.transport = _trInfo; if (_trInfo.warning) _res.transportWarning = _trInfo.warning; }
   return _res;

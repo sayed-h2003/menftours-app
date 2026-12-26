@@ -16,6 +16,9 @@ const URL_ = Deno.env.get('SUPABASE_URL')!, KEY = Deno.env.get('SUPABASE_SERVICE
 const GH_TOKEN = Deno.env.get('BM_GH_TOKEN') || '';
 const GH_REPO = Deno.env.get('BM_GH_REPO') || 'sayed-h2003/umrah-menftours';
 const GH_REF = Deno.env.get('BM_GH_REF') || 'main';
+// (V4.964 · مراجعة 863) تجهيز بس (مش مفعّل): مهمة رفع إقرار المرتبات (vat_jobs.kind=paydraft — فيها أسماء وأرقام قومية) ممكن تتنقل للريبو الخاص لما حصته ترجع:
+//   BM_GH_REPO_PAY = owner/repo (ولازم vat-return.yml + tools/vat يتنسخوا هناك الأول) — فاضي = نفس BM_GH_REPO (زي دلوقتي).
+const GH_REPO_PAY = Deno.env.get('BM_GH_REPO_PAY') || '';
 const WF = 'bank-probe.yml';
 const WF_BAL = 'bank-balance.yml';
 const WF_TF = 'bank-transfer.yml';   // (733 · V4.921) 💸 زر التحويل (Maker) / تحديث المستفيدين
@@ -29,12 +32,12 @@ async function rpc(fn: string, body: unknown, auth?: string) {
   return { ok: r.ok, status: r.status, data: d };
 }
 
-async function dispatchWf(wf: string, inputs: Record<string, string>): Promise<{ ok: boolean; err?: string }> {
+async function dispatchWf(wf: string, inputs: Record<string, string>, repo: string = GH_REPO): Promise<{ ok: boolean; err?: string }> {
   if (!GH_TOKEN) return { ok: false, err: 'no-token' };
-  if (!/^[\w.-]+\/[\w.-]+$/.test(GH_REPO) || !/^[\w./-]+$/.test(GH_REF)) return { ok: false, err: 'bad-repo' };
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !/^[\w./-]+$/.test(GH_REF)) return { ok: false, err: 'bad-repo' };
   const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 15000);
   try {
-    const r = await fetch(`https://api.github.com/repos/${GH_REPO}/actions/workflows/${wf}/dispatches`, {
+    const r = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/${wf}/dispatches`, {
       method: 'POST', signal: ac.signal,
       headers: { Authorization: `Bearer ${GH_TOKEN}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'smart-manager-bm', 'Content-Type': 'application/json' },
       body: JSON.stringify({ ref: GH_REF, inputs }),
@@ -55,10 +58,10 @@ async function tryDevice(kind: string, ref: number | null, args: Record<string, 
   } catch { return null; }
 }
 // (858) GitHub أو الجهاز — نفس شكل الرد {ok, err?}
-async function dispatchOrDevice(wf: string, inputs: Record<string, string>, kind: string, ref: number | null, args: Record<string, unknown>): Promise<{ ok: boolean; err?: string; ref: string }> {
+async function dispatchOrDevice(wf: string, inputs: Record<string, string>, kind: string, ref: number | null, args: Record<string, unknown>, repo: string = GH_REPO): Promise<{ ok: boolean; err?: string; ref: string }> {
   const dv = await tryDevice(kind, ref, args);
   if (dv) return { ok: true, ref: dv.ref };
-  const d = await dispatchWf(wf, inputs);
+  const d = await dispatchWf(wf, inputs, repo);
   return { ok: d.ok, err: d.err, ref: d.ok ? 'gh:' + GH_REF : '' };
 }
 
@@ -135,7 +138,7 @@ Deno.serve(async (req) => {
     if (!qv.data?.ok || qv.data.none) return json({ ok: false, err: 'not-found' });
     if (qv.data.status !== 'queued') return json({ ok: false, err: 'state:' + String(qv.data.status).slice(0, 12) });
     if (qv.data.dispatched_at) return json({ ok: true, id: jid, same: true });
-    const dv = await dispatchOrDevice(WF_VAT, { job_id: String(jid) }, 'vat', jid, {});
+    const dv = await dispatchOrDevice(WF_VAT, { job_id: String(jid) }, 'vat', jid, {}, qv.data.kind === 'paydraft' && GH_REPO_PAY ? GH_REPO_PAY : GH_REPO);   // (964) paydraft ⇒ BM_GH_REPO_PAY لو متظبط
     await rpc('vat_job_dispatched', { p_id: jid, p_ok: dv.ok, p_err: dv.err || '', p_ref: dv.ref });
     return json({ ok: dv.ok, id: jid, kind: 'vat', err: dv.err || undefined });
   }
