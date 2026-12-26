@@ -136,10 +136,38 @@ function supaGlAuxSync_(force) {
   var P = PropertiesService.getScriptProperties(), ver = _glVerFresh_();   // الإصدار يُقرأ قبل البناء: لو تغيّر أثناءه يُعاد الرفع بالدقيقة التالية
   if (!force && P.getProperty('SUPA_GLAUX_VER') === ver) return 'same';
   var data = _supaGlAuxBuild_(), now = new Date().toISOString();
-  var ok = _supaUpsert_('gl_aux', Object.keys(data).map(function (k) { return { key: k, data: data[k], ver: ver, updated_at: now }; }), 'key');
+  var keys = Object.keys(data), hs = null, hOld = {}, full = true, dbH = null;
+  var md5Db = function () { try { var r = _supaReq_('post', 'rpc/glaux_md5', {}); if (r && r.code >= 200 && r.code < 300) { var o = JSON.parse(r.text); if (o && typeof o === 'object' && !Array.isArray(o)) return o; } } catch (eM) {} return null; };
+  /* 🪶 (V4.964 · mig963) مهمة glaux على edge (supaGlAuxJob — 46–63 مرة/يوم) كانت بتكتب الـ8 صفوف (~320 KB) كل مرة حتى لو مفيش تغيير.
+     دلوقتي: بصمة md5 لكل مفتاح ⇒ اللي اتغيّر بس يتكتب · مفيش تغيير ⇒ diag_kv 'glaux_chk' (صف صغير) عشان wake_dispatch (861) ما يعيدش التشغيل قبل 15 د.
+     كتابة كاملة كل 6 ساعات أمان. الإيقاف: خاصية V964_OFF_GLAUXSAME = 1 (أو p2.glaux_same=false من جهة القاعدة ⇒ الشرط القديم).
+     دوال القاعدة بتعدّل gl_aux مباشرة (_glw_due_set · coa_mirror_sync · _glk_mirror · rw2_glmoveaccount) ⇒ المقارنة كمان ببصمة الصف في القاعدة
+     (rpc glaux_md5 — 861 · ~600 بايت): المفتاح يتخطّى بس لو البناء ما اتغيّرش **و** صف القاعدة = اللي كتبناه آخر مرة ⇒ أي تعديل من القاعدة بيتصحّح
+     في الدورة الجاية زي V4.963. الدالة مش موجودة/فشلت ⇒ كتابة كاملة (سلوك V4.963). */
+  if (P.getProperty('V964_OFF_GLAUXSAME') !== '1') {
+    try {
+      hs = {}; keys.forEach(function (k) { hs[k] = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, JSON.stringify(data[k]))).slice(0, 22); });
+      try { hOld = JSON.parse(P.getProperty('SUPA_GLAUX_H') || '{}') || {}; } catch (eH) { hOld = {}; }
+      full = force === 'full' || !hOld._at || (Date.now() - (+hOld._at || 0)) > 6 * 3600000;
+      if (!full) { dbH = md5Db(); if (!dbH || !hOld._db) full = true; }
+      if (!full) keys = keys.filter(function (k) { return hOld[k] !== hs[k] || !dbH[k] || dbH[k] !== hOld._db[k]; });
+    } catch (eHs) { hs = null; keys = Object.keys(data); full = true; }
+  }
+  if (hs && keys.indexOf('att') < 0) { try { _supaReq_('post', 'rpc/diag_kv_put', { p_k: 'glaux_chk', p_v: { n: keys.length, ver: String(ver || '') } }); } catch (eC) {} }   // صف «att» ما اتكتبش ⇒ علامة «اتفحص» للموقظ (861)
+  if (!keys.length) {
+    if (P.getProperty('SUPA_GLAUX_VER') !== ver) P.setProperty('SUPA_GLAUX_VER', ver);
+    return 'same';
+  }
+  var ok = _supaUpsert_('gl_aux', keys.map(function (k) { return { key: k, data: data[k], ver: ver, updated_at: now }; }), 'key');
   if (!ok) return 'fail';
   P.setProperty('SUPA_GLAUX_VER', ver);
-  return 'ok';
+  if (hs) {
+    hs._at = full ? Date.now() : (+hOld._at || Date.now());
+    hs._db = md5Db();   // بصمة الصفوف زي ما اتكتبت (مفيش ⇒ الدورة الجاية كاملة)
+    if (!hs._db) delete hs._db;
+    try { P.setProperty('SUPA_GLAUX_H', JSON.stringify(hs)); } catch (eP) {}
+  }
+  return keys.length < Object.keys(data).length ? 'ok:' + keys.join(',') : 'ok';
 }
 // (V4.417) gl_aux.meta = {url, csPend}: ما يحتاجه glBootstrap من حالة الشيتات (يتغيّر بلا تغيّر GL_DATA_VER) — يُرفع عند التغيّر فقط
 function supaGlMetaSync_() {
@@ -382,7 +410,7 @@ function glAutoWriteOn() {
 function glAutoWriteOff() { requireScriptOwner_(); PropertiesService.getScriptProperties().deleteProperty('SUPA_W_GLAUTO'); return 'عادت كتابة القيود التلقائية للمسار القديم'; }
 // (قاعدة 314) مهمة حافة: إعادة بناء البيانات المساعدة لشاشات الحسابات حين تتقادم (يطلقها موقظ القاعدة)
 function supaGlAuxJob() { return supaGlAuxSync_(true); }
-function supaGlAuxSyncNow() { requireScriptOwner_(); var r = supaGlAuxSync_(true); Logger.log('gl_aux: ' + r + ' (GL_STORE=' + _supaP_('GL_STORE') + ')'); return r; }
+function supaGlAuxSyncNow() { requireScriptOwner_(); var r = supaGlAuxSync_('full'); Logger.log('gl_aux: ' + r + ' (GL_STORE=' + _supaP_('GL_STORE') + ')'); return r; }
 
 function _supaSynced_() { try { return JSON.parse(_supaP_('SUPA_SYNCED') || '{}') || {}; } catch (e) { return {}; } }
 

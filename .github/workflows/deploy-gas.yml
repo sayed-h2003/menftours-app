@@ -59,3 +59,13 @@ jobs:
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: supabase functions deploy app --no-verify-jwt --yes --project-ref "${{ secrets.SUPABASE_PROJECT_REF }}"
+      - name: Record published version (app_config.app_version — V4.964)
+        # كان بيتكتب من Apps Script (supaPropsSync_) واتوقف مع الدفعة 5 ⇒ شارة «تعارض إصدار» غلط. دلوقتي النشر نفسه بيكتبه (كتابة بس لو اتغير).
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+        run: |
+          V=$(grep -oE 'APP_VERSION *= *"[0-9.]+"' Code.gs | grep -oE '[0-9.]+' | head -1)
+          [ -n "$V" ] || { echo "no APP_VERSION"; exit 0; }
+          SQL="update app_config set value = jsonb_build_object('version','$V'), updated_at = now() where key = 'app_version' and value->>'version' is distinct from '$V'"
+          curl -sS -f -X POST "https://api.supabase.com/v1/projects/$REF/database/query" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H 'Content-Type: application/json' --data "$(jq -nc --arg q "$SQL" '{query:$q}')" >/dev/null && echo "app_version=$V" || echo "::warning::app_version not recorded"

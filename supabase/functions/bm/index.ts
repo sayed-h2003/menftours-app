@@ -10,6 +10,8 @@
 // • (747) kind 'vat' ⇒ vat-return.yml: المهمة بتتسجّل من الواجهة (vat_job_req برمز المستخدم — المدير/einv.vat + الملفين) وهنا بس بنتأكد برمز المستخدم نفسه
 //   (vat_job_get ⇒ الصلاحية + queued ولسه ما اتبعتتش) وبعدين dispatch + vat_job_dispatched. الملفين ما بيعدّوش من هنا.
 // النشر: supabase functions deploy bm --no-verify-jwt (التحقق جوه الدالة) — ضمن deploy-gas.yml.
+// • (858 · V4.963) «عامل العمليات» على جهاز الويندوز: قبل أي dispatchWf بنسأل ops_enqueue(kind, ref, args) بمفتاح الخدمة — {id} ⇒ الجهاز هياخد المهمة ومفيش GitHub
+//   (bm_job_dispatched/vat_job_dispatched بـ p_ref 'pc:<الجهاز>') · {skip}/{off}/الدالة مش موجودة (PGRST202)/أي خطأ ⇒ GitHub زي النهاردة بالظبط. المفتاح p2.ops_device مقفول افتراضياً.
 const URL_ = Deno.env.get('SUPABASE_URL')!, KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, ANON = Deno.env.get('SUPABASE_ANON_KEY') || '';
 const GH_TOKEN = Deno.env.get('BM_GH_TOKEN') || '';
 const GH_REPO = Deno.env.get('BM_GH_REPO') || 'sayed-h2003/umrah-menftours';
@@ -44,6 +46,22 @@ async function dispatchWf(wf: string, inputs: Record<string, string>): Promise<{
   finally { clearTimeout(tm); }
 }
 
+// (858) يحاول يسجّل المهمة لعامل الجهاز. بيرجع {ok:true, ref:'pc:…'} لو الجهاز هياخدها، وإلا null ⇒ GitHub. أي خطأ ⇒ null (مفيش تعطيل).
+async function tryDevice(kind: string, ref: number | null, args: Record<string, unknown>): Promise<{ ok: true; ref: string } | null> {
+  try {
+    const r = await rpc('ops_enqueue', { p_kind: kind, p_ref: ref, p_args: args });
+    if (!r.ok || !r.data || typeof r.data !== 'object' || r.data.id === undefined || r.data.id === null) return null;
+    return { ok: true, ref: 'pc:' + String(r.data.worker || 'device').slice(3, 40) };
+  } catch { return null; }
+}
+// (858) GitHub أو الجهاز — نفس شكل الرد {ok, err?}
+async function dispatchOrDevice(wf: string, inputs: Record<string, string>, kind: string, ref: number | null, args: Record<string, unknown>): Promise<{ ok: boolean; err?: string; ref: string }> {
+  const dv = await tryDevice(kind, ref, args);
+  if (dv) return { ok: true, ref: dv.ref };
+  const d = await dispatchWf(wf, inputs);
+  return { ok: d.ok, err: d.err, ref: d.ok ? 'gh:' + GH_REF : '' };
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: cors });
   if (req.method !== 'POST') return json({ error: 'method' }, 405);
@@ -53,8 +71,8 @@ Deno.serve(async (req) => {
     const d = await rpc('bm_auto_due', { p_sec: String(b.sec || '').slice(0, 200) });
     if (!d.ok || !d.data?.ok) return json({ error: 'auth' }, 401);
     if (!d.data.due) return json({ ok: true, idle: true, why: d.data.why || '' });
-    const r = await dispatchWf(WF_BAL, { auto: '1' });
-    return json({ ok: r.ok, kind: 'auto', err: r.err || undefined });
+    const r = await dispatchOrDevice(WF_BAL, { auto: '1' }, 'balance', null, { auto: '1' });
+    return json({ ok: r.ok, kind: 'auto', err: r.err || undefined, ref: r.ref || undefined });
   }
   const auth = req.headers.get('authorization') || '';
   if (!/^Bearer .{20,}/.test(auth)) return json({ error: 'auth' }, 401);
@@ -71,8 +89,8 @@ Deno.serve(async (req) => {
     const qb = await rpc('bm_balance_req', scope ? { p_login: pl, p_scope: scope } : { p_login: pl }, auth);
     if (!qb.ok) return json({ ok: false, err: qb.status === 403 || qb.data?.code === '42501' ? 'admin' : (qb.data?.code === 'PGRST202' ? 'no-621' : 'db') }, qb.status === 403 ? 403 : 200);
     if (!qb.data?.ok) return json(qb.data || { ok: false, err: 'db' });
-    const db = await dispatchWf(WF_BAL, {});
-    return json({ ok: db.ok, kind: 'balance', n: qb.data.n, all: qb.data.all, err: db.err || undefined });
+    const db = await dispatchOrDevice(WF_BAL, {}, 'balance', null, {});
+    return json({ ok: db.ok, kind: 'balance', n: qb.data.n, all: qb.data.all, err: db.err || undefined, ref: db.ref || undefined });
   }
   // (733 · V4.921) 💸 التحويل: { kind:'transfer', tx:<رقم الطلب> } ⇒ bm_tx_out_submit · { kind:'transfer', benef:true, login } ⇒ bm_benef_sync_req (تحديث المستفيدين بس).
   //  الصلاحية (bm.transfer/المدير) + المفاتيح (p2.bm_tf + p2.bm_tf_submit) + المستفيد المعتمد + القفل كلهم جوه القاعدة برمز المستخدم نفسه.
@@ -89,8 +107,8 @@ Deno.serve(async (req) => {
     if (!qa.data?.ok) return json(qa.data || { ok: false, err: 'db' });
     const jid = Number(qa.data.id), ref = isAdd ? { add: aid } : { tx: aid };
     if (qa.data.same) return json({ ok: true, id: jid, ...ref, same: true, dry: dry || undefined });
-    const da = await dispatchWf(WF_TF, dry ? { job_id: String(jid), dry: '1' } : { job_id: String(jid) });
-    await rpc('bm_job_dispatched', { p_id: jid, p_ok: da.ok, p_err: da.err || '', p_ref: da.ok ? 'gh:' + GH_REF : '' });
+    const da = await dispatchOrDevice(WF_TF, dry ? { job_id: String(jid), dry: '1' } : { job_id: String(jid) }, 'transfer', jid, { dry });
+    await rpc('bm_job_dispatched', { p_id: jid, p_ok: da.ok, p_err: da.err || '', p_ref: da.ref });
     return json({ ok: da.ok, id: jid, ...ref, kind: 'transfer', dry: dry || undefined, err: da.err || undefined });
   }
   if (b.kind === 'transfer') {
@@ -104,8 +122,8 @@ Deno.serve(async (req) => {
     if (!qt.data?.ok) return json(qt.data || { ok: false, err: 'db' });
     const jid = Number(qt.data.id);
     if (qt.data.same) return json({ ok: true, id: jid, tx: qt.data.tx, same: true, dry: dry || undefined });
-    const dt = await dispatchWf(WF_TF, dry ? { job_id: String(jid), dry: '1' } : { job_id: String(jid) });
-    await rpc('bm_job_dispatched', { p_id: jid, p_ok: dt.ok, p_err: dt.err || '', p_ref: dt.ok ? 'gh:' + GH_REF : '' });
+    const dt = await dispatchOrDevice(WF_TF, dry ? { job_id: String(jid), dry: '1' } : { job_id: String(jid) }, 'transfer', jid, { dry });
+    await rpc('bm_job_dispatched', { p_id: jid, p_ok: dt.ok, p_err: dt.err || '', p_ref: dt.ref });
     return json({ ok: dt.ok, id: jid, tx: byTx ? qt.data.tx : undefined, kind: 'transfer', dry: dry || undefined, err: dt.err || undefined });
   }
   // (747 · V4.926) 🧾 إقرار ق.م: { kind:'vat', job:<vat_jobs.id> }
@@ -117,8 +135,8 @@ Deno.serve(async (req) => {
     if (!qv.data?.ok || qv.data.none) return json({ ok: false, err: 'not-found' });
     if (qv.data.status !== 'queued') return json({ ok: false, err: 'state:' + String(qv.data.status).slice(0, 12) });
     if (qv.data.dispatched_at) return json({ ok: true, id: jid, same: true });
-    const dv = await dispatchWf(WF_VAT, { job_id: String(jid) });
-    await rpc('vat_job_dispatched', { p_id: jid, p_ok: dv.ok, p_err: dv.err || '', p_ref: dv.ok ? 'gh:' + GH_REF : '' });
+    const dv = await dispatchOrDevice(WF_VAT, { job_id: String(jid) }, 'vat', jid, {});
+    await rpc('vat_job_dispatched', { p_id: jid, p_ok: dv.ok, p_err: dv.err || '', p_ref: dv.ref });
     return json({ ok: dv.ok, id: jid, kind: 'vat', err: dv.err || undefined });
   }
   const kind = b.kind === 'explore' ? 'explore' : b.kind === 'login' ? 'login' : '';
@@ -129,7 +147,8 @@ Deno.serve(async (req) => {
   if (!q.data?.ok) return json(q.data || { ok: false, err: 'db' });
   const id = Number(q.data.id);
   // (V4.921) «استكشاف التحويلات والمستفيدين»: نفس مهمة الاستكشاف + مدخل forms=1 للـworkflow (قراءة نماذج بس — الحارس زي ما هو). من غير تغيير في القاعدة.
-  const d = await dispatchWf(WF, kind === 'explore' && b.forms === true ? { job_id: String(id), forms: '1' } : { job_id: String(id) });
-  await rpc('bm_job_dispatched', { p_id: id, p_ok: d.ok, p_err: d.err || '', p_ref: d.ok ? 'gh:' + GH_REF : '' });
+  const forms = kind === 'explore' && b.forms === true;
+  const d = await dispatchOrDevice(WF, forms ? { job_id: String(id), forms: '1' } : { job_id: String(id) }, kind === 'explore' ? 'explore' : 'probe', id, forms ? { forms: true } : {});
+  await rpc('bm_job_dispatched', { p_id: id, p_ok: d.ok, p_err: d.err || '', p_ref: d.ref });
   return json({ ok: d.ok, id, err: d.err || undefined });
 });
