@@ -11,6 +11,7 @@
 import { createRequire } from 'node:module';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import * as L from './lib.mjs';
+import * as BF from './bal_fast.mjs';   // (V4.962) ⚡ تسريع: انتظار بشرط + مراحل حية + توقيت
 
 const env = process.env;
 const require = createRequire(import.meta.url);
@@ -19,6 +20,12 @@ const DRY = env.BM_DRY === '1';
 const T0 = Date.now();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const calm = (a = 1800, b = 1200) => sleep(a + Math.floor(Math.random() * b));
+// (V4.962 · bnkspeed962) ⚡ FAST: كل انتظار ثابت/networkidle بقى له شرط حقيقي (العنصر/الرد المطلوب ظهر) وبنفس الحد الأقصى القديم — الشرط ما اتحققش ⇒ نفس السلوك القديم.
+//  مراحل حية: setStep ⇒ bm_job_alive(p_id, p_step) (القاعدة 855؛ القديمة ⇒ رجوع تلقائي من غير step) ⇒ الشاشة تعرض «دخول البنك ✓ · قراءة الأرصدة…».
+//  توقيت المراحل في report.tm + «⏱ N ث» في الملخص. الإيقاف: BM_BAL_FAST=0 (الكل) · BM_BAL_STEP=0 (المراحل الحية بس) · BM_BAL_QUICK=0 (النطاق السريع ⇒ مزامنة عادية).
+const FAST = BF.fastOn(env);
+const TM = []; let CUR_STEP = '', STEP_RPC = env.BM_BAL_STEP !== '0', JOB_ID = 0, QUICK = false;
+const until = (fn, cap, every) => BF.until(fn, cap, every, FAST, sleep);
 
 // ===== حجب القيم من كل المخرجات =====
 const SECRETS = new Set();
@@ -45,6 +52,15 @@ async function rpcR(fn, body, tries = 3) {
   }
   return last;
 }
+
+// (V4.962) نبضة المهمة (كل ~10 ث) + المرحلة الحالية لو اتغيّرت — القاعدة القديمة (بم_job_alive(bigint) بس) بترجّع 404/PGRST202 ⇒ نرجع للنداء القديم مرة واحدة
+async function pingAlive() {
+  const body = { p_id: JOB_ID }; if (FAST && STEP_RPC && CUR_STEP) body.p_step = CUR_STEP;
+  let a = await rpc('bm_job_alive', body);
+  if (body.p_step && !a.ok && (a.status === 404 || a.status === 400 || (a.data && /PGRST2|42883/.test(String(a.data.code || ''))))) { STEP_RPC = false; log('step rpc unsupported — old alive'); a = await rpc('bm_job_alive', { p_id: JOB_ID }); }
+  return a;
+}
+function setStep(k) { const st = BF.safeStep(k); if (!st) return; TM.push([st, Date.now()]); if (!FAST) return; CUR_STEP = st; if (JOB_ID > 0 && STEP_RPC) pingAlive().catch(() => {}); }
 
 // ===== الحالة =====
 let ORIGIN = '', API_PREFIX = '', CIF = '', curPage = 'start';
@@ -206,7 +222,7 @@ async function doLogin(base, user, pw, utype) {
   curPage = 'login'; const t0 = Date.now();
   const r = await page.goto(base.href, { waitUntil: 'domcontentloaded', timeout: 45000 });
   R.login.http = r ? r.status() : 0;
-  await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
+  if (FAST) await until(async () => !!(await vis(PW_SEL)) || !!(await firstVisible(USER_SELS)), 15000, 200); else await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});   // (V4.962) خانة الدخول ظهرت = الصفحة جاهزة
   await checkGate('login-page');
   let pwEl = await vis(PW_SEL);
   // (V4.891) الصفحة أحياناً بتفتح ناقصة (مهمة #141: no-password-field والباقي في نفس التشغيلة نجح) ⇒ ننتظر شوية، ولو لسه مفيش لا خانة مستخدم ولا كلمة مرور
@@ -239,7 +255,7 @@ async function doLogin(base, user, pw, utype) {
   await typeIn(pwEl, pw); await sleep(500);
   const authWait = page.waitForResponse((rs) => { try { return L.isLoginPath(new URL(rs.url()).pathname) && rs.request().method() === 'POST'; } catch { return false; } }, { timeout: 35000 }).catch(() => null);
   await pwEl.press('Enter');
-  await sleep(2500);   // (bmfix 22/12) كان 4000 — رد الدخول بنستناه بـauthWait على أي حال
+  await until(() => AUTH_SENT, 2500, 100);   // (bmfix 22/12) كان 4000 — رد الدخول بنستناه بـauthWait على أي حال · (V4.962) أول ما طلب الدخول يتبعت نكمّل
   if (!AUTH_SENT) { const btn = await firstVisible(['form button[type="submit"]', 'button[type="submit"]', 'input[type="submit"]']); if (btn) await btn.click({ timeout: 5000 }).catch(() => {}); }
   const ar = await authWait;
   if (!ar) { await checkGate('after-submit'); throw new Stop('unexpected', 'no-auth-response'); }
@@ -249,8 +265,8 @@ async function doLogin(base, user, pw, utype) {
   if (ar.status() >= 400) { await checkGate('after-submit'); R.login.page_msg = await pageMsg(); throw new Stop('login_failed', 'http-' + ar.status()); }
   if (R.login._authBody === 'otp') throw new Stop('otp', 'auth-response');
   LOGGED_IN = true; curPage = 'home';
-  await page.waitForLoadState('networkidle', { timeout: 20000 }).catch(() => {});
-  await calm(1000, 600);   // (bmfix 22/12) كان calm(1500, 1000)
+  if (FAST) { await until(async () => (Array.isArray(OBS.summary) && OBS.summary.length > 0) || !(await isLoginPage()), 20000, 250); await sleep(300); }   // (V4.962) سبنا صفحة الدخول (أو الملخص وصل) = خلاص
+  else { await page.waitForLoadState('networkidle', { timeout: 20000 }).catch(() => {}); await calm(1000, 600); }   // (bmfix 22/12) كان calm(1500, 1000)
   await checkGate('after-login');
   // (bmfix 22/12 ب) الصفحة ممكن تفضل على نموذج الدخول لحظات بعد رد 200 ⇒ استنى لحد 8 ث قبل ما نحكم «still-on-login»، وسجّل رسالة البنك (من غير أرقام)
   for (let w = 0; w < 16 && (await isLoginPage()); w++) await sleep(500);
@@ -288,11 +304,15 @@ function noteValues(o) { if (!o || typeof o !== 'object') return; for (const k o
 async function waitSummary(ms) { const t0 = Date.now(); while (Date.now() - t0 < ms && !timedOut) { if (Array.isArray(OBS.summary) && OBS.summary.length) return OBS.summary; await sleep(400); } return Array.isArray(OBS.summary) && OBS.summary.length ? OBS.summary : null; }
 // نروح شاشة «ملخص الحساب» ← تبويب «حسابات» عشان تطبيق البنك هو اللي يجيب قائمة الأرصدة (بالـx-form-id الصح)، وإحنا نلاقط الرد
 async function clickFirst(sels, timeout) { for (const s of sels) { const e = await vis(s); if (e) { try { await e.click({ timeout: timeout || 5000 }); return true; } catch { /* */ } } } return false; }
+const ACCT_LINK_SELS = ['a:has-text("ملخص الحساب")', '[href*="account-summary" i]', '[href*="accountsummary" i]', '[routerlink*="account-summary" i]', 'a:has-text("Account Summary")', 'span:has-text("ملخص الحساب")'];
 async function gotoAccounts() {
-  const nav = await clickFirst(['a:has-text("ملخص الحساب")', '[href*="account-summary" i]', '[href*="accountsummary" i]', '[routerlink*="account-summary" i]', 'a:has-text("Account Summary")', 'span:has-text("ملخص الحساب")'], 6000);
-  if (nav) { await page.waitForLoadState('networkidle', { timeout: 12000 }).catch(() => {}); await calm(1500, 1000); }
+  // (V4.962) FAST: انتظار الدخول بيرجع أول ما نموذج الدخول يختفي — القائمة ممكن تكون لسه بتترسم ⇒ نستنى (≤ 8 ث · كل 250 مللي) لحد ما رابط الحسابات يظهر قبل الضغط
+  if (FAST) await until(async () => !!(await firstVisible(ACCT_LINK_SELS)), 8000, 250);
+  const nav = await clickFirst(ACCT_LINK_SELS, 6000);
+  const gotList = () => Array.isArray(OBS.summary) && OBS.summary.length > 0;
+  if (nav) { if (FAST) await until(gotList, 14000, 200); else { await page.waitForLoadState('networkidle', { timeout: 12000 }).catch(() => {}); await calm(1500, 1000); } }   // (V4.962) رد قائمة الأرصدة وصل = خلاص
   // تبويب «حسابات» (لو مش مفتوح افتراضياً)
-  if (!(Array.isArray(OBS.summary) && OBS.summary.length)) { await clickFirst(['[role="tab"]:has-text("حسابات")', 'a:has-text("حسابات")', 'button:has-text("حسابات")', 'li:has-text("حسابات")', 'a:has-text("Accounts")'], 4000); await calm(1500, 1000); }
+  if (!gotList()) { await clickFirst(['[role="tab"]:has-text("حسابات")', 'a:has-text("حسابات")', 'button:has-text("حسابات")', 'li:has-text("حسابات")', 'a:has-text("Accounts")'], 4000); if (FAST) await until(gotList, 2500, 200); else await calm(1500, 1000); }
   return nav;
 }
 // (V4.874) «تحت التحصيل» مش في ملخص الحسابات — بيظهر في «تفاصيل الحساب» بس. بندوس على رقم كل حساب في شاشة الملخص
@@ -1922,8 +1942,7 @@ async function uiLogout() {
   if (yes) { R.logout.ui += '+confirm'; await yes.click({ timeout: 3000 }).catch(() => {}); }
   const rs = await wait;
   if (rs) { R.logout.http = rs.status(); R.logout.path = L.maskPath(new URL(rs.url()).pathname); R.logout.ui += ':' + rs.status(); }
-  await page.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {});
-  await sleep(500);   // (bmfix 22/12) كان 800
+  if (FAST) await until(() => isLoginPage(), 10500, 250); else { await page.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {}); await sleep(500); }   // (bmfix 22/12) كان 800 · (V4.962) رجعنا لصفحة الدخول = خلاص
   return !!(rs && rs.status() < 400) || (await isLoginPage().catch(() => false));
 }
 async function doLogout() {
@@ -1945,7 +1964,7 @@ async function doLogout() {
   // تأكيد: إعادة تحميل ⇒ صفحة دخول أو 401/403 ⇒ الجلسة اترفضت
   if (page && !page.isClosed() && (!timedOut || USER_STOP)) {
     let rej = false; const h = (rs) => { if (sameOrigin(rs.url()) && (rs.status() === 401 || rs.status() === 403)) rej = true; };
-    try { page.on('response', h); await page.reload({ waitUntil: 'domcontentloaded', timeout: 30000 }); await page.waitForLoadState('networkidle', { timeout: 6000 }).catch(() => {}); /* (bmfix 22/12) كان 15 ث — صفحة البنك نادراً ما تهدى (beacons) */ await sleep(1200);
+    try { page.on('response', h); await page.reload({ waitUntil: 'domcontentloaded', timeout: 30000 }); if (FAST) await until(async () => rej || (await isLoginPage()), 7200, 250); else { await page.waitForLoadState('networkidle', { timeout: 6000 }).catch(() => {}); /* (bmfix 22/12) كان 15 ث — صفحة البنك نادراً ما تهدى (beacons) */ await sleep(1200); }
       R.logout.verified = rej || (await isLoginPage()) ? 'yes' : 'unknown'; }
     catch (e) { R.logout.verified = 'unknown'; R.logout.verify_err = safeErr(e); }
     finally { page.off('response', h); }
@@ -2172,8 +2191,9 @@ async function main() {
     }
     return sk === 'no-cred' ? 1 : sk ? 10 : 11;   // no-cred: المهمة اتسجلت failed ⇒ اللفة تكمّل للي بعده
   }
-  const cfg = start.data, JOB = Number(cfg.id || 0);
+  const cfg = start.data, JOB = Number(cfg.id || 0); JOB_ID = JOB; setStep('start');
   LITE = cfg.lite === true && env.BM_LITE !== '0'; if (LITE) log('lite mode');
+  { const es = BF.effScope(cfg, env); QUICK = es.quick; if (cfg.scope === 'quick' && !QUICK) log('quick off ⇒ manual'); cfg.scope = es.scope; cfg.nav = es.nav; if (QUICK) log('scope quick'); }   // (V4.962) «⚡ تحديث سريع»: أرصدة بس · BM_BAL_QUICK=0 ⇒ ينزل لـ«مزامنة الآن» (full · nav=false) مش مجدولة كاملة
   SCOPE = cfg.scope === 'cards' ? 'cards' : cfg.scope === 'stmt' ? 'stmt' : (cfg.scope === 'full' && cfg.nav === false ? 'manual' : ''); if (SCOPE) log('scope ' + SCOPE);   // (V4.914 · 721) cards = زرار «البطاقات والكشوف» (ميزانية أكبر) · manual = «مزامنة الآن» (من غير بطاقات/كشوف إلا طلب كشف يدوي مفتوح)   // (V4.914 · 721) المجدولة خفيفة: أرصدة + تحويلات بالـAPI بس (الجلسة أقصر)؛ البطاقات/الكشوف/شاشات التحويلات للطلب اليدوي
   if (!(JOB > 0)) { log('bad job'); return 1; }
   let base = null; try { base = new URL(cfg.base); } catch { /* */ }
@@ -2193,7 +2213,7 @@ async function main() {
   const alive = env.BM_ALIVE === '0' ? null : setInterval(async () => {
     if (aliveBusy || USER_STOP) return; aliveBusy = true;
     try {
-      const a = await rpc('bm_job_alive', { p_id: JOB });
+      const a = await pingAlive();   // (V4.962) + المرحلة الحالية
       if (a.ok && a.data && a.data.stop === true && !USER_STOP) {
         USER_STOP = true; timedOut = true; log('stop requested by user');
         try { LAST_URL = page && !page.isClosed() ? page.url() : ''; if (page) page.close().catch(() => {}); } catch { /* */ }
@@ -2202,6 +2222,7 @@ async function main() {
   }, Math.max(1000, Number(env.BM_ALIVE_MS) || 10000));
   let st = 'ok', stop = '', rows = null;
   try {
+    setStep('browser');
     const { chromium } = require(env.PW_MODULE || 'playwright');
     browser = await chromium.launch({ headless: true });
     ctx = await browser.newContext({ locale: 'ar-EG', viewport: { width: 1366, height: 900 }, serviceWorkers: 'block', acceptDownloads: true });   // (676) تنزيل ملف الكشف
@@ -2209,23 +2230,28 @@ async function main() {
     await ctx.route('**/*', guardRoute);
     page = await ctx.newPage();
     page.on('request', onRequest); page.on('response', onResponse);
-    await doLogin(base, user, pw, 'inquiry');
+    setStep('login'); await doLogin(base, user, pw, 'inquiry');
+    if (QUICK) {   // (V4.962) النطاق السريع: ملخص الحسابات + التفاصيل بس ⇒ خروج (من غير لوحة/جرس/تحويلات/بطاقات/كشوف/إيصالات)
+      setStep('read'); rows = await readBalances();
+      R.quick = true; R.dash = { st: 'quick-skip' }; R.bell = { st: 'quick-skip' }; R.tx = { skip: 'quick' }; R.txnav = { skip: 'quick' }; R.cards = { st: 'quick-skip' }; R.stmt = { st: 'quick-skip' };
+    } else {
     // (V4.896 · 665) لوحة البنك (المتاح/تحت التسوية/تحت التحصيل لكل عملة) — أي فشل ⇒ تحذير بس والقراءة القديمة بتكمّل
-    try { await readDash(); } catch (eD) { R.dash = { ...(R.dash || {}), st: 'err', err: safeErr(eD) }; }
-    try { await bellRead(); } catch (eB) { R.bell = { ...(R.bell || {}), st: 'err', err: safeErr(eB) }; }   // (668) جرس البوابة — على اللوحة، قبل الحسابات
-    rows = await readBalances();
-    try { await txScan(); } catch (eTx) { if (eTx instanceof Stop) throw eTx; R.tx = { err: safeErr(eTx) }; }   // (V4.863) قراءة بس
+    setStep('dash'); try { await readDash(); } catch (eD) { R.dash = { ...(R.dash || {}), st: 'err', err: safeErr(eD) }; }
+    setStep('bell'); try { await bellRead(); } catch (eB) { R.bell = { ...(R.bell || {}), st: 'err', err: safeErr(eB) }; }   // (668) جرس البوابة — على اللوحة، قبل الحسابات
+    setStep('read'); rows = await readBalances();
+    setStep('tx'); try { await txScan(); } catch (eTx) { if (eTx instanceof Stop) throw eTx; R.tx = { err: safeErr(eTx) }; }   // (V4.863) قراءة بس
     // (V4.878 · 639) المزامنة اليدوية من غير شاشات التحويلات (≈75 ث لكل شركة) — القاعدة بترجّع nav:false (p2.bm_fast_manual)؛ المجدولة زي ما هي
-    if (cfg.nav !== false && !LITE) { try { await txNav(); } catch (eNv) { if (eNv instanceof Stop) throw eNv; R.txnav = { err: safeErr(eNv) }; } }   // (V4.867) شاشات التحويلات زي تسجيل المالك — قراءة بس
+    setStep('txnav'); if (cfg.nav !== false && !LITE) { try { await txNav(); } catch (eNv) { if (eNv instanceof Stop) throw eNv; R.txnav = { err: safeErr(eNv) }; } }   // (V4.867) شاشات التحويلات زي تسجيل المالك — قراءة بس
     // (V4.917) طلب المالك 20/12: «تحويلات في انتظار التصريح ومش ظاهرة» — «داخل بنك مصر» والأقسام دي من الشاشات بس ⇒ نقرا قسمي التصريح (≈20–30 ث). الإيقاف: BM_TXNAV_WAIT=0
     else if (env.BM_TXNAV_WAIT !== '0' && SCOPE !== 'cards' && SCOPE !== 'stmt') { try { await txNav(TXPEND ? ['submitted', 'pending'] : ['submitted']); } catch (eNv) { if (eNv instanceof Stop) throw eNv; R.txnav = { err: safeErr(eNv) }; } R.txnav = { ...(R.txnav || {}), mode: LITE ? 'lite-wait' : 'manual-wait' }; log('txnav wait-only (' + (LITE ? 'lite' : 'manual') + ')'); }
     else { R.txnav = { skip: LITE ? 'lite' : SCOPE === 'cards' || SCOPE === 'stmt' ? SCOPE : 'manual' }; log('txnav skipped (' + (LITE ? 'lite' : 'manual') + ')'); }
     // (V4.896 · 672) حركات البطاقات — قراءة بس بميزانية ≈40 ث؛ أي فشل ⇒ في التقرير بس (ما يوقّعش المهمة)
-    if (LITE || SCOPE === 'manual' || SCOPE === 'stmt') R.cards = { st: LITE ? 'lite' : SCOPE === 'stmt' ? 'stmt-skip' : 'manual-skip' }; else try { await cardsRead(); } catch (eC) { if (eC instanceof Stop) throw eC; R.cards = { ...(R.cards || {}), st: 'err', err: safeErr(eC) }; }
+    setStep('cards'); if (LITE || SCOPE === 'manual' || SCOPE === 'stmt') R.cards = { st: LITE ? 'lite' : SCOPE === 'stmt' ? 'stmt-skip' : 'manual-skip' }; else try { await cardsRead(); } catch (eC) { if (eC instanceof Stop) throw eC; R.cards = { ...(R.cards || {}), st: 'err', err: safeErr(eC) }; }
     // (V4.896 · 676) كشف الحساب تلقائياً (المرحلة 2 بقرار المالك) — طلب/تنزيل/تخزين؛ أي فشل ⇒ في التقرير بس
     // (V4.949 · 803) stmt_open = أي طلب كشف مفتوح (تلقائي أو يدوي، معلق أو جاهز) ⇒ يتفحص ويتنزّل في أي مزامنة — كان بيتعدّى (job 619: manual-skip والكشف جاهز على البنك). الإيقاف: BM_STMT_OPEN=0 أو p2.bm_stmt_flow
     if (env.BM_STMT_OPEN === '0') cfg.stmt_open = false;
-    if ((LITE || SCOPE === 'manual') && cfg.stmt_pending !== true && cfg.stmt_open !== true) R.stmt = { st: LITE ? 'lite' : 'manual-skip' }; else try { await stmtAuto(JOB, cfg); } catch (eS) { if (eS instanceof Stop) throw eS; R.stmt = { ...(R.stmt || {}), st: 'err', err: safeErr(eS) }; }
+    setStep('stmt'); if ((LITE || SCOPE === 'manual') && cfg.stmt_pending !== true && cfg.stmt_open !== true) R.stmt = { st: LITE ? 'lite' : 'manual-skip' }; else try { await stmtAuto(JOB, cfg); } catch (eS) { if (eS instanceof Stop) throw eS; R.stmt = { ...(R.stmt || {}), st: 'err', err: safeErr(eS) }; }
+    }   // (V4.962) نهاية المسار الكامل (غير quick)
   } catch (e) {
     if (e instanceof Stop) { st = 'stopped'; stop = e.reason; R.stop = { reason: e.reason, detail: String(e.detail || '').slice(0, 60), page: curPage }; if (R.login.st === 'not-run') R.login.st = e.reason; }
     else { st = 'failed'; stop = timedOut ? 'timeout' : 'error'; R.stop = { reason: stop, detail: safeErr(e), page: curPage }; if (R.login.st === 'not-run') R.login.st = 'error'; }
@@ -2233,6 +2259,7 @@ async function main() {
   }
   if (USER_STOP) { st = 'stopped'; stop = 'user'; R.stop = { reason: 'user', detail: '', page: curPage }; }
   // تخزين الأرصدة (لو اتقروا) — القيم بتروح للجدول المحمي بس
+  setStep('store');
   if (rows && rows.length) {
     let dRows = []; try { dRows = dashApply(rows); } catch (eA) { R.dash = { ...(R.dash || {}), map_err: safeErr(eA) }; }   // (V4.896) صفوف kind:'dash' — القاعدة القديمة بتتخطّاها
     const sres = await rpc('bm_balance_store', { p_job: JOB, p_rows: rows.concat(dRows) });
@@ -2269,19 +2296,21 @@ async function main() {
   }
   CARDROWS = null;
   // (632) الإيصالات الرسمية + التفاصيل (بعد التخزين عشان الجديد يدخل في نفس المزامنة) — قبل الخروج
-  if (st === 'ok' && !USER_STOP) { try { await rcptRun(JOB); } catch (eRc) { if (eRc instanceof Stop) { R.rcpt = { stop: eRc.reason }; } else R.rcpt = { ...(R.rcpt || {}), fatal: safeErr(eRc) }; } }
+  if (st === 'ok' && !USER_STOP && !QUICK) { setStep('rcpt'); try { await rcptRun(JOB); } catch (eRc) { if (eRc instanceof Stop) { R.rcpt = { stop: eRc.reason }; } else R.rcpt = { ...(R.rcpt || {}), fatal: safeErr(eRc) }; } }
   if (alive) clearInterval(alive);
   if (USER_STOP) {
     st = 'stopped'; stop = 'user'; if (!R.stop) R.stop = { reason: 'user', detail: '', page: curPage };
     // الصفحة اتقفلت ⇒ صفحة جديدة على نفس الجلسة عشان الخروج يتأكد (الحارس على الـcontext كله ⇒ قراءة بس)
     if (ctx && LOGGED_IN) { try { page = await ctx.newPage(); if (/^https?:/.test(LAST_URL) && sameOrigin(LAST_URL)) await page.goto(LAST_URL, { waitUntil: 'domcontentloaded', timeout: 20000 }); } catch { /* */ } }
   }
-  await doLogout().catch(() => {});   // دايماً — حتى بعد الإيقاف
+  setStep('logout'); await doLogout().catch(() => {});   // دايماً — حتى بعد الإيقاف
   try { if (browser) await browser.close(); } catch { /* */ }
   clearTimeout(wd);
   if (st === 'ok' && R.logout.verified === 'no') { st = 'failed'; stop = 'logout_unverified'; }
+  if (FAST) R.tm = BF.tmFrom(T0, TM, env.BM_BAL_T0, Date.now());   // (V4.962) توقيت المراحل (ثواني — من غير قيم) · tm.prep من BM_BAL_T0 (الـworkflow)
   const rep = buildReport();
-  const f = await rpcR('bm_job_finish', { p_id: JOB, p_st: st, p_stop: stop, p_sum: (USER_STOP ? 'أوقفها المستخدم · ' : '') + summary(st, stop), p_report: rep });
+  const tmS = FAST ? BF.tmSummary(R.tm) : '';
+  const f = await rpcR('bm_job_finish', { p_id: JOB, p_st: st, p_stop: stop, p_sum: (USER_STOP ? 'أوقفها المستخدم · ' : '') + summary(st, stop) + (QUICK ? ' · ⚡ سريع' : '') + (tmS ? ' · ' + tmS : ''), p_report: rep });
   clearTimeout(hard);
   log('finish ' + st + (stop ? ' (' + stop + ')' : '') + ' saved=' + !!(f.data && f.data.ok) + ' leak_fixed=' + rep.leak_fixed);
   if (USER_STOP) return 10;   // الإيقاف ⇒ حلقة الـworkflow تقف (والمطالبة الجاية بنفس التشغيلة بترجع stopped ⇒ 10 برضه)

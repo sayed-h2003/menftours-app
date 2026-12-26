@@ -11041,15 +11041,22 @@ function _glBotStmtPdf_(code) {
     '.hd{border-bottom:3px solid #c8a24a;padding-bottom:6px;margin-bottom:8px;}table{width:100%;border-collapse:collapse;margin-top:6px;}th{background:#1e3a8a;color:#fff;padding:5px;font-size:10px;}' +
     'td{border-bottom:1px solid #e2e8f0;padding:4px;text-align:center;}td.d{text-align:right;}tr.c td{background:#f1f5f9;font-weight:bold;}.cur{margin-top:12px;font-weight:bold;color:#1e3a8a;font-size:12px;}</style></head><body>' +
     '<div class="hd">' + (co ? '<div style="font-weight:bold;">' + E(co) + '</div>' : '') + '<h2>كشف حساب: ' + E(a.name) + '</h2><div>الكود ' + E(a.code) + ' · حتى ' + Utilities.formatDate(new Date(), _tz_() || 'Africa/Cairo', 'dd/MM/yyyy') + '</div></div>';
+  var dateTxt = Utilities.formatDate(new Date(), _tz_() || 'Africa/Cairo', 'dd/MM/yyyy'), docCurs = [];   // (V4.962) نفس البيانات للمولّد بالكود داخل Supabase
   curs.forEach(function (c) {
     var rows = st.rows.filter(function (x) { return x.currency === c; });
+    var D = rows.map(function (x) { return { date: x.date, ref: x.voucherNo || x.entryId, desc: String(x.desc || '').slice(0, 110), debit: x.debit ? _glFmtN_(x.debit) : '', credit: x.credit ? _glFmtN_(x.credit) : '', bal: bal(x.bal) }; });
+    var totDr = _glFmtN_(st.totals ? (st.totals[c] || {}).dr || 0 : rows.reduce(function (s, x) { return s + x.debit; }, 0)), totCr = _glFmtN_(st.totals ? (st.totals[c] || {}).cr || 0 : rows.reduce(function (s, x) { return s + x.credit; }, 0)), closing = bal((st.closing || {})[c] || 0);
+    docCurs.push({ label: lbl[c], rows: D, totDr: totDr, totCr: totCr, closing: closing });
     html += '<div class="cur">العملة: ' + lbl[c] + '</div><table><tr><th>التاريخ</th><th>السند/القيد</th><th>البيان</th><th>مدين</th><th>دائن</th><th>الرصيد</th></tr>' +
-      rows.map(function (x) { return '<tr><td>' + E(x.date) + '</td><td>' + E(x.voucherNo || x.entryId) + '</td><td class="d">' + E(String(x.desc || '').slice(0, 110)) + '</td><td>' + (x.debit ? _glFmtN_(x.debit) : '') + '</td><td>' + (x.credit ? _glFmtN_(x.credit) : '') + '</td><td>' + bal(x.bal) + '</td></tr>'; }).join('') +
-      '<tr class="c"><td colspan="3">الإجمالي / الرصيد النهائي</td><td>' + _glFmtN_(st.totals ? (st.totals[c] || {}).dr || 0 : rows.reduce(function (s, x) { return s + x.debit; }, 0)) + '</td><td>' + _glFmtN_(st.totals ? (st.totals[c] || {}).cr || 0 : rows.reduce(function (s, x) { return s + x.credit; }, 0)) + '</td><td>' + bal((st.closing || {})[c] || 0) + '</td></tr></table>';
+      D.map(function (x) { return '<tr><td>' + E(x.date) + '</td><td>' + E(x.ref) + '</td><td class="d">' + E(x.desc) + '</td><td>' + x.debit + '</td><td>' + x.credit + '</td><td>' + x.bal + '</td></tr>'; }).join('') +
+      '<tr class="c"><td colspan="3">الإجمالي / الرصيد النهائي</td><td>' + totDr + '</td><td>' + totCr + '</td><td>' + closing + '</td></tr></table>';
   });
   html += '</body></html>';
   var name = ('كشف حساب ' + a.name).replace(/[\\/:*?"<>|]/g, '-') + '.pdf';
-  return Utilities.newBlob(html, 'text/html', 'st.html').getAs('application/pdf').setName(name);
+  tgDocHint_({ type: 'gl_stmt', data: { co: co, name: a.name, code: a.code, date: dateTxt, curs: docCurs } });
+  var out = Utilities.newBlob(html, 'text/html', 'st.html').getAs('application/pdf').setName(name);
+  tgDocHint_(null);
+  return out;
 }
 // 🖼️ PDF ⇒ صورة عالية الدقة للصفحة الأولى (صورة المعاينة من جوجل درايف بدقة 1600px)
 function _glPdfToPng_(pdf) {

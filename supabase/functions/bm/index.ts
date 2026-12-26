@@ -66,7 +66,8 @@ Deno.serve(async (req) => {
     const raw = b.login, pl = raw === null || raw === undefined || raw === '*' || raw === '' ? null : Number(raw);
     if (pl !== null && !(Number.isInteger(pl) && pl >= 0 && pl < 1e12)) return json({ ok: false, err: 'bad-login' }, 400);
     // (721 · V4.914) scope: 'cards' = زرار «مزامنة البطاقات والكشوف» المنفصل (بيتبعت بس لو موجود عشان القاعدة القديمة تفضل شغالة)
-    const scope = b.scope === 'cards' ? 'cards' : '';
+    // (855 · V4.962) scope: 'quick' = «⚡ تحديث سريع» (أرصدة بس) — القاعدة القديمة/المفتاح bm_quick مقفول ⇒ بتسجّله 'full' (مزامنة عادية)
+    const scope = b.scope === 'cards' ? 'cards' : b.scope === 'quick' ? 'quick' : '';
     const qb = await rpc('bm_balance_req', scope ? { p_login: pl, p_scope: scope } : { p_login: pl }, auth);
     if (!qb.ok) return json({ ok: false, err: qb.status === 403 || qb.data?.code === '42501' ? 'admin' : (qb.data?.code === 'PGRST202' ? 'no-621' : 'db') }, qb.status === 403 ? 403 : 200);
     if (!qb.data?.ok) return json(qb.data || { ok: false, err: 'db' });

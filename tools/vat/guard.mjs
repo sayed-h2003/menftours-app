@@ -651,12 +651,12 @@ export const PREFS = { net: { network_prediction_options: 2 } };
 export const resolveHosts = (dry) => (dry ? ['127.0.0.1', 'localhost'] : [...SITE_HOSTS, ...AUTH_HOSTS]);
 export const resolverArg = (hosts) => '--host-resolver-rules=MAP * ~NOTFOUND, ' + hosts.map((h) => 'EXCLUDE ' + h).join(', ');
 // Chromium (headless الجديد — channel chromium) بملف شخصي مؤقت فيه PREFS + قاعدة DNS ⇒ context (c.__dir = الملف للمسح بعدين)
-export async function launchCtx(chromium, { dry = false, args = [] } = {}) {
+export async function launchCtx(chromium, { dry = false, args = [], extraHosts = [] } = {}) {   // (962) extraHosts: للاستكشاف بس (portal_explore.mjs — موقع المرتبات)؛ vat_return.mjs ما بيبعتهاش
   const fs = await import('node:fs'), os = await import('node:os'), path = await import('node:path');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vat-pw-'));
   fs.mkdirSync(path.join(dir, 'Default'));
   fs.writeFileSync(path.join(dir, 'Default', 'Preferences'), JSON.stringify(PREFS));
-  const c = await chromium.launchPersistentContext(dir, { headless: true, channel: 'chromium', args: [resolverArg(resolveHosts(dry)), '--no-pings', ...args], locale: 'ar-EG',
+  const c = await chromium.launchPersistentContext(dir, { headless: true, channel: 'chromium', args: [resolverArg([...resolveHosts(dry), ...extraHosts.filter((h) => /^[a-z0-9.-]+$/i.test(String(h)))]), '--no-pings', ...args], locale: 'ar-EG',
     viewport: { width: 1440, height: 950 }, serviceWorkers: 'block', acceptDownloads: false, ignoreHTTPSErrors: false });
   c.__dir = dir;
   return c;

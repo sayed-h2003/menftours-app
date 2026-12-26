@@ -5,6 +5,7 @@
 #   القراءة كمان بقائمة (خدمتين + EntitySets معروفة) · multipart/JSON صارمين · beacon/keepalive/WebSocket/preload مقفولين · DNS للموقع والدخول بس · تحويل بعد كتابة ⇒ منع (browser_test.mjs محلياً).
 #   Worker/SharedWorker/WebRTC/WebTransport مقفولين · كل تحويل (GET كمان) بيتفحص قبل ما يتنفذ · قيم الجسم متثبتة على المهمة (الحساب/الفترة/VTF1/VT01/TAX_RETURN) · رسائل الموقع: «حفظ/مسودة» بس.
 # • مفيش artifacts ولا تقرير في السجل (الريبو عام): التقرير (الخانات/الرسائل من غير بيانات شخصية) في vat_jobs.report. مهلة داخلية 10 د + مهلة الـjob 15 د.
+# • (V4.962 · vat962) تسريع: كاش المتصفح + حزمة playwright معاً (مفيش npm/apt مع الكاش) · اختبار المتصفح اتنقل لـvat-selftest.yml · السكربت بينتظر بالأحداث بدل النوم الثابت/networkidle وبيطلب بيانات الدخول بالتوازي مع فتح المتصفح.
 name: VAT return (form 10 draft)
 on:
   workflow_dispatch:
@@ -12,6 +13,11 @@ on:
       job_id:
         description: 'رقم المهمة (vat_jobs.id) — بيتبعت من دالة bm'
         required: true
+        type: string
+      selftest:
+        description: '(962) 1 = شغّل اختبار تقوية المتصفح جوه المهمة كمان (~24 ث) — الافتراضي لأ، لأنه بيتشغّل في vat-selftest.yml'
+        required: false
+        default: '0'
         type: string
 # مجموعة لكل مهمة: مهمتين لشركتين مختلفتين ما بيلغوش بعض وهما مستنيين (مجموعة واحدة كانت بتلغي الـpending الأقدم بصمت).
 # نفس الشركة متأمّنة من القاعدة (مهمة حية واحدة لكل شركة)، وأي run اتلغى قبل ما يبدأ ⇒ المهمة بتتقفل stale بعد 30 د (_vat_jobs_stale من المتابعة).
@@ -35,23 +41,33 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      # كاش متصفح Playwright بنفس نسخة playwright (زي bank-transfer.yml)
+      # (V4.962 · vat962) كاش واحد للمتصفح + حزمة playwright نفسها (كانت الحزمة بتتنزّل و`install --with-deps` بيشغّل apt في كل مرة ⇒ ~12 ث حتى مع كاش المتصفح)
       - uses: actions/cache@v4
+        id: pw
         with:
-          path: ~/.cache/ms-playwright
-          key: pw-chromium-1.49.1-${{ runner.os }}
+          path: |
+            ~/.cache/ms-playwright
+            ${{ runner.temp }}/pw/node_modules
+          key: pw2-chromium-1.49.1-${{ runner.os }}
       - name: Install Playwright Chromium (headless, plain)
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw"
-          npm init -y > /dev/null
-          npm i --no-audit --no-fund --silent playwright@1.49.1 > /dev/null
-          npx --yes playwright install --with-deps chromium > /dev/null
+          if [ "${{ steps.pw.outputs.cache-hit }}" != "true" ] || [ ! -f node_modules/playwright/index.js ]; then
+            npm init -y > /dev/null
+            npm i --no-audit --no-fund --silent playwright@1.49.1 > /dev/null
+            npx --yes playwright install --with-deps chromium > /dev/null
+          else
+            # كاش جاهز: مفيش npm ولا apt. نتأكد بس إن مكتبات النظام اللي Chromium محتاجها موجودة على صورة الـrunner (ثانية واحدة)، وإلا نركّبها
+            BIN=$(ls -d ~/.cache/ms-playwright/chromium-*/chrome-linux/chrome 2>/dev/null | head -n1 || true)
+            if [ -z "$BIN" ] || ldd "$BIN" 2>/dev/null | grep -q 'not found'; then npx --yes playwright install --with-deps chromium > /dev/null; fi
+          fi
       - name: Guard self-test (no network)
         run: node tools/vat/guard_test.mjs > /dev/null
-      # متصفح حقيقي ضد سيرفر/موقع وهمي محلي (127.0.0.x بس، ~20 ث): beacon/keepalive/Worker/SharedWorker/WebRTC/تحويلات بعد GET/POST/رسالة «تقديم».
-      #  السجل فيه بيانات وهمية بس، وبيظهر لو فشل بس.
-      - name: Browser hardening self-test (local only)
+      # (V4.962) اختبار تقوية المتصفح (browser_test.mjs · ~24 ث) اتنقل لـworkflow «vat-selftest.yml» اللي بيشتغل مع كل push بيلمس tools/vat (ومرة أسبوعياً) —
+      #  مش في مسار كل مهمة: الكود والمتصفح مثبّتين (playwright 1.49.1) فالنتيجة ما بتتغيرش بين مهمة ومهمة. selftest=1 بيرجّعه هنا لو حابب.
+      - name: Browser hardening self-test (local only — on request)
+        if: ${{ inputs.selftest == '1' }}
         env:
           PW_MODULE: ${{ runner.temp }}/pw/node_modules/playwright/index.js
         run: node tools/vat/browser_test.mjs > "$RUNNER_TEMP/bt.log" 2>&1 || { tail -n 40 "$RUNNER_TEMP/bt.log"; exit 1; }

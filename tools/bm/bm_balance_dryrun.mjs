@@ -177,7 +177,9 @@ const server = http.createServer((req, res) => {
     if (p === '/rest/v1/rpc/bm_balance_job_start' && req.method === 'POST' && st.skip) { st.jobStart++; return json(200, { ok: false, skip: st.skip, wait: st.skipWait }); }   // (938)
     if (p === '/rest/v1/rpc/bm_balance_job_start' && req.method === 'POST') { st.jobStart++; let man = false; try { man = String(JSON.parse(body).p_run || '').startsWith('manual:'); } catch { /* */ } return json(200, { ok: true, id: 1, nav: !man, base: origin + '/corporate/login', label: 'mock', pages: {}, user: USER, pw: PW, ...(st.scopeCards ? { scope: 'cards' } : {}), ...(st.jobX || {}) }); }
     // (V4.878) مراقب الإيقاف: في سيناريو الإيقاف بيرجع stop بعد ما الدخول يتم وملخّص الحسابات يتقري
-    if (p === '/rest/v1/rpc/bm_job_alive' && req.method === 'POST') { st.alive++; const stp = !!(st.stopMode && st.tokenLive && st.summaryCalls >= 1); if (stp && !st.stopAt) st.stopAt = Date.now(); return json(200, { ok: true, stop: stp, st: 'running' }); }
+    if (p === '/rest/v1/rpc/bm_job_alive' && req.method === 'POST') { st.alive++; let ab = {}; try { ab = JSON.parse(body) || {}; } catch { /* */ }   // (V4.962) p_step = المرحلة الحية · st.aliveOld = قاعدة قديمة (الوسيط مرفوض ⇒ 404)
+      if (ab.p_step !== undefined) { (st.aliveSteps = st.aliveSteps || []).push(String(ab.p_step)); if (st.aliveOld) return json(404, { code: 'PGRST202', message: 'Could not find the function' }); } else st.aliveNoStep = (st.aliveNoStep || 0) + 1;
+      const stp = !!(st.stopMode && st.tokenLive && st.summaryCalls >= 1); if (stp && !st.stopAt) st.stopAt = Date.now(); return json(200, { ok: true, stop: stp, st: 'running' }); }
     if (p === '/rest/v1/rpc/bm_rcpt_want' && req.method === 'POST') { st.want = (st.want || 0) + 1; return json(200, { ok: true, login: 3, rows: [{ kind: 'outside', id: 'OUT1', tab: 3 }] }); }
     if (p === '/rest/v1/rpc/bm_rcpt_put' && req.method === 'POST') { try { (st.puts = st.puts || []).push(JSON.parse(body)); } catch { /* */ } return json(200, { ok: true, ch: 1 }); }
     if (p.startsWith('/storage/v1/object/bm-rcpt/') && req.method === 'POST') { (st.up = st.up || []).push({ p: p.slice(27), n: body.length, head: body.slice(0, 5), ct: req.headers['content-type'] }); return json(200, { Key: p }); }
@@ -383,6 +385,25 @@ async function case949(port) {   // (V4.949 · 803) BM_DRY_ONLY=949 — الطل
     ok(!!f && /^dl:/.test(f.dl_err || '') && !/\d{6,}/.test(f.dl_err), '(949) dl_err ' + JSON.stringify(f && f.dl_err)); }
   { const { S } = await go('BM_STMT_OPEN=0 ⇒ زي الأول', { stmtMode: 'completed', jobX: { ...full, stmt_open: true } }, { ...MAN, BM_STMT_OPEN: '0' }); ok(S.st === 'manual-skip', '(949) الإيقاف ' + JSON.stringify(S)); }
 }
+async function case962(port) {   // (V4.962 · bnkspeed962) BM_DRY_ONLY=962 — ⚡ النطاق السريع + المرحلة الحية + التوقيت + مفاتيح الإيقاف + القاعدة القديمة
+  const go = async (nm, o, env) => { st = fresh(); Object.assign(st, o); console.log('▶ (962) ' + nm); const t0 = Date.now(); const { code, out } = await run(port, { BM_ALIVE_MS: '1000', ...(env || {}) }); const R = (st.finish && st.finish.p_report) || {};
+    const hit = SECRET_STRINGS.filter((v) => out.includes(v) || JSON.stringify(R).includes(v)); ok(code === 0 && hit.length === 0 && st.violations.length === 0, '(962) كود 0 · مفيش قيم في stdout/التقرير · مفيش مخالفة للحارس'); return { R, out, sum: (st.finish && st.finish.p_sum) || '', ms: Date.now() - t0 }; };
+  const MAN = { BM_RUN_PREFIX: 'manual:' };
+  { const { R, sum } = await go('quick ⇒ أرصدة بس + مراحل حية + ⏱', { jobX: { scope: 'quick', nav: false } }, MAN);
+    const rows = ((st.store && st.store.p_rows) || []).filter((r) => !r.kind), steps = st.aliveSteps || [];
+    ok(R.quick === true && (R.dash || {}).st === 'quick-skip' && (R.cards || {}).st === 'quick-skip' && (R.stmt || {}).st === 'quick-skip' && (R.txnav || {}).skip === 'quick' && !R.bellstore && !st.cardstore && st.stmtState === 0,
+      '(962) quick: من غير لوحة/جرس/تحويلات/بطاقات/كشوف ' + JSON.stringify({ q: R.quick, d: R.dash, c: R.cards, s: R.stmt, t: R.txnav }));
+    ok(rows.length === ACCTS.length && st.logout >= 1 && /⚡ سريع/.test(sum) && /⏱ \d+ ث/.test(sum), '(962) quick: الأرصدة اتخزّنت · خرج · الملخص فيه «⚡ سريع» و«⏱» ' + JSON.stringify({ n: rows.length, sum }));
+    const tm = R.tm || {}; ok(tm.login > 0 && tm.read >= 0 && tm.logout >= 0 && tm.store >= 0 && !('dash' in tm) && !('cards' in tm) && !('txnav' in tm), '(962) report.tm: دخول/قراءة/حفظ/خروج بالثواني (البنك الوهمي لحظي) ومن غير مراحل متخطّاة ' + JSON.stringify(tm));
+    ok(steps.includes('login') && steps.includes('read') && steps.includes('store') && steps.includes('logout') && !steps.includes('dash') && steps.every((x) => /^[a-z_]+$/.test(x)), '(962) المرحلة الحية اتبعتت مع النبضة (login/read/store/logout) ' + JSON.stringify(steps)); }
+  { const { R } = await go('BM_BAL_QUICK=0 ⇒ الطلب السريع يتعامل كمزامنة يدوية عادية', { jobX: { scope: 'quick', nav: false } }, { ...MAN, BM_BAL_QUICK: '0' });
+    ok(!R.quick && (R.txnav || {}).mode === 'manual-wait' && (R.dash || {}).st !== 'quick-skip', '(962) الإيقاف ⇒ المسار اليدوي الكامل ' + JSON.stringify({ q: R.quick, t: (R.txnav || {}).mode, d: (R.dash || {}).st })); }
+  { const { R, out } = await go('قاعدة قديمة (bm_job_alive من غير p_step ⇒ 404) ⇒ رجوع للنبضة القديمة', { aliveOld: true, jobX: { scope: 'quick', nav: false } }, MAN);
+    ok(R.quick === true && (st.aliveSteps || []).length <= 3 && (st.aliveNoStep || 0) >= 3 && /step rpc unsupported/.test(out), '(962) محاولة/اتنين بالمرحلة (start/browser بيتبعتوا مع بعض) ⇒ 404 ⇒ الباقي كله من غير وسيط ' + JSON.stringify({ withStep: (st.aliveSteps || []).length, noStep: st.aliveNoStep })); }
+  { const fastMs = (await go('يدوي عادي — FAST (قياس)', {}, MAN)).ms; const { R, sum, ms } = await go('يدوي عادي — BM_BAL_FAST=0 (القديم بالحرف)', {}, { ...MAN, BM_BAL_FAST: '0' });
+    ok(!R.tm && !/⏱/.test(sum) && !(st.aliveSteps || []).length && (st.aliveNoStep || 0) >= 1, '(962) FAST=0: من غير tm ولا ⏱ ولا مراحل حية ' + JSON.stringify({ tm: R.tm, steps: st.aliveSteps }));
+    console.log('  ⏱ (962) المسار اليدوي على البنك الوهمي: FAST ' + (fastMs / 1000).toFixed(1) + ' ث · القديم ' + (ms / 1000).toFixed(1) + ' ث'); }
+}
 async function case938(port) {   // (938) BM_DRY_ONLY=938 — أرصدة الريال/الدولار null: قيمة صفر بشكل Number() بيقراه والقاعدة لأ
   for (const fix of ['1', '0']) {
     st = fresh(); st.weird = true;
@@ -418,6 +439,7 @@ const main = async () => {
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const port = server.address().port; if (process.env.BM_DRY_FORM) console.log('PORT', port);
   if (process.env.BM_DRY_ONLY === '905') { await case905(port); await new Promise((r) => server.close(r)); console.log(fails ? `\n✖ فشل ${fails}` : '\n✔ كل الفحوص نجحت'); process.exit(fails ? 1 : 0); }
+  if (process.env.BM_DRY_ONLY === '962') { await case962(port); await new Promise((r) => server.close(r)); console.log(fails ? `\n✖ فشل ${fails}` : '\n✔ كل الفحوص نجحت'); process.exit(fails ? 1 : 0); }
   if (process.env.BM_DRY_ONLY === '949') { await case949(port); await new Promise((r) => server.close(r)); console.log(fails ? `\n✖ فشل ${fails}` : '\n✔ كل الفحوص نجحت'); process.exit(fails ? 1 : 0); }
   if (process.env.BM_DRY_ONLY === '938') { await case938(port); await new Promise((r) => server.close(r)); console.log(fails ? `\n✖ فشل ${fails}` : '\n✔ كل الفحوص نجحت'); process.exit(fails ? 1 : 0); }
   if (process.env.BM_DRY_ONLY === '916') { await case916(port); await new Promise((r) => server.close(r)); console.log(fails ? `\n✖ فشل ${fails}` : '\n✔ كل الفحوص نجحت'); process.exit(fails ? 1 : 0); }
@@ -681,7 +703,7 @@ const main = async () => {
   // ── (V4.906) زي الريبو العام قبل الإصلاح: bank_balance.mjs + lib.mjs من غير bm_stmt_parse.mjs ⇒ ولا تنزيل ولا dl_try (الكشوف الجاهزة تفضل «جاهزة») + S.lib='no-parser'
   st = fresh(); st.stmtMode = 'dl902'; st.stmtNoForm = 'none';
   if (sh_(1)) console.log('▶ (906) قارئ الكشف مش موجود (الريبو العام) ⇒ ولا تنزيل ولا dl_try');
-  if (sh_()) { const tdir = fs.mkdtempSync(path.join(os.tmpdir(), 'bm906-')); for (const f of ['bank_balance.mjs', 'lib.mjs']) fs.copyFileSync(path.join(HERE, f), path.join(tdir, f));
+  if (sh_()) { const tdir = fs.mkdtempSync(path.join(os.tmpdir(), 'bm906-')); for (const f of ['bank_balance.mjs', 'lib.mjs', 'bal_fast.mjs' /* (V4.962) بيتنشر مع السكربت */]) fs.copyFileSync(path.join(HERE, f), path.join(tdir, f));
     const { code: cJ, out: oJ } = await run(port, { BM_ALIVE_MS: '1000', BM_STMT_APIPOST: '0' }, path.join(tdir, 'bank_balance.mjs')); fs.rmSync(tdir, { recursive: true, force: true });
     const R = (st.finish && st.finish.p_report) || {}, S = R.stmt || {}, A0 = (S.accts || [])[0] || {}, rp = (st.stmtReqPut && st.stmtReqPut.p_rows) || [];
     ok(cJ === 0 && S.lib === 'no-parser' && A0.lib === 'no-parser' && !(st.apiDl || []).length && !(st.stmtStores || []).length && !rp.some((x) => x.dl_fail) && !rp.some((x) => x.status === 'failed' && /^SRD/.test(x.req_id)) && st.violations.length === 0,

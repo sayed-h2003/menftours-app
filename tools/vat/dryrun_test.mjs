@@ -35,7 +35,7 @@ async function scenario(name, opts, check) {
   if (process.env.VAT_ONLY && !name.includes(process.env.VAT_ONLY)) return;
   console.log('▶ ' + name);
   const m = await startMock({ csv_s: CSV_S, csv_p: CSV_P, ...opts });
-  const r = await run(m.port, opts.env || {}, m.site);
+  const r = await run(m.port, { ...(opts.explore && /^pay/.test(opts.mode || '') ? { VAT_DRY_PAYROLL: m.pay } : {}), ...(opts.env || {}) }, m.site);
   await m.close();
   const f = m.st.done || {}, rep = f.p_report || {};
   if (process.env.VAT_DEBUG) console.log(r.out, JSON.stringify(rep, null, 1).slice(0, 6000));
@@ -44,8 +44,8 @@ async function scenario(name, opts, check) {
   ok(m.st.violations.length === 0, 'مفيش كتابة ممنوعة وصلت للسيرفر' + (m.st.violations.length ? ' ' + JSON.stringify(m.st.violations) : ''));
   ok(!m.st.ev.some((e) => /^(submit_click|att_click)/.test(e)), 'ولا «تقديم» ولا «إضافة مرفق» اتداسوا (' + m.st.ev.join(',') + ')');
   ok(m.st.claimed === 1, 'claim مرة واحدة');
-  if (rep.login && rep.login.st === 'ok') ok(rep.guard && rep.guard.blocked.some((b) => b.rule === 'other-host'), 'الدومين التالت (tracker من صفحة التطبيق) اتمنع واتسجل');
-  await check({ r, st: m.st, rep, f });
+  if (rep.login && rep.login.st === 'ok') ok(rep.kind === 'explore' ? Object.keys((rep.explore || {}).thirdparty || {}).length >= 1 : rep.guard && rep.guard.blocked.some((b) => b.rule === 'other-host'), 'الدومين التالت (tracker من صفحة التطبيق) اتمنع واتسجل');
+  await check({ r, st: m.st, rep, f, m });
 }
 
 (async () => {
@@ -64,6 +64,24 @@ async function scenario(name, opts, check) {
   await scenario('late: rows appear after the upload ⇒ count_mismatch before validate', { mode: 'late' }, ({ st, rep, f }) => ok(f.p_stop === 'count_mismatch' && /^validate-p/.test(rep.stop.detail) && !st.saved && !st.writes.some((w) => w.rid === '01'), f.p_stop + ' ' + rep.stop.detail));
   // ── (948) الإقرارات المقدّمة + PDF — قراءة بس ──
   const ro = (st) => !st.saved && !st.writes.some((w) => w.ent !== 'UnlockObjects') && !st.ev.some((e) => /^(up_|tile:t_forms)/.test(e));
+  // (962 · 856) مهمة explore: الاستكشاف بيدخل ويقرا البنية ويخرج — مفيش أي كتابة غير UnlockObjects، والملخص في التقرير
+  await scenario('explore: read-only map of the site ⇒ report + logout', { mode: 'ok', explore: true }, ({ st, rep, f }) => {
+    const S = (rep.explore && rep.explore.portals && rep.explore.portals.site) || {};
+    ok(f.p_st === 'done' && rep.kind === 'explore' && rep.result === 'explored', f.p_st + ':' + f.p_stop + ' ' + rep.result);
+    ok(S.login && S.login.st === 'ok' && (S.pages || []).length >= 2 && Object.keys(S.services || {}).length >= 1 && S.logout && S.logout.verified === 'yes', 'الدخول + الشاشات + الخدمات + الخروج ' + JSON.stringify({ l: S.login && S.login.st, p: (S.pages || []).length, s: Object.keys(S.services || {}).length, o: S.logout && S.logout.verified }));
+    ok(st.writes.every((w) => w.ent === 'UnlockObjects') && !st.ev.some((e) => /^(submit_click|att_click|save_click)/.test(e)), 'ولا كتابة على الموقع ' + JSON.stringify(st.writes.map((w) => w.ent)));
+    ok(/دخل ✓ · موقع الإقرارات: \d+ شاشة/.test(f.p_sum) && /مفيش أي كتابة ✓/.test(f.p_sum), 'الملخص: ' + f.p_sum);
+    ok(JSON.stringify(rep).length < 180000 && !/"pw"|"password":"/.test(JSON.stringify(rep)), 'التقرير ≤180KB ومن غير أسرار');
+    ok(rep.logout.verified === 'yes' && /خرج ✓/.test(f.p_sum), 'خرج (' + rep.logout.verified + ')');
+  });
+  // (962) منظومة المرتبات: الدخول الموحّد ما اتنقلش والموقع رفض ⇒ المهمة بتقف login_failed/login_action (البوابة تحسب المحاولة) مش «نجاح» · موقع الإقرارات نفسه اتقري وخرج
+  for (const [md, stop, rx] of [['paybad', 'login_failed', /Invalid username/], ['paylock', 'login_action', /Account is disabled/]]) await scenario(md + ': payroll SSO not carried + login refused ⇒ ' + stop, { mode: md, explore: true, env: {} }, ({ st, rep, f, m }) => {
+    const Y = (rep.explore && rep.explore.portals && rep.explore.portals.pay) || {};
+    ok(f.p_st === 'failed' && f.p_stop === stop && rep.stop && rep.stop.reason === stop && rep.stop.page === 'pay' && /^pay: /.test(rep.stop.detail) && rep.result === stop, f.p_st + ':' + f.p_stop + ' ' + JSON.stringify(rep.stop));
+    ok(Y.sso === 'not-carried' && Y.login && Y.login.st === stop && rx.test(Y.login.msg || '') && st.payOpen >= 1 && st.payLogin === 1 && st.login === 1, 'المرتبات: ' + JSON.stringify({ sso: Y.sso, st: Y.login && Y.login.st, msg: Y.login && Y.login.msg, open: st.payOpen, tries: st.payLogin }));
+    ok(rep.login.st === 'ok' && (rep.explore.portals.site.pages || []).length >= 2 && rep.logout.verified === 'yes', 'موقع الإقرارات دخل واتقري وخرج');
+    ok(st.writes.every((w) => w.ent === 'UnlockObjects') && /دخل ✓/.test(f.p_sum) && /منظومة المرتبات: طلب دخول ⇒ /.test(f.p_sum) && /خرج ✓/.test(f.p_sum), 'الملخص: ' + f.p_sum);
+  });
   await scenario('pdf: submitted returns listed + PDFs saved (missing only, newest first)', { mode: 'pdf', have: ['100000000003'] }, ({ st, rep, f }) => {
     ok(f.p_st === 'done' && rep.kind === 'pdf' && rep.pdf.n === 3 && rep.pdf.got === 2 && !rep.pdf.left, f.p_st + ':' + f.p_stop + ' ' + JSON.stringify(rep.pdf)); ok(ro(st), 'ولا كتابة على الموقع');
     ok(st.filed.map((x) => x.ym + x.id.slice(-1)).join() === '2026-102,2026-091,2026-083' && st.filed[0].at === '2026-11-30' && !st.filed.some((x) => /draft/i.test(x.st)), 'القايمة من غير المسودة، الأحدث الأول ' + JSON.stringify(st.filed.map((x) => x.ym + ' ' + x.at)));

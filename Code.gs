@@ -33,7 +33,7 @@ var __PERF_T0__ = (typeof __PERF_T0__ === 'number') ? __PERF_T0__ : Date.now();
 // 🏷️ رقم إصدار الخادم — يُطبع في سجل Executions مع كل طلب، وارفعه مع كل نشر
 // جنباً إلى جنب مع شارة الإصدار في index_web.html (سطر الـ badge بالشريط العلوي)
 // حتى تتأكد من مطابقة الاثنين بعد أي Deploy.
-var APP_VERSION = "4.961";
+var APP_VERSION = "4.962";
 
 // يستدعيها العميل (index_web.html) لمقارنة إصدار الخادم الفعلي المنشور بإصدار الواجهة الظاهر بالشريط العلوي
 function getAppVersion() {
@@ -29698,7 +29698,9 @@ function _tgFltPdf_(chatId, from) {
   if (!st || !st.trip) { sendTelegramMessageDirect_(chatId, '⚠️ انتهت صلاحية هذه المطابقة — ابدأ من جديد بـ «مطابقة برنت».'); return; }
   var R = _fltCompare_(_getTripPilgrimsCore_(st.trip), st.pax || []);
   var name = ('مطابقة برنت ' + st.trip).replace(/[\\\/:*?"<>|]/g, '-');
+  tgDocHint_({ type: 'flt_cmp', data: { trip: st.trip, pnr: st.pnr, summary: _fltSummary_(st.trip, st.pnr, R, false).split('\n')[1] || '', rows: R.rows.map(function (r) { var x = r.pp && r.pp.x, t = r.t; return { n: x ? x.n : null, kind: r.kind, titleBad: !!r.titleBad, print: x ? x.last + '/' + x.given + ' ' + x.title : '', exp: t ? t.exp + ' ' + t.title : '', name: t ? t.p.name : '', passport: t ? (t.p.passport || '') : '' }; }) } });   // (V4.962)
   var pdf = Utilities.newBlob(_fltReportHtml_(st.trip, st.pnr, R), 'text/html', name + '.html').getAs('application/pdf').setName(name + '.pdf');
+  tgDocHint_(null);
   var res = UrlFetchApp.fetch('https://api.telegram.org/bot' + TELEGRAM_CONFIG.token + '/sendDocument', { method: 'post', muteHttpExceptions: true,
     payload: { chat_id: String(chatId), caption: '✈️ ' + name, document: pdf } });
   if (res.getResponseCode() !== 200) sendTelegramMessageDirect_(chatId, '❌ تعذّر إرسال PDF: ' + res.getContentText().slice(0, 200));
@@ -29886,6 +29888,8 @@ function supaCronOff() {
 /* 🖨️ (V4.567) محوّل مستندات لبوتات Supabase: البوت يعمل ويبني المستند (HTML) هناك من بيانات القاعدة، وهذا المسار يحوّله فقط
    إلى PDF نصّي (نفس محوّل Google السابق) أو صورة PNG عالية الدقة — بلا قراءة أي بيانات من هنا. محمي بسر الترحيل TG_RELAY_SECRET.
    الجسم: {as:'pdf'|'png', html?, pdfB64?, name, s} ⇒ {ok, b64, ct, name} */
+// (V4.962) تلميح بيانات المستند لمولّد PDF بالكود داخل Supabase (_shared/pdfgen) — هنا على Apps Script لا يفعل شيئاً؛ دالة gas تستبدله (edge_overrides)
+function tgDocHint_(doc) {}
 function _convHook_(e) {
   var out = { ok: false }, b = {}, _c0 = Date.now(), _dg = [];
   try {

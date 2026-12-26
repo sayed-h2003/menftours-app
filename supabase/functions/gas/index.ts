@@ -202,8 +202,31 @@ async function renderQueueWait(id: string, lease: boolean) {
   if ('b64' in r) return { code: 200, b64: r.b64, ct: r.ct, name: r.via };
   return { code: 502, text: 'err' in r ? r.err : 'queue', ct: 'text/plain' };
 }
-async function renderDoc(q: { as: string; html?: string; pdfB64?: string; name?: string; bg?: boolean; lease?: boolean; noq?: boolean }) {
+// 🧾 (V4.962) مولّد PDF/PNG بالكود داخل الدالة (supabase/functions/_shared/pdfgen — pdf-lib + fontkit + مرسِّم خاص، بلا HTML/Chromium/خدمة خارجية):
+//   للبوتات بس (bg) ولما الطلب شايل doc:{type,data} (tgDocHint_ في .gs). مفتاح p2.pdfgen (الافتراضي شغّال). أي خطأ ⇒ ملاحظة diag_kv pdfgen_<type> ⇒ السلسلة القديمة كما هي.
+let PDFGEN: Promise<any> | null = null, PDFGEN_OFF_UNTIL = 0;
+const pdfgenMod = () => (PDFGEN ||= import('../_shared/pdfgen/index.mjs').catch((x) => { PDFGEN = null; throw x; }));
+async function renderPdfgen(q: { as: string; bg?: boolean; doc?: { type?: string; data?: unknown; png?: string } }): Promise<{ b64: string; ct: string; via: string } | { err: string } | null> {
+  const type = q.doc && typeof q.doc === 'object' ? String(q.doc.type || '') : '';
+  if (!q.bg || !type || !/^[a-z_]{2,30}$/.test(type) || Date.now() < PDFGEN_OFF_UNTIL) return null;
+  const on = await db('p2_edge_on', { p_key: 'pdfgen' }).then((v) => v === true).catch(() => false); if (!on) return null;
+  const t0 = Date.now();
+  try {
+    const m = await pdfgenMod(); if (!m.TYPES.includes(type)) return null;
+    const r = await m.render(q.doc, q.as === 'png' ? 'png' : 'pdf', { dpi: +(Deno.env.get('PDFGEN_PNG_DPI') || 200) || 200 });
+    return { b64: b64of(r.bytes), ct: r.ct, via: 'pdfgen:' + type + ' p' + r.pages + ' ' + r.ms + 'ms' };
+  } catch (x) {
+    const m = String((x as Error)?.message || x).slice(0, 160); if (/Module not found|Cannot find module|import/i.test(m)) PDFGEN_OFF_UNTIL = Date.now() + 3600000;
+    db('diag_kv_put', { p_k: 'pdfgen_' + type, p_v: { err: m, as: q.as, ms: Date.now() - t0, at: new Date().toISOString() } }).catch(() => {});
+    return { err: 'pdfgen: ' + m };
+  }
+}
+async function renderDoc(q: { as: string; html?: string; pdfB64?: string; name?: string; bg?: boolean; lease?: boolean; noq?: boolean; doc?: { type?: string; data?: unknown; png?: string } }) {
   const errs: string[] = [];
+  // (V4.962) أولاً للبوتات: المولّد بالكود لو فيه بيانات مستند — تعذّر ⇒ السلسلة تحت كما هي
+  const pg = await renderPdfgen(q);
+  if (pg && 'b64' in pg) return { code: 200, b64: pg.b64, ct: pg.ct, name: pg.via };
+  if (pg && 'err' in pg) errs.push(pg.err);
   // (V4.961 · 853) أولاً: الطابور الداخلي (جهاز الويندوز) لو فيه جهاز حي — بوت ومفيش جهاز خلّص في 25 ث ⇒ 202 {queued,id} والبوت يعيد الفحص مرة · تعذّر/مقفول/مفيش جهاز ⇒ المسار القديم تحت كما هو
   const z = await renderQueue(q);
   if (z && 'b64' in z) return { code: 200, b64: z.b64, ct: z.ct, name: z.via };

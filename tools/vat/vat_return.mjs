@@ -25,7 +25,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const APP_PATH = '/sap/bc/ui5_ui5/sap/ZETA_MCFAPP/index.html';
 const SITE_URL = DRY && env.VAT_DRY_SITE ? env.VAT_DRY_SITE : 'https://fpascs.eta.gov.eg:44300' + APP_PATH;
 const GCFG = { ...(DRY ? { dry: true, site: ['127.0.0.1'], auth: ['localhost'] } : { site: G.SITE_HOSTS, auth: G.AUTH_HOSTS }), requireAcct: true, acct: '', period: '' };   // acct/period بيتثبتوا على المهمة
-const MS = DRY ? 0.4 : 1;   // الاختبار بيقصّر الانتظار
+const MS = DRY ? (Number(env.VAT_MS) || 0.4) : 1;   // الاختبار بيقصّر الانتظار (VAT_MS=1 لقياس الأزمنة الحقيقية ضد الموقع الوهمي — V4.962)
+const POLL = 150;   // (V4.962 · vat962) فترة الاستطلاع في waitFor/stableN (كانت 300) — الانتظار بالحدث مش بالنوم
 
 // ===== حجب القيم من كل المخرجات =====
 const SECRETS = new Set();
@@ -59,7 +60,7 @@ let JOBD = null, PID = '', ACCT = '';
 const R = { v: 1, kind: 'vat', job: JOB, period_id: '', ym: '', rin: '', acct: '', host: '', steps: [], login: { st: 'not-run' }, obl: {}, bundle: {}, upload: {}, validate: {}, save: {},
   site: null, msgs: [], guard: { blocked: [], allowed: {}, blocked_names: {}, redirects: [], unrouted: [], ws: 0, fi: {}, apis: {} }, reqs: {}, ui: {}, logout: { called: false }, result: '', stop: null, trail: [], diag: null };
 class Stop extends Error { constructor(reason, detail = '') { super(reason); this.reason = reason; this.detail = detail; } }
-const step = (s, ok, extra) => { R.steps.push({ s, ok: !!ok, t: Math.round((Date.now() - T0) / 1000), ...(extra || {}) }); };
+const step = (s, ok, extra) => { R.steps.push({ s, ok: !!ok, t: Math.round((Date.now() - T0) / 1000), ms: Date.now() - T0, ...(extra || {}) }); };   // (962) ms لقياس كل خطوة بدقة
 const bump = (o, k) => { o[k] = (o[k] || 0) + 1; };
 
 // ===== الحارس =====
@@ -233,12 +234,13 @@ async function clickText(key, rx, opts = {}) {
       // (947) Timeout = الموقع بطيء والضغطة غالباً وصلت ⇒ ما بنعيدهاش أبداً (ممكن تكون تحقق/حفظ) ونسيب الخطوة اللي بعدها تتأكد من النتيجة
       try { await f.el.click({ timeout: 15000 * MS }); } catch (e) { if (!/Timeout/i.test(String((e && (e.name + ' ' + e.message)) || e))) throw e; (R.ui.slow = R.ui.slow || []).push(key); }
       R.ui[key] = f.text; return true; }
-    await sleep(500);
+    await sleep(250);
   }
   R.ui[key] = null; return false;
 }
 async function lastDialog() { const l = page.locator('[role="dialog"], [role="alertdialog"], .sapMDialog'); const n = await l.count().catch(() => 0); for (let i = n - 1; i >= 0; i--) if (await l.nth(i).isVisible().catch(() => false)) return l.nth(i); return null; }
-async function waitFor(fn, ms) { const t0 = Date.now(); while (Date.now() - t0 < ms * MS && !timedOut) { const v = await fn(); if (v) return v; await sleep(300); } return null; }
+async function waitFor(fn, ms) { const t0 = Date.now(); while (Date.now() - t0 < ms * MS && !timedOut) { const v = await fn(); if (v) return v; await sleep(POLL); } return null; }
+const settle = (ms) => waitFor(async () => !(await busyUi()), ms);   // (962) بدل النوم الثابت: نستنى مؤشر الانشغال يختفي (لحد ms) — بيرجع فوراً لو مفيش
 // (947 · #24) الموقع بيبطّأ: الضغطة بتوصل والصفحة بتشتغل عليها، بس Playwright بيرجّع Timeout بعد 5 ث والمهمة كانت بتقف والإقرار مفتوح فعلاً.
 //  ⇒ Timeout على زرار تنقّل/رد على نافذة = نشوف النتيجة (done) الأول، ومفيش ضغطة تانية إلا لو النتيجة ما حصلتش ولسه الزرار نفسه ظاهر. مش بيتستعمل مع التحقق/الحفظ.
 async function clickSettle(el, done, key) {
@@ -255,15 +257,18 @@ const USER_SELS = ['input#username', 'input[name="username"]', 'input[autocomple
 const PW_SELS = ['input#password', 'input[name="password"]', 'input[type="password"]'];
 const SUBMIT_SELS = ['input#kc-login', '#kc-login', 'button#kc-login', 'form#kc-form-login [type="submit"]', 'form [type="submit"]', 'button[type="submit"]', 'input[type="submit"]'];
 async function kcMsg() { return page.evaluate(() => { const e = [...document.querySelectorAll('#input-error, .kc-feedback-text, .alert-error, .alert-warning, #input-error-username, #input-error-password, .pf-c-alert__title, [role="alert"]')].find((x) => x.offsetWidth || x.offsetHeight); return e ? e.innerText.replace(/\s+/g, ' ').trim().slice(0, 120) : ''; }).catch(() => ''); }
-async function doLogin(user, pw) {
+async function doLogin(getCred) {   // (962) getCred: دالة بترجّع {user, pw} (وعد بيتطلب بالتوازي مع فتح المتصفح)
   curPage = 'login'; const t0 = Date.now();
   const r = await page.goto(SITE_URL, { waitUntil: 'domcontentloaded', timeout: 60000 });
   R.login.http = r ? r.status() : 0;
-  await page.waitForLoadState('networkidle', { timeout: 15000 * MS }).catch(() => {});
+  // (962) بدل networkidle (15 ث بالكتير): أول ما تظهر خانة كلمة المرور (Keycloak) أو يبان التطبيق نفسه (جلسة قايمة) نكمّل
+  const first = await waitFor(async () => (await firstVisible(PW_SELS)) ? 'pw' : (G.hostKind(page.url(), GCFG) === 'site' && !/^\/sap\/saml2\//.test(new URL(page.url()).pathname) && (await page.evaluate(() => !!(window.sap && sap.ui)).catch(() => false))) ? 'app' : null, 25000);
   R.login.at_host = G.hostKind(page.url(), GCFG);   // 'auth' = اتحوّل لـKeycloak زي المتوقع
-  if (R.login.at_host === 'site' && !(await firstVisible(PW_SELS))) { R.login.st = 'already'; LOGGED_IN = true; return; }
-  const pwF = await waitFor(() => firstVisible(PW_SELS), 20000);
+  if (first === 'app' || (R.login.at_host === 'site' && !(await firstVisible(PW_SELS)))) { R.login.st = 'already'; LOGGED_IN = true; R.login.ms = Date.now() - t0; return; }
+  const pwF = await firstVisible(PW_SELS);
   if (!pwF) throw new Stop('unexpected', 'no-password-field');
+  const cred = await getCred();   // (962) بيانات الدخول اتطلبت بالتوازي مع فتح المتصفح والصفحة
+  const user = String(cred.user || ''), pw = String(cred.pw || '');
   const uF = await firstVisible(USER_SELS);
   if (!uF) throw new Stop('unexpected', 'no-username-field');
   // أسماء الخانات من الصفحة نفسها (من غير قيم) — للتأكيد في أول تشغيل
@@ -271,14 +276,15 @@ async function doLogin(user, pw) {
     let act = ''; try { const u = new URL(f.action, location.href); act = u.pathname.replace(/[0-9a-f-]{16,}/gi, ':id'); } catch (e) { /* */ }
     return { id: f.id || '', action: act, method: (f.method || '').toUpperCase(), names: [...f.querySelectorAll('input, select, button')].map((x) => (x.name || x.id || x.type || '').slice(0, 30)).filter(Boolean).slice(0, 15) }; }).catch(() => null);
   R.login.sel = { user: uF.sel, pw: pwF.sel };
-  await uF.el.fill(''); await uF.el.pressSequentially(String(user), { delay: 40 * MS });
-  await pwF.el.fill(''); await pwF.el.pressSequentially(String(pw), { delay: 40 * MS });
+  // (962) fill بدل الكتابة حرف حرف (كانت ~40 مللي/حرف) — ولو القيمة ما ثبتتش (JS على الخانة) نرجع للكتابة حرف حرف
+  await uF.el.fill(String(user)); if ((await uF.el.inputValue().catch(() => '')) !== String(user)) { await uF.el.fill(''); await uF.el.pressSequentially(String(user), { delay: 25 * MS }); R.login.typed = 1; }
+  await pwF.el.fill(String(pw)); if ((await pwF.el.inputValue().catch(() => '')) !== String(pw)) { await pwF.el.fill(''); await pwF.el.pressSequentially(String(pw), { delay: 25 * MS }); R.login.typed = 1; }
   const sb = await firstVisible(SUBMIT_SELS);
   R.login.sel.submit = sb ? sb.sel : 'Enter';
   const nav = page.waitForURL((u) => G.hostKind(u.toString(), GCFG) === 'site', { timeout: 45000 * MS }).catch(() => null);
   if (sb) await sb.el.click({ timeout: 8000 }); else await pwF.el.press('Enter');
   await nav;
-  await page.waitForLoadState('networkidle', { timeout: 20000 * MS }).catch(() => {});
+  await waitFor(onSiteApp, 15000);   // (962) بدل networkidle (20 ث): أول ما نبقى على التطبيق (مش صفحة SAML ولا خانة كلمة مرور) — appReady بيستنى UI5 بعدها
   // (V4.931 · vat931) الحكم بالدليل — المهمتين #12/#13: Keycloak قبل البيانات وبعت SAMLResponse لـ/sap/saml2/sp/register/300 والحارس منعه
   //  ⇒ الصفحة فضلت على الدخول من غير رسالة والسكربت حكم «الدخول فشل». دلوقتي:
   //  • رد SAML اتمنع ⇒ sso_blocked (البيانات صح · مش محاولة فاشلة) · • دليل قبول (رد SAML اتبعت/فورم SAMLResponse) ⇒ استنى لحد 10 ث ثم محاولة واحدة
@@ -382,7 +388,9 @@ async function appReady() {
   const ok = await waitFor(() => page.evaluate(() => !!(window.sap && sap.ui && sap.ui.getCore) && document.body && document.body.innerText.trim().length > 0).catch(() => false), 40000);
   R.ui.ui5 = !!ok;
   R.ui.ui5_core = await page.evaluate(() => !!(window.sap && sap.ui && sap.ui.getCore)).catch(() => null);   // (934) المكتبة موجودة حتى لو الصفحة لسه فاضية
-  await page.waitForLoadState('networkidle', { timeout: 15000 * MS }).catch(() => {});
+  // (962) بدل networkidle: UI5 core اتهيّأ ومفيش مؤشر انشغال — الكروت/القايمة بتتستنى بعدها بالحدث
+  await waitFor(() => page.evaluate(() => { try { return sap.ui.getCore().isInitialized() !== false; } catch (e) { return true; } }).catch(() => true), 10000);
+  await settle(3000);
 }
 const setHash = (h) => page.evaluate((x) => { location.hash = x; }, h);
 
@@ -524,7 +532,9 @@ async function openPeriod() {
   }
   const found = await waitFor(listShown, 30000);
   R.ui.obl_hash = await page.evaluate(() => location.hash.split('?')[0].replace(/'[^']*'/g, "':k'").slice(0, 40)).catch(() => '');
-  await sleep(1200 * MS); texts = await rowsOf();
+  // (962) بدل النوم 1.2 ث: نستنى الصفوف المرسومة تغطي داتا الالتزامات (أو أي صف نموذج 10) ومفيش مؤشر انشغال
+  await waitFor(async () => { if (await busyUi()) return null; texts = await rowsOf(); const f10 = texts.filter((t) => FORM10_RX.test(normDigits(t))).length; return NET.obl ? (f10 >= Math.min(NET.obl.filter((o) => FORM10_RX.test(normDigits(JSON.stringify(o)))).length, 1) && texts.length >= Math.min(NET.obl.length, 3) ? true : null) : f10 ? true : null; }, 4000);
+  texts = await rowsOf();
   // من الداتا (OData): الفترات المتاحة + حالة الفترة المطلوبة (أسماء الحقول بس للتقرير)
   let mine = [];
   const scanData = () => {
@@ -543,7 +553,7 @@ async function openPeriod() {
   // (942) الفترة مش في قايمة «لم يتم التقديم» ⇒ الفلتر «الكل»: لو ظهرت متقدّمة ⇒ already_filed، ولو مش موجودة خالص ⇒ period_not_found
   if (NET.obl && !mine.length) {
     R.ui.obl_filter = await switchOblFilterAll();
-    if (R.ui.obl_filter) { await sleep(1500 * MS); texts = await rowsOf(); scanData(); R.obl.rows_all = texts.length; }
+    if (R.ui.obl_filter) { await waitFor(async () => { if (await busyUi()) return null; texts = await rowsOf(); return NET.obl && texts.length >= Math.min(NET.obl.length, 3) ? true : null; }, 4000); texts = await rowsOf(); scanData(); R.obl.rows_all = texts.length; }   // (962) بدل النوم 1.5 ث
     if (!mine.length) { R.obl.match = 'none'; throw new Stop('period_not_found', PID); }
   }
   // الصف: بالـindex من الداتا (id الصف بينتهي بـ-idFilingObligationsTable-N · N = مكانه في results) ⇒ وإلا بالنص (نموذج 10 + الفترة)
@@ -591,7 +601,7 @@ async function openPeriod() {
 async function checkBundle() {
   curPage = 'form';
   await waitFor(() => NET.bundles !== null, 15000);
-  await page.waitForLoadState('networkidle', { timeout: 15000 * MS }).catch(() => {});
+  await settle(5000);   // (962) بدل networkidle 15 ث
   const L = (NET.bundles || []).filter((b) => !b.PeriodID || String(b.PeriodID) === PID);
   R.bundle.seen = L.length; R.bundle.keys = [...new Set(L.flatMap((o) => Object.keys(o || {})))].filter((k) => k !== '__metadata').slice(0, 20);
   R.bundle.list = L.slice(0, 10).map((b) => ({ st: String(b.StatusID || '').slice(0, 16), id: String(b.FormBundleID || '').slice(0, 30) }));
@@ -629,7 +639,7 @@ const busyUi = () => page.evaluate(() => [...document.querySelectorAll('.sapUiLo
 // صفوف المسودة ممكن توصل بعد فتح التبويب ⇒ نستنى العدد يثبت 4 قراءات ورا بعض ومفيش مؤشر تحميل
 async function stableN(k, ms = 15000) {
   let last = -1, same = 0;
-  await waitFor(async () => { const n = await sheetN(k); if (n !== last || (await busyUi())) { last = n; same = 0; } else same++; return same >= 3; }, ms);
+  await waitFor(async () => { const n = await sheetN(k); if (n !== last || (await busyUi())) { last = n; same = 0; } else same++; return same >= 3; }, ms);   // (962) 4 قراءات متطابقة كل POLL مللي (~0.6 ث بدل 1.2)
   return last < 0 ? null : last;
 }
 // (948 · طلب المالك 24/12 — المهمة #25) التطبيق **بيضيف** صفوف الملف على اللي في المسودة (push) ⇒ الفواتير اتكررت والضريبة اتضاعفت.
@@ -686,7 +696,7 @@ async function upload(k) {   // k: 'p' (المشتريات) | 's' (المبيع�
   U.rows = Math.max(0, String(csv || '').replace(/^\ufeff/, '').split(/\r?\n/).filter((x) => x.length).length - 2);
   U.tab = await clickText('tab_' + k, k === 'p' ? /^(?:\S+\s)?(المشتريات|Purchases?)(?:\s\S+)?$/i : /^(?:\S+\s)?(المبيعات|Sales)(?:\s\S+)?$/i, { sel: '[role="tab"], .sapMITBFilter, .sapMITBItem, button, a', wait: 15000 });
   if (!U.tab) throw new Stop('no_tab', k);
-  await sleep(800 * MS);
+  await waitFor(async () => !(await busyUi()) && (await sheetRows(k)) !== null, 3000);   // (962) بدل النوم 0.8 ث: جدول التبويب اتربط بموديله
   await clearSheet(k, U);
   const before = (await sheetN(k)) || 0;
   U.btn = await clickText('up_' + k, /^(تحميل|Upload|استيراد|Import)$/i, { wait: 10000 });
@@ -698,7 +708,7 @@ async function upload(k) {   // k: 'p' (المشتريات) | 's' (المبيع�
   if (!inp) throw new Stop('no_file_input', k);
   U.input = await inp.getAttribute('name').catch(() => '') || 'file';
   await inp.setInputFiles({ name: (k === 'p' ? 'purchases' : 'sales') + '.csv', mimeType: 'text/csv', buffer: Buffer.from(String(csv || ''), 'utf8') });
-  await sleep(500 * MS);
+  await sleep(150 * MS);   // (962) كانت 0.5 ث — FileUploader بيلتقط change فوراً
   // (942) زرار الرفع جوه نافذة «تحديد ملف» اسمه «تحميل» (DOCUMENTS.UPLOAD) زي زرار الفتح — الرفع كله على المتصفح (csvJSON) من غير أي طلب
   U.rise = await clickText('rise_' + k, /^(تحميل|رفع|Upload)$/i, { scope: dlg || null, wait: 8000 });
   if (!U.rise) throw new Stop('no_rise_btn', k);
@@ -758,7 +768,7 @@ async function validate() {
   if (!r) throw new Stop(WRITE_BLOCKED ? 'guard_blocked' : 'validate_timeout');
   R.validate = { http: r.st, has_fd: !!(r.d && r.d.FormData), has_msgs: !!(r.d && r.d.MessageData) };
   if (r.st >= 400) throw new Stop('validate_failed', 'http-' + r.st);
-  await sleep(800 * MS);
+  await settle(2000);   // (962) بدل النوم 0.8 ث
   // (942) رسالة FIELDNAME = ERROR_PURCHASES/ERROR_SALES ⇒ التطبيق بيفتح نافذة أخطاء الشيت (SalesPurchasesErrorDialog من ErrorMessageSet) ⇒ تتقري متخفية وتتقفل (مش خطر)
   let ms = []; try { ms = r.d && r.d.MessageData ? JSON.parse(r.d.MessageData) : []; } catch { ms = []; }
   const em = (Array.isArray(ms) ? ms : []).find((m) => /^ERROR_(PURCHASES|SALES)$/i.test(String((m && (m.FIELDNAME || m.FieldName)) || '')));
@@ -804,7 +814,7 @@ async function saveDraft() {
     if (s.st >= 400) throw new Stop('save_failed', 'http-' + s.st);
     if (String(R.save.st).toUpperCase() !== 'DRAFT') throw new Stop('save_status', R.save.st);
     step('save', true, { mode: R.save.mode });
-    await sleep(600 * MS);
+    await waitFor(async () => (await lastDialog()) || !(await busyUi()), 1500);   // (962) بدل النوم 0.6 ث: رسالة النجاح ظهرت أو الصفحة هدت
     const d2 = await lastDialog(); if (d2) { await dialogGate(d2, 'd2'); const y = await findText(/^(موافق|OK|إغلاق|Close)$/i, { scope: d2 }); if (y) await y.el.click({ timeout: 4000 }).catch(() => {}); }
   } finally { SAVE_WAIT.on = false; }
 }
@@ -956,6 +966,10 @@ const STOP_AR = { login_failed: 'الدخول فشل — الموقع قال ا�
   unexpected: 'شكل الموقع مختلف عن المتوقع', timeout: 'المهلة خلصت', error: 'خطأ غير متوقع' };
 function summary(st, stop) {
   const lo = R.logout.verified === 'yes' ? 'خرج ✓' : 'خرج (' + (R.logout.verified || '?') + ')';
+  if (R.kind === 'explore') { const X = R.explore || {}, P = X.portals || {}, s0 = P.site || {}, p0 = P.pay || {};
+    return [R.login.st === 'ok' ? 'دخل ✓' : (STOP_AR[stop] || stop), s0.pages ? 'موقع الإقرارات: ' + s0.pages.length + ' شاشة · ' + Object.keys(s0.services || {}).length + ' خدمة' : '',
+      P.pay ? 'منظومة المرتبات: ' + (p0.sso === 'carried' ? 'دخول موحّد ✓' : p0.sso === 'not-carried' ? 'طلب دخول ⇒ ' + (p0.login && p0.login.st === 'ok' ? 'دخل ✓' : STOP_AR[p0.login && p0.login.st] || (p0.login && p0.login.st) || '?') : (p0.login && p0.login.st) || '?') + (p0.pages && p0.pages.length ? ' · ' + p0.pages.length + ' شاشة · ' + Object.keys(p0.services || {}).length + ' خدمة' : '') : 'منظومة المرتبات ما اتفتحتش',
+      (X.blocked_writes || []).length ? '⚠ طلبات كتابة اتمنعت ' + X.blocked_writes.length : 'مفيش أي كتابة ✓', lo, X.trimmed && X.trimmed.length ? '(التقرير اتقلّم)' : ''].filter(Boolean).join(' · '); }
   if (R.kind === 'pdf' && st === 'done') return ['دخل ✓', 'إقرارات متقدّمة ' + R.pdf.n, 'PDF جديد ' + R.pdf.got, R.pdf.fail ? 'ما اتحفظش ' + R.pdf.fail + ' (' + [...new Set(R.pdf.miss.filter((x) => x.why !== 'next').map((x) => x.why))].slice(0, 4).join('، ') + ')' : '', R.pdf.left ? 'باقي ' + R.pdf.left + ' (اضغط «تحديث» تاني)' : '', lo].filter(Boolean).join(' · ');
   const cs = (k, n) => { const c = R.cmp && R.cmp[k]; return c ? n + ' ' + c.ours.rows + ' صف / ' + c.ours.inv + ' فاتورة ' + (c.ok ? '✓ زي الموقع' : '⚠ مختلف عن الموقع') + (c.cleared ? ' (اتمسح ' + c.cleared + ' صف قديم)' : '') : ''; };
   if (st === 'done') return ['دخل ✓', cs('s', 'المبيعات'), cs('p', 'المشتريات'), '«التحقق» ✓ (' + R.msgs.length + ' رسالة)',
@@ -969,7 +983,7 @@ async function main() {
   if (!SB_URL || !SB_KEY || !(JOB > 0)) { log('missing env'); return 2; }
   const c = await rpc('vat_job_claim', { p_id: JOB, p_run: 'gh:' + String(env.GITHUB_RUN_ID || 'local').slice(0, 40) });
   if (!c.ok || !c.data || c.data.ok !== true) { log('skip: ' + String((c.data && c.data.err) || c.status).slice(0, 40)); return 1; }
-  JOBD = c.data; R.kind = JOBD.kind === 'pdf' ? 'pdf' : 'vat'; const PDF = R.kind === 'pdf'; GCFG.pdf = PDF;   // (948) pdf = قراءة بس: الحارس بيمنع أي كتابة
+  JOBD = c.data; R.kind = JOBD.kind === 'pdf' ? 'pdf' : JOBD.kind === 'explore' ? 'explore' : 'vat'; const PDF = R.kind === 'pdf', EXP = R.kind === 'explore'; GCFG.pdf = PDF;   // (948) pdf = قراءة بس: الحارس بيمنع أي كتابة · (962 · 856) explore = استكشاف قراءة بس (portal_explore.mjs)
   PID = String(JOBD.period_id || ''); GCFG.period = PID; R.period_id = PID; R.ym = String(JOBD.ym || ''); R.rin = tail4(JOBD.rin); addSecret(JOBD.rin);
   // قيم العملاء/الموردين من الملفين ⇒ بتتشال من أي نص (اسم · تسجيل · ملف · عنوان · هوية · موبيل)
   for (const csv of [JOBD.csv_s, JOBD.csv_p]) String(csv || '').split(/\r?\n/).slice(2).forEach((ln) => { const v = ln.split(','); [4, 5, 6, 7, 8, 9].forEach((i) => addSecret((v[i] || '').replace(/^"|"$/g, ''), 5)); });
@@ -979,14 +993,33 @@ async function main() {
   const hard = setTimeout(() => { log('hard timeout'); process.exit(3); }, LIMIT + 120e3);
   process.on('SIGTERM', () => { timedOut = true; }); process.on('SIGINT', () => { timedOut = true; });
   try {
-    if ((!PDF && !/^\d{4}$/.test(PID)) || !/^\d{4}-\d{2}$/.test(R.ym)) throw new Stop('unexpected', 'bad-period');
-    const cr = await rpc('vat_cred', { p_job: JOB });
-    if (!cr.data || cr.data.ok !== true) throw new Stop('no_cred', String((cr.data && cr.data.err) || cr.status).slice(0, 20));
-    const user = String(cr.data.user || ''), pw = String(cr.data.pw || ''); cr.data.user = null; cr.data.pw = null; const SIG = cr.data.sig && typeof cr.data.sig === 'object' ? cr.data.sig : null; cr.data.sig = null;
-    if (SIG) for (const k of ['id', 'nm', 'sg', 'aut']) addSecret(SIG[k], 3);
-    addSecret(user, 3); addSecret(pw, 3); LOGIN_USER = user;
+    if ((!PDF && !EXP && !/^\d{4}$/.test(PID)) || !/^\d{4}-\d{2}$/.test(R.ym)) throw new Stop('unexpected', 'bad-period');
+    // (962) بيانات الدخول بتتطلب بالتوازي مع فتح Chromium وتحميل صفحة الموقع (كانت 3 خطوات ورا بعض) — القيم بتتسجّل كأسرار أول ما توصل وقبل أي كتابة
+    let SIG = null;
+    const credP = rpc('vat_cred', { p_job: JOB }).then((cr) => {
+      if (!cr.data || cr.data.ok !== true) throw new Stop('no_cred', String((cr.data && cr.data.err) || cr.status).slice(0, 20));
+      const user = String(cr.data.user || ''), pw = String(cr.data.pw || ''); cr.data.user = null; cr.data.pw = null; SIG = cr.data.sig && typeof cr.data.sig === 'object' ? cr.data.sig : null; cr.data.sig = null;
+      if (SIG) for (const k of ['id', 'nm', 'sg', 'aut']) addSecret(SIG[k], 3);
+      addSecret(user, 3); addSecret(pw, 3); LOGIN_USER = user;
+      return { user, pw };
+    });
+    credP.catch(() => {});   // بيتقري جوه doLogin (getCred) — من غير unhandled rejection لو المتصفح فشل قبله
     R.host = new URL(SITE_URL).host;
     const { chromium } = require(env.PW_MODULE || 'playwright');
+    if (EXP) {   // (962 · 856) الاستكشاف: متصفح وحارس قراءة-فقط خاصين بـportal_explore.mjs (الموقع + المرتبات) ⇒ الملخص في التقرير · مفيش رفع ولا حفظ ولا أي كتابة
+      const cred = await credP;
+      const X = await import('./portal_explore.mjs');
+      const out = await X.runExplore({ chromium, user: cred.user, pw: cred.pw, log, opts: { payroll: true, payrollLogin: true, rows: false, minutes: 8, maxBytes: 170000 } });
+      R.explore = out.report; const S = (out.report.portals || {}).site || {};
+      R.login = { st: S.login && S.login.st === 'ok' ? 'ok' : S.login && S.login.st === 'sso' ? 'ok' : (S.login && S.login.st) || 'login_unknown', ms: S.ms };
+      R.logout = { called: true, verified: (S.logout && S.logout.verified) || 'unknown' };
+      step('explore', true, { pages: (S.pages || []).length, services: Object.keys(S.services || {}).length });
+      if (R.login.st !== 'ok') throw new Stop(/^login_/.test(R.login.st) ? R.login.st : 'login_unknown', String(S.login && S.login.msg || '').slice(0, 40));
+      // (962) منظومة المرتبات: لو الدخول الموحّد ما اتنقلش والموقع رفض البيانات/طلب إجراء ⇒ نفس وقف موقع الإقرارات (login_failed/login_action) عشان البوابة تحسب المحاولة — مش «نجاح»
+      const Y = (out.report.portals || {}).pay || {}, yst = String((Y.login && Y.login.st) || '');
+      if (Y.sso === 'not-carried' && /^login_(failed|action)$/.test(yst)) { curPage = 'pay'; throw new Stop(yst, 'pay: ' + String((Y.login && Y.login.msg) || '').slice(0, 34)); }
+      R.result = 'explored';
+    } else {
     ctx = await G.launchCtx(chromium, { dry: DRY });   // ملف مؤقت + preload مقفول + DNS للموقع/الدخول بس (guard.mjs)
     ctx.setDefaultTimeout(30000);
     await G.hardenCtx(ctx, { onWs: () => { R.guard.ws++; } });   // beacon/keepalive/fetchLater + WebSocket مقفولين
@@ -998,7 +1031,7 @@ async function main() {
     page = await ctx.newPage();
     page.on('dialog', (d) => { R.ui.js_dialog = String(d.type()); d.dismiss().catch(() => {}); });   // confirm()/alert() من الصفحة ⇒ رفض (مفيش موافقة تلقائية)
     const gate = () => { if (WRITE_BLOCKED) throw new Stop('guard_blocked', TRIP || curPage); };   // أي كتابة اتمنعت ⇒ وقف قبل الخطوة الجاية
-    await doLogin(user, pw); step('login', true);
+    await doLogin(() => credP); step('login', true);
     await appReady(); gate();
     if (PDF) { await filedPdfs(); gate(); R.result = 'pdf_done'; }
     else {
@@ -1014,6 +1047,7 @@ async function main() {
     R.result = 'draft_saved';
     }
     if (WRITE_BLOCKED) throw new Stop('guard_blocked', TRIP || 'after');
+    }   // !EXP
   } catch (e) {
     st = 'failed';
     if (e instanceof Stop) { stop = e.reason; R.stop = { reason: e.reason, detail: scrubText(e.detail).slice(0, 60), page: curPage }; }
@@ -1025,7 +1059,7 @@ async function main() {
     if (LOGGED_IN && stop !== 'already_filed') R.diag = await pageDiag().catch(() => null);   // (934) تشخيص الشاشة عند الوقوف
     log('stop: ' + stop + (R.stop.detail ? ' (' + R.stop.detail + ')' : ''));
   } finally {
-    await doLogout().catch((eL) => { R.logout.err = safeErr(eL); });   // دايماً
+    if (!(EXP && R.explore)) await doLogout().catch((eL) => { R.logout.err = safeErr(eL); });   // دايماً — إلا الاستكشاف: portal_explore خرج وتحقق بنفسه (page هنا null ⇒ كان بيكتب n/a فوق النتيجة)
     try { if (ctx) await ctx.close(); } catch { /* */ }
     try { if (ctx && ctx.__dir) fs.rmSync(ctx.__dir, { recursive: true, force: true }); } catch { /* */ }
   }

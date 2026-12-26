@@ -329,6 +329,7 @@ export class GasSession {
       propChanged: (k) => Object.prototype.hasOwnProperty.call(S.propW, k),
       unsup: (what) => { S.unsup = S.unsup || what; throw new Error('GAS_EDGE_UNSUPPORTED: ' + what); },
       convert: (o) => S.convert(o),
+      setDoc: (d) => { S.docNext = d && typeof d === 'object' && d.type ? d : null; },   // (V4.962) بيانات المستند للمولّد بالكود (pdfgen) تُرفق بالتحويل التالي
       // نسخة ملف برنامج الحجوزات (hb_snap): {tbl: [[rn, raw]...]} — قراءة فقط
       hbRows: (tbl) => {
         if (S.suspended) throw RE(S);
@@ -343,12 +344,14 @@ export class GasSession {
   convert(o) {
     // نتيجة تحويل سابقة بالطلب نفسه (التشغيل بلا قفل ثم إعادته بالقفل) ⇒ لا يُحوَّل المستند مرتين
     const CC = this.o.convCache || null, ck = CC ? o.as + ':' + createHash('md5').update(String(o.html || o.pdfB64 || '')).digest('hex') : '';
-    const mk = (c0) => { const b = blob(c0.buf, c0.ct, c0.name); if (o.html && o.as === 'pdf') b.__srcHtml = o.html; return b; };   // مصدر الـPDF يبقى معه (لتوليد صورته من القالب نفسه)
+    // (V4.962) doc:{type,data}: بيانات المستند ⇒ دالة gas تجرّب المولّد بالكود (_shared/pdfgen) قبل أي HTML؛ تُمرَّر صراحةً أو من setDoc (تبقى لحد setDoc(null))
+    const doc = (o.doc && o.doc.type ? o.doc : null) || this.docNext || null;
+    const mk = (c0) => { const b = blob(c0.buf, c0.ct, c0.name); if (o.html && o.as === 'pdf') b.__srcHtml = o.html; if (doc && o.as === 'pdf') b.__srcDoc = doc; return b; };   // مصدر الـPDF يبقى معه (لتوليد صورته من القالب نفسه)
     if (CC && CC.has(ck)) return mk(CC.get(ck));
     // (V4.568) النداء لعنوان داخلي ثابت يعترضه المنفّذ (دالة gas): محوّل خارجي مستقل (Cloudflare / Gotenberg) ثم محوّل Google احتياطاً — بلا أي سر داخل الشريط
     // (V4.961 · 853) bg: بوت/طابور (مش مستخدم مستني) ⇒ الطابور الداخلي (جهاز الويندوز) يرد 202 {queued,id} لو الجهاز ما خلّصش في 25 ث ⇒ فحص واحد (≤ 15 ث، أو ≤ 10 ث ومعانا قفل gas_lease)
     //   ⇒ لو برضه ما خلصش: الطلب الأصلي تاني بـ noq:true ⇒ المسار القديم (Apps Script) من غير طابور. الميزانية كلها ≤ 40 ث (≤ 30 ث مع القفل) علشان مهلة tg 100 ث وقفل gas_lease 60 ث.
-    const bg = this.props.__EDGE_BOT === '1', lease = !!this.props.__LEASE_OWNER, body = { as: o.as, name: String(o.name || ''), html: o.html, pdfB64: o.pdfB64, bg, lease };
+    const bg = this.props.__EDGE_BOT === '1', lease = !!this.props.__LEASE_OWNER, body = { as: o.as, name: String(o.name || ''), html: o.html, pdfB64: o.pdfB64, bg, lease, doc: doc || undefined };
     let res = this.fetch('https://conv.invalid/render', { method: 'post', contentType: 'application/json', muteHttpExceptions: true, payload: JSON.stringify(body) });
     if (res.getResponseCode() === 202) {
       let qd = {}; try { qd = JSON.parse(res.getContentText() || '{}'); } catch (e) { qd = {}; }

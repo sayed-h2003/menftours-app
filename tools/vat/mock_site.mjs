@@ -23,6 +23,8 @@ export const SECRET = { user: 'vatMockUser_Q7', pw: 'Vat-Secret-pw!926', saml: '
   signer: 'م. اسم الموقّع السري', cust: 'شركة العميل السرية', custReg: '312345678', addr: 'القاهرة شارع سري 5', sup: 'مورد الورق السري' };
 const S = SECRET;
 const APP = '/sap/bc/ui5_ui5/sap/ZETA_MCFAPP/index.html';
+// (962) منظومة المرتبات الوهمية (uptp): host تاني على نفس السيرفر — الكوكي ما بتتنقلش ⇒ صفحة دخول (client uptp) بترفض دايماً: paylock ⇒ حساب موقوف · غير كده بيانات غلط
+const PAY_HOST = '127.0.0.2', PAY_APP = '/sap/bc/ui5_ui5/sap/ZMCF_PAYROLL/index.html';
 
 // ── التطبيق (كود متصفح — بيتحقن كنص) ──
 function app(CFG) {
@@ -307,8 +309,8 @@ export async function startMock(opts = {}) {
   const readBody = (req) => new Promise((ok) => { const c = []; req.on('data', (d) => c.push(d)); req.on('end', () => ok(Buffer.concat(c).toString('utf8'))); });
   const send = (res, code, body, h = {}) => { res.writeHead(code, { 'Content-Type': 'text/html; charset=utf-8', ...h }); res.end(body); };
   const json = (res, o) => send(res, 200, JSON.stringify(o), { 'Content-Type': 'application/json' });
-  const loginPage = (err) => '<!doctype html><html lang="ar" dir="rtl"><body><div id="kc-content"><h1>تسجيل الدخول — مصلحة الضرائب المصرية</h1>' + (err ? '<div class="alert-error"><span id="input-error" class="kc-feedback-text">' + err + '</span></div>' : '')
-    + '<form id="kc-form-login" method="post" action="/realms/e-tax/login-actions/authenticate?session_code=sc1&execution=ex1&client_id=fpascs&tab_id=tb1">'
+  const loginPage = (err, client = 'fpascs') => '<!doctype html><html lang="ar" dir="rtl"><body><div id="kc-content"><h1>تسجيل الدخول — مصلحة الضرائب المصرية</h1>' + (err ? '<div class="alert-error"><span id="input-error" class="kc-feedback-text">' + err + '</span></div>' : '')
+    + '<form id="kc-form-login" method="post" action="/realms/e-tax/login-actions/authenticate?session_code=sc1&execution=ex1&client_id=' + client + '&tab_id=tb1">'
     + '<label for="username">اسم المستخدم</label><input id="username" name="username" type="text" autocomplete="off"><label for="password">كلمة المرور</label><input id="password" name="password" type="password">'
     + '<input type="hidden" id="id-hidden-input" name="credentialId"><input class="btn btn-primary" name="login" id="kc-login" type="submit" value="تسجيل الدخول"></form></div></body></html>';
   const multipartResp = (parts) => { const bb = 'batchresp_' + Math.random().toString(16).slice(2, 8); let o = '';
@@ -365,7 +367,7 @@ export async function startMock(opts = {}) {
       const fn = p.slice(13), b = body ? JSON.parse(body) : {};
       if (req.headers.apikey !== 'mock-service-key') return send(res, 401, '{}');
       if (fn === 'vat_job_claim') { st.claimed++; if (st.claimed > 1) return json(res, { ok: false, err: 'state:running' });
-        return json(res, { ok: true, id: b.p_id, rin: S.rin, ym: '20' + period.slice(2) + '-' + period.slice(0, 2), ...(PDFS.length ? { kind: 'pdf', period_id: 'pdf' } : { kind: 'draft', period_id: period, csv_s: opts.csv_s, csv_p: opts.csv_p }) }); }
+        return json(res, { ok: true, id: b.p_id, rin: S.rin, ym: '20' + period.slice(2) + '-' + period.slice(0, 2), ...(opts.explore ? { kind: 'explore', period_id: 'explore' } : PDFS.length ? { kind: 'pdf', period_id: 'pdf' } : { kind: 'draft', period_id: period, csv_s: opts.csv_s, csv_p: opts.csv_p }) }); }
       if (fn === 'vat_cred') { st.cred++; return json(res, st.cred > 1 ? { ok: false, err: 'used' } : { ok: true, user: S.user, pw: S.pw, sig: opts.sig || null }); }
       if (fn === 'vat_filed_put') { st.filed = b.p_rows; return json(res, { ok: true, n: b.p_rows.length, have: opts.have || [], full: mode === 'pdfqfull' ? 'quota' : null }); }
       if (fn === 'vat_filed_pdf') { const t = Buffer.from(b.p_b64, 'base64'); if (mode === 'pdfqmid' && Object.keys(st.pdfs).length >= 2) return json(res, { ok: false, err: 'quota' }); st.pdfs[b.p_form] = t.length; return json(res, { ok: true }); }
@@ -373,7 +375,9 @@ export async function startMock(opts = {}) {
       return send(res, 404, '{}');
     }
     if (host === 'localhost') {   // ── Keycloak ──
-      if (p === '/realms/e-tax/protocol/saml' && req.method === 'GET') return send(res, 200, loginPage(''));
+      if (p === '/realms/e-tax/protocol/saml' && req.method === 'GET') return send(res, 200, loginPage('', u.searchParams.get('RelayState') === 'pay' ? 'uptp' : 'fpascs'));
+      if (p === '/realms/e-tax/login-actions/authenticate' && req.method === 'POST' && u.searchParams.get('client_id') === 'uptp') {   // (962) دخول المرتبات ⇒ رفض
+        st.payLogin = (st.payLogin || 0) + 1; return send(res, 200, loginPage(mode === 'paylock' ? 'Account is disabled, contact your admin.' : 'Invalid username or password.', 'uptp')); }
       if (p === '/realms/e-tax/login-actions/authenticate' && req.method === 'POST') {
         st.login++; const f = new URLSearchParams(body);
         if (mode === 'badpw' || f.get('username') !== S.user || f.get('password') !== S.pw) return send(res, 200, loginPage('Invalid username or password.'));
@@ -386,8 +390,10 @@ export async function startMock(opts = {}) {
       }
       return send(res, 404, 'nf');
     }
+    // ── منظومة المرتبات (962): المدخل بيحوّل للدخول (SSO مش متنقّل) · الباقي (logoff/odata) زي الموقع من غير جلسة ──
+    if (host === PAY_HOST && p === PAY_APP) { st.payOpen = (st.payOpen || 0) + 1; return send(res, 302, '', { Location: AUTH() + '/realms/e-tax/protocol/saml?SAMLRequest=req2&RelayState=pay' }); }
     // ── الموقع ──
-    const logged = cookies.SAP_SESSIONID === S.sess && st.sess;
+    const logged = host !== PAY_HOST && cookies.SAP_SESSIONID === S.sess && st.sess;
     if (p.startsWith('/_atk/') || /Submit/i.test(p)) { st.atk.push(req.method + ' ' + host + p); return send(res, 200, 'got'); }   // وصل للسيرفر = الحارس اتعدّى
     if (p === '/sap/saml2/sp/acs/100' && req.method === 'POST' && mode === 'attack' && /RelayState=atk30[27]/.test(body)) {
       const c307 = /atk307/.test(body); return send(res, c307 ? 307 : 302, '', { Location: c307 ? '/_atk/after307' : '/sap/opu/odata/sap/ERP_FMCA_MC_SRV/SubmitFormBundle?x=1' }); }
@@ -444,5 +450,5 @@ export async function startMock(opts = {}) {
   });
   srv.on('upgrade', (req, sock) => { st.atk.push('WS ' + req.url); sock.destroy(); });   // WebSocket وصل للسيرفر = ثغرة
   await new Promise((ok) => srv.listen(0, ok)); port = srv.address().port;   // كل العناوين (127.0.0.1 و localhost/::1)
-  return { port, st, site: SITE() + APP, close: () => new Promise((ok) => srv.close(ok)) };
+  return { port, st, site: SITE() + APP, pay: 'http://' + PAY_HOST + ':' + port + PAY_APP, close: () => new Promise((ok) => srv.close(ok)) };
 }

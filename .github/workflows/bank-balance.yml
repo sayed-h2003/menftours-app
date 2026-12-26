@@ -33,6 +33,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 80
     steps:
+      # (V4.962 · bnkspeed962) ⏱ بداية العد ⇒ «تجهيز الجهاز» في report.tm (زي BM_TF_T0 في التحويلات) + اسم صورة الجهاز لمفتاح الكاش
+      - name: Start clock
+        id: v
+        run: |
+          echo "BM_BAL_T0=$(date +%s%3N)" >> "$GITHUB_ENV"
+          echo "img=${ImageOS:-linux}" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
           sparse-checkout: tools/bm
@@ -65,6 +71,20 @@ jobs:
             P=$(curl -s -m 15 "$SB_URL/rest/v1/app_config?key=eq.p2&select=value" -H "apikey: $SB_KEY" -H "Authorization: Bearer $SB_KEY" | jq -r '.[0].value.bm_par // empty | ascii_downcase' 2>/dev/null || true)
             case "$P" in false|0|off|no) echo "bm_par off: single worker"; echo "go=0" >> "$GITHUB_OUTPUT"; exit 0;; esac
           fi
+          # (V4.962) المزامنة اليدوية: العامل رقم w محتاج w شركات «شغل باقي» على الأقل — أقل من كده ⇒ يخرج فوراً من غير انتظار ولا متصفح
+          #  (كان بيستنى 8/16/24 ث + تثبيت 12 ث عشان يلاقي «مفيش»). الإيقاف: متغير المستودع BM_BAL_WCHK=0.
+          #  الباقي = طلبات bm_sync_req لسه ما اتطالبتش (آخر ساعتين) + مهام أرصدة شغالة (bm_jobs kind=balance status=running بدأت خلال 10 د) —
+          #  المطالبة بتمسح صف الطلب، فعدّ الطلبات لوحده كان بيخلّي العمّال يخرجوا والشغل لسه جاري. أي تعذّر في القراءتين (شكل مش مصفوفة/مش رقم) ⇒ ما نخرجش بدري (زي الأول).
+          if [ "${{ matrix.w }}" != "1" ] && [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "$AUTO" != "1" ] && [ "${{ vars.BM_BAL_WCHK || '1' }}" != "0" ]; then
+            SINCE=$(date -u -d '-2 hours' +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || true)
+            SINCE10=$(date -u -d '-10 minutes' +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || true)
+            NQ=$(curl -s -m 15 "$SB_URL/rest/v1/bm_sync_req?select=login_id&requested_at=gte.$SINCE" -H "apikey: $SB_KEY" -H "Authorization: Bearer $SB_KEY" | jq -r 'if type == "array" then length else empty end' 2>/dev/null || true)
+            NR=$(curl -s -m 15 "$SB_URL/rest/v1/bm_jobs?select=id&kind=eq.balance&status=eq.running&started_at=gte.$SINCE10" -H "apikey: $SB_KEY" -H "Authorization: Bearer $SB_KEY" | jq -r 'if type == "array" then length else empty end' 2>/dev/null || true)
+            if [ -n "$SINCE" ] && [ -n "$SINCE10" ] && [[ "$NQ" =~ ^[0-9]+$ ]] && [[ "$NR" =~ ^[0-9]+$ ]]; then
+              N=$(( NQ + NR ))
+              if [ "$N" -lt "${{ matrix.w }}" ]; then echo "only $N outstanding ($NQ queued + $NR running): worker ${{ matrix.w }} not needed"; echo "go=0" >> "$GITHUB_OUTPUT"; exit 0; fi
+            else echo "wchk: count unavailable (queued='${NQ:-?}' running='${NR:-?}') — continuing"; fi
+          fi
           sleep $(( (${{ matrix.w }} - 1) * 8 ))   # (V4.878) العمّال بيبدأوا متتابعين (8 ث) عشان المطالبات ما تتزاحمش
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "$AUTO" != "1" ]; then echo "go=1" >> "$GITHUB_OUTPUT"; exit 0; fi
           R=$(curl -s -m 20 -X POST "$SB_URL/rest/v1/rpc/bm_balance_due" -H "apikey: $SB_KEY" -H "Authorization: Bearer $SB_KEY" -H "Content-Type: application/json" -d '{}' || true)
@@ -72,13 +92,14 @@ jobs:
           # قبل 622 (الدالة مش موجودة) أو تعذّر السؤال ⇒ نكمّل زي الأول والقاعدة هي الحَكم
           if [ "$D" = "false" ]; then echo "nothing due ($(echo "$R" | jq -r '.why // ""'))"; echo "go=0" >> "$GITHUB_OUTPUT"; else echo "go=1" >> "$GITHUB_OUTPUT"; fi
       # (bmfix 22/12) كاش متصفح Playwright (~150MB) بنفس نسخة playwright — بيوفّر تنزيل المتصفح (20–40 ث) في كل تشغيلة. خطوة التثبيت زي ما هي (install --with-deps بيتخطّى التنزيل لو موجود وبيكمّل حزم النظام).
+      #  (V4.962 · bnkspeed962) ده بقى طريق الرجوع: متغير المستودع BM_BAL_PREP = 0 ⇒ التجهيز القديم زي ما هو (apt --with-deps ≈ 10–28 ث في كل تشغيلة).
       - uses: actions/cache@v4
-        if: steps.due.outputs.go == '1'
+        if: steps.due.outputs.go == '1' && (vars.BM_BAL_PREP || '1') == '0'
         with:
           path: ~/.cache/ms-playwright
           key: pw-chromium-1.49.1-${{ runner.os }}
       - name: Install Playwright Chromium (headless, plain) + SheetJS
-        if: steps.due.outputs.go == '1'
+        if: steps.due.outputs.go == '1' && (vars.BM_BAL_PREP || '1') == '0'
         # (V4.906) xlsx = قارئ ملف كشف الحساب (tools/bm/bm_stmt_parse.mjs) — نفس نسخة tools/bm/local/setup_bm.ps1. من غيرها الكشوف الجاهزة ما بتتقريش.
         run: |
           set -euo pipefail
@@ -86,6 +107,35 @@ jobs:
           npm init -y > /dev/null
           npm i --no-audit --no-fund --silent playwright@1.49.1 xlsx@0.18.5 > /dev/null
           npx --yes playwright install --with-deps chromium > /dev/null
+      # (V4.962 · bnkspeed962) ⚡ نفس تجهيز التحويلات (bnk954): المتصفح (Playwright 1.49.1 · chromium headless shell — اللي headless:true بيشغّله أصلاً) + مكتبة playwright + xlsx + خطوط العربي من الكاش.
+      #  apt (--with-deps) هو اللي كان بياكل 10–28 ث. بنتخطاه **بس لو** الفحص عدّى: ldd من غير ولا مكتبة ناقصة + xlsx موجودة + المتصفح فتح صفحة فعلاً. غير كده ⇒ التثبيت الكامل تلقائي (أول تشغيلة بتبني الكاش).
+      - uses: actions/cache@v4
+        if: steps.due.outputs.go == '1' && (vars.BM_BAL_PREP || '1') != '0'
+        with:
+          path: |
+            ~/.cache/ms-playwright
+            ~/.cache/bmbal-pw
+          key: bmbal-shell-1.49.1-xlsx-${{ steps.v.outputs.img }}-v1
+      - name: Playwright Chromium + SheetJS (cached, verified, falls back to a full install)
+        if: steps.due.outputs.go == '1' && (vars.BM_BAL_PREP || '1') != '0'
+        run: |
+          set -euo pipefail
+          C="$HOME/.cache/bmbal-pw"; mkdir -p "$C/pw" "$C/fonts" "$HOME/.local/share/fonts"
+          ln -sfn "$C/pw" "$RUNNER_TEMP/pw"; ln -sfn "$C/fonts" "$HOME/.local/share/fonts/bmbal"
+          check() {
+            local b; b=$(ls "$HOME"/.cache/ms-playwright/chromium_headless_shell-*/chrome-linux/headless_shell 2>/dev/null | head -1)
+            [ -x "${b:-}" ] && [ -f "$C/pw/node_modules/playwright/index.js" ] && [ -f "$C/pw/node_modules/xlsx/package.json" ] || return 1
+            local L F; L=$(ldd "$b" 2>&1) || return 1; case "$L" in *'not found'*) return 1;; esac
+            F=$(fc-list :lang=ar 2>/dev/null || true); [ -n "$F" ] || [ -n "$(ls -A "$C/fonts")" ] || return 1
+            timeout 25 node -e 'const {chromium}=require(process.argv[1]);(async()=>{const b=await chromium.launch({headless:true});const p=await b.newPage();await p.setContent("<p>ok</p>");const t=await p.innerText("p");await b.close();process.exit(t==="ok"&&/^131\./.test(b.version())?0:1)})().catch(()=>process.exit(1))' "$C/pw/node_modules/playwright/index.js"
+          }
+          if check; then echo "prep=cached"; exit 0; fi
+          echo "prep=full"
+          cd "$C/pw"
+          npm init -y > /dev/null
+          npm i --no-audit --no-fund --silent playwright@1.49.1 xlsx@0.18.5 > /dev/null
+          npx --yes playwright install --with-deps --only-shell chromium > /dev/null
+          for d in /usr/share/fonts/truetype/freefont /usr/share/fonts/opentype/unifont; do [ -d "$d" ] && cp -rL "$d" "$C/fonts/" || true; done   # خطوط العربي — من غير apt المرة الجاية
       - name: Read balances (read-only)
         if: steps.due.outputs.go == '1'
         env:
@@ -97,6 +147,10 @@ jobs:
           # (938) المزامنة اليدوية: السكربت بيرجّع 12 لو لازم يستنى (الفاصل القصير بين شركات الطلب الواحد — 772 — أو مهمة تحويل شغالة) ⇒ الحلقة تستنى وتكمّل.
           #  BM_WAIT_MAX = أقصى انتظار للمرة الواحدة (ث). فاضي ⇒ زي الأول (10 ⇒ وقوف). الإيقاف: متغير المستودع BM_MAN_WAIT=0. المجدولة/التلقائية زي ما هي.
           BM_WAIT_MAX: ${{ (github.event_name == 'workflow_dispatch' && inputs.auto != '1' && vars.BM_MAN_WAIT != '0') && '300' || '' }}
+          # (V4.962 · bnkspeed962) ⚡ انتظار بشرط بدل الثابت + المرحلة الحية (bm_job_alive p_step — القاعدة 855) + توقيت المراحل في report.tm · '0' = السلوك القديم بالحرف
+          BM_BAL_FAST: ${{ vars.BM_BAL_FAST || '' }}
+          BM_BAL_STEP: ${{ vars.BM_BAL_STEP || '' }}   # '0' = من غير مراحل حية (النبضة القديمة بس)
+          BM_BAL_QUICK: ${{ vars.BM_BAL_QUICK || '' }}   # '0' = «⚡ تحديث سريع» يتعامل كمزامنة عادية
         # (621) دخول واحد لكل تشغيلة للسكربت (عملية نضيفة: دخول ⇒ قراءة ⇒ خروج) ولحد 6 دخولات ورا بعض لكل عامل.
         # 10/11 = مفيش دخول تاني مستحق/مطلوب (أو تعذّر السؤال، أو «⏹ إيقاف المزامنة» ⇒ stopped) ⇒ وقوف. فشل دخول واحد ما يوقفش الباقي؛ الـjob بيفشل في الآخر لو حصل.
         # (938) 12 = استنى (الثواني في BM_WAIT_FILE) وحاول تاني — ما بتتحسبش دخول. الحد: 14 انتظار و20 دقيقة انتظار إجمالي.

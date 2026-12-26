@@ -170,9 +170,12 @@ tgHtmlToImageBlob_ = function (html, name) {
   if (!b) throw new Error('تعذّر توليد الصورة الآن');
   var safe = (name || 'صورة').toString().replace(/[\\\/:*?"<>|]/g, '-').trim() || 'صورة'; b.setName(safe + '.png'); return b;
 };
+// (V4.962) تلميح المستند للمولّد بالكود: الدوال المنتِجة في .gs تنادي tgDocHint_({type, data}) قبل التحويل و tgDocHint_(null) بعده
+tgDocHint_ = function (doc) { if (_edgeBot_() && typeof __EDGE !== 'undefined' && __EDGE.setDoc) __EDGE.setDoc(doc || null); };
 _glPdfToPng_ = function (pdf) {
   if (!_edgeBot_()) return __glPng0_(pdf);
   if (!pdf || pdf.__pdfHtml) return null;
+  if (pdf.__srcDoc) { var bd = __EDGE.convert({ as: 'png', html: pdf.__srcHtml, name: String(pdf.getName() || 'صورة'), doc: Object.assign({}, pdf.__srcDoc, { png: 'first' }) }); if (bd) return bd.setName(String(pdf.getName() || 'صورة').replace(/\.pdf$/i, '') + '.png'); }   // (V4.962) صفحة أولى بالمولّد بالكود (sendPhoto)
   var b = pdf.__srcHtml ? __EDGE.convert({ as: 'png', html: pdf.__srcHtml, name: String(pdf.getName() || 'صورة') }) : __EDGE.convert({ as: 'png', pdfB64: Utilities.base64Encode(pdf.getBytes()), name: String(pdf.getName() || 'صورة') });
   return b ? b.setName(String(pdf.getName() || 'صورة').replace(/\.pdf$/i, '') + '.png') : null;
 };

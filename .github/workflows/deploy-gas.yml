@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]   # (V4.614) الفرع الرئيسي هو مكان العمل الوحيد
-    paths: ['*.gs', 'index_web.html', 'supabase/functions/app/index.ts', 'supabase/functions/gas/**', 'supabase/functions/tg/**', 'supabase/functions/mscript/**', 'supabase/functions/msgf/**', 'supabase/functions/eu/**', 'supabase/functions/bm/**', 'supabase/functions/einv/**', 'tools/build_gas_bundle.mjs', '.github/workflows/deploy-gas.yml']
+    paths: ['*.gs', 'index_web.html', 'supabase/functions/app/index.ts', 'supabase/functions/gas/**', 'supabase/functions/_shared/**', 'supabase/functions/tg/**', 'supabase/functions/mscript/**', 'supabase/functions/msgf/**', 'supabase/functions/eu/**', 'supabase/functions/bm/**', 'supabase/functions/einv/**', 'tools/build_gas_bundle.mjs', '.github/workflows/deploy-gas.yml']
 jobs:
   deploy:
     runs-on: ubuntu-latest
