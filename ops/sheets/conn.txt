@@ -2,4 +2,4 @@
 # V5.7 who-dry (تجربة) ⇒ who-push
 who-push
 # V4.879 cs-12 push (بموافقة المالك 27/12)
-push
+dry

@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V4.985  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V4.986  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -16698,7 +16698,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "4.985";
+var CLIENT_APP_VERSION = "4.986";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -62225,10 +62225,10 @@ function vzTripOpenOn_() {
   try { if (localStorage.getItem('v816_off_vztrip') === '1') return false; } catch (e) {}
   return typeof hasPermission === 'function' && hasPermission('trips.add') && !!(VZ && VZ.can && VZ.can.edit);
 }
-function vzTripOpenFromFile_(id) {   // من كارت المجموعة: المعتمرين من مسار برقم المجموعة (لو متاحين)
+function vzTripOpenFromFile_(id, dup) {   // من كارت المجموعة: المعتمرين من مسار برقم المجموعة (لو متاحين)
   var f = vzGet(id); if (!f) return;
   var no = String(f.ref || '').replace(/\D/g, '');
-  var go = function (res) { vzTripOpenDlg_({ file: f, groupNo: no, groupName: (res && res.groupName) || '', people: (res && res.ok === true && res.missing) || [], inTrips: res && res.trips ? res.trips.length : 0 }); };
+  var go = function (res) { vzTripOpenDlg_({ file: f, dup: dup || {}, groupNo: no, groupName: (res && res.groupName) || '', people: (res && res.ok === true && res.missing) || [], inTrips: res && res.trips ? res.trips.length : 0 }); };
   if (!/^\d{6,}$/.test(no)) { go(null); return; }
   _showPopup('⏳ جارٍ تحميل معتمري المجموعة من مسار…', 'info');
   if (!vzMasarRpc_('masar_group_people', { p_group: no }, function (res) { go(res); })) go(null);
@@ -62249,8 +62249,9 @@ function vzTripOpenDlg_(ctx) {
   var latin = function (s) { return /^[A-Za-z][A-Za-z\s.'\-]*$/.test(String(s || '').trim()); };
   var types = (typeof PILGRIM_TYPES_ !== 'undefined' ? PILGRIM_TYPES_ : ['', 'ذكر', 'أنثى', 'طفل', 'رضيع']);
   var rows = ppl.map(function (p, i) {
-    return '<tr data-i="' + i + '"><td><input type="checkbox" class="vzto-on" checked></td>' +
-      '<td><input class="form-control form-control-sm vzto-nm" value="' + E(p.name || '') + '"></td>' +
+    var dp = (ctx.dup || {})[vzPfK_(p.passport)];
+    return '<tr data-i="' + i + '"' + (dp ? ' style="background:#fffaf0"' : '') + '><td><input type="checkbox" class="vzto-on"' + (dp ? '' : ' checked') + '></td>' +
+      '<td><input class="form-control form-control-sm vzto-nm" value="' + E(p.name || '') + '">' + (dp ? '<div style="font-size:10.5px;color:#8a5a00">⚠️ موجود في ' + E(dp) + ' بجواز مختلف — صحّح جوازه بدل تسجيله مرة ثانية</div>' : '') + '</td>' +
       '<td dir="ltr" class="vz-latin">' + E(p.passport || '') + (p.visaNo ? '<div class="text-muted" style="font-size:10px">تأشيرة ' + E(p.visaNo) + '</div>' : '') + '</td>' +
       '<td><select class="form-select form-select-sm vzto-ty">' + types.map(function (t) { return '<option value="' + E(t) + '">' + (t ? E(t) : '—') + '</option>'; }).join('') + '</select></td>' +
       '<td><input class="form-control form-control-sm vzto-cl" list="knownClientsList" autocomplete="off" data-prev-value="" onblur="_onRegClientInputBlur(this)" placeholder="العميل"></td></tr>';
@@ -63964,6 +63965,12 @@ function vzPfNo_(a, b) {   // يعلّم الخانات المختلفة
   a = vzPfK_(a); b = vzPfK_(b); var same = a.length === b.length;
   return '<span dir="ltr" class="vz-latin" style="font-weight:700;letter-spacing:.5px">' + (a ? a.split('').map(function (c, i) { return same && c !== b[i] ? '<mark style="background:#ffd6d6;color:#a11;padding:0 1px;border-radius:3px">' + vzEsc(c) + '</mark>' : vzEsc(c); }).join('') : 'بلا جواز') + '</span>';
 }
+function vzPfCard_(x, k, i) {
+  return '<div class="vz-pf" style="border:1px solid #f0c36d;background:#fffaf0;border-radius:8px;padding:5px 8px;margin:2px 0;line-height:1.7;font-size:11.5px;color:#5c4300">⚠️ ' + 'موجود في ' + (/^\s*رحلة/.test(x.trip || '') ? '' : 'رحلة ') + '<b>' + vzEsc(x.trip) + '</b> ' + (x.old ? 'بجواز مختلف' : 'بلا رقم جواز') +
+          '<div>' + vzEsc(x.name) + (x.client ? ' · ' + vzEsc(x.client) : '') + '</div><div>عندنا: ' + vzPfNo_(x.old, x.nk) + ' &nbsp;|&nbsp; على نسك: ' + vzPfNo_(x.nk, x.old) + '</div>' +
+          '<div class="text-muted" style="font-size:10.5px">' + (x.exp ? '✓ نفس تاريخ انتهاء الجواز' : x.diff && x.diff <= 2 ? 'الفرق ' + (x.diff === 1 ? 'رقم واحد' : 'رقمان') : x.old ? 'الاسم مطابق والرقم مختلف — راجع صورة الجواز' : '') + '</div>' +
+          (hasPermission('visas.edit') ? '<button type="button" class="vz-btn sm pri" data-pfk="' + vzEsc(k) + '" data-pfi="' + i + '" onclick="vzPfFix_(this)">🪪 صحّح الجواز عندنا</button>' : '') + '</div>';
+}
 function vzPfLoad_(no, box, where) {   // يملأ أماكن [data-pf=<جواز نسك>] جوه النافذة
   if (!vzPfOn_() || !box || !box.querySelector('[data-pf]')) return;
   var sq = ++VZPF_.seq;
@@ -63972,22 +63979,17 @@ function vzPfLoad_(no, box, where) {   // يملأ أماكن [data-pf=<جواز
     var by = {}; (r.rows || []).forEach(function (x) { (by[vzPfK_(x.nk)] = by[vzPfK_(x.nk)] || []).push(x); }); VZPF_.by = by; VZPF_.no = no; VZPF_.where = where;
     box.querySelectorAll('[data-pf]').forEach(function (el) {
       var k = vzPfK_(el.getAttribute('data-pf')), L = by[k]; if (!L) return;
-      el.innerHTML = L.map(function (x, i) {
-        return '<div class="vz-pf" style="border:1px solid #f0c36d;background:#fffaf0;border-radius:8px;padding:5px 8px;margin:2px 0;line-height:1.7;font-size:11.5px;color:#5c4300">⚠️ ' + 'موجود في ' + (/^\s*رحلة/.test(x.trip || '') ? '' : 'رحلة ') + '<b>' + vzEsc(x.trip) + '</b> ' + (x.old ? 'بجواز مختلف' : 'بلا رقم جواز') +
-          '<div>' + vzEsc(x.name) + (x.client ? ' · ' + vzEsc(x.client) : '') + '</div><div>عندنا: ' + vzPfNo_(x.old, x.nk) + ' &nbsp;|&nbsp; على نسك: ' + vzPfNo_(x.nk, x.old) + '</div>' +
-          '<div class="text-muted" style="font-size:10.5px">' + (x.exp ? '✓ نفس تاريخ انتهاء الجواز' : x.diff && x.diff <= 2 ? 'الفرق ' + (x.diff === 1 ? 'رقم واحد' : 'رقمان') : x.old ? 'الاسم مطابق والرقم مختلف — راجع صورة الجواز' : '') + '</div>' +
-          (hasPermission('visas.edit') ? '<button type="button" class="vz-btn sm pri" data-pfk="' + vzEsc(k) + '" data-pfi="' + i + '" onclick="vzPfFix_(this)">🪪 صحّح الجواز عندنا</button>' : '') + '</div>';
-      }).join('');
+      el.innerHTML = L.map(function (x, i) { return vzPfCard_(x, k, i); }).join('');
       var tr = el.closest('tr'); if (tr && tr.classList.contains('vz-pfr')) { tr.style.display = ''; var h = tr.previousElementSibling, c = h && h.lastElementChild; if (h) h.style.opacity = '1'; if (c) c.innerHTML = '<span class="text-warning-emphasis">⚠️ موجود بجواز مختلف</span>'; }
     });
   });
 }
-function vzPfReload_() { if (VZPF_.where === 'ppl') { if (VZM._pplNo) vzMasarPeople(VZM._pplNo); } else if (VZPF_.alId && document.getElementById('vzAlBox')) vzAutoLink_(VZPF_.alId); }
+function vzPfReload_() { if (VZPF_.where === 'abs') { if (document.getElementById('vzAbsBox')) vzAbsAfter_(); } else if (VZPF_.where === 'ppl') { if (VZM._pplNo) vzMasarPeople(VZM._pplNo); } else if (VZPF_.alId && document.getElementById('vzAlBox')) vzAutoLink_(VZPF_.alId); }
 function vzPfFix_(b) {
-  var x = (VZPF_.by[b.getAttribute('data-pfk')] || [])[+b.getAttribute('data-pfi')]; if (!x) return;
+  var pk = b.getAttribute('data-pfk'), x = (VZABS_.pf[pk] || VZPF_.by[pk] || [])[+b.getAttribute('data-pfi')]; if (!x) return;
   if (!confirm('تصحيح رقم الجواز في البرنامج؟\n\n' + x.name + '\nالرحلة: ' + x.trip + '\n\nعندنا: ' + (x.old || 'بلا جواز') + '\nعلى نسك: ' + x.nk + '\n\nيتغيّر رقم الجواز لهذا المعتمر في هذه الرحلة فقط، ويمكن التراجع.')) return;
   b.disabled = true;
-  vzMasarRpc_('masar_pp_fix', { p: { mode: 'apply', group: VZPF_.no, rid: x.rid, old: x.old, new: x.nk } }, function (r, why) {
+  vzMasarRpc_('masar_pp_fix', { p: { mode: 'apply', group: x.g || VZPF_.no, rid: x.rid, old: x.old, new: x.nk } }, function (r, why) {
     if (!r || r.ok !== true || r.off) { b.disabled = false; _showPopup('تعذّر التصحيح: ' + (r && r.off ? 'موقوف من الإعدادات' : (why || '')), 'error'); return; }
     VZPF_.last = r.batch;
     _showPopup('✓ تم تصحيح جواز ' + r.name + (r.files ? ' وتحديث ' + r.files + ' ملف تأشيرات' : '') + (r.mf ? ' — الرقم القديم مكتوب في ' + r.mf + ' ملف وزارة، راجعه' : ''), r.mf ? 'warning' : 'success');
@@ -64021,6 +64023,7 @@ function vzAutoLink_(id) {
     if (P.noTrip) miss.push(vzL(P.noTrip) + ' معتمر بلا رحلة معروفة');
     if (P.taken) miss.push(vzL(P.taken) + ' مختار في مجموعة تأشيرات أخرى (لم يُضف)');
     var hasCur = cur.trip || cur.nsel;
+    var nNew = vzAlTrOn_() && vzTripOpenOn_() ? (P.people || []).filter(function (q) { return q.st === 'nopil'; }).length : 0;   // (V4.986) غير الموجودين عندنا ⇒ فتح رحلة لهم من هنا (561)
     // (V4.804/543) أسماء المعتمرين قبل الاعتماد: اسمنا (واسم مسار لو مختلف) · الجواز · الرحلة · العميل · الحالة
     var stL = { ok: '<span class="text-success">✓ سيُختار</span>', nopil: '<span class="text-muted">غير موجود في جدول المعتمرين</span>', notrip: '<span class="text-warning">بلا رحلة معروفة</span>', taken: '<span class="text-danger">في مجموعة أخرى</span>' };
     var mvOn = vz983On_('almove') && VZ.can.edit, mvs = (P.people || []).filter(function (q) { return mvOn && q.mv && q.mv.length; });   // (V4.983 · 880) المجموعة القديمة تقريرها على نسك مكتمل ولا يضمه
@@ -64029,7 +64032,7 @@ function vzAutoLink_(id) {
       '<div class="mf-note info"><span>🧲</span><div>جوازات المجموعة في مسار: <b>' + vzL(P.total) + '</b> · الموجود منهم في رحلات البرنامج: <b class="text-success">' + vzL(P.matched) + '</b>' + (miss.length ? '<br><span class="text-muted">' + miss.join(' · ') + '</span>' : '') + '</div></div>' +
       (trs ? '<table class="vz-tab mt-2"><thead><tr><th></th><th>الرحلة</th><th>المعتمرون</th><th>الشركة المصرية</th></tr></thead><tbody>' + trs + '</tbody></table>' : '<div class="alert alert-warning small mt-2">لا يوجد أي جواز من المجموعة مسجّل في رحلة بالبرنامج.</div>') +
       (cls ? '<div class="mt-1"><b>العملاء:</b> ' + cls + '</div>' : '') +
-      (ppl ? '<div class="mt-2"><b>المعتمرون (' + vzL((P.people || []).length) + '):</b><div style="max-height:260px;overflow:auto"><table class="vz-tab"><thead><tr><th>الاسم</th><th>الجواز</th><th>الرحلة</th><th>العميل</th><th></th></tr></thead><tbody>' + ppl + '</tbody></table></div></div>' : '') +
+      (ppl ? '<div class="mt-2"><b>المعتمرون (' + vzL((P.people || []).length) + '):</b>' + (nNew ? ' <button type="button" class="vz-btn sm pri" id="vzAlTrip" onclick="vzAlTrip_(\'' + vzJs(id) + '\')" title="يفتح رحلة جديدة بالمعتمرين غير الموجودين في جدول المعتمرين ويربط المجموعة بها">➕ فتح رحلة لغير الموجودين (' + nNew + ')</button>' : '') + '<div style="max-height:260px;overflow:auto"><table class="vz-tab"><thead><tr><th>الاسم</th><th>الجواز</th><th>الرحلة</th><th>العميل</th><th></th></tr></thead><tbody>' + ppl + '</tbody></table></div></div>' : '') +
       (mvs.length ? '<div class="alert alert-danger small mt-2 mb-0">🔀 <b>' + vzL(mvs.length) + '</b> معتمر مختار عندنا في مجموعة قديمة لم تعد تضمه على نسك، وهو الآن في هذه المجموعة. المحدد منهم يُزال من المجموعة القديمة ويُختار هنا عند الاعتماد (الرحلة والعدد والسعر في القديمة لا تتغيّر).' + (mvs.some(function (q) { return q.mv.some(function (z) { return z.entry; }); }) ? ' 🔒 = المجموعة القديمة لها قيد محاسبي (تُنقل الأسماء فقط، والقيد كما هو).' : '') + '</div>' : '') +
       (hasCur ? '<div class="alert alert-warning small mt-2 mb-0">⚠️ المجموعة مربوطة حالياً بـ «' + vzEsc(cur.trip || '—') + '»' + (cur.extra ? ' + ' + vzEsc(String(cur.extra).split('\n').join('، ')) : '') + ' · ' + vzL(cur.nsel || 0) + ' معتمر مختار — سيستبدل الاعتماد هذا الربط.</div>' : '') +
       '<div class="text-muted mt-1">يتغيّر: الرحلة المرتبطة والرحلات الإضافية والمعتمرون المختارون وبنود العدد' + ((P.trips || [])[0] && P.trips[0].company ? ' والشركة المصرية' : '') + ' — السعر والعدد والحالة والسكن كما هي. يمكن التعديل بعدها من «✏️ تعديل».</div></div>';
@@ -64037,6 +64040,12 @@ function vzAutoLink_(id) {
     var ft = document.getElementById('vzAlFt'), uf = vzPfUndoBtn_(); if (ft) ft.innerHTML = uf;
     if (ft && (P.matched || mvs.length) && VZ.can.edit) { ft.innerHTML = uf + ' <button class="mf-btn pri" id="vzAlGo" data-n="' + (+(r.nsel || P.matched) || 0) + '" onclick="vzAutoLinkGo_(\'' + vzJs(id) + '\')">✅ اعتماد الربط (' + vzL(r.nsel || P.matched) + ' معتمر)</button>'; vzAlMvCnt_(); }
   });
+}
+function vzAlTrOn_() { try { return localStorage.getItem('v986_off_altrip') !== '1'; } catch (e) { return true; } }
+function vzAlTrip_(id) {   // اللي طلع له جواز مختلف عندنا بيتعلّم «موجود» وبيبدأ من غير تحديد ⇒ ما يتسجلش مرتين
+  var f = vzGet(id); if (!f) return; var no = String(f.ref || '').replace(/\D/g, ''), dup = {};
+  if (VZPF_.where === 'al' && VZPF_.no === no) Object.keys(VZPF_.by).forEach(function (k) { var x = VZPF_.by[k][0]; if (x) dup[k] = x.trip || '—'; });
+  vzTripOpenFromFile_(id, dup);
 }
 function vzAlMvSel_() { return Array.prototype.slice.call(document.querySelectorAll('#vzAlBox .vzAlMv:checked')).map(function (e) { return e.value; }); }
 function vzAlMvCnt_() { var b = document.getElementById('vzAlGo'); if (!b || !document.querySelector('#vzAlBox .vzAlMv')) return; var n = +b.getAttribute('data-n') || 0, k = vzAlMvSel_().length; b.disabled = !(n + k); b.textContent = '✅ اعتماد الربط (' + (n + k) + ' معتمر' + (k ? '، منهم ' + k + ' منقول' : '') + ')'; }
@@ -64244,7 +64253,7 @@ function vzMasarLoad(silent) {
   try { if (!silent || !VZM.nn) vzMnnLoad_(); } catch (eNn) {}   // (V4.818) استثناءات تنبيه الإشعار (562)
   if (!silent || !VZM._llt || Date.now() - VZM._llt > 20000) { VZM._llt = Date.now(); vzMasarLogLoad_(); }
   if (!silent || !VZM._lt || Date.now() - VZM._lt > 60000) { VZM._lt = Date.now(); vzMzLeaseLoad_(function () { if (VZM.agents && VZM.agents.length && document.getElementById('vzMasarBd')) vzMasarRender(); }); }
-  var m2 = !VZM.no2 && localStorage.getItem('v778_off_msame') !== '1', body = { p_limit: 800 };
+  var m2 = !VZM.no2 && localStorage.getItem('v778_off_msame') !== '1', body = { p_limit: 1500 };   // (V4.986) المجموعات بقت 771 ⇒ الحد القديم 800 كان هيقص العدد
   if (m2 && VZM.rh && VZM.rowsOk) body.p_have = VZM.rh;
   var ok = vzMasarRpc_(m2 ? 'masar_list2' : 'masar_list', body, function (res, why) {
     if (m2 && !res && /PGRST202|masar_list2|Could not find/i.test(String(why || ''))) { VZM.no2 = true; vzMasarLoad(silent); return; }
@@ -64424,9 +64433,14 @@ function vzAbsLoad_() {
   vzMasarRpc_('vz_sel_absent', { p: { count: true } }, function (r) { VZ._abs = r && r.ok === true && !r.off ? r : null; vz983Bar_(); if (VZ._abs && document.getElementById('vz983Abs')) document.getElementById('vz983Abs').innerHTML = vzAbsKpi_(); });
 }
 function vzAbsKpi_() { return VZ._abs && +VZ._abs.n && vz983On_('selabs') ? '<button type="button" class="vzm2-kpi vzm2-kw" title="معتمرون مختارون في ملفاتنا وتقرير نسك المكتمل لنفس المجموعة لا يضمهم — اضغط للمراجعة" onclick="vzAbsOpen_()"><span class="vzm2-kl">👤 ليسوا في مجموعاتهم على نسك</span><b>' + (+VZ._abs.n) + '</b></button>' : ''; }
-function vzMasarMissKpi_() { var n = vz983On_('miss') ? (VZM.miss || []).filter(function (x) { return !VZM.ag || x.agentCode === VZM.ag; }).length : 0; return n ? '<button type="button" class="vzm2-kpi" style="background:#b42318;border-color:#b42318;color:#fff" title="لها ملف في البرنامج وغير موجودة على نسك" onclick="var b=document.getElementById(\'vzMasarMissBox\');if(b)b.scrollIntoView({block:\'nearest\'})"><span class="vzm2-kl" style="color:#fff">📛 عندنا وغير موجودة على نسك</span><b style="color:#fff">' + n + '</b></button>' : ''; }
+/* 👥 (V4.986 · طلب المالك 27/12) عدد المعتمرين (حسب نسك) جنب عدد المجموعات في كل بطاقة وفلتر. الإيقاف: localStorage.v986_off_mzpax='1' */
+function vzMzPaxOn_() { try { return localStorage.getItem('v986_off_mzpax') !== '1'; } catch (e) { return true; } }
+function vzMzPax_(list) { var n = 0; (list || []).forEach(function (r) { n += Number(r && r.count) || 0; }); return n; }
+function vzMzPaxK_(list, big) { return !vzMzPaxOn_() ? '<b>' + big + '</b>' : '<span class="vzm2-kn" title="' + big + ' مجموعة · ' + vzMzPax_(list) + ' معتمر"><b>' + big + '</b><small>👥 ' + vzMzPax_(list) + '</small></span>'; }   // رقم البطاقة
+function vzMzPaxT_(list, unit) { return !vzMzPaxOn_() ? String((list || []).length) : (list || []).length + (unit ? ' مجموعة' : '') + ' · ' + vzMzPax_(list) + ' معتمر'; }   // نص الفلاتر
+function vzMasarMissKpi_() { var ml = vz983On_('miss') ? (VZM.miss || []).filter(function (x) { return !VZM.ag || x.agentCode === VZM.ag; }) : [], n = ml.length; return n ? '<button type="button" class="vzm2-kpi" style="background:#b42318;border-color:#b42318;color:#fff" title="لها ملف في البرنامج وغير موجودة على نسك" onclick="var b=document.getElementById(\'vzMasarMissBox\');if(b)b.scrollIntoView({block:\'nearest\'})"><span class="vzm2-kl" style="color:#fff">📛 عندنا وغير موجودة على نسك</span>' + vzMzPaxK_(ml, n).replace('<b>', '<b style="color:#fff">') + '</button>' : ''; }
 /* 👤 (V4.983 · 880) المختارون في ملف وغير موجودين في المجموعة على نسك (تقريرها مكتمل): مراجعة ثم إزالة بموافقة المستخدم + تراجع. الإيقاف: localStorage.v983_off_selabs='1' */
-var VZABS_ = { rows: [], sel: {} };
+var VZABS_ = { rows: [], sel: {}, pf: {}, pfSeq: 0 };
 /* قرار الخادم لكل اسم (نسك هو المصدر): move/remove = دليل مكتمل · review = يراجعه المستخدم */
 var VZABS_WHY_ = { move: '🔀 يُنقل إلى مجموعته الصحيحة', already: '➖ يُزال من هنا (مختار بالفعل في مجموعته الصحيحة)', autolink: 'مجموعته الجديدة لم تُربط برحلة بعد — استخدم الربط بالجوازات', nofile: 'مجموعته الجديدة بلا ملف عندنا', exited: 'خرج من المملكة في مجموعته الأخرى، والملفان ليسا على رحلة واحدة أو الخروج قبل بدايتها — قد تكون عمرة سابقة', similar: 'في مجموعته القديمة اسم مشابه بجواز آخر — غالبًا جواز مجدَّد', listed: 'ظهر بعدها في قائمة مجموعة ثالثة', once: 'سبق تصحيحه تلقائيًا في هذا الملف', edited: 'عُدِّل الملف بعد آخر تقرير كامل من نسك — يُراجع بعد التقرير التالي', acct: 'له حساب عميل بطريقة «بنود» وعدد التأشيرات فيه محسوب من الأسماء — التصحيح يغيّر العدد عند مزامنة الحساب',
   nowhere: 'غير موجود في أي مجموعة على نسك — قد يكون جوازًا مجدَّدًا', trip: 'موجود في مجموعة لرحلة أخرى — قد تكون عمرة سابقة', multi: 'موجود في أكثر من مجموعة على نسك', reentry: 'ملف إعادة دخول — لا يُنقل تلقائيًا', stale: 'تقرير نسك غير حديث أو غير مكتمل', files: 'أكثر من ملف لنفس المجموعة', undone: 'سبق التراجع عن تصحيحه' };
@@ -64437,9 +64451,27 @@ function vzAbsOpen_() {
     if (!r || r.ok !== true) { box.innerHTML = '<div class="alert alert-danger small">❌ ' + vzEsc(/vz_sel_absent|schema/.test(why || '') ? 'ملف 880 لم يُطبَّق بعد' : why || 'خطأ') + '</div>'; return; }
     VZABS_.rows = r.rows || []; VZABS_.sel = {}; VZABS_.dups = r.dups || []; VZABS_.last = r.last || []; VZABS_.auto = !!r.auto; VZABS_.max = +r.maxFiles || 60; VZABS_.can = !!r.canEdit && !!(VZ.can && VZ.can.edit); VZ._abs = { n: r.n, files: r.files, dups: VZABS_.dups.length }; vz983Bar_();
     VZABS_.rows.forEach(function (x, i) { if (vzAbsDef_(x)) VZABS_.sel[i] = 1; });   // للمراجعة/اسم مشابه ⇒ بلا تحديد · له قيد ⇒ محدد عادي (قرار المالك 27/12: الأسماء فقط)
-    vzAbsRender_();
+    vzAbsRender_(); vzAbsPf_();
   });
 }
+/* (V4.986) نفس تصحيح الجواز بتاع نافذة الربط (882) هنا: لكل مجموعة فيها اسم مش لاقيينه ⇒ لو نسك عنده نفس الشخص بجواز تاني، الرقمين جنب بعض + «صحّح الجواز عندنا». مجموعة ورا مجموعة. الإيقاف: v986_off_abspf */
+function vzAbsPfK_(x) { return 'abs:' + String(x.ref || '').replace(/\D/g, '') + '|' + vzPfK_(x.pp); }
+function vzAbsPfOn_() { try { return vzPfOn_() && localStorage.getItem('v986_off_abspf') !== '1'; } catch (e) { return false; } }
+function vzAbsPf_() {
+  var sq = ++VZABS_.pfSeq, by = {}, L = []; VZABS_.pf = {}; if (!vzAbsPfOn_()) return; VZPF_.where = 'abs';
+  VZABS_.rows.forEach(function (x) { var g = String(x.ref || '').replace(/\D/g, ''); if (g && !x.nowG && !by[g]) { by[g] = 1; L.push(g); } });
+  var nx = function () {
+    var g = L.shift(); if (!g || sq !== VZABS_.pfSeq || !document.getElementById('vzAbsBox')) return;
+    vzMasarRpc_('masar_pp_fix', { p: { mode: 'find', group: g } }, function (r) {
+      if (sq !== VZABS_.pfSeq) return; if (r && r.ok === true && r.off) return;
+      ((r && r.rows) || []).forEach(function (c) { c.g = g; var k = vzAbsPfK_({ ref: g, pp: c.old }); if (c.old) (VZABS_.pf[k] = VZABS_.pf[k] || []).push(c); });
+      document.querySelectorAll('#vzAbsBox [data-abspf]').forEach(function (el) { el.innerHTML = vzAbsPfHtml_(el.getAttribute('data-abspf')); });
+      nx();
+    });
+  };
+  nx(); nx();   // اتنين في نفس الوقت بالكتير
+}
+function vzAbsPfHtml_(k) { return (VZABS_.pf[k] || []).map(function (c, i) { return vzPfCard_(c, k, i); }).join(''); }
 function vzAbsDef_(x) { return !x.sim && (x.act === 'move' || x.act === 'remove'); }
 function vzAbsRender_() {
   var box = document.getElementById('vzAbsBox'); if (!box) return; var R = VZABS_.rows, last = '';
@@ -64450,9 +64482,9 @@ function vzAbsRender_() {
     (!R.length ? '<div class="alert alert-success small mt-2 mb-0">✓ كل المختارين موجودون في مجموعاتهم على نسك.</div>' :
     '<div class="table-responsive mt-2" style="max-height:56vh;overflow:auto"><table class="vz-tab" id="vzAbsTbl"><thead><tr><th><input type="checkbox" title="تحديد كل ما دليله مكتمل" onchange="vzAbsAll_(this.checked)"></th><th>المعتمر</th><th>الجواز</th><th>رحلته في الكشف</th><th>موجود الآن على نسك في</th><th>القرار حسب نسك</th></tr></thead><tbody>' +
     R.map(function (x, i) {
-      var hd = x.id !== last ? '<tr style="background:#eef6f3"><td colspan="6"><b dir="ltr">' + vzEsc(x.ref) + '</b> · ' + vzEsc(x.agent) + (x.tripName ? ' · ' + vzEsc(x.tripName) : '') + ' · العدد ' + vzL(x.cnt || 0) + ' · المختارون ' + vzL(x.nsel || 0) + (x.entry ? ' <span class="badge bg-warning text-dark" title="الملف له قيد محاسبي — تُصحَّح الأسماء فقط ولا يتغيّر القيد">🔒 له قيد</span>' : '') + ' <span class="text-muted small">تقرير نسك ' + vzEsc(x.at || '') + '</span> <button type="button" class="vz-btn sm" onclick="vzEditFile(\'' + vzJs(x.id) + '\')">فتح</button></td></tr>' : ''; last = x.id;
+      var hd = x.id !== last ? '<tr style="background:#eef6f3"><td colspan="6"><b dir="ltr">' + vzEsc(x.ref) + '</b> · ' + vzEsc(x.agent) + (x.tripName ? ' · ' + vzEsc(x.tripName) : '') + ' · العدد ' + vzL(x.cnt || 0) + ' · المختارون ' + vzL(x.nsel || 0) + (x.entry ? ' <span class="badge bg-warning text-dark" title="الملف له قيد محاسبي — تُصحَّح الأسماء فقط ولا يتغيّر القيد">🔒 له قيد</span>' : '') + ' <span class="text-muted small">تقرير نسك ' + vzEsc(x.at || '') + '</span> <button type="button" class="vz-btn sm" onclick="vzEditFile(\'' + vzJs(x.id) + '\')">فتح</button>' + (vzAlOn_() && VZABS_.can && /\d{9,}/.test(String(x.ref || '')) ? ' <button type="button" class="vz-btn sm" title="يعرض كل معتمري المجموعة على نسك مع التصحيح والربط" onclick="vzAutoLink_(\'' + vzJs(x.id) + '\')">🧲 الربط بالجوازات</button>' : '') + '</td></tr>' : ''; last = x.id;
       return hd + '<tr><td><input type="checkbox" data-i="' + i + '" ' + (VZABS_.sel[i] ? 'checked ' : '') + (VZABS_.can ? '' : 'disabled ') + 'onchange="VZABS_.sel[' + i + ']=this.checked;vzAbsFt_()"></td><td>' + vzEsc(x.nm || '—') + '</td><td dir="ltr" class="vz-latin">' + vzEsc(x.pp) + '</td><td>' + vzEsc(x.trip || '—') + '</td><td>' + (x.nowG ? '<b dir="ltr">' + vzEsc(x.nowG) + '</b>' + (x.nowHas ? ' <span class="text-success small">✓ مختار فيها</span>' : x.nowId ? '' : ' <span class="text-muted small">بلا ملف عندنا</span>') : '<span class="text-muted">غير موجود في أي مجموعة</span>') + '</td><td class="small">' + (x.act === 'review' ? '<span class="text-muted">🔎 للمراجعة: ' + vzEsc(VZABS_WHY_[x.why] || x.why || '') + '</span><br><span class="text-muted">عند تحديده: ' + (x.mv ? 'يُنقل إلى <b dir="ltr">' + vzEsc(x.to || '') + '</b>' : 'يُزال من هنا فقط') + '</span>' : '<b>' + vzEsc(VZABS_WHY_[x.why] || '') + '</b>') + (x.toEntry ? ' <span title="المجموعة الجديدة لها قيد محاسبي">🔒</span>' : '') +
-        (x.sim ? '<br><span class="text-warning">⚠ في نفس المجموعة اسم مشابه بجواز آخر' + (x.sim !== true ? ' (' + vzEsc(x.sim) + ')' : '') + ' — غالبًا جواز مجدَّد</span>' : '') + '</td></tr>';
+        (x.sim ? '<br><span class="text-warning">⚠ في نفس المجموعة اسم مشابه بجواز آخر' + (x.sim !== true ? ' (' + vzEsc(x.sim) + ')' : '') + ' — غالبًا جواز مجدَّد</span>' : '') + (vzAbsPfOn_() && !x.nowG ? '<div data-abspf="' + vzEsc(vzAbsPfK_(x)) + '">' + vzAbsPfHtml_(vzAbsPfK_(x)) + '</div>' : '') + '</td></tr>';
     }).join('') + '</tbody></table></div>');
   vzAbsFt_();
 }
@@ -64460,7 +64492,7 @@ function vzAbsAll_(on) { VZABS_.sel = {}; if (on) VZABS_.rows.forEach(function (
 function vzAbsPick_() { return VZABS_.rows.filter(function (x, i) { return VZABS_.sel[i]; }); }
 function vzAbsFt_() {
   var ft = document.getElementById('vzAbsFt'); if (!ft) return; var n = vzAbsPick_().length;
-  ft.innerHTML = (VZABS_.can && VZABS_.rows.length ? '<button class="mf-btn pri" id="vzAbsGo" ' + (n ? '' : 'disabled ') + 'onclick="vzAbsGo_()">✔ تصحيح المحدد حسب نسك (' + vzL(n) + ')</button> ' : '') + (VZABS_.batch ? '<button class="mf-btn" id="vzAbsUndo" onclick="vzAbsUndo_()">↩ تراجع عن آخر تصحيح</button>' : '');
+  ft.innerHTML = (VZABS_.can && VZABS_.rows.length ? '<button class="mf-btn pri" id="vzAbsGo" ' + (n ? '' : 'disabled ') + 'onclick="vzAbsGo_()">✔ تصحيح المحدد حسب نسك (' + vzL(n) + ')</button> ' : '') + (VZABS_.batch ? '<button class="mf-btn" id="vzAbsUndo" onclick="vzAbsUndo_()">↩ تراجع عن آخر تصحيح</button>' : '') + (vzAbsPfOn_() ? ' ' + vzPfUndoBtn_() : '');
 }
 function vzAbsGo_() {
   var P = vzAbsPick_(); if (!P.length) return; var by = {}, en = {};
@@ -64484,7 +64516,7 @@ function vzAbsAfter_() { try { vzLoad(true, true); } catch (e) {} vzAbsOpen_(); 
 function vzMasarMissHtml_() {
   var rows = VZM.miss.filter(function (x) { return !VZM.ag || x.agentCode === VZM.ag; }); if (!rows.length) return '';
   var top = vz983On_('miss') && vzm2Act_();
-  return '<div id="vzMasarMissBox" class="' + (top ? 'p-2 border rounded" style="border-color:#b42318 !important;background:#fef3f2;max-height:34vh;overflow:auto"' : 'mt-3 p-2 border rounded" style="border-color:#e0a800 !important;background:#fffbea"') + '><div class="d-flex flex-wrap gap-2 align-items-center mb-1"><b' + (top ? ' style="color:#b42318"' : '') + '>📛 مسجّلة في البرنامج وغير موجودة في مسار (' + rows.length + ')</b>' +
+  return '<div id="vzMasarMissBox" class="' + (top ? 'p-2 border rounded" style="border-color:#b42318 !important;background:#fef3f2;max-height:34vh;overflow:auto"' : 'mt-3 p-2 border rounded" style="border-color:#e0a800 !important;background:#fffbea"') + '><div class="d-flex flex-wrap gap-2 align-items-center mb-1"><b' + (top ? ' style="color:#b42318"' : '') + '>📛 مسجّلة في البرنامج وغير موجودة في مسار (' + vzMzPaxT_(rows, 1) + ')</b>' +
     '<span class="small text-muted">' + (top ? 'مجموعات اختفت من نسك أو لم تظهر في سحب كامل.' : 'المقارنة بعد سحب كامل لكل المجموعات.') + ' «لاحقًا» تخفيها حتى المزامنة الكاملة التالية.</span><span class="ms-auto"></span>' +
     '<button class="vz-btn sm" onclick="vzMasarMissLater()">⏰ لاحقًا (المحدد/الكل)</button>' +
     (VZM.canDel && pm927Can_('visas.grp_del', true) ? '<button class="vz-btn sm" style="color:#b02a37" onclick="vzMasarMissDel()">🗑 حذف المحدد</button>' : '') + '</div>' +
@@ -64623,7 +64655,7 @@ function vzm2SelBar_() {
   var b = document.getElementById('vzm2Sel'); if (!b) return;
   var ap = vzMasarSelNos_('apply').length, op = vzMasarSelNos_('open').length, n = ap + op;
   b.classList.toggle('vzm2-show', n > 0);
-  var t = document.getElementById('vzm2SelT'); if (t) t.textContent = n + ' محددة';
+  var t = document.getElementById('vzm2SelT'); if (t) t.textContent = n + ' محددة' + (vzMzPaxOn_() ? ' · 👥 ' + vzMzPax_(VZM.rows.filter(function (r) { return VZM.sel[r.groupNo] && vzMasarKind_(r); })) + ' معتمر' : '');
   var a = document.getElementById('vzMasarApplyBtn'), o = document.getElementById('vzMasarOpenSelBtn');
   if (a) a.style.display = ap ? '' : 'none'; if (o) o.style.display = op ? '' : 'none';
 }
@@ -64677,8 +64709,8 @@ function vzMasarRender2_() {
   /* (أ) الرأس: الوكلاء + مزامنة الكل + الإعدادات + تحديث */
   var worst = function (list) { return list.some(function (x) { return x.cls === 'bad'; }) ? 'bad' : list.some(function (x) { return x.cls === 'warn'; }) ? 'warn' : 'ok'; };
   var seg = [{ code: '', agent: 'كل الوكلاء' }].concat(VZM.agents).map(function (a) {
-    var dn = VZM.rows.filter(function (r) { return !r.fileId && (!a.code || r.agentCode === a.code); }).length, hc = a.code ? AS[a.code].cls : worst(VZM.agents.map(function (x) { return AS[x.code]; }));
-    return '<button type="button" class="' + (VZM.ag === a.code ? 'vzm2-on' : '') + '" onclick="VZM.ag=' + J(a.code) + ';vzMasarRender()"><span class="vzm2-dot ' + hc + '"></span>' + E(a.agent) + (dn ? '<span class="vzm2-cnt" title="مسودات غير مسجّلة في البرنامج">' + dn + '</span>' : '') + '</button>';
+    var ar = VZM.rows.filter(function (r) { return !a.code || r.agentCode === a.code; }), dn = ar.filter(function (r) { return !r.fileId; }).length, hc = a.code ? AS[a.code].cls : worst(VZM.agents.map(function (x) { return AS[x.code]; }));
+    return '<button type="button" class="' + (VZM.ag === a.code ? 'vzm2-on' : '') + '" onclick="VZM.ag=' + J(a.code) + ';vzMasarRender()"' + (vzMzPaxOn_() ? ' title="' + vzMzPaxT_(ar, 1) + '"' : '') + '><span class="vzm2-dot ' + hc + '"></span>' + E(a.agent) + (vzMzPaxOn_() ? '<small class="vzm2-sgn">👥' + vzMzPax_(ar) + '</small>' : '') + (dn ? '<span class="vzm2-cnt" title="مسودات غير مسجّلة في البرنامج">' + dn + '</span>' : '') + '</button>';
   }).join('');
   var sg = document.getElementById('vzm2Seg'); if (sg && sg.innerHTML !== seg) sg.innerHTML = seg;
   var hact = (VZM.agents.length > 1 && !VZM.ag ? '<button class="vz-btn sm vzm2-wb" title="يطلب المزامنة الفورية من كل الموصلات (يجب أن يكون تبويب مسار مفتوحاً لكل وكيل)" onclick="vzMasarSyncAll()">⚡ مزامنة كل الوكلاء</button>' : '') +
@@ -64706,12 +64738,14 @@ function vzMasarRender2_() {
       (op ? '<div class="vzm2-hdet">' + (K && K.html ? '<div class="vzm2-kinds">' + K.html + '</div>' : '<div class="vzm2-dt">لا توجد حالة أنواع من المتصفح المناوب بعد.</div>') + (adm ? '<div class="vzm2-adm">' + adm + '</div>' : '') + '</div>' : '');
   }).join('') || '<div class="vzm2-hrow text-muted">لا يوجد موصل بعد — أنشئ واحداً من الإعدادات (للمدير).</div>';
   /* (ج) المؤشرات */
-  var drafts = VZM.rows.filter(function (r) { return !r.fileId && inAg(r); }).length, diff = VZM.rows.filter(function (r) { return inAg(r) && vzMasarNeedsUpd_(r); }).length;
+  var agRows = VZM.rows.filter(inAg), drL = agRows.filter(function (r) { return !r.fileId; }), dfL = agRows.filter(vzMasarNeedsUpd_), drafts = drL.length, diff = dfL.length;
+  var opL = agRows.filter(function (r) { return !vzMasarIsDone_(r.status); }), upL = agRows.filter(function (r) { return VZM.upd && VZM.upd[r.groupNo]; }), stL = function (k) { return agRows.filter(function (r) { return (r.status || '') === k; }); };
+  var px = function (l) { return vzMzPaxOn_() ? ' (' + vzMzPaxT_(l, 1) + ')' : ''; }, isRe = function (r) { return /إعادة|اعادة/.test(r.groupType || ''); };
   var by = VZM.by; if (VZM.ag) { by = {}; VZM.rows.forEach(function (r) { if (r.agentCode === VZM.ag) by[r.status || ''] = (by[r.status || ''] || 0) + 1; }); }
-  var kpis = '<button type="button" class="vzm2-kpi vzm2-kw' + (VZM.f === 'draft' ? ' vzm2-on' : '') + '" title="مسودات غير مسجّلة في البرنامج — اضغط للعرض" onclick="VZM.f=VZM.f===\'draft\'?\'all\':\'draft\';VZM.stf=null;vzMasarRender()"><span class="vzm2-kl">📝 مسودات غير مسجّلة</span><b>' + drafts + '</b></button>' +
-    '<button type="button" class="vzm2-kpi vzm2-ke' + (VZM.f === 'diff' ? ' vzm2-on' : '') + '" title="فروق عن مسار (حالة/عدد) — اضغط للعرض" onclick="VZM.f=VZM.f===\'diff\'?\'all\':\'diff\';VZM.stf=null;vzMasarRender()"><span class="vzm2-kl">⚠ فروق عن مسار</span><b>' + diff + '</b></button>' +
+  var kpis = '<button type="button" class="vzm2-kpi vzm2-kw' + (VZM.f === 'draft' ? ' vzm2-on' : '') + '" title="مسودات غير مسجّلة في البرنامج — اضغط للعرض" onclick="VZM.f=VZM.f===\'draft\'?\'all\':\'draft\';VZM.stf=null;vzMasarRender()"><span class="vzm2-kl">📝 مسودات غير مسجّلة</span>' + vzMzPaxK_(drL, drafts) + '</button>' +
+    '<button type="button" class="vzm2-kpi vzm2-ke' + (VZM.f === 'diff' ? ' vzm2-on' : '') + '" title="فروق عن مسار (حالة/عدد) — اضغط للعرض" onclick="VZM.f=VZM.f===\'diff\'?\'all\':\'diff\';VZM.stf=null;vzMasarRender()"><span class="vzm2-kl">⚠ فروق عن مسار</span>' + vzMzPaxK_(dfL, diff) + '</button>' +
     Object.keys(by).sort(function (a, b) { return by[b] - by[a]; }).map(function (k) {
-      return '<button type="button" class="vzm2-kpi' + (VZM.stf === k ? ' vzm2-on' : '') + '" title="اضغط لتصفية المجموعات بهذه الحالة (اضغط ثانية للإلغاء)" onclick="vzMasarStf(' + J(k) + ')"><span class="vzm2-kl"><span class="vzm2-sw ' + vzm2Cls_(k) + '"></span>' + E(k || '—') + '</span><b>' + by[k] + '</b></button>';
+      return '<button type="button" class="vzm2-kpi' + (VZM.stf === k ? ' vzm2-on' : '') + '" title="اضغط لتصفية المجموعات بهذه الحالة (اضغط ثانية للإلغاء)" onclick="vzMasarStf(' + J(k) + ')"><span class="vzm2-kl"><span class="vzm2-sw ' + vzm2Cls_(k) + '"></span>' + E(k || '—') + '</span>' + vzMzPaxK_(stL(k), by[k]) + '</button>';
     }).join('');
   /* (د) الأدوات */
   var vis = vzMasarVis_(), visDiff = vis.filter(vzMasarNeedsUpd_).length, visDraft = vis.filter(function (r) { return !r.fileId; }).length;
@@ -64721,10 +64755,11 @@ function vzMasarRender2_() {
     (vzmColsOn_() ? '<button type="button" onclick="vzmColsReset_()">↺ <span>رجوع لترتيب وعرض الأعمدة الافتراضي</span></button>' : '');
   var tools = '<div class="vzm2-tools"><input class="form-control form-control-sm vzm2-q" placeholder="بحث بأي جزء: رقم/اسم/حالة/رقم الطلب" value="' + E(VZM.q) + '" onchange="VZM.q=this.value;vzMasarRender()">' +
     '<select class="form-select form-select-sm vzm2-s" title="العرض" onchange="VZM.f=this.value;vzMasarRender()">' +
-    [['draft', '📝 مسودات (غير مسجلة في البرنامج) ' + drafts], ['diff', '⚠️ فروق عن مسار (حالة/عدد) ' + diff], ['upd', '✓ حدّثته/فتحته المزامنة (' + (localStorage.getItem('v816_off_mz7') === '1' ? 14 : 7) + ' أيام) ' + Object.keys(VZM.upd || {}).length], ['open', '⏳ غير مكتملة'], ['all', 'الكل']].map(function (o) { return '<option value="' + o[0] + '"' + (VZM.f === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') +
+    [['draft', '📝 مسودات (غير مسجلة في البرنامج)' + (px(drL) || ' ' + drafts)], ['diff', '⚠️ فروق عن مسار (حالة/عدد)' + (px(dfL) || ' ' + diff)], ['upd', '✓ حدّثته/فتحته المزامنة (' + (localStorage.getItem('v816_off_mz7') === '1' ? 14 : 7) + ' أيام)' + (px(upL) || ' ' + Object.keys(VZM.upd || {}).length)], ['open', '⏳ غير مكتملة' + px(opL)], ['all', 'الكل' + px(agRows)]].map(function (o) { return '<option value="' + o[0] + '"' + (VZM.f === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') +
     '</select><select class="form-select form-select-sm vzm2-s" title="نوع المجموعة (من نسك)" onchange="VZM.gt=this.value;vzMasarRender()">' +
-    [['', 'كل الأنواع'], ['visa', 'إصدار تأشيرات'], ['reentry', 'طلب إعادة دخول']].map(function (o) { return '<option value="' + o[0] + '"' + (VZM.gt === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' +
+    [['', 'كل الأنواع'], ['visa', 'إصدار تأشيرات' + px(agRows.filter(function (r) { return !isRe(r); }))], ['reentry', 'طلب إعادة دخول' + px(agRows.filter(isRe))]].map(function (o) { return '<option value="' + o[0] + '"' + (VZM.gt === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' +
     (VZM.stf !== undefined && VZM.stf !== null ? '<span class="vzm2-chip">الحالة: ' + E(VZM.stf || '—') + ' <button type="button" title="إلغاء فلتر الحالة" onclick="VZM.stf=null;vzMasarRender()">✕</button></span>' : '') +
+    (vzMzPaxOn_() ? '<span class="vzm2-chip vzm2-vis" title="مجموع المعروض الآن حسب كل الفلاتر والبحث">المعروض: ' + vzMzPaxT_(vis, 1) + '</span>' : '') +
     '<span class="vzm2-sp"></span>' +
     (vzPcOn_() ? '<button class="vz-btn sm" title="طباعة تأشيرات مجموعة أو رحلة أو عميل محدد، مع ربط المعتمرين بالرحلة والعميل تلقائياً" onclick="vzPrtCenter()">🖨️ طباعة التأشيرات</button>' : '') +
     '<button class="vz-btn sm pri" id="vzMasarApplyAllBtn" title="يحدّث حالة وعدد كل الفروق الظاهرة الآن (حسب التبويب والفلاتر)" onclick="vzMasarApplySel(true)">✔ تحديث كل الفروق (' + visDiff + ')</button>' +
@@ -64757,7 +64792,7 @@ function vzMasarRender2_() {
     '<div class="vzm2-kpis">' + vzMasarMissKpi_() + '<span id="vz983Abs" style="display:contents">' + vzAbsKpi_() + '</span>' + kpis + '</div>' + tools + selbar +
     '<div class="vzm2-wrap" id="vzmWrap"><table class="vzm2-tbl" id="vzmTbl"><thead><tr><th class="vzm2-cb"><input type="checkbox" title="تحديد كل الظاهر (للفتح أو التحديث)" onchange="vzMasarSelAll(this.checked)"></th>' + cols.map(function (c) { return vzMasarTh_(c[0], c[1]); }).join('') + '<th></th></tr></thead><tbody>' +
     (rows.length ? body : '<tr><td colspan="' + ncol + '" class="text-center text-muted p-3">لا شيء هنا</td></tr>') + '</tbody></table></div>' +
-    '<div class="vzm2-hint">↑↓ للتنقل بين الصفوف · مسافة للتحديد · Enter لفتح الملف / فتح كملف' + (vzmColsOn_() ? ' · اضغط رأس العمود للترتيب، واسحبه لنقله، واسحب حافته لتغيير العرض' : '') + ' · يُعرض ' + rows.length + ' من ' + VZM.rows.filter(inAg).length + '</div>' +
+    '<div class="vzm2-hint">↑↓ للتنقل بين الصفوف · مسافة للتحديد · Enter لفتح الملف / فتح كملف' + (vzmColsOn_() ? ' · اضغط رأس العمود للترتيب، واسحبه لنقله، واسحب حافته لتغيير العرض' : '') + ' · يُعرض ' + vzMzPaxT_(rows, 1) + ' من ' + vzMzPaxT_(agRows, 1) + '</div>' +
     (vis.length > 400 ? '<div class="small text-muted">يُعرض أول 400 — استخدم البحث.</div>' : '') + (vz983On_('miss') ? '' : vzMasarMissHtml_()) + '</div>';
   vzm2SelBar_();
 }
@@ -64781,6 +64816,7 @@ function vzm2Css_() {
     '.vzm2-kind.bad{grid-column:span 2;border-color:#fecdca;background:#fef3f2;color:#b42318}.vzm2-ke{flex:1;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.vzm2-kind.warn{border-color:#f6dfa4;background:#fff8e6;color:#8a5a00}' +
     '.vzm2-adm{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px}.vzm2-auto{display:flex;flex-wrap:wrap;gap:14px;align-items:center;padding:6px 12px;background:#fff;border:1px solid #e2eae7;border-radius:12px;font-size:13px}' +
     '.vzm2-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}.vzm2-kpi{display:flex;align-items:center;justify-content:space-between;gap:8px;height:48px;padding:6px 12px;background:#fff;border:1px solid #e2eae7;border-radius:12px;cursor:pointer;text-align:right;font:inherit;color:#1c2b27}' +
+    '.vzm2-kn{display:flex;flex-direction:column;align-items:flex-end;gap:3px}.vzm2-kn small{font-size:12px;font-weight:700;line-height:1;opacity:.8;white-space:nowrap}.vzm2-kpi .vzm2-kn b{font-size:20px}.vzm2-sgn{font-size:11px;font-weight:700;opacity:.8;margin-inline-start:-2px;white-space:nowrap}.vzm2-tools .vzm2-s{max-width:215px}@media (max-width:1500px){#vzm2Seg button{padding-inline:8px;gap:5px}}.vzm2-chip.vzm2-vis{padding:0 10px}' +
     '.vzm2-kpi:hover{border-color:#bcd9ce}.vzm2-kpi b{font-size:22px;line-height:1}.vzm2-kpi.vzm2-on{border-color:#075c46;box-shadow:inset 0 0 0 1px #075c46}.vzm2-kl{font-size:13px;font-weight:700;color:#62756f;display:flex;align-items:center;gap:6px;line-height:1.25}.vzm2-kw b{color:#8a5a00}.vzm2-ke b{color:#b42318}' +
     '.vzm2-sw{width:9px;height:9px;border-radius:3px;display:inline-block;background:#d39a12}.vzm2-sw.ok{background:#2e9e6e}.vzm2-sw.bad{background:#b42318}.vzm2-sw.new{background:#5a77c9}' +
     '.vzm2-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.vzm2-q{flex:1 1 280px;max-width:420px;height:34px;font-size:14px}.vzm2-s{width:auto;height:34px;font-size:13.5px}.vzm2-tools .vz-btn.sm,.vzm2-selbar .vz-btn.sm{padding:5px 12px;font-size:13px}' +
