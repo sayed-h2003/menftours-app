@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V4.974  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V4.975  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -16697,7 +16697,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "4.974";
+var CLIENT_APP_VERSION = "4.975";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -21487,7 +21487,7 @@ function mdRgCard_(r, f) {
   var E = escapeHtml_, pp = mdPpN_(r && r.passport);
   if (!f) return '<div class="md-card"><h6>🕌 ' + E((r && r.name) || pp) + ' <span dir="ltr" class="text-muted small">' + E(pp) + '</span></h6><div class="small text-muted">غير موجود في «تقرير/قائمة المعتمرين» بمسار.</div></div>';
   var fill = r ? mdRgFillVals_(r, MDRG_.c[pp], f) : {}, nFill = Object.keys(fill).length;
-  var cells = MD_FLD_.filter(function (d) { return f[d[0]]; }).map(function (d) { return '<div><b>' + d[1] + ':</b>' + E(f[d[0]]) + '</div>'; });
+  var cells = MD_FLD_.filter(function (d) { return f[d[0]]; }).map(function (d) { return '<div><b>' + d[1] + ':</b>' + E(d[0] === 'status' ? vz975St_(f.status, f.visaStatus) : f[d[0]]) + '</div>'; });
   Object.keys(f.x || {}).forEach(function (h) { cells.push('<div><b>' + E(h) + ':</b>' + E(f.x[h]) + '</div>'); });
   var ours = r ? [['النوع', r.type, fill.type], ['انتهاء الجواز', r.expiryDate, fill.expiryDate], ['تاريخ الميلاد', r.birthDate, fill.birthDate], ['الاسم بالإنجليزية', r.latinName, fill.latinName], ['إصدار الجواز', r.issueDate, fill.issueDate]]
     .map(function (z) { return '<span class="me-3">' + z[0] + ': ' + (z[1] ? '<b>' + E(z[1]) + '</b>' : z[2] ? '<span class="md-fill">' + E(z[2]) + '</span>' : '<span class="text-muted">—</span>') + '</span>'; }).join('') : '';
@@ -21553,11 +21553,11 @@ function rg9Wide_() { return !!RG9_COLS_ON_; }
   if (rg9On_('regflt')) REG_TBL_COLS_.forEach(function (c) { if (c.k === 'masar') delete c.nof; });
 })();
 function rg9A_(r) { var a = MDRG_.c[mdPpN_(r && r.passport)]; return a || null; }
-function rg9StOf_(r) { var a = rg9A_(r); return a ? String(a[5] || a[0] || '') : ''; }
+function rg9StOf_(r) { var a = rg9A_(r); return a ? vz975St_(a[5] || a[0], a[0]) : ''; }
 function rg9Raw_(k, r) {
   var m = RG9_MAP_[k]; if (!m) return '';
   var a = rg9A_(r); if (!a) return '';
-  if (k === 'm_status') return String(a[5] || a[0] || '');
+  if (k === 'm_status') return vz975St_(a[5] || a[0], a[0]);
   var v = a[m[1]];
   if (v && typeof v === 'object') return Object.keys(v).map(function (x) { return x + ': ' + v[x]; }).join(' · ');
   return v == null ? '' : String(v);
@@ -62506,6 +62506,11 @@ function vstBadge_() {
 }
 function vstErrTxt_(e) { return /PGRST202|Could not find|no-pg/.test(String(e || '')) ? 'تتطلب هذه الخاصية تحديث القاعدة (ملف 677) — غير مطبَّق بعد.' : String(e || 'تعذّر التحميل'); }
 /* 🛂 (V4.968 · nusk968 · 874) حالة التأشيرة جاية من «تفاصيل المجموعة» (التقرير لسه بيقول «لم يتم اصدار») ⇒ علامة جنبها · إيقاف: localStorage.v968_off_gdvs='1' */
+/* (V4.975) «حالة المعتمر» من التقرير لسه «لم يتم اصدار…» وتفاصيل المجموعة بتقول «طبعت التأشيرة» ⇒ نعرض حالة التفاصيل · إيقاف: localStorage.v975_off_stgd='1' */
+function vz975St_(st, vst) {
+  st = String(st || ''); vst = String(vst || ''); try { if (localStorage.getItem('v975_off_stgd') === '1') return st; } catch (e) { }
+  return /لم\s*يتم\s*[اإ]صدار/.test(st) && /طبع|طباع|صدرت|تم\s*[اإ]صدار/.test(vst) && !/لم|غير|مرفوض|ملغ|رفض|قيد|جار/.test(vst) ? vst : st;
+}
 function vz968Gd_(on) { try { if (!on || localStorage.getItem('v968_off_gdvs') === '1') return ''; } catch (e) { if (!on) return ''; } return ' <span class="text-muted" style="font-size:10.5px;white-space:nowrap" title="الحالة دي من «تفاصيل المجموعة › قائمة المعتمرين» في مسار — تقرير المعتمرين لسه ما اتحدّثش">(من تفاصيل المجموعة)</span>'; }
 /* جدول المعتمرين متجمّع برحلتنا (العنوان فيه العدد وتاريخ السفر) — نفس أعمدة صف الشاشة + العميل/الشركة/الوكيل/المجموعة · out ⇒ + أعمدة الخروج */
 function vstTable_(rows, cls, pick) {
@@ -62517,7 +62522,7 @@ function vstTable_(rows, cls, pick) {
     ['التأشيرة', function (r) { return '<span class="vz-latin">' + esc(r.vno || '—') + '</span>' + (r.mofa ? '<div class="text-muted vz-latin" style="font-size:10.5px">موفا ' + esc(r.mofa) + '</div>' : ''); }],
     ['حالة التأشيرة', function (r) { return esc(r.vst || '—') + vz968Gd_(r.vgd); }],
     res ? ['الحالة السابقة → الجديدة', function (r) { return '<span class="text-muted">' + esc(r.pst || VST_LBL_[r.prev] || '—') + '</span> → <b style="color:#1d4ed8">' + esc(r.evst || r.st || '—') + '</b>'; }] :
-    ['حالة المعتمر', function (r) { return '<b style="color:' + (r.cls === 'out' || out ? '#15803d' : r.cls === 'abs' ? '#c2410c' : '#b91c1c') + '">' + esc(r.st || VST_LBL_[r.cls] || '—') + '</b>' + (r.prev ? '<div class="text-muted" style="font-size:10.5px">كان: ' + esc(VST_LBL_[r.prev] || r.prev) + '</div>' : ''); }],
+    ['حالة المعتمر', function (r) { return '<b style="color:' + (r.cls === 'out' || out ? '#15803d' : r.cls === 'abs' ? '#c2410c' : '#b91c1c') + '">' + esc(vz975St_(r.st, r.vst) || VST_LBL_[r.cls] || '—') + '</b>' + (r.prev ? '<div class="text-muted" style="font-size:10.5px">كان: ' + esc(VST_LBL_[r.prev] || r.prev) + '</div>' : ''); }],
     ['الدخول', function (r) { return esc((r.entry || '—') + (r.etime ? ' ' + r.etime : '')); }], ['رحلة الوصول', function (r) { return '<span class="vz-latin">' + esc(r.flt || '—') + '</span>'; }],
     ['منفذ الدخول', function (r) { return esc(r.port || '—'); }], ['الإقامة / البرنامج', function (r) { return esc((r.stay || '—') + ' / ' + (r.prog || '—')) + ' يوم'; }],
     ['رقم الحدود', function (r) { return '<span class="vz-latin">' + esc(r.border || '—') + '</span>'; }], ['نوع الدخول', function (r) { return esc(r.vtype || '—'); }],
@@ -64123,7 +64128,7 @@ function vzPplHtml_(res) {
     ((res.fileTrips || []).length ? '<span class="badge bg-info text-dark" title="رحلة ملف التأشيرات المرتبط بالمجموعة">📂 رحلة الملف: ' + E(res.fileTrips.join('، ')) + '</span>' : '') + mdPplNfHead_(trips) + '</div>';
   var tbl = function (rows, cols) { return '<table class="table table-sm small mb-1 vzx-tbl"><thead><tr>' + cols.map(function (c) { return '<th>' + c + '</th>'; }).join('') + '</tr></thead><tbody>' + rows + '</tbody></table>'; };
   var tr = trips.map(function (t) {
-    var rows = (t.people || []).map(function (p) { return '<tr><td>' + E(p.name) + (p.ourName && p.ourName !== p.name ? '<div class="text-muted" style="font-size:10px">في البرنامج: ' + E(p.ourName) + mdPplNfBtn_(p) + '</div>' : '') + xt(p) + '</td><td dir="ltr" class="vz-latin">' + E(p.passport) + '</td><td>' + E(p.client || '') + '</td><td>' + vs(p) + '</td><td>' + E(p.status || '') + '</td></tr>'; }).join('');
+    var rows = (t.people || []).map(function (p) { return '<tr><td>' + E(p.name) + (p.ourName && p.ourName !== p.name ? '<div class="text-muted" style="font-size:10px">في البرنامج: ' + E(p.ourName) + mdPplNfBtn_(p) + '</div>' : '') + xt(p) + '</td><td dir="ltr" class="vz-latin">' + E(p.passport) + '</td><td>' + E(p.client || '') + '</td><td>' + vs(p) + '</td><td>' + E(vz975St_(p.status, p.visaStatus)) + '</td></tr>'; }).join('');
     return '<details open class="mb-2 border rounded p-2"><summary><b>🚌 ' + E(t.trip) + '</b> <span class="badge bg-success">' + (t.people || []).length + '</span></summary>' + tbl(rows, ['الاسم (مسار)', 'الجواز', 'العميل', 'التأشيرة', 'حالة المعتمر']) + '</details>';
   }).join('');
   var ms = miss.length ? '<details open class="mb-2 border border-warning rounded p-2"><summary><b>⚠ غير موجودين في البرنامج</b> <span class="badge bg-warning text-dark">' + miss.length + '</span>' + (vzTripOpenOn_() ? ' <button class="vz-btn sm pri" onclick="event.preventDefault();vzTripOpenFromPpl_()" title="يفتح رحلة جديدة باسم المجموعة بهؤلاء المعتمرين ويربط المجموعة بها">➕ فتح رحلة لهؤلاء</button>' : '') + ' <span class="small text-muted">— غير مسجّلين في رحلاتنا أو رقم جوازهم مختلف؛ الاقتراحات بالاسم من رحلات نفس المجموعة</span></summary>' +
@@ -88876,7 +88881,7 @@ function txpWsHtml_() {
   if (!W) return h + '<div class="alert alert-light border">' + T('بيانات المنصة (المطالبات وحالة السداد والرصيد والإشعارات والاشتراكات) بتظهر هنا بعد «🔍 تحديث من المواقع».', 'The portal data appears here after «🔍 Refresh».') + (Wp && Wp.login ? ' <span class="text-danger">' + E(Wp.login.st || '') + '</span>' : '') + '</div>';
   var c = A.claims || {}, bal = A.balance || {}, nt = A.notifications || {}, sb = A.subscriptions || {}, card = function (t, v, cls) { return '<div class="border rounded p-2 text-center" style="min-width:130px"><div class="small text-muted">' + t + '</div><div class="fw-bold ' + (cls || '') + '" dir="ltr">' + v + '</div></div>'; };
   var bs = bal.sums ? Object.keys(bal.sums)[0] : '', nd = sb.next_end ? Math.round((Date.parse(sb.next_end) - Date.now()) / 864e5) : null;
-  h += '<div class="d-flex flex-wrap gap-2 mb-2">' + card(T('المطالبات', 'Claims'), txpN_(c.n || 0)) + card(T('غير مسدد', 'Unpaid'), txpN_(c.unpaid || 0), c.unpaid ? 'text-danger' : 'text-success') +
+  h += '<div class="d-flex flex-wrap gap-2 mb-2">' + card(T('المطالبات', 'Claims'), A.claims ? txpN_(c.n || 0) : '—') + card(T('غير مسدد', 'Unpaid'), A.claims ? txpN_(c.unpaid || 0) : '—', !A.claims ? 'text-muted' : c.unpaid ? 'text-danger' : 'text-success') +
     card(T('إجمالي المطالبات', 'Claims total'), txpN_(c.sums && c.sums.amount)) + card(T('المسدد', 'Paid'), txpN_(c.sums && c.sums.paid)) + (bs ? card(T('رصيد الممول', 'Balance'), txpN_(bal.sums[bs])) : '') +
     card(T('إشعارات غير مقروءة', 'Unread notifications'), txpN_(nt.unread || 0), nt.unread ? 'text-warning' : '') + (sb.next_end ? card(T('أقرب انتهاء اشتراك', 'Next subscription end'), E(sb.next_end) + ' (' + nd + T(' يوم', ' d') + ')', nd != null && nd < 30 ? 'text-danger' : '') : '') + '</div>';
   if ((c.list || []).length) h += '<h6 class="fw-bold mt-2">' + T('المطالبات وحالة السداد', 'Claims and payment status') + ' <small class="text-muted fw-normal">' + T('(رقم المطالبة بآخر 4 أرقام — الكامل على الموقع)', '(claim no. last 4 digits)') + '</small></h6><div class="table-responsive"><table class="table table-sm table-bordered small" id="txpClaims"><thead class="table-light"><tr><th>' + T('رقم المطالبة', 'Claim') + '</th><th>' + T('نوع الضريبة', 'Tax type') + '</th><th>' + T('الفترة', 'Period') + '</th><th>' + T('المبلغ', 'Amount') + '</th><th>' + T('المسدد', 'Paid') + '</th><th>' + T('حالة السداد', 'Status') + '</th><th>' + T('الاستحقاق', 'Due') + '</th></tr></thead><tbody>' +
@@ -88940,7 +88945,7 @@ function txpDeclEnsure_() {
   if (!txpPdOn_() || !/^\d{9}$/.test(TXP.co)) return; var k = txpDeclKey_();
   if (!TXP.list[TXP.co] && !TXP.listBusy) { TXP.listBusy = 1; einvRpc_('pay_decl_list', { p_rin: TXP.co }).then(function (j) { TXP.listBusy = 0; if (j && j.ok) TXP.lmeta[TXP.co] = j; TXP.list[TXP.co] = j && j.ok ? j.list || [] : { err: j && /pay_decl_list|PGRST202|Could not find/.test(j.err || '') ? 'ملف القاعدة 863 غير مطبَّق بعد' : einvErrTxt_(j) }; txpDraw_(); }); }
   if (TXP.rk !== k && !TXP.declBusy) { TXP.declBusy = 1; einvRpc_('pay_decl_get', { p_rin: TXP.co, p_ym: TXP.ym }).then(function (j) { TXP.declBusy = 0; if (txpDeclKey_() !== k) return; TXP.rk = k; TXP.dirty = false; TXP.pv = null;
-    if (j && j.ok) { TXP.rows = j.none ? [] : (j.rows || []); TXP.src = j.src || 'manual'; TXP.dmeta = j; TXP.declErr = ''; TXP.disb = j.disb || ''; } else { TXP.rows = []; TXP.declErr = j && /pay_decl_get|PGRST202|Could not find/.test(j.err || '') ? 'ملف القاعدة 863 غير مطبَّق بعد' : einvErrTxt_(j); } txpDraw_(); }); }
+    if (j && j.ok) { TXP.rows = j.none ? [] : (j.rows || []); TXP.src = j.src || 'manual'; TXP.dmeta = j; TXP.declErr = ''; TXP.disb = j.disb || (j.st === 'submitted' ? '' : txpDisbDef_()); } else { TXP.rows = []; TXP.declErr = j && /pay_decl_get|PGRST202|Could not find/.test(j.err || '') ? 'ملف القاعدة 863 غير مطبَّق بعد' : einvErrTxt_(j); } txpDraw_(); }); }
 }
 function txpNumStr_(v) { return String(v == null ? '' : v).replace(/[٠-٩]/g, function (d) { return '٠١٢٣٤٥٦٧٨٩'.indexOf(d); }).replace(/٫/g, '.').replace(/[,٬]/g, '').trim(); }
 function txpNumBad_(v) { var x = txpNumStr_(v); return x !== '' && !/^-?\d{1,12}(\.\d+)?$/.test(x); }   /* (مراجعة 863) خانة رقمية مش رقم ⇒ حمرا ومانعة (مش صفر بصمت) — نفس قاعدة _pay_decl_norm */
@@ -89065,24 +89070,25 @@ function txpUpTot_(x, html) {
 }
 function txpSendHtml_(t) {
   var T = einvT_, E = einvE_, P = TXP.pv && TXP.pv.ym === TXP.ym && TXP.pv.rin === TXP.co ? TXP.pv : null, blk = [];
-  if (!t.n) blk.push(T('الإقرار فاضي', 'Empty declaration')); if (t.bad) blk.push(t.bad + T(' رقم قومي مش 14 رقم', ' IDs are not 14 digits')); if (t.dup) blk.push(t.dup + T(' رقم قومي متكرر', ' duplicate IDs')); if (t.noname) blk.push(t.noname + T(' موظف من غير اسم', ' without a name')); if (t.badnum) blk.push(t.badnum + T(' صف فيه خانة رقمية مش رقم', ' rows with a non-numeric cell')); if (t.badcode) blk.push(t.badcode + T(' صف فيه كود مش في القالب الرسمي', ' rows with an unknown code')); if (TXP.dirty) blk.push(T('احفظ التعديلات الأول', 'Save the changes first'));
+  if (!t.n) blk.push(T('الإقرار فاضي', 'Empty declaration')); if (t.bad) blk.push(t.bad + T(' رقم قومي مش 14 رقم', ' IDs are not 14 digits')); if (t.dup) blk.push(t.dup + T(' رقم قومي متكرر', ' duplicate IDs')); if (t.noname) blk.push(t.noname + T(' موظف من غير اسم', ' without a name')); if (t.badnum) blk.push(t.badnum + T(' صف فيه خانة رقمية مش رقم', ' rows with a non-numeric cell')); if (t.badcode) blk.push(t.badcode + T(' صف فيه كود مش في القالب الرسمي', ' rows with an unknown code')); if (txpDisbDef_() && !TXP.disb) blk.push(T('اختار «نوع الصرفية»', 'Choose the disbursement type')); if (TXP.dirty) blk.push(T('احفظ التعديلات الأول', 'Save the changes first'));
   var h = '<div class="border rounded p-2 mt-2" id="txpPd"><b>📤 ' + T('رفع الإقرار كمسودة على منظومة المرتبات', 'Upload as a draft to the payroll system') + '</b> <span class="text-muted small">' + T('— يدخل بحساب الشركة، يفتح نموذج U001 للشهر، يملأ جدول العاملين من الإقرار المحفوظ، ويضغط «احتساب» ثم «حفظ المسودة» بس — ما بيقدّمش ولا بيوقّع ولا بيدفع. «تقديم» خطوتك على الموقع.', '— draft only') + '</span>' +
     '<div class="d-flex flex-wrap gap-2 align-items-center mt-1"><button type="button" class="btn btn-sm btn-outline-secondary" id="txpPv" onclick="txpPreview_()"' + (blk.length || TXP.busy ? ' disabled' : '') + '>👁 ' + T('معاينة', 'Preview') + '</button>' +
     '<button type="button" class="btn btn-sm btn-primary" id="txpSend" onclick="txpSend_()"' + (blk.length || TXP.busy || !P || !P.ok || P.on === false ? ' disabled' : '') + '>📤 ' + T('ارفع كمسودة', 'Upload as draft') + '</button>' + (TXP.busy && TXP.msg ? '<span class="einv-mut">⏳ ' + E(TXP.msg) + '</span>' : '') + '</div>';
   if (blk.length) h += '<div class="text-danger small mt-1">⛔ ' + blk.map(E).join(' · ') + '</div>';
   if (P) { if (!P.ok) h += '<div class="text-danger small mt-1">' + E(P.err_txt || P.err || '') + '</div>';
-    else { var x = P.totals || {}; h += '<div class="small mt-1">' + T('هيترفع: ', 'Will upload: ') + '<b>' + (x.n || 0) + '</b>' + T(' موظف', ' emp.') + txpUpTot_(x, true) + ' · ' + T('الفترة ', 'period ') + '<span dir="ltr">' + E(P.period_id) + '</span></div>' +
+    else { var x = P.totals || {}; h += '<div class="small mt-1">' + T('هيترفع: ', 'Will upload: ') + '<b>' + (x.n || 0) + '</b>' + T(' موظف', ' emp.') + txpUpTot_(x, true) + ' · ' + T('الفترة ', 'period ') + '<span dir="ltr">' + E(P.period_id) + '</span>' + (P.disb ? ' · ' + T('نوع الصرفية ', 'type ') + '<b>' + E(P.disb) + '</b> ✓' : '') + '</div>' +
       ((P.warn || []).length ? '<ul class="text-warning small mb-0 ps-3">' + P.warn.map(function (w) { return '<li>' + E(w) + '</li>'; }).join('') + '</ul>' : '') + (P.on === false ? '<div class="text-danger small">' + T('الرفع موقوف من الإعدادات (المفتاح pay_draft) — المعاينة بس.', 'Upload is switched off (pay_draft) — preview only.') + '</div>' : ''); } }
   if (TXP.job && typeof einvPdResHtml_ === 'function') h += einvPdResHtml_(TXP.job, TXP.rep);
   return h + '</div>';
 }
 function txpPreview_() {
   if (TXP.busy || TXP.dirty) return; var ym = TXP.ym, rin = TXP.co, b = document.getElementById('txpPv'); if (b) b.disabled = true;
-  einvRpc_('vat_paydraft_req', { p: { rin: rin, ym: ym, preview: true } }).then(function (j) { TXP.pv = j && j.ok ? j : { ok: false, err: j && j.err, err_txt: txpPdErr_(j) }; TXP.pv.ym = ym; TXP.pv.rin = rin; txpDraw_(); });
+  txpDisbEnsure_(function (okD) { if (!okD || TXP.ym !== ym || TXP.co !== rin) return;
+  einvRpc_('vat_paydraft_req', { p: { rin: rin, ym: ym, preview: true } }).then(function (j) { TXP.pv = j && j.ok ? j : { ok: false, err: j && j.err, err_txt: txpPdErr_(j) }; TXP.pv.ym = ym; TXP.pv.rin = rin; txpDraw_(); }); });
 }
 function txpSend_() {
   var P = TXP.pv; if (TXP.busy || TXP.dirty || !P || !P.ok || P.ym !== TXP.ym) return; var t = P.totals || {}, co = (txpCoList_().filter(function (c) { return c.rin === TXP.co; })[0] || {});
-  if (!confirm('رفع إقرار المرتبات لشهر ' + TXP.ym + ' لـ ' + (co.nm || TXP.co) + ' كمسودة؟\n\n' + t.n + ' موظف' + txpUpTot_(t) + '\n\nيدخل البرنامج على موقع الإقرارات ثم منظومة المرتبات، يفتح نموذج الشهر، يملأ جدول العاملين، ويضغط «احتساب» ثم «حفظ المسودة» — وبس.\n⚠ لن يُقدَّم الإقرار. المراجعة و«تقديم» خطوتك على الموقع.')) return;
+  if (!confirm('رفع إقرار المرتبات لشهر ' + TXP.ym + ' لـ ' + (co.nm || TXP.co) + ' كمسودة؟\n\n' + t.n + ' موظف' + txpUpTot_(t) + (P.disb ? ' · نوع الصرفية: ' + P.disb : '') + '\n\nيدخل البرنامج على موقع الإقرارات ثم منظومة المرتبات، يفتح نموذج الشهر، يملأ جدول العاملين، ويضغط «احتساب» ثم «حفظ المسودة» — وبس.\n⚠ لن يُقدَّم الإقرار. المراجعة و«تقديم» خطوتك على الموقع.')) return;
   var rin = TXP.co; TXP.busy = true; TXP.job = null; TXP.rep = null; TXP.msg = 'جارٍ الطلب…'; txpDraw_();
   var done = function (m) { TXP.busy = false; TXP.msg = ''; if (m) _showPopup(m, 'error'); txpDraw_(); };
   einvRpc_('vat_paydraft_req', { p: { rin: rin, ym: TXP.ym } }).then(function (j) {
@@ -89123,6 +89129,18 @@ function txpCodeOf_(k) { var c = txpSK_(k); return c && TXP_SC_CODES_[c[0]] ? c[
 function txpCodeOk_(k, v) { var code = txpCodeOf_(k); if (!code) return true; var x = txpSiteVal_('c2', v); return x === '' || TXP_SC_CODES_[code].some(function (o) { return o[0] === x; }); }
 function txpCodeTxt_(k, v) { var code = txpCodeOf_(k); if (!code) return ''; var x = txpSiteVal_('c2', v), o = TXP_SC_CODES_[code].filter(function (o) { return o[0] === x; })[0]; return o ? x + (o[1] ? ' — ' + o[1] : '') : ''; }
 var TXP_SC_W_ = { ins: 'مؤمَّن عليه (01) من غير رقم تأميني أو تاريخ التحاق', pass: 'أجنبي من غير رقم جواز سفر', ph: 'التليفون مش 11 رقم بيبدأ 01', code: 'كود مش خانتين', date: 'تاريخ مش بشكل yyyymmdd', days: 'مدة العمل برّه 1–30 يوم', rin: 'المعاملة الضريبية 02: رقم التسجيل الضريبي لجهة العمل الأصلية لازم 9 أرقام', badcode: 'كود مش في قايمة القالب الرسمي', chk: 'رقم التحقق (آخر رقم) مش مطابق للحساب المعروف — راجعه (ممكن يكون سليم)' };
+// (V4.975 · طلب المالك) «نوع الصرفية» الافتراضي = صرفية أساسية · بيتسجّل في الإقرار قبل المعاينة/الرفع لو مش مسجّل · إيقاف: localStorage.v975_off_disb='1'
+function txpDisbDef_() { try { if (localStorage.getItem('v975_off_disb') === '1') return ''; } catch (e) { } return txpSiteOn_() ? 'صرفية أساسية' : ''; }
+function txpDisbSaved_() { return String((TXP.dmeta && TXP.dmeta.disb) || ''); }
+function txpDisbEnsure_(cb) {   // cb(true) ⇒ النوع مسجّل في القاعدة
+  if (!txpSiteOn_() || !txpDisbDef_() || (TXP.disb && txpDisbSaved_() === TXP.disb)) return cb(true);
+  var k = txpDeclKey_(), v = TXP.disb || txpDisbDef_(); TXP.busy = true;
+  einvRpc_('pay_decl_save', { p: { rin: TXP.co, ym: TXP.ym, rows: TXP.rows || [], src: TXP.src || 'manual', disb: v } }).then(function (j) {
+    TXP.busy = false; if (txpDeclKey_() !== k) return;
+    if (!j || !j.ok) { _showPopup('تعذّر تسجيل نوع الصرفية: ' + txpSaveErr_(j), 'error'); txpDraw_(); return cb(false); }
+    TXP.disb = v; TXP.dmeta = Object.assign({}, TXP.dmeta, { disb: v }); delete TXP.list[TXP.co]; showToast('✓ اتسجّل نوع الصرفية: ' + v); cb(true);
+  });
+}
 function txpSiteOn_() { try { if (localStorage.getItem('v966_off_paysite') === '1') return false; } catch (e) { } return !!(TXP.meta && TXP.meta.site_on === true); }
 function txpSK_(k) { for (var i = 0; i < TXP_SC_.length; i++) if (TXP_SC_[i][2] === k) return TXP_SC_[i]; return null; }
 function txpSiteNum_(t) { return t === 'n' || t === 'i'; }
@@ -89209,16 +89227,33 @@ function txpVisCols_() {
   (TXP.rows || []).forEach(function (r) { Object.keys(r).forEach(function (k) { if (r[k] !== '' && r[k] != null) has[k] = 1; }); });
   return TXP_SC_.filter(function (c) { return has[c[2]]; });
 }
+// (V4.975 · طلب المالك) حالة إقرار الشهر من الموقع نفسه (قايمة النماذج في آخر «تحديث من المواقع») وبتتحفظ لوحدها بدل «تعليم يدوي» · إيقاف: localStorage.v975_off_sitest='1'
+function txpSiteF_(ym) {
+  try { if (localStorage.getItem('v975_off_sitest') === '1') return null; } catch (e) { }
+  var R = txpExRep_(), P = R && R.explore && R.explore.portals && R.explore.portals.pay, g = P && P.deep && P.deep.agg, pid = String(ym || '').slice(5) + String(ym || '').slice(2, 4);
+  var L = ((g && g.forms && g.forms.list) || []).filter(function (f) { return f.type === 'U001' && f.period === pid; }); if (!L.length) return null;
+  return L.filter(function (f) { return /SUBMIT/i.test(f.status || ''); })[0] || L[0];
+}
+function txpSiteSub_(ym) { var f = txpSiteF_(ym); return !!(f && /SUBMIT/i.test(f.status || '')); }
+function txpAutoSt_() {   // الموقع بيقول «تم التقديم» وعندنا لسه مسودة ⇒ تتسجّل مرة واحدة (الدالة ما بتكتبش لو مفيش تغيير)
+  var Ls = TXP.list[TXP.co], rin = TXP.co; if (!Array.isArray(Ls) || !txpSiteOn_()) return; TXP.auSt = TXP.auSt || {};
+  Ls.filter(function (x) { return x.st !== 'submitted' && !TXP.auSt[rin + x.ym] && txpSiteSub_(x.ym); }).slice(0, 12).forEach(function (x) {
+    TXP.auSt[rin + x.ym] = 1;
+    einvRpc_('pay_decl_mark', { p: { rin: rin, ym: x.ym, st: 'submitted' } }).then(function (j) { if (!j || !j.ok) return; x.st = 'submitted'; if (TXP.co === rin && TXP.ym === x.ym && TXP.dmeta && TXP.rk === txpDeclKey_()) TXP.dmeta.st = 'submitted'; if (TXP.co === rin && TXP.tab === 'pay' && !TXP.busy && !TXP.dirty && !TXP.imp) txpDraw_(); });
+  });
+}
 function txpMonthSt_(x) {   // الحالة: تم التقديم يدوياً · مقدَّم (الموقع) · محفوظ على الموقع · مسودة في البرنامج
   var T = einvT_, R = txpExRep_(), g = R && R.explore && R.explore.portals && R.explore.portals.pay && R.explore.portals.pay.deep && R.explore.portals.pay.deep.agg, pid = x.ym.slice(5) + x.ym.slice(2, 4);
   var sub = g && g.forms && (g.forms.list || []).some(function (f) { return f.type === 'U001' && f.period === pid && /SUBMIT/i.test(f.status || ''); });
+  var sf = txpSiteF_(x.ym); if (sf && /SUBMIT/i.test(sf.status || '')) return ['✅', T('مقدَّم على الموقع', 'Submitted on the site') + (sf.recv ? ' · ' + sf.recv : ''), 'bg-success'];
+  if (sf && /DRAFT/i.test(sf.status || '') && x.st !== 'submitted') return ['☁', T('مسودة على الموقع', 'Draft on the site'), 'bg-info text-dark'];
   if (x.st === 'submitted') return ['✅', T('تم التقديم يدوياً', 'Submitted (manual)'), 'bg-success'];
   if (sub) return ['✅', T('مقدَّم على الموقع (آخر استكشاف)', 'Submitted on the site'), 'bg-success'];
   if (x.job && x.job.status === 'done' && x.job.result === 'draft_saved') return ['☁', T('محفوظ مسودة على الموقع', 'Draft saved on the site'), 'bg-info text-dark'];
   return ['📝', T('مسودة في البرنامج', 'Draft in the program'), 'bg-light text-dark border'];
 }
 function txpPayHtmlS_() {
-  var T = einvT_, E = einvE_, h = txpExBar_(true), k = txpDeclKey_(), Ls = TXP.list[TXP.co], rows = TXP.rk === k ? TXP.rows || [] : null, dm = TXP.dmeta || {};
+  txpAutoSt_(); var T = einvT_, E = einvE_, h = txpExBar_(true), k = txpDeclKey_(), Ls = TXP.list[TXP.co], rows = TXP.rk === k ? TXP.rows || [] : null, dm = TXP.dmeta || {};
   h += '<div class="alert alert-light border small py-1 mb-2">' + T('إقرار المرتبات الشهري (U001) <b>بقالب الموقع نفسه</b> (95 عمود بأكواد EI/DTE…): استورد من شيت التجهيز أو ملف الرفع أو ملف «تنزيل البيانات المحفوظة» من الموقع، أو اكتب في الجدول ⇒ راجع ⇒ احفظ ⇒ «CSV للموقع» أو «ارفع كمسودة». البرنامج بيحفظ <b>مسودة بس</b> — المراجعة و«تقديم» خطوتك.', 'Monthly payroll form (U001) in the site template. Draft only.') + '</div>';
   h += '<div class="d-flex flex-wrap gap-2 align-items-end mb-2"><label class="small">' + T('الشهر', 'Month') + '<input type="month" class="form-control form-control-sm" id="txpYm" value="' + E(TXP.ym) + '" onchange="txpSetYm_(this.value)"' + (TXP.busy ? ' disabled' : '') + '></label>' +
     '<label class="btn btn-sm btn-outline-primary mb-0" title="' + T('شيت التجهيز (xlsx) · ملف الرفع CSV · ملف التنزيل من الموقع · قالب البرنامج', 'Preparation xlsx · upload CSV · site download · our template') + '">⬆ ' + T('استيراد (Excel / CSV)', 'Import (Excel / CSV)') + '<input type="file" id="txpFile" accept=".xlsx,.xls,.csv" hidden onchange="txpImpIn_(this)"></label>' +
@@ -89245,7 +89280,7 @@ function txpPayHtmlS_() {
     '<label class="small mb-0"><input type="checkbox" id="txpAllCols"' + (TXP.allCols ? ' checked' : '') + ' onchange="TXP.allCols=this.checked;txpDraw_()"> ' + T('كل أعمدة الموقع (95)', 'All 95 site columns') + ' <span class="text-muted">(' + cols.length + ')</span></label>' +
     '<button type="button" class="btn btn-sm btn-success" id="txpSave" onclick="txpSave_()"' + (TXP.dirty && !TXP.busy ? '' : ' disabled') + '>💾 ' + T('حفظ', 'Save') + '</button>' +
     (TXP.dirty ? '<button type="button" class="btn btn-sm btn-outline-danger" onclick="TXP.rk=\'\';TXP.dirty=false;txpDraw_()">↶ ' + T('تجاهل التعديلات', 'Discard') + '</button>' : '') +
-    (cur && !TXP.dirty ? (cur.st === 'submitted' ? '<button type="button" class="btn btn-sm btn-outline-secondary" id="txpMark" onclick="txpMark_(\'draft\')">↶ ' + T('رجوع لمسودة', 'Back to draft') + '</button>' : '<button type="button" class="btn btn-sm btn-outline-success" id="txpMark" onclick="txpMark_(\'submitted\')">✅ ' + T('تعليم: تم التقديم يدوياً', 'Mark: submitted manually') + '</button>') : '') + '</div>';
+    (cur && !TXP.dirty ? (txpSiteSub_(TXP.ym) ? '<span class="badge bg-success" id="txpSiteSt">✅ ' + T('مقدَّم على الموقع', 'Submitted on the site') + ' ' + E(txpSiteF_(TXP.ym).recv || '') + '</span>' : cur.st === 'submitted' ? '<button type="button" class="btn btn-sm btn-outline-secondary" id="txpMark" onclick="txpMark_(\'draft\')">↶ ' + T('رجوع لمسودة', 'Back to draft') + '</button>' : '<button type="button" class="btn btn-sm btn-outline-success" id="txpMark" onclick="txpMark_(\'submitted\')">✅ ' + T('تعليم: تم التقديم يدوياً', 'Mark: submitted manually') + '</button>') : '') + '</div>';
   h += '<div class="table-responsive" style="max-height:60vh;overflow:auto"><table class="table table-sm table-bordered small mb-1" id="txpGrid" data-site="1"><thead class="table-light" style="position:sticky;top:0;z-index:1"><tr><th>#</th>' + cols.map(function (c) { return '<th title="' + E(c[0]) + '">' + E(c[1]) + '<div class="text-muted fw-normal" dir="ltr" style="font-size:10px">' + E(c[0]) + '</div></th>'; }).join('') + '<th></th></tr></thead><tbody>' +
     rows.map(function (r, i) { var b = txpRowBadS_(r, t.dupMap), w = txpRowW_(r); return '<tr data-i="' + i + '"><td class="text-muted">' + (i + 1) + '</td>' + cols.map(function (c) { return txpCellS_(c, r, b, w); }).join('') + '<td><button type="button" class="btn btn-sm btn-link text-danger p-0" title="' + T('حذف الصف', 'Delete row') + '" onclick="txpDelRow_(' + i + ')">✖</button></td></tr>'; }).join('') +
     '</tbody><tfoot class="table-light fw-bold" id="txpFoot">' + txpFootS_(t, cols) + '</tfoot></table></div>';
@@ -89472,7 +89507,7 @@ function txpHero2_(L) {
   var un = cl.sums && cl.sums.amount != null ? Math.round(((Number(cl.sums.amount) || 0) - (Number(cl.sums.paid) || 0)) * 100) / 100 : null, bs = bal.sums ? Object.keys(bal.sums)[0] : '', nd = sb.next_end ? Math.round((Date.parse(sb.next_end) - Date.now()) / 864e5) : null;
   var vs = txpVjSt2_(), pc = txpPayCur_(), ps = pc ? txpMonthSt_(pc) : null;
   var k = function (cls, t, v) { return '<div class="t2-kpi ' + cls + '"><small>' + t + '</small><b>' + v + '</b></div>'; };
-  h += '<div class="t2-kpis">' + k(cl.unpaid ? 'red' : '', T('مطالبات غير مسددة', 'Unpaid claims'), g.W ? '<span dir="ltr">' + txpN_(cl.unpaid || 0) + '</span>' + (un ? ' · <span dir="ltr">' + txpN_(un) + '</span>' : '') : '—') +
+  h += '<div class="t2-kpis">' + k(cl.unpaid ? 'red' : '', T('مطالبات غير مسددة', 'Unpaid claims'), g.W && A.claims ? '<span dir="ltr">' + txpN_(cl.unpaid || 0) + '</span>' + (un ? ' · <span dir="ltr">' + txpN_(un) + '</span>' : '') : '—') +
     k('', T('رصيد الممول', 'Balance'), bs ? '<span dir="ltr">' + txpN_(bal.sums[bs]) + '</span>' : '—') +
     k(vs[0] === 'ok' ? 'gold' : vs[0] === 'bad' ? 'red' : '', T('إقرار القيمة المضافة ', 'VAT return ') + '<span dir="ltr">' + txpMy2_(TXP.ym) + '</span>', E(vs[1])) +
     k('', T('إقرار المرتبات ', 'Payroll form ') + '<span dir="ltr">' + txpMy2_(TXP.ym) + '</span>', pc ? '<span title="' + E(ps[1]) + '">' + ps[0] + ' ' + pc.n + T(' موظف · ', ' emp. · ') + E(ps[1]) + '</span>' : T('لا يوجد', 'None')) +
@@ -89485,7 +89520,7 @@ function txpSites2_(tabs) {
   var cred = c && c.cred != null ? txpTag2_(c.cred ? 'ok' : 'bad', '<i class="t2-dot' + (c.cred ? '' : ' x') + '"></i>' + (c.cred ? T('بيانات الدخول محفوظة', 'Login saved') : T('لا توجد بيانات دخول', 'No login'))) : '';
   var vs = txpVjSt2_(), obl = txpPdObl_(), pc = txpPayCur_();
   var M = {
-    ws: ['🏛', T('منصة بوابة الممول', 'Taxpayer portal'), '<span dir="ltr">workspace.eta.gov.eg</span>', conn(P.ws), g.W ? (cl.unpaid ? txpTag2_('bad', txpN_(cl.unpaid) + T(' غير مسدد', ' unpaid')) : txpTag2_('ok', T('لا مطالبات مستحقة', 'No due claims'))) : ''],
+    ws: ['🏛', T('منصة بوابة الممول', 'Taxpayer portal'), '<span dir="ltr">workspace.eta.gov.eg</span>', conn(P.ws), g.W ? (!g.A.claims ? txpTag2_('run', T('المطالبات لم تُقرأ بعد', 'Claims not read yet')) : cl.unpaid ? txpTag2_('bad', txpN_(cl.unpaid) + T(' غير مسدد', ' unpaid')) : txpTag2_('ok', T('لا مطالبات مستحقة', 'No due claims'))) : ''],
     ret: ['🧾', T('الخدمات الضريبية — الإقرارات', 'Tax services — returns'), T('إقرار القيمة المضافة · نموذج 10', 'VAT return · form 10'), cred, vs[1] !== '—' ? txpTag2_(vs[0] === 'ok' ? 'gold' : vs[0], E(vs[1])) : ''],
     pay: ['👥', T('منظومة توحيد احتساب ضريبة المرتبات', 'Unified payroll tax system'), T('إقرار المرتبات الشهري · U001', 'Monthly payroll form · U001'), conn(P.pay), obl ? (obl.length ? txpTag2_(obl.some(function (o) { return o.overdue; }) ? 'bad' : 'run', obl.length + T(' التزام غير مقدَّم', ' unfiled')) : txpTag2_('ok', T('لا التزامات مفتوحة', 'No open obligations'))) : pc ? txpTag2_('', E(txpMonthSt_(pc)[1])) : '']
   };
@@ -89510,8 +89545,9 @@ function txpWs2_() {
   if (!W) return h + '<div class="vu-slim">' + T('بيانات المنصة (المطالبات وحالة السداد والرصيد والإشعارات والاشتراكات) بتظهر هنا بعد أول استكشاف للشركة.', 'The portal data appears here after the first exploration.') + (Wp && Wp.login ? ' <span class="text-danger">' + E(Wp.login.st || '') + '</span>' : '') + '</div>';
   var c = A.claims || {}, bal = A.balance || {}, nt = A.notifications || {}, sb = A.subscriptions || {}, bs = bal.sums ? Object.keys(bal.sums)[0] : '', nd = sb.next_end ? Math.round((Date.parse(sb.next_end) - Date.now()) / 864e5) : null;
   var tile = function (cls, t, v) { return '<div class="t2-tile ' + cls + '"><small>' + t + '</small><b dir="ltr">' + v + '</b></div>'; };
-  h += '<div class="t2-tiles">' + tile('', T('المطالبات', 'Claims'), txpN_(c.n || 0)) + tile(c.unpaid ? 'red' : 'grn', T('غير مسدد', 'Unpaid'), txpN_(c.unpaid || 0)) + tile('', T('إجمالي المطالبات', 'Claims total'), txpN_(c.sums && c.sums.amount)) + tile('', T('المسدد', 'Paid'), txpN_(c.sums && c.sums.paid)) +
+  h += '<div class="t2-tiles">' + tile('', T('المطالبات', 'Claims'), A.claims ? txpN_(c.n || 0) : '—') + tile(!A.claims ? '' : c.unpaid ? 'red' : 'grn', T('غير مسدد', 'Unpaid'), A.claims ? txpN_(c.unpaid || 0) : '—') + tile('', T('إجمالي المطالبات', 'Claims total'), txpN_(c.sums && c.sums.amount)) + tile('', T('المسدد', 'Paid'), txpN_(c.sums && c.sums.paid)) +
     (bs ? tile('gold', T('رصيد الممول', 'Balance'), txpN_(bal.sums[bs])) : '') + tile(nt.unread ? 'amb' : '', T('إشعارات غير مقروءة', 'Unread notifications'), txpN_(nt.unread || 0)) + '</div>';
+  if (!A.claims) h += '<div class="vu-slim warn" id="txpClNr">' + T('⚠ المنصة فتحت لكن المطالبات لم تُقرأ في آخر تحديث — اضغط «🔍 تحديث من المواقع».', '⚠ The portal opened but claims were not read — refresh.') + '</div>';   // (V4.975) ما اتقرتش ≠ صفر
   var L = c.list || [], unAmt = 0;
   var rows = L.map(function (x) { var un = x.paid != null && x.amount != null ? x.paid < x.amount : /غير|لم|unpaid/i.test(x.status || ''), rest = x.amount != null ? Math.round(((Number(x.amount) || 0) - (Number(x.paid) || 0)) * 100) / 100 : null; if (un && rest) unAmt += rest;
     return '<tr' + (un ? ' class="t2-due"' : '') + '><td dir="ltr">' + E(x.no) + '</td><td>' + E(x.type) + '</td><td dir="ltr">' + E(x.period) + '</td><td class="n">' + txpN_(x.amount) + '</td><td class="n">' + txpN_(x.paid) + '</td><td class="n">' + (rest == null ? '—' : txpN_(rest)) + '</td><td dir="ltr">' + E(x.due) + '</td><td>' + txpTag2_(un ? 'bad' : 'ok', E(x.status || (un ? T('غير مسدد', 'Unpaid') : T('مسدد', 'Paid')))) + '</td></tr>'; }).join('');
@@ -93250,6 +93286,9 @@ var KSW_DEV_ = [
   ['v964_off_paydraft', 'other', '863', '🏛 بوابة الممول: تبويب «منظومة توحيد احتساب ضريبة المرتبات» (إقرار U001 من Excel + الرفع كمسودة) + خيار «+ نموذج المرتبات» في الاستكشاف (موقوف ⇒ يختفوا)'],
   ['v964_off_txp', 'other', '863', '🏛 شاشة «بوابة الممول الضريبية» كلها (موقوف ⇒ الشاشة تختفي وزرار رفع ق.م يرجع يشتغل من الفاتورة الإلكترونية)'],
   ['v964_off_txp_ws', 'other', '863', '🏛 بوابة الممول: تبويب «منصة بوابة الممول» (المطالبات وحالة السداد والرصيد والاشتراكات)'],
+  ['v975_off_sitest', 'other', '975', '✅ حالة إقرار المرتبات من الموقع وبتتحفظ لوحدها (موقوف ⇒ تعليم يدوي)'],
+  ['v975_off_disb', 'other', '975', '📤 إقرار المرتبات: «صرفية أساسية» افتراضياً وتسجيلها قبل الرفع'],
+  ['v975_off_stgd', 'masar', '975', '🛰 حالة المعتمر من «تفاصيل المجموعة» لو التقرير لسه «لم يتم اصدار»'],
   ['v964_off_txp_ret', 'other', '863', '🏛 بوابة الممول: تبويب «الخدمات الضريبية — الإقرارات» (موقوف ⇒ رفع إقرار ق.م يرجع من شاشة الفاتورة الإلكترونية زي الأول)'],
   ['v969_off_txpco', 'other', '', '🏛 بوابة الممول: الشركة مستقلة عن اختيار شاشة الفاتورة الإلكترونية (موقوف ⇒ رسالة «اختارها هناك الأول» زي V4.964)'],
   ['v969_off_txp2', 'other', '', '🏛 بوابة الممول: التصميم الجديد (الرأس والمؤشرات وكروت المواقع والخطوات) — موقوف ⇒ الشكل القديم'],

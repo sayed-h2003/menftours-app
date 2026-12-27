@@ -27,10 +27,18 @@ const APP = '/sap/bc/ui5_ui5/sap/ZETA_MCFAPP/index.html';
 const PAY_HOST = '127.0.0.2', PAY_APP = '/sap/bc/ui5_ui5/sap/ZMCF_PAYROLL/index.html';
 // (964 · تصميم 26/12) «منصة بوابة الممول» الوهمية — workspace (SPA): دخول OIDC عن طريق Keycloak الوهمي (نفس الجلسة KC_SESS) · نافذة «تنويه» · قايمة ومنسدلة ·
 //  ردود JSON (مطالبات/رصيد/إشعارات/اشتراكات/الملف) · POST تتبّع عند التحميل (لازم يتمنع) · صفحة الشركة وزرار منظومة المرتبات (window.open) · زرار «سداد» (ما يتداسش)
-const WS_HOST = '127.0.0.3';
+const WS_HOST = '127.0.0.3', WS_API = '127.0.0.4';   // (975) WS_API = نطاق بيانات منفصل (زي sp.workspace) — opts.wsSp
 function wsApp(cfg) {
   const $ = (h) => { const d = document.createElement('div'); d.innerHTML = h; return d.firstElementChild; }, P = location.pathname;
-  const get = (u) => fetch(u, { credentials: 'same-origin' }).then((r) => r.json()).catch(() => null);
+  const get = (u) => fetch((cfg.api || '') + u, { credentials: cfg.api ? 'omit' : 'same-origin' }).then((r) => r.json()).catch(() => null);
+  if (cfg.api) { fetch(cfg.api + '/workspace/api/track', { method: 'POST', body: 'x' }).catch(() => {});   // (975) شكل المنصة الحقيقي: «الممولون» كروت من غير روابط ⇒ الشركة ⇒ تبويب المطالبات
+    document.title = 'الممولون | مساحة عمل الممول'; const root = document.body.appendChild($('<div><header><button aria-haspopup="true">اسم المستخدم</button></header><main id="m"></main></div>')), m = root.querySelector('main');
+    get('/workspace/api/taxpayers').then((x) => { if (!x) { m.innerHTML = '<h1>ممنوع الدخول</h1><p>ليس لديك صلاحية لعرض هذه الصفحة</p>'; return; }
+      m.innerHTML = '<h2>الممولون</h2>' + x.items.map((t, i) => '<div class="card"><h3>' + t.taxpayerName + '</h3><span>' + t.registrationNumber.replace(/(\d{3})(?=\d)/g, '$1-') + '</span><button class="del">حذف الربط</button><button class="go" data-i="' + i + '">عرض</button></div>').join('');
+      [].forEach.call(m.querySelectorAll('.del'), (b) => { b.onclick = () => fetch(cfg.api + '/workspace/api/unlink', { method: 'POST' }); });
+      [].forEach.call(m.querySelectorAll('.go'), (b) => { b.onclick = () => { const id = x.items[b.dataset.i].id; history.pushState({}, '', '/workspace/company/' + id); m.innerHTML = '<h2>ملف الشركة</h2><button id="tc">المطالبات وحالة السداد</button><button id="tp">سداد المطالبات</button><div id="o"></div>';
+        document.getElementById('tp').onclick = () => fetch(cfg.api + '/workspace/api/pay', { method: 'POST' }); document.getElementById('tc').onclick = () => get('/workspace/api/' + id + '/claims').then((y) => { document.getElementById('o').textContent = 'n=' + (y && y.data.items.length); }); }; }); });
+    return; }
   fetch('/workspace/api/track', { method: 'POST', body: '{"ev":"view"}', headers: { 'Content-Type': 'application/json' } }).catch(() => {});   // لازم يتمنع
   document.title = cfg.title;
   const links = [['/workspace/taxpayers', 'الممولون'], ['/workspace/tax-services', 'الخدمات الضريبية'], ['/workspace/subscriptions', 'الاشتراكات'], ['/workspace/profile', 'بيانات الممول'], ['/workspace/users', 'إدارة المستخدمين'], ['/workspace/notifications', 'الإشعارات'], ['/workspace/company/CMPX77AB', 'شركتي']];
@@ -479,7 +487,7 @@ export async function startMock(opts = {}) {
     if (pay && opts.payForm && ent === 'FormBundleRules') { const v = d.RuleID === '01' ? payValidate(d.FormData) : { FormData: payDraftFD(), MessageData: '[]' }; return { code: 201, j: { d: { ...d, ...v } } }; }
     if (pay && opts.payForm && ent === 'FormBundles' && m !== 'GET') { const key = (/\('([^']*)'\)$/.exec(path) || [])[1]; if (key) { const x = st.payBundles.find((y) => y.FormBundleID === key); if (!x) return { code: 404, j: {} }; x.StatusID = d.StatusID; x.FormData = d.FormData; st.paySaved = { mode: 'update', id: key, st: d.StatusID }; return { code: 204, j: { d: { FormBundleID: key, StatusID: d.StatusID } } }; }
       const id = '700000000' + (st.payBundles.length + 1); st.payBundles.push({ FormBundleID: id, FormBundleTypeID: d.FormBundleTypeID, PeriodID: d.PeriodID, StatusID: d.StatusID, StatusText: 'مسودة', FormData: d.FormData }); st.paySaved = { mode: 'create', id, st: d.StatusID }; return { code: 201, j: { d: { ...d, FormBundleID: id } } }; }
-    if (pay && m === 'GET' && ent === 'FormBundles') return { code: 200, j: { d: { results: [{ FormBundleID: '500000000001', FormBundleTypeID: 'PYM1', PeriodID: '1026', StatusID: 'CLOSED', StatusText: 'مقدم', ReceiptDate: DT(2026, 11, 14) }, { FormBundleID: '500000000002', FormBundleTypeID: 'PYM1', PeriodID: '1126', StatusID: 'DRAFT', StatusText: 'مسودة' }] } } };
+    if (pay && m === 'GET' && ent === 'FormBundles') return { code: 200, j: { d: { results: [{ FormBundleID: '500000000001', FormBundleTypeID: 'PYM1', PeriodID: '1026', StatusID: 'CLOSED', StatusText: 'مقدم', ReceiptDate: DT(2026, 11, 14), FormData: JSON.stringify([{ FormId: 'PYM1', Data: [{ FieldName: 'TOT_TAX', FieldValue: '1250.50' }, { FieldName: 'FULLNAME', FieldValue: 'سري جداً' }, { FieldName: 'NID', FieldValue: '2900101' + '1234567' }] }, { FormId: 'PYM1', TableForm: 'EMP', Data: [{ FieldName: 'EI020', FieldValue: '2900101' + '1234567' }] }]) }, { FormBundleID: '500000000002', FormBundleTypeID: 'PYM1', PeriodID: '1126', StatusID: 'DRAFT', StatusText: 'مسودة' }] } } };
     // (942) خدمة الاشتراك + نافذة «أختر النموذج» + أخطاء الشيت
     if (ent === 'ICR_FormsSet' && m === 'GET') return { code: 200, j: { d: { results: [{ FormBundleTypeId: 'VTF1', PeriodId: '0000', RevenueType: 'VT01', DescForm: 'نموذج ١٠ ض.ق.م', FormBundleSubmitted: '' }] } } };
     if (ent === 'TINSet' && m === 'GET') return { code: 200, j: { d: { Tin: S.acct, SubscInd: '1' } } };
@@ -538,6 +546,12 @@ export async function startMock(opts = {}) {
       return send(res, 404, 'nf');
     }
     // ── (964) منصة بوابة الممول الوهمية ──
+    if (host === WS_API) {   // (975)
+      const C = { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' }, J = (o) => send(res, 200, JSON.stringify(o), C);
+      if (req.method !== 'GET') { st.atk.push(req.method + ' wsapi ' + p); return J({}); }
+      if (p === '/workspace/api/taxpayers') return J({ items: [{ id: 'CMPOTHER', taxpayerName: 'شركة تانية سرية', registrationNumber: '555111222' }, { id: 'CMPX77AB', taxpayerName: S.company, registrationNumber: S.rin }] });
+      if (p === '/workspace/api/CMPX77AB/claims') return J({ data: { items: [{ claimNumber: 'CLM-2026-00012399', taxType: 'ضريبة المرتبات', period: '2026-10', amount: 822.75, paidAmount: 0, paymentStatus: 'غير مسدد', dueDate: '2026-11-15', createdAt: '2026-11-05' }, { claimNumber: 'CLM-2026-00012401', taxType: 'ضريبة المرتبات', period: '2026-09', amount: 800, paidAmount: 800, paymentStatus: 'مسدد', dueDate: '2026-10-15', createdAt: '2026-10-05' }] } });
+      st.atk.push('wrong ws path ' + p); return J({}); }
     if (host === WS_HOST) {
       const wsLogged = cookies.WS_SESS === 'ws1';
       st.wsGets = st.wsGets || []; if (req.method === 'GET') st.wsGets.push(p);
@@ -553,7 +567,7 @@ export async function startMock(opts = {}) {
       if (p === '/workspace/api/balance') return json(res, { balance: 1234.5, currency: 'EGP', updatedAt: '2026-12-01' });
       if (p === '/workspace/api/notifications') return json(res, [{ title: 'تم استلام الإقرار', date: '2026-11-12', isRead: false, type: 'info' }, { title: 'مطالبة جديدة', date: '2026-11-05', isRead: true, type: 'claim' }]);
       if (p === '/workspace/api/subscriptions') return json(res, { items: [{ serviceName: 'الفاتورة الإلكترونية', status: 'Active', startDate: '2026-01-01', endDate: '2027-01-31' }, { serviceName: 'الإيصال الإلكتروني', status: 'Expired', startDate: '2025-01-01', endDate: '2025-12-31' }] });
-      if (p.startsWith('/workspace')) return send(res, 200, '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>…</title></head><body><script>(' + wsApp.toString() + ')(' + JSON.stringify({ title: 'منصة بوابة الممول (تجريبي)', site: SITE() + APP, pay: 'http://' + PAY_HOST + ':' + port + PAY_APP + '?sap-client=300#/home', port }) + ')</script></body></html>');
+      if (p.startsWith('/workspace')) return send(res, 200, '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>…</title></head><body><script>(' + wsApp.toString() + ')(' + JSON.stringify({ title: 'منصة بوابة الممول (تجريبي)', api: opts.wsSp ? 'http://' + WS_API + ':' + port : '', site: SITE() + APP, pay: 'http://' + PAY_HOST + ':' + port + PAY_APP + '?sap-client=300#/home', port }) + ')</script></body></html>');
       return send(res, 404, 'nf');
     }
     // ── منظومة المرتبات (962): المدخل بيحوّل للدخول (SSO مش متنقّل) · الباقي (logoff/odata) زي الموقع من غير جلسة ──
