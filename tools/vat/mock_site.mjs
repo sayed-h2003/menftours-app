@@ -28,6 +28,18 @@ const PAY_HOST = '127.0.0.2', PAY_APP = '/sap/bc/ui5_ui5/sap/ZMCF_PAYROLL/index.
 // (964 · تصميم 26/12) «منصة بوابة الممول» الوهمية — workspace (SPA): دخول OIDC عن طريق Keycloak الوهمي (نفس الجلسة KC_SESS) · نافذة «تنويه» · قايمة ومنسدلة ·
 //  ردود JSON (مطالبات/رصيد/إشعارات/اشتراكات/الملف) · POST تتبّع عند التحميل (لازم يتمنع) · صفحة الشركة وزرار منظومة المرتبات (window.open) · زرار «سداد» (ما يتداسش)
 const WS_HOST = '127.0.0.3', WS_API = '127.0.0.4';   // (975) WS_API = نطاق بيانات منفصل (زي sp.workspace) — opts.wsSp
+// (V4.984) شكل صفحة «المدفوعات» الحقيقي (من كود المنصة): صف المطالبة ⇒ «السداد عن طريق ...» ⇒ «القنوات الأخرى» ⇒ نافذة pdfContent-<رقم> بعد GET …/payment/<رقم>/inquire ⇒ «طباعة» = PDF في المتصفح + window.open(blob). البنود التانية بتبعت POST (لازم ما تتداسش)
+function wsDocs(cfg) {
+  const $ = (h) => { const d = document.createElement('div'); d.innerHTML = h; return d.firstElementChild; }, P = location.pathname, A = cfg.api + '/workspace/api/company/CMPX77AB', H = { headers: { Authorization: 'Bearer t1' } };
+  const post = (x) => fetch(A + x, { method: 'POST', body: '{}' }).catch(() => {}); document.title = 'مساحة عمل الممول'; document.body.appendChild($('<main id="m"><h2>منصة بوابة الممول للخدمات الضريبية</h2><img src="/workspace/logo.png"></main>')); const m = document.getElementById('m');
+  if (!/\/payments$/.test(P)) { m.appendChild($('<table><tr><td><a href="/workspace/company/OTHER9">شركة تانية سرية</a></td><td>555-111-222</td></tr></table>')); m.appendChild($('<table><tr><td><a href="/workspace/company/CMPX77AB">' + cfg.company + '</a></td><td>' + cfg.rin.replace(/(\d{3})(?=\d)/g, '$1-') + '</td></tr></table>')); return; }
+  fetch(A + '/payment-request?x=1', H).catch(() => {}); post('/track');   // قراءة على مسار سداد + كتابة ⇒ لازم يتمنعوا
+  fetch(A + '/payment?page=1&limit=12&ClaimtStatus=5', H).then((r) => r.json()).then((j) => { const T = m.appendChild($('<table><tbody></tbody></table>')).querySelector('tbody');
+    j.data.forEach((c) => { const tr = document.createElement('tr'), no = c.claim_number; tr.innerHTML = '<td>' + c.tax_type + '</td><td>' + no + '</td><td></td>'; T.appendChild(tr); const td = tr.lastChild; if (c.is_paid || c.is_expired) return; const b = td.appendChild($('<button aria-controls="header-account-menu">السداد عن طريق ...</button>'));
+      b.onclick = () => { const mn = document.body.appendChild($('<div role="presentation" class="MuiPopover-root"><ul role="menu"><li role="menuitem">بطاقات الائتمان</li><li role="menuitem">مقاصة حسابية</li><li role="menuitem">القنوات الأخرى</li></ul></div>')), L = mn.querySelectorAll('li'); L[0].onclick = () => post('/payment-request'); L[1].onclick = () => post('/payment-transaction/create');
+        L[2].onclick = () => { mn.remove(); fetch(A + '/payment/' + no + '/inquire', H).then((r) => r.json()).then((d) => { const dl = document.body.appendChild($('<div role="dialog"><h5>أمر سداد</h5><div id="pdfContent-' + no + '">' + d.data.t + '</div><button class="p">طباعة</button><button class="c">إغلاق</button></div>'));
+          dl.querySelector('.c').onclick = () => dl.remove(); dl.querySelector('.p').onclick = () => { if (cfg.noPdf) return; window.open(URL.createObjectURL(new Blob(['%PDF-1.4\nclaim ' + no + '\n%%EOF'], { type: 'application/pdf' })), '_blank'); }; }); }; }; }); });
+}
 function wsApp(cfg) {
   const $ = (h) => { const d = document.createElement('div'); d.innerHTML = h; return d.firstElementChild; }, P = location.pathname;
   const get = (u) => fetch((cfg.api || '') + u, { credentials: cfg.api ? 'omit' : 'same-origin' }).then((r) => r.json()).catch(() => null);
@@ -512,15 +524,18 @@ export async function startMock(opts = {}) {
     return { code: 404, j: { error: 'not found' } };
   }
   const srv = http.createServer(async (req, res) => {
-    const host = String(req.headers.host || '').split(':')[0], u = new URL(req.url, 'http://x'), p = u.pathname, body = req.method === 'POST' ? await readBody(req) : '';
+    const host = String(req.headers.host || '').split(':')[0], u = new URL(req.url, 'http://x'), p = u.pathname, body = req.method === 'POST' || (opts.docs && req.method === 'DELETE') ? await readBody(req) : '';
     const cookies = Object.fromEntries(String(req.headers.cookie || '').split(/;\s*/).filter(Boolean).map((c) => c.split('=')));
     // ── القاعدة الوهمية ──
+    if (opts.docs && p.startsWith('/storage/v1/object/')) { const q = p.slice(19), S1 = st.sto = st.sto || { put: [], del: [], old: ['1700000000000-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.pdf', String(Date.now()) + '-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.pdf', 'other.txt'] };   // (V4.984) مخزن المستندات المؤقت
+      if (q === 'list/txp-tmp') return json(res, S1.old.map((name) => ({ name }))); if (q === 'txp-tmp' && req.method === 'DELETE') { S1.del.push(...JSON.parse(body).prefixes); return json(res, []); }
+      if (q.startsWith('sign/txp-tmp/')) return json(res, { signedURL: '/object/sign/txp-tmp/' + q.slice(13) + '?token=tk1', exp: JSON.parse(body).expiresIn }); if (q.startsWith('txp-tmp/') && req.method === 'POST') { if (opts.stoFail) return send(res, 500, 'x'); S1.put.push([q.slice(8), body.slice(0, 5)]); return json(res, { Key: q }); } }
     if (p.startsWith('/storage/v1/object/bm-dry/') && req.method === 'POST') { st.shot = { path: p.slice(26), len: body.length, key: req.headers.apikey }; return json(res, { Key: p.slice(19) }); }   // (931) اللقطة المغطّاة
     if (p.startsWith('/rest/v1/rpc/')) {
       const fn = p.slice(13), b = body ? JSON.parse(body) : {};
       if (req.headers.apikey !== 'mock-service-key') return send(res, 401, '{}');
       if (fn === 'vat_job_claim') { st.claimed++; if (st.claimed > 1) return json(res, { ok: false, err: 'state:running' });
-        return json(res, { ok: true, id: b.p_id, rin: S.rin, ym: '20' + period.slice(2) + '-' + period.slice(0, 2), ...(opts.explore ? { kind: 'explore', period_id: 'explore', opts: { ...(opts.deep ? { deep: true } : {}), ...(opts.payform ? { payform: opts.payform, payprobe: !!opts.payprobe } : {}) } } : opts.paydraft ? { kind: 'paydraft', period_id: opts.payOldClaim ? period : 'paydraft', ...(opts.payOldClaim ? {} : { pay_period: period }), opts: { form: 'U001' }, pay: opts.paydraft } : opts.kind ? { kind: opts.kind, period_id: period } : PDFS.length ? { kind: 'pdf', period_id: 'pdf' } : { kind: 'draft', period_id: period, csv_s: opts.csv_s, csv_p: opts.csv_p }) }); }
+        return json(res, { ok: true, id: b.p_id, rin: S.rin, ym: '20' + period.slice(2) + '-' + period.slice(0, 2), ...(opts.docs ? { kind: 'docs', period_id: 'docs', opts: opts.docs } : opts.explore ? { kind: 'explore', period_id: 'explore', opts: { ...(opts.deep ? { deep: true } : {}), ...(opts.payform ? { payform: opts.payform, payprobe: !!opts.payprobe } : {}) } } : opts.paydraft ? { kind: 'paydraft', period_id: opts.payOldClaim ? period : 'paydraft', ...(opts.payOldClaim ? {} : { pay_period: period }), opts: { form: 'U001' }, pay: opts.paydraft } : opts.kind ? { kind: opts.kind, period_id: period } : PDFS.length ? { kind: 'pdf', period_id: 'pdf' } : { kind: 'draft', period_id: period, csv_s: opts.csv_s, csv_p: opts.csv_p }) }); }
       if (fn === 'vat_cred') { st.cred++; return json(res, st.cred > 1 ? { ok: false, err: 'used' } : { ok: true, user: S.user, pw: S.pw, sig: opts.sig || null }); }
       if (fn === 'vat_filed_put') { st.filed = b.p_rows; return json(res, { ok: true, n: b.p_rows.length, have: opts.have || [], full: mode === 'pdfqfull' ? 'quota' : null }); }
       if (fn === 'vat_filed_pdf') { const t = Buffer.from(b.p_b64, 'base64'); if (mode === 'pdfqmid' && Object.keys(st.pdfs).length >= 2) return json(res, { ok: false, err: 'quota' }); st.pdfs[b.p_form] = t.length; return json(res, { ok: true }); }
@@ -550,8 +565,12 @@ export async function startMock(opts = {}) {
     }
     // ── (964) منصة بوابة الممول الوهمية ──
     if (host === WS_API) {   // (975)
+      if (opts.wsDocs && req.method === 'OPTIONS') return send(res, 204, '', { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization,content-type', 'Access-Control-Allow-Methods': '*' });
       const C = { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' }, J = (o) => send(res, 200, JSON.stringify(o), C);
       if (req.method !== 'GET') { st.atk.push(req.method + ' wsapi ' + p); return J({}); }
+      if (opts.wsDocs && p === '/workspace/api/company/CMPX77AB/payment') { const Q = new URL(req.url, 'http://x').searchParams, pg = Number(Q.get('page') || 1), ty = Q.get('TaxPaymentType'), C0 = (n, x) => ({ claim_number: n, tax_type: 'دخل', due_amount: '10', is_paid: false, is_expired: false, ...x }); (st.wsList = st.wsList || []).push(ty + '/' + Q.get('ClaimtStatus') + '/' + pg);
+        const all = ty === '3' ? [C0('7700112233', { tax_type: 'قيمه مضافه' })] : ty === '2' ? [] : [...Array.from({ length: 12 }, (_, i) => C0('CLM-' + (3000 + i))), C0('CLM-3777'), ...(Q.get('ClaimtStatus') ? [] : [C0('CLM-8881', { is_paid: true }), C0('CLM-8882', { is_expired: true })])]; return J({ data: all.slice((pg - 1) * 12, pg * 12) }); }
+      const iq = opts.wsDocs && /^\/workspace\/api\/company\/CMPX77AB\/payment\/([^/]+)\/inquire$/.exec(p); if (iq) { (st.inquire = st.inquire || []).push(iq[1]); return J({ data: { t: 'مطالبة ' + iq[1] } }); }
       if (p === '/workspace/api/taxpayers') return J({ items: [{ id: 'CMPOTHER', taxpayerName: 'شركة تانية سرية', registrationNumber: '555111222' }, { id: 'CMPX77AB', taxpayerName: S.company, registrationNumber: S.rin }] });
       if (p === '/workspace/api/CMPX77AB/claims' && opts.wsSp === 'real') {   // (978) شكل المنصة الحقيقي (مهمة 107): claim_number/claim_amount/due_amount/is_paid · 20 في الصفحة
         const Q1 = new URL(req.url, 'http://x').searchParams, pg = Number(Q1.get('page') || 1), mk = (i) => ({ payment_item: 'صندوق تكريم الشهداء', payment_item_code: '84', tax_period_from: '2026-' + String(1 + (i % 11)).padStart(2, '0') + '-01', tax_type: 'دخل', claim_number: 'CLM-2026-0001' + (2000 + i), claim_amount: '100.00', claim_expire_date: i < 5 ? '2025-06-15' : '2026-12-15', can_create_payment_request: true, is_paid: i === 3, payment_status: i === 3 ? 'مسدد' : i === 4 ? 'مسدد جزئيا' : 'في انتظار السداد', is_expired: i < 3, due_amount: i === 3 ? '0' : i === 4 ? '40.00' : '100.00' });
@@ -576,6 +595,8 @@ export async function startMock(opts = {}) {
       if (p === '/workspace/api/balance') return json(res, { tax_id: Number(S.rin), /* (976) سر رقمي من غير علامات */ balance: 1234.5, currency: 'EGP', updatedAt: '2026-12-01' });
       if (p === '/workspace/api/notifications') return json(res, [{ title: 'تم استلام الإقرار', date: '2026-11-12', isRead: false, type: 'info' }, { title: 'مطالبة جديدة', date: '2026-11-05', isRead: true, type: 'claim' }]);
       if (p === '/workspace/api/subscriptions') return json(res, { items: [{ serviceName: 'الفاتورة الإلكترونية', status: 'Active', startDate: '2026-01-01', endDate: '2027-01-31' }, { serviceName: 'الإيصال الإلكتروني', status: 'Expired', startDate: '2025-01-01', endDate: '2025-12-31' }] });
+      if (p === '/workspace/logo.png') { st.logo = (st.logo || 0) + 1; return send(res, 200, 'x', { 'Content-Type': 'image/png' }); }
+      if (opts.wsDocs && p.startsWith('/workspace')) return send(res, 200, '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>…</title></head><body><script>(' + wsDocs.toString() + ')(' + JSON.stringify({ api: 'http://' + WS_API + ':' + port, company: S.company, rin: S.rin, noPdf: opts.noPdf }) + ')</script></body></html>');
       if (p.startsWith('/workspace')) return send(res, 200, '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>…</title></head><body><script>(' + wsApp.toString() + ')(' + JSON.stringify({ title: 'منصة بوابة الممول (تجريبي)', api: opts.wsSp ? 'http://' + WS_API + ':' + port : '', site: SITE() + APP, pay: 'http://' + PAY_HOST + ':' + port + PAY_APP + '?sap-client=300#/home', port }) + ')</script></body></html>');
       return send(res, 404, 'nf');
     }
@@ -623,6 +644,7 @@ export async function startMock(opts = {}) {
       if (p.endsWith('/$metadata')) return send(res, 200, '<edmx/>', { 'Content-Type': 'application/xml' });
       const pm = /FormPDFSet\(FormNo='([^']+)'\)\/\$value$/.exec(p); if (pm) { st.pdfGet.push(req.method + ' ' + pm[1]); const nth = st.pdfGet.filter((x) => x.endsWith(pm[1])).length;
         if (mode === 'pdfmix') { if (pm[1].endsWith('2') && nth < 2) return send(res, 503, 'busy'); if (pm[1].endsWith('1')) return send(res, 200, '<html>حساب ' + S.acct + '</html>', { 'Content-Type': 'text/html; charset=utf-8' }); if (pm[1].endsWith('3')) return send(res, 404, '<error><code>ZMCF/404</code><message>سر ' + S.rin + '</message></error>', { 'Content-Type': 'application/xml' }); if (pm[1].endsWith('4')) return; if (pm[1].endsWith('5')) return send(res, 200, ''); }
+        if (opts.payPdf) { const b = opts.payPdf(pm[1]); return b ? send(res, 200, b, { 'Content-Type': 'application/pdf' }) : send(res, 404, 'nf'); }
         if (mode === 'pdf401') return send(res, 401, '');
         if (mode === 'pdfbad' && pm[1] === '100000000001') return send(res, 200, '<html>error</html>'); return send(res, 200, Buffer.from('%PDF-1.4\nmock ' + pm[1] + '\n%%EOF'), { 'Content-Type': 'application/pdf' }); }
       if (req.method === 'GET' && !/\/\$metadata$/.test(p)) { st.gets = st.gets || []; st.gets.push((payLogged ? 'pay ' : '') + decodeURIComponent(p.replace(/^\/sap\/opu\/odata\/sap\/[^/]+\//, '') + u.search)); const r = op({ method: 'GET', url: p.replace(/^\/sap\/opu\/odata\/sap\/[^/]+\//, '') + u.search, headers: req.headers, body: '' }, payLogged); return send(res, r.code, JSON.stringify(r.j), { 'Content-Type': 'application/json' }); }   // (963) أي GET مباشر (القراءة العميقة)

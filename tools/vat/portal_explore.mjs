@@ -80,13 +80,20 @@ function postAllowed(kind, u, rq) {
   }
   return 'write';
 }
+// (V4.984) وضع المستندات (طباعة المطالبة من المنصة): القراءة المسموحة على مسارات السداد = قايمة المطالبات + «inquire» للمطالبة المطلوبة بس (ده الطلب الوحيد اللي نافذة الطباعة بتبعته — GET) — أي مسار دفع/طلب سداد/استكمال ⇒ منع حتى لو GET
+let DOCS = null;
+export function docsDeny(u, D = DOCS) {
+  const p = String(u.pathname || ''); if (!/\/api\//i.test(p)) return false;
+  const m = /\/payment\/([^/]+)\/inquire\/?$/i.exec(p); if (m) return !(D && D.nos.includes(decodeURIComponent(m[1])));
+  return /payment-(request|transaction|claim|receipt|gateway)|down-payment|noncore|\/(resume|pay|create|checkout)(\/|$)/i.test(p);
+}
 async function guardRoute(route) {
   const rq = route.request(); const u = (() => { try { return new URL(rq.url()); } catch { return null; } })();
   const kind = u ? hostKind(rq.url()) : 'other', m = rq.method().toUpperCase();
   if (WSH && u && kind !== 'ws' && rq.isNavigationRequest()) { WSH.push({ host: wsHostOf(rq.url()), p: wsPath(u.pathname), q: [...u.searchParams.keys()].slice(0, 8) }); return route.abort('blockedbyclient').catch(() => {}); }   // (964) تحويل من بوابة الممول ⇒ يتسجّل بس
   if (!u || kind === 'other' || !/^https?:$/.test(u.protocol) || (!DRY && u.protocol !== 'https:')) { bump(R.thirdparty, u ? u.hostname : ':bad'); return route.abort('blockedbyclient').catch(() => {}); }
-  let why = '';
-  if (!['GET', 'HEAD', 'OPTIONS'].includes(m)) why = kind === 'ws' ? 'ws-write' : m === 'POST' ? postAllowed(kind, u, rq) : 'method:' + m;   // (964) بوابة الممول: قراءة بس
+  let why = DOCS && kind === 'ws' && docsDeny(u) ? 'docs-path' : '';
+  if (!why && !['GET', 'HEAD', 'OPTIONS'].includes(m)) why = kind === 'ws' ? 'ws-write' : m === 'POST' ? postAllowed(kind, u, rq) : 'method:' + m;   // (964) بوابة الممول: قراءة بس
   if (PF && kind === 'pay' && m === 'POST' && /^\/sap\/opu\/odata\//i.test(u.pathname)) { why = payFormAllowed(u, rq); if (why) { if (PFW.length < 10) PFW.push(writeShape(m, u, rq, why)); } }   // (964) payform: القواعد 21/01 مسموحة · الحفظ ⇒ منع + شكله
   else if (PF && kind === 'pay' && !['GET', 'HEAD', 'OPTIONS', 'POST'].includes(m) && PFW.length < 10) PFW.push(writeShape(m, u, rq, why));
   if (why) {
@@ -99,7 +106,8 @@ async function guardRoute(route) {
     else if (m === 'POST' && /\/\$batch$/i.test(u.pathname)) { const ops = G.parseBatchLoose(rq.postData() || '', String(rq.headers()['content-type'] || '')) || []; const base = u.origin + u.pathname.replace(/\$batch$/i, ''); for (const o of ops) if (String((o && (o.m || o.method)) || '').toUpperCase() === 'GET' && o.url) capOdata(kind, /^https?:/i.test(o.url) ? o.url : base + String(o.url).replace(/^\/+/, '')); }
   }
   // (963) صور/فيديو مش لازمين لقراءة البنية ⇒ ما بتتحمّلش (أسرع) — الخطوط والسكربتات زي ما هي
-  if (m === 'GET' && /^(image|media)$/.test(rq.resourceType())) { bump(R, 'skipped_res'); return route.abort('blockedbyclient').catch(() => {}); }
+  if (m === 'GET' && /^(image|media)$/.test(rq.resourceType()) && !(DOCS && kind === 'ws' && rq.resourceType() === 'image')) { bump(R, 'skipped_res'); return route.abort('blockedbyclient').catch(() => {}); }
+  if (DOCS && DOCS.rew && m === 'GET' && kind === 'ws' && u.origin + u.pathname === DOCS.rew.base) { const x = new URL(DOCS.rew.url); return route.continue({ url: x.href }).catch(() => {}); }   // (V4.984) نفس قراءة القايمة بس على الصفحة اللي فيها المطالبة
   return route.continue().catch(() => {});
 }
 // كل رد: شكل المسار + الحالة + النوع + (OData JSON) أسماء الخصائص وعدد النتائج — من غير قيم
@@ -203,6 +211,8 @@ async function manifests() {
 }
 // GET من جوه الصفحة (بيعدّي على الحارس) — نص بس
 const pageGet = (u, accept) => page.evaluate(async ([u, a]) => { const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 20000); try { const r = await fetch(u, { headers: { Accept: a }, credentials: 'same-origin', signal: ac.signal }); return { st: r.status, t: (await r.text()).slice(0, 3000000), ct: r.headers.get('content-type') || '' }; } catch (e) { return { st: 0, t: '' }; } finally { clearTimeout(tm); } }, [u, accept || 'application/json']).catch(() => ({ st: 0, t: '' }));
+// (V4.984) PDF من جوه الصفحة ⇒ base64 (GET بس · الحجم الأقصى 3MB)
+const pageGetPdf = (u) => page.evaluate(async (u) => { const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 30000); try { const r = await fetch(u, { headers: { Accept: 'application/pdf' }, credentials: 'same-origin', signal: ac.signal }); const a = new Uint8Array(await r.arrayBuffer()); const is = a[0] === 0x25 && a[1] === 0x50 && a[2] === 0x44 && a[3] === 0x46; if (r.status !== 200 || !is || a.length > 3000000) return { st: r.status, len: a.length, is }; let s = ''; for (let i = 0; i < a.length; i += 0x8000) s += String.fromCharCode.apply(null, a.subarray(i, i + 0x8000)); return { st: 200, is, len: a.length, b64: btoa(s) }; } catch { return { st: 0 }; } finally { clearTimeout(tm); } }, u).catch(() => ({ st: 0 }));
 // (963) اسم المنشأة من Accounts ⇒ سر (بيتشال من كل المخرجات — كان بيظهر في عناوين صفحة «ملف التعريف»)
 const nameSecrets = (a) => { if (!a || typeof a !== 'object') return; for (const k of ['FullName', 'Name1', 'Name2', 'Name3', 'Name4', 'GroupName1', 'GroupName2']) { const v = String(a[k] || '').trim(); if (v.length >= 5) { addSecret(v); const w = v.split(/\s+/); for (let i = 0; i + 1 < w.length; i++) { const b = w[i] + ' ' + w[i + 1]; if (b.length >= 7) addSecret(b); } } } };   // + كل كلمتين ورا بعض (العنوان أحياناً بيتقص)
 // كتالوج خدمة OData: $metadata ⇒ EntitySets/FunctionImports ⇒ $top=1 لكل كيان (أسماء الخصائص + العدد بس)
@@ -429,6 +439,16 @@ export function dfSums(csv) {
 }
 const DF_KEEP = [['pay', /^اجمال[ىي] الاستحقاقات/], ['ins', /^حصة العامل ف[ىي] التأمينات/], ['tax', /^اجمال[ىي] الضريبة المستحقة/], ['taxp', /^الضريبة المحتسبة عن الفترة$/], ['net', /^صاف[ىي] الأجر/], ['insw', /^الأجر التأمين/], ['mrt', /صندوق الشهداء/], ['emp', /^حصة الشركة ف[ىي] التأمينات/]];
 export function dfPick(d) { const o = { n: d.n }; for (const [h, v] of Object.entries(d.s)) { const k = DF_KEEP.find((x) => x[1].test(h)); if (k) o[k[0]] = Math.round(((o[k[0]] || 0) + v) * 100) / 100; } return o; }
+// (V4.984 · مهمة 112) الموقع بيرجّع شيت الإقرار المقدَّم بالعناوين بس (0 صف) ⇒ الإجماليات من PDF «طباعة النموذج» نفسه: n + مجاميع أو سبب — الملف والصفوف ما بيخرجوش من الذاكرة
+const FPDF = (OD, id) => OD + "ZPYC_TAXPAYER_KPI_SRV/FormPDFSet(FormNo='" + encodeURIComponent(id) + "')/$value";
+async function filedFromPdf(L, OD, ms) {
+  const X = await import('./pdf_text.mjs'), t0 = Date.now(), M = new Map(), out = { n: 0, ok: 0, why: {}, sample: {} }, q = L.slice(0, 60); if (!(await X.pdfjs())) { out.why['no-pdfjs'] = L.length; return { M, out }; }
+  const one = async (f) => { const t = f.FormBundleTypeID; let r = null; if (timedOut || Date.now() - t0 > ms || Date.now() - T0 > LIMIT - 150e3) r = { why: 'time' }; else {
+      const g = await pageGetPdf(FPDF(OD, f.FormBundleID)); if (!g.b64) r = { why: g.st === 200 ? (g.is ? 'too-big' : 'not-pdf') : 'http-' + g.st }; else { const P = await X.pdfLines(Buffer.from(g.b64, 'base64')); g.b64 = null; r = X.pdfTotals(P); const s = out.sample[t]; if (!s || (r.why && !s.why2)) { out.sample[t] = X.pdfSample(P); if (r.why) out.sample[t].why2 = r.why; } } }
+    out.n++; if (r.why) { bump(out.why, r.why); } else out.ok++; M.set(f.FormBundleID, r); };
+  await Promise.all([0, 1, 2].map(async () => { while (q.length) await one(q.shift()).catch(() => bump(out.why, 'error')); })); out.ms = Date.now() - t0; return { M, out };
+}
+let FILED_PDF = true;
 async function filedProbe(ACC, forms, OD, acct) {
   const E = encodeURIComponent, ERP = OD + 'ERP_FMCA_MC_SRV/', t0 = Date.now(), out = { probe: [], all: [] }, full = await readSet(ACC + 'FormBundles'), rows = full.rows.length ? full.rows : forms;
   const md = await pageGet(ERP + '$metadata', 'application/xml'), FP = md.st === 200 ? fiParams(md.t, 'GetFormData') : []; out.fi = FP.map((x) => x.join(':'));
@@ -440,6 +460,10 @@ async function filedProbe(ACC, forms, OD, acct) {
     ['fi2', (f) => (FP.length ? '' : ERP + "GetFormData?FormBundleID='" + E(f.FormBundleID) + "'&FormBundleTypeID='" + E(f.FormBundleTypeID) + "'&PeriodID='" + E(f.PeriodID) + "'")],   // $metadata من غير معاملات ⇒ تخمين واحد بيتسجّل في tried
     ['key', (f) => ERP + "FormBundles('" + E(f.FormBundleID) + "')"], ['acckey', (f) => ACC + "FormBundles('" + E(f.FormBundleID) + "')"], ['named', (f) => ERP + "FormBundles(FormBundleID='" + E(f.FormBundleID) + "')"]];
   const win = {}, seen = {}, L = rows.filter((f) => /^[A-Z0-9]{2,8}$/.test(String(f.FormBundleTypeID || '')) && !/DRAFT/i.test(f.StatusID || 'DRAFT') && f.FormBundleID).sort((a, b) => sortPid(b.PeriodID).localeCompare(sortPid(a.PeriodID))).slice(0, 80);
+  let PM0 = new Map(); if (FILED_PDF && L.length) { try { const z = await filedFromPdf(L, OD, 100e3); PM0 = z.M; out.pdf = z.out; } catch (e) { out.pdf = { err: safeErr(e) }; } }
+  if (out.pdf && out.pdf.ok) {   // الأرقام جت من الـPDF ⇒ مفيش داعي للتجارب التانية
+    for (const f of L) { const rec = { type: f.FormBundleTypeID, period: safeCode(f.PeriodID), recv: odDate(f.ReceiptDate) }, d = PM0.get(f.FormBundleID); if (d && !d.why) rec.d = d; else rec.dw = (d && d.why) || 'time'; out.all.push(rec); }
+    out.ms = Date.now() - t0; return out; }
   // ① شيت الإقرار (TableFormSet) لكل الإقرارات — لو جاب صفوف ما نحتاجش فتح الشاشات
   const DF = new Map(), tfu = (f, p) => OD + "ZPYC_TAXPAYER_KPI_SRV/TableFormSet(FormNo='" + E(f.FormBundleID) + "',PeriodNo='" + E(p) + "')"; let pv = 0; out.df = [];
   const pvs = (p) => { const s = String(p), m = /^(\d\d)(\d\d)$/.exec(s), a = [s, '']; if (m) a.push(m[1] + '20' + m[2], '20' + m[2] + m[1], '20' + m[2], m[1]); return a; };
@@ -455,7 +479,7 @@ async function filedProbe(ACC, forms, OD, acct) {
   out.src = await page.evaluate(async () => { const o = [], B0 = location.origin + location.pathname.replace(/[^/]*$/, ''), L = [...new Set([B0 + 'Component-preload.js', B0 + 'Component.js'].concat(performance.getEntriesByType('resource').map((e) => e.name)).filter((n) => n.startsWith(location.origin) && /\.js(\?|$)/.test(n) && !/\/(resources|ui5)\/.*(sap-ui-core|library-preload)/i.test(n)))].slice(0, 60); for (const u of L) { try { const t = await (await fetch(u, { cache: 'force-cache', credentials: 'include' })).text(); for (const w of ['GetFormData', 'TableFormSet', 'FormPDFSet']) { let i = -1, n = 0; while ((i = t.indexOf(w, i + 1)) >= 0 && n++ < 4 && o.length < 14) o.push([w, u.split('?')[0].split('/').slice(-2).join('/'), t.slice(Math.max(0, i - 420), i + 520)]); } } catch { /* */ } if (o.length >= 14) break; } return o; }).then((x) => x.map((r) => r.map((y) => mask(String(y))))).catch(() => []);
   const Cs = (t) => (ui[t] || []).slice(0, 6).map((tp, i) => ['ui' + i, (f) => tplFill(tp, f)]).concat(C);
   for (const f of L) { const t = f.FormBundleTypeID; if (timedOut || Date.now() - t0 > 110e3 || Date.now() - T0 > LIMIT - 150e3) { out.cut = L.length - out.all.length; break; }
-    const first = !seen[t]; seen[t] = (seen[t] || 0) + 1; const rec = { type: t, period: safeCode(f.PeriodID), recv: odDate(f.ReceiptDate) }; out.all.push(rec); if (DF.has(f.FormBundleID)) rec.d = dfPick(DF.get(f.FormBundleID)); if (!first && !win[t] && !(t === 'U001' && seen[t] === 4)) continue;
+    const first = !seen[t]; seen[t] = (seen[t] || 0) + 1; const rec = { type: t, period: safeCode(f.PeriodID), recv: odDate(f.ReceiptDate) }; out.all.push(rec); if (DF.has(f.FormBundleID)) rec.d = dfPick(DF.get(f.FormBundleID)); else if (PM0.has(f.FormBundleID)) rec.dw = PM0.get(f.FormBundleID).why; if (!first && !win[t] && !(t === 'U001' && seen[t] === 4)) continue;
     const o = first ? { type: t, period: rec.period, tried: [] } : null; if (o) out.probe.push(o);
     for (const [how, mk] of win[t] ? Cs(t).filter((c) => c[0] === win[t]) : Cs(t)) { const u = mk(f); if (!u) continue; const r = await pageGet(u), fd = r.st === 200 ? findFD(r.t) : null;
       if (o) { let k = []; try { const d = JSON.parse(r.t).d; k = Object.keys((d.results && d.results[0]) || d).filter((x) => x !== '__metadata').slice(0, 25); } catch { /* */ } let q = {}; if (r.st !== 200) { try { q.msg = mask(String(JSON.parse(r.t).error.message.value)).slice(0, 100); } catch { /* */ } } else if (/^(tf|ui)/.test(how) && !fd) { try { const d = JSON.parse(r.t).d; q.n = d.results ? d.results.length : 1; q.s = redactRow((d.results && d.results[0]) || d); } catch { /* */ } } o.tried.push({ how, st: r.st, kb: Math.round(r.t.length / 1024), k, ...q }); }
@@ -616,6 +640,12 @@ async function wsHandoffClick(loc, t) {
   return H;
 }
 const wsPageRec = (via, t, m) => ({ via, t, path: (() => { try { return wsPath(new URL(page.url()).pathname); } catch { return ''; } })(), title: m && m.title, heads: m && m.heads, tabs: m && m.tabs, tables: m && m.tables, labels: m && m.labels && m.labels.slice(0, 30), buttons: m && m.buttons && m.buttons.slice(0, 30), danger: m && m.danger_buttons, dialogs: m && m.dialogs, text_len: m && m.text_len });
+// (975) كارت/صف الشركة برقم التسجيل ⇒ data-smco (من غير ضغط)
+const wsPickCo = () => waitFor(() => page.evaluate((rin) => { const vis = (e) => !!(e.offsetWidth || e.offsetHeight), t = (e) => String(e.innerText || '').replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[\s\-–.]/g, '');
+      const hit = [...document.querySelectorAll('main *, [role="main"] *, body *')].filter((e) => vis(e) && t(e).includes(rin) && ![...e.children].some((c) => t(c).includes(rin)) && !e.closest('header, nav'))[0]; if (!hit) return '';
+      const box = hit.closest('a, button, tr, [role="row"], [role="button"], [role="listitem"], li, [class*="card" i], [class*="item" i]') || hit;
+      const inn = [...box.querySelectorAll('a, button, [role="button"]')].filter((b) => vis(b) && !/حذف|إلغاء|الغاء|تعديل|ربط|دفع|سداد|تقديم|إضافة|اضافة|delete|edit|remove|link/i.test((b.innerText || '') + ' ' + (b.getAttribute('aria-label') || '') + ' ' + (b.title || '')))[0];
+      (inn || box).setAttribute('data-smco', '1'); return inn ? 'button' : 'row'; }, WS_RIN).catch(() => ''), 15000);
 async function exploreWs(cred) {
   const P = R.portals.ws = { url: WS_URL.replace(/[?#].*$/, ''), t0: Date.now() - T0, pages: [], services: {}, login: {}, tm: {}, ws: {} }, W = P.ws;
   let tq = Date.now(); const lap = (k) => { const n = Date.now(); P.tm[k] = (P.tm[k] || 0) + (n - tq); tq = n; };
@@ -669,11 +699,7 @@ async function exploreWs(cred) {
   let coHow = company ? 'href' : ''; const pre = [];
   if (!company && WS_RIN && !timedOut) {
     await page.goto(WS_URL, { waitUntil: 'domcontentloaded', timeout: 45000 }).catch(() => {}); await wsSettle(); await wsNotice();
-    const how = await waitFor(() => page.evaluate((rin) => { const vis = (e) => !!(e.offsetWidth || e.offsetHeight), t = (e) => String(e.innerText || '').replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[\s\-–.]/g, '');
-      const hit = [...document.querySelectorAll('main *, [role="main"] *, body *')].filter((e) => vis(e) && t(e).includes(rin) && ![...e.children].some((c) => t(c).includes(rin)) && !e.closest('header, nav'))[0]; if (!hit) return '';
-      const box = hit.closest('a, button, tr, [role="row"], [role="button"], [role="listitem"], li, [class*="card" i], [class*="item" i]') || hit;
-      const inn = [...box.querySelectorAll('a, button, [role="button"]')].filter((b) => vis(b) && !/حذف|إلغاء|الغاء|تعديل|ربط|دفع|سداد|تقديم|إضافة|اضافة|delete|edit|remove|link/i.test((b.innerText || '') + ' ' + (b.getAttribute('aria-label') || '') + ' ' + (b.title || '')))[0];
-      (inn || box).setAttribute('data-smco', '1'); return inn ? 'button' : 'row'; }, WS_RIN).catch(() => ''), 15000);
+    const how = await wsPickCo();
     if (how) { const p0 = page.url(); pre.push(...WSJ.entries()); WSJ.clear(); WSPG = null; await page.locator('[data-smco="1"]').first().click({ timeout: 5000 }).catch(() => {}); await sleep(800 * MS); await wsSettle(); if (hostKind(page.url()) === 'ws') { coHow = how; company = { t: 'card', href: page.url() !== p0 ? page.url() : '', opened: true }; } }
     else W.company_why = 'rin-not-on-page';
   } else if (company) { pre.push(...WSJ.entries()); WSJ.clear(); WSPG = null; }
@@ -927,7 +953,7 @@ export function trimSummary(sum, max = 180000) {
 // (962) للاستدعاء من vat_return.mjs (مهمة kind=explore): نفس المسار من غير ملفات ولا لقطات — بيرجّع {report: الملخص (مقلّم ≤max), full: التقرير الكامل}
 export async function runExplore({ chromium, user, pw, log: lg, opts = {} } = {}) {
   if (lg) log = lg; R = newR(); T0r = Date.now(); addSecret(user); addSecret(pw);
-  DO_PAY = opts.payroll !== false; PAY_LOGIN = opts.payrollLogin !== false; DO_ROWS = !!opts.rows; SHOTS = false; LIMIT = (Number(opts.minutes) || 8) * 60e3;
+  FILED_PDF = opts.filedPdf !== false; DO_PAY = opts.payroll !== false; PAY_LOGIN = opts.payrollLogin !== false; DO_ROWS = !!opts.rows; SHOTS = false; LIMIT = (Number(opts.minutes) || 8) * 60e3;
   DEEP = !!opts.deep; CATALOG = opts.catalog !== undefined ? !!opts.catalog : !DEEP; CAP = { site: new Map(), pay: new Map() };
   DO_WS = opts.ws !== false && !!WS_URL; HOSTS.ws = wsHostsFor(opts.wsHosts); WSJ.clear(); WSN.clear(); WSPG = null; WSH = null; WS_RIN = String(opts.rin || '').replace(/\D/g, ''); if (WS_RIN.length >= 6) addSecret(WS_RIN); else WS_RIN = '';   // (964) بوابة الممول
   PF = parsePayform(opts.payform); PROBE = !!(PF && opts.payprobe); PFV = opts.payvalidate !== false; PFW.length = 0; for (const k of Object.keys(PFR)) delete PFR[k];
@@ -954,6 +980,70 @@ export async function runExplore({ chromium, user, pw, log: lg, opts = {} } = {}
   clearTimeout(wd); R.ms = Date.now() - T0r;
   const sum = trimSummary(scrubDeep(plain(summary())), Number(opts.maxBytes) || 180000);
   return { report: sum, full: R };
+}
+
+// (V4.984 · طلب المالك 27/12) المستندات من المواقع نفسها: ① المطالبة من نافذة الطباعة بتاعة منصة بوابة الممول (زرار «طباعة» في «القنوات الأخرى») — الـPDF بيعمله كود المنصة في المتصفح وبناخده زي ما هو
+//  ② PDF إقرار المرتبات المقدَّم (FormPDFSet) من منظومة المرتبات. قراءة بس: ولا طلب كتابة — وأي ضغطة بنص ثابت: «السداد عن طريق …» ⇒ «القنوات الأخرى» ⇒ «طباعة» ⇒ «إغلاق»، وعمرها ما «بطاقات الائتمان»/«مقاصة».
+//  المنصة بتعرض الطباعة للمطالبة غير المسددة ورقمها ساري بس ⇒ غير كده {why: 'paid' | 'expired'} من غير أي ضغط.
+const PDF_HOOK = () => { const c0 = URL.createObjectURL.bind(URL), o0 = window.open; URL.createObjectURL = (b) => { try { if (b && /application\/pdf/i.test(b.type || '')) b.arrayBuffer().then((a) => { const x = new Uint8Array(a); let s = ''; for (let i = 0; i < x.length; i += 0x8000) s += String.fromCharCode.apply(null, x.subarray(i, i + 0x8000)); window.__smPdf = btoa(s); }); } catch { /* */ } return c0(b); }; window.open = function (u) { if (/^blob:/i.test(String(u || ''))) return null; return o0.apply(window, arguments); }; };
+const RX_MENU = /^السداد عن طريق\s*(\.{2,3}|…)?$/, RX_OTHER = /^(السداد عن طريق )?القنوات الأخرى$/, RX_PRINT = /^طباعة$/, RX_CLOSE = /^(إغلاق|اغلاق)$/;
+async function claimDoc(no, D) {
+  const T = { k: 'claim', id: t4(no) }; const G0 = WSPG; if (!G0) return { ...T, why: 'no-list' };
+  // ① مكان المطالبة: نفس قراءة القايمة (كل الأنواع/الحالات/الصفحات) لحد ما رقمها يظهر
+  D.rew = null; const base = new URL(G0.url), S = D.seen = D.seen || new Map(), lim = Number(base.searchParams.get('limit')) || G0.it.length || 12; if (!S.size) for (const x of G0.it) S.set(claimNo(x), [x, base.href]);
+  const s0 = base.searchParams.get('ClaimtStatus'), V = D.todo = D.todo || [[null, s0], ['3', s0], ['1', s0], ['2', s0], [null, null]].map(([t, s]) => ({ t, s, n: 1 }));   // نفس البحث لكل المطالبات (الصفحات اللي اتقرت ما بتتقريش تاني)
+  while (!S.has(no) && V.length) { if (timedOut) return { ...T, why: 'time' }; const v = V[0], u = new URL(base.href), set = (k, x) => (x == null ? u.searchParams.delete(k) : u.searchParams.set(k, x)); set('TaxPaymentType', v.t); set('ClaimtStatus', v.s); set('page', String(v.n));
+    const g = await wsGetJ(u.href, G0.h); let it = []; try { it = (wsItems(JSON.parse(g.t)) || []).filter(claimNo); } catch { /* */ } for (const x of it) if (!S.has(claimNo(x))) S.set(claimNo(x), [x, u.href]); if (it.length < lim || ++v.n > 15) V.shift(); }
+  const [hit, url] = S.get(no) || [];
+  if (!hit) return { ...T, why: 'not-found' };
+  if (hit.is_paid === true || Number(hit.is_paid) === 1) return { ...T, why: 'paid' }; if (hit.is_expired === true || Number(hit.is_expired) === 1) return { ...T, why: 'expired' };
+  // ② نفتح صفحة المطالبات على نفس الصفحة/الفلتر ⇒ صف المطالبة ⇒ نافذة الطباعة بتاعة المنصة
+  D.rew = { base: base.origin + base.pathname, url }; await page.goto(D.page, { waitUntil: 'domcontentloaded', timeout: 45000 }).catch(() => {}); await wsSettle(); await wsNotice();
+  const row = page.locator('tr').filter({ has: page.locator('td', { hasText: new RegExp('(^|[^\\w-])' + no + '([^\\w-]|$)') }) }).first(); if (!(await waitFor(() => row.isVisible(), 20000))) return { ...T, why: 'no-row' };
+  const btn = (root, rx) => root.locator('button, [role="button"], [role="menuitem"]').filter({ hasText: rx }), click = async (l) => { if (!(await waitFor(() => l.first().isVisible(), 8000))) return false; await l.first().click({ timeout: 6000 }); return true; };
+  await page.evaluate(() => { window.__smPdf = ''; });
+  const direct = btn(row, RX_OTHER); if (await direct.first().isVisible().catch(() => false)) await click(direct); else { if (!(await click(btn(row, RX_MENU)))) return { ...T, why: 'no-print-menu' }; if (!(await click(btn(page.locator('[role="menu"], [role="presentation"], .MuiPopover-root'), RX_OTHER)))) return { ...T, why: 'no-other-channels' }; }
+  const box = page.locator('[id="pdfContent-' + no.replace(/["\\]/g, '') + '"]'); if (!(await waitFor(async () => (await box.count()) > 0, 20000))) { await page.keyboard.press('Escape').catch(() => {}); return { ...T, why: 'dialog' }; }
+  await sleep(700 * MS); const dlg = page.locator('[role="dialog"]').filter({ has: box }).last(); if (!(await click(btn(dlg, RX_PRINT)))) return { ...T, why: 'no-print-btn' };
+  const b64 = await waitFor(() => page.evaluate(() => window.__smPdf || ''), 25000); await click(btn(dlg, RX_CLOSE)).catch(() => {});
+  if (!b64) return { ...T, why: 'no-pdf' }; const len = Math.floor(b64.length * 0.75); if (len > 10e6) return { ...T, why: 'too-big' }; if (!b64.startsWith('JVBER')) return { ...T, why: 'not-pdf' };
+  return { ...T, ok: true, len, b64 };
+}
+export async function runDocs({ chromium, user, pw, log: lg, opts = {} } = {}) {
+  if (lg) log = lg; R = newR(); T0r = Date.now(); addSecret(user); addSecret(pw); SHOTS = false; DEEP = false; CATALOG = false; PF = null; LIMIT = (Number(opts.minutes) || 8) * 60e3; CAP = { site: new Map(), pay: new Map() };
+  HOSTS.ws = wsHostsFor(opts.wsHosts); WSJ.clear(); WSN.clear(); WSPG = null; WSH = null; WS_RIN = String(opts.rin || '').replace(/\D/g, ''); if (WS_RIN.length >= 6) addSecret(WS_RIN); else WS_RIN = '';
+  const claims = (opts.claims || []).map(String).filter((x) => /^[\w-]{4,40}$/.test(x)).slice(0, 12), filed = (opts.filed || []).slice(0, 12), out = { docs: [], login: {}, tm: {} }; let tq = Date.now(); const lap = (k) => { const n = Date.now(); out.tm[k] = n - tq; tq = n; };
+  DOCS = { nos: claims, rew: null, page: '' }; timedOut = false; const wd = setTimeout(() => { timedOut = true; log('timeout'); }, LIMIT);
+  try {
+    ctx = await G.launchCtx(chromium, { dry: DRY, extraHosts: [...HOSTS.pay, ...HOSTS.ws] }); ctx.setDefaultTimeout(30000);
+    await G.hardenCtx(ctx, { onWs: () => bump(R.thirdparty, ':ws') }); await ctx.addInitScript(PDF_HOOK); await ctx.route('**/*', guardRoute); ctx.on('response', onResponse);
+    for (const p0 of ctx.pages()) await p0.close().catch(() => {}); page = await ctx.newPage(); page.on('dialog', (d) => d.dismiss().catch(() => {}));
+    const onApp0 = async (k) => hostKind(page.url()) === k && !/^\/sap\/saml2\//.test(new URL(page.url()).pathname) && !(await firstVisible(PW_SELS));
+    await page.goto(SITE_URL, { waitUntil: 'domcontentloaded', timeout: 60000 }).catch(() => {});
+    await waitFor(async () => (await firstVisible(PW_SELS)) || (await onApp0('site')), 30000);
+    if (await firstVisible(PW_SELS)) { if (!(await login(user, pw, out.login))) return out; } else if (await onApp0('site')) out.login.st = 'ok'; else { out.login.st = 'unknown'; return out; } lap('login');
+    if (claims.length) {
+      await page.goto(WS_URL, { waitUntil: 'domcontentloaded', timeout: 60000 }).catch(() => {}); const at = await waitFor(async () => ((await firstVisible(PW_SELS)) ? 'pw' : (await onApp0('ws')) && (await page.evaluate(() => document.body.innerText.trim().length > 20)) ? 'app' : null), 30000);
+      if (at === 'pw') { out.ws_login = {}; if (!(await login(user, pw, out.ws_login))) { out.ws_why = out.ws_login.st; } }
+      let id = ''; const coOf = (h) => { const m = /\/workspace\/company\/([^/?#]+)/i.exec(String(h || '')); return m ? m[1] : ''; };
+      if (at && !out.ws_why) { await wsSettle(); await wsNotice(); const pick = async () => { const L = await page.evaluate((rin) => { const N = (e) => String((e && e.innerText) || '').replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[\s\-–.]/g, ''); const A = [...document.querySelectorAll('a[href*="/workspace/company/"]')]; const h = rin && A.filter((a) => N(a.closest('tr, [role="row"], li, [class*="card" i]')).includes(rin))[0]; const U = [...new Set(A.map((a) => a.pathname.split('/')[3]))]; return h ? h.href : U.length === 1 ? A[0].href : ''; }, WS_RIN).catch(() => ''); return coOf(L); };
+        id = (await waitFor(pick, 15000)) || ''; if (!id && WS_RIN && (await wsPickCo())) { await page.locator('[data-smco="1"]').first().click({ timeout: 5000 }).catch(() => {}); await wsSettle(); id = coOf(page.url()); } }
+      if (id) { addSecret(id); DOCS.page = new URL('/workspace/company/' + id + '/payments', page.url()).href; WSPG = null; await page.goto(DOCS.page, { waitUntil: 'domcontentloaded', timeout: 45000 }).catch(() => {}); await wsSettle(); await waitFor(async () => WSPG, 20000); await wsNotice(); }
+      lap('ws'); for (const [i, no] of claims.entries()) { addSecret(no); let d; try { d = !id ? { k: 'claim', id: t4(no), why: out.ws_why || 'no-company' } : await claimDoc(no, DOCS); } catch (e) { d = { k: 'claim', id: t4(no), why: 'error', err: safeErr(e) }; } d.i = i; out.docs.push(d); log('claim ' + (d.ok ? 'ok ' + d.len : d.why)); } DOCS.rew = null; lap('claims');
+    }
+    if (filed.length && !timedOut) {
+      await page.goto(PAYROLL_URL, { waitUntil: 'domcontentloaded', timeout: 60000 }).catch(() => {}); await waitFor(async () => (await firstVisible(PW_SELS)) || (await onApp0('pay')), 30000); let why = '';
+      if (await firstVisible(PW_SELS)) { out.pay_login = {}; if (!(await login(user, pw, out.pay_login))) why = out.pay_login.st; }
+      const OD = new URL(PAYROLL_URL).origin + '/sap/opu/odata/sap/', ERP = OD + 'ERP_FMCA_MC_SRV/'; let rows = []; if (!why) { await sleep(1500 * MS); const a = await readSet(ERP + 'Accounts?$top=1'), id = a.rows[0] && String(a.rows[0].AccountID || ''); if (!id) why = 'no-account'; else { addSecret(id); nameSecrets(a.rows[0]); const f = await readSet(ERP + "Accounts('" + encodeURIComponent(id) + "')/FormBundles"); rows = f.rows; if (!rows.length) why = 'no-forms'; } }
+      for (const [i, q] of filed.entries()) { const T = { i: claims.length + i, k: 'filed', t: q.t, p: q.p }, L = rows.filter((f) => f.FormBundleTypeID === q.t && String(f.PeriodID) === q.p && /SUBMIT|CLOSED/i.test(f.StatusID || '') && f.FormBundleID).sort((a, b) => (odDate(b.ReceiptDate) || '').localeCompare(odDate(a.ReceiptDate) || '')); if (why || !L.length) { out.docs.push({ ...T, why: why || 'not-found' }); continue; }
+        const g = await pageGetPdf(FPDF(OD, L[0].FormBundleID)); out.docs.push(g.b64 ? { ...T, ok: true, len: g.len, b64: g.b64 } : { ...T, why: g.st === 200 ? (g.is ? 'too-big' : 'not-pdf') : 'http-' + g.st }); }
+      R.portals.pay = {}; await logoff('pay', PAYROLL_URL); lap('filed');
+    }
+    R.portals.site = {}; await logoff('site', SITE_URL); out.logout = R.portals.site.logout;
+  } catch (e) { out.err = safeErr(e); log('error ' + out.err); }
+  finally { try { if (ctx) await ctx.close(); } catch { /* */ } try { if (ctx && ctx.__dir) fs.rmSync(ctx.__dir, { recursive: true, force: true }); } catch { /* */ } ctx = null; page = null; clearTimeout(wd); DOCS = null; }
+  const had = new Set(out.docs.map((d) => d.i)), miss = timedOut ? 'time' : out.login.st !== 'ok' ? 'login' : 'error'; claims.forEach((c, i) => { if (!had.has(i)) out.docs.push({ i, k: 'claim', id: t4(c), why: miss }); }); filed.forEach((q, i) => { if (!had.has(claims.length + i)) out.docs.push({ i: claims.length + i, k: 'filed', t: q.t, p: q.p, why: miss }); }); out.docs.sort((x, y) => x.i - y.i);
+  out.blocked = R.blocked_writes.slice(0, 10).map((b) => ({ m: b.m, host: b.host, p: b.p, why: b.why })); out.denied = R.blocked.filter((b) => b.why === 'docs-path').slice(0, 10).map((b) => b.p); out.net = [...WSN.entries()].slice(0, 30).map(([k, n]) => k + (n > 1 ? ' ×' + n : '')); out.ms = Date.now() - T0r; return out;
 }
 
 async function main() {

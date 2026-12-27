@@ -26,14 +26,14 @@ jobs:
           path: |
             ~/.cache/ms-playwright
             ${{ runner.temp }}/pw/node_modules
-          key: pw2-chromium-1.49.1-${{ runner.os }}
+          key: pw3-chromium-1.49.1-pdfjs-4.10.38-${{ runner.os }}
       - name: Install Playwright Chromium
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw"
-          if [ "${{ steps.pw.outputs.cache-hit }}" != "true" ] || [ ! -f node_modules/playwright/index.js ]; then
+          if [ "${{ steps.pw.outputs.cache-hit }}" != "true" ] || [ ! -f node_modules/playwright/index.js ] || [ ! -f node_modules/pdfjs-dist/legacy/build/pdf.mjs ]; then
             npm init -y > /dev/null
-            npm i --no-audit --no-fund --silent playwright@1.49.1 > /dev/null
+            npm i --no-audit --no-fund --silent --omit=optional playwright@1.49.1 pdfjs-dist@4.10.38 > /dev/null
             npx --yes playwright install --with-deps chromium > /dev/null
           fi
       - name: Guard self-test
@@ -46,6 +46,13 @@ jobs:
         env:
           PW_MODULE: ${{ runner.temp }}/pw/node_modules/playwright/index.js
         run: node tools/vat/explore_test.mjs | tail -n 1
+      - name: Site documents + PDF totals self-test (local mock only)
+        env:
+          PW_MODULE: ${{ runner.temp }}/pw/node_modules/playwright/index.js
+        run: |
+          set -o pipefail
+          node tools/vat/pdf_text_test.mjs | tail -n 1
+          node tools/vat/docs_test.mjs | tail -n 1
       - name: Dry-run scenarios (local mock only)
         env:
           PW_MODULE: ${{ runner.temp }}/pw/node_modules/playwright/index.js

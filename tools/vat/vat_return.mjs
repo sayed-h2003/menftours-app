@@ -1227,6 +1227,7 @@ function summary(st, stop) {
       P.ws ? (() => { const w = P.ws, W = w.ws || {}, A = W.agg || {}, c = A.claims;   /* (964) منصة بوابة الممول */
         return 'بوابة الممول: ' + (w.sso === 'carried' ? 'دخول موحّد ✓' : w.login && w.login.st === 'ok' ? 'دخل ✓' : (w.login && w.login.st) || '?') + (w.pages && w.pages.length ? ' · ' + w.pages.length + ' شاشة' : '') + (c && c.n ? ' · مطالبات ' + c.n + (c.unpaid ? ' (غير مسدد ' + c.unpaid + ')' : '') : c ? ' · مفيش مطالبات' : ' · ⚠ المطالبات ما اتقرتش') + ((W.handoff_click || []).some((h) => (h.nav || []).length) ? ' · التحويل اتسجّل ✓' : ''); })() : '',
       (X.blocked_writes || []).length ? '⚠ طلبات كتابة اتمنعت ' + X.blocked_writes.length : 'مفيش أي كتابة ✓', lo, X.trimmed && X.trimmed.length ? '(التقرير اتقلّم)' : ''].filter(Boolean).join(' · '); }
+  if (R.kind === 'docs' && R.docs && st === 'done') { const L = R.docs.docs || [], ok = L.filter((d) => d.ok).length, W = [...new Set(L.filter((d) => !d.ok).map((d) => d.why))]; return ['دخل ✓', 'ملفات جاهزة ' + ok + ' من ' + L.length, W.length ? 'أسباب: ' + W.join('، ') : '', lo].filter(Boolean).join(' · '); }
   if (R.kind === 'pdf' && st === 'done') return ['دخل ✓', 'إقرارات متقدّمة ' + R.pdf.n, 'PDF جديد ' + R.pdf.got, R.pdf.fail ? 'ما اتحفظش ' + R.pdf.fail + ' (' + [...new Set(R.pdf.miss.filter((x) => x.why !== 'next').map((x) => x.why))].slice(0, 4).join('، ') + ')' : '', R.pdf.left ? 'باقي ' + R.pdf.left + ' (اضغط «تحديث» تاني)' : '', lo].filter(Boolean).join(' · ');
   if (R.kind === 'paydraft') { const P = R.pay || {}, e = P.enter || {}, c = (P.cmp || []).filter((x) => x.site !== null), bad = c.filter((x) => x.ok === false);
     const pl = P.logout ? (P.logout.verified === 'yes' ? 'خرج من المرتبات ✓' : 'خروج المرتبات (' + (P.logout.verified || '?') + ')') : '';
@@ -1240,17 +1241,34 @@ function summary(st, stop) {
   return [(stopTxt(stop, R.stop && R.stop.detail)) + (R.stop && R.stop.detail && stop !== 'already_filed' ? ' (' + String(R.stop.detail).slice(0, 40) + ')' : ''), R.login.st === 'ok' ? 'دخل ✓' : '', lo].filter(Boolean).join(' · ');
 }
 
+// ===== (V4.984) مخزن المستندات المؤقت: خاص · اسم عشوائي · رابط موقّع 6 ساعات · أي ملف أقدم من كده بيتمسح مع كل مهمة مستندات/استكشاف =====
+const DOC_TTL = 6 * 3600, DOC_BK = 'txp-tmp', DOC_URLS = []; let DOC_EXP = '';
+const sbSto = (m, p, body, h = {}) => fetch(`${SB_URL}/storage/v1/${p}`, { method: m, headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, ...h }, body, signal: AbortSignal.timeout(60000) });
+async function docPut(buf) {
+  const n = Date.now() + '-' + crypto.randomUUID() + '.pdf';
+  try {
+    let r = null; for (let i = 0; i < 2; i++) { r = await sbSto('POST', `object/${DOC_BK}/${n}`, buf, { 'Content-Type': 'application/pdf', 'x-upsert': 'true', 'cache-control': 'max-age=0' }).catch(() => null); if (r) await r.arrayBuffer().catch(() => {}); if (r && r.ok) break; } if (!r || !r.ok) { log('store ' + (r ? r.status : 'net')); return ''; }
+    const s = await sbSto('POST', `object/sign/${DOC_BK}/${n}`, JSON.stringify({ expiresIn: DOC_TTL }), { 'Content-Type': 'application/json' }), j = await s.json(); const u = String((j && (j.signedURL || j.signedUrl)) || ''); if (!s.ok || !u.startsWith(`/object/sign/${DOC_BK}/`)) return '';
+    DOC_EXP = new Date(Date.now() + DOC_TTL * 1000).toISOString(); return u;
+  } catch { return ''; }
+}
+async function docsSweep() {
+  const r = await sbSto('POST', `object/list/${DOC_BK}`, JSON.stringify({ prefix: '', limit: 200, sortBy: { column: 'name', order: 'asc' } }), { 'Content-Type': 'application/json' }); if (!r.ok) return; const L = await r.json();
+  const old = (Array.isArray(L) ? L : []).map((x) => String(x.name || '')).filter((n) => /^\d{13}-[0-9a-f-]{36}\.pdf$/.test(n) && Number(n.slice(0, 13)) < Date.now() - DOC_TTL * 1000); if (!old.length) return;
+  const d = await sbSto('DELETE', `object/${DOC_BK}`, JSON.stringify({ prefixes: old }), { 'Content-Type': 'application/json' }); await d.arrayBuffer().catch(() => {}); log('swept ' + old.length);
+}
+
 // ===== التشغيل =====
 async function main() {
   if (!SB_URL || !SB_KEY || !(JOB > 0)) { log('missing env'); return 2; }
   const c = await rpc('vat_job_claim', { p_id: JOB, p_run: 'gh:' + String(env.GITHUB_RUN_ID || 'local').slice(0, 40) });
   if (!c.ok || !c.data || c.data.ok !== true) { log('skip: ' + String((c.data && c.data.err) || c.status).slice(0, 40)); return 1; }
-  JOBD = c.data; R.kind = { pdf: 'pdf', explore: 'explore', paydraft: 'paydraft', draft: 'vat' }[String(JOBD.kind || '')] || 'unknown';   // (964 · مراجعة 863) نوع مش معروف ⇒ وقف قبل الدخول (أبداً مش «إقرار ق.م» افتراضي)
+  JOBD = c.data; R.kind = { pdf: 'pdf', explore: 'explore', docs: 'docs', paydraft: 'paydraft', draft: 'vat' }[String(JOBD.kind || '')] || 'unknown';   // (964 · مراجعة 863) نوع مش معروف ⇒ وقف قبل الدخول (أبداً مش «إقرار ق.م» افتراضي)
   if (R.kind === 'paydraft') {   // (964) الحارس: الموقعين «site» · ثوابت U001/UP01 · مدخل المرتبات · بيانات الإقرار (أسماء/أرقام قومية/تليفونات) أسرار في كل المخرجات
     PAYD = true; R.pay = { form: PM.PAY_FORM.form, confirmed: PM.PAY_FORM.confirmed }; GCFG.site = [...GCFG.site, ...PAY_HOSTS_RT]; GCFG.pin = G.PAY_PIN; GCFG.softKeys = true; GCFG.appPaths = [G.PAY_APP_PATH];
     const P0 = JOBD.pay || {}; for (const e of P0.emps || []) { addSecret(e.name, 4); addSecret(e.nid, 6); addSecret(e.phone, 6); addSecret(e.ins_no, 5); for (const w of String(e.name || '').split(/\s+/)) if (w.length >= 4) addSecret(w, 4); }   /* (تصميم 26/12) كل البيانات الشخصية من pay_decl ⇒ أسرار (ما تظهرش في السجلات ولا التقرير) */
     R.pay.ours = PM.empTotals(P0.emps || []); R.pay.warn = (P0.warn || []).slice(0, 10).map((x) => String(x).slice(0, 80)); R.pay.src = 'pay_decl';
-  } const PDF = R.kind === 'pdf', EXP = R.kind === 'explore'; GCFG.pdf = PDF;   // (948) pdf = قراءة بس: الحارس بيمنع أي كتابة · (962 · 856) explore = استكشاف قراءة بس (portal_explore.mjs)
+  } const PDF = R.kind === 'pdf', EXP = R.kind === 'explore', DOC = R.kind === 'docs'; GCFG.pdf = PDF;   // (948) pdf = قراءة بس: الحارس بيمنع أي كتابة · (962 · 856) explore = استكشاف قراءة بس (portal_explore.mjs)
   PID = String((R.kind === 'paydraft' ? JOBD.pay_period : JOBD.period_id) || ''); GCFG.period = PID; /* (863) paydraft: period_id = 'paydraft' (سكربت قديم ⇒ bad-period) والفترة في pay_period */ R.period_id = PID; R.ym = String(JOBD.ym || ''); R.rin = tail4(JOBD.rin); addSecret(JOBD.rin);
   // قيم العملاء/الموردين من الملفين ⇒ بتتشال من أي نص (اسم · تسجيل · ملف · عنوان · هوية · موبيل)
   for (const csv of [JOBD.csv_s, JOBD.csv_p]) String(csv || '').split(/\r?\n/).slice(2).forEach((ln) => { const v = ln.split(','); [4, 5, 6, 7, 8, 9].forEach((i) => addSecret((v[i] || '').replace(/^"|"$/g, ''), 5)); });
@@ -1261,7 +1279,7 @@ async function main() {
   process.on('SIGTERM', () => { timedOut = true; }); process.on('SIGINT', () => { timedOut = true; });
   try {
     if (R.kind === 'unknown') throw new Stop('unexpected', 'unknown-kind');
-    if ((!PDF && !EXP && !/^\d{4}$/.test(PID)) || !/^\d{4}-\d{2}$/.test(R.ym)) throw new Stop('unexpected', 'bad-period');
+    if ((!PDF && !EXP && !DOC && !/^\d{4}$/.test(PID)) || !/^\d{4}-\d{2}$/.test(R.ym)) throw new Stop('unexpected', 'bad-period');
     // (962) بيانات الدخول بتتطلب بالتوازي مع فتح Chromium وتحميل صفحة الموقع (كانت 3 خطوات ورا بعض) — القيم بتتسجّل كأسرار أول ما توصل وقبل أي كتابة
     let SIG = null;
     const credP = rpc('vat_cred', { p_job: JOB }).then((cr) => {
@@ -1288,7 +1306,18 @@ async function main() {
       // (962) منظومة المرتبات: لو الدخول الموحّد ما اتنقلش والموقع رفض البيانات/طلب إجراء ⇒ نفس وقف موقع الإقرارات (login_failed/login_action) عشان البوابة تحسب المحاولة — مش «نجاح»
       const Y = (out.report.portals || {}).pay || {}, yst = String((Y.login && Y.login.st) || '');
       if (Y.sso === 'not-carried' && /^login_(failed|action)$/.test(yst)) { curPage = 'pay'; throw new Stop(yst, 'pay: ' + String((Y.login && Y.login.msg) || '').slice(0, 34)); }
-      R.result = 'explored';
+      R.result = 'explored'; await docsSweep().catch(() => {});
+    } else if (DOC) {   // (V4.984 · 881) مستندات من المواقع نفسها: طباعة المطالبة من المنصة / PDF إقرار المرتبات — قراءة بس · الملفات في مخزن خاص مؤقت برابط قصير (مش في القاعدة)
+      const cred = await credP, X = await import('./portal_explore.mjs'), O = JOBD.opts || {};
+      const out = await X.runDocs({ chromium, user: cred.user, pw: cred.pw, log, opts: { rin: JOBD.rin, minutes: 8, claims: O.claims, filed: (Array.isArray(O.filed) ? O.filed : []).map((x) => { const m = /^(U001|PY04|UA01):(\d{4}|\d{2}Q[1-4])$/.exec(String(x)); return m && { t: m[1], p: m[2] }; }).filter(Boolean) } });
+      R.login = { st: out.login.st === 'sso' ? 'ok' : out.login.st || 'login_unknown', ms: out.login.ms }; R.logout = { called: true, verified: (out.logout && out.logout.verified) || 'unknown' };
+      await docsSweep().catch(() => {});
+      for (const d of out.docs) { if (!d.ok) continue; const b = Buffer.from(d.b64, 'base64'); d.b64 = null; const u = await docPut(b); if (u) DOC_URLS.push([d.i, u]); else { d.ok = false; d.why = 'store'; } }
+      for (const d of out.docs) delete d.b64; R.docs = out;
+      step('docs', true, { n: out.docs.length, ok: out.docs.filter((d) => d.ok).length });
+      if (R.login.st !== 'ok') throw new Stop(/^login_/.test(R.login.st) ? R.login.st : 'login_unknown', String(out.login.msg || '').slice(0, 40));
+      if (out.err && !out.docs.some((d) => d.ok)) throw new Stop('error', String(out.err).slice(0, 40));
+      R.result = 'docs';
     } else {
     ctx = await G.launchCtx(chromium, { dry: DRY, ...(PAYD ? { extraHosts: PAY_HOSTS_RT } : {}) });   // ملف مؤقت + preload مقفول + DNS للموقع/الدخول بس (guard.mjs)
     ctx.setDefaultTimeout(30000);
@@ -1353,12 +1382,12 @@ async function main() {
     if (LOGGED_IN && stop !== 'already_filed') R.diag = await pageDiag().catch(() => null);   // (934) تشخيص الشاشة عند الوقوف
     log('stop: ' + stop + (R.stop.detail ? ' (' + R.stop.detail + ')' : ''));
   } finally {
-    if (!(EXP && R.explore)) await doLogout().catch((eL) => { R.logout.err = safeErr(eL); });   // دايماً — إلا الاستكشاف: portal_explore خرج وتحقق بنفسه (page هنا null ⇒ كان بيكتب n/a فوق النتيجة)
+    if (!(EXP && R.explore) && !DOC) await doLogout().catch((eL) => { R.logout.err = safeErr(eL); });   // دايماً — إلا الاستكشاف: portal_explore خرج وتحقق بنفسه (page هنا null ⇒ كان بيكتب n/a فوق النتيجة)
     try { if (ctx) await ctx.close(); } catch { /* */ }
     try { if (ctx && ctx.__dir) fs.rmSync(ctx.__dir, { recursive: true, force: true }); } catch { /* */ }
   }
   clearTimeout(wd);
-  const rep = buildReport();
+  const rep = buildReport(); if (rep && rep.docs && rep.docs.docs) for (const [i, u] of DOC_URLS) { const d = rep.docs.docs.find((x) => x.i === i); if (d) { d.url = u; d.exp = DOC_EXP; } }   // الرابط الموقّع بيتحط بعد التنقية (نسبي — من غير عنوان المشروع)
   const f = await rpcR('vat_job_done', { p_id: JOB, p_st: st, p_stop: stop, p_sum: summary(st, stop), p_report: rep });
   clearTimeout(hard);
   log('finish ' + st + (stop ? ' (' + stop + ')' : '') + ' saved=' + !!(f && f.data && f.data.ok) + ' leak_fixed=' + rep.leak_fixed);
