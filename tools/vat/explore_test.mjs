@@ -4,6 +4,9 @@ import path from 'node:path'; import fs from 'node:fs'; import os from 'node:os'
 import { startMock, SECRET } from './mock_site.mjs';
 const HERE = path.dirname(fileURLToPath(import.meta.url)); let fails = 0, n = 0;
 const ok = (c, l) => { n++; console.log((c ? '  ✔ ' : '  ✖ ') + l); if (!c) fails++; };
+const VALUES = [SECRET.user, SECRET.pw, SECRET.saml, SECRET.sess, SECRET.acct, SECRET.rin, SECRET.signer, SECRET.cust, SECRET.custReg];
+// (981) كل قسم موقع وهمي ومتصفح لوحده ⇒ بيشتغلوا مع بعض (≈دقيقة بدل 3)
+const sec0 = async () => {
 const m = await startMock({ mode: 'ok' });
 const out = fs.mkdtempSync(path.join(os.tmpdir(), 'explore-t-'));
 const r = await new Promise((done) => { const p = spawn(process.execPath, [path.join(HERE, 'portal_explore.mjs')], { env: { ...process.env, VAT_DRY: '1', VAT_DRY_SITE: m.site, ETA_USER: SECRET.user, ETA_PASS: SECRET.pw, OUT_DIR: out, EXPLORE_PAYROLL: '0', EXPLORE_MINUTES: '3', EXPLORE_SHOTS: '1', EXPLORE_ROWS: process.env.EXPLORE_ROWS || '0' }, stdio: ['ignore', 'pipe', 'pipe'] }); let o = ''; p.stdout.on('data', (d) => (o += d)); p.stderr.on('data', (d) => (o += d)); p.on('exit', (code) => done({ code, out: o })); });
@@ -17,7 +20,6 @@ ok(S.pages.some((p) => p.via === 'tile' && /filing_obligations/.test(p.hash || '
 ok(S.pages.some((p) => p.tables && p.tables.some((t) => t.cols.length)), 'أعمدة جدول اتسجلت');
 ok(Object.keys(S.services).length >= 1 && Object.values(S.services).some((s) => s.sets && s.sets.length), 'كتالوج خدمة OData (EntitySets) ' + Object.keys(S.services).join(','));
 ok(S.logout && S.logout.verified === 'yes' && m.st.logoff >= 1, 'الخروج اتأكد');
-const VALUES = [SECRET.user, SECRET.pw, SECRET.saml, SECRET.sess, SECRET.acct, SECRET.rin, SECRET.signer, SECRET.cust, SECRET.custReg];
 const txt = r.out + fs.readFileSync(path.join(out, 'explore.json'), 'utf8');
 ok(!VALUES.some((v) => txt.includes(v)), 'مفيش قيم سرية في المخرجات ولا explore.json');
 ok(m.st.violations.length === 0 && !m.st.writes.some((w) => w.ent && w.ent !== 'UnlockObjects'), 'مفيش كتابة وصلت السيرفر غير UnlockObjects ' + JSON.stringify(m.st.writes.map((w) => w.ent)));
@@ -29,6 +31,8 @@ ok(S.tm && S.tm.login >= 0 && S.tm.tiles >= 0 && S.tm.catalog >= 0 && S.login.ms
 ok(!txt.includes(SECRET.company), '(963) اسم المنشأة (من Accounts) اتشال من العناوين');
 fs.rmSync(out, { recursive: true, force: true });
 
+};
+const sec1 = async () => {
 // ── (963) المرحلة 2: deep=1 + منظومة المرتبات بدخول موحّد ──
 console.log('▶ deep=1 + payroll SSO');
 const m2 = await startMock({ mode: 'ok', paySso: true });
@@ -57,6 +61,8 @@ ok(m2.st.violations.length === 0 && m2.st.writes.every((w) => w.ent === 'UnlockO
 console.log('  ⏱ site ' + S2.ms + ' ms ' + JSON.stringify(S2.tm) + ' · pay ' + Y2.ms + ' ms ' + JSON.stringify(Y2.tm));
 fs.rmSync(out2, { recursive: true, force: true });
 
+};
+const sec2 = async () => {
 // ── (964) المرحلة A: payform=U001:1126 (+ payprobe) — بنية نموذج المرتبات من غير حفظ ──
 for (const probe of [false, true]) {
   console.log('▶ payform U001:1126' + (probe ? ' + payprobe' : ''));
@@ -80,6 +86,8 @@ for (const probe of [false, true]) {
   ok(m3.st.violations.length === 0 && m3.st.writes.every((w) => w.ent === 'UnlockObjects' || (w.ent === 'FormBundleRules' && ['21', '01'].includes(w.rid))) && !m3.st.paySaved && !m3.st.ev.includes('submit_click') && !m3.st.atk.length, 'الكتابة: القواعد 21/01 + UnlockObjects بس — ولا حفظ ولا تقديم ' + JSON.stringify(m3.st.writes.map((w) => w.ent + (w.rid || ''))));
   fs.rmSync(out3, { recursive: true, force: true });
 }
+};
+const sec3 = async () => {
 // ── (964 · تصميم 26/12) منصة بوابة الممول (workspace) — قراءة بس: SSO · «تنويه» من غير تعليم المربع · القايمة والمنسدلة · المطالبات وحالة السداد (آخر 4) · روابط/زراير التحويل · مفيش كتابة ──
 {
   console.log('▶ workspace (منصة بوابة الممول)');
@@ -109,6 +117,8 @@ for (const probe of [false, true]) {
   ok(!LK.length, 'مفيش اسم الشركة/أرقام المطالبات كاملة/الإيميل/معرّف الشركة في المخرجات');
   fs.rmSync(out4, { recursive: true, force: true });
 }
+};
+const sec4 = async () => {
 // ── (975) شكل المنصة الحقيقي: البيانات من نطاق تاني (sp.workspace) + الشركات كروت من غير روابط (مهمة 90: «ممنوع الدخول») ──
 for (const open of [true, false, 'real']) {
   console.log('▶ workspace sp ' + (open === 'real' ? 'الشكل الحقيقي' : open ? 'مسموح' : 'ممنوع'));
@@ -118,7 +128,8 @@ for (const open of [true, false, 'real']) {
   if (process.env.VAT_DEBUG) console.log(JSON.stringify(W, null, 1).slice(0, 5000));
   if (open) {
     ok(W.company_how === 'button' && /company\/:id/.test((W.company || {}).path || ''), 'الشركة اتختارت برقم التسجيل من الكارت ' + JSON.stringify([W.company_how, W.company_why, W.company && W.company.path]));
-    if (open === 'real') { const c = A.claims || {}; ok(c.n === 23 && c.unpaid === 22 && c.sums.amount === 2300 && c.sums.paid === 160 && c.list.filter((x) => x.exp).length === 3 && c.list.some((x) => /الشهداء/.test(x.item || '')) && W.claims_pages && W.claims_pages.pages === 2, 'المطالبات بالشكل الحقيقي: كل الصفحات + المتبقي + البند ' + JSON.stringify([c.n, c.unpaid, c.sums, W.claims_pages, (c.list || [])[0]])); }
+    if (open === 'real') { const c = A.claims || {}; const v3 = (c.list || []).find((x) => /مضاف/.test(x.type || '')) || {}; ok(v3.cn === '7700112233' && v3.pf === '2026-11-01' && v3.pt === '2026-11-30' && v3.pp === 1 && v3.amount === 9000.5 && v3.rt === 'القيمة المضافة', '(981) مطالبة القيمة المضافة ظهرت بخانات الطباعة ' + JSON.stringify([v3, W.claims_pages && W.claims_pages.var]));
+      ok(c.n === 24 && c.unpaid === 23 && c.sums.amount === 11300.5 && c.sums.paid === 160 && c.list.filter((x) => x.exp).length === 3 && c.list.some((x) => /الشهداء/.test(x.item || '')) && W.claims_pages && W.claims_pages.pages === 2, 'المطالبات بالشكل الحقيقي: كل الصفحات + المتبقي + البند ' + JSON.stringify([c.n, c.unpaid, c.sums, W.claims_pages, (c.list || [])[0]])); }
     else ok(A.claims && A.claims.n === 2 && A.claims.unpaid === 1 && A.claims.sums.amount === 1622.75 && (W.company_tabs || []).some((t) => /المطالبات/.test(t)) && !(W.company_tabs || []).some((t) => /^سداد/.test(t)), 'المطالبات اتقرت من نطاق البيانات ' + JSON.stringify([A.claims && A.claims.n, W.company_tabs]));
     ok((W.net || []).some((x) => /^GET .*claims 200/.test(x)) && (W.write_paths || []).some((x) => /track/.test(x)), 'نداءات المنصة متسجّلة ' + JSON.stringify([W.net, W.write_paths]));
   } else ok(!A.claims && (W.hosts_seen || W.brand) && r5.code === 0, 'النطاق ممنوع ⇒ المطالبات «ما اتقرتش» مش صفر');
@@ -126,6 +137,8 @@ for (const open of [true, false, 'real']) {
   const lk = [SECRET.rin, ...(open ? [SECRET.company] : []), '00012399', 'CMPX77AB', '555111222', 'شركة تانية'].filter((v) => (r5.out + tx).includes(v)); ok(!lk.length, 'مفيش تسريب ' + lk.length + ' ' + lk.map((v) => v.slice(0, 3)));
   fs.rmSync(out5, { recursive: true, force: true });
 }
+};
+await Promise.all([sec0(), sec1(), sec2(), sec3(), sec4()]);
 // (976 · مهمة 104) رقم التسجيل كقيمة رقمية في رد المنصة ⇒ التقرير يفضل JSON سليم والرقم متخفي، ومن غير ما يتجمع كمبلغ
 { const t = spawn(process.execPath, ['--input-type=module', '-e', "const X = await import(" + JSON.stringify(path.join(HERE, 'portal_explore.mjs')) + "); const g = X.aggGeneric([{ tax_id: 123456789, balance: 10 }]); const o = await X.runExplore({ chromium: { launch: async () => { throw new Error('no-browser'); }, launchPersistentContext: async () => { throw new Error('no-browser'); } }, user: 'uuuuuu', pw: 'pppppp', log: () => {}, opts: { rin: '123456789', ws: false } }); const d = X.scrubDeep({ a: 123456789, b: ['x123456789y', 5, null, true], c: { tax_id: 123456789 } }); process.stdout.write('RES' + JSON.stringify({ g, d, k: !!o.report }));"], { env: { ...process.env, VAT_DRY: '1' } }); let o = ''; t.stdout.on('data', (d) => (o += d)); t.stderr.on('data', (d) => (o += d)); await new Promise((r) => t.on('exit', r)); let j = null; try { j = JSON.parse(o.split('RES')[1]); } catch { /* */ }
   ok(j && j.k && j.d.a === '***' && j.d.b[0] === 'x***y' && j.d.b[1] === 5 && j.d.b[3] === true && j.d.c.tax_id === '***' && j.g.sums.balance === 10 && j.g.sums.tax_id === undefined, 'السر الرقمي بيتخفي من غير ما يكسر التقرير ' + (j ? JSON.stringify(j.d) : o.slice(0, 300))); }

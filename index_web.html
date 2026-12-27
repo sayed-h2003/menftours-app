@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V4.980  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V4.981  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -16697,7 +16697,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "4.980";
+var CLIENT_APP_VERSION = "4.981";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -28138,11 +28138,11 @@ function _removePilgrimRow(btn) {
   }
 
   var doRemove = function() {
-    var group = tr.dataset.roomGroup;
+    var group = tr.dataset.roomGroup, mates = _roomMates_(group, tr);
     tr.remove();
     _resetRoomGroupCascade_(group);
     _markPilgrimsDirty();
-    updatePilgrimsCount();
+    updatePilgrimsCount(); if (mates.length) setTimeout(function () { _looseAsk_(mates, name, ''); }, 350);   // (981)
     if (typeof showToast === 'function') showToast('🗑️ حُذف "' + name + '" من الكشف — سيبقى في السجل العام بدون رحلة بعد حفظ الكشف');
   };
 
@@ -28248,6 +28248,27 @@ function onPilgrimTypeChange(sel) {
   updatePilgrimsCount();
 }
 
+// (V4.981 · طلب المالك 27/12) غرفة مغلقة (دابل/ثلاثي/أسرة) رفيقها خرج منها ⇒ كان الباقي بيفضل «دابل» من غير غرفة ومن غير سؤال.
+// دلوقتي: سؤال فوري وقت التغيير + فحص عند حفظ الكشف. الإيقاف: localStorage.v981_off_loose='1'
+function _looseOn_() { try { return localStorage.getItem('v981_off_loose') !== '1'; } catch (e) { return true; } }
+function _looseRows_(only) {   // صفوف نوعها مغلق وعدد شركاء الغرفة ناقص
+  if (!_looseOn_()) return [];
+  var rows = Array.from(document.querySelectorAll('#pilgrimsTableBody .pilgrim-row')).filter(function (tr) { var t = (tr.querySelector('.p-type') || {}).value; return tr.querySelector('.p-name').value.trim() && t !== 'رضيع'; });
+  var key = function (tr) { var g = tr.dataset.roomGroup || '', n = tr.querySelector('.p-room').value.trim(); return g || (n ? 'R:' + n : ''); }, cnt = {};
+  rows.forEach(function (tr) { var k = tr.querySelector('.p-accommodation').value ? key(tr) : ''; if (k) cnt[k] = (cnt[k] || 0) + 1; });
+  return rows.filter(function (tr) { var need = ACCOMMODATION_LINK_COUNT_[tr.querySelector('.p-accommodation').value]; if (!need || (only && only.indexOf(tr) < 0) || tr.dataset.housingExcluded === '1') return false; var k = key(tr); return !k || cnt[k] < need + 1; });
+}
+function _looseSetType_(rows, type) { rows.forEach(function (tr) { var g = tr.dataset.roomGroup; tr.querySelector('.p-accommodation').value = type; if (g) { tr.dataset.roomGroup = ''; tr.querySelector('.p-room').value = ''; tr.style.background = ''; } }); _recolorRoomGroups(); _markPilgrimsDirty(); }
+function _looseAsk_(rows, whoLeft, newType, onKeep) {
+  var L = _looseRows_(rows); if (!L.length) return false;
+  var to = newType && !ACCOMMODATION_LINK_COUNT_[newType] && newType !== 'سنجل' ? newType : 'رباعي', one = L[0], oneNm = one.querySelector('.p-name').value.trim();
+  var list = L.map(function (tr) { return '<li><b>' + escapeHtml_(tr.querySelector('.p-name').value.trim()) + '</b> — ' + escapeHtml_(tr.querySelector('.p-accommodation').value) + '</li>'; }).join('');
+  var B = [{ label: '👥 اختيار شركاء الغرفة' + (L.length > 1 ? ' لـ: ' + oneNm : ''), class: 'btn-primary', onClick: function () { var g = one.dataset.roomGroup; if (g) { one.dataset.roomGroup = ''; one.querySelector('.p-room').value = ''; _resetRoomGroupCascade_(g); _recolorRoomGroups(); } _openRoomLinkPicker(one, ACCOMMODATION_LINK_COUNT_[one.querySelector('.p-accommodation').value], false); } },
+    { label: '🛏️ تحويل ' + (L.length > 1 ? 'الكل' : '') + ' إلى ' + to, class: 'btn-outline-primary', onClick: function () { _looseSetType_(L, to); if (typeof showToast === 'function') showToast('🛏️ تم التحويل إلى ' + to + ' — احفظ الكشف'); } }];
+  if (onKeep) B.push({ label: '💾 حفظ رغم ذلك', class: 'btn-warning', onClick: onKeep }); else B.push({ label: 'لاحقاً (هيتسأل تاني عند الحفظ)', class: 'btn-outline-secondary', onClick: function () { } });
+  showElegantConfirm({ icon: '🛏️', title: 'غرفة ناقصة شركاء', messageHtml: '<p class="small mb-2">' + (whoLeft ? 'خرج <b>' + escapeHtml_(whoLeft) + '</b> من الغرفة، ' : '') + 'والمعتمرون دول نوع تسكينهم غرفة مغلقة ومش مكتملة:</p><ul class="text-end" style="font-size:13px;max-height:220px;overflow:auto">' + list + '</ul><p class="small text-muted mb-0">نوع التسكين بيأثر على سعر العميل.</p>', buttons: B });
+  return true;
+}
 // عند اختيار طبيعة تسكين مغلقة: طلب ربط الرفقاء
 function onAccommodationChange(sel) {
   var tr = sel.closest('tr');
@@ -28261,7 +28282,7 @@ function onAccommodationChange(sel) {
   }
   // 🔓 تغيير نوع التسكين = مغادرة أي غرفة مربوطة سابقة — بقية أفرادها يعودون للتسكين الافتراضي
   // (رقم غرفة فارغ + بلا مجموعة) قبل إنشاء الربط الجديد إن وُجد
-  var oldGroup = tr.dataset.roomGroup;
+  var oldGroup = tr.dataset.roomGroup, mates = oldGroup ? _roomMates_(oldGroup, tr) : [];
   if (oldGroup) {
     tr.dataset.roomGroup = '';
     tr.querySelector('.p-room').value = '';
@@ -28275,7 +28296,9 @@ function onAccommodationChange(sel) {
     // سنجل = غرفة مغلقة لوحده
     _assignRoomGroup([tr]);
   }
+  if (!needed && mates.length) _looseAsk_(mates, tr.querySelector('.p-name').value.trim(), sel.value);   // (981) لو فيه اختيار رفقاء مفتوح فالفحص عند الحفظ بيمسكها
 }
+function _roomMates_(group, except) { return group ? Array.from(document.querySelectorAll('#pilgrimsTableBody .pilgrim-row')).filter(function (o) { return o !== except && o.dataset.roomGroup === group; }) : []; }
 
 // مسح رقم الغرفة يدوياً لعضو في غرفة مربوطة = إلغاء تسكينه من هذه الغرفة —
 // بقية أفراد الغرفة يعودون للتسكين الافتراضي حتى يُعاد ربطهم بغرفة جديدة
@@ -28283,11 +28306,13 @@ function _onRoomNoBlur(inp) {
   var tr = inp.closest('tr');
   var group = tr.dataset.roomGroup;
   if (group && !inp.value.trim()) {
+    var mates = _roomMates_(group, null);   // (981) هو وشركاه: كلهم بقوا من غير غرفة
     tr.dataset.roomGroup = '';
     tr.style.background = '';
     _resetRoomGroupCascade_(group);
     _recolorRoomGroups();
     _markPilgrimsDirty();
+    _looseAsk_(mates, '', '');
   }
 }
 
@@ -29255,6 +29280,10 @@ function _proceedWithOrphanCheckThenSave(btn, pilgrims) {
     });
     return;
   }
+
+  // 🛏️ (V4.981) غرفة مغلقة ناقصة شركاء ⇒ سؤال قبل الحفظ · «حفظ رغم ذلك» بيتفتكر لنفس الأسماء لحد ما الكشف يتغيّر
+  var lsKey = window.currentTripName + '|' + _looseRows_().map(function (tr) { return tr.querySelector('.p-name').value.trim() + ':' + tr.querySelector('.p-accommodation').value; }).join('|');
+  if (window._looseOk !== lsKey && _looseAsk_(null, '', '', function () { window._looseOk = lsKey; _proceedWithOrphanCheckThenSave(btn, _collectPilgrimsFromTable()); })) return;
 
   // 💾 (V4.343) نصّ الزر الأصلي يُحفظ مرة واحدة (data-orig) — كان نداء ثانٍ أثناء الحفظ (نقر مزدوج/حفظ رغم التنبيه) يلتقط نص «جاري الحفظ…»
   // كأنه الأصل فيبقى الزر معلَّقاً عليه للأبد. ونداء ثالث أثناء الحفظ يُتجاهل، وحارس زمني يُعيد الزر بعد دقيقتين لو لم يصل رد.
@@ -89334,7 +89363,8 @@ function txpYearData_() {
   var A = (D.filed && Array.isArray(D.filed.all) && D.filed.all) || [], F = (D.agg && D.agg.forms && D.agg.forms.list) || [], Y = {};
   F.forEach(function (x) { var w = txpYr_(x.period, x.type), sub = /SUBMIT|CLOSED/i.test(x.status || ''); if (!w || !/^(U001|PY04|UA01)$/.test(x.type)) return; var y = Y[w.y] = Y[w.y] || { m: {}, q: {}, a: null }, o = { st: x.text || x.status, sub: sub, recv: x.recv }, cur = w.m ? y.m[w.m] : w.q ? y.q[w.q] : y.a; if (cur && cur.sub && !sub) return;
     var g = A.filter(function (z) { return z.type === x.type && z.period === x.period && (!x.recv || z.recv === x.recv); })[0], f = sub && g && g.f;
-    if (f) { o.n = txpFv_(f, [/EMP_TOT$/, /TOT.*EMP(_NUM)?$/]); o.pay = txpFv_(f, [/TOT_PAID_SALARY/, /PAID_SAL/, /TOT.*SAL/]); o.ins = txpFv_(f, [/EMP_SOC_INS/, /SOC_INS/]); o.tax = txpFv_(f, [/TAXES?_DUE/, /TOT.*TAX/]); o.has = true; }
+    var d = sub && g && g.d; if (d && d.n) { o.n = d.n; o.pay = d.pay != null ? d.pay : null; o.ins = d.ins != null ? d.ins : null; o.tax = d.tax != null ? d.tax : d.taxp != null ? d.taxp : null; o.has = true; }   // (V4.981) من شيت الإقرار المقدَّم على الموقع
+    else if (f) { o.n = txpFv_(f, [/EMP_TOT$/, /TOT.*EMP(_NUM)?$/]); o.pay = txpFv_(f, [/TOT_PAID_SALARY/, /PAID_SAL/, /TOT.*SAL/]); o.ins = txpFv_(f, [/EMP_SOC_INS/, /SOC_INS/]); o.tax = txpFv_(f, [/TAXES?_DUE/, /TOT.*TAX/]); o.has = true; }
     if (w.m) y.m[w.m] = o; else if (w.q) y.q[w.q] = o; else y.a = o; });
   return Y;
 }
@@ -89586,6 +89616,24 @@ function txpDraw2_() {
   if (TXP.tab === 'pay') txpDeclEnsure_();
 }
 // ① منصة بوابة الممول
+// (V4.981 · طلب المالك 27/12) طباعة المطالبة بنفس خانات نافذة الطباعة على المنصة («القنوات الأخرى») — من بيانات آخر تحديث · إيقاف: localStorage.v981_off_clprint='1'
+function txpClPrOn_() { try { return localStorage.getItem('v981_off_clprint') !== '1'; } catch (e) { return true; } }
+function txpClView_() { var c = (txpWsAgg_().A || {}).claims || {}, L = c.list || []; return (TXP.clV || []).map(function (i) { return L[i]; }).filter(Boolean); }
+function txpClPrintHtml_(L) {
+  var E = einvE_, co = (txpCoList_().filter(function (c) { return c.rin === TXP.co; })[0] || {}), now = new Date(), d2 = function (v) { return v ? String(v).split('-').reverse().join('/') : '—'; };
+  var row = function (k, v, ltr) { return '<div class="r"><span class="k">' + k + '</span><span class="v"' + (ltr ? ' dir="ltr"' : '') + '>' + E(v == null || v === '' ? '—' : v) + '</span></div>'; };
+  var pages = L.map(function (x) { var paid = Number(x.paid) || 0, rest = Math.round(((Number(x.amount) || 0) - paid) * 100) / 100, cur = x.cur || 'جنيه مصري';
+    return '<section><h2>مطالبة رقم ' + E(x.cn || x.no) + '</h2>' + row('رقم المطالبة', x.cn || x.no, 1) + row('آخر موعد للسداد قبل الغرامة', d2(x.due), 1) + row('تاريخ الطباعة', now.toLocaleString('en-GB', { timeZone: 'Africa/Cairo' }).slice(0, 17), 1) + '<div class="sp"></div>' +
+      row('اسم الممول', co.nm || '') + row('رقم التسجيل الضريبي', TXP.co, 1) + row('نوع التسجيل الضريبي', x.rt) + row('نوع الضريبة', x.type) + row('نوع بند السداد', x.item) + row('حالة المطالبة', x.status) +
+      row('قيمة المطالبة', txpN_(x.amount), 1) + (paid ? row('المسدد', txpN_(paid), 1) + row('القيمة الحالية للمطالبة (المتبقي)', txpN_(rest), 1) : '') + row('عملة المطالبة', cur) + (x.pp ? row('السماح بالسداد الجزئي', 'نعم') : '') + row('بداية الفترة الضريبية', d2(x.pf || x.period), 1) + row('نهاية الفترة الضريبية', d2(x.pt), 1) +
+      (x.exp ? '<p class="w">⚠ صلاحية رقم المطالبة دي منتهية على المنصة — استخرج رقم جديد قبل السداد.</p>' : '') + (x.cn ? '' : '<p class="w">⚠ الرقم الكامل هيظهر بعد «🔍 تحديث من المواقع».</p>') + '<p class="f">مطبوعة من Smart Manager Pro من بيانات منصة بوابة الممول — للمتابعة الداخلية، والأصل على المنصة.</p></section>'; }).join('');
+  return '<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>مطالبات ' + E(co.nm || TXP.co) + '</title><style>@page{size:A4;margin:14mm}*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}body{font-family:Cairo,Tahoma,Arial,sans-serif;font-size:14px;color:#111;margin:0}section{page-break-after:always;padding:6mm 0}section:last-child{page-break-after:auto}h2{text-align:center;font-size:19px;margin:0 0 20px}.r{display:flex;margin-bottom:9px}.k{width:215px;background:#e5ebf2;border:1px solid #e5ebf2;padding:5px 12px;font-weight:700}.v{flex:1;border:1px solid #999;padding:5px 12px;text-align:right}.sp{height:22px}.w{color:#b91c1c;font-weight:700}.f{margin-top:26px;color:#666;font-size:11px;text-align:center}</style></head><body>' + pages + '</body></html>';
+}
+function txpClPrint_(i) {
+  var c = (txpWsAgg_().A || {}).claims || {}, L = i == null ? txpClView_() : [(c.list || [])[i]].filter(Boolean); if (!L.length) return;
+  var w = window.open('', '_blank'); if (!w) return showToast('المتصفح منع نافذة الطباعة — اسمح بالنوافذ المنبثقة', true);
+  w.document.open(); w.document.write(txpClPrintHtml_(L)); w.document.close(); setTimeout(function () { try { w.focus(); w.print(); } catch (e) { } }, 500);
+}
 function txpWs2_() {
   var T = einvT_, E = einvE_, g = txpWsAgg_(), Wp = g.Wp, W = g.W, A = g.A;
   var h = '<div class="vu-slim"><a href="' + TXP_SITE_ + '" target="_blank" rel="noopener">🔗 ' + T('افتح منصة بوابة الممول', 'Open the taxpayer portal') + '</a>' + (W && W.title ? '<span class="einv-mut">' + T('اسم الموقع: ', 'Site name: ') + E(W.title) + '</span>' : '') + (W && W.notice && W.notice.seen ? '<span class="einv-mut small">' + T('نافذة «تنويه» أول الدخول اتقفلت بـ«إغلاق» من غير ما نغيّر أي إعداد.', 'The first-visit notice was closed without changing settings.') + '</span>' : '') + '</div>';
@@ -89598,16 +89646,17 @@ function txpWs2_() {
   var L = c.list || [], unAmt = 0, cU = function (x) { return x.paid != null && x.amount != null ? x.paid < x.amount : /غير|لم|unpaid/i.test(x.status || ''); };
   // (V4.980) فلتر المطالبات: الكل · غير مسدد · حسب البند — والإجمالي للمعروض بس
   var its = []; L.forEach(function (x) { var t = String(x.item || x.type || '').trim(); if (t && its.indexOf(t) < 0) its.push(t); }); if (its.length < 2 || its.length > 8) its = [];
-  var cf = txpGoOn_() ? TXP.clF || '' : '', iF = /^i\d+$/.test(cf) ? its[Number(cf.slice(1))] : null, V = L.filter(function (x) { return cf === 'un' ? cU(x) : iF ? String(x.item || x.type || '').trim() === iF : true; }); if (cf !== 'un' && !iF) cf = '';
+  var tys = []; L.forEach(function (x) { var t = String(x.type || '').trim(); if (t && tys.indexOf(t) < 0) tys.push(t); }); if (tys.length < 2 || its.join() === tys.join()) tys = [];   // (V4.981) شرايح نوع الضريبة (دخل/قيمة مضافة/خصم)
+  var cf = txpGoOn_() ? TXP.clF || '' : '', iF = /^i\d+$/.test(cf) ? its[Number(cf.slice(1))] : null, tF = /^t\d+$/.test(cf) ? tys[Number(cf.slice(1))] : null, V = L.filter(function (x) { return cf === 'un' ? cU(x) : tF ? String(x.type || '').trim() === tF : iF ? String(x.item || x.type || '').trim() === iF : true; }); if (cf !== 'un' && !iF && !tF) cf = ''; TXP.clV = V.map(function (x) { return L.indexOf(x); }); var pr = txpClPrOn_();
   L.forEach(function (x) { if (cU(x) && x.amount != null) unAmt += Math.round(((Number(x.amount) || 0) - (Number(x.paid) || 0)) * 100) / 100; });
   var sm = { a: 0, p: 0 }; V.forEach(function (x) { sm.a += Number(x.amount) || 0; sm.p += Number(x.paid) || 0; });
   var chip = function (f, t, n) { return '<button type="button" class="einv-btn t2-chip' + (cf === f ? ' on' : '') + '" data-clf="' + f + '" onclick="txpClF_(\'' + f + '\')">' + E(t) + ' <b dir="ltr">' + n + '</b></button>'; };
-  var chips = !txpGoOn_() ? '' : '<div class="t2-chips">' + chip('', T('الكل', 'All'), L.length) + chip('un', T('غير مسدد', 'Unpaid'), L.filter(cU).length) + its.map(function (t, i) { return chip('i' + i, t, L.filter(function (x) { return String(x.item || x.type || '').trim() === t; }).length); }).join('') + '</div>';
+  var chips = !txpGoOn_() ? '' : '<div class="t2-chips">' + chip('', T('الكل', 'All'), L.length) + chip('un', T('غير مسدد', 'Unpaid'), L.filter(cU).length) + tys.map(function (t, i) { return chip('t' + i, T('ضريبة: ', 'Tax: ') + t, L.filter(function (x) { return String(x.type || '').trim() === t; }).length); }).join('') + its.map(function (t, i) { return chip('i' + i, t, L.filter(function (x) { return String(x.item || x.type || '').trim() === t; }).length); }).join('') + '</div>';
   var rows = V.map(function (x) { var un = cU(x), rest = x.amount != null ? Math.round(((Number(x.amount) || 0) - (Number(x.paid) || 0)) * 100) / 100 : null;
-    return '<tr' + (un ? ' class="t2-due"' : '') + '><td dir="ltr">' + E(x.no) + '</td><td>' + E(x.item || x.type) + '</td><td dir="ltr">' + E(x.period) + '</td><td class="n">' + txpN_(x.amount) + '</td><td class="n">' + txpN_(x.paid) + '</td><td class="n">' + (rest == null ? '—' : txpN_(rest)) + '</td><td dir="ltr">' + E(x.due) + '</td><td>' + txpTag2_(un ? 'bad' : 'ok', E(x.status || (un ? T('غير مسدد', 'Unpaid') : T('مسدد', 'Paid')))) + (x.exp ? ' <small class="einv-mut">' + T('(انتهت صلاحية رقمها)', '(expired)') + '</small>' : '') + '</td></tr>'; }).join('');
-  if (L.length) h += txpSec2_('claims', '💳', T('المطالبات وحالة السداد', 'Claims and payment status'), (unAmt ? txpTag2_('bad', T('غير مسدد ', 'Unpaid ') + '<span dir="ltr">' + txpN_(Math.round(unAmt * 100) / 100) + '</span>') : txpTag2_('ok', T('لا مطالبات مستحقة', 'No due claims'))) + '<small class="einv-mut">' + T('رقم المطالبة بآخر 4 أرقام — الكامل على الموقع', 'claim no. last 4 digits') + '</small>',
-    chips + '<div class="t2-x"><table class="t2-tb" id="txpClaims"><thead><tr><th>' + T('رقم المطالبة', 'Claim') + '</th><th>' + T('نوع الضريبة', 'Tax type') + '</th><th>' + T('الفترة', 'Period') + '</th><th class="n">' + T('المبلغ', 'Amount') + '</th><th class="n">' + T('المسدد', 'Paid') + '</th><th class="n">' + T('المتبقي', 'Remaining') + '</th><th>' + T('الاستحقاق', 'Due') + '</th><th>' + T('حالة السداد', 'Status') + '</th></tr></thead><tbody>' + rows + '</tbody>' +
-    '<tfoot><tr><td colspan="3">' + T('الإجمالي · ', 'Total · ') + V.length + '</td><td class="n">' + txpN_(Math.round(sm.a * 100) / 100) + '</td><td class="n">' + txpN_(Math.round(sm.p * 100) / 100) + '</td><td class="n">' + txpN_(Math.round((sm.a - sm.p) * 100) / 100) + '</td><td colspan="2"></td></tr></tfoot></table></div>', true);
+    return '<tr' + (un ? ' class="t2-due"' : '') + '><td dir="ltr">' + E(x.cn || x.no) + '</td><td>' + E(x.item || x.type) + (x.item && tys.length ? '<div class="einv-mut small">' + E(x.type) + '</div>' : '') + '</td><td dir="ltr">' + E(x.period) + '</td><td class="n">' + txpN_(x.amount) + '</td><td class="n">' + txpN_(x.paid) + '</td><td class="n">' + (rest == null ? '—' : txpN_(rest)) + '</td><td dir="ltr">' + E(x.due) + '</td><td>' + txpTag2_(un ? 'bad' : 'ok', E(x.status || (un ? T('غير مسدد', 'Unpaid') : T('مسدد', 'Paid')))) + (x.exp ? ' <small class="einv-mut">' + T('(انتهت صلاحية رقمها)', '(expired)') + '</small>' : '') + '</td>' + (pr ? '<td><button type="button" class="einv-btn" data-clpr="' + L.indexOf(x) + '" title="' + T('طباعة المطالبة', 'Print the claim') + '" onclick="txpClPrint_(' + L.indexOf(x) + ')">🖨</button></td>' : '') + '</tr>'; }).join('');
+  if (L.length) h += txpSec2_('claims', '💳', T('المطالبات وحالة السداد', 'Claims and payment status'), (unAmt ? txpTag2_('bad', T('غير مسدد ', 'Unpaid ') + '<span dir="ltr">' + txpN_(Math.round(unAmt * 100) / 100) + '</span>') : txpTag2_('ok', T('لا مطالبات مستحقة', 'No due claims'))) + '<small class="einv-mut">' + (L.some(function (x) { return x.cn; }) ? '' : T('رقم المطالبة بآخر 4 أرقام — الكامل بعد التحديث الجاي', 'claim no. last 4 digits')) + '</small>',
+    chips + (pr && V.length ? '<div class="mb-1"><button type="button" class="einv-btn" id="txpClPrAll" onclick="txpClPrint_()">🖨 ' + T('طباعة المعروض (', 'Print shown (') + V.length + ')</button></div>' : '') + '<div class="t2-x"><table class="t2-tb" id="txpClaims"><thead><tr><th>' + T('رقم المطالبة', 'Claim') + '</th><th>' + T('نوع الضريبة', 'Tax type') + '</th><th>' + T('الفترة', 'Period') + '</th><th class="n">' + T('المبلغ', 'Amount') + '</th><th class="n">' + T('المسدد', 'Paid') + '</th><th class="n">' + T('المتبقي', 'Remaining') + '</th><th>' + T('الاستحقاق', 'Due') + '</th><th>' + T('حالة السداد', 'Status') + '</th>' + (pr ? '<th></th>' : '') + '</tr></thead><tbody>' + rows + '</tbody>' +
+    '<tfoot><tr><td colspan="3">' + T('الإجمالي · ', 'Total · ') + V.length + '</td><td class="n">' + txpN_(Math.round(sm.a * 100) / 100) + '</td><td class="n">' + txpN_(Math.round(sm.p * 100) / 100) + '</td><td class="n">' + txpN_(Math.round((sm.a - sm.p) * 100) / 100) + '</td><td colspan="' + (pr ? 3 : 2) + '"></td></tr></tfoot></table></div>', true);
   var sub = (sb.list || []).length ? '<div class="t2-x"><table class="t2-tb"><thead><tr><th>' + T('الخدمة', 'Service') + '</th><th>' + T('الحالة', 'Status') + '</th><th>' + T('الفترة', 'Period') + '</th><th class="n">' + T('المتبقي', 'Left') + '</th></tr></thead><tbody>' + sb.list.map(function (x) { return '<tr' + (x.days_left != null && x.days_left < 30 ? ' class="t2-wr"' : '') + '><td>' + E(x.name) + '</td><td>' + txpTag2_(/activ|سار|فعال/i.test(x.status || '') ? 'ok' : '', E(x.status)) + '</td><td dir="ltr">' + E(x.start) + ' → ' + E(x.end) + '</td><td class="n">' + (x.days_left != null ? x.days_left + T(' يوم', ' d') : '') + '</td></tr>'; }).join('') + '</tbody></table></div>' : sb.next_end ? '<div>' + T('اشتراك المنصة ينتهي في ', 'The portal subscription ends on ') + '<b dir="ltr">' + E(sb.next_end) + '</b>' + (nd != null ? ' — ' + T('متبقي ', 'left ') + nd + T(' يوم', ' days') : '') + '</div>' : '<div class="einv-mut">—</div>';
   var nts = (nt.latest || []).length ? '<ul class="t2-list">' + nt.latest.map(function (x) { return '<li><i class="t2-dot' + (x.read === false ? ' b' : ' g') + '"></i><span class="dt" dir="ltr">' + E(x.date) + '</span><span>' + E(x.title) + '</span></li>'; }).join('') + '</ul>' : '<div class="einv-mut">—</div>';
   h += '<div class="t2-grid2">' + txpSec2_('subs', '📅', T('الاشتراكات', 'Subscriptions'), sb.next_end ? txpTag2_(nd != null && nd < 30 ? 'run' : '', T('أقرب انتهاء: ', 'Next end: ') + '<span dir="ltr">' + E(sb.next_end) + '</span>' + (nd != null ? ' (' + nd + T(' يوم', ' d') + ')' : '')) : '', sub, true) +

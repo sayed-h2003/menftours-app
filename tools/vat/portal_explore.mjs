@@ -106,13 +106,27 @@ async function guardRoute(route) {
 // (V4.978) قايمة المطالبات بتيجي صفحات (20) ⇒ نكمّل باقي الصفحات بنفس نداء الواجهة (GET + نفس هيدر الدخول — في الذاكرة بس)
 let WSPG = null; const claimNo = (r) => { const k = Object.keys(r || {}).find((x) => /^claim_?(no|num)/i.test(x)); return k ? String(r[k]) : ''; };
 function wsPageKeep(rq, j) { const it = wsItems(j); if (WSPG || !it || !it.length || !claimNo(it[0])) return; const h = {}; for (const [k, v] of Object.entries(rq.headers())) if (/^(authorization|accept|accept-language|x-[\w-]+)$/i.test(k)) h[k] = v; const meta = {}; const w = (o, d) => { for (const [k, v] of Object.entries(o || {})) { if (Array.isArray(v)) continue; if (v && typeof v === 'object' && d < 3) w(v, d + 1); else if (typeof v === 'number' && /page|total|count|limit|size/i.test(k)) meta[k] = v; } }; w(j, 0); WSPG = { url: rq.url(), h, j, it, meta }; }
+const wsGetJ = (u, h) => page.evaluate(async ([x, h]) => { for (const c of ['include', 'omit']) { try { const a = await fetch(x, { headers: h, credentials: c }); if (a.status >= 400 && c === 'include') continue; return { st: a.status, t: (await a.text()).slice(0, 2000000) }; } catch { /* */ } } return { st: 0, t: '' }; }, [u, h]).catch(() => ({ st: 0, t: '' }));
+// (V4.981 · مهمة 110) شاشة المطالبات بتفتح بفلتر «دخل» (TaxPaymentType) ⇒ باقي أنواع الضريبة (ق.م وغيرها) ما بتيجيش ⇒ نفس النداء من غير الفلتر/بكل نوع/بكل حالة — GET بس، والتكرار بيتشال برقم المطالبة
+async function wsAllTypes(O, G0, have) {
+  const base = new URL(G0.url), tk = O.q.find((k) => /tax.?(payment)?.?type/i.test(k)), sk = O.q.find((k) => /statu?s/i.test(k)), pk = O.q.find((k) => /^page/i.test(k)) || 'page'; if (!tk && !sk) return;
+  const v0 = tk ? base.searchParams.get(tk) : null, s0 = sk ? base.searchParams.get(sk) : null; O.f0 = [safeCode(v0 || ''), safeCode(s0 || '')]; O.var = [];
+  // كود المنصة: TaxPaymentType 1=دخل · 2=خصم وتحصيل · 3=قيمة مضافة، وClaimtStatus=5 غير مسدد/جزئي — الفاضي = الكل
+  const lim = Number(base.searchParams.get('limit')) || G0.first || 20, V = []; if (tk) for (const t of ['3', '2', '1']) V.push([t, s0]); V.push([null, null]); if (tk) for (const t of ['3', '2', '1']) V.push([t, null]);
+  for (const [t, s] of V) { if (timedOut || Date.now() - T0 > LIMIT - 45e3) break; let nn = 0, tot = 0, st = 0; const by = {};
+    for (let n = 1; n <= 15; n++) { const u = new URL(base.href); if (tk) { if (t == null) u.searchParams.delete(tk); else u.searchParams.set(tk, t); } if (sk) { if (s == null) u.searchParams.delete(sk); else u.searchParams.set(sk, s); } u.searchParams.set(pk, String(n));
+      const r = await wsGetJ(u.href, G0.h); st = r.st; let it = null; try { it = wsItems(JSON.parse(r.t)); } catch { /* */ } it = (it || []).filter(claimNo); tot += it.length;
+      for (const x of it) { const k = mask(String(x.tax_type || x.taxType || '')).slice(0, 30); by[k] = (by[k] || 0) + 1; if (have.has(claimNo(x))) continue; have.add(claimNo(x)); G0.it.push(x); nn++; }
+      if (it.length < lim) break; }
+    O.var.push([t == null ? '-' : t, s == null ? '-' : safeCode(s), st, tot, nn, by]); }
+}
 async function wsMorePages() {
   const G0 = WSPG; if (!G0) return null; const u = new URL(G0.url), O = { q: [...u.searchParams.keys()].slice(0, 10), meta: G0.meta, first: G0.it.length, pages: 1 }, have = new Set(G0.it.map(claimNo)); if (hostKind(page.url()) !== 'ws') return O;
-  const pk = O.q.find((k) => /^(page|pageNumber|page_number|page_no)$/i.test(k)) || 'page', p0 = Number(u.searchParams.get(pk) || 1);
+  G0.first = G0.it.length; const pk = O.q.find((k) => /^(page|pageNumber|page_number|page_no)$/i.test(k)) || 'page', p0 = Number(u.searchParams.get(pk) || 1);
   for (let n = 1; n <= 9 && !timedOut && Date.now() - T0 < LIMIT - 45e3; n++) { if (G0.meta.total && have.size >= G0.meta.total) break; u.searchParams.set(pk, String(p0 + n));
-    const r = await page.evaluate(async ([x, h]) => { for (const c of ['include', 'omit']) { try { const a = await fetch(x, { headers: h, credentials: c }); if (a.status >= 400 && c === 'include') continue; return { st: a.status, t: (await a.text()).slice(0, 2000000) }; } catch { /* */ } } return { st: 0, t: '' }; }, [u.href, G0.h]).catch(() => ({ st: 0, t: '' })); O.st = r.st; let it = null; try { it = wsItems(JSON.parse(r.t)); } catch { /* */ }
+    const r = await wsGetJ(u.href, G0.h); O.st = r.st; let it = null; try { it = wsItems(JSON.parse(r.t)); } catch { /* */ }
     const nw = (it || []).filter((x) => claimNo(x) && !have.has(claimNo(x))); if (!nw.length) break; for (const x of nw) { have.add(claimNo(x)); G0.it.push(x); } O.pages++; }
-  O.n = G0.it.length; return O;
+  await wsAllTypes(O, G0, have).catch((e) => { O.err = safeErr(e); }); O.n = G0.it.length; return O;
 }
 async function onResponse(resp) {
   try {
@@ -404,6 +418,17 @@ async function uiOpenForm(f) {
   const m = await pageMap(); if (m) { O.tabs = (m.tabs || []).slice(0, 12); O.heads = (m.heads || []).slice(0, 6); O.labels = (m.labels || []).slice(0, 40); O.dialogs = (m.dialogs || []).slice(0, 2); }
   return { O, T: T.filter((t) => t.includes('\u0001') && /FormData|TableForm|FormBundles/i.test(t)) };
 }
+// (V4.981 · مهمة 110) TableFormSet(FormNo,PeriodNo).DataFile = شيت الإقرار المقدَّم (CSV بنفس عناوين قالب الموقع) ⇒ العدد + مجموع كل عمود مبالغ — صفوف العاملين ما بتخرجش من الذاكرة
+export function dfSums(csv) {
+  const R = [], s = String(csv || '').replace(/^\uFEFF/, ''); let row = [], c = '', q = false; const nl = s.indexOf('\n'), h0 = nl < 0 ? s : s.slice(0, nl), D = [',', ';', '\t', '|'].map((d) => [d, h0.split(d).length]).sort((a, b) => b[1] - a[1])[0][0];
+  for (let i = 0; i < s.length; i++) { const x = s[i]; if (q) { if (x === '"') { if (s[i + 1] === '"') { c += '"'; i++; } else q = false; } else c += x; } else if (x === '"') q = true; else if (x === D) { row.push(c); c = ''; } else if (x === '\n') { row.push(c); R.push(row); row = []; c = ''; } else if (x !== '\r') c += x; } if (c !== '' || row.length) { row.push(c); R.push(row); }
+  const hi = R.slice(0, 8).findIndex((r) => r.some((x) => /اسم الموظف|كود الموظف/.test(x))); if (hi < 0) return null; const H = R[hi].map((x) => x.replace(/\s+/g, ' ').trim()), ni = H.findIndex((x) => /اسم الموظف/.test(x)), ki = H.findIndex((x) => /كود الموظف/.test(x));
+  const B = R.slice(hi + 1).filter((r) => r.length >= H.length / 2 && ((ni >= 0 && String(r[ni] || '').trim()) || (ki >= 0 && String(r[ki] || '').trim())) && !/^(الإجمالي|الاجمالي|اجمالى|إجمالي)/.test(String(r[ni] || r[0] || '').trim())), sums = {};
+  H.forEach((h, i) => { if (!h || /كود|مسلسل|رقم|تاريخ|اسم|الجنسية|حالة|الحالة|عدد|مدة العمل|الوظيفة|المعاملة الضريبية$|جهة|الجهة/.test(h)) return; let t = 0, any = 0; for (const r of B) { const v = String(r[i] == null ? '' : r[i]).replace(/,/g, '').trim(); if (v && isNumLike(v)) { t += Number(v); any = 1; } } if (any && t) sums[h.slice(0, 90)] = Math.round(t * 100) / 100; });
+  return { n: B.length, cols: H.length, lines: R.length, s: sums };
+}
+const DF_KEEP = [['pay', /^اجمال[ىي] الاستحقاقات/], ['ins', /^حصة العامل ف[ىي] التأمينات/], ['tax', /^اجمال[ىي] الضريبة المستحقة/], ['taxp', /^الضريبة المحتسبة عن الفترة$/], ['net', /^صاف[ىي] الأجر/], ['insw', /^الأجر التأمين/], ['mrt', /صندوق الشهداء/], ['emp', /^حصة الشركة ف[ىي] التأمينات/]];
+export function dfPick(d) { const o = { n: d.n }; for (const [h, v] of Object.entries(d.s)) { const k = DF_KEEP.find((x) => x[1].test(h)); if (k) o[k[0]] = Math.round(((o[k[0]] || 0) + v) * 100) / 100; } return o; }
 async function filedProbe(ACC, forms, OD, acct) {
   const E = encodeURIComponent, ERP = OD + 'ERP_FMCA_MC_SRV/', t0 = Date.now(), out = { probe: [], all: [] }, full = await readSet(ACC + 'FormBundles'), rows = full.rows.length ? full.rows : forms;
   const md = await pageGet(ERP + '$metadata', 'application/xml'), FP = md.st === 200 ? fiParams(md.t, 'GetFormData') : []; out.fi = FP.map((x) => x.join(':'));
@@ -415,18 +440,27 @@ async function filedProbe(ACC, forms, OD, acct) {
     ['fi2', (f) => (FP.length ? '' : ERP + "GetFormData?FormBundleID='" + E(f.FormBundleID) + "'&FormBundleTypeID='" + E(f.FormBundleTypeID) + "'&PeriodID='" + E(f.PeriodID) + "'")],   // $metadata من غير معاملات ⇒ تخمين واحد بيتسجّل في tried
     ['key', (f) => ERP + "FormBundles('" + E(f.FormBundleID) + "')"], ['acckey', (f) => ACC + "FormBundles('" + E(f.FormBundleID) + "')"], ['named', (f) => ERP + "FormBundles(FormBundleID='" + E(f.FormBundleID) + "')"]];
   const win = {}, seen = {}, L = rows.filter((f) => /^[A-Z0-9]{2,8}$/.test(String(f.FormBundleTypeID || '')) && !/DRAFT/i.test(f.StatusID || 'DRAFT') && f.FormBundleID).sort((a, b) => sortPid(b.PeriodID).localeCompare(sortPid(a.PeriodID))).slice(0, 80);
-  const ui = {}; out.ui = []; for (const t of [...new Set(L.map((f) => f.FormBundleTypeID))].slice(0, 3)) { if (timedOut || Date.now() - T0 > LIMIT - Math.min(200e3, LIMIT / 3)) break; const f = L.filter((x) => x.FormBundleTypeID === t)[t === 'U001' ? Math.min(2, L.filter((x) => x.FormBundleTypeID === t).length - 1) : 0]; try { const q = await uiOpenForm(f); out.ui.push(q.O); ui[t] = q.T; if (Object.keys(q.O.vals || {}).length) q.O.period = safeCode(f.PeriodID); } catch (e) { out.ui.push({ type: t, err: safeErr(e) }); } }
+  // ① شيت الإقرار (TableFormSet) لكل الإقرارات — لو جاب صفوف ما نحتاجش فتح الشاشات
+  const DF = new Map(), tfu = (f, p) => OD + "ZPYC_TAXPAYER_KPI_SRV/TableFormSet(FormNo='" + E(f.FormBundleID) + "',PeriodNo='" + E(p) + "')"; let pv = 0; out.df = [];
+  const pvs = (p) => { const s = String(p), m = /^(\d\d)(\d\d)$/.exec(s), a = [s, '']; if (m) a.push(m[1] + '20' + m[2], '20' + m[2] + m[1], '20' + m[2], m[1]); return a; };
+  for (const f of L) { if (timedOut || Date.now() - t0 > 100e3) break; const P = pvs(f.PeriodID); let best = null; for (const i of DF.size ? [pv] : P.map((_, i) => i)) { const r = await pageGet(tfu(f, P[i] == null ? P[0] : P[i])); let csv = ''; try { csv = JSON.parse(r.t).d.DataFile || ''; } catch { /* */ } const d = r.st === 200 ? dfSums(csv) : null; if (out.df.length < 24) out.df.push([f.FormBundleTypeID, safeCode(f.PeriodID), i, r.st, csv.length, d && d.n, d && d.lines, d && d.cols]); if (d && d.n) { best = d; pv = i; break; } } if (best) DF.set(f.FormBundleID, best); else if (!DF.size && out.df.length >= 24) break; }
+  out.dfn = DF.size; for (const f of L) if (DF.has(f.FormBundleID) && !(out.dfs = out.dfs || {})[f.FormBundleTypeID]) out.dfs[f.FormBundleTypeID] = DF.get(f.FormBundleID);   // كل الأعمدة لأول إقرار من كل نوع (للمطابقة)
+  // ② تركيبات GetFormData (قراءة) — للأنواع اللي مالهاش شيت
+  const FI = []; for (const a of ['I', 'S', '']) for (const b of ['T', 'I', '']) for (const c of ['I', '']) for (const d of ['', 'T']) FI.push([a, b, c, d]);
+  const fiu = (f, k) => { const v = (x) => "'" + E(x === 'I' ? String(f.FormBundleID) : x === 'S' ? String(f.FormBundleID).replace(/^0+/, '') : x === 'T' ? f.FormBundleTypeID : '') + "'"; return ERP + 'GetFormData?FormNo=' + v(k[0]) + '&FormID=' + v(k[1]) + '&FormBundleID=' + v(k[2]) + '&TableForm=' + v(k[3]); };
+  if (FP.some((x) => x[0] === 'FormNo')) { out.gfd = {}; for (const t of new Set(L.map((f) => f.FormBundleTypeID))) { const f = L.find((x) => x.FormBundleTypeID === t), o = out.gfd[t] = {}; for (const k of FI) { if (timedOut || Date.now() - t0 > 150e3) break; const r = await pageGet(fiu(f, k)), fd = r.st === 200 ? findFD(r.t) : null, key = r.st + '/' + Math.ceil(r.t.length / 512); (o[key] = o[key] || []).push(k.map((x) => x || '-').join('')); if (fd && fd.length) { C.unshift(['g' + k.map((x) => x || '-').join(''), (g) => (g.FormBundleTypeID === t ? fiu(g, k) : '')]); break; } } } }
+  const ui = {}; out.ui = []; if (!DF.size && !C.some((c) => /^g/.test(c[0]))) for (const t of [...new Set(L.map((f) => f.FormBundleTypeID))].slice(0, 3)) { if (timedOut || Date.now() - T0 > LIMIT - Math.min(200e3, LIMIT / 3)) break; const f = L.filter((x) => x.FormBundleTypeID === t)[t === 'U001' ? Math.min(2, L.filter((x) => x.FormBundleTypeID === t).length - 1) : 0]; try { const q = await uiOpenForm(f); out.ui.push(q.O); ui[t] = q.T; if (Object.keys(q.O.vals || {}).length) q.O.period = safeCode(f.PeriodID); } catch (e) { out.ui.push({ type: t, err: safeErr(e) }); } }
   await page.evaluate(() => { location.hash = '#/home'; }).catch(() => {}); await settle(4000);
   // كود الموقع نفسه حوالين GetFormData (ملفات اتحمّلت خلاص — قراءة ثابتة) ⇒ معنى المعاملات من غير تخمين
-  out.src = await page.evaluate(async () => { const o = [], L = [...new Set(performance.getEntriesByType('resource').map((e) => e.name).filter((n) => n.startsWith(location.origin) && /\.js(\?|$)/.test(n) && !/\/(resources|ui5)\/.*(sap-ui-core|library-preload)/i.test(n)))].slice(0, 60); for (const u of L) { try { const t = await (await fetch(u, { cache: 'force-cache', credentials: 'include' })).text(); for (const w of ['GetFormData', 'TableFormSet', 'FormPDFSet']) { let i = -1, n = 0; while ((i = t.indexOf(w, i + 1)) >= 0 && n++ < 4 && o.length < 14) o.push([w, u.split('?')[0].split('/').slice(-2).join('/'), t.slice(Math.max(0, i - 420), i + 520)]); } } catch { /* */ } if (o.length >= 14) break; } return o; }).then((x) => x.map((r) => r.map((y) => mask(String(y))))).catch(() => []);
+  out.src = await page.evaluate(async () => { const o = [], B0 = location.origin + location.pathname.replace(/[^/]*$/, ''), L = [...new Set([B0 + 'Component-preload.js', B0 + 'Component.js'].concat(performance.getEntriesByType('resource').map((e) => e.name)).filter((n) => n.startsWith(location.origin) && /\.js(\?|$)/.test(n) && !/\/(resources|ui5)\/.*(sap-ui-core|library-preload)/i.test(n)))].slice(0, 60); for (const u of L) { try { const t = await (await fetch(u, { cache: 'force-cache', credentials: 'include' })).text(); for (const w of ['GetFormData', 'TableFormSet', 'FormPDFSet']) { let i = -1, n = 0; while ((i = t.indexOf(w, i + 1)) >= 0 && n++ < 4 && o.length < 14) o.push([w, u.split('?')[0].split('/').slice(-2).join('/'), t.slice(Math.max(0, i - 420), i + 520)]); } } catch { /* */ } if (o.length >= 14) break; } return o; }).then((x) => x.map((r) => r.map((y) => mask(String(y))))).catch(() => []);
   const Cs = (t) => (ui[t] || []).slice(0, 6).map((tp, i) => ['ui' + i, (f) => tplFill(tp, f)]).concat(C);
   for (const f of L) { const t = f.FormBundleTypeID; if (timedOut || Date.now() - t0 > 110e3 || Date.now() - T0 > LIMIT - 150e3) { out.cut = L.length - out.all.length; break; }
-    const first = !seen[t]; seen[t] = (seen[t] || 0) + 1; const rec = { type: t, period: safeCode(f.PeriodID), recv: odDate(f.ReceiptDate) }; out.all.push(rec); if (!first && !win[t] && !(t === 'U001' && seen[t] === 4)) continue;
+    const first = !seen[t]; seen[t] = (seen[t] || 0) + 1; const rec = { type: t, period: safeCode(f.PeriodID), recv: odDate(f.ReceiptDate) }; out.all.push(rec); if (DF.has(f.FormBundleID)) rec.d = dfPick(DF.get(f.FormBundleID)); if (!first && !win[t] && !(t === 'U001' && seen[t] === 4)) continue;
     const o = first ? { type: t, period: rec.period, tried: [] } : null; if (o) out.probe.push(o);
     for (const [how, mk] of win[t] ? Cs(t).filter((c) => c[0] === win[t]) : Cs(t)) { const u = mk(f); if (!u) continue; const r = await pageGet(u), fd = r.st === 200 ? findFD(r.t) : null;
       if (o) { let k = []; try { const d = JSON.parse(r.t).d; k = Object.keys((d.results && d.results[0]) || d).filter((x) => x !== '__metadata').slice(0, 25); } catch { /* */ } let q = {}; if (r.st !== 200) { try { q.msg = mask(String(JSON.parse(r.t).error.message.value)).slice(0, 100); } catch { /* */ } } else if (/^(tf|ui)/.test(how) && !fd) { try { const d = JSON.parse(r.t).d; q.n = d.results ? d.results.length : 1; q.s = redactRow((d.results && d.results[0]) || d); } catch { /* */ } } o.tried.push({ how, st: r.st, kb: Math.round(r.t.length / 1024), k, ...q }); }
       if (fd && fd.length) { win[t] = how; rec.f = filedMain(fd, t); if (o) o.fd = filedShape(fd); break; } }
-    if (o || (t === 'U001' && seen[t] === 4)) { const q = o || { type: t, period: rec.period }; if (!o) out.probe.push(q); q.pdf = {}; for (const [n, sv] of [['mcf', 'ZGW_SEARCHHELPS_MCF_SRV'], ['kpi', 'ZPYC_TAXPAYER_KPI_SRV']]) { const p = await pageGet(OD + sv + "/FormPDFSet(FormNo='" + E(f.FormBundleID) + "')/$value", 'application/pdf'); q.pdf[n] = { st: p.st, ct: String(p.ct || '').split(';')[0].slice(0, 30), kb: Math.round((p.t || '').length / 1024), is: /^%PDF/.test(p.t || '') }; } }
+    if (o || (t === 'U001' && seen[t] === 4)) { const q = o || { type: t, period: rec.period }; if (!o) out.probe.push(q); q.pdf = {}; for (const [n, sv] of [['mcf', 'ZGW_SEARCHHELPS_MCF_SRV'], ['kpi', 'ZPYC_TAXPAYER_KPI_SRV']]) { const p = await pageGet(OD + sv + "/FormPDFSet(FormNo='" + E(f.FormBundleID) + "')/$value", 'application/pdf'); q.pdf[n] = { st: p.st, ct: String(p.ct || '').split(';')[0].slice(0, 30), kb: Math.round((p.t || '').length / 1024), is: /^%PDF/.test(p.t || ''), ...(p.st >= 400 ? { msg: mask(String(p.t || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')).slice(0, 220) } : {}) }; } }
   }
   out.ms = Date.now() - t0; return out;
 }
@@ -482,17 +516,23 @@ export function wsClass(p, keys) { const s = String(p || ''); for (const [c, rx]
 const kOf = (r, rx, not) => Object.keys(r || {}).find((k) => rx.test(k) && !(not && not.test(k)));
 const numOf = (v) => (typeof v === 'number' ? v : isNumLike(v) ? Number(v) : null);
 // المطالبات ⇒ {n, by_status, by_type, sums, unpaid, list: [{no: …1234, type, period, status, amount, paid, due, date}]}
+// (V4.981) خانات طباعة المطالبة (نفس خانات نافذة الطباعة على المنصة: Bn في main.chunk) — الرقم الكامل لازم للسداد من البنك/القنوات التانية
+export function claimPrint(r) {
+  const g = (k) => { const v = r[k]; return v == null ? '' : typeof v === 'object' ? String(v.name || v.label || v.key || v.code || '') : String(v); }, o = {}, no = claimNo(r); if (!/^claim_number$/.test(Object.keys(r).find((x) => /^claim_?(no|num)/i.test(x)) || '')) return o;
+  if (/^[\w-]{4,40}$/.test(no)) o.cn = no; for (const [a, k] of [['pf', 'tax_period_from'], ['pt', 'tax_period_to']]) { const d = odDate(r[k]); if (d) o[a] = d; }
+  for (const [a, k] of [['rt', 'registration_payment_type'], ['cur', 'claim_currency']]) { const v = mask(g(k) || (a === 'cur' ? g('currency') : '')).slice(0, 40); if (v) o[a] = v; } if (r.allow_partial_payment === true || Number(r.allow_partial_payment) === 1) o.pp = 1; return o;
+}
 export function wsClaims(rows) {
   const R0 = (rows || []).filter((r) => r && typeof r === 'object'); if (!R0.length) return { n: 0 };
   const f = R0[0], K = { no: kOf(f, /claim.?(no|num|id|ref)|demand.?(no|id)|^(no|number|ref|reference|claimNumber)$/i), type: kOf(f, /tax.?type|taxtype|revenue|^type(name|desc)?$|category|form/i),
     period: kOf(f, /period|month/i), status: kOf(f, /pay(ment)?.?status|status|state/i, /date/i), amount: kOf(f, /amount|amt|total|value|outstanding|remain|net/i, /paid|date|status/i), paid: kOf(f, /paid/i, /date|status|^is_/i), rest: kOf(f, /^due_?amount|^remain/i), item: kOf(f, /^payment_?item(_?name)?$/i), exp: kOf(f, /^is_?expired$/i),
     due: kOf(f, /due.?date|deadline|expir/i), date: kOf(f, /creat|issue|date/i, /due|expir|^can_/i) };
   const L = R0.map((r) => ({ no: K.no ? t4(r[K.no]) : '', type: K.type ? mask(String(r[K.type] == null ? '' : r[K.type])).slice(0, 40) : '', period: K.period ? (odDate(r[K.period]) || safeCode(r[K.period])) : '',
-    status: K.status ? mask(String(r[K.status] == null ? '' : r[K.status])).slice(0, 30) : '', amount: K.amount ? numOf(r[K.amount]) : null, paid: K.paid ? numOf(r[K.paid]) : null, due: K.due ? odDate(r[K.due]) : '', date: K.date ? odDate(r[K.date]) : '', ...(K.item && r[K.item] ? { item: mask(String(r[K.item])).slice(0, 60) } : {}), ...(K.exp && (r[K.exp] === true || r[K.exp] === 1) ? { exp: 1 } : {}) }))
+    status: K.status ? mask(String(r[K.status] == null ? '' : r[K.status])).slice(0, 30) : '', amount: K.amount ? numOf(r[K.amount]) : null, paid: K.paid ? numOf(r[K.paid]) : null, due: K.due ? odDate(r[K.due]) : '', date: K.date ? odDate(r[K.date]) : '', ...claimPrint(r), ...(K.item && r[K.item] ? { item: mask(String(r[K.item])).slice(0, 60) } : {}), ...(K.exp && (r[K.exp] === true || r[K.exp] === 1) ? { exp: 1 } : {}) }))
     .map((x, i) => { const q = K.rest ? numOf(R0[i][K.rest]) : null; return q == null || x.amount == null || x.paid != null ? x : { ...x, paid: Math.round((x.amount - q) * 100) / 100 }; });   // (V4.978) المنصة الحقيقية: claim_amount/due_amount/is_paid ⇒ المسدد = المبلغ − المتبقي
   const sum = (k) => Math.round(L.reduce((s, x) => s + (Number(x[k]) || 0), 0) * 100) / 100;
   const unpaid = L.filter((x) => (x.paid != null && x.amount != null ? x.paid < x.amount : /غير|لم|unpaid|pending|open|مستحق/i.test(x.status))).length;
-  return { n: L.length, keys: K, by_status: cnt(L, (x) => x.status), by_type: cnt(L, (x) => x.type), sums: { amount: sum('amount'), paid: sum('paid') }, unpaid, list: L.sort((a, b) => (b.date || b.due || '').localeCompare(a.date || a.due || '')).slice(0, 120) };
+  return { n: L.length, keys: K, by_status: cnt(L, (x) => x.status), by_type: cnt(L, (x) => x.type), sums: { amount: sum('amount'), paid: sum('paid') }, unpaid, list: L.sort((a, b) => ((b.paid != null && b.amount != null && b.paid < b.amount) - (a.paid != null && a.amount != null && a.paid < a.amount)) * (L.length > 200 ? 1 : 0) || (b.date || b.due || '').localeCompare(a.date || a.due || '')).slice(0, 200) };
 }
 export function wsSubs(rows) {
   const R0 = (rows || []).filter((r) => r && typeof r === 'object'); if (!R0.length) return { n: 0 }; const f = R0[0], today = cairoToday();
@@ -525,7 +565,8 @@ function wsSecrets(j, d = 0) {
   for (const [k, v] of Object.entries(Array.isArray(j) ? j.slice(0, 200) : j)) {
     if (v && typeof v === 'object') { wsSecrets(v, d + 1); continue; }
     if (typeof v === 'string' && /^(ال)?(ممول(ون|ين)?|ضريبة|ضرائب|محاسب|مفوض|مدير|مستخدم|مندوب|taxpayer|admin|owner|user)$/i.test(v.trim())) continue;   // (V4.978) أسماء الأدوار مش أسرار (كانت بتشوّه التقرير)
-    if (typeof v === 'string' && /name|اسم|email|mail|phone|mobile|address|national|nid|tin|registration/i.test(k) && v.trim().length >= 4) { addSecret(v.trim()); const w = v.trim().split(/\s+/); for (let i = 0; i + 1 < w.length; i++) if ((w[i] + ' ' + w[i + 1]).length >= 7) addSecret(w[i] + ' ' + w[i + 1]); }
+    if (typeof v === 'string' && /name|اسم|email|mail|phone|mobile|address|national|nid|tin|registration/i.test(k) && v.trim().length >= 4 && !/payment_?type|tax_?type/i.test(k) && !/^[^0-9]{0,24}(ضريب|مضاف|الدخل|دخل|مرتبات|خصم|دمغ|الشهداء)[^0-9]{0,24}$/.test(v.trim())) {   // (981) أسماء أنواع الضريبة مش أسرار (كانت بتتحول ***)
+      addSecret(v.trim()); const w = v.trim().split(/\s+/); for (let i = 0; i + 1 < w.length; i++) if ((w[i] + ' ' + w[i + 1]).length >= 7) addSecret(w[i] + ' ' + w[i + 1]); }
   }
 }
 const wsSettle = async (ms = 12000) => { await page.waitForLoadState('networkidle', { timeout: ms * MS }).catch(() => {}); await sleep(400 * MS); };
