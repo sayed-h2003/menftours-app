@@ -222,7 +222,7 @@ function _hbOutFlush_() {
   var cfg = null; try { cfg = JSON.parse(P.getProperty(HB_CONN_PROP_) || 'null'); } catch (e) {}
   if (!cfg || !cfg.on || !cfg.sheetId || !cfg.tabs) return 'no-cfg';
   var lk = LockService.getScriptLock(); if (!lk.tryLock(15000)) return 'busy';
-  var out = { w: 0, left: 0, pass: 0 }, ss = null;
+  var out = { w: 0, left: 0, pass: 0 }, ss = null, noDv = P.getProperty('V982_OFF_HBDV') === '1';
   var key = function (x) { if (x === null || x === undefined) return ''; if (x instanceof Date) return 'd' + x.getTime(); if (typeof x === 'object' && x.$d !== undefined) return 'd' + x.$d; return String(x).trim(); };
   try {
     for (var pass = 0; pass < 3; pass++) {
@@ -248,6 +248,9 @@ function _hbOutFlush_() {
           if (!t) return;
           var v = it.v, cell = sh.getRange(t, c);
           // (V4.831) خلية مرفوضة (قائمة تحقق في الشيت) ما توقفش باقي الخلايا — بتفضل في الطابور للموصل، والقاعدة (579) بتعلّم الحجز «ناقص» وتنبّه
+          // (V4.982) قائمة تحقق بترفض الاسم (عميل جديد مش في قائمة الصف) ⇒ نخلي القاعدة على الخلية دي «تنبيه» بدل «رفض» قبل الكتابة — الرفض كان بيظهر متأخر (flush) ويضيّع الحجز كله.
+          //   الإيقاف: خاصية V982_OFF_HBDV = 1
+          try { if (!noDv) { var dv = cell.getDataValidation(); if (dv && !dv.getAllowInvalid()) { cell.setDataValidation(dv.copy().setAllowInvalid(true).build()); out.dv = (out.dv || 0) + 1; } } } catch (eV) { console.log('hbOutFlush dv ' + code + ' ' + k + ': ' + (eV && eV.message)); }
           try { if (tab.txt !== false) cell.setNumberFormat('@'); cell.setValue(v && typeof v === 'object' && v.$d !== undefined ? new Date(v.$d) : v); }
           catch (eW) { out.rej = (out.rej || 0) + 1; console.log('hbOutFlush ' + code + ' ' + k + ': ' + (eW && eW.message)); return; }
           // (زي الموصل) المقارنة على صورة العمود قبل الكتابة — خلايا الحجز الجديد كلها sig = '' فتتكتب مع بعض
