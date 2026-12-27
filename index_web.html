@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V4.978  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V4.979  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -16697,7 +16697,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "4.978";
+var CLIENT_APP_VERSION = "4.979";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -89343,7 +89343,7 @@ function txpYearHtml_() {
   var T = einvT_, E = einvE_, Y = txpYearData_(), ys = Y ? Object.keys(Y).sort().reverse() : []; if (!ys.length) return '';
   var y = ys.indexOf(TXP.yr) >= 0 ? TXP.yr : ys.indexOf(String(TXP.ym || '').slice(0, 4)) >= 0 ? String(TXP.ym).slice(0, 4) : ys[0], D = Y[y], Ls = TXP.list[TXP.co], Q = ['الأول', 'الثاني', 'الثالث', 'الرابع'];
   var n = function (v) { return v == null ? '—' : txpN_(Math.round(v * 100) / 100); }, st = function (o) { return !o ? '<span class="text-muted">—</span>' : '<span class="badge ' + (o.sub ? 'bg-success' : 'bg-info text-dark') + '">' + (o.sub ? '✅ ' : '📝 ') + E(o.st || '') + '</span>'; };
-  var tr = function (cls, t, a, o, extra) { return '<tr class="' + cls + '"' + (extra || '') + '><td>' + t + '</td><td dir="ltr">' + n(a.n) + '</td><td dir="ltr">' + n(a.pay) + '</td><td dir="ltr">' + n(a.ins) + '</td><td dir="ltr">' + n(a.tax) + '</td><td>' + st(o) + '</td><td dir="ltr">' + E((o && o.recv) || '') + '</td></tr>'; };
+  var tr = function (cls, t, a, o, extra) { return '<tr class="' + cls + '"' + (extra || '') + '><td>' + t + '</td><td dir="ltr">' + n(a.n) + '</td><td dir="ltr">' + n(a.pay) + '</td><td dir="ltr">' + n(a.ins) + '</td><td dir="ltr">' + n(a.tax) + '</td><td>' + st(o) + (o && o.recv ? '<div class="text-muted" style="font-size:10px" dir="ltr">' + E(o.recv) + '</div>' : '') + '</td></tr>'; };
   var sum = function (L) { var r = { n: null, pay: null, ins: null, tax: null, c: 0 }; L.forEach(function (o) { if (!o || !o.has) return; r.c++; r.n = o.n; ['pay', 'ins', 'tax'].forEach(function (k) { if (o[k] != null) r[k] = (r[k] || 0) + o[k]; }); }); return r; };
   var body = '', all = [], miss = 0;
   for (var q = 1; q <= 4; q++) { var L = [];
@@ -89353,7 +89353,7 @@ function txpYearHtml_() {
   if (D.a) body += tr('table-info fw-bold', T('التسوية السنوية', 'Annual settlement'), D.a.has ? D.a : {}, D.a);
   return '<details class="mb-2" id="txpYear"' + (TXP.yrOpen === false ? '' : ' open') + ' ontoggle="TXP.yrOpen=this.open"><summary class="small fw-bold">📅 ' + T('جدول السنة — الإقرارات المقدَّمة على الموقع', 'Year table — filed on the site') + '</summary><div class="my-1 small">' + T('السنة ', 'Year ') + '<select class="form-select form-select-sm d-inline-block w-auto" id="txpYrSel" onchange="TXP.yr=this.value;txpDraw_()">' + ys.map(function (v) { return '<option' + (v === y ? ' selected' : '') + '>' + v + '</option>'; }).join('') + '</select>' +
     (miss ? ' <span class="text-warning" id="txpYrMiss">⚠ ' + miss + T(' شهر مقدَّم أرقامه لم تُقرأ بعد — «🔍 تحديث من المواقع»', ' filed months without figures yet — refresh') + '</span>' : '') + ' <span class="text-muted">' + T('العدد في إجمالي الربع والسنة = آخر شهر', 'totals show the last month count') + '</span></div>' +
-    '<div class="table-responsive"><table class="table table-sm table-bordered small mb-1" id="txpYearT" style="max-width:900px"><thead class="table-light"><tr><th>' + [T('الفترة', 'Period'), T('العدد', 'Count'), T('إجمالي المرتبات', 'Salaries'), T('التأمينات', 'Insurance'), T('الضريبة', 'Tax'), T('الحالة', 'Status'), T('تاريخ التقديم', 'Filed on')].join('</th><th>') + '</th></tr></thead><tbody>' + body + '</tbody></table></div></details>';
+    '<div class="table-responsive"><table class="table table-sm table-bordered small mb-1 mob-keep" id="txpYearT" style="max-width:900px;font-size:11.5px;text-align:center;vertical-align:middle"><thead class="table-light"><tr><th>' + [T('الفترة', 'Period'), T('العدد', 'Count'), T('المرتبات', 'Salaries'), T('التأمينات', 'Insurance'), T('الضريبة', 'Tax'), T('الحالة', 'Status')].join('</th><th>') + '</th></tr></thead><tbody>' + body + '</tbody></table></div></details>';
 }
 // ⑦ من آخر استكشاف (قراءة بس): مؤشرات المنظومة + سجل النماذج (U001 شهري · PY04 ربع سنوي · UA01 تسوية سنوية) + أرصدة حسابات المرتبات
 function txpPayInfoHtml_() {
