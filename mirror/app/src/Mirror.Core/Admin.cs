@@ -120,12 +120,12 @@ public sealed class AdminApi
         {
             ok = true, ver = MirrorConfig.Version, htmlVer = HtmlVer(), host = _host != null, busy = _host?.Busy ?? false,
             pg = s.PgUp, postgrest = s.PostgrestUp, online = s.Online, net = OnlineMonitor.Key(s.Net), netText = OnlineMonitor.Text(s.Net), netWhy = s.NetWhy,
-            lastSync = s.LastSync, lastBackup = s.LastBackup, rights = s.RightsKnown, sqlFailed = s.SqlFailed, updateNote = Scrub(s.UpdateNote), dataMb = DataMb(), render = _render?.Invoke(),   // (0.3.8) حالة محرك التحويل + خدمة التحويل للسحابة
+            lastSync = s.LastSync, lastBackup = s.LastBackup, rights = s.RightsKnown, sqlFailed = s.SqlFailed, updateNote = Scrub(s.UpdateNote), dataMb = DataMb(), render = _render?.Invoke(), update = s.Update(),   // (0.3.8) حالة محرك التحويل + خدمة التحويل للسحابة
             cfg = new
             {
                 backupDir = _cfg.BackupDirR, backupDirSet = _cfg.BackupDir, retentionDays = _cfg.RetentionDays, monthlyKeepMonths = _cfg.MonthlyKeepMonths, syncTime = _cfg.SyncTime, mode = _cfg.Mode,
                 appPageUrl = _cfg.AppPageUrl, cloudUrl = _cfg.CloudUrl, cloudAnonLast4 = Last4(_cfg.CloudAnon), mirrorUser = _sec.MirrorUser, mirrorPwSet = _sec.MirrorHash.Length == 64,
-                autoStart = _host?.AutoStartOn ?? _cfg.AutoStart, syncOnStartIfMissed = _cfg.SyncOnStartIfMissed, backupAfterSync = _cfg.BackupAfterSync, liveRefresh = _cfg.LiveRefresh, offlineWrites = _cfg.OfflineWrites, cloudRender = _cfg.CloudRender, shortcutsMade = _cfg.ShortcutsMade, port = _cfg.Port, exe = ex
+                autoStart = _host?.AutoStartOn ?? _cfg.AutoStart, syncOnStartIfMissed = _cfg.SyncOnStartIfMissed, backupAfterSync = _cfg.BackupAfterSync, liveRefresh = _cfg.LiveRefresh, offlineWrites = _cfg.OfflineWrites, cloudRender = _cfg.CloudRender, autoUpdateOnStart = _cfg.AutoUpdateOnStart, shortcutsMade = _cfg.ShortcutsMade, port = _cfg.Port, exe = ex
             },
             backups = Backups(bs), log = LogTail(60)
         };
@@ -181,6 +181,7 @@ public sealed class AdminApi
         if (S("appPageUrl") is { } page) _cfg.AppPageUrl = page; if (url != null) _cfg.CloudUrl = url; if (an != null) _cfg.CloudAnon = an;
         if (B("syncOnStartIfMissed") is { } m1) _cfg.SyncOnStartIfMissed = m1; if (B("backupAfterSync") is { } m2) _cfg.BackupAfterSync = m2; if (B("liveRefresh") is { } m3) _cfg.LiveRefresh = m3; if (B("offlineWrites") is { } m4) _cfg.OfflineWrites = m4; if (B("cloudRender") is { } m5) { if (m5 != _cfg.CloudRender) _log("الإعدادات من داخل البرنامج: خدمة التحويل للسحابة " + (m5 ? "اتفتحت" : "اتقفلت")); _cfg.CloudRender = m5; }
         if (B("autoStart") is { } a) { _cfg.AutoStart = a; _host?.SetAutoStart(a); }
+        if (B("autoUpdateOnStart") is { } m6) { if (m6 != _cfg.AutoUpdateOnStart) _log("الإعدادات من داخل البرنامج: تحديث النسخة تلقائياً عند الفتح " + (m6 ? "اتفتح" : "اتقفل")); _cfg.AutoUpdateOnStart = m6; }   // (0.4.1)
         _cfg.Save();
         var mu = S("mirrorUser"); var mp = b.TryGetProperty("mirrorPass", out var pv) && pv.ValueKind == JsonValueKind.String ? pv.GetString()! : "";
         if ((mu != null && mu != _sec.MirrorUser) || mp.Length > 0)

@@ -7,7 +7,7 @@ namespace Mirror;
 
 public sealed class MirrorConfig
 {
-    public const string Version = "0.4.0";
+    public const string Version = "0.4.1";
     public int Port { get; set; } = 18766;                         // البوابة المحلية (الواجهة بتفتح http://127.0.0.1:18766)
     public int PgPort { get; set; } = 5433;                        // Postgres المحمول
     public int PostgrestPort { get; set; } = 3001;                 // PostgREST المحلي
@@ -37,6 +37,12 @@ public sealed class MirrorConfig
     public bool CloudRender { get; set; }                           // (0.3.8) «خدمة التحويل للسحابة»: الجهاز ده بيحوّل مستندات السحابة (render_jobs · ملف 853) بمحركه — مقفول افتراضياً، المدير بيفتحه من الإعدادات ← نسخة الجهاز (RenderWorker.cs)
     // (0.3.9) «عامل العمليات» (Ops.cs): الجهاز بيشغّل مهام البنوك/الإقرار الضريبي بدل GitHub Actions — كله مقفول افتراضياً، المدير بيفتح كل نوع لوحده من الإعدادات ← نسخة الجهاز
     public bool OpsWorker { get; set; }                             // المفتاح الرئيسي للعامل (من غيره ولا نداء للسحابة)
+    // (0.4.1) نسخة ويندوز أحدث: فحص دوري (UpdateWatch في AppUpdate.cs) ⇒ إشعار + زر، أو تحديث لوحده عند الفتح لو AutoUpdateOnStart
+    public bool AutoUpdateOnStart { get; set; }                     // أول فحص بعد الفتح لقى أحدث ⇒ تنزيل وتبديل وإعادة فتح لوحده (نفس مسار زر «تحديث النسخة»)
+    public string UpdateNewer { get; set; } = "";                   // آخر رقم أحدث اتلقى (فاضي = الحالية هي الأحدث) — بيتقرا عند الفتح قبل أول فحص
+    public string UpdateChecked { get; set; } = "";                 // وقت آخر فحص اتغيّرت فيه النتيجة (القاهرة)
+    public string UpdateNotified { get; set; } = "";                // آخر رقم اتعمل له إشعار جنب الساعة (مرة واحدة لكل رقم)
+    public string UpdatePending { get; set; } = "";                 // الرقم اللي بنبدّل له دلوقتي ⇒ أول فتح بعده «اتحدّث البرنامج إلى …» مرة واحدة وبيتمسح
     public string OpsKinds { get; set; } = "";                      // الأنواع المفتوحة مفصولة بفاصلة: balance · probe · explore · vat · transfer (التحويل لازم يتفتح صراحة — ومن غيره أي مهمة تحويل بتتنفّذ جافة)
     public bool OpsBackup { get; set; }                             // النسخة الليلية المشفّرة (.smpb) من آخر smp_*.dump + تدوير 14 يومية + 8 أسبوعية + نسخة لفولدر اختياري
     public string OpsBackupDir { get; set; } = "";                  // فولدر النسخة المشفّرة الإضافي (مثلاً فولدر Google Drive) — فاضي = من غير نسخة إضافية

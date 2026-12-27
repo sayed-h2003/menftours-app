@@ -4,7 +4,7 @@
 //   GET  /vendor/{jsdelivr|cdnjs}/… ⇒ الملفات من mirror/vendor/files (fetch.mjs) · /vendor/fonts/css2?family=X ⇒ خطوط جوجل المحلية
 //   *    /rest/v1/…                ⇒ PostgREST المحلي (127.0.0.1:<PostgrestPort>) — بس برمز مستخدم موقّع محلياً وساري (أو واحدة من PreLogin) والبوابة بتوقّعه بسرها
 //   *    /functions/v1/… /storage/v1/… ⇒ متصل: تمرير للسحابة (المفتاح العام المحلي يتبدّل بمفتاح السحابة) · أوفلاين: 503 {offline:true}
-//   GET  /_mirror/status           ⇒ حالة الخدمات (من غير أسرار) + حالة الاتصال net: ok / cloud_down / no_internet / unset (Online.cs) ونصها وسببها
+//   GET  /_mirror/status           ⇒ حالة الخدمات (من غير أسرار) + حالة الاتصال net: ok / cloud_down / no_internet / unset (Online.cs) ونصها وسببها + (0.4.1) update {ver, newer, checked, updated}
 //   GET  /_mirror/offw/list · POST /_mirror/offw/{cancel,reapply} ⇒ الأوراق المستنية الرفع (رمز مستخدم) — بس لو offlineWrites مفتوح
 //   GET  /_mirror/admin/state · POST /_mirror/admin/{sync,backup,check,restart,shortcuts,autostart,settings,restore,restore/apply} ⇒ (0.3.6) إدارة نسخة الجهاز من جوه البرنامج — للمدير بس (Admin.cs)
 //   (0.3.8) «خدمة التحويل للسحابة» (RenderWorker.cs): الجهاز بياخد وظايف render_jobs من السحابة (ملف 853) ويحوّلها بالمحرك المحلي ويرفع الملف — لما المدير يفتح cloudRender ونحن متصلين · العدّادات في /_mirror/status.render.cloud
@@ -36,6 +36,11 @@ public sealed class GatewayState
     public string UpdateNote { get; set; } = "";     // آخر تحديث تلقائي (واجهة/SQL) — ملاحظة قصيرة للبطاقة
     public bool RightsKnown { get; set; } = true;    // صلاحيات الدوال وصلت من السحابة؟ لأ ⇒ الشاشات مقفولة بعد الدخول (الافتراضي المنع)
     public int SqlFailed { get; set; }               // ملفات ترحيل فاشلة في mirror.applied (تظهر في البطاقة)
+    public string UpdateNewer { get; set; } = "";    // (0.4.1) نسخة ويندوز أحدث متاحة (فاضي = لأ) — UpdateWatch
+    public string UpdateChecked { get; set; } = "";  // وقت آخر فحص ناجح
+    public string UpdatedTo { get; set; } = "";      // أول تشغيل بعد التحديث: الرقم الجديد (إشعار مرة واحدة في الصفحة)
+    /// <summary>(0.4.1) كائن update في /_mirror/status وstate الإدارة.</summary>
+    public object Update() => new { ver = MirrorConfig.Version, newer = UpdateNewer.Length > 0 ? UpdateNewer : null, @checked = UpdateChecked, updated = UpdatedTo.Length > 0 ? UpdatedTo : null };
 }
 
 public sealed class Gateway : IAsyncDisposable
@@ -319,7 +324,7 @@ public sealed class Gateway : IAsyncDisposable
     object Status()
     {
         var s = _st();
-        return new { ok = true, app = "SmartManagerMirror", ver = MirrorConfig.Version, mode = _cfg.Mode, online = s.Online, net = OnlineMonitor.Key(s.Net), netText = OnlineMonitor.Text(s.Net), netWhy = s.NetWhy, pg = s.PgUp, postgrest = s.PostgrestUp, updateNote = s.UpdateNote, sqlFailed = s.SqlFailed, lastSync = s.LastSync, lastBackup = s.LastBackup, htmlVer = HtmlVersion(), rights = s.RightsKnown, note = s.Note, url = _cfg.LocalUrl, emergency = _em?.Status(s), render = _render.Status(_rw.Status()), ops = new { on = _cfg.OpsWorker, active = _ops.Ready(out var ow), why = ow, kinds = _cfg.OpsKindList } };
+        return new { ok = true, app = "SmartManagerMirror", ver = MirrorConfig.Version, mode = _cfg.Mode, online = s.Online, net = OnlineMonitor.Key(s.Net), netText = OnlineMonitor.Text(s.Net), netWhy = s.NetWhy, pg = s.PgUp, postgrest = s.PostgrestUp, updateNote = s.UpdateNote, sqlFailed = s.SqlFailed, lastSync = s.LastSync, lastBackup = s.LastBackup, htmlVer = HtmlVersion(), rights = s.RightsKnown, note = s.Note, url = _cfg.LocalUrl, emergency = _em?.Status(s), render = _render.Status(_rw.Status()), update = s.Update(), ops = new { on = _cfg.OpsWorker, active = _ops.Ready(out var ow), why = ow, kinds = _cfg.OpsKindList } };
     }
     static async Task Json(HttpResponse res, int status, object o)
     {

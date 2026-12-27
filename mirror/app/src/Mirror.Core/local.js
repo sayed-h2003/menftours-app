@@ -131,8 +131,36 @@
       if (!el) { el = document.createElement('div'); el.id = 'mirrNet'; el.dir = 'rtl'; el.setAttribute('role', 'status'); el.style.cssText = 'position:fixed;bottom:0;left:0;right:0;z-index:2147479000;padding:3px 12px;text-align:center;font:13px/1.6 system-ui,sans-serif;pointer-events:none;'; document.documentElement.appendChild(el); }
       el.style.background = net === 'cloud_down' ? '#ffedd5' : '#fee2e2'; el.style.color = net === 'cloud_down' ? '#9a3412' : '#991b1b'; el.textContent = text || '';
     }
-    function tick() { F.call(window, '/_mirror/status').then(function (r) { return r.json(); }).then(function (j) { if (j && j.net) { window.__MIRR_NET = j.net; window.__MIRR_EM = !!(j.emergency && j.emergency.active); draw(j.net, j.netText); } }).catch(function () {}); }
+    function tick() { F.call(window, '/_mirror/status').then(function (r) { return r.json(); }).then(function (j) { if (j && j.net) { window.__MIRR_NET = j.net; window.__MIRR_EM = !!(j.emergency && j.emergency.active); draw(j.net, j.netText); } try { if (j && j.update && window.__MIRR_UPD) window.__MIRR_UPD(j.update); } catch (e) {} }).catch(function () {}); }
     setTimeout(tick, 1500); setInterval(tick, 30000);
+  })();
+  // ── (0.4.1) نسخة ويندوز أحدث: شريط فوق الصفحة للمدير بس (status.update من نفس نداء شريط الحالة — مفيش نداء إضافي، والتقييم كل 10 دقايق بالكتير إلا لو الصفحة لسه ما عرضتش الرقم ده)
+  //    «تحديث الآن» = /_mirror/admin/appupdate/run (نفس زر اللوحة؛ البوابة بتتأكد إنه مدير) · «لاحقاً» = مخفي لحد الفتح الجاي (sessionStorage) · وبعد التحديث «اتحدّث البرنامج إلى …» مرة واحدة. الإيقاف: localStorage.v041_off_mirupd='1'
+  (function () {
+    var el = null, shown = '', at = 0, S = window.sessionStorage;
+    function off() { try { return localStorage.getItem('v041_off_mirupd') === '1'; } catch (e) { return false; } }
+    function adm() { return !!(window.authToken || TOK) && !expired() && typeof window.hasPermission === 'function' && !!window.hasPermission('admin'); }
+    function ss(k, v) { try { if (v === undefined) return S.getItem(k); S.setItem(k, v); } catch (e) { return null; } }
+    function bar(id, text, btns, bg) {
+      var d = document.createElement('div'); d.id = id; d.dir = 'rtl'; d.setAttribute('role', 'status');
+      d.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:2147479500;display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap;padding:6px 14px;background:' + (bg || '#0f3b5c') + ';color:#fff;font:14px/1.6 system-ui,sans-serif;box-shadow:0 2px 8px rgba(0,0,0,.25)';
+      var t = document.createElement('span'); t.textContent = text; d.appendChild(t);
+      btns.forEach(function (b) { var x = document.createElement('button'); x.type = 'button'; x.textContent = b[0]; x.style.cssText = 'border:1px solid rgba(255,255,255,.7);border-radius:6px;padding:2px 12px;font:inherit;cursor:pointer;background:' + (b[2] ? '#d4a017' : 'transparent') + ';color:' + (b[2] ? '#1e293b' : '#fff'); x.onclick = b[1]; d.appendChild(x); });
+      (document.body || document.documentElement).appendChild(d); return d;
+    }
+    function run(v) {
+      var b = el.querySelectorAll('button'), t = el.firstChild; b.forEach(function (x) { x.disabled = true; }); t.textContent = 'جارٍ تنزيل النسخة ' + v + ' ومطابقتها… قد يستغرق دقائق، ثم يُغلق البرنامج ويُفتح لوحده والبيانات كما هي.';
+      F.call(window, '/_mirror/admin/appupdate/run', { method: 'POST', headers: { Authorization: 'Bearer ' + (window.authToken || TOK), 'X-Requested-With': 'SmartManagerMirror', 'Content-Type': 'application/json' }, body: '{}', cache: 'no-store' })
+        .then(function (r) { return r.json(); }).then(function (j) { j = j || {}; t.textContent = j.msg || (j.ok ? 'تم.' : 'تعذّر التحديث.'); if (!j.ok) b.forEach(function (x) { x.disabled = false; }); else b[1].disabled = false; }, function () { t.textContent = 'تعذّر الوصول إلى بوابة الجهاز — جرّب تاني بعد شوية.'; b.forEach(function (x) { x.disabled = false; }); });
+    }
+    window.__MIRR_UPD = function (u) {
+      if (off() || !u) return; var v = String(u.newer || '');
+      if (u.updated && adm() && ss('mirr_upd_done') !== String(u.updated)) { ss('mirr_upd_done', String(u.updated)); var d = bar('mirrUpdDone', 'اتحدّث البرنامج إلى ' + u.updated + ' ✓', [['تمام', function () { d.remove(); }]], '#0d6b5c'); setTimeout(function () { try { d.remove(); } catch (e) {} }, 90000); }
+      if (el && shown === v && Date.now() - at < 600000) return; at = Date.now();   // نفس الرقم معروض ⇒ ما نعيدش التقييم قبل 10 دقايق
+      if (!v || !adm() || ss('mirr_upd_later') === v) { if (el) { el.remove(); el = null; shown = ''; } return; }
+      if (el && shown === v) return; if (el) el.remove(); shown = v;
+      el = bar('mirrUpd', 'نسخة ويندوز جديدة ' + v + ' متاحة', [['تحديث الآن', function () { run(v); }, true], ['لاحقاً', function () { ss('mirr_upd_later', v); el.remove(); el = null; shown = ''; }]]);
+    };
   })();
   // النسخ الاحتياطية القديمة فيها هاشات كلمات سر: بعد ما نسخة نضيفة تتعمل ويتأكد منها، نعرض على المدير مسحها. «بعدين» = نسأل تاني بعد أسبوع
   (function () {

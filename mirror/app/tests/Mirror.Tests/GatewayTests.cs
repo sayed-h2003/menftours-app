@@ -109,4 +109,13 @@ public sealed class GatewayTests : IAsyncLifetime
         _state.Net = NetState.Ok; _state.Online = true; Assert.Equal("ok", (await J(await Send("GET", "/_mirror/status"))).GetProperty("net").GetString());
         _cfg.CloudUrl = "";
     }
+    [Fact]
+    public async Task StatusTellsAboutNewerWindowsBuild()
+    {   // (0.4.1) update {ver, newer, checked, updated} في /_mirror/status — الصفحة (local.js) بتعرض الشريط للمدير منه
+        static async Task<System.Text.Json.JsonElement> J(HttpResponseMessage r) => System.Text.Json.JsonDocument.Parse(await r.Content.ReadAsStringAsync()).RootElement;
+        var u = (await J(await Send("GET", "/_mirror/status"))).GetProperty("update"); Assert.Equal(MirrorConfig.Version, u.GetProperty("ver").GetString()); Assert.Equal(System.Text.Json.JsonValueKind.Null, u.GetProperty("newer").ValueKind); Assert.Equal(System.Text.Json.JsonValueKind.Null, u.GetProperty("updated").ValueKind);
+        _state.UpdateNewer = "9.9.9"; _state.UpdateChecked = "2026-12-27 10:00"; _state.UpdatedTo = "0.4.1";
+        u = (await J(await Send("GET", "/_mirror/status"))).GetProperty("update"); Assert.Equal("9.9.9", u.GetProperty("newer").GetString()); Assert.Equal("2026-12-27 10:00", u.GetProperty("checked").GetString()); Assert.Equal("0.4.1", u.GetProperty("updated").GetString());
+        _state.UpdateNewer = _state.UpdateChecked = _state.UpdatedTo = "";
+    }
 }

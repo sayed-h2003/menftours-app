@@ -3,6 +3,7 @@
 //   الأمان: https من عنوان ثابت بس · اسم الملف بشكل محدد · الحجم وSHA-256 لازم يطابقوا قبل الفك · نفس إصدار Postgres الرئيسي لبيانات الجهاز.
 //   التبديل: الخدمات بتقف ⇒ كل عنصر في النسخة الجديدة بيتبدّل بإعادة تسمية (القديم في update\old) ⇒ أي خطأ بيرجّع كل اللي اتبدّل ⇒ البرنامج الجديد يتفتح.
 //   عمرها ما بتتلمس: mirror.json · secrets.dat · data · backups · sql · runtime · السجل (Keep) — وأي حاجة مش موجودة في النسخة الجديدة.
+//   (0.4.1) UpdateWatch تحت: فحص لوحده بعد 30 ث من الفتح ثم كل 6 ساعات ⇒ إشعار (شريط في الصفحة للمدير + نص الزر + بالون جنب الساعة) أو تحديث لوحده لو AutoUpdateOnStart.
 using System.IO.Compression;
 using System.Net;
 using System.Security.Cryptography;
@@ -121,4 +122,61 @@ public sealed class AppUpdater : IDisposable
     static void Clean(string d) { if (Directory.Exists(d)) Directory.Delete(d, true); }
     /// <summary>أول تشغيل بعد التحديث: البرنامج القديم لازم يقفل الأول (رقم العملية من الوسائط).</summary>
     public static int WaitPid(IReadOnlyList<string> args) { var i = args.ToList().FindIndex(x => x == AfterSwitch); return i >= 0 && i + 1 < args.Count && int.TryParse(args[i + 1], out var p) ? p : 0; }
+}
+
+/// <summary>(0.4.1) الفحص الدوري لنسخة ويندوز أحدث: النتيجة في الذاكرة (GatewayState ⇒ /_mirror/status.update) وفي mirror.json لما تتغيّر؛ من غير نت سطر واحد في السجل ومفيش حاجة تتغيّر.</summary>
+public sealed class UpdateWatch : IDisposable
+{
+    readonly MirrorConfig _cfg; readonly GatewayState _st; readonly Func<CancellationToken, Task<(AppRelease? rel, string err)>> _latest; readonly Action<string> _log; readonly CancellationTokenSource _cts = new(); Task? _loop; string _lastErr = "";
+    public TimeSpan FirstDelay = TimeSpan.FromSeconds(30), Every = TimeSpan.FromHours(6);
+    /// <summary>نسخة أحدث اتلقت (في كل فحص بيلاقيها) — اللوحة بتغيّر نص الزر وتبلّغ جنب الساعة مرة لكل رقم (UpdateNotified).</summary>
+    public event Action<string>? Found;
+    /// <summary>أول فحص بعد الفتح لقى أحدث وAutoUpdateOnStart شغال ⇒ التحديث نفسه (نفس مسار الزر). بيتنادى مرة واحدة في التشغيل.</summary>
+    public Func<string, Task>? AutoApply;
+    public int Checks { get; private set; }
+    public UpdateWatch(MirrorConfig cfg, GatewayState st, Func<CancellationToken, Task<(AppRelease? rel, string err)>> latest, Action<string> log)
+    {
+        _cfg = cfg; _st = st; _latest = latest; _log = log;
+        // اللي اتلقى في تشغيل سابق بيظهر فوراً قبل أول فحص — ولو بقينا عليه (أو أحدث) يتمسح
+        if (cfg.UpdateNewer.Length > 0) { if (UpdateService.CompareVer(cfg.UpdateNewer, MirrorConfig.Version) > 0) { st.UpdateNewer = cfg.UpdateNewer; st.UpdateChecked = cfg.UpdateChecked; } else { cfg.UpdateNewer = ""; cfg.Save(); } }
+    }
+    public static string? Newer(AppRelease? rel, string? current = null) => rel != null && AppUpdater.Newer(rel, current) ? rel.Ver : null;
+    /// <summary>فحص واحد: الرقم الأحدث أو null (مفيش أحدث / تعذّر الوصول). الحالة وmirror.json بيتحدّثوا لو النتيجة اتغيّرت.</summary>
+    public async Task<string?> CheckAsync(CancellationToken ct = default)
+    {
+        Checks++; (AppRelease? rel, string err) r; try { r = await _latest(ct); } catch (Exception e) when (e is not OperationCanceledException) { r = (null, e.Message); }
+        if (r.rel == null) { if (r.err.Length > 0 && r.err != _lastErr) _log("فحص نسخة ويندوز: " + r.err); _lastErr = r.err; return null; }   // نفس السبب ما بيتكررش في السجل كل 6 ساعات
+        _lastErr = ""; var ver = Newer(r.rel); Record(ver); if (ver != null) Found?.Invoke(ver); return ver;
+    }
+    /// <summary>تسجيل نتيجة فحص (الدوري أو من الزر): الحالة فوراً، وmirror.json والسجل لما الرقم يتغيّر بس (ما نكتبش على القرص من غير داعي).</summary>
+    public void Record(string? newer)
+    {
+        var v = newer ?? ""; var now = Scheduler.NowCairo().ToString("yyyy-MM-dd HH:mm"); _st.UpdateNewer = v; _st.UpdateChecked = now;
+        if (_cfg.UpdateNewer == v) return; _cfg.UpdateNewer = v; _cfg.UpdateChecked = now; _cfg.Save();
+        _log(v.Length > 0 ? "نسخة ويندوز جديدة " + v + " متاحة (الحالية " + MirrorConfig.Version + ")" : "نسخة ويندوز: الحالية " + MirrorConfig.Version + " هي الأحدث ✓");
+    }
+    /// <summary>الحلقة: بعد FirstDelay فحص أول (ومعاه التحديث التلقائي لو مفتوح) ثم كل Every.</summary>
+    public void Start() => _loop ??= Task.Run(async () =>
+    {
+        try { await Task.Delay(FirstDelay, _cts.Token); } catch { return; }
+        bool first = true;
+        while (!_cts.IsCancellationRequested)
+        {
+            try { var v = await CheckAsync(_cts.Token); if (first && v != null && _cfg.AutoUpdateOnStart && AutoApply != null) { _log("تحديث النسخة تلقائياً عند الفتح ⇒ " + v); await AutoApply(v); } }
+            catch (OperationCanceledException) { break; } catch (Exception e) { _log("فحص نسخة ويندوز: " + e.Message); }
+            first = false; try { await Task.Delay(Every, _cts.Token); } catch { break; }
+        }
+    });
+    /// <summary>قبل التبديل: نسجّل الرقم اللي رايحين له (أول فتح بعده بيعرف إنه اتحدّث).</summary>
+    public void MarkPending(string ver) { _cfg.UpdatePending = ver; _cfg.Save(); }
+    public void ClearPending() { if (_cfg.UpdatePending.Length == 0) return; _cfg.UpdatePending = ""; _cfg.Save(); }
+    /// <summary>أول تشغيل بعد التبديل (--after-update أو UpdatePending في mirror.json): «اتحدّث البرنامج إلى …» مرة واحدة في السجل والصفحة، وبيتمسح. بيرجع الرقم أو null.</summary>
+    public string? AfterUpdate(bool afterSwitch)
+    {
+        var p = _cfg.UpdatePending; if (p.Length == 0 && !afterSwitch) return null;
+        if (p.Length > 0) { _cfg.UpdatePending = ""; if (p == MirrorConfig.Version) { _cfg.UpdateNewer = ""; _st.UpdateNewer = ""; } _cfg.Save(); }
+        if (p.Length > 0 && p != MirrorConfig.Version) { _log("تحديث النسخة: كان المتوقع " + p + " والشغال " + MirrorConfig.Version); return null; }
+        _st.UpdatedTo = MirrorConfig.Version; _log("اتحدّث البرنامج إلى " + MirrorConfig.Version + " ✓"); return MirrorConfig.Version;
+    }
+    public void Dispose() => _cts.Cancel();
 }
