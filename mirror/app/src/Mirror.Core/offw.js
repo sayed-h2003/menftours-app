@@ -29,7 +29,7 @@
   function val(z) { z = z == null ? '' : String(z); if (/^\d{4}-\d\d-\d\dT/.test(z)) { var d = new Date(z); if (!isNaN(d)) return d.toLocaleString('en-GB').replace(',', ''); } return /^-?\d+\.\d*0$/.test(z) ? z.replace(/\.?0+$/, '') : z; }
   function state(x) {
     var u = (x.up && x.up.st) || ''; if (x.st === 'done') return ['رُفعت', 'ok']; if (x.sent) return ['رُفعت، في انتظار باقي الأوراق', 'ok']; if (x.st === 'stuck') return ['في انتظار المزامنة', 'wa'];
-    return u === 'conflict' ? ['تعارض', 'no'] : u === 'failed' ? ['لم تُرفع', 'no'] : u === 'review' ? ['تحتاج إلى مراجعة', 'wa'] : u === 'sending' ? [S.up.running ? 'جارٍ الرفع' : 'لم يتأكد الرفع', 'wa'] : ['في الانتظار', '']; }
+    return u === 'conflict' ? ['تعارض', 'no'] : u === 'failed' ? ['لم تُرفع', 'no'] : u === 'review' ? ['تحتاج إلى مراجعة', 'wa'] : u === 'wait' ? ['تنتظر ورقة سابقة' + (x.up.on ? ' #' + x.up.on : ''), 'wa'] : u === 'sending' ? [S.up.running ? 'جارٍ الرفع' : 'لم يتأكد الرفع', 'wa'] : ['في الانتظار', '']; }
   function left() { return items.filter(function (x) { return x.st !== 'done' && !x.sent; }); }
   function act(path, body) { busy = true; paint(); return call('POST', '/_mirror/offw/' + path, body || {}).then(function (r) { busy = false; note = r.ok ? '' : (r.msg || 'تعذّر تنفيذ العملية.'); return load().then(function () { return r; }); }, function () { busy = false; note = 'تعذّر الاتصال بالبرنامج المحلي.'; paint(); return {}; }); }
   function upload(force) {
@@ -55,7 +55,7 @@
     if (x.extra) d.appendChild(D('msg wa', 'عدّل الخادم مع هذه الورقة سجلات غير الواردة فيها: ' + x.extra.map(function (e) { var k = (e.k || [])[0] || '', t = e.t === 'store_rows' ? ({ trips: 'رحلة', clients: 'عميل', pilgrims: 'معتمر', acc_payments: 'دفعة', acc_items: 'بند حساب', bookings: 'حجز', movements: 'حركة', gl_accounts: 'حساب' })[k.split('|')[0]] || 'سجل' : TN[e.t] || e.t; return t + (e.n > 1 ? ' (' + e.n + ')' : ''); }).join('، ') + '. راجعها في البرنامج.'));
     if (x.up && x.up.st === 'review' && S.admin) d.appendChild(pickBox(x));
     if (x.st !== 'done') { var a = D('ofr'); a.style.marginTop = '8px'; if (S.admin && x.st === 'pending') a.appendChild(B(view[x.rid] ? 'إخفاء الفروق' : 'عرض الفروق', '', function () { diff(x); }));
-      if (S.admin && x.up && /conflict|failed|sending/.test(x.up.st) && S.users.length) { var r = B('إعادة المحاولة', '', function () { upload(true); }); r.disabled = busy || S.up.running; a.appendChild(r); }
+      if (S.admin && x.up && /conflict|failed|sending|wait/.test(x.up.st) && S.users.length) { var r = B('إعادة المحاولة', '', function () { upload(true); }); r.disabled = busy || S.up.running; a.appendChild(r); }
       if (!x.sent) { var c = B('إلغاء الورقة', 'd', function () { if (!c.sure) { c.sure = true; c.textContent = 'تأكيد الإلغاء؟'; setTimeout(function () { c.sure = false; c.textContent = 'إلغاء الورقة'; }, 5000); return; } act('cancel', { rid: x.rid }); }); c.disabled = busy || S.up.running; c.className += ' offwCancel'; a.appendChild(c); } d.appendChild(a); }
     if (view[x.rid]) d.appendChild(diffBox(x)); return d; }
   function bar() {

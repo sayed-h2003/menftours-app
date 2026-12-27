@@ -82,6 +82,12 @@ async function exitApp(tag) { await ui.click('خروج'); await sleep(1500); awa
     const p1 = await until(() => true, 40);
     if (!p1) console.log('تشخيص WebView2: ' + last + ' · ' + spawnSync('pwsh', ['-NoProfile', '-Command', "Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" | Where-Object { $_.CommandLine -notmatch '--type=' } | ForEach-Object { $_.CommandLine }; netstat -ano | Select-String 9222"], { encoding: 'utf8' }).stdout.slice(0, 1500));
     ok('WebView2 اشتغل', !!p1); ok('متصل ⇒ صفحة البرنامج الأونلاين', !!await until(p => p.url.startsWith(cloud + '/umrah'), 20)); await ui.shot('07-window-online');
+    if (process.platform === 'win32') {   // (0.4.2) الأونلاين: البرنامج جوه إطار الغلاف (iframe#app srcdoc) ⇒ الزر لازم يظهر للمدير بس، ورقم النسخة في الشريط
+      const V = fs.readFileSync(path.join(app, 'VERSION'), 'utf8').trim(); ok('رقم نسخة الويندوز في الشريط', await ui.has('نسخة الويندوز ' + V, 15));
+      const fr = perm => js(p1, "(()=>{const o=document.getElementById('app');if(o)o.remove();const f=document.createElement('iframe');f.id='app';f.srcdoc='<script>window.authToken=\"x\";function hasPermission(p){return " + perm + "}<\/script>';document.body.appendChild(f);return 1})()");
+      await fr("p!==\\'admin\\'"); await sleep(4000); ok('أونلاين: مستخدم عادي ⇒ زر اللوحة مخفي', !(await ui.has('لوحة نسخة الويندوز', 4)));
+      await fr('true'); ok('أونلاين: المدير جوه الإطار ⇒ زر اللوحة ظهر', await ui.has('لوحة نسخة الويندوز', 15)); await ui.shot('07b-online-admin-button'); await js(p1, "document.getElementById('app').remove();1");
+    }
     // (0.3.7) بعد ما نافذة البرنامج فتحت (متصفحها هو اللي ماسك منفذ التشخيص 9222) — محرك التحويل المخفي بيتعمل هنا لأول مرة فمش بياخد المنفذ
   n = readLog().length; ok('PDF وصورة من محرك الجهاز (WebView2 مخفي) من غير السحابة', ...smoke('browser-render', { SMOKE_LRENDER: '1', SMOKE_CLOUD: cloud })); ok('التحويل المحلي اتسجّل في السجل (pdf ✓ و png ✓)', /التحويل المحلي: pdf ✓/.test(readLog(n)) && /التحويل المحلي: png ✓/.test(readLog(n)), (readLog(n).match(/التحويل المحلي:[^\n]*/g) || []).join(' | ').slice(0, 300));
     // (0.3.5) القاعدة واقعة ودالة app شغالة (dbdown) ⇒ «السحابة مش بترد» (مش «مفيش إنترنت») والنافذة اتحوّلت لوحدها للمحلي من غير ضغط

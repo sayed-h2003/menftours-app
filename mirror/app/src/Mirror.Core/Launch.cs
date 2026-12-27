@@ -5,6 +5,14 @@ namespace Mirror;
 
 public enum LaunchMode { Settings, Tray, App }
 
+/// <summary>(0.4.2) زر «لوحة نسخة الويندوز» ورقم النسخة فوق نافذة البرنامج.</summary>
+public static class PanelGate
+{
+    /// <summary>هل المستخدم اللي داخل مدير؟ الصفحة المحلية = البرنامج نفسه، أما الأونلاين فالبرنامج جوه إطار الغلاف (iframe#app srcdoc، نفس الأصل) ⇒ بنسأل الاتنين.</summary>
+    public const string AdminJs = "(function(){function a(w){try{return !!w&&!!w.authToken&&typeof w.hasPermission==='function'&&w.hasPermission('admin')===true}catch(e){return false}}if(a(window))return true;try{var f=document.getElementById('app');return !!f&&a(f.contentWindow)}catch(e){return false}})()";
+    public static string VerText(string? newer) => "نسخة الويندوز " + MirrorConfig.Version + (string.IsNullOrEmpty(newer) ? "" : " (متاح " + newer + ")");
+}
+
 public static class LaunchArgs
 {
     public const string AppSwitch = "--app", TraySwitch = "--tray";

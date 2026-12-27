@@ -573,7 +573,7 @@ sealed class MainForm : Form, IMirrorHost
     {
         if (_gw == null) { if (!_appMode) Theme.Ask(this, "الخدمات لسه ما اشتغلتش — استنى شوية أو اضغط «تشغيل الخدمات».", Text, MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
         CloseSplash();
-        if (_appWin == null || _appWin.IsDisposed) { _appWin = new AppWindow(_cfg, _online, () => _gw?.HasPapers == true, ShowMe); _appWin.Show(); } else { if (_appWin.WindowState == FormWindowState.Minimized) _appWin.WindowState = FormWindowState.Maximized; _appWin.Activate(); }
+        if (_appWin == null || _appWin.IsDisposed) { _appWin = new AppWindow(_cfg, _online, () => _gw?.HasPapers == true, ShowMe, () => _state.UpdateNewer); _appWin.Show(); } else { if (_appWin.WindowState == FormWindowState.Minimized) _appWin.WindowState = FormWindowState.Maximized; _appWin.Activate(); }
     }
     public void ShowMe() { _shownOnce = true; Show(); WindowState = FormWindowState.Normal; Activate(); }
     protected override void OnFormClosing(FormClosingEventArgs e)
@@ -713,18 +713,21 @@ sealed class AppWindow : Form
 {
     readonly MirrorConfig _cfg; readonly OnlineMonitor _online; readonly WebView2 _web = new() { Dock = DockStyle.Fill }; readonly Label _bar; bool _onCloud, _review, _checking; readonly Func<bool> _papers; readonly System.Windows.Forms.Timer _t = new() { Interval = 5000 };
     readonly Action<NetState> _onState;
-    readonly Button _panel; readonly System.Windows.Forms.Timer _adm = new() { Interval = 3000 };
-    public AppWindow(MirrorConfig cfg, OnlineMonitor online, Func<bool> papers, Action showPanel)
+    readonly Button _panel; readonly Label _ver; readonly Func<string> _newer; readonly System.Windows.Forms.Timer _adm = new() { Interval = 3000 };
+    public AppWindow(MirrorConfig cfg, OnlineMonitor online, Func<bool> papers, Action showPanel, Func<string> newer)
     {
-        _papers = papers; _cfg = cfg; _online = online; Theme.Rtl(this); int P(int v) => Theme.P(v);
+        _papers = papers; _newer = newer; _cfg = cfg; _online = online; Theme.Rtl(this); int P(int v) => Theme.P(v);
         Text = "Smart Manager Pro — " + Theme.Name; ClientSize = Theme.Fit(1280, 820); WindowState = FormWindowState.Maximized;
         _bar = new Label { Dock = DockStyle.Top, Height = P(28), TextAlign = ContentAlignment.MiddleCenter, Font = Theme.Small, RightToLeft = RightToLeft.Yes };
         // (0.4.0) لوحة نسخة الويندوز من جوه البرنامج: الزر بيظهر والمستخدم اللي داخل مدير بس (الصفحة نفسها بتقول، وبيتأكد تاني عند الضغط)
         var top = new Panel { Dock = DockStyle.Top, Height = P(28) }; _bar.Dock = DockStyle.Fill;
         _panel = new Button { Text = "⚙ لوحة نسخة الويندوز", Dock = DockStyle.Left, Width = P(190), FlatStyle = FlatStyle.Flat, Font = Theme.Small, BackColor = Theme.Navy, ForeColor = Color.White, Cursor = Cursors.Hand, Visible = false, TabStop = false };
         _panel.FlatAppearance.BorderSize = 0; _panel.Click += async (_, _) => { if (await IsAdminAsync()) showPanel(); else _panel.Visible = false; };
-        top.Controls.Add(_bar); top.Controls.Add(_panel); Controls.Add(_web); Controls.Add(top);
-        _adm.Tick += async (_, _) => { var a = await IsAdminAsync(); if (!IsDisposed && _panel.Visible != a) _panel.Visible = a; }; _adm.Start(); FormClosed += (_, _) => _adm.Dispose();
+        // (0.4.2) رقم نسخة الويندوز ظاهر دايماً في طرف الشريط (بنفس ألوان الحالة)، ومعاه رقم النسخة الأحدث لو متاحة
+        _ver = new Label { Dock = DockStyle.Right, AutoSize = false, Width = P(210), TextAlign = ContentAlignment.MiddleCenter, Font = Theme.Small, RightToLeft = RightToLeft.Yes, Text = PanelGate.VerText(_newer()) };
+        _bar.BackColorChanged += (_, _) => _ver.BackColor = _bar.BackColor; _bar.ForeColorChanged += (_, _) => _ver.ForeColor = _bar.ForeColor;
+        top.Controls.Add(_bar); top.Controls.Add(_panel); top.Controls.Add(_ver); Controls.Add(_web); Controls.Add(top);
+        _adm.Tick += async (_, _) => { var a = await IsAdminAsync(); if (!IsDisposed && _panel.Visible != a) _panel.Visible = a; if (!IsDisposed) { var v = PanelGate.VerText(_newer()); if (_ver.Text != v) _ver.Text = v; } }; _adm.Start(); FormClosed += (_, _) => _adm.Dispose();
         Load += async (_, _) =>
         {
             try
@@ -751,7 +754,7 @@ sealed class AppWindow : Form
     }
     async Task<bool> IsAdminAsync()
     {
-        try { return _web.CoreWebView2 != null && await _web.CoreWebView2.ExecuteScriptAsync("(function(){try{return !!window.authToken&&typeof hasPermission==='function'&&hasPermission('admin')===true}catch(e){return false}})()") == "true"; }
+        try { return _web.CoreWebView2 != null && await _web.CoreWebView2.ExecuteScriptAsync(PanelGate.AdminJs) == "true"; }
         catch { return false; }
     }
     bool ShouldUseCloud() => !_review && _cfg.AppPageUrl.Length > 0 && (_cfg.Mode == "cloud" || (_cfg.Mode == "auto" && _online.Online));

@@ -104,12 +104,29 @@ public sealed partial class Offw
     async Task<UpState> UploadCoreAsync(Func<CloudApi> mk, CancellationToken ct)
     {
         using var api = mk(); int done = 0, total = 0; bool extra = false; UpState End(string st, string msg, long ord = 0) => new(true, done, total, ord, st, msg);
+        // (0.4.2) طلب المالك 28/12: الأوراق ما تعتمدش على بعض — ورقة وقفت (تعارض/فشل/مراجعة) ما توقفش اللي بعدها.
+        // اللي بيستنى بس: ورقة بتلمس سجلاً كتبته ورقة متوقفة (أو فيها رقم مؤقت لسه مالوش نهائي وفيه أوراق متوقفة) ⇒ «wait» لحد ما تتحل.
+        var stopped = new Dictionary<string, (long ord, string st)>(StringComparer.Ordinal); var stopMade = new Dictionary<string, long>(StringComparer.Ordinal); int nConf = 0, nFail = 0, nRev = 0, nWait = 0; long firstOrd = 0; string why1 = "";
+        async Task Stop(Paper p, string st, object up, string msg)
+        {
+            await SetUpAsync(p.Rid, up, msg); stopped[p.Rid] = (p.Ord, st); if (firstOrd == 0) { firstOrd = p.Ord; why1 = msg; }
+            foreach (var m in p.Made) stopMade.TryAdd(m!["t"] + "\0" + m["k"], p.Ord);
+            if (st == "conflict") nConf++; else if (st == "failed") nFail++; else if (st == "review") nRev++; else nWait++;
+        }
+        UpState Summary()
+        {
+            var parts = new List<string>(); if (done > 0) parts.Add($"رُفعت {done} ورقة بنجاح"); if (nConf > 0) parts.Add($"{nConf} متعارضة (لم يُسجَّل منها شيء)"); if (nFail > 0) parts.Add($"{nFail} لم تُرفع"); if (nRev > 0) parts.Add($"{nRev} تحتاج إلى مراجعة"); if (nWait > 0) parts.Add($"{nWait} تنتظر ورقة سابقة");
+            var msg = (parts.Count > 0 ? string.Join(" · ", parts) + "." : "اكتمل الرفع.") + (extra ? " عُدّلت معها على الخادم سجلات أخرى، راجع التنبيه على الأوراق أدناه." : "") + (stopped.Count > 0 ? $" الورقة رقم {firstOrd}: {why1.TrimEnd('.')}. الأوراق المتوقفة لا تعطّل غيرها — راجعها ثم «إعادة المحاولة» أو «إلغاء الورقة»." : "");
+            return End(nConf > 0 ? "conflict" : nFail > 0 ? "failed" : nRev > 0 ? "review" : nWait > 0 ? "wait" : "ok", msg, firstOrd);
+        }
         for (int round = 0; round < 20; round++)   // ورقة اتسجّلت وإحنا بنرفع ⇒ لفة كمان
         {
             var all = await PapersAsync("st in ('pending', 'stuck')", ct); if (all.Count == 0) return End("ok", "لا توجد أوراق في انتظار الرفع.");
             if (all.FirstOrDefault(p => p.St == "stuck") is { } sk) return End("wait", "توجد أوراق تنتظر المزامنة لإعادة تطبيقها على الجهاز. نفّذ المزامنة أولاً ثم أعد الرفع.", sk.Ord);
             var left = all.Where(p => p.Cloud == null).ToList(); total = Math.Max(total, done + left.Count);
-            if (left.Count == 0) { if (await FinishAsync(ct)) return End("ok", done > 0 ? $"رُفعت {done} ورقة بنجاح." + (extra ? " عُدّلت معها على الخادم سجلات أخرى، راجع التنبيه على الأوراق أدناه." : "") : "اكتمل الرفع."); continue; }
+            // فيه ورقة متوقفة ⇒ ما نقفلش: FinishAsync بيرجّع صفوف كل الأوراق المعلّقة لأول صورة، فكان هيمسح محتوى المتوقفة. اللي اترفع بيفضل «رُفعت، في انتظار باقي الأوراق» لحد ما تتحل أو تتلغي
+            if (left.Count > 0 && left.All(p => stopped.ContainsKey(p.Rid))) return Summary();
+            if (left.Count == 0) { if (await FinishAsync(ct)) return Summary(); continue; }
             Dictionary<string, string[]> pk; await using (var c = new NpgsqlConnection(_conn)) { await c.OpenAsync(ct); pk = await PksAsync(c, ct); }
             // اللي اتبعت قبل كده والرد ضاع
             foreach (var g in left.GroupBy(p => p.Usr))
@@ -128,10 +145,17 @@ public sealed partial class Offw
             var map = await SentMapAsync(pk, ct);
             foreach (var p0 in left)
             {
-                if (p0.Cloud != null) continue; var p = p0; _us = new(true, done, total, p.Ord, "run", "");
+                if (p0.Cloud != null || stopped.ContainsKey(p0.Rid)) continue; var p = p0; _us = new(true, done, total, p.Ord, "run", "");
                 if (Token(p.Usr) is not { } tok) return End("login", $"الورقة رقم {p.Ord} مسجّلة باسم «{p.Usr}». سجّل الدخول بحسابه لمتابعة الرفع.", p.Ord);
-                var pick = p.Up?["pick"] is JsonObject pj ? pj.ToDictionary(x => x.Key, x => x.Value!.GetValue<bool>()) : null; var (args, unsure) = map.Apply(p.Args, pick);
-                if (unsure.Count > 0) { var m = "في الورقة رقم قد يكون مؤقتاً. راجعه قبل الرفع."; await SetUpAsync(p.Rid, new { st = "review", nums = unsure.Take(50).Select(u => new { path = u.Path, old = u.Old, @new = u.New }) }, m); return End("review", m, p.Ord); }
+                var pick = p.Up?["pick"] is JsonObject pj ? pj.ToDictionary(x => x.Key, x => x.Value!.GetValue<bool>()) : null;
+                if (p.Base.Select(b => b![0] + "\0" + b[1]).FirstOrDefault(k => stopMade.ContainsKey(k)) is { } dep)
+                { await Stop(p, "wait", new { st = "wait", on = stopMade[dep], pick }, $"تنتظر الورقة رقم {stopMade[dep]}: تعتمد على سجل كتبته تلك الورقة ولم يُرفع بعد. تُرفع تلقائياً بعد حلها."); continue; }
+                var (args, unsure) = map.Apply(p.Args, pick);
+                if (unsure.Count > 0)
+                {
+                    if (stopMade.Count > 0) { var on = stopped.Values.Where(x => x.st != "wait").Select(x => x.ord).DefaultIfEmpty(firstOrd).Min(); await Stop(p, "wait", new { st = "wait", on, pick }, $"فيها رقم مؤقت لم يأخذ رقمه النهائي بعد — على الأرجح من الورقة رقم {on} المتوقفة. تُرفع تلقائياً بعد حلها."); continue; }
+                    var m = "في الورقة رقم قد يكون مؤقتاً. راجعه قبل الرفع."; await Stop(p, "review", new { st = "review", nums = unsure.Take(50).Select(u => new { path = u.Path, old = u.Old, @new = u.New }) }, m); continue;
+                }
                 var bas = new JsonArray(p.Base.Where(b => !Blind.Contains((string)b![0]!)).Select(b => (JsonNode)new JsonArray((string)b![0]!, map.Key((string)b[1]!), b[2]?.DeepClone(), b[3]?.DeepClone())).ToArray());
                 var body = new JsonObject { ["rid"] = p.Rid, ["fn"] = p.Fn, ["args"] = NoVer(args), ["base"] = bas, ["del"] = await DelsAsync(p.Rid, ct), ["tabs"] = new JsonArray(p.Made.Select(m => (string)m!["t"]!).Distinct().Where(t => !Blind.Contains(t)).Select(t => (JsonNode)JsonValue.Create(t)!).ToArray()), ["at"] = p.At, ["device"] = "local", ["title"] = p.Title };
                 _jr.Append(new { e = "sending", rid = p.Rid }); await SetUpAsync(p.Rid, new { st = "sending", pick }, null);
@@ -140,7 +164,7 @@ public sealed partial class Offw
                     using var d = await api.RpcAsync("offw_push", new { p = body }, tok, CancellationToken.None); var r = d.RootElement;
                     if (r.TryGetProperty("ok", out var ok) && ok.ValueKind == JsonValueKind.True) { p = await SentAsync(p, r); done++; extra |= p.Cloud!["extra"] is JsonArray { Count: > 0 }; PairCloud(map, p, pk); continue; }
                     var cm = "تغيّر السجل على الخادم بعد كتابة الورقة. لم يُسجَّل شيء. راجع الفروق ثم ألغِ الورقة أو أعد كتابتها."; _jr.Append(new { e = "back", rid = p.Rid });
-                    await SetUpAsync(p.Rid, new { st = "conflict", conflict = r.TryGetProperty("conflict", out var cf) ? JsonNode.Parse(cf.GetRawText()) : null, pick }, cm); return End("conflict", cm, p.Ord);
+                    await Stop(p, "conflict", new { st = "conflict", conflict = r.TryGetProperty("conflict", out var cf) ? JsonNode.Parse(cf.GetRawText()) : null, pick }, cm); continue;
                 }
                 catch (Exception e) when (Dropped(e)) { return End("net", "انقطع الاتصال أثناء رفع الورقة. أعد الرفع عند عودة الإنترنت؛ لن تُسجَّل الورقة مرتين.", p.Ord); }   // علامة sending بتفضل
                 catch (CloudApiException e)
@@ -149,7 +173,7 @@ public sealed partial class Offw
                     if (Missing(e)) { await SetUpAsync(p.Rid, null, null); return End("off", NoService); }
                     if (e.Status == 401 || e.Code is "PGRST301" or "PGRST303") { lock (_tok) _tok.Remove(p.Usr); await SetUpAsync(p.Rid, null, null); return End("login", "انتهت جلسة الدخول. سجّل الدخول مرة أخرى لمتابعة الرفع.", p.Ord); }
                     var why = e.Code is "57014" or "55P03" or "53300" ? "الخادم مشغول الآن. أعد المحاولة بعد قليل." : e.Text.Length > 0 ? e.Text : e.Message;
-                    await SetUpAsync(p.Rid, new { st = e.Code is "OFW01" or "OFW02" ? "conflict" : "failed", pick }, why); return End(e.Code is "OFW01" or "OFW02" ? "conflict" : "failed", why, p.Ord);
+                    var sst = e.Code is "OFW01" or "OFW02" ? "conflict" : "failed"; await Stop(p, sst, new { st = sst, pick }, why); continue;
                 }
             }
         }
