@@ -1,5 +1,5 @@
 // Smart Manager Local Mirror — (0.3.4) أوضاع التشغيل واختصارات سطح المكتب
-//   أيقونتين: «Smart Manager» (SmartManagerMirror.exe --app ⇒ نافذة البرنامج مباشرة، من غير شاشة الإعدادات) و«إعدادات Smart Manager» (نفس الملف من غير وسائط ⇒ لوحة الحالة والإعدادات)
+//   (0.4.0) أيقونة واحدة «Smart Manager» (SmartManagerMirror.exe --app ⇒ نافذة البرنامج مباشرة). لوحة الحالة = نفس الملف من غير وسائط، وبتتفتح عادةً من زر المدير جوه نافذة البرنامج.
 //   المنطق هنا علشان يتاختبر على لينكس؛ الكتابة الفعلية للاختصار (WScript.Shell COM) في Mirror.App ورا IShortcutWriter.
 namespace Mirror;
 
@@ -19,7 +19,7 @@ public static class LaunchArgs
     /// <summary>وضع --app محتاج تجهيز أول مرة من أيقونة الإعدادات: null = تمام، وإلا الرسالة اللي تتعرض قبل الخروج.</summary>
     public static string? SetupProblem(MirrorConfig cfg, bool cloudConfigured)
     {
-        if (!cfg.FirstRunDone || !cloudConfigured) return "البرنامج محتاج إعداد أول مرة من أيقونة «إعدادات Smart Manager».\n\nافتح الإعدادات مرة واحدة، اكتب رابط البرنامج واسم المستخدم وكلمة السر، واستنى «أول مزامنة خلصت ✓» — وبعدها شغّل البرنامج من أيقونة «Smart Manager».";
+        if (!cfg.FirstRunDone || !cloudConfigured) return "البرنامج محتاج إعداد أول مرة على الجهاز ده.\n\nهتتفتح لوحة الإعداد دلوقتي: اكتب رابط البرنامج واسم المستخدم مرة واحدة.";
         return null;
     }
 }
@@ -36,23 +36,23 @@ public interface IShortcutWriter
 public static class Shortcuts
 {
     public const string AppName = "Smart Manager", SettingsName = "إعدادات Smart Manager";
-    public const string SettingsIconFile = "settings.ico";   // بيتكتب جنب البرنامج من المورد المضمّن (الاختصار بيشاور عليه)
-    /// <summary>الاختصارين: البرنامج (أيقونة الملف التنفيذي نفسه) والإعدادات (أيقونة الترس لو موجودة، وإلا نفس أيقونة الملف).</summary>
-    public static IReadOnlyList<ShortcutSpec> Plan(string exePath, string desktopDir, string? settingsIcon)
+    public const int Count = 1;
+    /// <summary>(0.4.0) أيقونة واحدة: البرنامج. لوحة نسخة الويندوز بتتفتح من جوه البرنامج للمدير بس.</summary>
+    public static IReadOnlyList<ShortcutSpec> Plan(string exePath, string desktopDir)
     {
         var dir = Path.GetDirectoryName(exePath) ?? "";
-        var exeIcon = exePath + ",0";
-        return new[]
-        {
-            new ShortcutSpec(Path.Combine(desktopDir, AppName + ".lnk"), exePath, LaunchArgs.AppSwitch, dir, exeIcon, "Smart Manager Pro — تشغيل البرنامج"),
-            new ShortcutSpec(Path.Combine(desktopDir, SettingsName + ".lnk"), exePath, "", dir, string.IsNullOrEmpty(settingsIcon) ? exeIcon : settingsIcon + ",0", "Smart Manager Pro — الإعدادات ولوحة الحالة (أول مرة بس)"),
-        };
+        return new[] { new ShortcutSpec(Path.Combine(desktopDir, AppName + ".lnk"), exePath, LaunchArgs.AppSwitch, dir, exePath + ",0", "Smart Manager Pro — تشغيل البرنامج") };
     }
-    /// <summary>بيعمل الاختصارين وبيرجّع عددهم؛ أي خطأ بيتبلّغ عن طريق log ومش بيوقف الباقي.</summary>
-    public static int Create(IShortcutWriter w, string exePath, string desktopDir, string? settingsIcon, Action<string>? log = null)
+    /// <summary>(0.4.0) أيقونة الإعدادات القديمة (إحنا اللي عملناها): اللوحة بقت بتتفتح من جوه البرنامج للمدير ⇒ تتشال، بشرط إن أيقونة البرنامج موجودة.</summary>
+    public static bool DropOldSettings(string desktopDir)
+    {
+        try { var f = Path.Combine(desktopDir, SettingsName + ".lnk"); if (!File.Exists(f) || !File.Exists(Path.Combine(desktopDir, AppName + ".lnk"))) return false; File.Delete(f); return true; } catch { return false; }
+    }
+    /// <summary>بيعمل الاختصار وبيرجّع العدد؛ أي خطأ بيتبلّغ عن طريق log ومش بيوقف الباقي.</summary>
+    public static int Create(IShortcutWriter w, string exePath, string desktopDir, Action<string>? log = null)
     {
         int n = 0;
-        foreach (var s in Plan(exePath, desktopDir, settingsIcon))
+        foreach (var s in Plan(exePath, desktopDir))
         {
             try { w.Write(s); n++; } catch (Exception e) { log?.Invoke("اختصار " + Path.GetFileNameWithoutExtension(s.File) + ": " + e.Message); }
         }

@@ -193,6 +193,8 @@ public sealed partial class Offw
         var one = !ReadMostly.IsMatch(fn); if (one) await _one.WaitAsync(ct);
         try
         {
+            try { await ReadyAsync(ct); }
+            catch (PostgresException e) { _log("⚠ أوفلاين: تجهيز جداول التسجيل فشل: " + e.MessageText); return Err(400, "P0001", "تعذّر تجهيز التسجيل دون اتصال على هذا الجهاز. أعد تشغيل البرنامج ثم حاول مرة أخرى."); }
             for (int i = 0; ; i++)
                 try { return await RunAsync(Guid.NewGuid(), fn, body, claims.GetRawText(), null, ct); }
                 catch (PostgresException e) when (e.SqlState is "40P01" && i == 0) { }   // تعارض أقفال مع المزامنة ⇒ محاولة واحدة كمان
@@ -200,6 +202,26 @@ public sealed partial class Offw
         }
         finally { if (one) _one.Release(); }
     }
+    /// <summary>الإعداد اتفتح والبرنامج شغال (EnsureLocalAsync بيتنادى مع التشغيل والمزامنة بس) ⇒ جداول السجل ومدى الأرقام ناقصين: «mirror.offw_chg does not exist» وأرقام مكررة. الفحص مع كل أمر (سؤال صغير محلي) والتجهيز مرة واحدة.</summary>
+    async Task ReadyAsync(CancellationToken ct)
+    {
+        const string has = "select to_regclass('mirror.offw_q') is not null and to_regclass('mirror.offw_chg') is not null and to_regprocedure('mirror.offw_seq(bigint)') is not null";
+        await using var c = new NpgsqlConnection(_conn); await c.OpenAsync(ct);
+        await using (var q = new NpgsqlCommand(has, c)) if (await q.ExecuteScalarAsync(ct) is true) return;
+        await _prep.WaitAsync(ct);
+        try
+        {
+            await using (var q = new NpgsqlCommand(has, c)) if (await q.ExecuteScalarAsync(ct) is true) return;
+            var sql = await File.ReadAllTextAsync(Path.Combine(_cfg.BaseDir, "db", "96_offw.sql"), ct);
+            for (int i = 0; ; i++)
+                try { await using var g = new NpgsqlCommand(sql, c) { CommandTimeout = 120 }; await g.ExecuteNonQueryAsync(CancellationToken.None); break; }
+                catch (PostgresException e) when (e.SqlState is "40P01" or "55P03" && i < 2) { }   // المزامنة ماسكة جدول
+            _log("أوفلاين: اتجهّزت جداول التسجيل دون اتصال");
+        }
+        finally { _prep.Release(); }
+        await ReconcileAsync();   // أوراق في سجل القرص من قبل كده
+    }
+    readonly SemaphoreSlim _prep = new(1, 1);
     readonly SemaphoreSlim _one = new(1, 1); static readonly Regex ReadMostly = new(@"^(hbk\d?|hbn|hbp|hb_aci|hb_cfco|cd_stmt|einv_rep)$", RegexOptions.Compiled);
     static Reply Map(PostgresException e) => e.SqlState switch
     {

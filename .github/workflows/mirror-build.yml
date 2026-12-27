@@ -3,6 +3,8 @@
 name: Mirror (Windows) build + test
 on:
   workflow_dispatch:
+    inputs:
+      publish: { description: 'إتاحة النسخة لزر «تحديث النسخة» (بموافقة المالك)', type: boolean, default: false }
   push:
     branches: [mirror-build]
     paths: ['mirror/**', '.github/workflows/mirror-build.yml']
@@ -10,8 +12,9 @@ permissions: { contents: read }
 concurrency: { group: mirror-build, cancel-in-progress: true }
 jobs:
   windows:
+    outputs: { go: '${{ steps.pub.outputs.go }}' }
     runs-on: windows-latest
-    timeout-minutes: 35
+    timeout-minutes: 45
     defaults: { run: { shell: pwsh } }
     env:
       PG_VER: '17.12-1'
@@ -70,7 +73,7 @@ jobs:
           $k = "HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments"
           New-Item -Force $k | Out-Null; New-ItemProperty -Force $k -Name "SmartManagerMirror.exe" -Value "--remote-debugging-port=9222 --remote-allow-origins=*" | Out-Null
       - name: تشغيل البرنامج فعلاً (أول تشغيل، مزامنة، نسخة واسترجاع، أوفلاين، خروج، ثم --app نافذة البرنامج مباشرة)
-        timeout-minutes: 15
+        timeout-minutes: 25
         run: |
           npm i --no-save --prefix "$env:RUNNER_TEMP\pw" playwright@1.56.0 --ignore-scripts --silent; if ($LASTEXITCODE) { exit 1 }
           $env:NODE_PATH = "$env:RUNNER_TEMP\pw\node_modules"
@@ -79,7 +82,7 @@ jobs:
           $psql = "$env:APP\pgsql\bin\psql.exe"
           node mirror\tests\e2e_app.cjs --app $env:TESTAPP --cloud http://127.0.0.1:19900 --shots shots --backup "$env:RUNNER_TEMP\نسخ احتياطية" `
             --rest "`"$env:RUNNER_TEMP\host\mirror-host.exe`" postgrest --as-cloud" --rest-config C:\fakecloud\mirror.json `
-            --fake "node mirror\tests\fake_cloud.cjs --ver 4.999 --anon $anon" `
+            --update-src $env:APP --fake "node mirror\tests\fake_cloud.cjs --ver 4.999 --anon $anon" `
             --delta "`"$psql`" -h 127.0.0.1 -p 5933 -U postgres -d smp_local -qXAt -v ON_ERROR_STOP=1 -c `"select cloud.next_day()`""
           exit $LASTEXITCODE
       - if: always()
@@ -87,3 +90,34 @@ jobs:
         with: { name: screenshots, path: shots, retention-days: 7, if-no-files-found: ignore }
       - uses: actions/upload-artifact@v4
         with: { name: SmartManagerMirror, path: dist/mirror/SmartManagerMirror, retention-days: 7, compression-level: 9, if-no-files-found: error }
+      # (0.4.0) الإتاحة لزر «تحديث النسخة»: zip + manifest بالبصمة — بس بعد ما كل الاختبارات اللي فوق نجحت
+      - name: ملف التحديث + البصمة
+        run: |
+          $ver = (Get-Content dist\mirror\VERSION).Trim(); $zip = "SmartManagerMirror-$ver.zip"; New-Item -ItemType Directory -Force rel | Out-Null
+          tar -a -cf "rel\$zip" -C dist\mirror\SmartManagerMirror .; if ($LASTEXITCODE) { exit 1 }
+          $m = @{ ver = $ver; file = $zip; size = (Get-Item "rel\$zip").Length; sha256 = (Get-FileHash "rel\$zip" -Algorithm SHA256).Hash.ToLower(); pg = [int]($env:PG_VER.Split('.')[0]) } | ConvertTo-Json -Compress
+          [IO.File]::WriteAllText("$PWD\rel\manifest.json", $m); Write-Host $m
+      - id: pub
+        env: { INP: '${{ inputs.publish }}' }
+        run: |   # على فرع البناء الـpush بينشر بس لو mirror/PUBLISH فيه نفس رقم الإصدار
+          $v = (Get-Content dist\mirror\VERSION).Trim(); $m = if (Test-Path mirror\PUBLISH) { (Get-Content mirror\PUBLISH -Raw).Trim() } else { '' }
+          $go = if ($env:INP -eq 'true' -or $m -eq $v) { '1' } else { '0' }; "go=$go" | Out-File -Append -Encoding utf8 $env:GITHUB_OUTPUT; Write-Host "publish=$go"
+      - if: steps.pub.outputs.go == '1'
+        uses: actions/upload-artifact@v4
+        with: { name: release, path: rel, retention-days: 1, compression-level: 0, if-no-files-found: error }
+  publish:
+    needs: windows
+    if: needs.windows.outputs.go == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions: { contents: write }
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: release, path: rel }
+      - name: Release win-latest (الملف الأول، والبيانات آخر حاجة)
+        env: { GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}' }
+        run: |
+          set -e; v=$(jq -r .ver rel/manifest.json); f=$(jq -r .file rel/manifest.json); [ "$(sha256sum "rel/$f" | cut -d' ' -f1)" = "$(jq -r .sha256 rel/manifest.json)" ]
+          gh release view win-latest >/dev/null 2>&1 || gh release create win-latest --target "$GITHUB_SHA" --latest=false --title "Smart Manager for Windows" --notes "ملف التحديث لزر «تحديث النسخة». أول تنزيل: فك الملف المضغوط في فولدر وافتح SmartManagerMirror.exe"
+          gh release upload win-latest "rel/$f" --clobber; gh release upload win-latest rel/manifest.json --clobber
+          gh release view win-latest --json assets --jq '.assets[].name' | grep '^SmartManagerMirror-' | grep -vx "$f" | while read o; do gh release delete-asset win-latest "$o" -y; done; echo "✔ $v"

@@ -14,7 +14,7 @@ public class LaunchArgsTests
     public void AppModeNeedsFirstRunAndCloud()
     {
         var c = new MirrorConfig();
-        Assert.Contains("إعدادات Smart Manager", LaunchArgs.SetupProblem(c, cloudConfigured: true)!);
+        Assert.Contains("إعداد أول مرة", LaunchArgs.SetupProblem(c, cloudConfigured: true)!);
         c.FirstRunDone = true;
         Assert.NotNull(LaunchArgs.SetupProblem(c, cloudConfigured: false));
         Assert.Null(LaunchArgs.SetupProblem(c, cloudConfigured: true));
@@ -27,32 +27,23 @@ public class ShortcutTests
     const string Exe = @"D:\برنامج المدير الذكي\Smart Manager\SmartManagerMirror.exe", Desk = @"C:\Users\u\Desktop";
 
     [Fact]
-    public void TwoShortcutsAppAndSettings()
+    public void OneShortcutOnly()
     {
-        var p = Shortcuts.Plan(Exe, Desk, @"D:\برنامج المدير الذكي\Smart Manager\settings.ico");
-        Assert.Equal(2, p.Count);
-        var app = p[0]; var set = p[1];
-        Assert.Equal(Path.Combine(Desk, "Smart Manager.lnk"), app.File); Assert.Equal(Exe, app.Target); Assert.Equal("--app", app.Arguments); Assert.Equal(Exe + ",0", app.IconLocation);
-        Assert.Equal(Path.Combine(Desk, "إعدادات Smart Manager.lnk"), set.File); Assert.Equal(Exe, set.Target); Assert.Equal("", set.Arguments); Assert.EndsWith("settings.ico,0", set.IconLocation);
-        Assert.All(p, s => Assert.Equal(Path.GetDirectoryName(Exe), s.WorkingDir));
-        Assert.Equal("\"" + Exe + "\" --app", Shortcuts.CommandLine(app)); Assert.Equal("\"" + Exe + "\"", Shortcuts.CommandLine(set));
-        // الاختصار بيشغّل الملف بنفس الوسائط ⇒ نفس الوضع اللي Program.Main هيقرأه
-        Assert.Equal(LaunchMode.App, LaunchArgs.Parse(app.Arguments.Split(' ', StringSplitOptions.RemoveEmptyEntries))); Assert.Equal(LaunchMode.Settings, LaunchArgs.Parse(set.Arguments.Split(' ', StringSplitOptions.RemoveEmptyEntries)));
+        var app = Assert.Single(Shortcuts.Plan(Exe, Desk));
+        Assert.Equal(Path.Combine(Desk, "Smart Manager.lnk"), app.File); Assert.Equal(Exe, app.Target); Assert.Equal("--app", app.Arguments); Assert.Equal(Exe + ",0", app.IconLocation); Assert.Equal(Path.GetDirectoryName(Exe), app.WorkingDir);
+        Assert.Equal("\"" + Exe + "\" --app", Shortcuts.CommandLine(app)); Assert.Equal(LaunchMode.App, LaunchArgs.Parse(app.Arguments.Split(' ')));
     }
     [Fact]
-    public void NoSettingsIconFallsBackToExe() { var set = Shortcuts.Plan(Exe, Desk, null)[1]; Assert.Equal(Exe + ",0", set.IconLocation); }
-    [Fact]
-    public void CreateIsIdempotent()
+    public void CreateIsIdempotentAndReportsFailure()
     {
-        var w = new FakeWriter();
-        Assert.Equal(2, Shortcuts.Create(w, Exe, Desk, null)); Assert.Equal(2, Shortcuts.Create(w, Exe, Desk, null));
-        Assert.Equal(2, w.Files.Count); Assert.Equal(4, w.Calls);
+        var w = new FakeWriter(); Assert.Equal(1, Shortcuts.Create(w, Exe, Desk)); Assert.Equal(1, Shortcuts.Create(w, Exe, Desk)); Assert.Single(w.Files); Assert.Equal(2, w.Calls);
+        var bad = new FakeWriter { FailOn = "Smart" }; var logs = new List<string>(); Assert.Equal(0, Shortcuts.Create(bad, Exe, Desk, logs.Add)); Assert.Single(logs);
     }
     [Fact]
-    public void OneFailureDoesNotStopTheOther()
+    public void OldSettingsIconRemovedOnlyWhenAppIconExists()
     {
-        var w = new FakeWriter { FailOn = "إعدادات" }; var logs = new List<string>();
-        Assert.Equal(1, Shortcuts.Create(w, Exe, Desk, null, logs.Add));
-        Assert.Single(w.Files); Assert.Contains(logs, l => l.Contains("إعدادات Smart Manager"));
+        var d = Directory.CreateTempSubdirectory("desk").FullName; var set = Path.Combine(d, "إعدادات Smart Manager.lnk"); File.WriteAllText(set, "x"); File.WriteAllText(Path.Combine(d, "other.lnk"), "x");
+        Assert.False(Shortcuts.DropOldSettings(d)); Assert.True(File.Exists(set));
+        File.WriteAllText(Path.Combine(d, "Smart Manager.lnk"), "x"); Assert.True(Shortcuts.DropOldSettings(d)); Assert.False(File.Exists(set)); Assert.Equal(2, Directory.GetFiles(d).Length); Assert.False(Shortcuts.DropOldSettings(d)); Directory.Delete(d, true);
     }
 }

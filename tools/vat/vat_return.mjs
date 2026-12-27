@@ -14,6 +14,7 @@
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import * as G from './guard.mjs';
+import * as PM from './pay_map.mjs';
 
 const env = process.env;
 const require = createRequire(import.meta.url);
@@ -26,14 +27,22 @@ const APP_PATH = '/sap/bc/ui5_ui5/sap/ZETA_MCFAPP/index.html';
 const SITE_URL = DRY && env.VAT_DRY_SITE ? env.VAT_DRY_SITE : 'https://fpascs.eta.gov.eg:44300' + APP_PATH;
 const GCFG = { ...(DRY ? { dry: true, site: ['127.0.0.1'], auth: ['localhost'] } : { site: G.SITE_HOSTS, auth: G.AUTH_HOSTS }), requireAcct: true, acct: '', period: '' };   // acct/period بيتثبتوا على المهمة
 const MS = DRY ? (Number(env.VAT_MS) || 0.4) : 1;   // الاختبار بيقصّر الانتظار (VAT_MS=1 لقياس الأزمنة الحقيقية ضد الموقع الوهمي — V4.962)
-const POLL = 150;   // (V4.962 · vat962) فترة الاستطلاع في waitFor/stableN (كانت 300) — الانتظار بالحدث مش بالنوم
+const POLL = 150;
+// (V4.964 · pay964) «📤 رفع إقرار المرتبات الشهري (مسودة)» — مهمة kind=paydraft: الدخول لموقع الإقرارات ⇒ منظومة المرتبات (uptp · SSO) ⇒ نموذج U001 للفترة ⇒ جدول العاملين ⇒ «التحقق» ⇒ «حفظ المسودة» بس
+let PAYD = false;
+const PAY_URL = DRY ? (env.VAT_DRY_PAYROLL || '') : 'https://' + G.PAY_HOSTS[0] + G.PAY_APP_PATH + '?sap-client=300&sap-language=AR';
+const PAY_HOSTS_RT = DRY ? (env.VAT_DRY_PAYROLL ? [new URL(env.VAT_DRY_PAYROLL).hostname] : []) : G.PAY_HOSTS;
+const isPay = (u) => { try { return PAY_HOSTS_RT.includes(new URL(u).hostname); } catch { return false; } };   // (V4.962 · vat962) فترة الاستطلاع في waitFor/stableN (كانت 300) — الانتظار بالحدث مش بالنوم
 
 // ===== حجب القيم من كل المخرجات =====
 const SECRETS = new Set();
 const rawOut = process.stdout.write.bind(process.stdout), rawErr = process.stderr.write.bind(process.stderr);
-const scrubOut = (s) => { let o = String(s); for (const x of SECRETS) if (x && o.includes(x)) o = o.split(x).join('***'); return o; };
-process.stdout.write = (s, ...a) => rawOut(scrubOut(s), ...a);
-process.stderr.write = (s, ...a) => rawErr(scrubOut(s), ...a);
+const NID_RE = /[0-9](?:[ -]?[0-9]){13}/g;   // (مراجعة 863) أي 14 رقم ورا بعض (حتى بمسافات/شُرَط) ⇒ بيتشال من السجل
+const scrubOut = (s) => { let o = String(s); for (const x of SECRETS) if (x && o.includes(x)) o = o.split(x).join('***'); return o.replace(NID_RE, '#'); };
+// (مراجعة 863) مهمة المرتبات: السجل العام سطر الحالة الأخير بس (finish/fatal/hard timeout) — أي سطر تاني من السكربت أو المتصفح بيتشال
+const payQuiet = (s) => PAYD && !/^\[vat\] (finish|fatal|hard timeout|skip)/.test(String(s));
+process.stdout.write = (s, ...a) => (payQuiet(s) ? true : rawOut(scrubOut(s), ...a));
+process.stderr.write = (s, ...a) => (payQuiet(s) ? true : rawErr(scrubOut(s), ...a));
 function addSecret(v, min = 4) { const s = String(v == null ? '' : v).trim(); if (s.length >= min && !/^(true|false|null|DRAFT|EG|EA|EGP)$/i.test(s)) SECRETS.add(s); }
 const log = (s) => console.log('[vat] ' + s);
 const safeErr = (e) => scrubOut(String((e && (e.name + ': ' + e.message)) || e)).split('\n')[0].replace(/https?:\/\/\S+/g, '<url>').replace(/\d{4,}/g, '#').slice(0, 140);
@@ -57,7 +66,7 @@ async function rpcR(fn, body, tries = 3) {   // النتيجة: 3 محاولات
 // ===== الحالة + التقرير =====
 let ctx = null, page = null, timedOut = false, LOGGED_IN = false, curPage = 'start';
 let JOBD = null, PID = '', ACCT = '';
-const R = { v: 1, kind: 'vat', job: JOB, period_id: '', ym: '', rin: '', acct: '', host: '', steps: [], login: { st: 'not-run' }, obl: {}, bundle: {}, upload: {}, validate: {}, save: {},
+const R = { v: 1, kind: 'vat', pay: null, job: JOB, period_id: '', ym: '', rin: '', acct: '', host: '', steps: [], login: { st: 'not-run' }, obl: {}, bundle: {}, upload: {}, validate: {}, save: {},
   site: null, msgs: [], guard: { blocked: [], allowed: {}, blocked_names: {}, redirects: [], unrouted: [], ws: 0, fi: {}, apis: {} }, reqs: {}, ui: {}, logout: { called: false }, result: '', stop: null, trail: [], diag: null };
 class Stop extends Error { constructor(reason, detail = '') { super(reason); this.reason = reason; this.detail = detail; } }
 const step = (s, ok, extra) => { R.steps.push({ s, ok: !!ok, t: Math.round((Date.now() - T0) / 1000), ms: Date.now() - T0, ...(extra || {}) }); };   // (962) ms لقياس كل خطوة بدقة
@@ -80,8 +89,20 @@ function pinDraft(id) {   // المسودة بتتثبت مرة واحدة — �
 async function guardRoute(route) {
   const rq = route.request(); ROUTED.add(rq);
   let body = null; try { body = rq.postDataBuffer(); } catch { body = null; }
+  if (PAYD) {   // (964) فوق الحارس العادي: أي شكل تقديم/توقيع/دفع ⇒ منع + وقف المهمة (submit_blocked) · القراءة باسم خطر ⇒ منع هادي
+    const hc = G.payHardCheck({ method: rq.method(), url: rq.url(), headers: rq.headers(), body });
+    if (hc.why) { const b = { m: rq.method(), p: G.maskUrl(rq.url()), rule: 'pay:' + hc.why, ops: [], q: hc.quiet ? 1 : 0, pg: curPage }; noteBlock(b);
+      if (hc.quiet) bump(R.guard, 'quiet_blocked'); else { R.pay.submit_blocked = (R.pay.submit_blocked || 0) + 1; R.pay.submit_why = hc.why.slice(0, 40); trip('submit:' + hc.why); }
+      log('BLOCK ' + rq.method() + ' ' + b.p + ' (' + b.rule + ')'); return route.abort('blockedbyclient'); }
+    if (TRIP && !/^(GET|HEAD)$/i.test(rq.method())) { noteBlock({ m: rq.method(), p: G.maskUrl(rq.url()), rule: 'pay:after-trip', ops: [], q: 0, pg: curPage }); log('BLOCK after trip ' + rq.method()); return route.abort('blockedbyclient'); }   // بعد أي وقف: ولا كتابة تانية (حتى المسودة)
+  }
   const res = G.check({ method: rq.method(), url: rq.url(), headers: rq.headers(), body }, GCFG);
   for (const o of res.ops) bump(R.reqs, G.opBrief(o));
+  if (PAYD && res.ok) {   // (964) الكتابة على النماذج: على منظومة المرتبات بس · وFormBundles بعد ضغط «حفظ المسودة» بس (مفيش حفظ تلقائي في نص الطريق)
+    const w = res.ops.filter((o) => o.ok && o.m !== 'GET' && o.m !== 'HEAD' && /^(FormBundles|FormBundleRules)$/.test(o.ent));
+    const why = w.length && !isPay(rq.url()) ? 'pay-site-write' : w.some((o) => o.ent === 'FormBundles') && !SAVE_WAIT.on ? 'pay-bundle-outside-save' : '';
+    if (why) { noteBlock({ m: res.m, p: res.p, rule: why, ops: w.map(G.opBrief).slice(0, 4), q: 0, pg: curPage }); trip(why); log('BLOCK ' + res.m + ' ' + res.p + ' (' + why + ')'); return route.abort('blockedbyclient'); }
+  }
   if (curPage === 'login') {   // (931) دليل الدخول: Keycloak قبل البيانات ⇒ بيبعت SAMLResponse لمسار /sap/saml2/ على الموقع
     let pth = ''; try { pth = new URL(rq.url()).pathname; } catch { /* */ }
     if (res.kind === 'auth' && res.rule === 'kc-login') SSO.kcPost++;
@@ -184,13 +205,15 @@ function takeOp(op, resp, base = '') {   // base = مسار الخدمة لعم�
   const d = resp ? odataD(resp.body) : null;
   if (ent === 'FilingObligations' && m === 'GET' && d) NET.obl = Array.isArray(d.results) ? d.results : Array.isArray(d) ? d : [];
   else if (ent === 'FormBundles' && m === 'GET' && d) NET.bundles = Array.isArray(d.results) ? d.results : d.FormBundleID !== undefined ? [d] : [];
-  else if (ent === 'FormBundleRules' && rd.RuleID === '01') NET.rule01 = { st: resp ? resp.status : 0, d };
+  else if (ent === 'FormBundleRules' && rd.RuleID === '01') NET.rule01 = NET.rule = { id: '01', st: resp ? resp.status : 0, d };
+  else if (ent === 'FormBundleRules') NET.rule = { id: rd.RuleID, st: resp ? resp.status : 0, d };
   else if (ent === 'FormBundles' && m !== 'GET' && SAVE_WAIT.on) NET.save = { st: resp ? resp.status : 0, m, key: (/\('([^']*)'\)$/.exec(path) || [])[1] || '', d, sent: rd.StatusID };
   if (ent === 'FormBundles' && m === 'POST' && resp && resp.status >= 200 && resp.status < 300 && d && d.FormBundleID) pinDraft(d.FormBundleID);   // أول إنشاء ناجح ⇒ المعرّف بيتثبت
 }
 function onResponse(resp) {
   (async () => {
     const rq = resp.request(); if (G.hostKind(rq.url(), GCFG) !== 'site') return;
+    if (PAYD && !isPay(rq.url())) return;   // (964) الحساب/الالتزامات/النماذج من منظومة المرتبات بس (حساب موقع الإقرارات ممكن يختلف)
     let p = ''; try { p = new URL(rq.url()).pathname; } catch { return; }
     if (!/\/sap\/opu\/odata\//i.test(p)) return;
     const m = rq.method().toUpperCase();
@@ -231,6 +254,7 @@ async function clickText(key, rx, opts = {}) {
   const t0 = Date.now(), wait = (opts.wait || 15000) * MS;
   while (Date.now() - t0 < wait && !timedOut) {
     const f = await findText(rx, opts); if (f) {
+      if (PAYD) { const v = G.payBtnVerdict(f.text); if (!v.ok) { (R.ui.refused = R.ui.refused || []).push(key + ':' + v.why); throw new Stop('submit_blocked', 'btn:' + key); } }   // (967) «تقديم» عمره ما يتداس
       // (947) Timeout = الموقع بطيء والضغطة غالباً وصلت ⇒ ما بنعيدهاش أبداً (ممكن تكون تحقق/حفظ) ونسيب الخطوة اللي بعدها تتأكد من النتيجة
       try { await f.el.click({ timeout: 15000 * MS }); } catch (e) { if (!/Timeout/i.test(String((e && (e.name + ' ' + e.message)) || e))) throw e; (R.ui.slow = R.ui.slow || []).push(key); }
       R.ui[key] = f.text; return true; }
@@ -413,7 +437,7 @@ async function clickOblTile() {
     const e = els.nth(i);
     try { if (!(await e.isVisible())) continue;
       const t = G.normText(((await e.innerText({ timeout: 1000 })) || '').replace(/\s+/g, ' ').trim());
-      if (!t || t.length > 150 || !OBL_TILE_RX.test(t) || NOT_TILE_RX.test(t)) continue;
+      if (!t || t.length > 150 || !OBL_TILE_RX.test(t) || NOT_TILE_RX.test(t) || (PAYD && /جنيه|موظف|عن السنة الحالية/.test(t))) continue;   // (964) كروت مؤشرات المرتبات
       cands++; if (t.length < bestLen) { best = e; bestLen = t.length; } } catch { /* */ }
   }
   R.ui.obl_tiles = cands;
@@ -466,7 +490,7 @@ async function switchOblFilterAll() {
   return it.text;
 }
 // (942) نافذة «أختر النموذج» (AddFormObligationDialog) بعد الضغط على الصف: Select (ICR_FormsSet) لازم يبان فيه نموذج 10 ⇒ «موافق» · أي حاجة تانية ⇒ وقف من غير ضغط
-async function chooseFormDialog(toForm) {
+async function chooseFormDialog(toForm, FRX = FORM10_RX) {   // (964) FRX: نموذج المرتبات U001
   const d = await waitFor(lastDialog, 6000); if (!d) return false;
   const txt = G.normText(normDigits((await d.innerText({ timeout: 2000 }).catch(() => '')) || ''));
   const html = (await d.evaluate((e) => e.innerHTML).catch(() => '')) || '';
@@ -474,14 +498,14 @@ async function chooseFormDialog(toForm) {
   const C = R.ui.choose = {};
   const sel = await vis('[id$="SelectForm"], [id$="SelectForm-label"], .sapMSlt', d);
   let selTxt = sel ? normDigits(((await sel.innerText().catch(() => '')) || '').replace(/\s+/g, ' ').trim()) : '';
-  if (sel && !FORM10_RX.test(selTxt)) {   // النموذج الظاهر مش 10 ⇒ افتح القايمة واختار نموذج 10
+  if (sel && !FRX.test(selTxt)) {   // النموذج الظاهر مش 10 ⇒ افتح القايمة واختار نموذج 10
     await sel.click({ timeout: 5000 }).catch(() => {}); await sleep(400 * MS);
-    const it = await findText(FORM10_RX, { sel: '[role="option"], .sapMSelectListItem, .sapMSelectListItemBase, li', danger: null });
+    const it = await findText(FRX, { sel: '[role="option"], .sapMSelectListItem, .sapMSelectListItemBase, li', danger: null });
     if (!it) { C.pick = 'none'; const cb = await findText(/^(إلغاء|Cancel)$/i, { scope: d, danger: null }); if (cb) await cb.el.click({ timeout: 4000 }).catch(() => {}); throw new Stop('unexpected', 'form-choice-no-form10'); }
     await it.el.click({ timeout: 5000 }).catch(() => {}); C.pick = it.text; selTxt = it.text;
   }
   C.sel = selTxt.replace(/\d{4,}/g, '#').slice(0, 40);
-  if (!FORM10_RX.test(selTxt)) throw new Stop('unexpected', 'form-choice:' + C.sel.slice(0, 20));
+  if (!FRX.test(selTxt)) throw new Stop('unexpected', 'form-choice:' + C.sel.slice(0, 20));
   const okB = await findText(/^(موافق|OK)$/i, { scope: d, danger: null });
   if (!okB) throw new Stop('unexpected', 'form-choice-no-ok');
   await clickSettle(okB.el, async () => (await toForm()) || !(await d.isVisible().catch(() => false)), 'form-ok'); R.ui.form_choice = okB.text;
@@ -602,7 +626,7 @@ async function checkBundle() {
   curPage = 'form';
   await waitFor(() => NET.bundles !== null, 15000);
   await settle(5000);   // (962) بدل networkidle 15 ث
-  const L = (NET.bundles || []).filter((b) => !b.PeriodID || String(b.PeriodID) === PID);
+  const L = (NET.bundles || []).filter((b) => (!b.PeriodID || String(b.PeriodID) === PID) && (!PAYD || !b.FormBundleTypeID || String(b.FormBundleTypeID) === PM.PAY_FORM.form));
   R.bundle.seen = L.length; R.bundle.keys = [...new Set(L.flatMap((o) => Object.keys(o || {})))].filter((k) => k !== '__metadata').slice(0, 20);
   R.bundle.list = L.slice(0, 10).map((b) => ({ st: String(b.StatusID || '').slice(0, 16), id: String(b.FormBundleID || '').slice(0, 30) }));
   const filed = L.find((b) => b.StatusID && String(b.StatusID).toUpperCase() !== 'DRAFT');
@@ -799,14 +823,14 @@ async function confirmIfAsked() {   // تأكيد الحفظ (MessageBox) — م
   await y.el.click({ timeout: 5000 }).catch(() => {}); R.ui.confirm = y.text; return true;
 }
 async function saveDraft() {
-  await recheckCounts('save');
+  if (PAYD) await payRecheck('save'); else await recheckCounts('save');
   curPage = 'save'; NET.save = null; NET.saveErr = null; const wb0 = WRITE_BLOCKED; SAVE_WAIT.on = true;
   try {
-    const ok = await clickText('save', /^(حفظ|حفظ كمسودة|حفظ مسودة|حفظ المسودة|Save|Save as draft|Save draft)$/i, { wait: 10000 });
+    const ok = await clickText('save', PAYD ? /^(حفظ المسودة|حفظ مسودة|حفظ كمسودة)$/ : /^(حفظ|حفظ كمسودة|حفظ مسودة|حفظ المسودة|Save|Save as draft|Save draft)$/i, { wait: 10000 });   // (967) المرتبات: «حفظ المسودة» بالاسم بس
     if (!ok) throw new Stop('no_save_btn');
     if (!(await waitFor(() => NET.save || NET.saveErr || WRITE_BLOCKED > wb0, 2500))) await confirmIfAsked();
     const r = await waitFor(() => NET.save || NET.saveErr || (WRITE_BLOCKED > wb0 ? 'blocked' : null), 60000);
-    if (WRITE_BLOCKED > wb0 || r === 'blocked') throw new Stop('guard_blocked', 'save');
+    if (WRITE_BLOCKED > wb0 || r === 'blocked') throw new Stop(/^submit:/.test(TRIP) ? 'submit_blocked' : 'guard_blocked', 'save');
     if (!r) throw new Stop('save_timeout');
     if (NET.saveErr && !NET.save) throw new Stop('save_failed', String(NET.saveErr).slice(0, 40));
     const s = NET.save, d = s.d && typeof s.d === 'object' ? s.d : {};
@@ -850,7 +874,7 @@ const MODEL_TABLES = ['VTF3Model', 'VTF3T_FORM10_SALES', 'VTF3T_FORM10_INPUT', '
 function scrubText(s) {
   let o = normDigits(String(s == null ? '' : s)).replace(/\s+/g, ' ').trim();
   for (const x of [...SECRETS].sort((a, b) => b.length - a.length)) if (x.length >= 4 && o.includes(x)) o = o.split(x).join('«محذوف»');
-  return o.replace(/\d{8,}/g, (m) => '…' + m.slice(-4)).replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '<email>').slice(0, 200);
+  return o.replace(/[23](?:[ -]?\d){13}/g, '«رقم قومي»').replace(/\d{8,}/g, (m) => '…' + m.slice(-4)).replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '<email>').slice(0, 200);
 }
 async function readSite() {
   curPage = 'read';
@@ -866,11 +890,234 @@ async function readSite() {
   step('read', true, { src: site.src, n: site.n, msgs: R.msgs.length });
 }
 
+// ===== (V4.964 · pay964) إقرار المرتبات الشهري U001 — مسودة بس =====
+//  الدخول لموقع الإقرارات (doLogin) ⇒ منظومة المرتبات بنفس الجلسة (SSO — اتأكد في 66/71؛ لو طلبت دخول ⇒ مرة واحدة بنفس البيانات) ⇒ كارت «التزامات التقديم» ⇒ صف U001 للفترة
+//  ⇒ «اختر النموذج» (U001) ⇒ «موافق» ⇒ النموذج ⇒ تبويب العاملين ⇒ أعمدة الجدول من الموقع نفسه (عنوان + مسار الربط) ⇒ المطابقة (pay_map.mjs) — ناقص إجباري ⇒ map_needed من غير أي رفع
+//  ⇒ مسح الصفوف القديمة (مسودة موجودة) ⇒ رفع CSV بنفس شكل قالب ق.م ⇒ العدد والإجماليات = إقرارنا (pay_decl) ⇒ «التحقق» (RuleID 01) ⇒ «حفظ المسودة» (DRAFT بس) ⇒ التأكد إنها ظاهرة في FormBundles ⇒ الخروج من الاتنين.
+const PAY_OBL = (o) => (!o.FormBundleTypeID || String(o.FormBundleTypeID).trim() === PM.PAY_FORM.form) && (!o.RevenueType || String(o.RevenueType).trim() === PM.PAY_FORM.rev);
+async function payEnter(credP) {
+  curPage = 'pay'; const t0 = Date.now(); const P = R.pay.enter = {};
+  if (!PAY_URL) throw new Stop('unexpected', 'no-pay-url');
+  const r = await page.goto(PAY_URL, { waitUntil: 'domcontentloaded', timeout: 60000 }).catch(() => null); P.http = r ? r.status() : 0;
+  const onPay = async () => { if (page.isClosed() || !isPay(page.url())) return false; let p = ''; try { p = new URL(page.url()).pathname; } catch { /* */ } return !/^\/sap\/saml2\//.test(p) && !(await firstVisible(PW_SELS)) && (await page.evaluate(() => !!(window.sap && sap.ui)).catch(() => false)); };
+  const first = await waitFor(async () => (await firstVisible(PW_SELS)) ? 'pw' : (await onPay()) ? 'app' : null, 30000);
+  if (first === 'pw') {   // الدخول الموحّد ما اتنقلش ⇒ مرة واحدة بنفس البيانات (من غير إعادة)
+    P.sso = 'not-carried'; curPage = 'login'; const cred = await credP;
+    const uF = await firstVisible(USER_SELS), pwF = await firstVisible(PW_SELS); if (!uF || !pwF) throw new Stop('unexpected', 'pay-login-fields');
+    await uF.el.fill(String(cred.user)); await pwF.el.fill(String(cred.pw)); const sb = await firstVisible(SUBMIT_SELS);
+    if (sb) await sb.el.click({ timeout: 8000 }); else await pwF.el.press('Enter');
+    await waitFor(async () => (await onPay()) || (await kcMsg()) ? true : null, 45000); curPage = 'pay';
+    if (!(await onPay())) { const msg = scrubText(await kcMsg()).replace(/\d{4,}/g, '#'); P.msg = msg;
+      if (msg && LOCKED_RX.test(G.normText(msg))) throw new Stop('login_action', 'pay: ' + msg); if (msg && (BADCRED_RX.test(msg) || BADCRED_RX.test(G.normText(msg)))) throw new Stop('login_failed', 'pay: ' + msg);
+      throw new Stop('login_unknown', 'pay'); }
+    P.login = 'ok';
+  } else if (first === 'app') P.sso = 'carried'; else throw new Stop('unexpected', 'pay-not-opened');
+  await appReady(); P.ms = Date.now() - t0; step('pay_enter', true, { sso: P.sso });
+}
+async function payOpenPeriod() {
+  curPage = 'pay-obl'; NET.obl = null;
+  const t = await waitFor(async () => (NET.obl ? 'loaded' : clickOblTile()), 20000);
+  if (!t) throw new Stop('unexpected', 'no-obligations-tile');
+  if (!(await waitFor(() => NET.obl, 30000))) throw new Stop('unexpected', 'no-obligations-data');
+  const scan = () => { R.obl.n = NET.obl.length; R.obl.keys = [...new Set(NET.obl.flatMap((o) => Object.keys(o || {})))].filter((k) => k !== '__metadata').slice(0, 30);
+    R.obl.periods = [...new Set(NET.obl.filter(PAY_OBL).map(oblKey).filter((x) => /^\d{4}$/.test(x)))].slice(0, 24); return NET.obl.filter((o) => oblKey(o) === PID && PAY_OBL(o)); };
+  let mine = scan();
+  if (!mine.length) { R.ui.obl_filter = await switchOblFilterAll(); if (R.ui.obl_filter) mine = scan(); }
+  R.obl.in_data = mine.length;
+  if (!mine.length) { R.obl.match = 'none'; throw new Stop('period_not_found', PID); }
+  for (const o of mine) { const f = oblFiled(o); if (f) { R.obl.status = f; throw new Stop('already_filed', 'obligation:' + f.k + '=' + f.v); } }
+  if (!ACCT) pinAcctFromObl(mine);
+  await waitFor(async () => !(await busyUi()), 4000);
+  const rx = periodRx(R.ym, PID), rowSel = 'tr, [role="row"], .sapMLIB, li';
+  let row = null; const i = NET.obl.indexOf(mine[0]); const cand = page.locator('[id$="-idFilingObligationsTable-' + i + '"]');
+  if ((await cand.count().catch(() => 0)) && (await cand.first().isVisible().catch(() => false))) { const tx = normDigits(((await cand.first().innerText().catch(() => '')) || '').replace(/\s+/g, ' ')); if (PM.PAY_FORM.desc.test(tx) && rx.test(tx)) { row = cand.first(); R.obl.match = 'index'; } }
+  if (!row) { const loc = page.locator(rowSel); const n = Math.min(await loc.count(), 300);
+    for (let k = 0; k < n && !row; k++) { const e = loc.nth(k); if (!(await e.isVisible().catch(() => false))) continue; const tx = normDigits(((await e.innerText().catch(() => '')) || '').replace(/\s+/g, ' ')); if (tx.length < 400 && PM.PAY_FORM.desc.test(tx) && rx.test(tx)) { row = e; R.obl.match = 'text'; } } }
+  if (!row) { R.obl.match = 'none'; throw new Stop('period_not_found', PID + ':row'); }
+  const oblHash = await page.evaluate(() => location.hash.split('?')[0]).catch(() => '');
+  const toForm = () => page.evaluate(([h0, f]) => { const h = location.hash.split('?')[0]; return h !== h0 && (/Form/i.test(h) || h.includes(f)); }, [oblHash, PM.PAY_FORM.form]).catch(() => false);
+  await row.click({ timeout: 8000 }).catch(() => {}); R.ui.open = 'row';
+  const chosen = await chooseFormDialog(toForm, PM.PAY_FORM.desc);
+  if (chosen) { if (!(await waitFor(toForm, 25000))) await afterChoiceDialog(toForm); }
+  if (!(await waitFor(toForm, 20000))) throw new Stop('unexpected', 'form-not-opened');
+  curPage = 'pay-form'; R.ui.form_hash = await page.evaluate(() => location.hash.split('?')[0].slice(0, 30)).catch(() => '');
+  await settle(6000);
+  // رسالة وقت الفتح: «يرجى الإنتباه»/المرفقات ⇒ «لا» (زي ق.م) · أي رسالة تانية ⇒ وقف من غير ضغط
+  const d = await waitFor(lastDialog, 4000);
+  if (d) { const tx = G.normText((await d.innerText({ timeout: 2000 }).catch(() => '')) || '');
+    if (/الانتباه|المرفقات/.test(tx)) { const no = await findText(/^(لا|No)$/i, { scope: d, danger: null }); if (!no) throw new Stop('unexpected', 'attn-no-button'); await no.el.click({ timeout: 5000 }).catch(() => {}); R.ui.attn = no.text; }
+    else throw new Stop('site_message', 'open:' + scrubText(tx).slice(0, 50)); }
+  step('form', true);
+}
+// جداول الصفحة (UI5) ⇒ [{id, model, path, cols:[{label, path}], n}] — أسماء بس، من غير قيم
+const readTables = () => page.evaluate(() => {
+  const out = []; let core; try { core = sap.ui.getCore(); } catch (e) { return out; }
+  const pathOf = (x) => { if (!x) return ''; for (const k of ['text', 'value', 'selectedKey', 'number']) { try { const p = (x.getBindingPath && x.getBindingPath(k)) || ((x.getBindingInfo && x.getBindingInfo(k) && x.getBindingInfo(k).parts && x.getBindingInfo(k).parts[0]) || {}).path; if (p) return String(p); } catch (e) { /* */ } } return ''; };
+  const head = (c) => { try { const h = (c.getHeader && c.getHeader()) || (c.getLabel && c.getLabel()); return String((h && h.getText && h.getText()) || ''); } catch (e) { return ''; } };
+  for (const el of [...document.querySelectorAll('.sapMList, .sapMListTbl, .sapUiTable, table')].filter((e) => e.id).slice(0, 30)) {
+    let c = null; try { c = core.byId(el.id); } catch (e) { c = null; } if (!c || !c.getBindingInfo) continue;
+    const bi = c.getBindingInfo('items') || c.getBindingInfo('rows'); if (!bi) continue;
+    const cols = c.getColumns ? c.getColumns() : []; let paths = [];
+    if (bi.template && bi.template.getCells) paths = bi.template.getCells().map(pathOf); else paths = cols.map((col) => pathOf(col.getTemplate && col.getTemplate()));
+    let n = null; try { const m = c.getModel(bi.model); const d = m && m.getData ? m.getData() : null; const a = !bi.path || bi.path === '/' ? d : String(bi.path).split('/').filter(Boolean).reduce((o, k) => (o ? o[k] : undefined), d); n = Array.isArray(a) ? a.length : null; } catch (e) { /* */ }
+    out.push({ id: el.id, model: String(bi.model || ''), path: String(bi.path || ''), cols: paths.map((p, i) => ({ label: head(cols[i]).slice(0, 60), path: p.slice(0, 60) })), n });
+  }
+  return out; }).catch(() => []);
+const empRows = (T) => page.evaluate((T) => { try { const c = sap.ui.getCore().byId(T.id), m = c.getModel(T.model || undefined), d = m.getData(); const a = !T.path || T.path === '/' ? d : T.path.split('/').filter(Boolean).reduce((o, k) => (o ? o[k] : undefined), d); return Array.isArray(a) ? JSON.stringify(a) : null; } catch (e) { return null; } }, T).then((t) => { try { return t ? JSON.parse(t) : null; } catch { return null; } }).catch(() => null);
+const empN = async (T) => { const a = await empRows(T); return a ? a.length : null; };
+let PAYT = null, PAYMAP = null;
+const PAYSITE = () => !!(JOBD && JOBD.pay && JOBD.pay.fmt === 'site');   // (966 · 868) إقرار بقالب الموقع (EI/DTE…) ⇒ ملف الرفع زي ملف المالك بالظبط (سطر أكواد واحد) · الموقع بيحسب الضريبة/الإجماليات
+// (966) «نوع الصرفية» — القايمة المنسدلة اللي جنب الرفع على الموقع (UI5 Select/ComboBox بعنوان «نوع الصرفية»): بنقرا الخيارات (نصوص الموقع — مش بيانات شخصية) ونختار اللي في الإقرار.
+//  ده اختيار في الشاشة بس (مفيش طلب كتابة) — الحفظ لسه «حفظ مسودة» بس والحارس payHardCheck زي ما هو.
+async function payDisb(at) {
+  const want = String((JOBD.pay && JOBD.pay.disb) || '').trim(), D = R.pay.disb = R.pay.disb || { want: !!want };
+  const r = await page.evaluate((want) => {
+    let core; try { core = sap.ui.getCore(); } catch (e) { return { found: false }; }
+    const N = (s) => String(s || '').replace(/[\u064B-\u0652\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/\s+/g, ' ').trim(), RX = /نوع\s*(ال)?صرف/;
+    let c = null;
+    for (const lb of document.querySelectorAll('label, .sapMLabel, .sapMText')) { if (!RX.test(N(lb.textContent)) || lb.textContent.length > 60) continue;
+      const ids = [String(lb.getAttribute('for') || '').replace(/-(inner|arrow|label|hiddenSelect|hiddenInput)$/, '')]; try { const lc = core.byId(lb.id); if (lc && lc.getLabelFor) ids.push(String(lc.getLabelFor() || '')); } catch (e) { /* */ }
+      for (const id of ids) { const x = id && core.byId(id); if (x && x.getItems && (x.setSelectedKey || x.setSelectedItem)) { c = x; break; } } if (c) break; }
+    if (!c) {   // (V4.971) العنوان مش مربوط بالقايمة ⇒ القايمة الوحيدة اللي خياراتها «صرفية …»
+      const H = []; for (const e of document.querySelectorAll('.sapMSlt[id], .sapMComboBox[id], .sapMInputBase[id]')) { const x = core.byId(e.id); if (!x || !x.getItems || !(x.setSelectedKey || x.setSelectedItem) || H.includes(x)) continue; if ((x.getItems() || []).slice(0, 30).filter((i) => /^صرفيه/.test(N(i.getText ? i.getText() : ''))).length >= 2) H.push(x); }
+      if (H.length === 1) c = H[0]; }
+    if (!c) return { found: false };
+    const it = (c.getItems() || []).slice(0, 30), items = it.map((x) => ({ k: String(x.getKey ? x.getKey() : ''), t: String(x.getText ? x.getText() : '').slice(0, 60) })).filter((x) => x.t);
+    if (!items.length) return { found: false };   // (V4.971) الخيارات لسه بتتحمّل
+    const res = { found: true, opts: items.map((x) => x.t), en: !(c.getEnabled && !c.getEnabled()) };
+    try { const sk = c.getSelectedKey ? c.getSelectedKey() : ''; const cur = items.find((x) => x.k === sk); res.cur = cur ? cur.t : ''; } catch (e) { res.cur = ''; }
+    if (!want) return res;
+    const w = N(want), ex = items.filter((x) => N(x.t) === w), part = items.filter((x) => N(x.t).includes(w) || w.includes(N(x.t)));
+    const hit = ex.length === 1 ? ex[0] : !ex.length && part.length === 1 ? part[0] : null;
+    if (!hit) { res.nomatch = ex.length + part.length > 1 ? 'ambiguous' : 'none'; return res; }
+    if (res.cur === hit.t) { res.chosen = hit.t; return res; }   // (V4.971) متختارة خلاص
+    if (!res.en) { res.nomatch = 'disabled'; return res; }
+    if (c.setSelectedKey) c.setSelectedKey(hit.k); else c.setSelectedItem(it[items.indexOf(hit)]);
+    const sel = c.getSelectedItem ? c.getSelectedItem() : null; try { if (c.fireChange) c.fireChange({ selectedItem: sel, value: hit.t }); if (c.fireSelectionChange) c.fireSelectionChange({ selectedItem: sel }); } catch (e) { /* */ }
+    res.chosen = hit.t; res.cur = hit.t; return res;
+  }, want).catch(() => ({ found: false, err: true }));
+  if (!r.found) { if (!D.found) D.found = false; return D; }
+  Object.assign(D, { found: true, at, opts: (r.opts || []).map((x) => scrubText(x).slice(0, 60)).slice(0, 30), cur: r.cur ? scrubText(r.cur).slice(0, 60) : '' });
+  if (r.chosen) D.chosen = scrubText(r.chosen).slice(0, 60);
+  if (r.nomatch) throw new Stop('map_needed', 'disb:' + r.nomatch);
+  return D;
+}
+// (V4.971) على الموقع الحقيقي «نوع الصرفية» في تبويب «بيانات نموذج الاحتساب» (UI5 ما بيرسمش التبويب المقفول) ⇒ نفتحه ونختار منه — مهمة 86 (26/12) كانت بتدوّر وهي واقفة على «بيانات الرواتب»
+async function payDisbTab(at) {
+  if (!PAYSITE()) return false;
+  if (!(await clickText('tab_main', /^(بيانات نموذج الاحتساب|بيانات النموذج)$/, { sel: '[role="tab"], .sapMITBFilter, .sapMITBItem', wait: 5000 }))) return false;
+  await settle(3000); return !!(await waitFor(async () => (await payDisb(at)).found, 8000));
+}
+async function payFill() {
+  curPage = 'pay-emp'; const U = R.upload.emp = {}; const emps = (JOBD.pay && JOBD.pay.emps) || []; U.rows = emps.length;
+  if (!emps.length) throw new Stop('no_payroll', '');
+  await payDisbTab('main');   // (V4.971) قبل فتح جدول الرواتب
+  U.tab = await clickText('tab_emp', /العاملين|الموظفين|بيانات العاملين|بيانات الرواتب|الرواتب|Employees/i, { sel: '[role="tab"], .sapMITBFilter, .sapMITBItem', wait: 15000 });
+  if (!U.tab) throw new Stop('no_tab', 'emp');
+  const pick = async () => { const L = (await readTables()).filter((t) => t.cols.length >= 3); if (!L.length) return null; const sc = L.map((t) => ({ t, m: PM.mapColumns(t.cols) })).sort((a, b) => a.m.missing.length - b.m.missing.length || b.t.cols.length - a.t.cols.length); return sc[0]; };
+  const best = await waitFor(pick, 10000);
+  if (PAYSITE() && best) best.m = PM.mapColumns(best.t.cols, PM.EMP_COLS, ['nid', 'name']);   // (966) قالب الموقع: الملف بالأكواد مش بأعمدة الجدول ⇒ الإجباري للمطابقة = الرقم القومي والاسم (لعدّ الصفوف بس)
+  R.pay.tables = (await readTables()).map((t) => ({ model: t.model.slice(0, 40), n: t.n, cols: t.cols.map((c) => ({ l: scrubText(c.label).slice(0, 40), p: c.path })) })).slice(0, 6);
+  if (!best) throw new Stop('no_emp_table');
+  PAYT = best.t; PAYMAP = best.m.map; R.pay.map = { by: best.m.by, cols: best.m.map, missing: best.m.missing, unused: best.m.unused, confirmed: PM.PAY_FORM.confirmed };
+  if (best.m.missing.length) throw new Stop('map_needed', best.m.missing.join(','));
+  // مسودة فيها صفوف قديمة ⇒ «حذف» بتاع شريط الجدول نفسه لحد 0 (زي ق.م 948) — وإلا وقف من غير رفع
+  let n0 = await empN(PAYT); U.before = n0;
+  if (n0 === null) throw new Stop('clear_failed', 'emp:model');
+  for (let k = 0; k < 20 && n0 > 0 && !timedOut; k++) {
+    const r = await page.evaluate((id) => { try { const t = sap.ui.getCore().byId(id); const tb = t.getHeaderToolbar && t.getHeaderToolbar(); const B = ((tb && tb.getContent()) || []).filter((c) => c.getIcon && c.getIcon() === 'sap-icon://delete' && c.firePress);
+      if (B.length !== 1 || !t.selectAll) return 'no-button'; if (!B[0].getEnabled()) return 'disabled'; t.selectAll(); B[0].firePress(); return 'ok'; } catch (e) { return 'err'; } }, PAYT.id).catch(() => 'err');
+    if (r !== 'ok') throw new Stop('clear_failed', 'emp:' + r);
+    const was = n0; await waitFor(async () => { const n = await empN(PAYT); return n !== null && n < was; }, 5000); n0 = await empN(PAYT); if (n0 >= was) throw new Stop('clear_failed', 'emp:no-effect');
+  }
+  U.cleared = (U.before || 0) - (n0 || 0);
+  // الرفع
+  const csv = PAYSITE() ? PM.siteCsv(emps) : PM.buildCsv(PAYT.cols, PAYMAP, emps); U.cols = PAYSITE() ? PM.SITE_CODES.length : PAYT.cols.length; U.fmt = PAYSITE() ? 'site' : 'cols';
+  U.btn = await clickText('up_emp', /^(تحميل|رفع|Upload|استيراد|Import)$/i, { wait: 10000 });
+  if (!U.btn) throw new Stop('no_upload_btn', 'emp');
+  const dlg = await waitFor(lastDialog, 10000); U.dialog = !!dlg;
+  const inp = await waitFor(async () => { const l = (dlg || page).locator('input[type="file"]'); return (await l.count()) ? l.last() : null; }, 10000);
+  if (!inp) throw new Stop('no_file_input', 'emp');
+  await payDisb('dialog');   // (966) لو «نوع الصرفية» في نافذة الرفع
+  U.accept = String((await inp.getAttribute('accept').catch(() => '')) || '').slice(0, 60);
+  if (U.accept && !/csv|text\/|\*/i.test(U.accept)) { const cb = dlg && (await findText(/^(إلغاء|Cancel|إغلاق|Close)$/i, { scope: dlg, danger: null })); if (cb) await cb.el.click({ timeout: 4000 }).catch(() => {}); throw new Stop('upload_format', U.accept.slice(0, 30)); }   // القالب xlsx بس ⇒ محتاج مولّد xlsx (بعد الاستكشاف)
+  await inp.setInputFiles({ name: 'payroll_' + PID + '.csv', mimeType: 'text/csv', buffer: Buffer.from(csv, 'utf8') });
+  await sleep(150 * MS);
+  U.rise = await clickText('rise_emp', /^(تحميل|رفع|Upload)$/i, { scope: dlg || null, wait: 8000 });
+  if (!U.rise) throw new Stop('no_rise_btn', 'emp');
+  const res = await waitFor(async () => { const ld = await lastDialog(); if (ld && ld !== dlg) { const tx = G.normText((await ld.innerText({ timeout: 1500 }).catch(() => '')) || ''); if (/utf-?8|تنسيق|ترميز|encoding|غير صالح|invalid|خطأ/i.test(tx) && !/تحديد ملف/.test(tx)) return { err: scrubText(tx).slice(0, 80) }; }
+    return dlg && !(await dlg.isVisible().catch(() => false)) ? { closed: true } : null; }, 20000);
+  if (res && res.err) throw new Stop('upload_rejected', 'emp:' + res.err.slice(0, 50));
+  await waitFor(async () => (await empN(PAYT)) === emps.length, 15000);
+  await payRecheck('upload');
+  const D = await payDisb('form');   // (966) أو في النموذج بعد الرفع
+  if (String((JOBD.pay && JOBD.pay.disb) || '').trim() && (await payDisbTab('main2'))) {   // (V4.971) نتأكد إن الاختيار فضل بعد الرفع، ونرجع لجدول الرواتب للمراجعة
+    if (!(await clickText('tab_emp2', /^(بيانات الرواتب|بيانات العاملين)$/, { sel: '[role="tab"], .sapMITBFilter, .sapMITBItem', wait: 8000 }))) throw new Stop('no_tab', 'emp');
+    await waitFor(async () => (await empN(PAYT)) === emps.length, 10000); }
+  if (!(JOBD.pay && String(JOBD.pay.disb || '').trim()) && D.found && D.en !== false && !D.cur && (D.opts || []).length) throw new Stop('disb_needed', String(D.opts.length));   // الموقع طالب نوع صرفية والإقرار من غيره ⇒ الخيارات في التقرير، من غير تحقق ولا حفظ
+  if (JOBD.pay && String(JOBD.pay.disb || '').trim() && !D.found) throw new Stop('map_needed', 'disb:not-found');   // نوع الصرفية متحدد في الإقرار ومش لاقيين مكانه ⇒ وقف قبل التحقق/الحفظ
+  step('upload_emp', true, { n: emps.length });
+}
+// صفوف الجدول على الموقع = إقرارنا (pay_decl) (العدد + الإجمالي + الضريبة) ⇒ وإلا وقف قبل التحقق/الحفظ
+async function payRecheck(at) {
+  const rows = await empRows(PAYT); const K = PAYSITE() ? ['basic'].filter((k) => PAYMAP.basic) : ['gross', 'tax'];   // (966) قالب الموقع: الضريبة/الإجمالي بيحسبهم الموقع ⇒ العدد + المرتب الأساسي بس
+  const site = rows ? PM.siteTotals(rows, PAYMAP, PAYSITE() ? K : undefined) : null, ours = PM.empTotals(JOBD.pay.emps);
+  R.pay.rows_cmp = { at, ours: { n: ours.n, gross: ours.gross, tax: ours.tax, si: ours.si }, site };
+  if (!site || site.n !== ours.n || (site.basic !== undefined && Math.abs(site.basic - ours.basic) > 0.05) || (site.gross !== undefined && Math.abs(site.gross - ours.gross) > 0.05) || (site.tax !== undefined && Math.abs(site.tax - ours.tax) > 0.05)) throw new Stop('count_mismatch', at + ':' + (site ? site.n + '/' + ours.n : 'model'));
+}
+function payParseFD(arr) {   // خانات النموذج الرئيسية بس (FormId = U001 من غير TableForm) — سطور العاملين (أسماء/أرقام قومية) ما بتتقريش
+  const out = { main: {}, n: 0 };
+  for (const it0 of Array.isArray(arr) ? arr.slice(0, 5000) : []) { const it = lc(it0), g = String(it.FORMID || it.TABLEFORM || ''); if (g !== PM.PAY_FORM.form || it.TABLEFORM) continue;
+    for (const d0 of (Array.isArray(it.DATA) ? it.DATA : []).slice(0, 300)) { const d = lc(d0), k = String(d.FIELDNAME || '').slice(0, 40); if (!/^[\w.-]+$/.test(k)) continue; out.main[k] = /SIGN|SIG_|NAM|NID|PID|_ID$/.test(k) ? { filled: String(d.FIELDVALUE == null ? '' : d.FIELDVALUE).trim() !== '' } : fieldVal(d.FIELDVALUE); out.n++; } }
+  return out;
+}
+// (V4.972) «احتساب» = حساب الإجمالي والضريبة على الموقع (مش تقديم). أي رسالة فيها تقديم/إرسال/نهائي ⇒ وقف من غير ضغط · رسالة خطأ ⇒ وقف قبل الحفظ ونصها في التقرير
+async function payCalc() {
+  curPage = 'calc'; const C = R.pay.calc = { msgs: [] }; R.validate = { skipped: 'no-button' }; NET.rule01 = null; NET.rule = null; const wb0 = WRITE_BLOCKED;
+  if (!(await clickText('calc', /^(احتساب|احتساب الضريبة|احتساب الضريبه)$/, { wait: 10000 }))) throw new Stop('no_calc_btn');
+  const t0 = Date.now(); let quiet = 0;
+  for (let k = 0; k < 4 && !timedOut; k++) {
+    quiet = 0;
+    const d = await waitFor(async () => { if (WRITE_BLOCKED > wb0) return 'blocked'; const x = await lastDialog(); if (x) return x; if (await busyUi()) { quiet = 0; return null; } quiet = quiet || Date.now(); return Date.now() - quiet > (NET.rule || k ? 1500 : 6000) * MS ? 'idle' : null; }, 90000);
+    if (d === 'blocked') throw new Stop(/^submit:/.test(TRIP) ? 'submit_blocked' : 'guard_blocked', 'calc:' + String(TRIP || '').slice(0, 24));
+    if (!d) throw new Stop('calc_timeout'); if (d === 'idle') break;
+    const raw = (await d.innerText({ timeout: 2000 }).catch(() => '')) || '', n = G.normText(raw), bad = G.DLG_DANGER.exec(n); C.msgs.push(scrubText(raw).slice(0, 160));
+    if (bad) { R.ui.confirm_danger = bad[0].slice(0, 20); throw new Stop('confirm_danger', 'calc:' + bad[0].slice(0, 20)); }
+    if (/خطا|خطأ|فشل|غير صحيح|غير صالح|يجب |يرجي|يرجى|برجاء|error|invalid/i.test(n)) throw new Stop('calc_failed', scrubText(raw).replace(/\s+/g, ' ').slice(0, 80));
+    const y = await findText(/^(نعم|موافق|OK|Yes|إغلاق|اغلاق|Close)$/i, { scope: d }); if (!y) throw new Stop('calc_failed', 'dialog:no-button');
+    await y.el.click({ timeout: 5000 }).catch(() => {}); await waitFor(async () => !(await d.isVisible().catch(() => false)), 5000);
+  }
+  C.ms = Date.now() - t0; const rv = NET.rule01 || NET.rule; C.http = rv ? rv.st : null; C.rid = rv ? String(rv.id || '').slice(0, 8) : '';
+  if (rv && rv.st >= 400) throw new Stop('calc_failed', 'http-' + rv.st);
+  let fd = null; try { fd = rv && rv.d && rv.d.FormData ? JSON.parse(rv.d.FormData) : null; } catch { fd = null; } R.site = { ...payParseFD(fd), src: fd ? 'calc' : 'none' };
+  if ((await empN(PAYT)) !== ((JOBD.pay && JOBD.pay.emps) || []).length) {   // الاحتساب ممكن ينقل لتبويب تاني ⇒ نرجع للجدول عشان مراجعة قبل الحفظ
+    await clickText('tab_emp3', /^(بيانات الرواتب|بيانات العاملين)$/, { sel: '[role="tab"], .sapMITBFilter, .sapMITBItem', wait: 5000 }); await settle(3000); }
+  step('calc', true, { msgs: C.msgs.length });
+}
+async function payVerify() {
+  curPage = 'pay-verify'; const V = R.pay.verify = {};
+  const u = "/sap/opu/odata/sap/ERP_FMCA_MC_SRV/Accounts('" + ACCT + "')/FormBundles?$format=json&$filter=PeriodID%20eq%20'" + PID + "'";
+  const r = await pageGet(u); V.http = r.st; const d = r.st === 200 ? odataD(r.t) : null; const L = d && Array.isArray(d.results) ? d.results : [];
+  const mine = L.filter((b) => (!b.FormBundleTypeID || b.FormBundleTypeID === PM.PAY_FORM.form));
+  V.list = mine.slice(0, 5).map((b) => ({ st: String(b.StatusID || '').slice(0, 16), id: tail4(b.FormBundleID) }));
+  const hit = mine.find((b) => String(b.FormBundleID) === String(R.save.id || GCFG.draftId || '')) || mine.find((b) => /^draft$/i.test(String(b.StatusID || '')));
+  V.found = !!hit; V.st = hit ? String(hit.StatusID || '').slice(0, 16) : '';
+  if (!hit || !/^draft$/i.test(V.st)) throw new Stop('verify_failed', V.st || 'not-found');
+  step('pay_verify', true);
+}
+
 // ===== الخروج (دايماً) =====
 async function doLogout() {
   if (!page || !LOGGED_IN) { R.logout.verified = LOGGED_IN ? 'unknown' : 'n/a'; return; }
   R.logout.called = true; curPage = 'logout';
   let origin = ''; try { origin = new URL(SITE_URL).origin; } catch { /* */ }
+  if (PAYD && PAY_URL && R.pay && R.pay.enter) {   // (964) منظومة المرتبات الأول (logoff + تأكيد من غير تحويلات) ثم موقع الإقرارات
+    const L = R.pay.logout = {}; let po = ''; try { po = new URL(PAY_URL).origin; } catch { /* */ }
+    try { if (page.isClosed()) page = await ctx.newPage(); await page.goto(po + '/sap/public/bc/icf/logoff', { waitUntil: 'domcontentloaded', timeout: 20000 }); L.ui = 'logoff-url'; } catch (e) { L.err = safeErr(e); }
+    try { const r = await ctx.request.get(po + '/sap/opu/odata/sap/ERP_FMCA_MC_SRV/$metadata', { maxRedirects: 0, failOnStatusCode: false, timeout: 15000 }); L.http = r.status(); await r.dispose(); L.verified = [401, 403, 302, 303, 307].includes(L.http) ? 'yes' : L.http === 200 ? 'no' : 'unknown'; } catch { L.verified = 'unknown'; }
+    log('pay logout verified=' + L.verified);
+    try { await page.goto(SITE_URL, { waitUntil: 'domcontentloaded', timeout: 30000 }); } catch { /* */ }
+  }
   try {
     if (!page.isClosed() && G.hostKind(page.url(), GCFG) === 'site') {
       const b = await findText(/^(خروج|تسجيل الخروج|تسجيل خروج|Log ?off|Log ?out|Sign ?out)$/i, { danger: null });
@@ -945,8 +1192,9 @@ async function filedPdfs() {
 // ===== التقرير =====
 function scrubDeep(obj) {
   let n = 0; const list = [...SECRETS].filter((x) => x && x.length >= 4).sort((a, b) => b.length - a.length);
-  const fix = (s) => { let out = s; for (const b of list) if (out.includes(b)) { out = out.split(b).join('«محذوف»'); n++; } return out; };
-  const walk = (v) => (typeof v === 'string' ? fix(v) : typeof v === 'number' && list.includes(String(v)) ? (n++, '«محذوف»') : Array.isArray(v) ? v.map(walk) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [fix(k), walk(x)])) : v);
+  const pii = (s) => { if (!PAYD) return s; const o = s.replace(/[23](?:[ -]?\d){13}/g, '«رقم»').replace(/\d{14,}/g, (m) => '…' + m.slice(-4)); if (o !== s) n++; return o; };   // (مراجعة 863) المرتبات: شكل رقم قومي ⇒ «رقم» · أي 14+ رقم ⇒ آخر 4 (حارس القاعدة احتياطي بس)
+  const fix = (s) => { let out = s; for (const b of list) if (out.includes(b)) { out = out.split(b).join('«محذوف»'); n++; } return pii(out); };
+  const walk = (v) => (typeof v === 'string' ? fix(v) : typeof v === 'number' && list.includes(String(v)) ? (n++, '«محذوف»') : typeof v === 'number' && PAYD && Number.isInteger(v) && String(Math.abs(v)).length >= 14 ? (n++, '…' + String(Math.abs(v)).slice(-4)) : Array.isArray(v) ? v.map(walk) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [fix(k), walk(x)])) : v);
   return { out: walk(obj), n };
 }
 function buildReport() {
@@ -958,12 +1206,17 @@ function buildReport() {
   out.rin = keep.rin; out.acct = keep.acct; out.leak_fixed = n; out.at = new Date(T0).toISOString();
   return out;
 }
+// (V4.971) وقفة «نوع الصرفية» كانت بتطلع برسالة «الأعمدة ما اتطابقتش» — مضللة
+const DISB_AR = { 'disb:not-found': 'خانة «نوع الصرفية» مش ظاهرة على نموذج الموقع', 'disb:none': '«نوع الصرفية» اللي في الإقرار مش موجود في خيارات الموقع', 'disb:ambiguous': '«نوع الصرفية» مطابق لأكتر من خيار على الموقع', 'disb:disabled': 'خانة «نوع الصرفية» مقفولة على الموقع' };
+const stopTxt = (stop, det) => (stop === 'map_needed' && DISB_AR[det] ? DISB_AR[det] + ' — ما اتحفظش حاجة على الموقع' : STOP_AR[stop] || stop);
 const STOP_AR = { login_failed: 'الدخول فشل — الموقع قال البيانات غلط', sso_blocked: 'الموقع قبل البيانات لكن الحارس منع خطوة استقبال الدخول — مش غلط في البيانات', login_unknown: 'الدخول ما كملش من غير رسالة من الموقع (حالة مش معروفة — مش بالضرورة البيانات)', login_action: 'الموقع طالب إجراء على الحساب (تغيير كلمة المرور/رمز)', period_not_found: 'الفترة مش موجودة في الالتزامات', already_filed: 'الإقرار متقدّم قبل كده للفترة دي — ما اتعملش حاجة',
   guard_blocked: 'الحارس منع طلب كتابة مش مسموح — وقف', confirm_danger: 'رسالة على الموقع مش رسالة حفظ مسودة (أو فيها تقديم/إرسال/اعتماد) — ما اتداسش عليها ووقف', no_tab: 'تبويب المبيعات/المشتريات مش ظاهر', no_upload_btn: 'زرار «تحميل» مش ظاهر', no_file_input: 'خانة اختيار الملف مش ظاهرة', no_rise_btn: 'زرار «تحميل» جوه نافذة «تحديد ملف» مش ظاهر',
   upload_rejected: 'الموقع رفض ملف الشيت (الترميز/الشكل) — وقف قبل التحقق', site_message: 'الموقع عرض رسالة بعد اختيار النموذج (تجديد الخدمة / أكتر من نموذج للفترة) — وقف من غير ضغط',
-  no_validate_btn: 'زرار «التحقق» مش ظاهر', validate_timeout: 'رد «التحقق» ما وصلش', validate_failed: '«التحقق» رجع خطأ', no_save_btn: 'زرار «حفظ» مش ظاهر', save_timeout: 'رد الحفظ ما وصلش', save_failed: 'الحفظ فشل', save_status: 'الحفظ رجع حالة غير المسودة',
+  no_validate_btn: 'زرار «التحقق» مش ظاهر', no_calc_btn: 'زرار «احتساب» مش ظاهر — ما اتحفظش حاجة على الموقع', calc_timeout: '«احتساب» ما خلصش في الوقت — ما اتحفظش حاجة', calc_failed: 'الموقع رفض «احتساب» — ما اتحفظش حاجة على الموقع', validate_timeout: 'رد «التحقق» ما وصلش', validate_failed: '«التحقق» رجع خطأ', no_save_btn: 'زرار «حفظ» مش ظاهر', save_timeout: 'رد الحفظ ما وصلش', save_failed: 'الحفظ فشل', save_status: 'الحفظ رجع حالة غير المسودة',
   clear_failed: 'المسودة على الموقع فيها صفوف قديمة وما اتمسحتش كلها — وقف من غير رفع ولا حفظ', count_mismatch: 'عدد الصفوف على الموقع مش زي الملف بعد الرفع — وقف قبل الحفظ', no_filed: 'مفيش إقرارات ض.ق.م متقدّمة ظاهرة على الموقع', pdf_list: 'قايمة النماذج ما اتقريتش من الموقع', pdf_failed: 'ولا ملف PDF اتجاب من الموقع', pdf_quota: 'القايمة اتحدّثت، لكن مساحة حفظ ملفات الإقرارات في البرنامج ممتلئة', pdf_dbsize: 'القايمة اتحدّثت، لكن قاعدة البيانات قربت من سقفها فحفظ الملفات موقوف',
-  unexpected: 'شكل الموقع مختلف عن المتوقع', timeout: 'المهلة خلصت', error: 'خطأ غير متوقع' };
+  unexpected: 'شكل الموقع مختلف عن المتوقع',
+  disb_needed: 'الموقع طالب «نوع الصرفية» والإقرار من غيره — اختار النوع من الخيارات (اتقرت من الموقع) واحفظ واطلب تاني — ما اتحفظش حاجة',
+  map_needed: 'أعمدة جدول العاملين على الموقع ما اتطابقتش مع أعمدة إقرارنا (الناقص في التقرير) — ما اترفعش ولا اتحفظ حاجة', no_emp_table: 'جدول العاملين مش ظاهر في النموذج', no_payroll: 'مفيش إقرار مرتبات محفوظ للشهر ده', upload_format: 'الموقع بيقبل ملف Excel بس — لسه محتاجين قالبه (من الاستكشاف)', verify_failed: 'الحفظ رجع تمام بس المسودة ما ظهرتش في قايمة النماذج', submit_blocked: 'الحارس منع طلب شكله تقديم/توقيع/دفع — وقف', timeout: 'المهلة خلصت', error: 'خطأ غير متوقع' };
 function summary(st, stop) {
   const lo = R.logout.verified === 'yes' ? 'خرج ✓' : 'خرج (' + (R.logout.verified || '?') + ')';
   if (R.kind === 'explore') { const X = R.explore || {}, P = X.portals || {}, s0 = P.site || {}, p0 = P.pay || {};
@@ -971,13 +1224,38 @@ function summary(st, stop) {
       P.pay ? 'منظومة المرتبات: ' + (p0.sso === 'carried' ? 'دخول موحّد ✓' : p0.sso === 'not-carried' ? 'طلب دخول ⇒ ' + (p0.login && p0.login.st === 'ok' ? 'دخل ✓' : STOP_AR[p0.login && p0.login.st] || (p0.login && p0.login.st) || '?') : (p0.login && p0.login.st) || '?') + (p0.pages && p0.pages.length ? ' · ' + p0.pages.length + ' شاشة' + (Object.keys(p0.services || {}).length ? ' · ' + Object.keys(p0.services || {}).length + ' خدمة' : '') : '') : 'منظومة المرتبات ما اتفتحتش',
       ...['site', 'pay'].map((k) => { const g = P[k] && P[k].deep && P[k].deep.agg; if (!g) return ''; const o = g.obligations, a = g.alerts || g.trm;
         return (k === 'site' ? 'عميق (الإقرارات): ' : 'عميق (المرتبات): ') + [o ? 'التزامات مفتوحة ' + o.open + (o.overdue ? ' (متأخر ' + o.overdue + ')' : '') : '', g.forms ? 'نماذج ' + g.forms.n : '', g.balances ? 'حسابات ' + g.balances.n : '', a ? 'تنبيهات ' + a.n : '', g.kpi ? 'مؤشرات ✓' : ''].filter(Boolean).join('، '); }),
+      P.ws ? (() => { const w = P.ws, W = w.ws || {}, A = W.agg || {}, c = A.claims;   /* (964) منصة بوابة الممول */
+        return 'بوابة الممول: ' + (w.sso === 'carried' ? 'دخول موحّد ✓' : w.login && w.login.st === 'ok' ? 'دخل ✓' : (w.login && w.login.st) || '?') + (w.pages && w.pages.length ? ' · ' + w.pages.length + ' شاشة' : '') + (c && c.n ? ' · مطالبات ' + c.n + (c.unpaid ? ' (غير مسدد ' + c.unpaid + ')' : '') : c ? ' · مفيش مطالبات' : ' · ⚠ المطالبات ما اتقرتش') + ((W.handoff_click || []).some((h) => (h.nav || []).length) ? ' · التحويل اتسجّل ✓' : ''); })() : '',
       (X.blocked_writes || []).length ? '⚠ طلبات كتابة اتمنعت ' + X.blocked_writes.length : 'مفيش أي كتابة ✓', lo, X.trimmed && X.trimmed.length ? '(التقرير اتقلّم)' : ''].filter(Boolean).join(' · '); }
+  if (R.kind === 'docs' && R.docs && st === 'done') { const L = R.docs.docs || [], ok = L.filter((d) => d.ok).length, W = [...new Set(L.filter((d) => !d.ok).map((d) => d.why))]; return ['دخل ✓', 'ملفات جاهزة ' + ok + ' من ' + L.length, W.length ? 'أسباب: ' + W.join('، ') : '', lo].filter(Boolean).join(' · '); }
   if (R.kind === 'pdf' && st === 'done') return ['دخل ✓', 'إقرارات متقدّمة ' + R.pdf.n, 'PDF جديد ' + R.pdf.got, R.pdf.fail ? 'ما اتحفظش ' + R.pdf.fail + ' (' + [...new Set(R.pdf.miss.filter((x) => x.why !== 'next').map((x) => x.why))].slice(0, 4).join('، ') + ')' : '', R.pdf.left ? 'باقي ' + R.pdf.left + ' (اضغط «تحديث» تاني)' : '', lo].filter(Boolean).join(' · ');
+  if (R.kind === 'paydraft') { const P = R.pay || {}, e = P.enter || {}, c = (P.cmp || []).filter((x) => x.site !== null), bad = c.filter((x) => x.ok === false);
+    const pl = P.logout ? (P.logout.verified === 'yes' ? 'خرج من المرتبات ✓' : 'خروج المرتبات (' + (P.logout.verified || '?') + ')') : '';
+    if (st === 'done') return ['دخل ✓', e.sso === 'carried' ? 'المرتبات: دخول موحّد ✓' : 'المرتبات: دخل ✓', 'اترفع ' + ((R.upload.emp && R.upload.emp.rows) || 0) + ' موظف' + (R.upload.emp && R.upload.emp.cleared ? ' (اتمسح ' + R.upload.emp.cleared + ' صف قديم)' : ''), P.disb && P.disb.chosen ? 'نوع الصرفية اتختار ✓' : '', R.upload.emp && R.upload.emp.fmt === 'site' ? 'بقالب الموقع (الأكواد)' : '',
+      ...(R.validate && R.validate.skipped ? ['الصفوف والمرتب الأساسي زي إقرارنا ✓', '«احتساب» ✓'] : ['«التحقق» ✓ (' + R.msgs.length + ' رسالة)', c.length ? (bad.length ? '⚠ مختلف: ' + bad.map((x) => x.ar).join('، ') : 'الإجماليات زي إقرارنا ✓') : 'الإجماليات ما اتقريتش']), 'اتحفظت مسودة ✓' + (R.save.mode === 'update' ? ' (تعديل المسودة الموجودة)' : '') + ' وظاهرة في النماذج ✓', pl, lo, 'التقديم خطوتك على الموقع'].filter(Boolean).join(' · ');
+    return [(stopTxt(stop, R.stop && R.stop.detail)) + (R.stop && R.stop.detail && stop !== 'already_filed' ? ' (' + String(R.stop.detail).slice(0, 40) + ')' : ''), R.login.st === 'ok' ? 'دخل ✓' : '', pl, lo].filter(Boolean).join(' · '); }
   const cs = (k, n) => { const c = R.cmp && R.cmp[k]; return c ? n + ' ' + c.ours.rows + ' صف / ' + c.ours.inv + ' فاتورة ' + (c.ok ? '✓ زي الموقع' : '⚠ مختلف عن الموقع') + (c.cleared ? ' (اتمسح ' + c.cleared + ' صف قديم)' : '') : ''; };
   if (st === 'done') return ['دخل ✓', cs('s', 'المبيعات'), cs('p', 'المشتريات'), '«التحقق» ✓ (' + R.msgs.length + ' رسالة)',
     R.sig && R.sig.on ? (R.sig.miss.length ? 'بيانات الموقّع ناقص منها ' + R.sig.miss.length : 'بيانات الموقّع اتكتبت ✓') : 'بيانات الموقّع مش متسجلة في البرنامج',
     'اتحفظت مسودة ✓' + (R.save.mode === 'update' ? ' (تعديل المسودة الموجودة)' : ''), lo, 'التقديم خطوتك على الموقع'].filter(Boolean).join(' · ');
-  return [(STOP_AR[stop] || stop) + (R.stop && R.stop.detail && stop !== 'already_filed' ? ' (' + String(R.stop.detail).slice(0, 40) + ')' : ''), R.login.st === 'ok' ? 'دخل ✓' : '', lo].filter(Boolean).join(' · ');
+  return [(stopTxt(stop, R.stop && R.stop.detail)) + (R.stop && R.stop.detail && stop !== 'already_filed' ? ' (' + String(R.stop.detail).slice(0, 40) + ')' : ''), R.login.st === 'ok' ? 'دخل ✓' : '', lo].filter(Boolean).join(' · ');
+}
+
+// ===== (V4.984) مخزن المستندات المؤقت: خاص · اسم عشوائي · رابط موقّع 6 ساعات · أي ملف أقدم من كده بيتمسح مع كل مهمة مستندات/استكشاف =====
+const DOC_TTL = 6 * 3600, DOC_BK = 'txp-tmp', DOC_URLS = []; let DOC_EXP = '';
+const sbSto = (m, p, body, h = {}) => fetch(`${SB_URL}/storage/v1/${p}`, { method: m, headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, ...h }, body, signal: AbortSignal.timeout(60000) });
+async function docPut(buf) {
+  const n = Date.now() + '-' + crypto.randomUUID() + '.pdf';
+  try {
+    let r = null; for (let i = 0; i < 2; i++) { r = await sbSto('POST', `object/${DOC_BK}/${n}`, buf, { 'Content-Type': 'application/pdf', 'x-upsert': 'true', 'cache-control': 'max-age=0' }).catch(() => null); if (r) await r.arrayBuffer().catch(() => {}); if (r && r.ok) break; } if (!r || !r.ok) { log('store ' + (r ? r.status : 'net')); return ''; }
+    const s = await sbSto('POST', `object/sign/${DOC_BK}/${n}`, JSON.stringify({ expiresIn: DOC_TTL }), { 'Content-Type': 'application/json' }), j = await s.json(); const u = String((j && (j.signedURL || j.signedUrl)) || ''); if (!s.ok || !u.startsWith(`/object/sign/${DOC_BK}/`)) return '';
+    DOC_EXP = new Date(Date.now() + DOC_TTL * 1000).toISOString(); return u;
+  } catch { return ''; }
+}
+async function docsSweep() {
+  const r = await sbSto('POST', `object/list/${DOC_BK}`, JSON.stringify({ prefix: '', limit: 200, sortBy: { column: 'name', order: 'asc' } }), { 'Content-Type': 'application/json' }); if (!r.ok) return; const L = await r.json();
+  const old = (Array.isArray(L) ? L : []).map((x) => String(x.name || '')).filter((n) => /^\d{13}-[0-9a-f-]{36}\.pdf$/.test(n) && Number(n.slice(0, 13)) < Date.now() - DOC_TTL * 1000); if (!old.length) return;
+  const d = await sbSto('DELETE', `object/${DOC_BK}`, JSON.stringify({ prefixes: old }), { 'Content-Type': 'application/json' }); await d.arrayBuffer().catch(() => {}); log('swept ' + old.length);
 }
 
 // ===== التشغيل =====
@@ -985,8 +1263,13 @@ async function main() {
   if (!SB_URL || !SB_KEY || !(JOB > 0)) { log('missing env'); return 2; }
   const c = await rpc('vat_job_claim', { p_id: JOB, p_run: 'gh:' + String(env.GITHUB_RUN_ID || 'local').slice(0, 40) });
   if (!c.ok || !c.data || c.data.ok !== true) { log('skip: ' + String((c.data && c.data.err) || c.status).slice(0, 40)); return 1; }
-  JOBD = c.data; R.kind = JOBD.kind === 'pdf' ? 'pdf' : JOBD.kind === 'explore' ? 'explore' : 'vat'; const PDF = R.kind === 'pdf', EXP = R.kind === 'explore'; GCFG.pdf = PDF;   // (948) pdf = قراءة بس: الحارس بيمنع أي كتابة · (962 · 856) explore = استكشاف قراءة بس (portal_explore.mjs)
-  PID = String(JOBD.period_id || ''); GCFG.period = PID; R.period_id = PID; R.ym = String(JOBD.ym || ''); R.rin = tail4(JOBD.rin); addSecret(JOBD.rin);
+  JOBD = c.data; R.kind = { pdf: 'pdf', explore: 'explore', docs: 'docs', paydraft: 'paydraft', draft: 'vat' }[String(JOBD.kind || '')] || 'unknown';   // (964 · مراجعة 863) نوع مش معروف ⇒ وقف قبل الدخول (أبداً مش «إقرار ق.م» افتراضي)
+  if (R.kind === 'paydraft') {   // (964) الحارس: الموقعين «site» · ثوابت U001/UP01 · مدخل المرتبات · بيانات الإقرار (أسماء/أرقام قومية/تليفونات) أسرار في كل المخرجات
+    PAYD = true; R.pay = { form: PM.PAY_FORM.form, confirmed: PM.PAY_FORM.confirmed }; GCFG.site = [...GCFG.site, ...PAY_HOSTS_RT]; GCFG.pin = G.PAY_PIN; GCFG.softKeys = true; GCFG.appPaths = [G.PAY_APP_PATH];
+    const P0 = JOBD.pay || {}; for (const e of P0.emps || []) { addSecret(e.name, 4); addSecret(e.nid, 6); addSecret(e.phone, 6); addSecret(e.ins_no, 5); for (const w of String(e.name || '').split(/\s+/)) if (w.length >= 4) addSecret(w, 4); }   /* (تصميم 26/12) كل البيانات الشخصية من pay_decl ⇒ أسرار (ما تظهرش في السجلات ولا التقرير) */
+    R.pay.ours = PM.empTotals(P0.emps || []); R.pay.warn = (P0.warn || []).slice(0, 10).map((x) => String(x).slice(0, 80)); R.pay.src = 'pay_decl';
+  } const PDF = R.kind === 'pdf', EXP = R.kind === 'explore', DOC = R.kind === 'docs'; GCFG.pdf = PDF;   // (948) pdf = قراءة بس: الحارس بيمنع أي كتابة · (962 · 856) explore = استكشاف قراءة بس (portal_explore.mjs)
+  PID = String((R.kind === 'paydraft' ? JOBD.pay_period : JOBD.period_id) || ''); GCFG.period = PID; /* (863) paydraft: period_id = 'paydraft' (سكربت قديم ⇒ bad-period) والفترة في pay_period */ R.period_id = PID; R.ym = String(JOBD.ym || ''); R.rin = tail4(JOBD.rin); addSecret(JOBD.rin);
   // قيم العملاء/الموردين من الملفين ⇒ بتتشال من أي نص (اسم · تسجيل · ملف · عنوان · هوية · موبيل)
   for (const csv of [JOBD.csv_s, JOBD.csv_p]) String(csv || '').split(/\r?\n/).slice(2).forEach((ln) => { const v = ln.split(','); [4, 5, 6, 7, 8, 9].forEach((i) => addSecret((v[i] || '').replace(/^"|"$/g, ''), 5)); });
   let st = 'done', stop = '';
@@ -995,7 +1278,8 @@ async function main() {
   const hard = setTimeout(() => { log('hard timeout'); process.exit(3); }, LIMIT + 120e3);
   process.on('SIGTERM', () => { timedOut = true; }); process.on('SIGINT', () => { timedOut = true; });
   try {
-    if ((!PDF && !EXP && !/^\d{4}$/.test(PID)) || !/^\d{4}-\d{2}$/.test(R.ym)) throw new Stop('unexpected', 'bad-period');
+    if (R.kind === 'unknown') throw new Stop('unexpected', 'unknown-kind');
+    if ((!PDF && !EXP && !DOC && !/^\d{4}$/.test(PID)) || !/^\d{4}-\d{2}$/.test(R.ym)) throw new Stop('unexpected', 'bad-period');
     // (962) بيانات الدخول بتتطلب بالتوازي مع فتح Chromium وتحميل صفحة الموقع (كانت 3 خطوات ورا بعض) — القيم بتتسجّل كأسرار أول ما توصل وقبل أي كتابة
     let SIG = null;
     const credP = rpc('vat_cred', { p_job: JOB }).then((cr) => {
@@ -1012,7 +1296,8 @@ async function main() {
       const cred = await credP;
       const X = await import('./portal_explore.mjs');
       const deep = !!(JOBD.opts && JOBD.opts.deep) || env.VAT_EXPLORE_DEEP === '1';   // (963 · 860) «عميق»: قراءة الالتزامات/الأرصدة/التنبيهات (GET بس) — من غير الكتالوج
-      const out = await X.runExplore({ chromium, user: cred.user, pw: cred.pw, log, opts: { payroll: true, payrollLogin: true, rows: false, minutes: 8, maxBytes: 170000, deep } });
+      const PFO = JOBD.opts && /^U001:(0[1-9]|1[0-2])[0-9]{2}$/.test(String(JOBD.opts.payform || "")) ? String(JOBD.opts.payform) : null;   // (964) «+ نموذج المرتبات» (المرحلة A: قراءة بنية U001 من غير حفظ)
+      const out = await X.runExplore({ chromium, user: cred.user, pw: cred.pw, log, opts: { payroll: true, payrollLogin: true, rows: false, minutes: PFO ? 10 : 9, maxBytes: 170000, deep, rin: JOBD.rin, /* (975) الرقم الكامل (R.rin آخر 4 بس) اختيار الشركة في المنصة */ ws: !(JOBD.opts && JOBD.opts.ws === false), /* (964) منصة بوابة الممول — قراءة بس */ payform: PFO, payprobe: !!(PFO && JOBD.opts && JOBD.opts.payprobe) } });
       R.explore = out.report; const S = (out.report.portals || {}).site || {};
       R.login = { st: S.login && S.login.st === 'ok' ? 'ok' : S.login && S.login.st === 'sso' ? 'ok' : (S.login && S.login.st) || 'login_unknown', ms: (S.login && S.login.ms) || S.ms, site_ms: S.ms };   // (963) ms = الدخول فعلاً (كان زمن موقع الإقرارات كله)
       R.logout = { called: true, verified: (S.logout && S.logout.verified) || 'unknown' };
@@ -1021,9 +1306,24 @@ async function main() {
       // (962) منظومة المرتبات: لو الدخول الموحّد ما اتنقلش والموقع رفض البيانات/طلب إجراء ⇒ نفس وقف موقع الإقرارات (login_failed/login_action) عشان البوابة تحسب المحاولة — مش «نجاح»
       const Y = (out.report.portals || {}).pay || {}, yst = String((Y.login && Y.login.st) || '');
       if (Y.sso === 'not-carried' && /^login_(failed|action)$/.test(yst)) { curPage = 'pay'; throw new Stop(yst, 'pay: ' + String((Y.login && Y.login.msg) || '').slice(0, 34)); }
-      R.result = 'explored';
+      // (V4.985 · 883) صفوف إقرارات المرتبات المقدَّمة ⇒ أرشيف الشهر (pay_decl_arc) مباشرة بمفتاح الخدمة — من غير ما تعدّي على التقرير ولا السجل. الدالة مش موجودة/مقفولة ⇒ العدد بس في التقرير
+      if ((out.payrows || []).length) { const A = R.arc = { n: out.payrows.length, saved: 0, same: 0, skip: 0 };
+        for (const x of out.payrows.sort((a, b) => b.ym.localeCompare(a.ym)).slice(0, 40)) { if (timedOut) { A.why = 'time'; break; } const r = await rpcR('pay_decl_arc_put', { p_job: JOB, p: x }, 2).catch(() => null), d = r && r.data;
+          if (!r || r.status === 404 || (d && d.err === 'off')) { A.why = !r ? 'net' : r.status === 404 ? 'no-fn' : 'off'; break; } if (d && d.ok) { if (d.same) A.same++; else A.saved++; } else { A.skip++; A.err = String((d && (d.err || d.code)) || r.status).slice(0, 30); } } out.payrows.length = 0; log('pay archive ' + JSON.stringify(A)); }
+      R.result = 'explored'; await docsSweep().catch(() => {});
+    } else if (DOC) {   // (V4.984 · 881) مستندات من المواقع نفسها: طباعة المطالبة من المنصة / PDF إقرار المرتبات — قراءة بس · الملفات في مخزن خاص مؤقت برابط قصير (مش في القاعدة)
+      const cred = await credP, X = await import('./portal_explore.mjs'), O = JOBD.opts || {};
+      const out = await X.runDocs({ chromium, user: cred.user, pw: cred.pw, log, opts: { rin: JOBD.rin, minutes: 8, claims: O.claims, filed: (Array.isArray(O.filed) ? O.filed : []).map((x) => { const m = /^(U001|PY04|UA01):(\d{4}|\d{2}Q[1-4])$/.exec(String(x)); return m && { t: m[1], p: m[2] }; }).filter(Boolean) } });
+      R.login = { st: out.login.st === 'sso' ? 'ok' : out.login.st || 'login_unknown', ms: out.login.ms }; R.logout = { called: true, verified: (out.logout && out.logout.verified) || 'unknown' };
+      await docsSweep().catch(() => {});
+      for (const d of out.docs) { if (!d.ok) continue; const b = Buffer.from(d.b64, 'base64'); d.b64 = null; const u = await docPut(b); if (u) DOC_URLS.push([d.i, u]); else { d.ok = false; d.why = 'store'; } }
+      for (const d of out.docs) delete d.b64; R.docs = out;
+      step('docs', true, { n: out.docs.length, ok: out.docs.filter((d) => d.ok).length });
+      if (R.login.st !== 'ok') throw new Stop(/^login_/.test(R.login.st) ? R.login.st : 'login_unknown', String(out.login.msg || '').slice(0, 40));
+      if (out.err && !out.docs.some((d) => d.ok)) throw new Stop('error', String(out.err).slice(0, 40));
+      R.result = 'docs';
     } else {
-    ctx = await G.launchCtx(chromium, { dry: DRY });   // ملف مؤقت + preload مقفول + DNS للموقع/الدخول بس (guard.mjs)
+    ctx = await G.launchCtx(chromium, { dry: DRY, ...(PAYD ? { extraHosts: PAY_HOSTS_RT } : {}) });   // ملف مؤقت + preload مقفول + DNS للموقع/الدخول بس (guard.mjs)
     ctx.setDefaultTimeout(30000);
     await G.hardenCtx(ctx, { onWs: () => { R.guard.ws++; } });   // beacon/keepalive/fetchLater + WebSocket مقفولين
     await ctx.route('**/*', guardRoute);
@@ -1033,10 +1333,34 @@ async function main() {
     for (const p0 of ctx.pages()) await p0.close().catch(() => {});
     page = await ctx.newPage();
     page.on('dialog', (d) => { R.ui.js_dialog = String(d.type()); d.dismiss().catch(() => {}); });   // confirm()/alert() من الصفحة ⇒ رفض (مفيش موافقة تلقائية)
-    const gate = () => { if (WRITE_BLOCKED) throw new Stop('guard_blocked', TRIP || curPage); };   // أي كتابة اتمنعت ⇒ وقف قبل الخطوة الجاية
+    const gate = () => { if (WRITE_BLOCKED) throw new Stop(/^submit:/.test(TRIP) ? 'submit_blocked' : 'guard_blocked', TRIP || curPage); };   // أي كتابة اتمنعت ⇒ وقف قبل الخطوة الجاية
     await doLogin(() => credP); step('login', true);
     await appReady(); gate();
     if (PDF) { await filedPdfs(); gate(); R.result = 'pdf_done'; }
+    else if (PAYD) {   // (964) إقرار المرتبات U001 — مسودة بس
+      await payEnter(credP); gate();
+      await payOpenPeriod(); gate();
+      await checkBundle(); gate();
+      await payFill(); gate();
+      curPage = 'validate'; NET.rule01 = null; await payRecheck('validate');
+      // (V4.972) نموذج U001 الحقيقي مفيهوش «التحقق» (الشريط: احتساب · حفظ المسودة · تقديم — مهمة 91) ⇒ «احتساب» الأول (المالك 27/12: الموقع ما بيحفظش من غيره) ثم «حفظ المسودة»
+      const VRX = /^(التحقق|تحقق|التحقق من البيانات|Validate|Check)$/i, noVal = PAYSITE() && !(await waitFor(async () => !!(await findText(VRX)), 4000));
+      if (noVal) await payCalc();
+      else {
+      if (!(await clickText('validate', VRX, { wait: 10000 }))) throw new Stop('no_validate_btn');
+      const rv = await waitFor(() => NET.rule01, 60000); if (!rv) throw new Stop(WRITE_BLOCKED ? 'guard_blocked' : 'validate_timeout');
+      R.validate = { http: rv.st, has_fd: !!(rv.d && rv.d.FormData), has_msgs: !!(rv.d && rv.d.MessageData) }; if (rv.st >= 400) throw new Stop('validate_failed', 'http-' + rv.st);
+      await settle(2000); gate();
+      let fd = null; try { fd = rv.d && rv.d.FormData ? JSON.parse(rv.d.FormData) : null; } catch { fd = null; }
+      R.site = { ...payParseFD(fd), src: fd ? 'rule01' : 'none' };
+      let ms = []; try { ms = rv.d && rv.d.MessageData ? JSON.parse(rv.d.MessageData) : []; } catch { ms = []; }
+      R.msgs = (Array.isArray(ms) ? ms : []).slice(0, 300).map((m0) => { const m = lc(m0); return { t: scrubText(m.MESSAGETEXT || m.MESSAGE || m.TEXT), f: String(m.FIELDNAME || '').slice(0, 40), ty: String(m.MESSAGETYPE || m.TYPE || '').slice(0, 4), form: String(m.FORMID || '').slice(0, 30), line: String(m.LINE_NO || m.LINENO || '').slice(0, 8) }; });
+      R.pay.cmp = PM.compareTotals(R.pay.ours, R.site.main); step('validate', true, { msgs: R.msgs.length });
+      }
+      await saveDraft(); gate();
+      await payVerify(); gate();
+      R.result = 'draft_saved';
+    }
     else {
     await openPeriod(); gate();
     await checkBundle(); gate();
@@ -1049,7 +1373,7 @@ async function main() {
     await readSite();
     R.result = 'draft_saved';
     }
-    if (WRITE_BLOCKED) throw new Stop('guard_blocked', TRIP || 'after');
+    if (WRITE_BLOCKED) throw new Stop(/^submit:/.test(TRIP) ? 'submit_blocked' : 'guard_blocked', TRIP || 'after');
     }   // !EXP
   } catch (e) {
     st = 'failed';
@@ -1062,12 +1386,12 @@ async function main() {
     if (LOGGED_IN && stop !== 'already_filed') R.diag = await pageDiag().catch(() => null);   // (934) تشخيص الشاشة عند الوقوف
     log('stop: ' + stop + (R.stop.detail ? ' (' + R.stop.detail + ')' : ''));
   } finally {
-    if (!(EXP && R.explore)) await doLogout().catch((eL) => { R.logout.err = safeErr(eL); });   // دايماً — إلا الاستكشاف: portal_explore خرج وتحقق بنفسه (page هنا null ⇒ كان بيكتب n/a فوق النتيجة)
+    if (!(EXP && R.explore) && !DOC) await doLogout().catch((eL) => { R.logout.err = safeErr(eL); });   // دايماً — إلا الاستكشاف: portal_explore خرج وتحقق بنفسه (page هنا null ⇒ كان بيكتب n/a فوق النتيجة)
     try { if (ctx) await ctx.close(); } catch { /* */ }
     try { if (ctx && ctx.__dir) fs.rmSync(ctx.__dir, { recursive: true, force: true }); } catch { /* */ }
   }
   clearTimeout(wd);
-  const rep = buildReport();
+  const rep = buildReport(); if (rep && rep.docs && rep.docs.docs) for (const [i, u] of DOC_URLS) { const d = rep.docs.docs.find((x) => x.i === i); if (d) { d.url = u; d.exp = DOC_EXP; } }   // الرابط الموقّع بيتحط بعد التنقية (نسبي — من غير عنوان المشروع)
   const f = await rpcR('vat_job_done', { p_id: JOB, p_st: st, p_stop: stop, p_sum: summary(st, stop), p_report: rep });
   clearTimeout(hard);
   log('finish ' + st + (stop ? ' (' + stop + ')' : '') + ' saved=' + !!(f && f.data && f.data.ok) + ' leak_fixed=' + rep.leak_fixed);

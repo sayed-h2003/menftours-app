@@ -32,11 +32,14 @@ export const READ_SETS = new Set(['FilingObligations', 'FormBundles', 'FormBundl
   // (942 · تسجيل 23/12) القايمة العليا/الصفحة الرئيسية/اختيار النموذج: ICR_FormsSet (نافذة «أختر النموذج») · TRMNotificationSet (الإشعارات) · AccountAlerts/$count · ContractAccounts (الأرصدة) · UserCollection('…') (USERMANAGEMENT)
   'ICR_FormsSet', 'TRMNotificationSet', 'AccountAlerts', 'ContractAccounts', 'UserCollection',
   // (942) نافذة أخطاء شيت المبيعات/المشتريات (SalesPurchasesErrorDialog) بتقرا SeahlpsModel>/ErrorMessageSet — من كود التطبيق (ما ظهرتش في التسجيل لأن مفيش أخطاء شيت حصلت)
-  'ErrorMessageSet']);
+  'ErrorMessageSet',
+  // (964) منظومة المرتبات (71): قوايم النماذج/الفترات في ZGW_SEARCHHELPS_MCF_SRV — قراءة بس
+  'TaxFormSet', 'PeriodFormsSet']);
 // (942 · تسجيل 23/12) خدمات قراءة بس بقائمة صريحة (مش من $metadata): زرار «موافق» في «أختر النموذج» بيقرا TINSet('…') (حالة الاشتراك) + ZAPI_INDICTSet (المخالفات)،
 //  وفتح النموذج بيقرا ExcludedFormSet + ZDIGITAL_SIGNATURESet (حالة التوقيع) + GetEnable (FI بـGET). أي كتابة على الخدمة دي ⇒ ro-srv-write (التوقيع الإلكتروني POST ZDIGITAL_SIGNATURESet ممنوع).
 export const SRV_SUB = 'ZGW_SUBSCRIPTION_SPRINT3_SRV';
-export const RO_SERVICES = { [SRV_SUB]: new Set(['TINSet', 'ZAPI_INDICTSet', 'ExcludedFormSet', 'ZDIGITAL_SIGNATURESet']) };
+export const RO_SERVICES = { [SRV_SUB]: new Set(['TINSet', 'ZAPI_INDICTSet', 'ExcludedFormSet', 'ZDIGITAL_SIGNATURESet']),
+  ZPYC_TAXPAYER_KPI_SRV: new Set(['KPISet']) };   // (964) كروت مؤشرات منظومة المرتبات (قراءة بس — 66/71)
 // (942) خدمات التطبيق بيطلب $metadata بتاعها بس وقت الفتح (موديلات Component.init: التحقق/الجغرافيا/الرفع الموسّع/مجموعات القيم) ⇒ الجذر و$metadata بس، أي كيان/كتابة ⇒ service
 export const META_ONLY_SERVICES = new Set(['ZMCF_FORMS_VALIDATION_SRV', 'ZCDS_GEO_ALLOCATION_CDS', 'ZMCF_UPLOAD_EXT_SRV', 'ZMCF_VALUE_SET_SRV']);
 // (942) ملف annotations لموديل الجغرافيا: GET بالظبط على CATALOGSERVICE;v=2/Annotations(TechnicalName='…',Version='…')/$value (المسار فيه ; فمش بيعدّي على BAD_PATH — regex كامل بدله)
@@ -288,7 +291,11 @@ export function strictJson(text) {
 }
 const scalar = (x) => x.t === 'str' || x.t === 'num' || x.t === 'bool' || x.t === 'null';
 // جسم الكتابة ⇒ {ok, rule, v (القيم البسيطة), names} · ctype: هيدر Content-Type (undefined = ما تفحصهوش — جسم فاضي)
-export function checkBody(text, ent, ctype) {
+// (V4.973 · المالك 27/12: «حل جذري») حفظ مسودة المرتبات: مهمة 96 وقفت على ContractObject بس لأنها مش في القايمة. القاعدة بدل القايمة (cfg.softKeys — المرتبات بس · FormBundles بس):
+//  أي خانة زيادة مسموحة لو قيمة بسيطة (أو null/كائن فاضي) واسمها مش خطر وقيمتها مش كلمة تقديم/توقيع/دفع — والحماية من الثوابت: StatusID=DRAFT بالظبط + الحساب + الفترة + U001/UP01 + المسار (بعد checkBody زي ما هي)
+const SOFT_KEY = /^[A-Za-z][A-Za-z0-9_]{0,40}$/;
+const softOk = (k, x) => SOFT_KEY.test(k) && !PAY_DANGER_NAME.test(k) && !/status|action|rule|process|operation|mode|method|function|event/i.test(k) && ((scalar(x) && !(x.t === 'str' && (x.v.length > 120 || PAY_DANGER_VAL.test(x.v)))) || (x.t === 'obj' && !x.keys.length));
+export function checkBody(text, ent, ctype, cfg = {}) {
   const out = { ok: false, rule: '', v: {}, names: [] };
   const t = text == null ? '' : String(text);
   if (ent === 'UnlockObjects' && t.trim() === '') { out.ok = true; return out; }
@@ -303,6 +310,7 @@ export function checkBody(text, ent, ctype) {
   for (const k of v.keys) {
     const x = v.o[k];
     if (k === '__metadata') { if (x.t !== 'obj' || x.keys.some((mk) => !META_KEYS.has(mk) || x.o[mk].t !== 'str')) { out.rule = 'nested'; out.names.push(ent + '.__metadata'); return out; } continue; }
+    if (!allow.has(k) && cfg.softKeys && ent === 'FormBundles' && softOk(k, x)) { (out.soft = out.soft || []).push(nm(k)); continue; }
     if (!allow.has(k)) { out.rule = 'unknown-key'; out.names.push(ent + '.' + nm(k)); return out; }
     if (!scalar(x)) { out.rule = 'nested'; out.names.push(ent + '.' + nm(k)); return out; }
     out.v[k] = x.v;
@@ -449,7 +457,7 @@ export function checkOp(op, ctx) {
   if (cfg.requireAcct !== false && !cfg.acct) return no('no-acct');   // أي كتابة قبل ما رقم الحساب يتثبت (من FilingObligations/FormBundles تحت Accounts) ⇒ منع
   if (ctx.srv !== SRV_ERP) return no('write-srv', ctx.srv + '/' + ent);
   if (!queryOk(q, true)) return no('bad-query');
-  const b = checkBody(op.body, ent, hdr(h, 'content-type') ?? ''); o.names.push(...b.names);
+  const b = checkBody(op.body, ent, hdr(h, 'content-type') ?? '', cfg); o.names.push(...b.names); if (b.soft) o.soft = b.soft;
   const pinBad = b.ok ? pinCheck(b.v, segs, cfg) : ''; if (pinBad) { o.rid = typeof b.v.RuleID === 'string' ? b.v.RuleID.slice(0, 8) : ''; return no(pinBad, ent + '.' + pinBad.slice(4)); }
   if (ent === 'FormBundleRules') {
     o.rid = typeof b.v.RuleID === 'string' ? b.v.RuleID.slice(0, 8) : '';
@@ -481,7 +489,7 @@ export function checkOp(op, ctx) {
 
 // قيم الجسم + مفتاح Accounts('…') في المسار لازم تطابق المهمة ⇒ '' أو 'pin:<Key>'
 function pinCheck(v, segs, cfg) {
-  for (const [k, want] of Object.entries(PIN_CONST)) if (has(v, k) && v[k] !== want) return 'pin:' + k;
+  for (const [k, want] of Object.entries(cfg.pin || PIN_CONST)) if (has(v, k) && (want instanceof RegExp ? !(typeof v[k] === 'string' && want.test(v[k])) : v[k] !== want)) return 'pin:' + k;   // (964) cfg.pin: ثوابت نموذج تاني (إقرار المرتبات U001/UP01)
   const acct = cfg.acct ? String(cfg.acct) : '', need = cfg.requireAcct !== false;   // fail-closed: من غير رقم حساب مثبّت ⇒ أي AccountID/Accounts('…') في كتابة ممنوع
   if (has(v, 'AccountID') && (acct ? v.AccountID !== acct : need)) return 'pin:AccountID';
   if (has(v, 'PeriodID') && cfg.period && v.PeriodID !== String(cfg.period)) return 'pin:PeriodID';
@@ -495,7 +503,7 @@ export function hostKind(url, cfg = {}) {
   if (u.protocol === 'data:' || u.protocol === 'blob:') return 'local';
   if (u.username || u.password) return 'bad';
   const site = cfg.site || SITE_HOSTS, auth = cfg.auth || AUTH_HOSTS;
-  const dryOk = cfg.dry && u.protocol === 'http:' && /^(127\.0\.0\.1|localhost)$/.test(u.hostname);
+  const dryOk = cfg.dry && u.protocol === 'http:' && /^(127\.0\.0\.[12]|localhost)$/.test(u.hostname);   // (964) 127.0.0.2 = منظومة المرتبات الوهمية
   if (u.protocol !== 'https:' && !dryOk) return 'other';
   if (site.includes(u.hostname)) return 'site';
   if (auth.includes(u.hostname)) return 'auth';
@@ -535,7 +543,7 @@ export function check(req, cfg = {}) {
     if (!samlBodyOk(body, hdr(h, 'content-type'))) return no('saml-body', 'saml-body');
     out.ok = true; out.rule = 'saml-acs'; return out;
   }
-  if (m === 'POST' && xm === null && path === APP_PATH) {   // (932) رجوع SAP لمدخل التطبيق بعد الدخول
+  if (m === 'POST' && xm === null && (path === APP_PATH || (cfg.appPaths || []).includes(path))) {   // (964) cfg.appPaths: مدخل منظومة المرتبات   // (932) رجوع SAP لمدخل التطبيق بعد الدخول
     const acs = Number(cfg.acsOk || 0), n = Number(cfg.appPost || 0);
     if (!(acs > 0)) return no('app-post-no-acs', 'app-post');
     if (n >= APP_ENTRY_MAX || n >= acs) return no('app-post-limit', 'app-post');
@@ -544,7 +552,7 @@ export function check(req, cfg = {}) {
     out.ok = true; out.rule = 'app-entry'; return out;
   }
   if ((read || (m === 'POST' && xm === null)) && LOGOFF_RE.test(path)) {   // الخروج: redirectURL فاضي أو صفحة التطبيق بس (مش open redirect)
-    for (const [k, v] of u.searchParams) if (!(k === 'redirectURL' && (v === '' || v === APP_PATH)) && !QPARAM_OK.has(k)) return no('logoff-redirect', 'logoff?' + k);
+    for (const [k, v] of u.searchParams) if (!(k === 'redirectURL' && (v === '' || v === APP_PATH || (cfg.appPaths || []).includes(v))) && !QPARAM_OK.has(k)) return no('logoff-redirect', 'logoff?' + k);
     out.ok = true; out.rule = 'logoff'; return out;
   }
   if (read && RO_META_RE.test(path) && queryOk(u.search.slice(1), false)) { out.ok = true; out.rule = 'ro-meta'; return out; }   // (933)
@@ -686,4 +694,39 @@ export function dialogVerdict(txt) {
   if (d) return { ok: false, why: d[0].slice(0, 20) };
   if (!DLG_OK.test(n)) return { ok: false, why: 'not-save' };
   return { ok: true, why: '' };
+}
+
+// ═════════ (V4.967 · pay967) أزرار نموذج U001 على الموقع (صورة المالك 26/12): الشريط تحت فيه «احتساب» · «حفظ المسودة» · «تقديم» ═════════
+//  السكربت بيدوس «حفظ المسودة» بس (+ التحقق/التحميل/التبويبات) — أي زرار نصه فيه «تقديم»/إرسال/اعتماد/توقيع/دفع ⇒ ممنوع دايماً (حتى لو اتطلب بالغلط) ⇒ الضغطة ما بتحصلش والمهمة بتقف.
+export const PAY_BTN_SAVE = /^(حفظ المسوده|حفظ مسوده|حفظ كمسوده)$/;   // بعد normText + ة⇒ه (الاسم الحقيقي: «حفظ المسودة»)
+export const PAY_BTN_NEVER = /تقديم|ارسال|اعتماد|توقيع|سداد|دفع|نهائي|submit|send|approve|\bsign\b|\bpay\b/i;   // من غير كلمات بتطلع جوه كلام عادي («الموقع» · «مقدم»)
+export function payBtnVerdict(txt) {
+  const n = normText(txt).replace(/ة/g, 'ه'), l = n.replace(/[^A-Za-z]/g, '');
+  const d = PAY_BTN_NEVER.exec(n) || /submit|approve|send/i.exec(l);
+  if (d) return { ok: false, why: 'submit-btn:' + d[0].slice(0, 12) };
+  return { ok: true, why: '', save: PAY_BTN_SAVE.test(n) };
+}
+
+// ═════════ (V4.964 · pay964) حارس إضافي لإقرار المرتبات (مسودة بس) — فوق check() ═════════
+//  طلب المالك 26/12: «لغاية حفظ مسودة» — التقديم/التوقيع/الدفع خطوته هو. أي طلب شكله تقديم/توقيع/دفع/اعتماد (في المسار أو اسم العملية أو الجسم)
+//  ⇒ منع + وقف المهمة كلها (submit_blocked) حتى لو check() كان هيقبله. القراءة اللي اسمها كده (PaymentDocuments …) بتتمنع بهدوء من غير وقف.
+export const PAY_APP_PATH = '/sap/bc/ui5_ui5/sap/ZMCF_PAYROLL/index.html';
+export const PAY_HOSTS = ['uptp.eta.gov.eg'];
+export const PAY_PIN = { FormBundleTypeID: 'U001', RevenueType: 'UP01', FormProcess: /^[A-Z][A-Z0-9_]{0,19}$/ };   // FormProcess لسه مش مؤكد من تسجيل حقيقي ⇒ كود قصير بس (والكلمات الخطرة تحت)
+const PAY_DANGER_NAME = /submit|sign(at|ed|$|_)|signature|digital|payment|(^|_)pay(_|$)|epay|e-?payment|approv|release|finali[sz]|(^|[^a-z])send|transmit|declare|file_?return|post_?return/i;
+const PAY_DANGER_VAL = /SUBMIT|SIGN|APPROV|FINAL|RELEASE|PAID|PAYMENT|FILED|SENT/i;
+// ⇒ '' (مسموح يكمل لـcheck) أو سبب المنع · quiet = قراءة ⇒ منع هادي
+export function payHardCheck(req) {
+  const m = String(req.method || '').toUpperCase(); let u; try { u = new URL(String(req.url || '')); } catch { return { why: 'bad-url', quiet: false }; }
+  const read = (m === 'GET' || m === 'HEAD') && hdr(req.headers || {}, 'x-http-method') === null;
+  let path = ''; try { path = decodeURIComponent(u.pathname); } catch { path = u.pathname; }
+  const odata = /^\/sap\/opu\/odata\//i.test(path);
+  if (odata) for (const seg of path.split('/').slice(4)) { const nmx = seg.replace(/\(.*$/, ''); if (nmx && PAY_DANGER_NAME.test(nmx) && !/^(PaymentDocuments|ContractAccountBalance)$/.test(nmx)) return { why: 'danger-name:' + nm(nmx), quiet: read }; }
+  if (read) return { why: '', quiet: true };
+  let body = req.body == null ? '' : Buffer.isBuffer(req.body) ? req.body.toString('utf8') : String(req.body);
+  // جوه الـbatch: سطور الطلبات + أي StatusID/Action قيمته خطرة
+  for (const mm of body.matchAll(/^(GET|POST|PUT|PATCH|MERGE|DELETE)\s+(\S+)\s+HTTP\/1\.1/gim)) { const last = mm[2].split('?')[0].split('/').map((x) => x.replace(/\(.*$/, '')).filter(Boolean); if (last.some((x) => PAY_DANGER_NAME.test(x))) return { why: 'danger-op:' + nm(last.join('/')), quiet: false }; }
+  for (const mm of body.matchAll(/"(StatusID|Status|Action|ActionID|Operation|Process|Mode)"\s*:\s*"([^"]{0,40})"/g)) if (PAY_DANGER_VAL.test(mm[2])) return { why: 'danger-val:' + mm[1], quiet: false };
+  if (odata && /\$batch$/i.test(path) === false && /FormBundles/i.test(path) && !/"StatusID"\s*:\s*"DRAFT"/i.test(body) && m !== 'DELETE') return { why: 'bundle-no-draft', quiet: false };
+  return { why: '', quiet: false };
 }

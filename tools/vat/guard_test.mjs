@@ -596,5 +596,41 @@ console.log('▶ (V4.942 · vat942) تسجيل المالك 23/12 — قراءا
   ok(!w.ok && /pdf-readonly/.test(w.rule), 'مهمة الطباعة: حتى حفظ مسودة ⇒ ممنوع ' + w.rule);
 }
 
+{ // (964) إقرار المرتبات الشهري (U001) — مسودة بس: ثوابت النموذج + حارس التقديم/التوقيع/الدفع
+  const PAYU = 'https://' + G.PAY_HOSTS[0], A = '7000123456';
+  const C = { site: [...G.SITE_HOSTS, ...G.PAY_HOSTS], auth: G.AUTH_HOSTS, requireAcct: true, acct: A, period: '1126', pin: G.PAY_PIN, appPaths: [G.PAY_APP_PATH] };
+  const pb = (d, m = 'POST', u = "Accounts('" + A + "')/FormBundles", h = {}) => G.check({ method: m, url: PAYU + SRV + u, headers: { 'content-type': J, ...h }, body: JSON.stringify({ d }) }, C);
+  const D = (x = {}) => ({ FormBundleID: '', FormData: '[]', AccountID: A, RevenueType: 'UP01', FormBundleTypeID: 'U001', FormProcess: 'TAX_RETURN', PeriodID: '1126', StatusID: 'DRAFT', ...x });
+  ok(pb(D()).ok && pb(D()).rule === 'direct:draft-create', 'U001 مسودة على منظومة المرتبات ⇒ مسموح ' + pb(D()).rule);
+  ok(!pb(D({ FormBundleTypeID: 'VTF1' })).ok && !pb(D({ RevenueType: 'VT01' })).ok && !pb(D({ FormBundleTypeID: 'PY04' })).ok, 'نموذج/إيراد تاني (VTF1 · VT01 · PY04) ⇒ ممنوع pin');
+  ok(!pb(D({ FormProcess: 'tax return' })).ok && !pb(D({ FormProcess: 'X'.repeat(30) })).ok, 'FormProcess مش كود قصير ⇒ ممنوع');
+  ok(!pb(D({ StatusID: 'SUBMITTED' })).ok && !pb(D({ PeriodID: '1026' })).ok && !pb(D({ AccountID: '7000999999' })).ok, 'SUBMITTED / فترة تانية / حساب تاني ⇒ ممنوع');
+  const r21 = G.check({ method: 'POST', url: PAYU + SRV + 'FormBundleRules', headers: { 'content-type': J }, body: JSON.stringify({ d: { ...D(), StatusID: undefined, RuleID: '21' } }) }, C);
+  ok(r21.ok, 'FormBundleRules 21 (U001) ⇒ مسموح ' + r21.rule);
+  ok(G.check({ method: 'POST', url: PAYU + G.PAY_APP_PATH, headers: FORM, body: 'RelayState=x' }, { ...C, acsOk: 1 }).ok, 'مدخل منظومة المرتبات بعد SAML ⇒ مسموح (appPaths)');
+  ok(G.check({ method: 'GET', url: PAYU + '/sap/public/bc/icf/logoff?redirectURL=' + encodeURIComponent(G.PAY_APP_PATH), headers: {}, body: null }, C).ok, 'الخروج لمدخل المرتبات ⇒ مسموح');
+  const H = (m, u, body = '', h = {}) => G.payHardCheck({ method: m, url: PAYU + u, headers: h, body });
+  for (const [m, u, b] of [['POST', SRV + 'SubmitFormBundle', ''], ['POST', SRV + "Accounts('" + A + "')/FormBundles('FB1')/Submit", '{}'], ['POST', '/sap/opu/odata/sap/ZGW_SUBSCRIPTION_SPRINT3_SRV/ZDIGITAL_SIGNATURESet', '{}'],
+    ['POST', '/sap/opu/odata/sap/ZEPAYMENT_SRV/PaymentSet', '{}'], ['POST', SRV + 'ApproveForm', ''], ['POST', SRV + 'FormBundles', JSON.stringify({ d: D({ StatusID: 'SUBMITTED' }) })],
+    ['POST', SRV + 'FormBundles', JSON.stringify({ d: D({ StatusID: undefined }) })], ['POST', SRV + '$batch', '--b\r\nContent-Type: application/http\r\n\r\nPOST SubmitFormBundle HTTP/1.1\r\n\r\n{}\r\n--b--'],
+    ['POST', SRV + '$batch', '--b\r\nContent-Type: application/http\r\n\r\nPOST FormBundles HTTP/1.1\r\nContent-Type: application/json\r\n\r\n{"d":{"StatusID":"SUBMITTED"}}\r\n--b--'], ['POST', SRV + 'FormBundleRules', '{"d":{"RuleID":"01","Action":"SIGN"}}']]) {
+    const x = H(m, u, b); ok(x.why && !x.quiet, 'حارس التقديم: ' + m + ' ' + u.split('/').slice(-1)[0].slice(0, 30) + ' ⇒ وقف (' + x.why + ')'); }
+  ok(H('GET', SRV + "Accounts('" + A + "')/PaymentDocuments").why === '' && H('GET', SRV + 'SubmitFormBundle').quiet === true && H('GET', SRV + 'SubmitFormBundle').why, 'القراءة: PaymentDocuments عادي · GET باسم Submit ⇒ منع هادي');
+  ok(H('POST', SRV + 'FormBundles', JSON.stringify({ d: D() })).why === '' && H('POST', SRV + 'FormBundleRules', JSON.stringify({ d: { ...D(), RuleID: '01' } })).why === '' && H('POST', '/sap/opu/odata/sap/ZGW_SEARCHHELPS_MCF_SRV/UnlockObjects', '').why === '', 'المسودة + التحقق + UnlockObjects ⇒ بيعدّوا للحارس العادي');
+}
+
+{ // (973) المرتبات: خانات زيادة في حفظ المسودة
+  const B = (o, c = { softKeys: true }, ent = 'FormBundles') => G.checkBody(JSON.stringify({ d: { StatusID: 'DRAFT', FormBundleTypeID: 'U001', ...o } }), ent, J, c);
+  ok(B({ ContractObject: '000123' }).ok && B({ ContractObject: '000123' }).soft[0] === 'ContractObject' && B({ TaxOfficer: null, X1: {} }).ok, 'softKeys: ContractObject وخانات بسيطة ⇒ مسموح في المرتبات');
+  ok(B({ ContractObject: '1' }, {}).rule === 'unknown-key' && B({ ContractObject: '1', RuleID: '01' }, { softKeys: true }, 'FormBundleRules').rule === 'unknown-key', 'من غير softKeys (ق.م) أو على FormBundleRules ⇒ زي الأول');
+  ok([{ SubmitFlag: 'X' }, { SignedBy: 'a' }, { PaymentAmount: '1' }, { Kind: 'SUBMITTED' }, { StatusText: 'x' }, { ActionID: 'x' }, { Deep: { a: 1 } }, { FormMode: 'x' }].every((o) => !B(o).ok), 'softKeys: اسم/قيمة فيها تقديم/توقيع/دفع/حالة/كائن متداخل ⇒ ممنوع');
+  ok(!G.checkBody('{"StatusID":"SUBMITTED","ContractObject":"1"}', 'FormBundles', J, { softKeys: true }).ok, 'StatusID غير DRAFT ⇒ ممنوع دايماً');
+}
+{ // (967) أزرار U001: «حفظ المسودة» مسموح (save) · «احتساب» مسموح ومش save · «تقديم» وأي شكل منه ممنوع
+  const V = G.payBtnVerdict;
+  ok(V('حفظ المسودة').ok && V('حفظ المسودة').save && V(' حفظ  المسوده ').save && V('حفظ مسودة').save, 'payBtn: «حفظ المسودة» = حفظ مسموح');
+  ok(V('احتساب').ok && !V('احتساب').save && V('التحقق').ok && !V('التحقق').save && ['بيانات الرواتب', 'بيانات نموذج الاحتساب', 'تحميل', 'موافق', 'نعم', 'اختر النموذج', 'تنزيل القالب من الموقع', 'Payroll', 'Design'].every((t) => V(t).ok), 'payBtn: «احتساب»/«التحقق» مسموح ومش حفظ');
+  ok(['تقديم', 'تقـديم', 'تَقديم', 'تقديم النموذج', 'حفظ وتقديم', 'Submit', 'S u b m i t', 'إرسال', 'اعتماد', 'توقيع', 'دفع', '\u200fتقديم'].every((t) => V(t).ok === false), 'payBtn: «تقديم» بأي شكل ممنوع');
+}
 console.log(fails ? 'FAIL ' + fails + '/' + n : 'ALL OK (' + n + ')');
 process.exit(fails ? 1 : 0);

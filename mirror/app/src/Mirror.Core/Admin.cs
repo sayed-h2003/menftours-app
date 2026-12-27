@@ -21,7 +21,7 @@ public interface IMirrorHost
     Task<string?> CheckAsync();
     /// <summary>إيقاف ثم تشغيل الخدمات — بعد ما الرد يطلع (البوابة نفسها بتتقفل).</summary>
     void RestartServices();
-    /// <summary>اختصارات سطح المكتب: عددها (2 = تمام).</summary>
+    /// <summary>أيقونة سطح المكتب: عددها (Shortcuts.Count = تمام).</summary>
     int CreateShortcuts();
     void SetAutoStart(bool on);
     bool AutoStartOn { get; }
@@ -31,6 +31,10 @@ public interface IMirrorHost
     /// <summary>بعد التأكيد: القاعدة المسترجعة تبقى هي الحالية.</summary>
     Task<(bool ok, string msg)> RestoreApplyAsync();
     bool Busy { get; }
+    /// <summary>(0.4.0) افتح لوحة نسخة الويندوز فوق البرنامج.</summary>
+    void ShowPanel() { }
+    /// <summary>(0.4.0) «تحديث النسخة»: apply=false فحص بس · true تنزيل وتبديل وإعادة فتح (الرد بيطلع قبل القفل).</summary>
+    Task<(bool ok, bool newer, string msg)> AppUpdateAsync(bool apply) => Task.FromResult((false, false, "التحديث متاح من برنامج ويندوز فقط."));
     /// <summary>(0.3.7) محرك التحويل المحلي (WebView2 مخفي في Mirror.App) موجود؟ الافتراضي لأ ⇒ Mirror.Host (لينكس) بيرد 503 «غير متاح خارج ويندوز» (Render.cs).</summary>
     bool CanRender => false;
     /// <summary>(0.3.7) يفتح docUrl (المستند من البوابة نفسها، لمرة واحدة) ويرجّع بايتات PDF أو PNG حسب job.As — null/استثناء/إلغاء = تعذّر.</summary>
@@ -98,7 +102,9 @@ public sealed class AdminApi
             case "backup": { _log("الإعدادات من داخل البرنامج: نسخة احتياطية الآن"); var (ok, msg) = await _host.BackupNowAsync(); await Json(res, 200, new { ok, msg = ok ? "تمت النسخة: " + Scrub(msg) : Scrub(msg) }); return; }
             case "check": { if (_host.Busy) { await Json(res, 200, new { ok = false, msg = "المزامنة تعمل الآن — انتظر حتى تنتهي." }); return; } var r = await _host.CheckAsync(); await Json(res, 200, new { ok = r != null, msg = r ?? "الفحص يحتاج اتصالاً بالسحابة وخدمات تعمل." }); return; }
             case "restart": _log("الإعدادات من داخل البرنامج: إعادة تشغيل الخدمات"); await Json(res, 200, new { ok = true, msg = "جارٍ إعادة تشغيل الخدمات — الصفحة ستعود خلال لحظات." }); _host.RestartServices(); return;
-            case "shortcuts": { var n = _host.CreateShortcuts(); if (n == 2) { _cfg.ShortcutsMade = true; _cfg.Save(); } await Json(res, 200, new { ok = n == 2, n, msg = n == 2 ? "تم إنشاء اختصارَي سطح المكتب («Smart Manager» للتشغيل، «إعدادات Smart Manager» للوحة الحالة)." : "تعذّر إنشاء الاختصارات — راجع السجل." }); return; }
+            case "shortcuts": { var n = _host.CreateShortcuts(); var ok = n == Shortcuts.Count; if (ok) { _cfg.ShortcutsMade = true; _cfg.Save(); } await Json(res, 200, new { ok, n, msg = ok ? "تم إنشاء أيقونة «Smart Manager» على سطح المكتب." : "تعذّر إنشاء الأيقونة — راجع السجل." }); return; }
+            case "panel": _host.ShowPanel(); await Json(res, 200, new { ok = true, msg = "فُتحت لوحة نسخة الويندوز." }); return;
+            case "appupdate/check": case "appupdate/run": { var run = op.EndsWith("run", StringComparison.Ordinal); if (run) _log("الإعدادات من داخل البرنامج: تحديث النسخة"); var (ok, newer, msg) = await _host.AppUpdateAsync(run); await Json(res, 200, new { ok, newer, msg = Scrub(msg) }); return; }
             case "autostart": { var on = b.ValueKind == JsonValueKind.Object && b.TryGetProperty("on", out var o) && o.ValueKind == JsonValueKind.True; _cfg.AutoStart = on; _cfg.Save(); _host.SetAutoStart(on); await Json(res, 200, new { ok = true, on = _host.AutoStartOn }); return; }
             case "restore": await Restore(res, b); return;
             case "restore/apply": await RestoreApply(res, b); return;

@@ -9,7 +9,7 @@ public sealed class AdminTests : IAsyncLifetime
 {
     sealed class FakeHost : IMirrorHost
     {
-        public readonly List<string> Calls = new(); public bool Busy { get; set; } public bool AutoStartOn { get; private set; } = true; public int Shortcuts = 2; public bool PreviewOk = true;
+        public readonly List<string> Calls = new(); public bool Busy { get; set; } public bool AutoStartOn { get; private set; } = true; public int Shortcuts = 1; public void ShowPanel() => Calls.Add("panel"); public Task<(bool ok, bool newer, string msg)> AppUpdateAsync(bool apply) { Calls.Add("appupdate:" + apply); return Task.FromResult((true, true, "متاح 0.5.0")); } public bool PreviewOk = true;
         public void SyncNow() => Calls.Add("sync");
         public Task<(bool ok, string msg)> BackupNowAsync() { Calls.Add("backup"); return Task.FromResult((true, "smp_2026-12-25.dump · 3.0 MB")); }
         public Task<string?> CheckAsync() { Calls.Add("check"); return Task.FromResult<string?>("كل الجداول متطابقة ✓"); }
@@ -156,5 +156,13 @@ public sealed class AdminTests : IAsyncLifetime
         Assert.False((await J(await Call("POST", "ops/bridge/install", Tok("admin"), new { version = "2.321.0", sha256 = "", token = "x" }))).GetProperty("ok").GetBoolean());
         Assert.False((await J(await Call("POST", "ops/nope", Tok("admin")))).GetProperty("ok").GetBoolean());
         Assert.Contains(_log, l => l.Contains("عامل العمليات اتفتح")); Assert.DoesNotContain(_log, l => l.Contains(svc[..30]));
+    }
+    [Fact]
+    public async Task PanelAndAppUpdateAreAdminOnly()
+    {
+        foreach (var op in new[] { "panel", "appupdate/check", "appupdate/run" }) { Assert.Equal(HttpStatusCode.Forbidden, (await Call("POST", op, Tok("umrah"))).StatusCode); Assert.Equal(HttpStatusCode.Unauthorized, (await Call("POST", op, null)).StatusCode); Assert.Equal(HttpStatusCode.Forbidden, (await Call("POST", op, Tok("admin"), csrf: false)).StatusCode); }
+        Assert.Empty(_host.Calls); var t = Tok("admin");
+        Assert.True((await J(await Call("POST", "panel", t))).GetProperty("ok").GetBoolean()); var c = await J(await Call("POST", "appupdate/check", t)); Assert.True(c.GetProperty("newer").GetBoolean()); await Call("POST", "appupdate/run", t);
+        Assert.Equal(new[] { "panel", "appupdate:False", "appupdate:True" }, _host.Calls);
     }
 }

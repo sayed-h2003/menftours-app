@@ -50,14 +50,14 @@ async function exitApp(tag) { await ui.click('خروج'); await sleep(1500); awa
   await ui.fill('pw', PW); await ui.shot('03-first-run-filled'); await ui.click('ابدأ');
   await waitLog(/التجهيز خلص/, 60); await waitLog(/Postgres شغال على/, 180); await sleep(1500); await ui.shot('04-first-sync');
   await waitLog(/أول مزامنة خلصت/, 600); ok('أول تشغيل: initdb + البنية + أول مزامنة', true, (/بذرة المخطط.*/.exec(readLog()) || [''])[0]);
-  if (process.platform === 'win32') {   // (0.3.4) بعد أول مزامنة: اختصارين على سطح المكتب — «Smart Manager» (--app) و«إعدادات Smart Manager»
-    await waitLog(/اختصارات سطح المكتب/, 60); const desk = path.join(process.env.USERPROFILE || '', 'Desktop'), lnks = ['Smart Manager.lnk', 'إعدادات Smart Manager.lnk'].map(f => fs.existsSync(path.join(desk, f)));
-    ok('اختصارات سطح المكتب (البرنامج + الإعدادات)', lnks.every(Boolean), lnks.join(','));
+  if (process.platform === 'win32') {   // (0.4.0) بعد أول مزامنة: أيقونة واحدة «Smart Manager» (--app)
+    await waitLog(/أيقونة سطح المكتب اتعملت/, 60); const desk = path.join(process.env.USERPROFILE || '', 'Desktop'), lnks = ['Smart Manager.lnk', 'إعدادات Smart Manager.lnk'].map(f => fs.existsSync(path.join(desk, f)));
+    ok('أيقونة واحدة على سطح المكتب (مفيش أيقونة إعدادات)', lnks[0] && !lnks[1], lnks.join(','));
     // WScript.Shell بيقرأ الاختصار بـ ANSI (العربي بيبقى ?) ⇒ Shell.Application (Unicode) لكل .lnk على سطح المكتب، والنتيجة JSON بـ base64
     const ps1 = path.join(shots, 'lnk.ps1'); fs.writeFileSync(ps1, "$sh = New-Object -ComObject Shell.Application; $ns = $sh.NameSpace('" + desk.replace(/'/g, "''") + "'); $o = @(); foreach ($it in @($ns.Items())) { if ($it.IsLink) { $l = $it.GetLink; $ip = ''; $null = $l.GetIconLocation([ref]$ip); $o += @{ f = [string]$it.Name; t = [string]$l.Path; a = [string]$l.Arguments; i = $ip } } }; [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -Compress -InputObject @($o))))", 'utf8');
     const r = spawnSync('pwsh', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ps1], { encoding: 'utf8' }); let arr = []; try { arr = JSON.parse(Buffer.from((r.stdout || '').trim(), 'base64').toString('utf8')); } catch { }
-    const byName = (n) => arr.find(x => x.f === n || x.f === n.replace(/\.lnk$/, '')) || {}, L1 = byName('Smart Manager.lnk'), L2 = byName('إعدادات Smart Manager.lnk'); const ls = [L1, L2].map(x => (x.t || '') + ' ' + (x.a || '') + ' | ' + (x.i || ''));
-    ok('اختصار Smart Manager ⇒ exe --app · الإعدادات ⇒ exe بأيقونة الترس', /SmartManagerMirror\.exe --app \| .*SmartManagerMirror\.exe/.test(ls[0] || '') && /SmartManagerMirror\.exe  \| .*settings\.ico/.test(ls[1] || ''), ls.join(' // '));
+    const byName = (n) => arr.find(x => x.f === n || x.f === n.replace(/\.lnk$/, '')) || {}, L1 = byName('Smart Manager.lnk'); const ls = [L1].map(x => (x.t || '') + ' ' + (x.a || '') + ' | ' + (x.i || ''));
+    ok('أيقونة Smart Manager ⇒ exe --app', /SmartManagerMirror\.exe --app \| .*SmartManagerMirror\.exe/.test(ls[0] || ''), ls.join(' // '));
   }
   await waitLog(/النسخة اليومية ✓ .*/, 180); await sleep(3000); await ui.shot('05-main-window');
   ok('الواجهة بالمتصفح من البوابة + دخول محلي', ...smoke('browser'));
@@ -105,8 +105,27 @@ async function exitApp(tag) { await ui.click('خروج'); await sleep(1500); awa
     const p3 = await until(p => p.url.startsWith(GW), 60); ok('--app: شاشة الدخول جوه النافذة', await loginVisible(p3, 60), p3 && p3.url); await sleep(1000); await ui.shot('14-app-mode');
     console.log('    لوحة الحالة ظاهرة؟ ' + (await ui.has('سجل التشغيل', 2)) + ' (المفروض False)');
     ui.launch(['--app']); await sleep(5000); const smm = smmProcs(); ok('--app مرتين ⇒ نفس النسخة (عملية واحدة)', smm.length === 1, smm.length + ' عملية');
-    ui.launch([]); ok('أيقونة الإعدادات والبرنامج شغال ⇒ لوحة الحالة', await ui.has('سجل التشغيل', 30)); await sleep(1000); await ui.shot('15-settings-over-app');
+    // (0.4.0) زر اللوحة فوق نافذة البرنامج: مخفي لغير المدير، وبيظهر للمدير وبيفتح اللوحة (بنقلّد الدخول في الصفحة نفسها)
+    if (process.platform === 'win32') {
+      ok('زر اللوحة مخفي قبل دخول المدير', !(await ui.has('لوحة نسخة الويندوز', 5))); const p4 = await pg();
+      await js(p4, "window.__hp=window.hasPermission;window.authToken='x';window.hasPermission=function(p){return p!=='admin'};1"); await sleep(4000); ok('مستخدم عادي ⇒ الزر مخفي', !(await ui.has('لوحة نسخة الويندوز', 5)));
+      await js(p4, "window.hasPermission=function(){return true};1"); ok('المدير ⇒ الزر ظهر', await ui.has('لوحة نسخة الويندوز', 15)); await ui.shot('14b-admin-button');
+      await ui.click('⚙ لوحة نسخة الويندوز'); ok('الزر بيفتح اللوحة من جوه البرنامج', await ui.has('سجل التشغيل', 30)); await sleep(1000); await ui.shot('14c-panel-from-app');
+      await js(p4, "window.hasPermission=window.__hp;window.authToken='';1").catch(() => { });
+    }
+    ui.launch([]); ok('الملف من غير وسائط والبرنامج شغال ⇒ لوحة الحالة', await ui.has('سجل التشغيل', 30)); await sleep(1000); await ui.shot('15-settings-over-app');
     await exitApp('16-exit-app');
+    if (arg('update-src')) {   // (0.4.0) تحديث النسخة فعلاً على ويندوز: نفس البناء متقدّم كإصدار 9.9.9 من سيرفر على الجهاز ⇒ زر اللوحة ⇒ تنزيل/بصمة/تبديل ⇒ إعادة فتح لوحدها وبيانات الجهاز زي ما هي
+      const zip = path.resolve(shots, '..', 'SmartManagerMirror-9.9.9.zip'); const z = spawnSync('tar', ['-a', '-cf', zip, '-C', path.resolve(arg('update-src')), '.'], { encoding: 'utf8' }); ok('ملف التحديث التجريبي', z.status === 0, (z.stderr || '').slice(0, 200));
+      const hash = await new Promise((res, rej) => { const h = crypto.createHash('sha256'); fs.createReadStream(zip).on('data', d => h.update(d)).on('end', () => res(h.digest('hex'))).on('error', rej); }), size = fs.statSync(zip).size;
+      const srv = require('node:http').createServer((q, r) => { if (q.url === '/manifest.json') return r.end(JSON.stringify({ ver: '9.9.9', file: path.basename(zip), size, sha256: hash, pg: 17 })); if (q.url === '/' + path.basename(zip)) { r.writeHead(200, { 'content-length': size }); return fs.createReadStream(zip).pipe(r); } r.writeHead(404).end(); }); await new Promise(r => srv.listen(19955, '127.0.0.1', r)); process.env.SMM_UPDATE_URL = 'http://127.0.0.1:19955/';
+      const keep = ['mirror.json', 'secrets.dat', 'data/pg/PG_VERSION'].map(f => path.join(app, f)), sig = () => keep.map(f => crypto.createHash('md5').update(fs.readFileSync(f)).digest('hex')).join(), s0 = sig(); fs.writeFileSync(path.join(app, 'guide', 'old-marker.txt'), 'x');
+      n = readLog().length; ui.launch(); await waitLog(/البوابة شغالة/, 120, n); await sleep(3000); const n2 = readLog().length;
+      await ui.click('تحديث النسخة'); ok('اللوحة لقت الإصدار الجديد', await ui.has('متاح إصدار 9.9.9', 40)); await ui.shot('17-update-ask'); await ui.msg('yes');
+      await waitLog(/اتبدّلت ✓/, 300, n2); const n3 = readLog().length; await waitLog(/البوابة شغالة/, 180, n3); ok('البرنامج رجع يشتغل لوحده بعد التبديل', smmProcs().length === 1, smmProcs().join(','));
+      ok('الملفات اتبدّلت والسابقة محفوظة', !fs.existsSync(path.join(app, 'guide', 'old-marker.txt')) && fs.existsSync(path.join(app, 'update', 'old', 'guide', 'old-marker.txt')) && fs.existsSync(path.join(app, 'update', 'old', 'SmartManagerMirror.exe')));
+      ok('إعدادات وأسرار وبيانات الجهاز زي ما هي', sig() === s0); ok('الدخول شغال بعد التحديث', ...smoke('after-update')); await ui.shot('18-after-update'); srv.close(); delete process.env.SMM_UPDATE_URL; await exitApp('19-exit-updated');
+    }
   } catch (e) { wvErr = wvErr || e; console.error('✖ (وضع --app) ' + e.message); await ui.shot('99-app-mode').catch(() => { }); try { if (smmProcs().length) await exitApp('99-exit-app'); } catch { } }
   const secret = /eyJ[A-Za-z0-9_-]{10,}\.|mirror123/.exec(readLog()); ok('السجل من غير أسرار', !secret);
   if (wvErr) throw wvErr;

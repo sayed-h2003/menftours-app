@@ -512,15 +512,16 @@ async function msgAttSweep() {
    الإيقاف: p2.pp_tmp=false ⇒ off للزرارين (المتصفح يرجع للنداء المباشر القديم) · p2.pp_gem=false ⇒ off لزرار الذكاء الاصطناعي بس (نداء extractPassportData المباشر القديم). */
 const PP_MIME: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'application/pdf': 'pdf' };
 const PP_EXT_MIME: Record<string, string> = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp', pdf: 'application/pdf' };
+const TXP_PATH_RX = /^\d{13}-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.pdf$/;   // (V4.984 · 881) ملفات مستندات بوابة الممول المؤقتة (vat_return.mjs docPut)
 const PP_PATH_RX = /^u[0-9a-f]{16}\/[a-z0-9]{10,40}\.(jpg|png|webp|pdf)$/;
 async function ppPre(user: string): Promise<string> {
   const h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('pp-tmp:' + user)));
   return 'u' + Array.from(h.slice(0, 8)).map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 const ppObj = (p: string) => `${URL_}/storage/v1/object/pp-tmp/${p.split('/').map(encodeURIComponent).join('/')}`;
-async function ppDel(paths: string[]): Promise<number> {
+async function ppDel(paths: string[], bucket: 'pp-tmp' | 'txp-tmp' = 'pp-tmp'): Promise<number> {
   if (!paths.length) return 0;
-  const r = await fetchT(`${URL_}/storage/v1/object/pp-tmp`, { method: 'DELETE', headers: { Authorization: 'Bearer ' + KEY, apikey: KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ prefixes: paths }) }, 20000);
+  const r = await fetchT(`${URL_}/storage/v1/object/${bucket}`, { method: 'DELETE', headers: { Authorization: 'Bearer ' + KEY, apikey: KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ prefixes: paths }) }, 20000);
   const j = await r.json().catch(() => null);
   if (!r.ok) throw new Error('storage ' + r.status);
   return Array.isArray(j) ? j.length : paths.length;
@@ -565,18 +566,23 @@ async function ppRoute(claims: Record<string, unknown>, q: Record<string, any>) 
   } catch (x) { return json({ ok: false, error: String((x as Error)?.message || x).slice(0, 200) }); }
 }
 // 🧹 (605) تنظيف pp-tmp: أي ملف أقدم من 24 ساعة (القايمة من pp_tmp_orphans) — بتتنادى من pp_tmp_sweep_tick (pg_cron يومي) بس لو فيه ملفات
-async function ppTmpSweep() {
+//    (V4.984 · 881) + txp-tmp (PDF بوابة الممول): أقدم من 6 ساعات (txp_tmp_orphans). كل مخزن بقايمته وشكل اسمه، وفشل واحد ما بيوقفش التاني.
+async function sweepBucket(bucket: 'pp-tmp' | 'txp-tmp', fn: string, rx: RegExp) {
   let n = 0, total = 0;
-  try {
-    for (let round = 0; round < 10; round++) {
-      const names: string[] = ((await db('pp_tmp_orphans', {})) || []).filter((x: unknown) => typeof x === 'string' && PP_PATH_RX.test(x as string));
-      if (!names.length) break; total += names.length;
-      let d = 0; for (let i = 0; i < names.length; i += 100) d += await ppDel(names.slice(i, i + 100));
-      n += d; if (!d) break;
-    }
-    await db('pp_tmp_swept', { p: { res: 'ok', note: `deleted ${n} of ${total}` } }).catch(() => {});
-    return json({ ok: true, n, total });
-  } catch (x) { await db('pp_tmp_swept', { p: { res: 'err', note: String((x as Error)?.message || x).slice(0, 180) } }).catch(() => {}); return json({ ok: false, error: String((x as Error)?.message || x) }, 200); }
+  for (let round = 0; round < 10; round++) {
+    const names: string[] = ((await db(fn, {})) || []).filter((x: unknown) => typeof x === 'string' && rx.test(x as string));
+    if (!names.length) break; total += names.length;
+    let d = 0; for (let i = 0; i < names.length; i += 100) d += await ppDel(names.slice(i, i + 100), bucket);
+    n += d; if (!d) break;
+  }
+  return { n, total };
+}
+async function ppTmpSweep() {
+  const er = (x: unknown) => String((x as Error)?.message || x); let a = { n: 0, total: 0 }, t = { n: 0, total: 0 }; const errs: string[] = [];
+  try { a = await sweepBucket('pp-tmp', 'pp_tmp_orphans', PP_PATH_RX); } catch (x) { errs.push(er(x)); }
+  try { t = await sweepBucket('txp-tmp', 'txp_tmp_orphans', TXP_PATH_RX); } catch (x) { if (!/PGRST202|\(404\)/.test(er(x))) errs.push('txp: ' + er(x)); }   // 404 = ملف 881 لسه ما اتطبقش
+  await db('pp_tmp_swept', { p: errs.length ? { res: 'err', note: errs.join(' · ').slice(0, 180) } : { res: 'ok', note: `deleted ${a.n} of ${a.total}` + (t.total ? ` · txp ${t.n} of ${t.total}` : '') } }).catch(() => {});
+  return errs.length ? json({ ok: false, error: errs.join(' · ') }, 200) : json({ ok: true, n: a.n, total: a.total, txp: t });
 }
 async function botRun(q: string, upd: string, job: string, dry: { cache?: Record<string, string> } | null = null) {
   if (job === 'bkAttSweep') return await bkAttSweep();

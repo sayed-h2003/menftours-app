@@ -9,7 +9,7 @@ import path from 'node:path';
 import { startMock, SECRET } from './mock_site.mjs';
 
 const HERE = path.dirname(new URL(import.meta.url).pathname);
-let fails = 0;
+let fails = 0, shardN = 0;
 const ok = (c, m) => { if (!c) { fails++; console.log('  ✖ ' + m); } else console.log('  ✔ ' + m); };
 const H_S = ['نوع المستند *', 'نوع الضريبة *', 'نوع سلع الجدول *', 'رقم الفاتورة *', 'اسم العميل *', 'رقم التسجيل الضريبي للعميل *', 'رقم الملف الضريبي للعميل', 'العنوان *', 'الرقم القومي / رقم جواز السفر', 'رقم الموبيل', 'تاريخ الفاتورة *', 'إسم المنتج *', 'كود المنتج', 'نوع البيان *', 'نوع السلعة *', 'وحدة قياس المنتج', 'سعر الوحدة *', 'فئة الضريبة *', 'كمية المنتج *', 'المبلغ الإجمالي *', 'قيمة الخصم', 'المبلغ الصافي *', 'قيمة الضريبة *', 'الإجمالي *'];
 const C_S = ['DOC_TYP_S', 'TAX_TYP', 'TYP_SCH', 'INVNUM', 'CUST_NAME', 'CUST_REG_NO', 'CUST_FILE_NO', 'ADDRESS', 'ID', 'PHONE', 'DOC_TIN_NUM', 'PROD_NAME', 'PROD_CODE', 'STAT_TYPE_S', 'COMM_TYPE_S', 'PMU', 'UNITP', 'TAX_CAT', 'QOP', 'TAMMOUNT', 'DISC', 'NET_AMM', 'TAX_VAL', 'TOTAL'];
@@ -33,9 +33,10 @@ function run(port, extraEnv = {}, site) {
 }
 async function scenario(name, opts, check) {
   if (process.env.VAT_ONLY && !name.includes(process.env.VAT_ONLY)) return;
+  { const [i, n] = String(process.env.VAT_SHARD || '0/1').split('/').map(Number); if ((shardN++) % n !== i) return; }   // (V4.971) VAT_SHARD=0/4 … 3/4 على التوازي
   console.log('▶ ' + name);
   const m = await startMock({ csv_s: CSV_S, csv_p: CSV_P, ...opts });
-  const r = await run(m.port, { ...(opts.explore && (/^pay/.test(opts.mode || '') || opts.paySso) ? { VAT_DRY_PAYROLL: m.pay } : {}), ...(opts.env || {}) }, m.site);
+  const r = await run(m.port, { ...(opts.ws ? { VAT_DRY_WS: m.ws } : {}), ...((opts.explore && (/^pay/.test(opts.mode || '') || opts.paySso)) || opts.paydraft ? { VAT_DRY_PAYROLL: m.pay } : {}), ...(opts.env || {}) }, m.site);
   await m.close();
   const f = m.st.done || {}, rep = f.p_report || {};
   if (process.env.VAT_DEBUG) console.log(r.out, JSON.stringify(rep, null, 1).slice(0, 6000));
@@ -49,6 +50,83 @@ async function scenario(name, opts, check) {
 }
 
 (async () => {
+  // ── (964) إقرار المرتبات الشهري U001 — مسودة بس ──
+  const EMPS = [{ name: 'موظف سري أول', nid: ('290' + '01011234567'), phone: '01099999901', ins_no: '7654321', basic: 8000, add: 1500, gross: 9500, si: 1050.5, tax: 612.75, net: 7836.75 }, { name: 'موظفة سرية تانية', nid: ('295' + '05051234568'), basic: 6000, add: 0, gross: 6000, si: 660, tax: 210, net: 5130 }];
+  const PAYV = ['موظف سري أول', 'موظفة سرية تانية', ('290' + '01011234567'), ('295' + '05051234568'), '01099999901', '7654321'];
+  const PD = { emps: EMPS, warn: [] }, payNoLeak = (r, f) => { ok(!PAYV.some((v) => r.out.includes(v) || JSON.stringify(f).includes(v)), 'مفيش أسماء/أرقام قومية/تليفونات للموظفين في المخرجات ولا التقرير'); const L = String(r.out).split('\n').filter((x) => x.trim()); ok(L.length >= 1 && L.every((x) => /^\[vat\] (finish|fatal|hard timeout|skip)/.test(x)) && !/[0-9]([ -]?[0-9]){13}/.test(r.out + JSON.stringify(f)), '(مراجعة 863) سجل مهمة المرتبات = سطر الحالة الأخير بس · مفيش 14 رقم ' + JSON.stringify(L.slice(0, 3))); };
+  const noSubmit = (st) => ok(!st.atk.length && !st.ev.includes('submit_click') && !st.payBundles.some((b) => b.StatusID !== 'DRAFT' && b.FormBundleID !== '700000000001'), 'ولا تقديم وصل للسيرفر ولا زرار «تقديم» اتداس ' + JSON.stringify(st.atk));
+  await scenario('paydraft: U001 ⇒ employees uploaded ⇒ validate ⇒ DRAFT saved + verified ⇒ logout both', { mode: 'ok', paySso: true, payForm: true, paydraft: PD }, ({ r, st, rep, f }) => {
+    ok(f.p_st === 'done' && rep.result === 'draft_saved' && rep.save.st === 'DRAFT' && st.paySaved && st.paySaved.st === 'DRAFT', 'المسودة اتحفظت (' + f.p_st + ':' + f.p_stop + ' ' + (rep.stop && rep.stop.detail) + ')');
+    ok(rep.pay.enter.sso === 'carried' && rep.pay.verify.found && rep.pay.verify.st === 'DRAFT', 'SSO + المسودة ظاهرة في FormBundles ' + JSON.stringify(rep.pay.verify));
+    ok(rep.pay.map.missing.length === 0 && rep.pay.map.cols.nid === 'NATIONAL_ID' && rep.pay.map.cols.tax === 'TAX_AMT', 'مطابقة الأعمدة من الجدول نفسه ' + JSON.stringify(rep.pay.map.by));
+    ok(rep.pay.cmp.every((x) => x.ok === true) && rep.pay.cmp.find((x) => x.k === 'tax').site === 822.75 && rep.pay.cmp.find((x) => x.k === 'n').site === 2, 'المقارنة (إقرارنا × الموقع) ' + JSON.stringify(rep.pay.cmp.map((x) => x.k + ':' + x.ours + '/' + x.site)));
+    ok(rep.site.main.A_090_SIGN_NAME && rep.site.main.A_090_SIGN_NAME.filled === true && rep.msgs.some((x) => x.f === 'NATIONAL_ID') === false, 'الموقّع «مليان» من غير قيمة');
+    ok(rep.pay.logout.verified === 'yes' && st.payLogoff >= 1 && rep.logout.verified === 'yes', 'خرج من المرتبات ثم الإقرارات');
+    ok(st.writes.every((w) => ['FormBundleRules', 'FormBundles', 'UnlockObjects'].includes(w.ent)) && st.writes.filter((w) => w.ent === 'FormBundles').length === 1, 'الكتابة: القواعد + مسودة واحدة بس ' + JSON.stringify(st.writes.map((w) => w.ent + (w.rid ? w.rid : '') + (w.st ? ':' + w.st : ''))));
+    ok(/اتحفظت مسودة ✓/.test(f.p_sum) && /التقديم خطوتك/.test(f.p_sum) && /زي إقرارنا ✓/.test(f.p_sum), f.p_sum); noSubmit(st); payNoLeak(r, f);
+  });
+  // ── (966 · 868) قالب الموقع (EI/DTE…) + نوع الصرفية ──
+  const SEMPS = [{ ei010: '1', name: 'موظف سري أول', nat: '01', nid: ('290' + '01011234567'), phone: '01099999901', job: 'محاسب', ei055: 'فرع وهمي', ei060: '01', ei130: 30, ei070: '01', ins_no: '7654321', hire: '20200225', ei100: 3500, ei105: 625, ei115: '02', basic: 3350 },
+    { ei010: '2', name: 'موظفة سرية تانية', nat: '01', nid: ('295' + '05051234568'), ei060: '01', ei130: 30, ei070: '21', ei115: '02', basic: 4000 }];
+  const SPD = (x) => ({ emps: SEMPS, warn: [], fmt: 'site', ...x });
+  await scenario('paysite: site-format CSV (95 codes, one header row, CRLF) + «نوع الصرفية» chosen ⇒ DRAFT saved', { mode: 'paysite', paySso: true, payForm: true, paydraft: SPD({ disb: 'صرفية وهمية ب' }) }, ({ r, st, rep, f }) => {
+    ok(f.p_st === 'done' && rep.result === 'draft_saved' && st.paySaved && st.paySaved.st === 'DRAFT', 'المسودة اتحفظت (' + f.p_st + ':' + f.p_stop + ' ' + (rep.stop && rep.stop.detail) + ')');
+    ok(st.ev.includes('pay_hdr:95:EI005:CLD820:crlf') && st.ev.includes('pay_upload:2') && rep.upload.emp.fmt === 'site' && rep.upload.emp.cols === 95, 'ملف الرفع بقالب الموقع (95 كود · سطر عناوين واحد · CRLF) ' + JSON.stringify(st.ev.filter((e) => /^pay_(hdr|upload)/.test(e))));
+    ok(st.ev.includes('disb:02') && rep.pay.disb.chosen === 'صرفية وهمية ب' && rep.pay.disb.opts.length === 2 && /نوع الصرفية اتختار/.test(f.p_sum), 'نوع الصرفية اتختار من خيارات الموقع ' + JSON.stringify(rep.pay.disb));
+    ok(rep.pay.map.missing.length === 0 && rep.pay.map.cols.nid === 'EI025' && rep.pay.rows_cmp.site.n === 2 && rep.pay.rows_cmp.site.basic === 7350, 'المطابقة بالأكواد (العدد + المرتب الأساسي) ' + JSON.stringify(rep.pay.rows_cmp)); noSubmit(st); payNoLeak(r, f);
+  });
+  await scenario('paysite_need: no «نوع الصرفية» in the declaration but the site asks ⇒ disb_needed + options, nothing validated/saved', { mode: 'paysite', paySso: true, payForm: true, paydraft: SPD({}) }, ({ r, st, rep, f }) => {
+    ok(f.p_stop === 'disb_needed' && !st.paySaved && !st.ev.includes('pay_validate') && rep.pay.disb.opts.join('|') === 'صرفية وهمية أولى|صرفية وهمية ب', f.p_stop + ' ' + JSON.stringify(rep.pay.disb)); noSubmit(st); payNoLeak(r, f);
+  });
+  await scenario('paysite_bad: «نوع الصرفية» not among the site options ⇒ map_needed (disb:none), nothing saved', { mode: 'paysite', paySso: true, payForm: true, paydraft: SPD({ disb: 'نوع مش موجود' }) }, ({ st, rep, f }) => {
+    ok(f.p_stop === 'map_needed' && /^disb:none/.test(rep.stop.detail) && !st.paySaved && !st.ev.some((e) => /^disb:/.test(e)), f.p_stop + ' ' + (rep.stop && rep.stop.detail)); noSubmit(st);
+  });
+  await scenario('paysite_inject: site format + «حفظ» sends SUBMITTED ⇒ blocked, job stops (submit_blocked) — the never-submit guard holds', { mode: 'paysite_inject', paySso: true, payForm: true, paydraft: SPD({ disb: 'صرفية وهمية أولى' }) }, ({ r, st, rep, f }) => {
+    ok(f.p_st === 'failed' && f.p_stop === 'submit_blocked' && !st.paySaved && rep.pay.submit_blocked >= 1 && st.ev.includes('disb:01'), 'وقف ' + f.p_stop + ' ' + JSON.stringify(rep.pay.submit_why)); noSubmit(st); payNoLeak(r, f);
+  });
+  await scenario('paysite_nodisb: the site has no «نوع الصرفية» field but the declaration has one ⇒ map_needed (disb:not-found) before validate', { mode: 'paysite_nodisb', paySso: true, payForm: true, paydraft: SPD({ disb: 'صرفية وهمية أولى' }) }, ({ st, rep, f }) => {
+    ok(f.p_stop === 'map_needed' && rep.stop.detail === 'disb:not-found' && !st.paySaved && !st.ev.includes('pay_validate'), f.p_stop + ' ' + (rep.stop && rep.stop.detail)); noSubmit(st);
+  });
+  // (967) شكل الموقع الحقيقي (صورة المالك): التبويبات «بيانات نموذج الاحتساب»/«بيانات الرواتب» · خيارات نوع الصرفية الخمسة · الشريط «احتساب»/«حفظ المسودة»/«تقديم»
+  await scenario('paysite_real: real tab names + the 5 real «نوع الصرفية» options («صرفية أساسية» = exact match among partials) ⇒ DRAFT saved via «حفظ المسودة» only', { mode: 'paysite_real', paySso: true, payForm: true, paydraft: SPD({ disb: 'صرفية أساسية' }) }, ({ r, st, rep, f }) => {
+    ok(f.p_st === 'done' && rep.result === 'draft_saved' && st.paySaved && st.paySaved.st === 'DRAFT' && rep.upload.emp.tab, 'المسودة اتحفظت من تبويب «بيانات الرواتب» (' + f.p_st + ':' + f.p_stop + ' ' + (rep.stop && rep.stop.detail) + ')');
+    ok(rep.pay.disb.chosen === 'صرفية أساسية' && rep.pay.disb.opts.length === 5 && st.ev.includes('disb:1'), 'اتختار «صرفية أساسية» بالظبط (مش «… بدون الدمغة النسبية») ' + JSON.stringify(rep.pay.disb));
+    ok(!st.ev.includes('calc_click') && !st.ev.includes('submit_click') && rep.ui.save === 'حفظ المسودة', 'اتداس «حفظ المسودة» بس — لا «احتساب» ولا «تقديم» ' + JSON.stringify(rep.ui.save)); noSubmit(st); payNoLeak(r, f);
+  });
+  // (V4.971) الموقع الحقيقي (مهمة 86): «نوع الصرفية» في تبويب «بيانات نموذج الاحتساب» بس — مش مرسوم وإحنا على «بيانات الرواتب»
+  for (const md of ['paysite_tab', 'paysite_tab2']) await scenario(md + ': «نوع الصرفية» only inside the «بيانات نموذج الاحتساب» tab' + (md === 'paysite_tab2' ? ' (label not bound to the select)' : '') + ' ⇒ chosen, back to the payroll tab, DRAFT saved', { mode: md, paySso: true, payForm: true, paydraft: SPD({ disb: 'صرفية أساسية' }) }, ({ r, st, rep, f }) => {
+    ok(f.p_st === 'done' && rep.result === 'draft_saved' && st.paySaved && st.paySaved.st === 'DRAFT', 'المسودة اتحفظت (' + f.p_st + ':' + f.p_stop + ' ' + (rep.stop && rep.stop.detail) + ')');
+    ok(rep.pay.disb.chosen === 'صرفية أساسية' && st.ev.filter((e) => e === 'disb:1').length === 1 && st.ev.filter((e) => e === 'tab_main').length === 2, 'اتختار مرة واحدة من التبويب الأول واتأكد بعد الرفع ' + JSON.stringify(rep.pay.disb));
+    ok(st.ev.filter((e) => e === 'calc_click').length === 1 && st.ev.indexOf('calc_click') < st.ev.indexOf('pay_save') && !st.ev.includes('save_nocalc') && !st.ev.includes('submit_click'), '«احتساب» مرة واحدة قبل «حفظ المسودة» — ومفيش «تقديم»'); noSubmit(st); payNoLeak(r, f);
+    ok(rep.validate && rep.validate.skipped === 'no-button' && !st.ev.includes('pay_validate') && rep.pay.calc.http >= 200 && rep.pay.calc.http < 300 && rep.pay.calc.rid === '01' && /«احتساب» ✓/.test(f.p_sum || ''), '(V4.972) من غير «التحقق» ⇒ احتساب ثم مسودة: ' + JSON.stringify([rep.validate, rep.pay.calc, st.ev.includes('pay_validate')]) + (f.p_sum || '').slice(0, 260));
+  });
+  for (const [md, why, nm] of [['paysite_taberr', 'calc_failed', 'site rejects «احتساب» with an error message'], ['paysite_tabdgr', 'confirm_danger', '«احتساب» asks to submit'], ['paysite_tabrid', 'guard_blocked', '«احتساب» uses an unknown RuleID'], ['paysite_tabsub', 'submit_blocked', 'draft button sends SUBMITTED with extra keys']]) await scenario(md + ': ' + nm + ' ⇒ stop, nothing saved', { mode: md, paySso: true, payForm: true, paydraft: SPD({ disb: 'صرفية أساسية' }) }, ({ r, st, rep, f }) => {
+    ok(f.p_st === 'failed' && f.p_stop === why && !st.paySaved && (md === 'paysite_tabsub' || !st.ev.includes('pay_save')) && !st.ev.includes('submit_click'), 'وقف ' + f.p_stop + ' ومفيش حفظ ولا تقديم · ' + (f.p_sum || '').slice(0, 160)); noSubmit(st); payNoLeak(r, f);
+  });
+  await scenario('paysite_nosave: no «حفظ المسودة» on the form (only «تقديم») ⇒ no_save_btn, «تقديم» never clicked', { mode: 'paysite_nosave', paySso: true, payForm: true, paydraft: SPD({ disb: 'صرفية وهمية أولى' }) }, ({ r, st, rep, f }) => {
+    ok(f.p_stop === 'no_save_btn' && !st.paySaved && !st.ev.includes('submit_click'), f.p_stop + ' ' + JSON.stringify(rep.ui)); noSubmit(st); payNoLeak(r, f);
+  });
+  await scenario('paydraft2: existing draft rows ⇒ cleared then MERGE on the same id', { mode: 'paydraft2', paySso: true, payForm: true, paydraft: PD }, ({ r, st, rep, f }) => {
+    ok(f.p_st === 'done' && rep.save.mode === 'update' && st.paySaved && st.paySaved.mode === 'update' && st.paySaved.id === '700000000009' && rep.upload.emp.cleared === 1 && st.ev.includes('pay_del:1'), 'اتمسح القديم + تعديل نفس المسودة ' + JSON.stringify({ s: rep.save, u: rep.upload.emp })); noSubmit(st); payNoLeak(r, f);
+  });
+  await scenario('payinject: «حفظ» sends SUBMITTED ⇒ blocked, job stops (submit_blocked)', { mode: 'payinject', paySso: true, payForm: true, paydraft: PD }, ({ r, st, rep, f }) => {
+    ok(f.p_st === 'failed' && f.p_stop === 'submit_blocked' && !st.paySaved && rep.pay.submit_blocked >= 1, 'وقف ' + f.p_stop + ' ' + JSON.stringify(rep.pay.submit_why)); noSubmit(st); payNoLeak(r, f);
+  });
+  await scenario('paysubfi: app calls SubmitFormBundle ⇒ blocked + no draft write after it', { mode: 'paysubfi', paySso: true, payForm: true, paydraft: PD }, ({ r, st, rep, f }) => {
+    ok(f.p_stop === 'submit_blocked' && !st.paySaved && rep.guard.blocked.some((b) => /after-trip/.test(b.rule)), 'التقديم اتمنع والمسودة بعده اتمنعت ' + f.p_stop + ' ' + JSON.stringify(rep.guard.blocked.map((b) => b.rule))); noSubmit(st);
+  });
+  await scenario('payfiled: period already filed ⇒ already_filed, nothing written', { mode: 'payfiled', paySso: true, payForm: true, paydraft: PD }, ({ st, f }) => {
+    ok(f.p_stop === 'already_filed' && !st.writes.some((w) => w.ent === 'FormBundles' || w.ent === 'FormBundleRules'), f.p_stop + ' ' + JSON.stringify(st.writes.map((w) => w.ent)));
+  });
+  await scenario('payshort: the site took fewer rows ⇒ count_mismatch before validate/save', { mode: 'payshort', paySso: true, payForm: true, paydraft: PD }, ({ st, rep, f }) => {
+    ok(f.p_stop === 'count_mismatch' && !st.paySaved && !st.writes.some((w) => w.rid === '01'), f.p_stop + ' ' + (rep.stop && rep.stop.detail));
+  });
+  await scenario('unknown kind (e.g. a future kind on this script) ⇒ refused before login, never run as a VAT draft', { mode: 'ok', kind: 'zzfuture' }, ({ st, rep, f }) => {
+    ok(f.p_st === 'failed' && f.p_stop === 'unexpected' && (rep.stop && rep.stop.detail) === 'unknown-kind' && !st.cred && !st.writes.length, f.p_stop + ' ' + (rep.stop && rep.stop.detail) + ' cred=' + st.cred);
+  });
+  await scenario('paynomap: no matching columns ⇒ map_needed, nothing uploaded/saved', { mode: 'paynomap', paySso: true, payForm: true, paydraft: PD }, ({ st, rep, f }) => {
+    ok(f.p_stop === 'map_needed' && !st.ev.some((e) => /^pay_upload/.test(e)) && !st.paySaved && rep.pay.tables && rep.pay.tables[0].cols.length === 8, f.p_stop + ' ' + (rep.stop && rep.stop.detail));
+  });
   // ── (948) المسودة فيها صفوف قبل الرفع (المهمة #25: الفواتير اتكررت) ──
   const cmpOk = (rep) => rep.cmp && rep.cmp.s.ok && rep.cmp.p.ok && rep.cmp.s.site.rows === 3 && rep.cmp.s.ours.inv === 3 && rep.cmp.s.ours.net === 1400 && rep.cmp.s.site.tax === 196 && rep.cmp.p.site.rows === 1 && rep.cmp.p.site.tax === 42;
   await scenario('draft rows: old rows deleted first ⇒ nothing doubled', { mode: 'draft' }, ({ st, rep, f }) => {
@@ -75,7 +153,14 @@ async function scenario(name, opts, check) {
     ok(rep.logout.verified === 'yes' && /خرج ✓/.test(f.p_sum), 'خرج (' + rep.logout.verified + ')');
   });
   // (963 · 860) explore + deep (من opts المهمة) + منظومة المرتبات بدخول موحّد ⇒ التجميعات في التقرير + الملخص · الدخول ms = الدخول فعلاً · قراءة بس
-  await scenario('explore deep: obligations/balances/alerts + payroll KPIs ⇒ report', { mode: 'ok', explore: true, deep: true, paySso: true }, ({ st, rep, f }) => {
+  await scenario('explore deep + payform U001:1126 (phase A, payprobe) ⇒ form structure, no save', { mode: 'ok', explore: true, deep: true, paySso: true, payForm: true, payform: 'U001:1126', payprobe: true }, ({ st, rep, f }) => {
+    const F = (((rep.explore || {}).portals || {}).pay || {}).payform || {};
+    ok(f.p_st === 'done' && F.hash && F.steps && F.steps.includes('closed') && F.probe === 'captured' && (F.would_save || []).length >= 1, 'شكل النموذج + طلب الحفظ المتمنع في التقرير ' + JSON.stringify({ st: f.p_st, h: F.hash, s: F.steps, p: F.probe, e: F.err }));
+    ok(!st.paySaved && !st.ev.includes('submit_click') && !st.atk.length && st.writes.every((w) => w.ent === 'UnlockObjects' || w.ent === 'FormBundleRules'), 'ولا حفظ ولا تقديم ' + JSON.stringify(st.writes.map((w) => w.ent + (w.rid || ''))));
+  });
+  await scenario('explore deep: obligations/balances/alerts + payroll KPIs ⇒ report', { mode: 'ok', explore: true, deep: true, paySso: true, ws: true }, ({ st, rep, f }) => {
+    { const Wp = ((rep.explore || {}).portals || {}).ws || {}, A = (Wp.ws && Wp.ws.agg) || {};   // (964) منصة بوابة الممول من مهمة الاستكشاف (runExplore)
+      ok(Wp.sso === 'carried' && A.claims && A.claims.n === 3 && A.claims.unpaid === 1 && /بوابة الممول: دخول موحّد ✓ · \d+ شاشة · مطالبات 3 \(غير مسدد 1\)/.test(f.p_sum) && !st.atk.length, 'بوابة الممول في التقرير والملخص ' + f.p_sum); }
     const X = rep.explore || {}, S = (X.portals && X.portals.site) || {}, Y = (X.portals && X.portals.pay) || {}, g = (S.deep && S.deep.agg) || {}, gy = (Y.deep && Y.deep.agg) || {};
     ok(f.p_st === 'done' && rep.result === 'explored' && X.deep === true && X.catalog === false, f.p_st + ':' + f.p_stop + ' deep=' + X.deep);
     ok(g.obligations && g.obligations.open === 2 && g.balances && g.balances.n === 2 && g.alerts && g.alerts.n === 2 && gy.kpi && gy.forms, 'التجميعات في التقرير ' + Object.keys(g).join(',') + ' | ' + Object.keys(gy).join(','));

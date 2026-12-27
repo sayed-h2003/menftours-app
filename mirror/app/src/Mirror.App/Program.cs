@@ -22,6 +22,8 @@ static class Program
     {
         // (0.3.4) أوضاع التشغيل: من غير وسائط = الإعدادات/لوحة الحالة · --tray = مع ويندوز جنب الساعة · --app = نافذة البرنامج مباشرة (أيقونة سطح المكتب لكل المستخدمين)
         var mode = LaunchArgs.Parse(args); bool quiet = mode != LaunchMode.Settings;
+        // (0.4.0) بعد «تحديث النسخة»: النسخة القديمة لسه بتقفل ⇒ نستناها قبل قفل النسخة الواحدة
+        if (AppUpdater.WaitPid(args) is > 0 and var oldPid) { try { using var op = System.Diagnostics.Process.GetProcessById(oldPid); op.WaitForExit(90000); } catch { } }
         using var mx = new Mutex(true, "SmartManagerMirror.Single", out var first);
         if (!first) { if (mode != LaunchMode.Tray) { try { using var ev = EventWaitHandle.OpenExisting(mode == LaunchMode.App ? AppEvent : ShowEvent); ev.Set(); } catch { } } return; }
         // التواريخ في أسماء الملفات والسجل ميلادي دايماً مهما كانت لغة ويندوز (بعض الإعدادات العربي تقويمها هجري)
@@ -40,7 +42,7 @@ static class Program
         {
             // التجهيز (الرابط + مستخدم المزامنة) بيتعمل مرة واحدة من أيقونة الإعدادات — من غيره نافذة البرنامج مفيش وراها بيانات
             string? problem; try { var sec = LocalSecrets.LoadOrCreate(Path.Combine(cfg.BaseDir, "secrets.dat"), new Dpapi(), _ => { }); problem = LaunchArgs.SetupProblem(cfg, CloudSync.Configured(cfg, sec)); } catch (Exception e) { problem = LaunchArgs.SetupProblem(cfg, false) + "\n\n(" + e.Message + ")"; }
-            if (problem != null) { MessageBox.Show(problem, Theme.Name, MessageBoxButtons.OK, MessageBoxIcon.Information, MessageBoxDefaultButton.Button1, MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign); return; }
+            if (problem != null) { MessageBox.Show(problem, Theme.Name, MessageBoxButtons.OK, MessageBoxIcon.Information, MessageBoxDefaultButton.Button1, MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign); mode = LaunchMode.Settings; quiet = false; }
         }
         Application.Run(new MainForm(cfg, quiet, mode == LaunchMode.App));
     }
@@ -92,22 +94,15 @@ sealed class WshShortcutWriter : IShortcutWriter
         }
         finally { try { System.Runtime.InteropServices.Marshal.ReleaseComObject(link); } catch { } }
     }
-    /// <summary>الاختصارين على سطح مكتب مستخدم ويندوز الحالي؛ أيقونة الترس بتتكتب جنب البرنامج من المورد المضمّن.</summary>
+    /// <summary>أيقونة البرنامج على سطح مكتب مستخدم ويندوز الحالي (0.4.0: واحدة بس).</summary>
     public static int CreateDesktop(MirrorConfig cfg, Action<string> log)
     {
         var exe = Environment.ProcessPath ?? Application.ExecutablePath;
         var desk = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
         if (string.IsNullOrEmpty(desk)) { log("اختصارات سطح المكتب: مفيش فولدر سطح مكتب للمستخدم ده"); return 0; }
-        string? ico = null;
-        try
-        {
-            var path = Path.Combine(AppContext.BaseDirectory, Shortcuts.SettingsIconFile);
-            using var src = typeof(Program).Assembly.GetManifestResourceStream("settings.ico");
-            if (src != null) { var ms = new MemoryStream(); src.CopyTo(ms); var bytes = ms.ToArray(); if (!File.Exists(path) || new FileInfo(path).Length != bytes.Length) File.WriteAllBytes(path, bytes); ico = path; }
-        }
-        catch (Exception e) { log("أيقونة الإعدادات: " + e.Message); }
-        var n = Shortcuts.Create(new WshShortcutWriter(), exe, desk, ico, log);
-        log(n == 2 ? "اختصارات سطح المكتب اتعملت ✓ («" + Shortcuts.AppName + "» للتشغيل · «" + Shortcuts.SettingsName + "» للإعدادات)" : "اختصارات سطح المكتب: " + n + " من 2");
+        var n = Shortcuts.Create(new WshShortcutWriter(), exe, desk, log); var ok = n == Shortcuts.Count;
+        if (ok && Shortcuts.DropOldSettings(desk)) log("أيقونة «" + Shortcuts.SettingsName + "» القديمة اتشالت — اللوحة بقت من جوه البرنامج (للمدير)");
+        log(ok ? "أيقونة سطح المكتب اتعملت ✓ («" + Shortcuts.AppName + "»)" : "أيقونة سطح المكتب ما اتعملتش");
         return n;
     }
 }
@@ -269,7 +264,7 @@ sealed class MainForm : Form, IMirrorHost
     readonly System.Windows.Forms.Timer _t = new() { Interval = 5000 };
     readonly System.Windows.Forms.Timer _verTimer = new() { Interval = 10 * 60 * 1000 };   // فحص إصدار السحابة مقابل الواجهة المحلية كل 10 دقايق
     readonly PostgresService _pg; readonly PostgrestService _pr; readonly OnlineMonitor _online; Gateway? _gw; Scheduler? _sched; readonly GatewayState _state = new();
-    readonly Button _bStart, _bStop, _bOpen; readonly string _logPath; AppWindow? _appWin; EventWaitHandle? _showEv, _appEv;
+    readonly Button _bStart, _bStop, _bOpen, _bUpd; readonly string _logPath; AppWindow? _appWin; EventWaitHandle? _showEv, _appEv;
     RenderEngine? _render; readonly bool _canRender = RenderEngine.Supported(); readonly object _rlk = new();   // (0.3.7) محرك التحويل المحلي (RenderEngine.cs) — بيتعمل عند أول طلب
 
     public MainForm(MirrorConfig cfg, bool startHidden, bool appMode = false)
@@ -304,7 +299,8 @@ sealed class MainForm : Form, IMirrorHost
         btns.Controls.Add(Theme.Btn("نسخة احتياطية الآن", BtnKind.Secondary, () => _ = RunBackupAsync(true), 150));
         btns.Controls.Add(Theme.Btn("استرجاع نسخة…", BtnKind.Secondary, () => _ = RestoreAsync(), 120));
         btns.Controls.Add(Theme.Btn("الإعدادات", BtnKind.Secondary, () => { using var f = new SettingsForm(_cfg, _sec, SaveSecrets); if (f.ShowDialog(this) == DialogResult.OK) { _cfg.Save(); Log("الإعدادات اتحفظت ✓"); Paint2(); } }, 100));
-        btns.Controls.Add(Theme.Btn("اختصارات سطح المكتب", BtnKind.Secondary, () => { var n = WshShortcutWriter.CreateDesktop(_cfg, Log); if (n == 2) { _cfg.ShortcutsMade = true; _cfg.Save(); } Theme.Ask(this, n == 2 ? "اتعمل اختصارين على سطح المكتب:\n\n• «Smart Manager» — يفتح البرنامج مباشرة (لأي مستخدم).\n• «إعدادات Smart Manager» — الشاشة دي.\n\nلو جهاز عليه أكتر من مستخدم ويندوز: اعمل كده من كل حساب، أو انسخ الاختصارين لسطح مكتبه." : "ما قدرناش نعمل الاختصارات — راجع السجل.", "اختصارات سطح المكتب", MessageBoxButtons.OK, n == 2 ? MessageBoxIcon.Information : MessageBoxIcon.Warning); }, 150));
+        btns.Controls.Add(Theme.Btn("أيقونة سطح المكتب", BtnKind.Secondary, () => { var n = WshShortcutWriter.CreateDesktop(_cfg, Log); if (n == Shortcuts.Count) { _cfg.ShortcutsMade = true; _cfg.Save(); } Theme.Ask(this, n == Shortcuts.Count ? "اتعملت أيقونة «Smart Manager» على سطح المكتب — بتفتح البرنامج مباشرة لأي مستخدم.\n\nلوحة نسخة الويندوز بتتفتح من زر «⚙ لوحة نسخة الويندوز» فوق نافذة البرنامج (للمدير بس)." : "ما قدرناش نعمل الأيقونة — راجع السجل.", "اختصارات سطح المكتب", MessageBoxButtons.OK, n == Shortcuts.Count ? MessageBoxIcon.Information : MessageBoxIcon.Warning); }, 150));
+        btns.Controls.Add(_bUpd = Theme.Btn("تحديث النسخة", BtnKind.Secondary, () => _ = PanelUpdateAsync(), 120));
         btns.Controls.Add(Theme.Btn("فولدر النسخ", BtnKind.Secondary, () => { try { Directory.CreateDirectory(_cfg.BackupDirR); System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", "\"" + _cfg.BackupDirR + "\"") { UseShellExecute = true }); } catch { } }, 110));
         btns.Controls.Add(Theme.Btn("خروج", BtnKind.Secondary, () => { if (Theme.Ask(this, "تقفل البرنامج خالص؟\n\nلو قفلته، المزامنة الليلية والنسخة الاحتياطية مش هيشتغلوا لحد ما تفتحه تاني.", "خروج") == DialogResult.Yes) { _quit = true; Close(); } }, 80));
 
@@ -318,7 +314,8 @@ sealed class MainForm : Form, IMirrorHost
 
         _tray = new NotifyIcon { Icon = Theme.TrayIcon, Text = Theme.Name, Visible = true, ContextMenuStrip = new ContextMenuStrip { RightToLeft = RightToLeft.Yes, Font = Theme.Body } };
         _tray.ContextMenuStrip.Items.Add("فتح البرنامج", null, (_, _) => RequestApp());
-        if (!_appMode) _tray.ContextMenuStrip.Items.Add("لوحة الحالة", null, (_, _) => ShowMe());   // وضع --app: المستخدم العادي ما يشوفش الإعدادات (أيقونة الإعدادات بتفتحها لو لزم)
+        // (0.4.0) اللوحة مش في قايمة «جنب الساعة»: بتتفتح من زر المدير فوق نافذة البرنامج. قبل التجهيز الأول بس بتفضل هنا
+        if (!cfg.FirstRunDone) _tray.ContextMenuStrip.Items.Add("لوحة الإعداد", null, (_, _) => ShowMe());
         _tray.ContextMenuStrip.Items.Add(new ToolStripSeparator());
         _tray.ContextMenuStrip.Items.Add("خروج", null, (_, _) => { _quit = true; Close(); });
         _tray.DoubleClick += (_, _) => RequestApp();
@@ -386,7 +383,9 @@ sealed class MainForm : Form, IMirrorHost
                 Log(await init.SchemaSeededAsync() ? "أول مزامنة خلصت ✓ — تقدر تفتح البرنامج" : "أول مزامنة ما كملتش — هتتعاد لوحدها، أو اضغط «مزامنة الآن»");
             }
             // (0.3.4) أول ما البيانات توصل: اختصارين على سطح المكتب (البرنامج · الإعدادات) — مرة واحدة، وزر في اللوحة يعيدها
-            if (!_cfg.ShortcutsMade && !_quit && CloudSync.Configured(_cfg, _sec) && await init.SchemaSeededAsync()) { try { if (WshShortcutWriter.CreateDesktop(_cfg, Log) == 2) { _cfg.ShortcutsMade = true; _cfg.Save(); } } catch (Exception e) { Log("اختصارات سطح المكتب: " + e.Message); } }
+            if (!_cfg.ShortcutsMade && !_quit && CloudSync.Configured(_cfg, _sec) && await init.SchemaSeededAsync()) { try { if (WshShortcutWriter.CreateDesktop(_cfg, Log) == Shortcuts.Count) { _cfg.ShortcutsMade = true; _cfg.Save(); } } catch (Exception e) { Log("اختصارات سطح المكتب: " + e.Message); } }
+            // (0.4.0) جهاز متجهّز من قبل: أيقونة «إعدادات» المنفصلة تتشال (اللوحة من جوه البرنامج للمدير)
+            if (_cfg.ShortcutsMade && Shortcuts.DropOldSettings(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory))) Log("أيقونة «" + Shortcuts.SettingsName + "» القديمة اتشالت — اللوحة بقت من جوه البرنامج (للمدير)");
             if (_sched == null && !_quit)
             {
                 _sched = new Scheduler(_cfg, () => RunSyncAsync(false), () => RunBackupAsync(false), RunHotAsync, Log, lastBackup: LastBackupDay()) { SyncOk = () => !_syncErr };
@@ -566,7 +565,7 @@ sealed class MainForm : Form, IMirrorHost
     {
         if (_gw == null) { if (!_appMode) Theme.Ask(this, "الخدمات لسه ما اشتغلتش — استنى شوية أو اضغط «تشغيل الخدمات».", Text, MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
         CloseSplash();
-        if (_appWin == null || _appWin.IsDisposed) { _appWin = new AppWindow(_cfg, _online, () => _gw?.HasPapers == true); _appWin.Show(); } else { if (_appWin.WindowState == FormWindowState.Minimized) _appWin.WindowState = FormWindowState.Maximized; _appWin.Activate(); }
+        if (_appWin == null || _appWin.IsDisposed) { _appWin = new AppWindow(_cfg, _online, () => _gw?.HasPapers == true, ShowMe); _appWin.Show(); } else { if (_appWin.WindowState == FormWindowState.Minimized) _appWin.WindowState = FormWindowState.Maximized; _appWin.Activate(); }
     }
     public void ShowMe() { _shownOnce = true; Show(); WindowState = FormWindowState.Normal; Activate(); }
     protected override void OnFormClosing(FormClosingEventArgs e)
@@ -582,6 +581,58 @@ sealed class MainForm : Form, IMirrorHost
         if (_startHidden && !_shownOnce && value) { if (!IsHandleCreated) CreateHandle(); value = false; BeginInvoke(new Action(() => { Paint2(); if (_appMode) RequestApp(); else _ = StartServicesAsync(); })); }
         base.SetVisibleCore(value);
     }
+    // ── (0.4.0) تحديث النسخة: AppUpdate.cs بينزّل ويطابق ويبدّل؛ هنا إيقاف الخدمات وإعادة الفتح ──
+    int _upg;
+    async Task<(bool ok, bool newer, string msg)> AppUpdateAsync(bool apply)
+    {
+        if (Interlocked.Exchange(ref _upg, 1) == 1) return (false, false, "التحديث شغّال بالفعل — تابع السجل.");
+        bool go = false;
+        try
+        {
+            var up = new AppUpdater(AppContext.BaseDirectory, Log); var (rel, err) = await up.LatestAsync(); if (rel == null) { up.Dispose(); return (false, false, err); }
+            if (!AppUpdater.Newer(rel)) { up.Dispose(); return (true, false, "النسخة الحالية " + MirrorConfig.Version + " هي الأحدث ✓"); }
+            if (!apply) { up.Dispose(); return (true, true, "متاح إصدار " + rel.Ver + " (الحالي " + MirrorConfig.Version + ") — حجم التنزيل " + rel.Size / 1048576 + " م.ب."); }
+            if (_syncing == 1 && !_living) { up.Dispose(); return (false, true, "المزامنة تعمل الآن — انتظر حتى تنتهي."); }
+            Log("تحديث النسخة: بننزّل " + rel.Ver + "…");
+            var why = await Task.Run(() => up.DownloadAsync(rel, _cfg.DataDirR, pc => { if (pc % 10 == 0) { Log("تحديث النسخة: " + pc + "%"); } try { BeginInvoke(new Action(() => _bUpd.Text = "تحديث " + pc + "%")); } catch { } }));
+            if (why != null) { up.Dispose(); return (false, true, why); }
+            go = true; BeginInvoke(new Action(() => _ = SwapAndRestartAsync(up, rel.Ver)));
+            return (true, true, "نزل إصدار " + rel.Ver + " واكتملت مطابقته. سيُغلق البرنامج ويُفتح تلقائياً خلال دقيقة، وبيانات الجهاز وإعداداته كما هي.");
+        }
+        catch (Exception e) { Log("تحديث النسخة: " + e.Message); return (false, false, "تعذّر التحديث: " + e.Message); }
+        finally { if (!go) { Interlocked.Exchange(ref _upg, 0); try { BeginInvoke(new Action(() => _bUpd.Text = "تحديث النسخة")); } catch { } } }
+    }
+    async Task SwapAndRestartAsync(AppUpdater up, string ver)
+    {
+        using (up)
+        {
+            await Task.Delay(1500);   // الرد يوصل للصفحة الأول
+            for (int i = 0; _syncing == 1 && i < 180; i++) await Task.Delay(1000);
+            if (Interlocked.Exchange(ref _syncing, 1) == 1 || Interlocked.Exchange(ref _starting, 1) == 1) { Log("تحديث النسخة: فيه عملية شغالة — اتأجّل. جرّب تاني بعد شوية"); Interlocked.Exchange(ref _upg, 0); _bUpd.Text = "تحديث النسخة"; return; }
+            var exe = Path.Combine(AppContext.BaseDirectory, "SmartManagerMirror.exe"); bool panel = Visible; string? err;
+            try { Log("تحديث النسخة: بنقفل الخدمات ونبدّل لـ " + ver + "…"); try { _appWin?.Close(); } catch { } try { _render?.Dispose(); _render = null; } catch { } await StopServicesAsync(); await Task.Delay(800); err = await Task.Run(() => up.Swap()); }
+            catch (Exception e) { err = e.Message; Log("تحديث النسخة: " + e.Message); }
+            Interlocked.Exchange(ref _syncing, 0); Interlocked.Exchange(ref _starting, 0);
+            if (err == null)
+                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe, (panel ? "" : LaunchArgs.AppSwitch + " ") + AppUpdater.AfterSwitch + " " + Environment.ProcessId) { WorkingDirectory = AppContext.BaseDirectory, UseShellExecute = false }); Log("تحديث النسخة: اتبدّلت ✓ — بنفتح " + ver); _quit = true; Close(); return; }
+                catch (Exception e) { err = "النسخة اتبدّلت لكن ما اتفتحتش لوحدها — افتح البرنامج من أيقونته. (" + e.Message + ")"; }
+            Interlocked.Exchange(ref _upg, 0); _bUpd.Text = "تحديث النسخة"; await StartServicesAsync(); Theme.Ask(this, err, "تحديث النسخة", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+    }
+    async Task PanelUpdateAsync()
+    {
+        _bUpd.Enabled = false;
+        try
+        {
+            var (ok, newer, msg) = await AppUpdateAsync(false);
+            if (!ok || !newer) { Theme.Ask(this, msg, "تحديث النسخة", MessageBoxButtons.OK, ok ? MessageBoxIcon.Information : MessageBoxIcon.Warning); return; }
+            if (Theme.Ask(this, msg + "\n\nالبرنامج هيقفل ويفتح لوحده بعد التنزيل. بيانات الجهاز والإعدادات والنسخ الاحتياطية ما بتتلمسش.\n\nتحدّث دلوقتي؟", "تحديث النسخة") != DialogResult.Yes) return;
+            (ok, _, msg) = await AppUpdateAsync(true); if (!ok) Theme.Ask(this, msg, "تحديث النسخة", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        finally { _bUpd.Enabled = true; }
+    }
+    void IMirrorHost.ShowPanel() { try { BeginInvoke(new Action(ShowMe)); } catch { } }
+    Task<(bool ok, bool newer, string msg)> IMirrorHost.AppUpdateAsync(bool apply) => AppUpdateAsync(apply);
     // ── (0.3.6) IMirrorHost: نفس الزراير بس من صفحة الإعدادات جوه البرنامج (Admin.cs بيتحقق من المدير قبل ما يوصل هنا) ──
     void IMirrorHost.SyncNow() => _ = RunSyncAsync(true);
     Task<(bool ok, string msg)> IMirrorHost.BackupNowAsync() => new BackupService(_cfg, _sec, Log).RunAsync(force: true).ContinueWith(t => { if (t.Result.ok) _state.LastBackup = DateTime.Now.ToString("yyyy-MM-dd HH:mm"); Paint2(); return t.Result; });
@@ -639,12 +690,18 @@ sealed class AppWindow : Form
 {
     readonly MirrorConfig _cfg; readonly OnlineMonitor _online; readonly WebView2 _web = new() { Dock = DockStyle.Fill }; readonly Label _bar; bool _onCloud, _review, _checking; readonly Func<bool> _papers; readonly System.Windows.Forms.Timer _t = new() { Interval = 5000 };
     readonly Action<NetState> _onState;
-    public AppWindow(MirrorConfig cfg, OnlineMonitor online, Func<bool> papers)
+    readonly Button _panel; readonly System.Windows.Forms.Timer _adm = new() { Interval = 3000 };
+    public AppWindow(MirrorConfig cfg, OnlineMonitor online, Func<bool> papers, Action showPanel)
     {
         _papers = papers; _cfg = cfg; _online = online; Theme.Rtl(this); int P(int v) => Theme.P(v);
         Text = "Smart Manager Pro — " + Theme.Name; ClientSize = Theme.Fit(1280, 820); WindowState = FormWindowState.Maximized;
         _bar = new Label { Dock = DockStyle.Top, Height = P(28), TextAlign = ContentAlignment.MiddleCenter, Font = Theme.Small, RightToLeft = RightToLeft.Yes };
-        Controls.Add(_web); Controls.Add(_bar);
+        // (0.4.0) لوحة نسخة الويندوز من جوه البرنامج: الزر بيظهر والمستخدم اللي داخل مدير بس (الصفحة نفسها بتقول، وبيتأكد تاني عند الضغط)
+        var top = new Panel { Dock = DockStyle.Top, Height = P(28) }; _bar.Dock = DockStyle.Fill;
+        _panel = new Button { Text = "⚙ لوحة نسخة الويندوز", Dock = DockStyle.Left, Width = P(190), FlatStyle = FlatStyle.Flat, Font = Theme.Small, BackColor = Theme.Navy, ForeColor = Color.White, Cursor = Cursors.Hand, Visible = false, TabStop = false };
+        _panel.FlatAppearance.BorderSize = 0; _panel.Click += async (_, _) => { if (await IsAdminAsync()) showPanel(); else _panel.Visible = false; };
+        top.Controls.Add(_bar); top.Controls.Add(_panel); Controls.Add(_web); Controls.Add(top);
+        _adm.Tick += async (_, _) => { var a = await IsAdminAsync(); if (!IsDisposed && _panel.Visible != a) _panel.Visible = a; }; _adm.Start(); FormClosed += (_, _) => _adm.Dispose();
         Load += async (_, _) =>
         {
             try
@@ -668,6 +725,11 @@ sealed class AppWindow : Form
         // الضغط على الشريط = الخيار اليدوي التاني: مراجعة الأوراق وانت أونلاين، أو محاولة فورية للسحابة من غير انتظار الفحص الجاي
         _bar.Cursor = Cursors.Hand; _bar.Click += (_, _) => { if (_review) _review = false; else if (_onCloud && ShouldUseCloud() && _papers()) _review = true; else if (!_onCloud && !_online.Online && _cfg.Mode == "auto") { _ = RetryNowAsync(); return; } if (ShouldUseCloud() != _onCloud) Navigate(ShouldUseCloud()); else PaintBar(); };
         _t.Tick += (_, _) => AutoSwitch(); _t.Start(); FormClosed += (_, _) => { _online.StateChanged -= _onState; _t.Dispose(); };
+    }
+    async Task<bool> IsAdminAsync()
+    {
+        try { return _web.CoreWebView2 != null && await _web.CoreWebView2.ExecuteScriptAsync("(function(){try{return !!window.authToken&&typeof hasPermission==='function'&&hasPermission('admin')===true}catch(e){return false}})()") == "true"; }
+        catch { return false; }
     }
     bool ShouldUseCloud() => !_review && _cfg.AppPageUrl.Length > 0 && (_cfg.Mode == "cloud" || (_cfg.Mode == "auto" && _online.Online));
     /// <summary>الحالة تقول مكان غير اللي النافذة عليه ⇒ انتقل؛ وإلا حدّث الشريط بس.</summary>
@@ -748,7 +810,7 @@ sealed class SettingsForm : Form
         Row("", _offw, null, "تُحفظ العمليات على الجهاز بأرقام مؤقتة، ثم تُراجع وتُرفع عند عودة الإنترنت");
         { int r = g.RowCount++; g.RowStyles.Add(new RowStyle(SizeType.AutoSize)); var l = new Label { Text = "يمكنك أيضاً إدارة هذه الإعدادات من داخل البرنامج: الإعدادات ← نسخة الجهاز (للمدير)", AutoSize = true, Font = Theme.Small, ForeColor = Theme.Navy, Margin = new Padding(P(4), P(12), P(4), P(4)) }; g.Controls.Add(l, 0, r); g.SetColumnSpan(l, 3); }   // (0.3.6)
         var ok = Theme.Btn("حفظ", BtnKind.Primary, () => _ = SaveAsync(), 120); var no = Theme.Btn("إلغاء", BtnKind.Secondary, null, 100); no.DialogResult = DialogResult.Cancel;
-        var lnk = Theme.Btn("إنشاء اختصارات سطح المكتب", BtnKind.Secondary, () => { var n = WshShortcutWriter.CreateDesktop(_cfg, _ => { }); if (n == 2) { _cfg.ShortcutsMade = true; _cfg.Save(); } Theme.Ask(this, n == 2 ? "اتعمل اختصارين على سطح المكتب: «Smart Manager» لتشغيل البرنامج، و«إعدادات Smart Manager» للشاشة دي." : "ما قدرناش نعمل الاختصارات — راجع سجل التشغيل في اللوحة.", Text, MessageBoxButtons.OK, n == 2 ? MessageBoxIcon.Information : MessageBoxIcon.Warning); }, 180);   // (0.3.4)
+        var lnk = Theme.Btn("إنشاء أيقونة سطح المكتب", BtnKind.Secondary, () => { var n = WshShortcutWriter.CreateDesktop(_cfg, _ => { }); if (n == Shortcuts.Count) { _cfg.ShortcutsMade = true; _cfg.Save(); } Theme.Ask(this, n == Shortcuts.Count ? "اتعملت أيقونة «Smart Manager» على سطح المكتب — بتفتح البرنامج مباشرة لأي مستخدم.\n\nلوحة نسخة الويندوز بتتفتح من زر «⚙ لوحة نسخة الويندوز» فوق نافذة البرنامج (للمدير بس)." : "ما قدرناش نعمل الأيقونة — راجع سجل التشغيل في اللوحة.", Text, MessageBoxButtons.OK, n == Shortcuts.Count ? MessageBoxIcon.Information : MessageBoxIcon.Warning); }, 180);   // (0.3.4)
         var bar = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = P(62), FlowDirection = FlowDirection.LeftToRight, RightToLeft = RightToLeft.Yes, Padding = new Padding(P(18), P(10), P(18), P(10)), BackColor = Color.White };
         bar.Controls.Add(ok); bar.Controls.Add(no); bar.Controls.Add(lnk);
         Controls.Add(g); Controls.Add(bar); Controls.Add(new Header("الإعدادات", Theme.Name, "v" + MirrorConfig.Version));

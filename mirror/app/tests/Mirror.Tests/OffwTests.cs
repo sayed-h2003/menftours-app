@@ -98,6 +98,16 @@ public sealed class OffwDbTests : IAsyncLifetime
     async Task<Offw.Reply> Add(string n, int amt) => await _o.ExecAsync("ow_add", J($"{{\"p_name\":\"{n}\",\"p_amt\":{amt}}}"), Me);
     static long Id(Offw.Reply r) => J(r.Json).GetProperty("id").GetInt64();
 
+    /// <summary>27/12 جهاز المالك: الإعداد اتفتح والبرنامج شغال ⇒ 96_offw.sql ما اتنفّذش. أول نداء (قراية أو كتابة) لازم يجهّز بنفسه.</summary>
+    [SkippableFact]
+    public async Task TurningTheSettingOnWhileRunningPreparesTheTablesOnFirstCall()
+    {
+        Skip.If(Conn == null); await X("drop table mirror.offw_q, mirror.offw_chg; drop function mirror._offw_cap() cascade; drop function mirror._offw_lock() cascade; drop function mirror.offw_seq(bigint); drop sequence mirror.offw_ord; select setval(pg_get_serial_sequence('ow_doc', 'id'), 1, false)");
+        Directory.CreateDirectory(Path.Combine(_cfg.BaseDir, "db")); File.Copy(Path.Combine(OffwPureTests.DbDir(), "96_offw.sql"), Path.Combine(_cfg.BaseDir, "db", "96_offw.sql"), true);
+        var rs = await Task.WhenAll(_o.ExecAsync("ow_many", J("{\"p_ids\":[1,2]}"), Me), Add("أ", 10), Add("ب", 5)); Assert.All(rs, r => Assert.Equal(200, r.Status));
+        Assert.True(Id(rs[1]) > 2_000_000_000); Assert.Equal(2, (await _o.ListAsync()).Count); Assert.Equal("2", await S("select count(*) from ow_doc where id > 2000000000")); Assert.Single(_log, l => l.Contains("اتجهّزت"));
+    }
+
     [SkippableFact]
     public async Task CommandRunsAsTheUserAndOnlyRealChangesBecomePapers()
     {
