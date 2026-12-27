@@ -122,7 +122,7 @@ async function exitApp(tag) { await ui.click('خروج'); await sleep(1500); awa
       const keep = ['mirror.json', 'secrets.dat', 'data/pg/PG_VERSION'].map(f => path.join(app, f)), sig = () => keep.map(f => crypto.createHash('md5').update(fs.readFileSync(f)).digest('hex')).join(), s0 = sig(); fs.writeFileSync(path.join(app, 'guide', 'old-marker.txt'), 'x');
       n = readLog().length; ui.launch(); await waitLog(/البوابة شغالة/, 120, n); await sleep(3000); const n2 = readLog().length;
       await ui.click('تحديث النسخة'); ok('اللوحة لقت الإصدار الجديد', await ui.has('متاح إصدار 9.9.9', 40)); await ui.shot('17-update-ask'); await ui.msg('yes');
-      await waitLog(/اتبدّلت ✓/, 300, n2); const n3 = readLog().length; await waitLog(/البوابة شغالة/, 180, n3); ok('البرنامج رجع يشتغل لوحده بعد التبديل', smmProcs().length === 1, smmProcs().join(','));
+      await waitLog(/اتبدّلت ✓/, 300, n2).catch(async e => { try { console.log('الشاشة: ' + await ui.texts()); } catch { } throw e; }); const n3 = readLog().length; await waitLog(/البوابة شغالة/, 180, n3); ok('البرنامج رجع يشتغل لوحده بعد التبديل', smmProcs().length === 1, smmProcs().join(','));
       ok('الملفات اتبدّلت والسابقة محفوظة', !fs.existsSync(path.join(app, 'guide', 'old-marker.txt')) && fs.existsSync(path.join(app, 'update', 'old', 'guide', 'old-marker.txt')) && fs.existsSync(path.join(app, 'update', 'old', 'SmartManagerMirror.exe')));
       ok('إعدادات وأسرار وبيانات الجهاز زي ما هي', sig() === s0); ok('الدخول شغال بعد التحديث', ...smoke('after-update')); await ui.shot('18-after-update'); srv.close(); delete process.env.SMM_UPDATE_URL; await exitApp('19-exit-updated');
     }

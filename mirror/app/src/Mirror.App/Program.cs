@@ -592,7 +592,7 @@ sealed class MainForm : Form, IMirrorHost
             var up = new AppUpdater(AppContext.BaseDirectory, Log); var (rel, err) = await up.LatestAsync(); if (rel == null) { up.Dispose(); return (false, false, err); }
             if (!AppUpdater.Newer(rel)) { up.Dispose(); return (true, false, "النسخة الحالية " + MirrorConfig.Version + " هي الأحدث ✓"); }
             if (!apply) { up.Dispose(); return (true, true, "متاح إصدار " + rel.Ver + " (الحالي " + MirrorConfig.Version + ") — حجم التنزيل " + rel.Size / 1048576 + " م.ب."); }
-            if (_syncing == 1 && !_living) { up.Dispose(); return (false, true, "المزامنة تعمل الآن — انتظر حتى تنتهي."); }
+            // المزامنة شغالة؟ التنزيل ما بيتعارضش معاها، والتبديل (تحت) بيستناها تخلص
             Log("تحديث النسخة: بننزّل " + rel.Ver + "…");
             var why = await Task.Run(() => up.DownloadAsync(rel, _cfg.DataDirR, pc => { if (pc % 10 == 0) { Log("تحديث النسخة: " + pc + "%"); } try { BeginInvoke(new Action(() => _bUpd.Text = "تحديث " + pc + "%")); } catch { } }));
             if (why != null) { up.Dispose(); return (false, true, why); }
@@ -607,8 +607,13 @@ sealed class MainForm : Form, IMirrorHost
         using (up)
         {
             await Task.Delay(1500);   // الرد يوصل للصفحة الأول
-            for (int i = 0; _syncing == 1 && i < 180; i++) await Task.Delay(1000);
-            if (Interlocked.Exchange(ref _syncing, 1) == 1 || Interlocked.Exchange(ref _starting, 1) == 1) { Log("تحديث النسخة: فيه عملية شغالة — اتأجّل. جرّب تاني بعد شوية"); Interlocked.Exchange(ref _upg, 0); _bUpd.Text = "تحديث النسخة"; return; }
+            bool got = false, said = false;
+            for (int i = 0; i < 1800 && !_quit; i++)   // لحد نص ساعة: مزامنة/نسخة احتياطية/تشغيل خدمات ⇒ نستنى دورنا
+            {
+                if (Interlocked.Exchange(ref _syncing, 1) == 0) { if (Interlocked.Exchange(ref _starting, 1) == 0) { got = true; break; } Interlocked.Exchange(ref _syncing, 0); }
+                if (!said) { said = true; Log("تحديث النسخة: مستنيين العملية الشغالة تخلص…"); } await Task.Delay(1000);
+            }
+            if (!got) { Interlocked.Exchange(ref _upg, 0); if (_quit) return; Log("تحديث النسخة: العملية الشغالة طوّلت — اتأجّل"); _bUpd.Text = "تحديث النسخة"; Theme.Ask(this, "البرنامج مشغول بعملية طويلة، والتحديث اتأجّل. جرّب تاني بعد شوية.", "تحديث النسخة", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
             var exe = Path.Combine(AppContext.BaseDirectory, "SmartManagerMirror.exe"); bool panel = Visible; string? err;
             try { Log("تحديث النسخة: بنقفل الخدمات ونبدّل لـ " + ver + "…"); try { _appWin?.Close(); } catch { } try { _render?.Dispose(); _render = null; } catch { } await StopServicesAsync(); await Task.Delay(800); err = await Task.Run(() => up.Swap()); }
             catch (Exception e) { err = e.Message; Log("تحديث النسخة: " + e.Message); }
