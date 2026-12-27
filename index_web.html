@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V4.975  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V4.976  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -16697,7 +16697,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "4.975";
+var CLIENT_APP_VERSION = "4.976";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -21492,7 +21492,7 @@ function mdRgCard_(r, f) {
   var ours = r ? [['النوع', r.type, fill.type], ['انتهاء الجواز', r.expiryDate, fill.expiryDate], ['تاريخ الميلاد', r.birthDate, fill.birthDate], ['الاسم بالإنجليزية', r.latinName, fill.latinName], ['إصدار الجواز', r.issueDate, fill.issueDate]]
     .map(function (z) { return '<span class="me-3">' + z[0] + ': ' + (z[1] ? '<b>' + E(z[1]) + '</b>' : z[2] ? '<span class="md-fill">' + E(z[2]) + '</span>' : '<span class="text-muted">—</span>') + '</span>'; }).join('') : '';
   return '<div class="md-card"><h6>🕌 بيانات مسار — ' + E((r && r.name) || f.name || '') + ' <span dir="ltr" class="text-muted small">' + E(pp) + '</span>' +
-    (f.status || f.visaStatus ? ' <span class="md-vs ' + (mdVsCls_(f.visaStatus || f.status) || 'md-vs-mid') + '">' + E(f.visaStatus || f.status) + '</span>' + vz968Gd_(f.vsGd) : '') +
+    (f.status || f.visaStatus ? ' <span class="md-vs ' + (mdVsCls_(f.visaStatus || f.status) || 'md-vs-mid') + '">' + E(vz976Vs_(f.visaStatus || f.status)) + '</span>' + vz968Gd_(f.vsGd) : '') +
     (r && nFill ? ' <button class="btn btn-sm btn-outline-success py-0 ms-2" onclick="mdRgFill_(\'' + pp + '\')" title="يفتح نموذج التعديل مع تعبئة الخانات الفارغة فقط من مسار — راجع ثم احفظ">✍️ استكمال الناقص من مسار (' + nFill + ')</button>' : '') + '</h6>' +
     (ours ? '<div class="small mb-1" style="color:#334155">في البرنامج: ' + ours + '</div>' : '') +
     '<div class="md-grid">' + cells.join('') + '</div>' +
@@ -62509,8 +62509,10 @@ function vstErrTxt_(e) { return /PGRST202|Could not find|no-pg/.test(String(e ||
 /* (V4.975) «حالة المعتمر» من التقرير لسه «لم يتم اصدار…» وتفاصيل المجموعة بتقول «طبعت التأشيرة» ⇒ نعرض حالة التفاصيل · إيقاف: localStorage.v975_off_stgd='1' */
 function vz975St_(st, vst) {
   st = String(st || ''); vst = String(vst || ''); try { if (localStorage.getItem('v975_off_stgd') === '1') return st; } catch (e) { }
-  return /لم\s*يتم\s*[اإ]صدار/.test(st) && /طبع|طباع|صدرت|تم\s*[اإ]صدار/.test(vst) && !/لم|غير|مرفوض|ملغ|رفض|قيد|جار/.test(vst) ? vst : st;
+  return /لم\s*يتم\s*[اإ]صدار/.test(st) && /طبع|طباع|صدرت|تم\s*[اإ]صدار/.test(vst) && !/لم|غير|مرفوض|ملغ|رفض|قيد|جار/.test(vst) ? vz976Vs_(vst) : st;
 }
+/* (V4.976) نفس الحالة بصيغتين في مسار: التقرير «تم طباعة التأشيرة» · تفاصيل المجموعة «طبعت التأشيرة» ⇒ نعرض صيغة واحدة · إيقاف: localStorage.v976_off_vsnm='1' */
+function vz976Vs_(s) { s = String(s == null ? '' : s); try { if (localStorage.getItem('v976_off_vsnm') === '1') return s; } catch (e) { } return /^\s*(تم\s+)?طبعت\s+الت[اأآء]?شير[ةه]\s*$/.test(s) ? 'تم طباعة التأشيرة' : s; }
 function vz968Gd_(on) { try { if (!on || localStorage.getItem('v968_off_gdvs') === '1') return ''; } catch (e) { if (!on) return ''; } return ' <span class="text-muted" style="font-size:10.5px;white-space:nowrap" title="الحالة دي من «تفاصيل المجموعة › قائمة المعتمرين» في مسار — تقرير المعتمرين لسه ما اتحدّثش">(من تفاصيل المجموعة)</span>'; }
 /* جدول المعتمرين متجمّع برحلتنا (العنوان فيه العدد وتاريخ السفر) — نفس أعمدة صف الشاشة + العميل/الشركة/الوكيل/المجموعة · out ⇒ + أعمدة الخروج */
 function vstTable_(rows, cls, pick) {
@@ -62520,7 +62522,7 @@ function vstTable_(rows, cls, pick) {
   var cols = [['الاسم (مسار)', function (r) { return '<b class="vz-latin">' + esc(r.nm || '—') + '</b>' + (r.nm2 ? '<div class="text-muted" style="font-size:10.5px">' + esc(r.nm2) + '</div>' : ''); }],
     ['الجواز', function (r) { return '<span class="vz-latin">' + esc(r.pp || '') + '</span>'; }], ['العميل', function (r) { return esc(r.c || '—'); }],
     ['التأشيرة', function (r) { return '<span class="vz-latin">' + esc(r.vno || '—') + '</span>' + (r.mofa ? '<div class="text-muted vz-latin" style="font-size:10.5px">موفا ' + esc(r.mofa) + '</div>' : ''); }],
-    ['حالة التأشيرة', function (r) { return esc(r.vst || '—') + vz968Gd_(r.vgd); }],
+    ['حالة التأشيرة', function (r) { return esc(vz976Vs_(r.vst) || '—') + vz968Gd_(r.vgd); }],
     res ? ['الحالة السابقة → الجديدة', function (r) { return '<span class="text-muted">' + esc(r.pst || VST_LBL_[r.prev] || '—') + '</span> → <b style="color:#1d4ed8">' + esc(r.evst || r.st || '—') + '</b>'; }] :
     ['حالة المعتمر', function (r) { return '<b style="color:' + (r.cls === 'out' || out ? '#15803d' : r.cls === 'abs' ? '#c2410c' : '#b91c1c') + '">' + esc(vz975St_(r.st, r.vst) || VST_LBL_[r.cls] || '—') + '</b>' + (r.prev ? '<div class="text-muted" style="font-size:10.5px">كان: ' + esc(VST_LBL_[r.prev] || r.prev) + '</div>' : ''); }],
     ['الدخول', function (r) { return esc((r.entry || '—') + (r.etime ? ' ' + r.etime : '')); }], ['رحلة الوصول', function (r) { return '<span class="vz-latin">' + esc(r.flt || '—') + '</span>'; }],
@@ -63697,7 +63699,7 @@ function vzPrintOpen(no, people) {
     var rows = list.map(function (p, i) {
       var can = !!(p.visaNo && p.passport); if (can) ok++;
       return '<tr data-c="' + E(p.client || '') + '"' + (can ? '' : ' class="text-muted"') + '><td><input type="checkbox" class="vzPrtCk" value="' + i + '"' + (can ? ' checked' : ' disabled') + '></td><td>' + E(p.name) + (p.ourName && p.ourName !== p.name ? '<div class="text-muted" style="font-size:10px">في البرنامج: ' + E(p.ourName) + '</div>' : '') + '</td><td class="small">' + (p.client ? E(p.client) : '<span style="color:#b02a37" title="الجواز غير موجود في جدول معتمري أي رحلة (أو مكتوب بشكل مختلف) — راجع رقم الجواز في الرحلة">⚠ غير مربوط</span>') + '</td>' +
-        '<td dir="ltr" class="vz-latin">' + E(p.passport) + '</td><td dir="ltr" class="vz-latin">' + E(p.visaNo || '—') + '</td><td class="small">' + (p.vsGd ? E(p.visaStatus) + vz968Gd_(1) : E(p.status || p.visaStatus || '—')) + '</td>' +
+        '<td dir="ltr" class="vz-latin">' + E(p.passport) + '</td><td dir="ltr" class="vz-latin">' + E(p.visaNo || '—') + '</td><td class="small">' + (p.vsGd ? E(vz976Vs_(p.visaStatus)) + vz968Gd_(1) : E(p.status || p.visaStatus || '—')) + '</td>' +
         '<td>' + (can ? '<button class="vz-btn sm" onclick="vzPrintGo_([' + i + '])">🖨️ طباعة</button>' : '<span class="small text-muted">بلا رقم تأشيرة</span>') + '</td></tr>';
     }).join('');
     bd.innerHTML = '<div class="d-flex flex-wrap gap-2 mb-2 align-items-center small">' +
@@ -64120,7 +64122,7 @@ function vzPplHtml_(res) {
     if (p.visaType || p.passExp) a.push((p.visaType ? E(p.visaType) : '') + (p.passExp ? ' · الجواز حتى ' + E(p.passExp) : ''));
     return a.length ? '<div class="text-muted" style="font-size:10.5px;line-height:1.5">' + a.join(' — ') + '</div>' : '';
   };
-  var vs = function (p) { return '<span class="small">' + (p.vsGd ? E(p.visaStatus) + vz968Gd_(1) : E(p.status || p.visaStatus || '—')) + (p.visaNo ? ' · <span dir="ltr" class="vz-latin">' + E(p.visaNo) + '</span>' : '') + (p.mofaNo ? ' · موفا <span dir="ltr" class="vz-latin">' + E(p.mofaNo) + '</span>' : '') + '</span>'; };
+  var vs = function (p) { return '<span class="small">' + (p.vsGd ? E(vz976Vs_(p.visaStatus)) + vz968Gd_(1) : E(p.status || p.visaStatus || '—')) + (p.visaNo ? ' · <span dir="ltr" class="vz-latin">' + E(p.visaNo) + '</span>' : '') + (p.mofaNo ? ' · موفا <span dir="ltr" class="vz-latin">' + E(p.mofaNo) + '</span>' : '') + '</span>'; };
   var head = '<div class="d-flex flex-wrap gap-2 mb-2 small align-items-center"><span class="badge bg-light text-dark border">' + E(res.groupName || '') + '</span>' +
     (vzPrintOn_() ? '<button class="vz-btn sm pri" onclick="vzPrintOpen(' + vzEsc(JSON.stringify(res.group || VZM._pplNo || '')) + ')">🖨️ طباعة التأشيرات</button>' : '') +
     '<span class="badge bg-secondary">' + n + ' معتمر في مسار</span><span class="badge bg-success">' + matched + ' مطابَق في ' + trips.length + ' رحلة</span>' +
@@ -93288,6 +93290,7 @@ var KSW_DEV_ = [
   ['v964_off_txp_ws', 'other', '863', '🏛 بوابة الممول: تبويب «منصة بوابة الممول» (المطالبات وحالة السداد والرصيد والاشتراكات)'],
   ['v975_off_sitest', 'other', '975', '✅ حالة إقرار المرتبات من الموقع وبتتحفظ لوحدها (موقوف ⇒ تعليم يدوي)'],
   ['v975_off_disb', 'other', '975', '📤 إقرار المرتبات: «صرفية أساسية» افتراضياً وتسجيلها قبل الرفع'],
+  ['v976_off_vsnm', 'masar', '976', '🛂 «طبعت التأشيرة» و«تم طباعة التأشيرة» بصيغة واحدة'],
   ['v975_off_stgd', 'masar', '975', '🛰 حالة المعتمر من «تفاصيل المجموعة» لو التقرير لسه «لم يتم اصدار»'],
   ['v964_off_txp_ret', 'other', '863', '🏛 بوابة الممول: تبويب «الخدمات الضريبية — الإقرارات» (موقوف ⇒ رفع إقرار ق.م يرجع من شاشة الفاتورة الإلكترونية زي الأول)'],
   ['v969_off_txpco', 'other', '', '🏛 بوابة الممول: الشركة مستقلة عن اختيار شاشة الفاتورة الإلكترونية (موقوف ⇒ رسالة «اختارها هناك الأول» زي V4.964)'],

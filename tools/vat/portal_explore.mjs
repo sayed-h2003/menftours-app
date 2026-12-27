@@ -40,6 +40,9 @@ const MS = DRY ? 0.4 : 1;
 const SECRETS = new Set();
 const rawOut = process.stdout.write.bind(process.stdout), rawErr = process.stderr.write.bind(process.stderr);
 const scrubOut = (s) => { let o = String(s); for (const x of SECRETS) if (x && o.includes(x)) o = o.split(x).join('***'); return o; };
+// (V4.976 · مهمة 104) المسح على القيم نفسها مش على نص الـJSON: سر رقمي (tax_id: 123…) كان بيتبدّل بـ*** من غير علامات ⇒ JSON مكسور والتقرير كله بيضيع
+export const scrubDeep = (v) => (typeof v === 'string' ? scrubOut(v) : typeof v === 'number' || typeof v === 'bigint' ? (scrubOut(String(v)) === String(v) ? v : '***') : Array.isArray(v) ? v.map(scrubDeep) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [scrubOut(k), scrubDeep(x)])) : v);
+const plain = (o) => JSON.parse(JSON.stringify(o));
 process.stdout.write = (s, ...a) => rawOut(scrubOut(s), ...a); process.stderr.write = (s, ...a) => rawErr(scrubOut(s), ...a);
 const addSecret = (v) => { const s = String(v == null ? '' : v).trim(); if (s.length >= 3) SECRETS.add(s); };
 let log = (s) => console.log('[explore] ' + s);
@@ -372,7 +375,7 @@ export function aggAlerts(rows) {
 export function aggGeneric(rows) {
   const keys = colsOf(rows), out = { n: rows.length, by: {}, dates: {}, sums: {} };
   for (const k of keys) {
-    if (PII_KEY.test(k)) continue; const vals = rows.map((r) => r[k]).filter((v) => v != null && v !== '' && typeof v !== 'object');
+    if (PII_KEY.test(k) || /(^|_)(id|rin|tin|nid)$|registration/i.test(k)) continue; const vals = rows.map((r) => r[k]).filter((v) => v != null && v !== '' && typeof v !== 'object');
     if (!vals.length) continue; const ds = vals.map(odDate).filter(Boolean);
     if (ds.length === vals.length) { ds.sort(); out.dates[k] = [ds[0], ds[ds.length - 1]]; continue; }
     if (/status|type|priority|category|form|currency/i.test(k)) { const c = cnt(vals.map((v) => ({ v })), (x) => safeCode(x.v)); if (Object.keys(c).length <= 12) out.by[k] = c; continue; }
@@ -837,7 +840,7 @@ export async function runExplore({ chromium, user, pw, log: lg, opts = {} } = {}
   } catch (e) { R.errors.push('main:' + safeErr(e)); log('error ' + safeErr(e)); }
   finally { try { if (ctx) await ctx.close(); } catch { /* */ } try { if (ctx && ctx.__dir) fs.rmSync(ctx.__dir, { recursive: true, force: true }); } catch { /* */ } ctx = null; page = null; }
   clearTimeout(wd); R.ms = Date.now() - T0r;
-  const sum = trimSummary(JSON.parse(scrubOut(JSON.stringify(summary()))), Number(opts.maxBytes) || 180000);
+  const sum = trimSummary(scrubDeep(plain(summary())), Number(opts.maxBytes) || 180000);
   return { report: sum, full: R };
 }
 
@@ -871,8 +874,8 @@ async function main() {
   finally { try { if (ctx) await ctx.close(); } catch { /* */ } try { if (ctx && ctx.__dir) fs.rmSync(ctx.__dir, { recursive: true, force: true }); } catch { /* */ } }
   clearTimeout(wd); R.ms = Date.now() - T0;
   R.blocked_writes_n = R.blocked_writes.length;
-  fs.writeFileSync(path.join(OUT, 'explore.json'), scrubOut(JSON.stringify(R, null, 1)));
-  const sum = scrubOut(JSON.stringify(summary())); fs.writeFileSync(path.join(OUT, 'summary.json'), sum);
+  fs.writeFileSync(path.join(OUT, 'explore.json'), JSON.stringify(scrubDeep(plain(R)), null, 1));
+  const sum = JSON.stringify(scrubDeep(plain(summary()))); fs.writeFileSync(path.join(OUT, 'summary.json'), sum);
   log('SUMMARY ' + sum.length + ' bytes · pages ' + Object.values(R.portals).reduce((n, P) => n + P.pages.length, 0) + ' · services ' + Object.values(R.portals).reduce((n, P) => n + Object.keys(P.services).length, 0) + ' · blocked writes ' + R.blocked_writes.length);
   for (let i = 0; i < sum.length; i += 60000) console.log('[explore-json] ' + sum.slice(i, i + 60000));
   clearTimeout(hard);

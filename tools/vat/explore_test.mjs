@@ -85,7 +85,7 @@ for (const probe of [false, true]) {
   console.log('▶ workspace (منصة بوابة الممول)');
   const m4 = await startMock({ mode: 'ok', paySso: true });
   const out4 = fs.mkdtempSync(path.join(os.tmpdir(), 'explore-w-'));
-  const r4 = await new Promise((done) => { const p = spawn(process.execPath, [path.join(HERE, 'portal_explore.mjs')], { env: { ...process.env, VAT_DRY: '1', VAT_DRY_SITE: m4.site, VAT_DRY_PAYROLL: m4.pay, VAT_DRY_WS: m4.ws, ETA_USER: SECRET.user, ETA_PASS: SECRET.pw, OUT_DIR: out4, EXPLORE_PAYROLL: '0', EXPLORE_CATALOG: '0', EXPLORE_MINUTES: '4' }, stdio: ['ignore', 'pipe', 'pipe'] }); let o = ''; p.stdout.on('data', (d) => (o += d)); p.stderr.on('data', (d) => (o += d)); p.on('exit', (code) => done({ code, out: o })); });
+  const r4 = await new Promise((done) => { const p = spawn(process.execPath, [path.join(HERE, 'portal_explore.mjs')], { env: { ...process.env, VAT_DRY: '1', VAT_DRY_SITE: m4.site, VAT_DRY_PAYROLL: m4.pay, VAT_DRY_WS: m4.ws, EXPLORE_RIN: SECRET.rin, ETA_USER: SECRET.user, ETA_PASS: SECRET.pw, OUT_DIR: out4, EXPLORE_PAYROLL: '0', EXPLORE_CATALOG: '0', EXPLORE_MINUTES: '4' }, stdio: ['ignore', 'pipe', 'pipe'] }); let o = ''; p.stdout.on('data', (d) => (o += d)); p.stderr.on('data', (d) => (o += d)); p.on('exit', (code) => done({ code, out: o })); });
   await m4.close();
   if (process.env.VAT_DEBUG) console.log(r4.out.slice(0, 8000));
   const J4 = JSON.parse(fs.readFileSync(path.join(out4, 'explore.json'), 'utf8')), P4 = J4.portals.ws || {}, W = P4.ws || {}, A = W.agg || {};
@@ -125,5 +125,8 @@ for (const open of [true, false]) {
   const lk = [SECRET.rin, ...(open ? [SECRET.company] : []), '00012399', 'CMPX77AB', '555111222', 'شركة تانية'].filter((v) => (r5.out + tx).includes(v)); ok(!lk.length, 'مفيش تسريب ' + lk.length + ' ' + lk.map((v) => v.slice(0, 3)));
   fs.rmSync(out5, { recursive: true, force: true });
 }
+// (976 · مهمة 104) رقم التسجيل كقيمة رقمية في رد المنصة ⇒ التقرير يفضل JSON سليم والرقم متخفي، ومن غير ما يتجمع كمبلغ
+{ const t = spawn(process.execPath, ['--input-type=module', '-e', "const X = await import(" + JSON.stringify(path.join(HERE, 'portal_explore.mjs')) + "); const g = X.aggGeneric([{ tax_id: 123456789, balance: 10 }]); const o = await X.runExplore({ chromium: { launch: async () => { throw new Error('no-browser'); }, launchPersistentContext: async () => { throw new Error('no-browser'); } }, user: 'uuuuuu', pw: 'pppppp', log: () => {}, opts: { rin: '123456789', ws: false } }); const d = X.scrubDeep({ a: 123456789, b: ['x123456789y', 5, null, true], c: { tax_id: 123456789 } }); process.stdout.write('RES' + JSON.stringify({ g, d, k: !!o.report }));"], { env: { ...process.env, VAT_DRY: '1' } }); let o = ''; t.stdout.on('data', (d) => (o += d)); t.stderr.on('data', (d) => (o += d)); await new Promise((r) => t.on('exit', r)); let j = null; try { j = JSON.parse(o.split('RES')[1]); } catch { /* */ }
+  ok(j && j.k && j.d.a === '***' && j.d.b[0] === 'x***y' && j.d.b[1] === 5 && j.d.b[3] === true && j.d.c.tax_id === '***' && j.g.sums.balance === 10 && j.g.sums.tax_id === undefined, 'السر الرقمي بيتخفي من غير ما يكسر التقرير ' + (j ? JSON.stringify(j.d) : o.slice(0, 300))); }
 { const src = fs.readFileSync(path.join(HERE, 'portal_explore.mjs'), 'utf8'); ok(/const WS_REAL = \['workspace\.eta\.gov\.eg', 'sp\.workspace\.eta\.gov\.eg'\];/.test(src), 'النطاقات الحقيقية: المنصة + نطاق بياناتها بس'); }
 console.log(fails ? `FAIL ${fails}/${n}` : `ALL OK (${n})`); process.exit(fails ? 1 : 0);
