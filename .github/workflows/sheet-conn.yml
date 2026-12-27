@@ -56,7 +56,7 @@ jobs:
             if ! cmp -s Who.js "$ROOT/sheet_scripts_src/hotels-1448/Who.js"; then WHO=1; echo "Who.js اتغيّر: $(diff Who.js "$ROOT/sheet_scripts_src/hotels-1448/Who.js" | grep -c '^[<>]') سطر"; cp "$ROOT/sheet_scripts_src/hotels-1448/Who.js" Who.js; fi
             echo "روابط التسجيل اللي هتتحدّث: $(clasp deployments | grep -E '^- AKf' | grep -cE ' - who ' || true)";;
           esac
-          node "$ROOT/tools/cs_conn_patch.mjs" "$CF"
+          case "$MODE" in who-*) echo "الموصل نفسه من غير تغيير (وضع who)";; *) node "$ROOT/tools/cs_conn_patch.mjs" "$CF";; esac
           for f in *.js; do [ -f "$f" ] && node -e "new Function(require('fs').readFileSync('$f','utf8'))" || { echo "خطأ صياغة في $f — إلغاء"; rm -f ~/.clasprc.json; exit 1; }; done
           if [ "$WHO" = 0 ] && cmp -s /tmp/before.js "$CF"; then echo "مفيش تغيير — الموصل محدّث"; rm -f ~/.clasprc.json; exit 0; fi
           echo "اتغيّر: $(diff /tmp/before.js "$CF" | grep -c '^[<>]') سطر"
