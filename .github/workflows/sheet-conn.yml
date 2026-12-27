@@ -1,6 +1,7 @@
 # 🔌 (V4.879) ترقية كود الموصل الحي في شيت حجوزات الفنادق (cs_conn_patch.mjs) — من غير إعادة تثبيت:
 #   بيسحب مشروع سكربت الشيت ⇒ يرقّي ملف الموصل بس (باقي الملفات وappsscript.json زي ما هم) ⇒ يرفع. المفاتيح والمشغّلات ما بتتغيرش.
 #   التشغيل: آخر سطر في ops/sheets/conn.txt = «dry» (تجربة بلا رفع) أو «push». السجل ما بيطبعش كود ولا معرّفات.
+#   (V5.7) «who-dry» / «who-push»: زيها + استبدال Who.js (تسجيل الهويات) من sheet_scripts_src/hotels-1448/Who.js، وتحديث روابط التسجيل («who …») بس لنفس الكود — أي نشر تاني ما بيتلمسش.
 #   الأسرار: CLASPRC_JSON (موجود) · HOTELS_SCRIPT_ID (Script ID بتاع شيت الفنادق). قبل الرفع: تأكيد إن السكربت تبع ملف الشيت المتوقع (بصمة md5).
 name: Sheet connector upgrade
 on:
@@ -46,12 +47,25 @@ jobs:
           [ -n "$CF" ] || { echo "ملف الموصل مش موجود في سكربت الشيت"; rm -f ~/.clasprc.json; exit 1; }
           grep -q 'function csSync_' "$CF" || { echo "كود الموصل ناقص — إلغاء"; rm -f ~/.clasprc.json; exit 1; }
           echo "الملفات: $(ls | grep -v .clasp.json | tr '\n' ' ')"
-          cp "$CF" /tmp/before.js
+          cp "$CF" /tmp/before.js; WHO=0
+          case "$MODE" in who-dry|who-push)
+            [ -f Who.js ] && grep -q '^function whoEdit(e)' Who.js && [ "$CF" != "Who.js" ] || { echo "Who.js الحي مش زي المتوقع — إلغاء"; rm -f ~/.clasprc.json; exit 1; }
+            grep -q '^function cuAuto_(' "$ROOT/sheet_scripts_src/hotels-1448/Who.js" || { echo "Who.js الجديد ناقص — إلغاء"; rm -f ~/.clasprc.json; exit 1; }
+            echo "نسخة Who الحية: $(grep -o "WHO_VER = '[^']*'" Who.js | head -1) ⇒ $(grep -o "WHO_VER = '[^']*'" "$ROOT/sheet_scripts_src/hotels-1448/Who.js" | head -1)"
+            for h in script.scriptapp auth/spreadsheets script.external_request; do grep -q "$h" appsscript.json || { echo "إذن ناقص في المشروع: $h — إلغاء"; rm -f ~/.clasprc.json; exit 1; }; done
+            if ! cmp -s Who.js "$ROOT/sheet_scripts_src/hotels-1448/Who.js"; then WHO=1; echo "Who.js اتغيّر: $(diff Who.js "$ROOT/sheet_scripts_src/hotels-1448/Who.js" | grep -c '^[<>]') سطر"; cp "$ROOT/sheet_scripts_src/hotels-1448/Who.js" Who.js; fi
+            echo "روابط التسجيل اللي هتتحدّث: $(clasp deployments | grep -E '^- AKf' | grep -cE ' - who ' || true)";;
+          esac
           node "$ROOT/tools/cs_conn_patch.mjs" "$CF"
           for f in *.js; do [ -f "$f" ] && node -e "new Function(require('fs').readFileSync('$f','utf8'))" || { echo "خطأ صياغة في $f — إلغاء"; rm -f ~/.clasprc.json; exit 1; }; done
-          if cmp -s /tmp/before.js "$CF"; then echo "مفيش تغيير — الموصل محدّث"; rm -f ~/.clasprc.json; exit 0; fi
+          if [ "$WHO" = 0 ] && cmp -s /tmp/before.js "$CF"; then echo "مفيش تغيير — الموصل محدّث"; rm -f ~/.clasprc.json; exit 0; fi
           echo "اتغيّر: $(diff /tmp/before.js "$CF" | grep -c '^[<>]') سطر"
-          if [ "$MODE" != "push" ]; then echo "=====DRY RUN (من غير رفع)====="; rm -f ~/.clasprc.json; exit 0; fi
+          if [ "$MODE" != "push" ] && [ "$MODE" != "who-push" ]; then echo "=====DRY RUN (من غير رفع)====="; rm -f ~/.clasprc.json; exit 0; fi
           clasp push -f > /dev/null
           echo "=====PUSHED: الموصل اترقّى====="
+          if [ "$MODE" = "who-push" ]; then   # نفس الروابط القديمة بنسخة جديدة ⇒ مشغّلات الموظفين المربوطة بيها تاخد الكود الجديد
+            clasp deployments | grep -E '^- AKf' | grep -E ' - who ' | awk '{print $2}' > /tmp/deps || true; ok=0; bad=0
+            while read -r D; do if clasp deploy -i "$D" -d "who $(date +%F)" > /dev/null 2>&1; then ok=$((ok+1)); else bad=$((bad+1)); fi; done < /tmp/deps; rm -f /tmp/deps
+            echo "روابط اتحدّثت: $ok · فشل: $bad"; [ "$bad" -eq 0 ] || { rm -f ~/.clasprc.json; exit 1; }
+          fi
           rm -f ~/.clasprc.json /tmp/before.js

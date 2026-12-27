@@ -1306,6 +1306,10 @@ async function main() {
       // (962) منظومة المرتبات: لو الدخول الموحّد ما اتنقلش والموقع رفض البيانات/طلب إجراء ⇒ نفس وقف موقع الإقرارات (login_failed/login_action) عشان البوابة تحسب المحاولة — مش «نجاح»
       const Y = (out.report.portals || {}).pay || {}, yst = String((Y.login && Y.login.st) || '');
       if (Y.sso === 'not-carried' && /^login_(failed|action)$/.test(yst)) { curPage = 'pay'; throw new Stop(yst, 'pay: ' + String((Y.login && Y.login.msg) || '').slice(0, 34)); }
+      // (V4.985 · 883) صفوف إقرارات المرتبات المقدَّمة ⇒ أرشيف الشهر (pay_decl_arc) مباشرة بمفتاح الخدمة — من غير ما تعدّي على التقرير ولا السجل. الدالة مش موجودة/مقفولة ⇒ العدد بس في التقرير
+      if ((out.payrows || []).length) { const A = R.arc = { n: out.payrows.length, saved: 0, same: 0, skip: 0 };
+        for (const x of out.payrows.sort((a, b) => b.ym.localeCompare(a.ym)).slice(0, 40)) { if (timedOut) { A.why = 'time'; break; } const r = await rpcR('pay_decl_arc_put', { p_job: JOB, p: x }, 2).catch(() => null), d = r && r.data;
+          if (!r || r.status === 404 || (d && d.err === 'off')) { A.why = !r ? 'net' : r.status === 404 ? 'no-fn' : 'off'; break; } if (d && d.ok) { if (d.same) A.same++; else A.saved++; } else { A.skip++; A.err = String((d && (d.err || d.code)) || r.status).slice(0, 30); } } out.payrows.length = 0; log('pay archive ' + JSON.stringify(A)); }
       R.result = 'explored'; await docsSweep().catch(() => {});
     } else if (DOC) {   // (V4.984 · 881) مستندات من المواقع نفسها: طباعة المطالبة من المنصة / PDF إقرار المرتبات — قراءة بس · الملفات في مخزن خاص مؤقت برابط قصير (مش في القاعدة)
       const cred = await credP, X = await import('./portal_explore.mjs'), O = JOBD.opts || {};
