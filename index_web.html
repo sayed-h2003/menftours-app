@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V4.977  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V4.978  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -16697,7 +16697,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "4.977";
+var CLIENT_APP_VERSION = "4.978";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -89266,7 +89266,7 @@ function txpPayHtmlS_() {
   if (Ls && Ls.err) h += '<div class="alert alert-secondary py-1 small">' + E(Ls.err) + '</div>';
   if (Array.isArray(Ls) && Ls.length) h += '<div class="small mb-2" id="txpMonths">' + T('الشهور: ', 'Months: ') + Ls.slice(0, 18).map(function (x) { var s = txpMonthSt_(x); return '<a href="javascript:void(0)" class="badge ' + (x.ym === TXP.ym ? 'bg-primary' : s[2]) + ' me-1" title="' + E(s[1]) + '" onclick="txpSetYm_(\'' + E(x.ym) + '\')">' + s[0] + ' ' + E(x.ym) + ' · ' + x.n + (x.src === 'copy' ? ' ⧉' : '') + (x.arc_n ? ' 🗄' : '') + '</a>'; }).join('') + ' <a href="javascript:void(0)" class="small" onclick="TXP.mlOpen=!TXP.mlOpen;txpDraw_()">' + (TXP.mlOpen ? '▲' : '▼') + ' ' + T('سجل الشهور', 'Months log') + '</a></div>' + (TXP.mlOpen ? txpMonthsHtml_(Ls) : '');
   var obl = txpPdObl_(); if (obl) h += '<div class="small mb-2">📅 ' + T('التزامات المرتبات غير المقدَّمة (آخر استكشاف): ', 'Unfiled payroll obligations: ') + (obl.length ? obl.map(function (o) { return '<span class="badge ' + (o.overdue ? 'bg-danger' : 'bg-warning text-dark') + ' me-1" style="cursor:pointer" onclick="txpSetYm_(\'' + o.ym + '\')">' + E(o.label || o.ym) + (o.due ? ' · ' + E(o.due) : '') + '</span>'; }).join('') : '<span class="text-success">' + T('مفيش', 'none') + ' ✓</span>') + '</div>';
-  h += txpPayInfoHtml_();
+  h += txpYearHtml_() + txpPayInfoHtml_();
   if (TXP.declErr) return h + '<div class="alert alert-secondary py-1 small">' + E(TXP.declErr) + '</div>';
   if (!rows) return h + '<div class="text-muted">⏳</div>';
   var t = txpTotS_(rows), cols = txpVisCols_(), cur = (Array.isArray(Ls) ? Ls : []).filter(function (x) { return x.ym === TXP.ym; })[0], st = cur ? txpMonthSt_(cur) : null, opts = txpDisbOpts_();
@@ -89325,6 +89325,35 @@ function txpMonthsHtml_(Ls) {
   var T = einvT_, E = einvE_;
   return '<div class="table-responsive mb-2"><table class="table table-sm table-bordered small mb-0" id="txpMonthsT" style="max-width:900px"><thead class="table-light"><tr><th>' + T('الشهر', 'Month') + '</th><th>' + T('الموظفين', 'Employees') + '</th><th>' + T('الحالة', 'Status') + '</th><th>' + T('نوع الصرفية', 'Disbursement') + '</th><th>' + T('آخر رفع للموقع', 'Last upload') + '</th><th>' + T('أرشيف الموقع', 'Site archive') + '</th><th>' + T('آخر تعديل', 'Updated') + '</th></tr></thead><tbody>' +
     Ls.map(function (x) { var s = txpMonthSt_(x), j = x.job; return '<tr style="cursor:pointer" onclick="txpSetYm_(\'' + E(x.ym) + '\')"><td dir="ltr">' + E(x.ym) + '</td><td>' + x.n + '</td><td><span class="badge ' + s[2] + '">' + s[0] + ' ' + E(s[1]) + '</span></td><td>' + E(x.disb || '') + '</td><td>' + (j ? '#' + E(j.id) + ' · ' + E(j.status) + (j.stop ? ' (' + E(j.stop) + ')' : '') + ' · ' + E(String(j.at || '').slice(0, 10)) : '—') + '</td><td>' + (x.arc_n ? '🗄 ' + x.arc_n + ' · ' + E(String(x.arc_at || '').slice(0, 10)) : '—') + '</td><td dir="ltr">' + E(String(x.updated_at || '').slice(0, 16).replace('T', ' ')) + '</td></tr>'; }).join('') + '</tbody></table></div>';
+}
+// (V4.978 · طلب المالك) 📅 جدول السنة: كل شهر (العدد/المرتبات/التأمينات/الضريبة/الحالة/تاريخ التقديم) + إجمالي كل ربع (PY04) + السنة والتسوية (UA01) — من الإقرارات المقدَّمة على الموقع (deep.filed.all) · إيقاف: localStorage.v978_off_year='1'
+function txpYr_(period, type) { var p = String(period || ''); return type === 'UA01' && /^20\d{2}$/.test(p) ? { y: p } : /^\d{2}Q[1-4]$/.test(p) ? { y: '20' + p.slice(0, 2), q: Number(p.slice(3)) } : /^(0[1-9]|1[0-2])\d{2}$/.test(p) ? { y: '20' + p.slice(2), m: Number(p.slice(0, 2)) } : null; }
+function txpFv_(f, rx) { if (!f) return null; for (var i = 0; i < rx.length; i++) { var k = Object.keys(f).filter(function (x) { return rx[i].test(x); })[0]; if (k) return Number(f[k]); } return null; }
+function txpYearData_() {
+  var R = txpExRep_(), P = R && R.explore && R.explore.portals && R.explore.portals.pay, D = P && P.deep; if (!D) return null;
+  var A = (D.filed && Array.isArray(D.filed.all) && D.filed.all) || [], F = (D.agg && D.agg.forms && D.agg.forms.list) || [], Y = {};
+  F.forEach(function (x) { var w = txpYr_(x.period, x.type), sub = /SUBMIT|CLOSED/i.test(x.status || ''); if (!w || !/^(U001|PY04|UA01)$/.test(x.type)) return; var y = Y[w.y] = Y[w.y] || { m: {}, q: {}, a: null }, o = { st: x.text || x.status, sub: sub, recv: x.recv }, cur = w.m ? y.m[w.m] : w.q ? y.q[w.q] : y.a; if (cur && cur.sub && !sub) return;
+    var g = A.filter(function (z) { return z.type === x.type && z.period === x.period && (!x.recv || z.recv === x.recv); })[0], f = sub && g && g.f;
+    if (f) { o.n = txpFv_(f, [/EMP_TOT$/, /TOT.*EMP(_NUM)?$/]); o.pay = txpFv_(f, [/TOT_PAID_SALARY/, /PAID_SAL/, /TOT.*SAL/]); o.ins = txpFv_(f, [/EMP_SOC_INS/, /SOC_INS/]); o.tax = txpFv_(f, [/TAXES?_DUE/, /TOT.*TAX/]); o.has = true; }
+    if (w.m) y.m[w.m] = o; else if (w.q) y.q[w.q] = o; else y.a = o; });
+  return Y;
+}
+function txpYearHtml_() {
+  try { if (localStorage.getItem('v978_off_year') === '1') return ''; } catch (e) { }
+  var T = einvT_, E = einvE_, Y = txpYearData_(), ys = Y ? Object.keys(Y).sort().reverse() : []; if (!ys.length) return '';
+  var y = ys.indexOf(TXP.yr) >= 0 ? TXP.yr : ys.indexOf(String(TXP.ym || '').slice(0, 4)) >= 0 ? String(TXP.ym).slice(0, 4) : ys[0], D = Y[y], Ls = TXP.list[TXP.co], Q = ['الأول', 'الثاني', 'الثالث', 'الرابع'];
+  var n = function (v) { return v == null ? '—' : txpN_(Math.round(v * 100) / 100); }, st = function (o) { return !o ? '<span class="text-muted">—</span>' : '<span class="badge ' + (o.sub ? 'bg-success' : 'bg-info text-dark') + '">' + (o.sub ? '✅ ' : '📝 ') + E(o.st || '') + '</span>'; };
+  var tr = function (cls, t, a, o, extra) { return '<tr class="' + cls + '"' + (extra || '') + '><td>' + t + '</td><td dir="ltr">' + n(a.n) + '</td><td dir="ltr">' + n(a.pay) + '</td><td dir="ltr">' + n(a.ins) + '</td><td dir="ltr">' + n(a.tax) + '</td><td>' + st(o) + '</td><td dir="ltr">' + E((o && o.recv) || '') + '</td></tr>'; };
+  var sum = function (L) { var r = { n: null, pay: null, ins: null, tax: null, c: 0 }; L.forEach(function (o) { if (!o || !o.has) return; r.c++; r.n = o.n; ['pay', 'ins', 'tax'].forEach(function (k) { if (o[k] != null) r[k] = (r[k] || 0) + o[k]; }); }); return r; };
+  var body = '', all = [], miss = 0;
+  for (var q = 1; q <= 4; q++) { var L = [];
+    for (var m = q * 3 - 2; m <= q * 3; m++) { var o = D.m[m], ym = y + '-' + (m < 10 ? '0' : '') + m, our = Array.isArray(Ls) ? Ls.filter(function (x) { return x.ym === ym; })[0] : null; if (o && o.sub && !o.has) miss++; L.push(o); all.push(o); body += tr('', E(ym), o && o.has ? o : { n: our ? our.n : null }, o, ' style="cursor:pointer" onclick="txpSetYm_(\'' + ym + '\')"' + (our && !(o && o.has) ? ' title="' + T('العدد من إقرارنا', 'count from our declaration') + '"' : '')); }
+    var s = sum(L), qo = D.q[q]; if (s.c || qo) body += tr('table-warning fw-bold', T('الربع ' + Q[q - 1], 'Q' + q) + (s.c && s.c < 3 ? ' <span class="fw-normal small">(' + s.c + T(' شهور', ' months') + ')</span>' : ''), s.c ? s : qo && qo.has ? qo : s, qo); }
+  var t = sum(all); body += tr('table-success fw-bold', T('إجمالي السنة', 'Year total') + ' <span class="fw-normal small">(' + t.c + T(' شهر بأرقامه)', ' months)'), t, null);
+  if (D.a) body += tr('table-info fw-bold', T('التسوية السنوية', 'Annual settlement'), D.a.has ? D.a : {}, D.a);
+  return '<details class="mb-2" id="txpYear"' + (TXP.yrOpen === false ? '' : ' open') + ' ontoggle="TXP.yrOpen=this.open"><summary class="small fw-bold">📅 ' + T('جدول السنة — الإقرارات المقدَّمة على الموقع', 'Year table — filed on the site') + '</summary><div class="my-1 small">' + T('السنة ', 'Year ') + '<select class="form-select form-select-sm d-inline-block w-auto" id="txpYrSel" onchange="TXP.yr=this.value;txpDraw_()">' + ys.map(function (v) { return '<option' + (v === y ? ' selected' : '') + '>' + v + '</option>'; }).join('') + '</select>' +
+    (miss ? ' <span class="text-warning" id="txpYrMiss">⚠ ' + miss + T(' شهر مقدَّم أرقامه لم تُقرأ بعد — «🔍 تحديث من المواقع»', ' filed months without figures yet — refresh') + '</span>' : '') + ' <span class="text-muted">' + T('العدد في إجمالي الربع والسنة = آخر شهر', 'totals show the last month count') + '</span></div>' +
+    '<div class="table-responsive"><table class="table table-sm table-bordered small mb-1" id="txpYearT" style="max-width:900px"><thead class="table-light"><tr><th>' + [T('الفترة', 'Period'), T('العدد', 'Count'), T('إجمالي المرتبات', 'Salaries'), T('التأمينات', 'Insurance'), T('الضريبة', 'Tax'), T('الحالة', 'Status'), T('تاريخ التقديم', 'Filed on')].join('</th><th>') + '</th></tr></thead><tbody>' + body + '</tbody></table></div></details>';
 }
 // ⑦ من آخر استكشاف (قراءة بس): مؤشرات المنظومة + سجل النماذج (U001 شهري · PY04 ربع سنوي · UA01 تسوية سنوية) + أرصدة حسابات المرتبات
 function txpPayInfoHtml_() {
@@ -89488,7 +89517,7 @@ function txpSec2_(k, ico, ttl, sum, body, open0) {
 }
 function txpSecT_(d) { (TXP.op = TXP.op || {})[d.getAttribute('data-k')] = d.open; }
 function txpTag2_(c, t) { return '<span class="vu-t ' + (c || '') + '">' + t + '</span>'; }
-function txpWsAgg_() { var R = txpExRep_(), Wp = R && R.explore && R.explore.portals && R.explore.portals.ws, W = (Wp && Wp.ws) || null; return { Wp: Wp, W: W, A: (W && W.agg) || {} }; }
+function txpWsAgg_() { var R = txpExRep_(), Wp = R && R.explore && R.explore.portals && R.explore.portals.ws, W = (Wp && Wp.ws) || null, A = (W && W.agg) || {}, ce = A.company && A.company.n === 1 && A.company.dates && A.company.dates.subscription_end_date; if (ce && !A.subscriptions) A = Object.assign({}, A, { subscriptions: { next_end: ce[0] } });   /* (V4.978) انتهاء الاشتراك من قايمة الشركات */ return { Wp: Wp, W: W, A: A }; }
 function txpCoCur_() { var c = (TXP.cos || []).filter(function (x) { return x.rin === TXP.co; })[0]; return c || null; }
 function txpVjSt2_() {   // حالة إقرار ق.م للشهر من آخر قراءة (EIVJ) ⇒ [كلاس، نص]
   var T = einvT_, x = typeof EIVJ !== 'undefined' ? EIVJ.d[TXP.ym + '|' + TXP.co] : null, j = x && x.j;
@@ -89550,7 +89579,7 @@ function txpWs2_() {
   if (!A.claims) h += '<div class="vu-slim warn" id="txpClNr">' + T('⚠ المنصة فتحت لكن المطالبات لم تُقرأ في آخر تحديث — اضغط «🔍 تحديث من المواقع».', '⚠ The portal opened but claims were not read — refresh.') + '</div>';   // (V4.975) ما اتقرتش ≠ صفر
   var L = c.list || [], unAmt = 0;
   var rows = L.map(function (x) { var un = x.paid != null && x.amount != null ? x.paid < x.amount : /غير|لم|unpaid/i.test(x.status || ''), rest = x.amount != null ? Math.round(((Number(x.amount) || 0) - (Number(x.paid) || 0)) * 100) / 100 : null; if (un && rest) unAmt += rest;
-    return '<tr' + (un ? ' class="t2-due"' : '') + '><td dir="ltr">' + E(x.no) + '</td><td>' + E(x.type) + '</td><td dir="ltr">' + E(x.period) + '</td><td class="n">' + txpN_(x.amount) + '</td><td class="n">' + txpN_(x.paid) + '</td><td class="n">' + (rest == null ? '—' : txpN_(rest)) + '</td><td dir="ltr">' + E(x.due) + '</td><td>' + txpTag2_(un ? 'bad' : 'ok', E(x.status || (un ? T('غير مسدد', 'Unpaid') : T('مسدد', 'Paid')))) + '</td></tr>'; }).join('');
+    return '<tr' + (un ? ' class="t2-due"' : '') + '><td dir="ltr">' + E(x.no) + '</td><td>' + E(x.item || x.type) + '</td><td dir="ltr">' + E(x.period) + '</td><td class="n">' + txpN_(x.amount) + '</td><td class="n">' + txpN_(x.paid) + '</td><td class="n">' + (rest == null ? '—' : txpN_(rest)) + '</td><td dir="ltr">' + E(x.due) + '</td><td>' + txpTag2_(un ? 'bad' : 'ok', E(x.status || (un ? T('غير مسدد', 'Unpaid') : T('مسدد', 'Paid')))) + (x.exp ? ' <small class="einv-mut">' + T('(انتهت صلاحية رقمها)', '(expired)') + '</small>' : '') + '</td></tr>'; }).join('');
   if (L.length) h += txpSec2_('claims', '💳', T('المطالبات وحالة السداد', 'Claims and payment status'), (unAmt ? txpTag2_('bad', T('غير مسدد ', 'Unpaid ') + '<span dir="ltr">' + txpN_(Math.round(unAmt * 100) / 100) + '</span>') : txpTag2_('ok', T('لا مطالبات مستحقة', 'No due claims'))) + '<small class="einv-mut">' + T('رقم المطالبة بآخر 4 أرقام — الكامل على الموقع', 'claim no. last 4 digits') + '</small>',
     '<div class="t2-x"><table class="t2-tb" id="txpClaims"><thead><tr><th>' + T('رقم المطالبة', 'Claim') + '</th><th>' + T('نوع الضريبة', 'Tax type') + '</th><th>' + T('الفترة', 'Period') + '</th><th class="n">' + T('المبلغ', 'Amount') + '</th><th class="n">' + T('المسدد', 'Paid') + '</th><th class="n">' + T('المتبقي', 'Remaining') + '</th><th>' + T('الاستحقاق', 'Due') + '</th><th>' + T('حالة السداد', 'Status') + '</th></tr></thead><tbody>' + rows + '</tbody>' +
     '<tfoot><tr><td colspan="3">' + T('الإجمالي · ', 'Total · ') + L.length + '</td><td class="n">' + txpN_(c.sums && c.sums.amount) + '</td><td class="n">' + txpN_(c.sums && c.sums.paid) + '</td><td colspan="3"></td></tr></tfoot></table></div>', true);
@@ -93286,6 +93315,7 @@ var KSW_DEV_ = [
   ['v964_off_paydraft', 'other', '863', '🏛 بوابة الممول: تبويب «منظومة توحيد احتساب ضريبة المرتبات» (إقرار U001 من Excel + الرفع كمسودة) + خيار «+ نموذج المرتبات» في الاستكشاف (موقوف ⇒ يختفوا)'],
   ['v964_off_txp', 'other', '863', '🏛 شاشة «بوابة الممول الضريبية» كلها (موقوف ⇒ الشاشة تختفي وزرار رفع ق.م يرجع يشتغل من الفاتورة الإلكترونية)'],
   ['v964_off_txp_ws', 'other', '863', '🏛 بوابة الممول: تبويب «منصة بوابة الممول» (المطالبات وحالة السداد والرصيد والاشتراكات)'],
+  ['v978_off_year', 'other', '978', '📅 إقرار المرتبات: جدول السنة (شهور + أرباع + تسوية) من الموقع'],
   ['v975_off_sitest', 'other', '975', '✅ حالة إقرار المرتبات من الموقع وبتتحفظ لوحدها (موقوف ⇒ تعليم يدوي)'],
   ['v975_off_disb', 'other', '975', '📤 إقرار المرتبات: «صرفية أساسية» افتراضياً وتسجيلها قبل الرفع'],
   ['v975_off_stgd', 'masar', '975', '🛰 حالة المعتمر من «تفاصيل المجموعة» لو التقرير لسه «لم يتم اصدار»'],

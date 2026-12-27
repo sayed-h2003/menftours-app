@@ -47,7 +47,7 @@ ok(S2.deep.sets.alerts.sample[0].AlertID === '<x>' && /\*\*\*/.test(S2.deep.sets
 ok((S2.deep.captured || []).some((c) => /FilingObligations\?.*\$filter/.test(c)) && Object.keys(S2.deep.sets).some((k) => /^cap:/.test(k)), 'نداءات الواجهة اتسجلت واتعادت ' + Object.keys(S2.deep.sets).filter((k) => /^cap:/.test(k)).join(','));
 ok(Y2.sso === 'carried' && Y2.login.st === 'sso' && gy.kpi && gy.kpi.KPISet[0].Employees === 13 && gy.kpi.KPISet[0].Year === '2026', 'المرتبات: SSO + مؤشرات الرئيسية من نفس نداء الكروت (بفلتر السنة) ' + JSON.stringify(gy.kpi));
 ok(gy.forms && gy.forms.by_type.PYM1 && gy.forms.by_type.PYM1.DRAFT === 1 && gy.forms.list[0].period === '1126', 'نماذج المرتبات بالحالة والفترة ' + JSON.stringify(gy.forms && gy.forms.by_type));
-ok(Y2.deep.filed && Y2.deep.filed.length === 1 && Y2.deep.filed[0].fd.PYM1.f.TOT_TAX === 1250.5 && Y2.deep.filed[0].fd.PYM1.f.FULLNAME === 'txt' && Y2.deep.filed[0].fd['PYM1/EMP'].f.EI020 === 'num' && !JSON.stringify(Y2.deep.filed).includes('2900101' + '1234567'), 'شكل الإقرار المقدَّم: الإجماليات بس من غير بيانات العاملين ' + JSON.stringify(Y2.deep.filed));
+{ const D = Y2.deep.filed || {}, a = D.all || [], q = (D.probe || [])[0] || {}; ok(a.length === 2 && a.every((x) => x.f && x.f.TOT_TAX === 1250.5 && Object.keys(x.f).length === 1) && a[0].period === '1026' && a[0].recv === '2026-11-14' && q.tried[0].how === 'fi' && q.fd.PYM1.f.FULLNAME === 'txt' && q.fd['PYM1/EMP'].f.EI020 === 'num' && (D.fi || []).length === 2 && !JSON.stringify(D).includes('2900101' + '1234567'), 'كل الإقرارات المقدَّمة بأرقامها الإجمالية (GetFormData) من غير بيانات العاملين ' + JSON.stringify(D).slice(0, 700)); }
 ok(/runExplore\([\s\S]{0,300}\brin: JOBD\.rin\b/.test((await import('node:fs')).readFileSync(new URL('./vat_return.mjs', import.meta.url), 'utf8')), 'رقم التسجيل بيوصل للاستكشاف كامل (مش آخر 4)');
 ok(Y2.pages.filter((p) => p.via === 'kpi').length === 3 && !m2.st.ev.some((e) => /^paytile:k/.test(e)), 'كروت المؤشرات اتسجلت من غير ضغط');
 ok(Y2.logout && Y2.logout.verified === 'yes' && m2.st.payLogoff === 1 && S2.logout.verified === 'yes', 'خروج من الاتنين');
@@ -110,15 +110,16 @@ for (const probe of [false, true]) {
   fs.rmSync(out4, { recursive: true, force: true });
 }
 // ── (975) شكل المنصة الحقيقي: البيانات من نطاق تاني (sp.workspace) + الشركات كروت من غير روابط (مهمة 90: «ممنوع الدخول») ──
-for (const open of [true, false]) {
-  console.log('▶ workspace sp ' + (open ? 'مسموح' : 'ممنوع'));
-  const m5 = await startMock({ mode: 'ok', paySso: true, wsSp: true }), out5 = fs.mkdtempSync(path.join(os.tmpdir(), 'explore-sp-'));
+for (const open of [true, false, 'real']) {
+  console.log('▶ workspace sp ' + (open === 'real' ? 'الشكل الحقيقي' : open ? 'مسموح' : 'ممنوع'));
+  const m5 = await startMock({ mode: 'ok', paySso: true, wsSp: open === 'real' ? 'real' : true }), out5 = fs.mkdtempSync(path.join(os.tmpdir(), 'explore-sp-'));
   const r5 = await new Promise((done) => { const p = spawn(process.execPath, [path.join(HERE, 'portal_explore.mjs')], { env: { ...process.env, VAT_DRY: '1', VAT_DRY_SITE: m5.site, VAT_DRY_PAYROLL: m5.pay, VAT_DRY_WS: m5.ws, VAT_DRY_WS_API: open ? '127.0.0.4' : '', EXPLORE_RIN: SECRET.rin, ETA_USER: SECRET.user, ETA_PASS: SECRET.pw, OUT_DIR: out5, EXPLORE_PAYROLL: '0', EXPLORE_CATALOG: '0', EXPLORE_MINUTES: '4' }, stdio: ['ignore', 'pipe', 'pipe'] }); let o = ''; p.stdout.on('data', (d) => (o += d)); p.stderr.on('data', (d) => (o += d)); p.on('exit', (code) => done({ code, out: o })); });
   await m5.close(); const tx = fs.readFileSync(path.join(out5, 'explore.json'), 'utf8'), W = ((JSON.parse(tx).portals.ws) || {}).ws || {}, A = W.agg || {};
   if (process.env.VAT_DEBUG) console.log(JSON.stringify(W, null, 1).slice(0, 5000));
   if (open) {
     ok(W.company_how === 'button' && /company\/:id/.test((W.company || {}).path || ''), 'الشركة اتختارت برقم التسجيل من الكارت ' + JSON.stringify([W.company_how, W.company_why, W.company && W.company.path]));
-    ok(A.claims && A.claims.n === 2 && A.claims.unpaid === 1 && A.claims.sums.amount === 1622.75 && (W.company_tabs || []).some((t) => /المطالبات/.test(t)) && !(W.company_tabs || []).some((t) => /^سداد/.test(t)), 'المطالبات اتقرت من نطاق البيانات ' + JSON.stringify([A.claims && A.claims.n, W.company_tabs]));
+    if (open === 'real') { const c = A.claims || {}; ok(c.n === 23 && c.unpaid === 22 && c.sums.amount === 2300 && c.sums.paid === 160 && c.list.filter((x) => x.exp).length === 3 && c.list.some((x) => /الشهداء/.test(x.item || '')) && W.claims_pages && W.claims_pages.pages === 2, 'المطالبات بالشكل الحقيقي: كل الصفحات + المتبقي + البند ' + JSON.stringify([c.n, c.unpaid, c.sums, W.claims_pages, (c.list || [])[0]])); }
+    else ok(A.claims && A.claims.n === 2 && A.claims.unpaid === 1 && A.claims.sums.amount === 1622.75 && (W.company_tabs || []).some((t) => /المطالبات/.test(t)) && !(W.company_tabs || []).some((t) => /^سداد/.test(t)), 'المطالبات اتقرت من نطاق البيانات ' + JSON.stringify([A.claims && A.claims.n, W.company_tabs]));
     ok((W.net || []).some((x) => /^GET .*claims 200/.test(x)) && (W.write_paths || []).some((x) => /track/.test(x)), 'نداءات المنصة متسجّلة ' + JSON.stringify([W.net, W.write_paths]));
   } else ok(!A.claims && (W.hosts_seen || W.brand) && r5.code === 0, 'النطاق ممنوع ⇒ المطالبات «ما اتقرتش» مش صفر');
   ok(!m5.st.atk.length, 'ولا كتابة/سداد/حذف وصل ' + JSON.stringify(m5.st.atk));

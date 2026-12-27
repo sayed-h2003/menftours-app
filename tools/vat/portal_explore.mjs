@@ -103,6 +103,17 @@ async function guardRoute(route) {
   return route.continue().catch(() => {});
 }
 // كل رد: شكل المسار + الحالة + النوع + (OData JSON) أسماء الخصائص وعدد النتائج — من غير قيم
+// (V4.978) قايمة المطالبات بتيجي صفحات (20) ⇒ نكمّل باقي الصفحات بنفس نداء الواجهة (GET + نفس هيدر الدخول — في الذاكرة بس)
+let WSPG = null; const claimNo = (r) => { const k = Object.keys(r || {}).find((x) => /^claim_?(no|num)/i.test(x)); return k ? String(r[k]) : ''; };
+function wsPageKeep(rq, j) { const it = wsItems(j); if (WSPG || !it || !it.length || !claimNo(it[0])) return; const h = {}; for (const [k, v] of Object.entries(rq.headers())) if (/^(authorization|accept|accept-language|x-[\w-]+)$/i.test(k)) h[k] = v; const meta = {}; const w = (o, d) => { for (const [k, v] of Object.entries(o || {})) { if (Array.isArray(v)) continue; if (v && typeof v === 'object' && d < 3) w(v, d + 1); else if (typeof v === 'number' && /page|total|count|limit|size/i.test(k)) meta[k] = v; } }; w(j, 0); WSPG = { url: rq.url(), h, j, it, meta }; }
+async function wsMorePages() {
+  const G0 = WSPG; if (!G0) return null; const u = new URL(G0.url), O = { q: [...u.searchParams.keys()].slice(0, 10), meta: G0.meta, first: G0.it.length, pages: 1 }, have = new Set(G0.it.map(claimNo)); if (hostKind(page.url()) !== 'ws') return O;
+  const pk = O.q.find((k) => /^(page|pageNumber|page_number|page_no)$/i.test(k)) || 'page', p0 = Number(u.searchParams.get(pk) || 1);
+  for (let n = 1; n <= 9 && !timedOut && Date.now() - T0 < LIMIT - 45e3; n++) { if (G0.meta.total && have.size >= G0.meta.total) break; u.searchParams.set(pk, String(p0 + n));
+    const r = await page.evaluate(async ([x, h]) => { for (const c of ['include', 'omit']) { try { const a = await fetch(x, { headers: h, credentials: c }); if (a.status >= 400 && c === 'include') continue; return { st: a.status, t: (await a.text()).slice(0, 2000000) }; } catch { /* */ } } return { st: 0, t: '' }; }, [u.href, G0.h]).catch(() => ({ st: 0, t: '' })); O.st = r.st; let it = null; try { it = wsItems(JSON.parse(r.t)); } catch { /* */ }
+    const nw = (it || []).filter((x) => claimNo(x) && !have.has(claimNo(x))); if (!nw.length) break; for (const x of nw) { have.add(claimNo(x)); G0.it.push(x); } O.pages++; }
+  O.n = G0.it.length; return O;
+}
 async function onResponse(resp) {
   try {
     const rq = resp.request(), u = new URL(rq.url()), kind = hostKind(rq.url()); if (kind === 'other') return;
@@ -113,7 +124,7 @@ async function onResponse(resp) {
     }
     if (kind === 'ws' && /^(xhr|fetch)$/.test(rq.resourceType())) { const k = rq.method() + ' ' + wsPath(u.pathname) + ' ' + resp.status(); if (WSN.has(k) || WSN.size < 60) WSN.set(k, (WSN.get(k) || 0) + 1); }
     if (kind === 'ws' && rq.method() === 'GET' && /json/i.test(ct) && resp.status() < 400) {   // (964) بوابة الممول: ردود JSON ⇒ في الذاكرة للتجميع (الأسماء أسرار) + شكلها
-      try { const j = await resp.json(); wsSecrets(j); const k = wsPath(u.pathname); if (!WSJ.has(k) && WSJ.size < 80) WSJ.set(k, { st: resp.status(), j }); const it = wsItems(j); e.n = it ? it.length : 1; } catch { /* */ }
+      try { const j = await resp.json(); if (!/\/(boot-services|setting|page)(\/|$)/i.test(u.pathname)) wsSecrets(j); const k = wsPath(u.pathname); wsPageKeep(rq, j); if (!WSJ.has(k) && WSJ.size < 80) WSJ.set(k, { st: resp.status(), j }); const it = wsItems(j); e.n = it ? it.length : 1; } catch { /* */ }
     }
     if (PF && kind === 'pay' && rq.method() === 'POST' && /\/sap\/opu\/odata\//i.test(u.pathname) && resp.status() < 400) {   // (964) ردود FormBundleRules (21 الملء الأولي · 01 التحقق) ⇒ شكل FormData + الرسائل
       try { const t = await resp.text(); const ops = /\$batch$/i.test(u.pathname) ? (G.parseBatchLoose(rq.postData() || '', String(rq.headers()['content-type'] || '')) || []) : [{ url: u.pathname, body: rq.postData() || '' }];
@@ -351,15 +362,42 @@ export function filedShape(fd) {
       P.f[k] = v == null || String(v).trim() === '' ? 'empty' : !it.TABLEFORM && isNumLike(v) && Math.abs(Number(v)) < 1e9 && !PII_KEY.test(k) && !/NID|PID|TEL|SIGN/i.test(k) ? Number(v) : isNumLike(v) ? 'num' : 'txt'; } }
   return parts;
 }
-async function filedProbe(ACC, forms, OD) {   // أحدث إقرار مقدَّم من كل نوع — GET بس
-  const out = [], seen = {};
-  for (const f of [...forms].sort((a, b) => sortPid(b.PeriodID).localeCompare(sortPid(a.PeriodID)))) { const t = String(f.FormBundleTypeID || ''); if (seen[t] || !/^[A-Z0-9]{2,8}$/.test(t) || /DRAFT/i.test(f.StatusID || 'DRAFT') || out.length >= 4 || timedOut || Date.now() - T0 > LIMIT - 60e3) continue; seen[t] = 1;
-    const o = { type: t, period: safeCode(f.PeriodID) }; out.push(o);
-    const r = await pageGet(ACC + "FormBundles?$filter=PeriodID%20eq%20'" + encodeURIComponent(f.PeriodID) + "'%20and%20FormBundleTypeID%20eq%20'" + t + "'"); o.st = r.st; let b = null;
-    try { const L = JSON.parse(r.t).d.results; b = L.find((x) => String(x.FormBundleID) === String(f.FormBundleID)) || null; } catch { o.why = r.t && r.t.length >= 3000000 ? 'too-big' : 'not-json'; }
-    if (b) { o.kb = Math.round(r.t.length / 1024); o.keys = Object.keys(b).filter((k) => k !== '__metadata').slice(0, 40); try { const fd = JSON.parse(b.FormData || 'null'); o.fd = fd ? filedShape(fd) : 'empty'; } catch { o.fd = 'bad'; } }
-    if (/^[A-Za-z0-9]{1,12}$/.test(String(f.FormBundleID || ''))) { const p = await pageGet(OD + "ZGW_SEARCHHELPS_MCF_SRV/FormPDFSet(FormNo='" + f.FormBundleID + "')/$value", 'application/pdf'); o.pdf = { st: p.st, ct: String(p.ct || '').split(';')[0].slice(0, 40), kb: Math.round((p.t || '').length / 1024), is: /^%PDF/.test(p.t || '') }; } }
-  return out;
+// (V4.978) كل الإقرارات المقدَّمة بأرقامها الإجمالية: الموقع نفسه بيقرا الإقرار المحفوظ بـGetFormData (مهمة 103) — المعاملات من $metadata · GET بس
+export function fiParams(xml, name) { const m = new RegExp('<(?:\\w+:)?FunctionImport\\b[^>]*\\bName="' + name + '"[^>]*?(?:/>|>([\\s\\S]*?)</(?:\\w+:)?FunctionImport>)').exec(String(xml || '')); const out = []; if (!m || !m[1]) return out; const re = /<(?:\w+:)?Parameter\b([^>]*)>/g; let x; while ((x = re.exec(m[1])) && out.length < 20) { const n = /\bName="(\w{1,40})"/.exec(x[1]), t = /\bType="([\w.]{1,40})"/.exec(x[1]); if (n) out.push([n[1], t ? t[1] : '']); } return out; }
+export function fiArg(n, f, acct) {
+  const s = n.toLowerCase().replace(/_/g, '');
+  return /contractaccount/.test(s) ? f.ContractAccount : /contractobject/.test(s) ? f.ContractObject : /formbundletype|formtype/.test(s) ? f.FormBundleTypeID : /formbundle(id|no|num)|fbnum|formno|formid|bundle/.test(s) ? f.FormBundleID : /period/.test(s) ? f.PeriodID : /revenue/.test(s) ? f.RevenueType : /process/.test(s) ? f.FormProcess : /status/.test(s) ? f.StatusID : /account|partner/.test(s) ? acct : '';
+}
+export function findFD(t) {   // رد بأي شكل ⇒ مصفوفة أجزاء النموذج أو null
+  let d; try { d = JSON.parse(t).d; } catch { return null; } if (!d) return null;
+  const up = (o) => Object.fromEntries(Object.entries(o || {}).map(([k, v]) => [k.toUpperCase(), v]));
+  const walk = (v, dep) => { if (!v || dep > 4) return null;
+    if (Array.isArray(v)) { if (!v.length || typeof v[0] !== 'object') return null; const u = up(v[0]); if (Array.isArray(u.DATA)) return v; if (u.FIELDNAME !== undefined && u.FIELDVALUE !== undefined) { const by = {}; for (const r of v.slice(0, 5000)) { const q = up(r), k = (q.FORMID || '') + '|' + (q.TABLEFORM || '') + '|' + (q.TABLEFORM ? q.ROWNO || q.LINENO || '' : ''); (by[k] = by[k] || { FormId: q.FORMID || '', TableForm: q.TABLEFORM || '', Data: [] }).Data.push({ FieldName: q.FIELDNAME, FieldValue: q.FIELDVALUE }); } return Object.values(by); } for (const r of v.slice(0, 5)) { const w = walk(r, dep + 1); if (w) return w; } return null; }
+    if (typeof v === 'string') { if (/^\s*[[{]/.test(v)) { try { return walk(JSON.parse(v), dep + 1); } catch { return null; } } return null; }
+    if (typeof v === 'object') for (const [k, x] of Object.entries(v)) { if (k === '__metadata') continue; const w = walk(x, dep + 1); if (w) return w; } return null; };
+  return walk(d, 0);
+}
+export function filedMain(fd, type) {   // الأرقام الإجمالية بس (من غير جداول العاملين ولا أرقام التسجيل)
+  const parts = filedShape(fd), out = {}; for (const [g, P] of Object.entries(parts)) { if (g.includes('/') || (g !== '?' && g !== type && parts[type])) continue; for (const [k, v] of Object.entries(P.f)) if (typeof v === 'number' && !/INS_NUM|REGNUM|CODE|PHONE|DATE|PERIOD|YEAR|_TYPE/i.test(k) && Object.keys(out).length < 45) out[k] = v; } return out;
+}
+async function filedProbe(ACC, forms, OD, acct) {
+  const E = encodeURIComponent, ERP = OD + 'ERP_FMCA_MC_SRV/', t0 = Date.now(), out = { probe: [], all: [] }, full = await readSet(ACC + 'FormBundles'), rows = full.rows.length ? full.rows : forms;
+  const md = await pageGet(ERP + '$metadata', 'application/xml'), FP = md.st === 200 ? fiParams(md.t, 'GetFormData') : []; out.fi = FP.map((x) => x.join(':'));
+  const kd = await pageGet(OD + 'ZPYC_TAXPAYER_KPI_SRV/$metadata', 'application/xml'); if (kd.st === 200) out.kpi_keys = [...String(kd.t).matchAll(/<(?:\w+:)?EntityType\b[^>]*\bName="(\w*(?:Form|PDF)\w*)"[\s\S]*?<(?:\w+:)?Key>([\s\S]*?)<\/(?:\w+:)?Key>/g)].slice(0, 6).map((m) => m[1] + ':' + [...m[2].matchAll(/Name="(\w+)"/g)].map((x) => x[1]).join(','));
+  const lit = (v, t) => (/DateTime/.test(t) ? '' : /Int|Decimal|Boolean/.test(t) ? E(String(v)) : "'" + E(String(v)) + "'");
+  const C = [['fi', (f) => (FP.length ? ERP + 'GetFormData?' + FP.map(([n, t]) => { const l = lit(fiArg(n, f, acct) || '', t); return l && n + '=' + l; }).filter(Boolean).join('&') : '')],
+    ['fi2', (f) => (FP.length ? '' : ERP + "GetFormData?FormBundleID='" + E(f.FormBundleID) + "'&FormBundleTypeID='" + E(f.FormBundleTypeID) + "'&PeriodID='" + E(f.PeriodID) + "'")],   // $metadata من غير معاملات ⇒ تخمين واحد بيتسجّل في tried
+    ['key', (f) => ERP + "FormBundles('" + E(f.FormBundleID) + "')"], ['acckey', (f) => ACC + "FormBundles('" + E(f.FormBundleID) + "')"], ['named', (f) => ERP + "FormBundles(FormBundleID='" + E(f.FormBundleID) + "')"]];
+  const win = {}, seen = {}, L = rows.filter((f) => /^[A-Z0-9]{2,8}$/.test(String(f.FormBundleTypeID || '')) && !/DRAFT/i.test(f.StatusID || 'DRAFT') && f.FormBundleID).sort((a, b) => sortPid(b.PeriodID).localeCompare(sortPid(a.PeriodID))).slice(0, 80);
+  for (const f of L) { const t = f.FormBundleTypeID; if (timedOut || Date.now() - t0 > 110e3 || Date.now() - T0 > LIMIT - 150e3) { out.cut = L.length - out.all.length; break; }
+    const first = !seen[t]; seen[t] = (seen[t] || 0) + 1; const rec = { type: t, period: safeCode(f.PeriodID), recv: odDate(f.ReceiptDate) }; out.all.push(rec); if (!first && !win[t]) continue;
+    const o = first ? { type: t, period: rec.period, tried: [] } : null; if (o) out.probe.push(o);
+    for (const [how, mk] of win[t] ? C.filter((c) => c[0] === win[t]) : C) { const u = mk(f); if (!u) continue; const r = await pageGet(u), fd = r.st === 200 ? findFD(r.t) : null;
+      if (o) { let k = []; try { const d = JSON.parse(r.t).d; k = Object.keys((d.results && d.results[0]) || d).filter((x) => x !== '__metadata').slice(0, 25); } catch { /* */ } o.tried.push({ how, st: r.st, kb: Math.round(r.t.length / 1024), k }); }
+      if (fd && fd.length) { win[t] = how; rec.f = filedMain(fd, t); if (o) o.fd = filedShape(fd); break; } }
+    if (o) { o.pdf = {}; for (const [n, sv] of [['mcf', 'ZGW_SEARCHHELPS_MCF_SRV'], ['kpi', 'ZPYC_TAXPAYER_KPI_SRV']]) { const p = await pageGet(OD + sv + "/FormPDFSet(FormNo='" + E(f.FormBundleID) + "')/$value", 'application/pdf'); o.pdf[n] = { st: p.st, ct: String(p.ct || '').split(';')[0].slice(0, 30), kb: Math.round((p.t || '').length / 1024), is: /^%PDF/.test(p.t || '') }; } }
+  }
+  out.ms = Date.now() - t0; return out;
 }
 const nums = (o) => { const r = {}; for (const [k, v] of Object.entries(o || {})) { if (k === '__metadata' || PII_KEY.test(k) || (v && typeof v === 'object')) continue; if (/^(waers|.*currency(id|code)?)$/i.test(k)) r[k] = safeCode(v); else if (isNumLike(v) && !/date|time|period|year|type|status|id$/i.test(k)) r[k] = Math.round(Number(v)); } return r; };
 export function aggBalances(rows, acctBal) {
@@ -416,13 +454,14 @@ const numOf = (v) => (typeof v === 'number' ? v : isNumLike(v) ? Number(v) : nul
 export function wsClaims(rows) {
   const R0 = (rows || []).filter((r) => r && typeof r === 'object'); if (!R0.length) return { n: 0 };
   const f = R0[0], K = { no: kOf(f, /claim.?(no|num|id|ref)|demand.?(no|id)|^(no|number|ref|reference|claimNumber)$/i), type: kOf(f, /tax.?type|taxtype|revenue|^type(name|desc)?$|category|form/i),
-    period: kOf(f, /period|month/i), status: kOf(f, /pay(ment)?.?status|status|state/i, /date/i), amount: kOf(f, /amount|amt|total|value|outstanding|remain|net/i, /paid|date|status/i), paid: kOf(f, /paid/i, /date|status/i),
-    due: kOf(f, /due.?date|deadline|expir/i), date: kOf(f, /creat|issue|date/i, /due/i) };
+    period: kOf(f, /period|month/i), status: kOf(f, /pay(ment)?.?status|status|state/i, /date/i), amount: kOf(f, /amount|amt|total|value|outstanding|remain|net/i, /paid|date|status/i), paid: kOf(f, /paid/i, /date|status|^is_/i), rest: kOf(f, /^due_?amount|^remain/i), item: kOf(f, /^payment_?item(_?name)?$/i), exp: kOf(f, /^is_?expired$/i),
+    due: kOf(f, /due.?date|deadline|expir/i), date: kOf(f, /creat|issue|date/i, /due|expir|^can_/i) };
   const L = R0.map((r) => ({ no: K.no ? t4(r[K.no]) : '', type: K.type ? mask(String(r[K.type] == null ? '' : r[K.type])).slice(0, 40) : '', period: K.period ? (odDate(r[K.period]) || safeCode(r[K.period])) : '',
-    status: K.status ? mask(String(r[K.status] == null ? '' : r[K.status])).slice(0, 30) : '', amount: K.amount ? numOf(r[K.amount]) : null, paid: K.paid ? numOf(r[K.paid]) : null, due: K.due ? odDate(r[K.due]) : '', date: K.date ? odDate(r[K.date]) : '' }));
+    status: K.status ? mask(String(r[K.status] == null ? '' : r[K.status])).slice(0, 30) : '', amount: K.amount ? numOf(r[K.amount]) : null, paid: K.paid ? numOf(r[K.paid]) : null, due: K.due ? odDate(r[K.due]) : '', date: K.date ? odDate(r[K.date]) : '', ...(K.item && r[K.item] ? { item: mask(String(r[K.item])).slice(0, 60) } : {}), ...(K.exp && (r[K.exp] === true || r[K.exp] === 1) ? { exp: 1 } : {}) }))
+    .map((x, i) => { const q = K.rest ? numOf(R0[i][K.rest]) : null; return q == null || x.amount == null || x.paid != null ? x : { ...x, paid: Math.round((x.amount - q) * 100) / 100 }; });   // (V4.978) المنصة الحقيقية: claim_amount/due_amount/is_paid ⇒ المسدد = المبلغ − المتبقي
   const sum = (k) => Math.round(L.reduce((s, x) => s + (Number(x[k]) || 0), 0) * 100) / 100;
   const unpaid = L.filter((x) => (x.paid != null && x.amount != null ? x.paid < x.amount : /غير|لم|unpaid|pending|open|مستحق/i.test(x.status))).length;
-  return { n: L.length, keys: K, by_status: cnt(L, (x) => x.status), by_type: cnt(L, (x) => x.type), sums: { amount: sum('amount'), paid: sum('paid') }, unpaid, list: L.sort((a, b) => (b.date || b.due || '').localeCompare(a.date || a.due || '')).slice(0, 40) };
+  return { n: L.length, keys: K, by_status: cnt(L, (x) => x.status), by_type: cnt(L, (x) => x.type), sums: { amount: sum('amount'), paid: sum('paid') }, unpaid, list: L.sort((a, b) => (b.date || b.due || '').localeCompare(a.date || a.due || '')).slice(0, 120) };
 }
 export function wsSubs(rows) {
   const R0 = (rows || []).filter((r) => r && typeof r === 'object'); if (!R0.length) return { n: 0 }; const f = R0[0], today = cairoToday();
@@ -440,7 +479,7 @@ export function wsNotifs(rows) {
 export function wsAgg(entries) {
   const api = [], best = {};
   for (const [p, x] of entries) {
-    const it = wsItems(x.j), one = !it && x.j && typeof x.j === 'object' ? x.j : null, rows = it || (one ? [one] : []), keys = colsOf(rows.filter((r) => r && typeof r === 'object')).slice(0, 30), cls = wsClass(p, keys);
+    const it = wsItems(x.j), one = !it && x.j && typeof x.j === 'object' ? (x.j.data && typeof x.j.data === 'object' ? x.j.data : x.j) : null, rows = it || (one ? [one] : []), keys = colsOf(rows.filter((r) => r && typeof r === 'object')).slice(0, 30), cls0 = wsClass(p, keys), cls = cls0 === 'payments' && keys.some((k) => /^claim_?(no|num)/i.test(k)) ? 'claims' : cls0;   // (V4.978) /company/:id/payment = قايمة المطالبات نفسها
     api.push({ p, st: x.st, cls, n: it ? it.length : one ? 1 : 0, keys, sample: rows.slice(0, 2).filter((r) => r && typeof r === 'object').map(redactRow) });
     if (it && !rows.length && cls === 'claims' && !best[cls]) best[cls] = { p, rows };   // (975) اتقرت وفاضية ≠ ما اتقرتش
     if (rows.length && (!best[cls] || rows.length > best[cls].rows.length)) best[cls] = { p, rows };
@@ -454,6 +493,7 @@ function wsSecrets(j, d = 0) {
   if (!j || typeof j !== 'object' || d > 4) return;
   for (const [k, v] of Object.entries(Array.isArray(j) ? j.slice(0, 200) : j)) {
     if (v && typeof v === 'object') { wsSecrets(v, d + 1); continue; }
+    if (typeof v === 'string' && /^(ال)?(ممول(ون|ين)?|ضريبة|ضرائب|محاسب|مفوض|مدير|مستخدم|مندوب|taxpayer|admin|owner|user)$/i.test(v.trim())) continue;   // (V4.978) أسماء الأدوار مش أسرار (كانت بتشوّه التقرير)
     if (typeof v === 'string' && /name|اسم|email|mail|phone|mobile|address|national|nid|tin|registration/i.test(k) && v.trim().length >= 4) { addSecret(v.trim()); const w = v.trim().split(/\s+/); for (let i = 0; i + 1 < w.length; i++) if ((w[i] + ' ' + w[i + 1]).length >= 7) addSecret(w[i] + ' ' + w[i + 1]); }
   }
 }
@@ -562,9 +602,9 @@ async function exploreWs(cred) {
       const box = hit.closest('a, button, tr, [role="row"], [role="button"], [role="listitem"], li, [class*="card" i], [class*="item" i]') || hit;
       const inn = [...box.querySelectorAll('a, button, [role="button"]')].filter((b) => vis(b) && !/حذف|إلغاء|الغاء|تعديل|ربط|دفع|سداد|تقديم|إضافة|اضافة|delete|edit|remove|link/i.test((b.innerText || '') + ' ' + (b.getAttribute('aria-label') || '') + ' ' + (b.title || '')))[0];
       (inn || box).setAttribute('data-smco', '1'); return inn ? 'button' : 'row'; }, WS_RIN).catch(() => ''), 15000);
-    if (how) { const p0 = page.url(); pre.push(...WSJ.entries()); WSJ.clear(); await page.locator('[data-smco="1"]').first().click({ timeout: 5000 }).catch(() => {}); await sleep(800 * MS); await wsSettle(); if (hostKind(page.url()) === 'ws') { coHow = how; company = { t: 'card', href: page.url() !== p0 ? page.url() : '', opened: true }; } }
+    if (how) { const p0 = page.url(); pre.push(...WSJ.entries()); WSJ.clear(); WSPG = null; await page.locator('[data-smco="1"]').first().click({ timeout: 5000 }).catch(() => {}); await sleep(800 * MS); await wsSettle(); if (hostKind(page.url()) === 'ws') { coHow = how; company = { t: 'card', href: page.url() !== p0 ? page.url() : '', opened: true }; } }
     else W.company_why = 'rin-not-on-page';
-  } else if (company) { pre.push(...WSJ.entries()); WSJ.clear(); }
+  } else if (company) { pre.push(...WSJ.entries()); WSJ.clear(); WSPG = null; }
   W.company_how = coHow; { const ci = /\/company\/([^/?#]+)/i.exec((company && company.href) || ''); if (ci && ci[1].length >= 5) addSecret(ci[1]); }
   if (company && !timedOut) {
     try { if (!company.opened) await page.goto(company.href, { waitUntil: 'domcontentloaded', timeout: 45000 }); await wsSettle(); await wsNotice(); const m = await pageMap(); W.company = wsPageRec('company', company.t, m); P.pages.push(W.company); await shot('ws-company');
@@ -573,13 +613,13 @@ async function exploreWs(cred) {
         if (!tx || tx.length > 45 || done.has(tx) || !/المطالبات|الالتزامات|رصيد|المدفوعات|حالة السداد|الاشتراكات|الإشعارات/.test(tx) || /^سداد|ادفع|سدد|إنشاء|انشاء|حذف|إلغاء|الغاء|إضافة|اضافة|تحت الحساب/.test(tx)) continue;
         done.add(tx); const b4 = page.url(); await el.click({ timeout: 4000 }).catch(() => {}); await sleep(500 * MS); await wsSettle(6000); P.pages.push(wsPageRec('co-tab', mask(tx), await pageMap()));
         if (hostKind(page.url()) !== 'ws') await page.goto(b4, { waitUntil: 'domcontentloaded', timeout: 45000 }).catch(() => {}); }
-      W.company_tabs = [...done].map(mask);
+      W.company_tabs = [...done].map(mask); W.claims_pages = await wsMorePages();
       if (company.href && page.url() !== company.href) { await page.goto(company.href, { waitUntil: 'domcontentloaded', timeout: 45000 }).catch(() => {}); await wsSettle(); }
       await tryHandoff('company'); await crawl(readable(M2.list), 'co-menu'); }
     catch (e) { W.company = { err: safeErr(e) }; }
   } else W.company = { none: true };
   if (!timedOut && HO.length < 3) { await page.goto(WS_URL, { waitUntil: 'domcontentloaded', timeout: 45000 }).catch(() => {}); await wsSettle(); await wsNotice(); await tryHandoff('dashboard'); }
-  lap('handoff');
+  lap('handoff'); if (!W.claims_pages && WSPG) W.claims_pages = await wsMorePages();
   const A = wsAgg([...WSJ.entries()]), A0 = wsAgg(pre); W.api = A.api.concat(A0.api.map((a) => ({ ...a, pre: true }))).slice(0, 60);
   W.agg = { ...A0.agg, ...A.agg }; if (coHow) for (const k of ['claims', 'payments', 'balance']) if (!A.agg[k] && coHow !== 'href') delete W.agg[k];   // (975) أرقام الشركة بس
   W.net = [...WSN.entries()].slice(0, 60).map(([k, n]) => k + (n > 1 ? ' ×' + n : '')); W.write_paths = [...new Set(R.blocked_writes.filter((b) => b.host === 'ws').map((b) => b.m + ' ' + b.p))].slice(0, 20);
@@ -629,7 +669,7 @@ async function deepRead(P, key, url) {
   // التجميعات
   if (rows.obl_all || rows.obl_open) D.agg.obligations = aggObligations(rows.obl_all || [], rows.obl_open || []);
   if (rows.forms && rows.forms.length) D.agg.forms = aggForms(rows.forms);
-  if (key === 'pay' && ACC && rows.forms) { try { D.filed = await filedProbe(ACC, rows.forms, OD); } catch (e) { D.filed = [{ why: 'err' }]; } }
+  if (key === 'pay' && ACC && rows.forms) { try { D.filed = await filedProbe(ACC, rows.forms, OD, A); } catch (e) { D.filed = { err: safeErr(e) }; } }
   if (rows.balances && rows.balances.length) D.agg.balances = aggBalances(rows.balances, rows.acct_balance);
   if (rows.alerts && rows.alerts.length) D.agg.alerts = aggAlerts(rows.alerts);
   if (rows.trm && rows.trm.length) D.agg.trm = aggAlerts(rows.trm);
@@ -817,7 +857,7 @@ export async function runExplore({ chromium, user, pw, log: lg, opts = {} } = {}
   if (lg) log = lg; R = newR(); T0r = Date.now(); addSecret(user); addSecret(pw);
   DO_PAY = opts.payroll !== false; PAY_LOGIN = opts.payrollLogin !== false; DO_ROWS = !!opts.rows; SHOTS = false; LIMIT = (Number(opts.minutes) || 8) * 60e3;
   DEEP = !!opts.deep; CATALOG = opts.catalog !== undefined ? !!opts.catalog : !DEEP; CAP = { site: new Map(), pay: new Map() };
-  DO_WS = opts.ws !== false && !!WS_URL; HOSTS.ws = wsHostsFor(opts.wsHosts); WSJ.clear(); WSN.clear(); WSH = null; WS_RIN = String(opts.rin || '').replace(/\D/g, ''); if (WS_RIN.length >= 6) addSecret(WS_RIN); else WS_RIN = '';   // (964) بوابة الممول
+  DO_WS = opts.ws !== false && !!WS_URL; HOSTS.ws = wsHostsFor(opts.wsHosts); WSJ.clear(); WSN.clear(); WSPG = null; WSH = null; WS_RIN = String(opts.rin || '').replace(/\D/g, ''); if (WS_RIN.length >= 6) addSecret(WS_RIN); else WS_RIN = '';   // (964) بوابة الممول
   PF = parsePayform(opts.payform); PROBE = !!(PF && opts.payprobe); PFV = opts.payvalidate !== false; PFW.length = 0; for (const k of Object.keys(PFR)) delete PFR[k];
   timedOut = false; const wd = setTimeout(() => { timedOut = true; log('timeout'); }, LIMIT);
   try {
