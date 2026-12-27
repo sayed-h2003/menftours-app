@@ -17,7 +17,7 @@ public sealed record AppRelease(string Ver, string File, long Size, string Sha, 
 public sealed class AppUpdater : IDisposable
 {
     public const string BaseUrl = "https://github.com/sayed-h2003/menftours-app/releases/download/win-latest/", AfterSwitch = "--after-update";
-    public static readonly HashSet<string> Keep = new(StringComparer.OrdinalIgnoreCase) { "mirror.json", "secrets.dat", "data", "backups", "sql", "runtime", "update", "mirror.log" };
+    public static readonly HashSet<string> Keep = new(StringComparer.OrdinalIgnoreCase) { "mirror.json", MirrorConfig.UpdateFile, "secrets.dat", "data", "backups", "sql", "runtime", "update", "mirror.log" };
     readonly string _base, _url; readonly Action<string> _log; readonly HttpClient _http; readonly string _exe;
     public AppUpdater(string baseDir, Action<string> log, HttpMessageHandler? handler = null, string? url = null, string exe = "SmartManagerMirror.exe")
     {
@@ -124,7 +124,7 @@ public sealed class AppUpdater : IDisposable
     public static int WaitPid(IReadOnlyList<string> args) { var i = args.ToList().FindIndex(x => x == AfterSwitch); return i >= 0 && i + 1 < args.Count && int.TryParse(args[i + 1], out var p) ? p : 0; }
 }
 
-/// <summary>(0.4.1) الفحص الدوري لنسخة ويندوز أحدث: النتيجة في الذاكرة (GatewayState ⇒ /_mirror/status.update) وفي mirror.json لما تتغيّر؛ من غير نت سطر واحد في السجل ومفيش حاجة تتغيّر.</summary>
+/// <summary>(0.4.1) الفحص الدوري لنسخة ويندوز أحدث: النتيجة في الذاكرة (GatewayState ⇒ /_mirror/status.update) وفي mirror.update.json لما تتغيّر (مش mirror.json — 0.4.1b)؛ من غير نت سطر واحد في السجل ومفيش حاجة تتغيّر.</summary>
 public sealed class UpdateWatch : IDisposable
 {
     readonly MirrorConfig _cfg; readonly GatewayState _st; readonly Func<CancellationToken, Task<(AppRelease? rel, string err)>> _latest; readonly Action<string> _log; readonly CancellationTokenSource _cts = new(); Task? _loop; string _lastErr = "";
@@ -138,7 +138,7 @@ public sealed class UpdateWatch : IDisposable
     {
         _cfg = cfg; _st = st; _latest = latest; _log = log;
         // اللي اتلقى في تشغيل سابق بيظهر فوراً قبل أول فحص — ولو بقينا عليه (أو أحدث) يتمسح
-        if (cfg.UpdateNewer.Length > 0) { if (UpdateService.CompareVer(cfg.UpdateNewer, MirrorConfig.Version) > 0) { st.UpdateNewer = cfg.UpdateNewer; st.UpdateChecked = cfg.UpdateChecked; } else { cfg.UpdateNewer = ""; cfg.Save(); } }
+        if (cfg.UpdateNewer.Length > 0) { if (UpdateService.CompareVer(cfg.UpdateNewer, MirrorConfig.Version) > 0) { st.UpdateNewer = cfg.UpdateNewer; st.UpdateChecked = cfg.UpdateChecked; } else { cfg.UpdateNewer = ""; cfg.SaveUpdate(); } }
     }
     public static string? Newer(AppRelease? rel, string? current = null) => rel != null && AppUpdater.Newer(rel, current) ? rel.Ver : null;
     /// <summary>فحص واحد: الرقم الأحدث أو null (مفيش أحدث / تعذّر الوصول). الحالة وmirror.json بيتحدّثوا لو النتيجة اتغيّرت.</summary>
@@ -152,7 +152,7 @@ public sealed class UpdateWatch : IDisposable
     public void Record(string? newer)
     {
         var v = newer ?? ""; var now = Scheduler.NowCairo().ToString("yyyy-MM-dd HH:mm"); _st.UpdateNewer = v; _st.UpdateChecked = now;
-        if (_cfg.UpdateNewer == v) return; _cfg.UpdateNewer = v; _cfg.UpdateChecked = now; _cfg.Save();
+        if (_cfg.UpdateNewer == v) return; _cfg.UpdateNewer = v; _cfg.UpdateChecked = now; _cfg.SaveUpdate();
         _log(v.Length > 0 ? "نسخة ويندوز جديدة " + v + " متاحة (الحالية " + MirrorConfig.Version + ")" : "نسخة ويندوز: الحالية " + MirrorConfig.Version + " هي الأحدث ✓");
     }
     /// <summary>الحلقة: بعد FirstDelay فحص أول (ومعاه التحديث التلقائي لو مفتوح) ثم كل Every.</summary>
@@ -168,13 +168,13 @@ public sealed class UpdateWatch : IDisposable
         }
     });
     /// <summary>قبل التبديل: نسجّل الرقم اللي رايحين له (أول فتح بعده بيعرف إنه اتحدّث).</summary>
-    public void MarkPending(string ver) { _cfg.UpdatePending = ver; _cfg.Save(); }
-    public void ClearPending() { if (_cfg.UpdatePending.Length == 0) return; _cfg.UpdatePending = ""; _cfg.Save(); }
+    public void MarkPending(string ver) { _cfg.UpdatePending = ver; _cfg.SaveUpdate(); }
+    public void ClearPending() { if (_cfg.UpdatePending.Length == 0) return; _cfg.UpdatePending = ""; _cfg.SaveUpdate(); }
     /// <summary>أول تشغيل بعد التبديل (--after-update أو UpdatePending في mirror.json): «اتحدّث البرنامج إلى …» مرة واحدة في السجل والصفحة، وبيتمسح. بيرجع الرقم أو null.</summary>
     public string? AfterUpdate(bool afterSwitch)
     {
         var p = _cfg.UpdatePending; if (p.Length == 0 && !afterSwitch) return null;
-        if (p.Length > 0) { _cfg.UpdatePending = ""; if (p == MirrorConfig.Version) { _cfg.UpdateNewer = ""; _st.UpdateNewer = ""; } _cfg.Save(); }
+        if (p.Length > 0) { _cfg.UpdatePending = ""; if (p == MirrorConfig.Version) { _cfg.UpdateNewer = ""; _st.UpdateNewer = ""; } _cfg.SaveUpdate(); }
         if (p.Length > 0 && p != MirrorConfig.Version) { _log("تحديث النسخة: كان المتوقع " + p + " والشغال " + MirrorConfig.Version); return null; }
         _st.UpdatedTo = MirrorConfig.Version; _log("اتحدّث البرنامج إلى " + MirrorConfig.Version + " ✓"); return MirrorConfig.Version;
     }

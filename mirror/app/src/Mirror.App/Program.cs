@@ -639,7 +639,7 @@ sealed class MainForm : Form, IMirrorHost
     void UpdateFound(string v)
     {
         if (_upg == 0) _bUpd.Text = UpdBtnText;
-        if (_cfg.UpdateNotified == v) return; _cfg.UpdateNotified = v; _cfg.Save();
+        if (_cfg.UpdateNotified == v) return; _cfg.UpdateNotified = v; _cfg.SaveUpdate();
         _tray.ShowBalloonTip(8000, Theme.Name, "نسخة ويندوز جديدة " + v + " متاحة — " + (_cfg.AutoUpdateOnStart ? "هتتنزّل وتتبدّل لوحدها دلوقتي." : "اضغط هنا لفتح اللوحة ثم «تحديث النسخة»، أو من البرنامج: الإعدادات ← نسخة الجهاز."), ToolTipIcon.Info);
     }
     async Task PanelUpdateAsync()

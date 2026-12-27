@@ -39,10 +39,11 @@ public sealed class MirrorConfig
     public bool OpsWorker { get; set; }                             // المفتاح الرئيسي للعامل (من غيره ولا نداء للسحابة)
     // (0.4.1) نسخة ويندوز أحدث: فحص دوري (UpdateWatch في AppUpdate.cs) ⇒ إشعار + زر، أو تحديث لوحده عند الفتح لو AutoUpdateOnStart
     public bool AutoUpdateOnStart { get; set; }                     // أول فحص بعد الفتح لقى أحدث ⇒ تنزيل وتبديل وإعادة فتح لوحده (نفس مسار زر «تحديث النسخة»)
-    public string UpdateNewer { get; set; } = "";                   // آخر رقم أحدث اتلقى (فاضي = الحالية هي الأحدث) — بيتقرا عند الفتح قبل أول فحص
-    public string UpdateChecked { get; set; } = "";                 // وقت آخر فحص اتغيّرت فيه النتيجة (القاهرة)
-    public string UpdateNotified { get; set; } = "";                // آخر رقم اتعمل له إشعار جنب الساعة (مرة واحدة لكل رقم)
-    public string UpdatePending { get; set; } = "";                 // الرقم اللي بنبدّل له دلوقتي ⇒ أول فتح بعده «اتحدّث البرنامج إلى …» مرة واحدة وبيتمسح
+    // (0.4.1b) حالة فحص التحديث في ملف جانبي mirror.update.json (مش في mirror.json): إعدادات المستخدم ما تتغيّرش بصمتها من فحص دوري ⇒ اختبار «الإعدادات زي ما هي» بعد التبديل
+    [JsonIgnore] public string UpdateNewer { get; set; } = "";       // آخر رقم أحدث اتلقى (فاضي = الحالية هي الأحدث) — بيتقرا عند الفتح قبل أول فحص
+    [JsonIgnore] public string UpdateChecked { get; set; } = "";     // وقت آخر فحص اتغيّرت فيه النتيجة (القاهرة)
+    [JsonIgnore] public string UpdateNotified { get; set; } = "";    // آخر رقم اتعمل له إشعار جنب الساعة (مرة واحدة لكل رقم)
+    [JsonIgnore] public string UpdatePending { get; set; } = "";     // الرقم اللي بنبدّل له دلوقتي ⇒ أول فتح بعده «اتحدّث البرنامج»
     public string OpsKinds { get; set; } = "";                      // الأنواع المفتوحة مفصولة بفاصلة: balance · probe · explore · vat · transfer (التحويل لازم يتفتح صراحة — ومن غيره أي مهمة تحويل بتتنفّذ جافة)
     public bool OpsBackup { get; set; }                             // النسخة الليلية المشفّرة (.smpb) من آخر smp_*.dump + تدوير 14 يومية + 8 أسبوعية + نسخة لفولدر اختياري
     public string OpsBackupDir { get; set; } = "";                  // فولدر النسخة المشفّرة الإضافي (مثلاً فولدر Google Drive) — فاضي = من غير نسخة إضافية
@@ -121,8 +122,27 @@ public sealed class MirrorConfig
         catch { c = new MirrorConfig(); }
         c.Path = path;
         if (!File.Exists(path)) c.Save();
+        c.LoadUpdate();
         return c;
     }
     readonly object _lk = new();
     public void Save() { lock (_lk) { var tmp = Path + ".tmp"; File.WriteAllText(tmp, JsonSerializer.Serialize(this, J)); File.Move(tmp, Path, true); } }
+
+    // (0.4.1b) حالة التحديث: ملف جانبي جنب mirror.json (في Keep عشان يعدّي التبديل) — بيتكتب بس لما قيمة تتغيّر
+    public const string UpdateFile = "mirror.update.json";
+    [JsonIgnore] public string UpdatePath => System.IO.Path.Combine(System.IO.Path.GetDirectoryName(Path) ?? ".", UpdateFile);
+    sealed class UpdState { public string Newer { get; set; } = ""; public string Checked { get; set; } = ""; public string Notified { get; set; } = ""; public string Pending { get; set; } = ""; }
+    void LoadUpdate()
+    {
+        try { if (!File.Exists(UpdatePath)) return; var u = JsonSerializer.Deserialize<UpdState>(File.ReadAllText(UpdatePath), J); if (u == null) return; UpdateNewer = u.Newer ?? ""; UpdateChecked = u.Checked ?? ""; UpdateNotified = u.Notified ?? ""; UpdatePending = u.Pending ?? ""; } catch { }
+    }
+    public void SaveUpdate()
+    {
+        lock (_lk)
+        {
+            var u = new UpdState { Newer = UpdateNewer, Checked = UpdateChecked, Notified = UpdateNotified, Pending = UpdatePending };
+            if (u.Newer.Length == 0 && u.Checked.Length == 0 && u.Notified.Length == 0 && u.Pending.Length == 0) { try { File.Delete(UpdatePath); } catch { } return; }
+            var tmp = UpdatePath + ".tmp"; File.WriteAllText(tmp, JsonSerializer.Serialize(u, J)); File.Move(tmp, UpdatePath, true);
+        }
+    }
 }

@@ -16,7 +16,7 @@ public sealed class UpdateWatchTests : IDisposable
     public async Task NewerIsRecordedOnceAndOlderClearsIt()
     {
         var found = new List<string>(); var w = W(() => (Rel("9.0.0"), "")); w.Found += found.Add;
-        Assert.Equal("9.0.0", await w.CheckAsync()); Assert.Equal("9.0.0", _st.UpdateNewer); Assert.NotEqual("", _st.UpdateChecked); Assert.Equal("9.0.0", _cfg.UpdateNewer); Assert.Contains("9.0.0", await File.ReadAllTextAsync(_cfg.Path));
+        Assert.Equal("9.0.0", await w.CheckAsync()); Assert.Equal("9.0.0", _st.UpdateNewer); Assert.NotEqual("", _st.UpdateChecked); Assert.Equal("9.0.0", _cfg.UpdateNewer); Assert.Contains("9.0.0", await File.ReadAllTextAsync(_cfg.UpdatePath)); Assert.DoesNotContain("9.0.0", await File.ReadAllTextAsync(_cfg.Path));   // (0.4.1b) الحالة في الملف الجانبي، وmirror.json ما اتلمسش
         Assert.Equal("9.0.0", await w.CheckAsync()); Assert.Equal(2, found.Count); Assert.Single(_log, l => l.Contains("9.0.0"));   // الإشعار لكل فحص (اللوحة بتفلتره بـ UpdateNotified)، والسجل والملف مرة لكل رقم
         var same = W(() => (Rel(MirrorConfig.Version), "")); Assert.Null(await same.CheckAsync()); Assert.Equal("", _st.UpdateNewer); Assert.Equal("", _cfg.UpdateNewer); Assert.Contains(_log, l => l.Contains("هي الأحدث"));
         Assert.Null(UpdateWatch.Newer(null)); Assert.Null(UpdateWatch.Newer(Rel("0.1.0"))); Assert.Equal("0.4.2", UpdateWatch.Newer(Rel("0.4.2"), "0.4.1"));
@@ -24,7 +24,7 @@ public sealed class UpdateWatchTests : IDisposable
     [Fact]
     public async Task OfflineLogsOneShortLineAndChangesNothing()
     {
-        _cfg.UpdateNewer = "9.0.0"; _cfg.Save(); var w = W(() => (null, "تعذّر الوصول إلى صفحة النسخ — تأكد من الإنترنت."));
+        _cfg.UpdateNewer = "9.0.0"; _cfg.SaveUpdate(); var w = W(() => (null, "تعذّر الوصول إلى صفحة النسخ — تأكد من الإنترنت."));
         Assert.Equal("9.0.0", _st.UpdateNewer);   // اللي اتلقى في تشغيل سابق بيظهر قبل أول فحص
         Assert.Null(await w.CheckAsync()); Assert.Null(await w.CheckAsync()); Assert.Null(await w.CheckAsync());
         Assert.Single(_log); Assert.Contains("تأكد من الإنترنت", _log[0]); Assert.Equal("9.0.0", _st.UpdateNewer); Assert.Equal("9.0.0", _cfg.UpdateNewer);
