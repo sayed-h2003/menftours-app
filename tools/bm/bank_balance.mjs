@@ -9,6 +9,7 @@
 //  (V4.896 · 676) الاستثناء الوحيد للكتابة: طلب كشف الحساب (stmtAuto) — POST واحد لمسار واحد وقت ما الخطوة تسلّح الحارس بس، بقرار المالك الصريح 16/12.
 //  اختبار محلي: tools/bm/bm_balance_dryrun.mjs (بنك + قاعدة وهميين) — BM_DRY=1 بيسمح بـ http://127.0.0.1 بس.
 import { createRequire } from 'node:module';
+import net from 'node:net'; import dns from 'node:dns/promises';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import * as L from './lib.mjs';
 import * as BF from './bal_fast.mjs';   // (V4.962) ⚡ تسريع: انتظار بشرط + مراحل حية + توقيت
@@ -65,6 +66,7 @@ function setStep(k) { const st = BF.safeStep(k); if (!st) return; TM.push([st, D
 // ===== الحالة =====
 let ORIGIN = '', API_PREFIX = '', CIF = '', curPage = 'start';
 let ctx = null, page = null, browser = null, timedOut = false, LOGGED_IN = false, AUTH_SENT = false;
+let NOT_REACHED = false;   // (V4.994) صفحة دخول البنك ما فتحتش
 let BYPASS = '', LITE = false, SCOPE = '';   // (V4.914) قيمة رأس bypass-logout زي ما البوابة بتبعته في الدخول (بيتبعت في الخروج) · الوضع الخفيف للمزامنة المجدولة
 let USER_STOP = false, LAST_URL = '';   // (V4.878 · 639) «⏹ إيقاف المزامنة» من الشاشة ⇒ نوقف الخطوة الحالية بسرعة، والخروج من البنك بيحصل دايماً
 const AUTH_HDR = {};          // authorization + رؤوس الجلسة (ذاكرة بس)
@@ -219,9 +221,17 @@ async function pickUserType(ut) {
     if (opts.some((o) => /maker|checker|authori[sz]er|user ?type|نوع المستخدم|منشئ|معتمد/i.test(o.t + ' ' + o.v))) throw new Stop('unexpected', 'no-inquiry-option'); }
   return ut || '';
 }
+// (V4.994) موقع البنك ما فتحش ⇒ فحص ≤ 6 ث يحدد المشكلة فين: اسم الموقع / الاتصال بسيرفر البنك / نت الجهاز نفسه. من غير أي بيانات دخول. النتيجة كود بس في report.net.v
+function tcpTry(host, port) { return new Promise((res) => { const s = net.connect({ host, port }); const end = (v) => { clearTimeout(t); s.destroy(); res(v); }; const t = setTimeout(() => end('timeout'), 5000); s.once('connect', () => end('ok')); s.once('error', (e) => end(e && e.code === 'ECONNREFUSED' ? 'refused' : 'err')); }); }
+async function netDiag(base) {
+  const port = +base.port || (base.protocol === 'http:' ? 80 : 443);
+  const [d, b, c] = await Promise.all([dns.lookup(base.hostname).then(() => 'ok', () => 'err'), tcpTry(base.hostname, port), tcpTry(new URL(SB_URL).hostname, +new URL(SB_URL).port || (SB_URL.startsWith('http:') ? 80 : 443))]);
+  return { v: c !== 'ok' ? 'no-net' : d !== 'ok' ? 'dns' : b === 'timeout' ? 'tcp-timeout' : b === 'refused' ? 'tcp-refused' : b === 'err' ? 'tcp-err' : 'tcp-ok' };
+}
 async function doLogin(base, user, pw, utype) {
   curPage = 'login'; const t0 = Date.now();
-  const r = await page.goto(base.href, { waitUntil: 'domcontentloaded', timeout: 45000 });
+  let r; try { r = await page.goto(base.href, { waitUntil: 'domcontentloaded', timeout: 45000 }); }
+  catch (e) { NOT_REACHED = true; R.nr = 1; if (env.BM_NETDIAG !== '0') { try { R.net = await netDiag(base); } catch { /* */ } } throw e; }
   R.login.http = r ? r.status() : 0;
   if (FAST) await until(async () => !!(await vis(PW_SEL)) || !!(await firstVisible(USER_SELS)), 15000, 200); else await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});   // (V4.962) خانة الدخول ظهرت = الصفحة جاهزة
   await checkGate('login-page');
@@ -2006,6 +2016,7 @@ async function uiLogout() {
 }
 async function doLogout() {
   if (!ORIGIN) return;
+  if (NOT_REACHED && !AUTH_SENT && !LOGGED_IN) { R.logout.verified = 'n/a'; return; }   // (V4.994) الموقع ما فتحش أصلاً ⇒ مفيش جلسة نخرج منها (كان بيضيّع 4 دقايق)
   R.logout.called = true; const t0 = Date.now(); const prev = curPage; curPage = 'logout';
   let uiOk = false;
   try { uiOk = await uiLogout(); } catch (eU) { R.logout.ui = 'err:' + safeErr(eU).slice(0, 40); }
@@ -2298,6 +2309,8 @@ async function main() {
     setStep('dash'); try { await readDash(); } catch (eD) { R.dash = { ...(R.dash || {}), st: 'err', err: safeErr(eD) }; }
     setStep('bell'); try { await bellRead(); } catch (eB) { R.bell = { ...(R.bell || {}), st: 'err', err: safeErr(eB) }; }   // (668) جرس البوابة — على اللوحة، قبل الحسابات
     setStep('read'); rows = await readBalances();
+    // (V4.994) الأرصدة تتحفظ أول ما تتقري — تظهر في البرنامج من غير انتظار الحركات والخروج. الحفظ النهائي تحت زي ما هو (المتغيّر بس). الإيقاف: BM_BAL_EARLY=0
+    if (env.BM_BAL_EARLY !== '0' && rows && rows.length) { try { const er = await rpc('bm_balance_store', { p_job: JOB, p_rows: rows }); R.early = !!(er.ok && er.data && er.data.ok); } catch { R.early = false; } }
     setStep('tx'); try { await txScan(); } catch (eTx) { if (eTx instanceof Stop) throw eTx; R.tx = { err: safeErr(eTx) }; }   // (V4.863) قراءة بس
     // (V4.878 · 639) المزامنة اليدوية من غير شاشات التحويلات (≈75 ث لكل شركة) — القاعدة بترجّع nav:false (p2.bm_fast_manual)؛ المجدولة زي ما هي
     setStep('txnav'); if (cfg.nav !== false && !LITE) { try { await txNav(); } catch (eNv) { if (eNv instanceof Stop) throw eNv; R.txnav = { err: safeErr(eNv) }; } }   // (V4.867) شاشات التحويلات زي تسجيل المالك — قراءة بس

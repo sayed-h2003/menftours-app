@@ -279,7 +279,7 @@ const server = http.createServer((req, res) => {
       { transactionId: 'S1', transactionDate: '2026-12-10T09:00:00', description: 'شراء قديم', amount: 50, drCr: 'D', currency: 'EGP', status: 'SETTLED', authCode: '555666' }] } }); }
     if (req.method !== 'GET' && /\/cards\//i.test(p)) { st.violations.push(req.method + ' ' + p); return json(200, { ok: true }); }
     if (p === '/rest/v1/rpc/bm_tx_store' && req.method === 'POST') { try { st.txstore = JSON.parse(body); const pr = (st.txstore && st.txstore.p_rows) || []; st.txmeta = pr.filter((x) => x && x.kind === 'meta'); if (st.txstore) st.txstore.p_rows = pr.filter((x) => !(x && x.kind === 'meta')); } catch { st.txstore = null; } return json(200, { ok: true, seen: 1, new: 1, chg: 0 }); }
-    if (p === '/rest/v1/rpc/bm_balance_store' && req.method === 'POST') { try { st.store = JSON.parse(body); } catch { st.store = null; } return json(200, { ok: true, seen: (st.store && st.store.p_rows || []).length, changed: (st.store && st.store.p_rows || []).length }); }
+    if (p === '/rest/v1/rpc/bm_balance_store' && req.method === 'POST') { st.stores = (st.stores || 0) + 1; try { st.store = JSON.parse(body); } catch { st.store = null; } return json(200, { ok: true, seen: (st.store && st.store.p_rows || []).length, changed: (st.store && st.store.p_rows || []).length }); }
     if (p === '/rest/v1/rpc/bm_job_finish' && req.method === 'POST') { try { st.finish = JSON.parse(body); } catch { st.finish = null; } return json(200, { ok: true }); }
 
     // ===== صفحات البنك =====
@@ -409,6 +409,12 @@ async function case949(port) {   // (V4.949 · 803) BM_DRY_ONLY=949 — الطل
     ok(!!f && /^dl:/.test(f.dl_err || '') && !/\d{6,}/.test(f.dl_err), '(949) dl_err ' + JSON.stringify(f && f.dl_err)); }
   { const { S } = await go('BM_STMT_OPEN=0 ⇒ زي الأول', { stmtMode: 'completed', jobX: { ...full, stmt_open: true } }, { ...MAN, BM_STMT_OPEN: '0' }); ok(S.st === 'manual-skip', '(949) الإيقاف ' + JSON.stringify(S)); }
 }
+async function case994(port) {   // (V4.994) BM_DRY_ONLY=994 — موقع البنك مش بيفتح ⇒ سبب محدد + من غير محاولات خروج · الأرصدة تتحفظ بدري
+  for (const [nm, base, want] of [['سيرفر البنك رافض', 'http://127.0.0.1:59913/login', 'tcp-refused']]) {
+    st = fresh(); st.jobX = { base_url: base, base }; const t0 = Date.now(); const { out } = await run(port, { BM_RUN_PREFIX: 'manual:' }); const R = (st.finish && st.finish.p_report) || {};
+    ok(((R.net || {}).v === want) && /net::ERR_/.test((R.stop || {}).detail || '') && R.logout.verified === 'n/a' && Date.now() - t0 < 30000 && !out.includes(PW), '(994) ' + nm + ' ' + JSON.stringify({ n: R.net, s: R.stop, l: R.logout, ms: Date.now() - t0 })); }
+  st = fresh(); await run(port, { BM_RUN_PREFIX: 'manual:' }); const R = (st.finish && st.finish.p_report) || {}; ok(R.early === true && !R.net && st.logout >= 1 && st.stores >= 2, '(994) الأرصدة اتحفظت بدري + في الآخر · خرج عادي ' + JSON.stringify({ e: R.early, n: st.stores }));
+}
 async function case962(port) {   // (V4.962 · bnkspeed962) BM_DRY_ONLY=962 — ⚡ النطاق السريع + المرحلة الحية + التوقيت + مفاتيح الإيقاف + القاعدة القديمة
   const go = async (nm, o, env) => { st = fresh(); Object.assign(st, o); console.log('▶ (962) ' + nm); const t0 = Date.now(); const { code, out } = await run(port, { BM_ALIVE_MS: '1000', ...(env || {}) }); const R = (st.finish && st.finish.p_report) || {};
     const hit = SECRET_STRINGS.filter((v) => out.includes(v) || JSON.stringify(R).includes(v)); ok(code === 0 && hit.length === 0 && st.violations.length === 0, '(962) كود 0 · مفيش قيم في stdout/التقرير · مفيش مخالفة للحارس'); return { R, out, sum: (st.finish && st.finish.p_sum) || '', ms: Date.now() - t0 }; };
@@ -463,6 +469,7 @@ const main = async () => {
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const port = server.address().port; if (process.env.BM_DRY_FORM) console.log('PORT', port);
   if (process.env.BM_DRY_ONLY === '905') { await case905(port); await new Promise((r) => server.close(r)); console.log(fails ? `\n✖ فشل ${fails}` : '\n✔ كل الفحوص نجحت'); process.exit(fails ? 1 : 0); }
+  if (process.env.BM_DRY_ONLY === '994') { await case994(port); await new Promise((r) => server.close(r)); console.log(fails ? `\n✖ فشل ${fails}` : '\n✔ كل الفحوص نجحت'); process.exit(fails ? 1 : 0); }
   if (process.env.BM_DRY_ONLY === '962') { await case962(port); await new Promise((r) => server.close(r)); console.log(fails ? `\n✖ فشل ${fails}` : '\n✔ كل الفحوص نجحت'); process.exit(fails ? 1 : 0); }
   if (process.env.BM_DRY_ONLY === '987') { await case987(port); await new Promise((r) => server.close(r)); console.log(fails ? `\n✖ فشل ${fails}` : '\n✔ كل الفحوص نجحت'); process.exit(fails ? 1 : 0); }
   if (process.env.BM_DRY_ONLY === '949') { await case949(port); await new Promise((r) => server.close(r)); console.log(fails ? `\n✖ فشل ${fails}` : '\n✔ كل الفحوص نجحت'); process.exit(fails ? 1 : 0); }

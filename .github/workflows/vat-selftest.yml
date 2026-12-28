@@ -58,4 +58,4 @@ jobs:
           PW_MODULE: ${{ runner.temp }}/pw/node_modules/playwright/index.js
         run: |   # (V4.993) 3 أجزاء على التوازي: الاختبارات زادت وعدّت 15 دقيقة على التوالي (نفس الاختبارات كلها)
           for i in 0 1 2; do VAT_SHARD=$i/3 node tools/vat/dryrun_test.mjs > "$RUNNER_TEMP/dr$i.log" 2>&1 & p[$i]=$!; done
-          f=0; for i in 0 1 2; do wait ${p[$i]} || { f=1; tail -n 60 "$RUNNER_TEMP/dr$i.log"; }; tail -n 1 "$RUNNER_TEMP/dr$i.log"; done; exit $f
+          f=0; for i in 0 1 2; do wait ${p[$i]} || { f=1; grep -B 6 "✖" "$RUNNER_TEMP/dr$i.log" | cut -c1-900; tail -n 20 "$RUNNER_TEMP/dr$i.log"; }; tail -n 1 "$RUNNER_TEMP/dr$i.log"; done; exit $f

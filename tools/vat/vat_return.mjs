@@ -272,13 +272,14 @@ const DANGER = /تقديم|ارسال|إرسال|submit|send|اعتماد|approv
 const CLICKABLE = 'button, [role="button"], [role="tab"], [role="menuitem"], a, .sapMBtn, .sapMITBFilter, .sapMLnk';
 async function findText(rx, { scope = null, danger = DANGER, sel = CLICKABLE } = {}) {
   const root = scope || page;
-  const els = root.locator(sel); const n = Math.min(await els.count().catch(() => 0), 300);
-  for (let i = 0; i < n; i++) {
-    const e = els.nth(i);
-    try { if (!(await e.isVisible())) continue; const t = ((await e.innerText({ timeout: 1000 })) || '').replace(/\s+/g, ' ').trim();
-      const tn = G.normText(t);   // تطويل/تشكيل/حروف خفية/ی ک ما بيعدّوش الفلتر
-      if (!t || t.length > 60 || !(rx.test(t) || rx.test(tn)) || (danger && (danger.test(t) || danger.test(tn)))) continue;
-      return { el: e, text: t.slice(0, 40) }; } catch { /* */ }
+  // (V4.994) كان بيبص على أول 300 عنصر بس: 66 صف مبيعات (كل صف فيه قوايم) ⇒ «التحقق» و«حفظ المسودة» في آخر الصفحة ما كانوش بيتشافوا (مهمة 193). النصوص بتتقري مرة واحدة لكل العناصر.
+  const els = root.locator(sel);
+  const L = await els.evaluateAll((es) => es.map((e, i) => { if (!e.getClientRects().length) return null; const t = String(e.innerText || '').replace(/\s+/g, ' ').trim(); return t && t.length <= 60 ? [i, t, e.id || ''] : null; }).filter(Boolean)).catch(() => []);
+  const hit = (t) => { const tn = G.normText(t); return !!t && t.length <= 60 && (rx.test(t) || rx.test(tn)) && !(danger && (danger.test(t) || danger.test(tn))); };   // تطويل/تشكيل/حروف خفية/ی ک ما بيعدّوش الفلتر
+  for (const [i, t0, id] of L) {
+    if (!hit(t0)) continue;
+    const e = id && !/["\\]/.test(id) ? root.locator('[id="' + id + '"]').first() : els.nth(i);   // بالمعرّف لو موجود ⇒ ما يتبدّلش لو الصفحة اترسمت تاني
+    try { if (!(await e.isVisible())) continue; const t = ((await e.innerText({ timeout: 1000 })) || '').replace(/\s+/g, ' ').trim(); if (!hit(t)) continue; return { el: e, text: t.slice(0, 40) }; } catch { /* */ }
   }
   return null;
 }
