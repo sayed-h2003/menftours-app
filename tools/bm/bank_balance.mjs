@@ -224,7 +224,7 @@ async function pickUserType(ut) {
 // (V4.994) موقع البنك ما فتحش ⇒ فحص ≤ 6 ث يحدد المشكلة فين: اسم الموقع / الاتصال بسيرفر البنك / نت الجهاز نفسه. من غير أي بيانات دخول. النتيجة كود بس في report.net.v
 function tcpTry(host, port) { return new Promise((res) => { const s = net.connect({ host, port }); const end = (v) => { clearTimeout(t); s.destroy(); res(v); }; const t = setTimeout(() => end('timeout'), 5000); s.once('connect', () => end('ok')); s.once('error', (e) => end(e && e.code === 'ECONNREFUSED' ? 'refused' : 'err')); }); }
 // (V4.995) الاتصال اتفتح والصفحة ما ردّتش (29/12: tcp-ok + ERR_TIMED_OUT) ⇒ فين بالظبط: التشفير (TLS) ولا رد الصفحة (HTTP) — نفس عنوان صفحة الدخول، GET واحدة من غير أي بيانات
-function tlsTry(host, port) { return new Promise((res) => { let s; const end = (v) => { clearTimeout(t); try { s.destroy(); } catch { /* */ } res(v); }, t = setTimeout(() => end('timeout'), 6000); try { s = tls.connect({ host, port, servername: host }); } catch { return end('err'); } s.once('secureConnect', () => end('ok')); s.once('error', (e) => end(e && e.code === 'ECONNRESET' ? 'reset' : /CERT|SELF_SIGNED|ALTNAME/.test(String(e && e.code)) ? 'cert' : 'err')); }); }
+function tlsTry(host, port, o) { return new Promise((res) => { let s; const end = (v) => { clearTimeout(t); try { s.destroy(); } catch { /* */ } res(v); }, t = setTimeout(() => end('timeout'), 6000); try { s = tls.connect({ host, port, servername: host, ...(o || {}) }); } catch { return end('err'); } s.once('secureConnect', () => end('ok')); s.once('error', (e) => end(e && e.code === 'ECONNRESET' ? 'reset' : /CERT|SELF_SIGNED|ALTNAME/.test(String(e && e.code)) ? 'cert' : 'err')); }); }
 function httpTry(base) { return new Promise((res) => { let q; const end = (v) => { clearTimeout(t); try { q.destroy(); } catch { /* */ } res(v); }, t = setTimeout(() => end('timeout'), 8000);
   try { q = https.request({ host: base.hostname, port: +base.port || 443, path: base.pathname || '/', method: 'GET', headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', Accept: 'text/html' } }, (r) => end(String(r.statusCode || 0))); } catch { return end('err'); }
   q.once('error', (e) => end(e && e.code === 'ECONNRESET' ? 'reset' : 'err')); q.end(); }); }
@@ -234,7 +234,10 @@ async function netDiag(base) {
   const port = +base.port || (base.protocol === 'http:' ? 80 : 443);
   const [d, b, c] = await Promise.all([dns.lookup(base.hostname).then(() => 'ok', () => 'err'), tcpTry(base.hostname, port), tcpTry(new URL(SB_URL).hostname, +new URL(SB_URL).port || (SB_URL.startsWith('http:') ? 80 : 443))]);
   const v = c !== 'ok' ? 'no-net' : d !== 'ok' ? 'dns' : b === 'timeout' ? 'tcp-timeout' : b === 'refused' ? 'tcp-refused' : b === 'err' ? 'tcp-err' : 'tcp-ok';
-  if (v !== 'tcp-ok' || env.BM_NETDEEP === '0') return { v }; let d2 = 'tcp-ok'; try { d2 = await netDeep(base); } catch { /* */ } return { v: d2 };
+  if (v !== 'tcp-ok' || env.BM_NETDEEP === '0') return { v }; let d2 = 'tcp-ok'; try { d2 = await netDeep(base); } catch { /* */ }
+  // (V4.997) التشفير ما كملش ⇒ محاولة برسالة تشفير قديمة وصغيرة (TLS 1.2): ok ⇒ المشكلة توافق تشفير وتتصلّح عندنا · timeout ⇒ الطرف التاني بيتجاهل الجهاز نفسه أياً كان الاتصال
+  if (/^tls-(timeout|reset|err)$/.test(d2)) { let s2 = ''; try { s2 = await tlsTry(base.hostname, port, { maxVersion: 'TLSv1.2', ecdhCurve: 'prime256v1' }); } catch { s2 = 'err'; } return { v: d2, s: s2 }; }
+  return { v: d2 };
 }
 async function doLogin(base, user, pw, utype) {
   curPage = 'login'; const t0 = Date.now();

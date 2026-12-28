@@ -236,7 +236,7 @@ function takeOp(op, resp, base = '') {   // base = مسار الخدمة لعم�
   const d = resp ? odataD(resp.body) : null;
   if (ent === 'FilingObligations' && m === 'GET' && d) NET.obl = Array.isArray(d.results) ? d.results : Array.isArray(d) ? d : [];
   else if (ent === 'FormBundles' && m === 'GET' && d) NET.bundles = Array.isArray(d.results) ? d.results : d.FormBundleID !== undefined ? [d] : [];
-  else if (ent === 'FormBundleRules' && rd.RuleID === '01') NET.rule01 = NET.rule = { id: '01', st: resp ? resp.status : 0, d, proc: rd.FormProcess };
+  else if (ent === 'FormBundleRules' && rd.RuleID === '01') NET.rule01 = NET.rule = { id: '01', st: resp ? resp.status : 0, d, proc: rd.FormProcess, req: typeof rd.FormData === 'string' ? rd.FormData : null };
   else if (ent === 'FormBundleRules') NET.rule = { id: rd.RuleID, st: resp ? resp.status : 0, d };
   else if (ent === 'FormBundles' && m !== 'GET' && SAVE_WAIT.on) NET.save = { st: resp ? resp.status : 0, m, key: (/\('([^']*)'\)$/.exec(path) || [])[1] || '', d, sent: rd.StatusID };
   if (ent === 'FormBundles' && m !== 'GET' && TICKET && TICKET.used && rd.StatusID === subC().status) NET.sub = { st: resp ? resp.status : 0, d };   // (904)
@@ -913,6 +913,7 @@ function parseFD(arr) {
     const data = Array.isArray(it.DATA) ? it.DATA : [];
     const f = {}; for (const d0 of data.slice(0, 200)) { const d = lc(d0); const k = String(d.FIELDNAME || '').slice(0, 40); if (!/^[\w.-]+$/.test(k)) continue; f[k] = PRIV_RX.test(k) ? { filled: String(d.FIELDVALUE == null ? '' : d.FIELDVALUE).trim() !== '' } : fieldVal(d.FIELDVALUE); n++; }
     if ((!it.TABLEFORM || g === String(it.FORMID || '')) && !/^VTF3T_/i.test(g)) for (const [k, v] of Object.entries(f)) {   // (948) الموقع الحقيقي بيرجّع خانات الجداول جوه VTF3 نفسه — أكتر من فئة ⇒ نفس الخانة بتتكرر ⇒ بتتجمع
+      if (typeof v === 'number' && /^A_0(20|22|24|26|34|36|38|40)_/.test(k)) { const rp = out.rep || (out.rep = {}); if ((rp[k] = rp[k] || []).length < 12) rp[k].push(v); }   // (V4.997) كل تكرار للخانة لوحده (القيمة المجمّعة في main زي ما هي — مقارنة التقديم عليها) ⇒ الواجهة تعرف لو فيه صف إجمالي متكرر
       if (typeof v === 'number' && typeof out.main[k] === 'number' && /^A_0(20|22|24|26|34|36|38|40)_/.test(k)) out.main[k] = Math.round((out.main[k] + v) * 100) / 100; else out.main[k] = v; }
     else (out.tables[g] = out.tables[g] || []).push({ i: String(it.FIELDINDEX || '').slice(0, 6), f });
   }
@@ -934,13 +935,35 @@ function scrubText(s) {
   for (const x of [...SECRETS].sort((a, b) => b.length - a.length)) if (x.length >= 4 && o.includes(x)) o = o.split(x).join('«محذوف»');
   return o.replace(/[23](?:[ -]?\d){13}/g, '«رقم قومي»').replace(/\d{8,}/g, (m) => '…' + m.slice(-4)).replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '<email>').slice(0, 200);
 }
+// (V4.997) رد «التحقق» على الموقع الحقيقي ممكن يبقى الخانات اللي اتغيّرت بس (مهمة 203: مسودة محسوبة ⇒ 5 خانات ومفيش 040/046/048) ⇒ النموذج الفعلي = اللي الصفحة بعتته في طلب التحقق + فوقه الرد.
+//   رد كامل (مفيش خانة رقمية في الطلب ناقصة منه) أو من غير FormData ⇒ زي الأول بالظبط. الشك بيوقف: جسم التقديم لازم يطابق الناتج ده خانة بخانة (vatBodyDiff). الطلب في الذاكرة بس — التقرير فيه أسماء خانات وأعداد من غير قيم.
+const fdG = (o, n) => { for (const k of Object.keys(o || {})) if (k.toUpperCase() === n) return o[k]; return undefined; };
+const fdK = (o, n) => Object.keys(o || {}).find((k) => k.toUpperCase() === n) || n;
+const fdD = (it) => (Array.isArray(fdG(it, 'DATA')) ? fdG(it, 'DATA') : []), fdNo = (v) => String(v == null ? '' : v).trim().replace(/^0+(?=\d)/, '');
+const isV3 = (it) => String(fdG(it, 'FORMID') || '') === 'VTF3';
+function fdShape(a) { return (a || []).filter(isV3).slice(0, 40).map((it) => ({ t: String(fdG(it, 'TABLEFORM') || '').slice(0, 30), i: fdNo(fdG(it, 'FIELDINDEX')).slice(0, 6), n: fdD(it).length, f: fdD(it).map((d) => String(fdG(d, 'FIELDNAME') || '')).filter((k) => /^A_0(2|3|4|5)\d_/.test(k)).map((k) => k.slice(2, 5)).join(' ').slice(0, 160) })); }
+function effFD() {
+  const r = NET.rule01, rs = r && r.d && typeof r.d.FormData === 'string' ? r.d.FormData : null; if (!rs || !r.req || env.VAT_OFF_EFFFD === '1') return rs;
+  let A, B; try { A = JSON.parse(r.req); B = rs.trim() ? JSON.parse(rs) : []; } catch { return rs; } if (!Array.isArray(A) || !A.length || !Array.isArray(B)) return rs;
+  const have = new Set(B.filter(isV3).flatMap((it) => fdD(it).map((d) => String(fdG(d, 'FIELDNAME') || ''))));
+  const part = A.filter(isV3).some((it) => fdD(it).some((d) => { const v = fieldVal(fdG(d, 'FIELDVALUE')), k = String(fdG(d, 'FIELDNAME') || ''); return typeof v === 'number' && v && /^A_\d{3}_/.test(k) && !have.has(k); }));
+  r.eff = { part, req: fdShape(A), rs: fdShape(B) }; if (!part) return rs;
+  const key = (it) => ['FORMID', 'TABLEFORM'].map((n) => String(fdG(it, n) || '').trim()).concat(fdNo(fdG(it, 'FORMNO')), fdNo(fdG(it, 'FIELDINDEX'))).join('|'), nth = (C) => (it) => { const k = key(it); C[k] = (C[k] || 0) + 1; return k + '#' + C[k]; };
+  const ka = nth({}), kb = nth({}), out = A.map((it) => ({ ...it, [fdK(it, 'DATA')]: fdD(it).map((d) => ({ ...d })) })), ix = new Map(out.map((it) => [ka(it), it]));
+  for (const it of B) {
+    const t = ix.get(kb(it)); if (!t) { out.push(it); continue; } const D = t[fdK(t, 'DATA')];
+    for (const d of fdD(it)) { const fn = String(fdG(d, 'FIELDNAME') || ''), x = D.find((q) => String(fdG(q, 'FIELDNAME') || '') === fn); if (x) x[fdK(x, 'FIELDVALUE')] = fdG(d, 'FIELDVALUE'); else D.push({ ...d }); }
+  }
+  return JSON.stringify(out);
+}
 async function readSite() {
   curPage = 'read';
   const d = NET.rule01 && NET.rule01.d ? NET.rule01.d : {};
-  let fd = null; try { fd = d.FormData ? JSON.parse(d.FormData) : null; } catch { fd = null; }
+  const ef = PAYD ? d.FormData : effFD(); let fd = null; try { fd = ef ? JSON.parse(ef) : null; } catch { fd = null; }
   let site = fd ? parseFD(fd) : null;
   if (site && site.n) site.src = 'rule01';
   else { const models = {}; for (const n of MODEL_TABLES) models[n] = await readModel(n); site = fromModels(models); site.src = site.n ? 'model' : 'none'; site.models = Object.keys(models).filter((k) => models[k]); }
+  if (!PAYD && NET.rule01 && NET.rule01.eff) site.eff = NET.rule01.eff;   // (V4.997) شكل الطلب والرد: أسماء خانات وأعداد بس
   R.site = site;
   let ms = []; try { ms = d.MessageData ? JSON.parse(d.MessageData) : []; } catch { ms = []; }
   R.msgs = (Array.isArray(ms) ? ms : []).slice(0, 400).map((m0) => { const m = lc(m0);
@@ -1177,7 +1200,7 @@ function subDraft() {
 }
 const subCo = (ok) => { R.submit.co = !!ok; if (!ok) throw new Stop('submit_diff', 'company'); if (R.period_id !== PID || GCFG.period !== PID) throw new Stop('submit_diff', 'month'); };
 function subCmp(C) { R.submit.cmp = C; const bad = C.filter((x) => !x.ok); if (!C.length || bad.length) throw new Stop('submit_diff', bad.map((x) => x.k).join(',') || 'figs'); }
-function rawMain(form) { const raw = {}; try { for (const it0 of JSON.parse(NET.rule01.d.FormData)) { const it = lc(it0); if (it.FORMID === form && !it.TABLEFORM) for (const d0 of it.DATA || []) { const d = lc(d0); raw[d.FIELDNAME] = d.FIELDVALUE; } } } catch { /* */ } return raw; }
+function rawMain(form) { const raw = {}; try { for (const it0 of JSON.parse(PAYD ? NET.rule01.d.FormData : effFD())) { const it = lc(it0); if (it.FORMID === form && !it.TABLEFORM) for (const d0 of it.DATA || []) { const d = lc(d0); raw[d.FIELDNAME] = d.FIELDVALUE; } } } catch { /* */ } return raw; }
 const digitsOf = (v) => normDigits(v == null ? '' : v).replace(/\D/g, '');
 async function paySubOpen() {
   subDraft();
@@ -1262,7 +1285,7 @@ async function subPress() {
   curPage = 'sub-press'; const S = R.submit; S.screen = await subScreen();
   const pay = !!PAYD, rin = String(JOBD.rin || '');
   TICKET = G.submitTicket({ kind: subKind(), id: GCFG.draftId, acct: ACCT, period: PID, dry: DRY && env.VAT_DRY_SUBMIT === '1', ttl: DRY ? Number(env.VAT_DRY_TTL) || undefined : undefined, proc: NET.rule01 && NET.rule01.proc,
-    cmp: (fd) => (pay ? PM.payBodyDiff({ figs: SUBJ.figs, rin, emps: JOBD.pay.emps, map: PAYMAP, table: String((PAYT || {}).model || '').replace(/Model$/, '') }, fd) : PM.vatBodyDiff({ figs: SUBJ.figs, rin, stat: sheetStat, ref: NET.rule01 && NET.rule01.d && NET.rule01.d.FormData }, fd)) });
+    cmp: (fd) => (pay ? PM.payBodyDiff({ figs: SUBJ.figs, rin, emps: JOBD.pay.emps, map: PAYMAP, table: String((PAYT || {}).model || '').replace(/Model$/, '') }, fd) : PM.vatBodyDiff({ figs: SUBJ.figs, rin, stat: sheetStat, ref: effFD() }, fd)) });
   if (!TICKET.live || (DRY && !TICKET.dry)) throw new Stop('submit_unverified');
   const f = await findText(/^تقديم$/, { danger: null, sel: 'button, [role="button"], .sapMBtn' }); if (!f || !(await f.el.isEnabled().catch(() => false))) throw new Stop('no_submit_btn');
   if (WRITE_BLOCKED || TRIP || timedOut) throw new Stop('guard_blocked', TRIP);
@@ -1290,7 +1313,7 @@ async function subFlow(S, late) {   // النوافذ بعد الضغطة لحد
 }
 async function subAgain() {   // الأرقام تاني والنافذة مفتوحة: آخر حساب من الموقع + الصفوف اللي في الصفحة دلوقتي (الموقع ممكن يكون حسب من جديد بعد الضغطة)
   if (PAYD) { const m = rawMain(PM.PAY_FORM.form); subCo(digitsOf(m.A_004_TAX_REGNUM) === String(JOBD.rin)); subCmp(PM.submitCompare(SUBJ.figs, PM.numMain(m))); return payRecheck('dialog'); }
-  const T = {}; for (const k of ['s', 'p']) T[k] = sheetStat((await sheetRows(k)) || []); subCmp(PM.vatSubmitCompare(SUBJ.figs, PM.vatMain(PM.fdItems(NET.rule01 && NET.rule01.d && NET.rule01.d.FormData)) || {}, T));
+  const T = {}; for (const k of ['s', 'p']) T[k] = sheetStat((await sheetRows(k)) || []); subCmp(PM.vatSubmitCompare(SUBJ.figs, PM.vatMain(PM.fdItems(effFD())) || {}, T));
 }
 
 // ===== الخروج (دايماً) =====

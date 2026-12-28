@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V4.996  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V4.997  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -16949,7 +16949,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "4.996";
+var CLIENT_APP_VERSION = "4.997";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -79226,7 +79226,7 @@ function einvR2Ui_() {
     '<div class="einv-fg"><label class="einv-fl" style="cursor:pointer"><input type="checkbox" class="form-check-input" id="einvR2Ln"' + (EIVR2.lines ? ' checked' : '') + ' onchange="EIVR2.lines=this.checked"> ' + T('شيت لكل فاتورة (البنود)', 'One sheet per invoice (lines)') + '</label></div>' +
     '<div class="einv-fg"><button class="einv-btn" id="einvR2Cu" onclick="EIVR2.cust=!EIVR2.cust;einvR2Draw_()">⚙️ ' + T('تخصيص', 'Customize') + '</button>' +
       '<button class="einv-btn" id="einvR2Xl" onclick="einvR2Xlsx_()">📥 ' + T('تصدير Excel', 'Export Excel') + '</button>' +
-      '<button class="einv-btn" id="einvR2Rf" onclick="einvR2Load_(true)" title="' + T('تحديث', 'Refresh') + '">🔄</button></div></div>';
+      (typeof dl97R2Btn_ === 'function' ? dl97R2Btn_() : '') + '<button class="einv-btn" id="einvR2Rf" onclick="einvR2Load_(true)" title="' + T('تحديث', 'Refresh') + '">🔄</button></div></div>';
   o.innerHTML = '<div class="einv-r2 ' + EIVR2.k + '" id="einvR2"><div id="einvR2Cust"></div><div class="einv-r2drop" id="einvR2Drop">🗑 ' + T('أفلت العنوان هنا (أو في أي مكان خارج الجدول) لإخفاء العمود', 'Drop the header here (or anywhere outside the table) to hide the column') + '</div><div id="einvR2Out"></div></div>';
   einvR2Load_(false);
 }
@@ -81333,6 +81333,7 @@ function einvVjCmp_(rep, P) {   // ⇒ {rows: [{sec, rate, met, f, ours, site, d
   var C = null; try { C = typeof einvVfCalc_ === 'function' && P.i.R && P.r.R ? einvVfCalc_({ rows: P.i.rows }, { rows: P.r.rows }) : null; } catch (e) { C = null; }
   Object.keys(site.main || {}).forEach(function (k) {
     var v = site.main[k]; if (typeof v !== 'number') return;
+    try { var rp = site.rep && site.rep[k]; if (Array.isArray(rp) && rp.length >= 2 && localStorage.getItem('v997_off_vjrep') !== '1') { var sm = 0, mx = rp[0]; rp.forEach(function (q) { sm += Number(q) || 0; if (Math.abs(q) > Math.abs(mx)) mx = q; }); if (Math.abs((sm - mx) - mx) <= 0.01) v = mx; } } catch (e) { }   // (V4.997) الموقع بيكرر الخانة: صفوف الفئات + صف الإجمالي ⇒ الإجمالي = مجموع الباقي ⇒ القيمة الحقيقية هي الإجمالي مش الضعف
     var am = C && einvVcmpOn_() && EINV_VJ_A_[(/^A_(\d{3})_/.exec(k) || [])[1]], ao = am ? am[2](C, site.main) : null;
     if (am && ao != null) { row(am[0], '', am[1], k, r2(ao), v); return; }
     var mm = EINV_VJ_MAIN_.filter(function (x) { return x[1].test(k); })[0];
@@ -91644,7 +91645,7 @@ function vyModel_() {
   for (m = 1; m <= 12; m++) {
     var q = raw[m], R = { m: m, c: {}, ok: q.ok, eng: q.eng, fut: m > D.last, ld: m <= D.last && !q.ok }; M.m.push(R); if (!q.ok) { pv = null; continue; }
     ['i', 'r'].forEach(function (d) {
-      var by = {}, tx = 0, dl = 0, tot = 0, u = q.d[d]; u.c.forEach(function (x) { var id = M.of[d][x[0]] || 0; by[id] = (by[id] || 0) + Number(x[1]); tx += Number(x[2]); });
+      var by = {}, bt = {}, tx = 0, dl = 0, tot = 0, u = q.d[d]; u.c.forEach(function (x) { var id = M.of[d][x[0]] || 0; by[id] = (by[id] || 0) + Number(x[1]); bt[d + ':' + id] = (bt[d + ':' + id] || 0) + Number(x[2]); tx += Number(x[2]); }); R.bt = Object.assign(R.bt || {}, bt);   // (V4.997) bt = ضريبة كل تصنيف
       M.cats[d].forEach(function (c) { var z = cell(m, c.k, vyR2_(by[c.id] || 0)); R.c[c.k] = z; tot += z.v; if (c.tr === '14' && z.a) dl += (z.v - z.o) * 0.14; add(c.k, z.v); });
       R.c['tot:' + d] = { v: vyR2_(tot) }; R.c['tx:' + d] = cell(m, 'tx:' + d, vyR2_(tx), vyR2_(dl)); add('tot:' + d, vyR2_(tot)); add('tx:' + d, R.c['tx:' + d].v); R['n' + d] = u.n; R['x' + d] = u.x;
     });
@@ -91875,11 +91876,12 @@ function vyXlsBuild_(M) {
   w2.addRow([co + ' — ' + M.y]).font = { bold: true, size: 13 }; hr(['النوع', 'التصنيف', 'المعاملة', 'الأكواد', '', '']); ['i', 'r'].forEach(function (d) { M.cats[d].forEach(function (c) { ln([d === 'i' ? 'مبيعات' : 'مدخلات', c.nm, c.tr ? VY_TR_[c.tr][0] : '', (c.id ? Object.keys(M.of[d]).filter(function (z) { return M.of[d][z] === c.id; }) : Object.keys(M.codes[d]).filter(function (z) { return !M.of[d][z]; })).join('، '), '', '']); }); });
   w2.addRow([]); hr(['الشهر', 'الخانة', 'الأصل', 'بعد التعديل', 'بواسطة', 'السبب']); var any = false; [{ m: 0, c: { carry: M.open } }].concat(M.m).forEach(function (R) { Object.keys(R.c).forEach(function (k) { var z = R.c[k]; if (!z.a) return; any = true; ln([R.m ? VY_MN_[R.m - 1] : 'أول السنة', vyColName_(M, k), z.o, z.v, (z.a.by || 'لم يُحفظ بعد') + (z.a.at ? ' ' + einvVoAt_(z.a.at) : ''), z.a.note || '']); }); }); if (!any) ln(['لا توجد تعديلات يدوية', '', '', '', '', '']);
   [14, 30, 16, 46, 26, 34].forEach(function (w, i) { w2.getColumn(i + 1).width = w; });
+  try { if (typeof dl97Months_ === 'function' && dl97On_('mon')) dl97Months_(wb, ws, M, r0); } catch (e) { try { console.warn('vyMonths', e); } catch (e2) { } }   // (V4.997) ورقة لكل شهر
   return wb.xlsx.writeBuffer();
 }
 function vyXls_() {
   if (typeof ExcelJS === 'undefined') return _showPopup(einvT_('مكتبة Excel غير محمَّلة — أعد تحميل الصفحة', 'The Excel library is not loaded'), 'error'); var M = vyExOk_(); if (!M) return;
-  vyXlsBuild_(M).then(function (b) { txpDl_(new Blob([b], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), vyName_() + '.xlsx'); showToast('⬇ ' + einvT_('تم إنشاء ملف Excel', 'Excel file created')); }).catch(function (e) { _showPopup(einvT_('تعذّر إنشاء الملف: ', 'Could not create the file: ') + (e && e.message || e), 'error'); });
+  (typeof dl97Fn_ === 'function' ? dl97Fn_(M) : Promise.resolve()).then(function () { return vyXlsBuild_(M); }).then(function (b) { txpDl_(new Blob([b], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), vyName_() + '.xlsx'); showToast('⬇ ' + einvT_('تم إنشاء ملف Excel', 'Excel file created')); }).catch(function (e) { _showPopup(einvT_('تعذّر إنشاء الملف: ', 'Could not create the file: ') + (e && e.message || e), 'error'); });
 }
 function vyPrintHtml_(M) {
   var E = einvE_, L = vyCols_(M), nI = M.cats.i.length, nR = M.cats.r.length, fs = L.length > 20 ? 7 : L.length > 16 ? 8 : 9.5, td = function (z, c) { var v = z ? z.v : null; return '<td class="' + c.c + (c.b ? ' b' : '') + (v < 0 ? ' neg' : '') + '">' + (z && z.a ? '✎ ' : '') + (v == null ? '' : txpN_(v)) + '</td>'; }, ad = [];
@@ -92407,7 +92409,7 @@ function tx8Tick_() {
   var x = P.kind === 'vat' && typeof EIVJ !== 'undefined' ? EIVJ.d[P.ym + '|' + P.rin] : P.kind === 'pay' && TXP.jw && String(TXP.jw.id) === String(P.id) && TXP.jw.j && TXP.jw.j.ok ? TXP.jw : null, j = x && x.j && (x === TXP.jw || String(x.j.id) === String(P.id)) && Date.now() - x.at < 9000 && x.j.status ? x.j : null, ms = TX8.tickMs || (el < 180000 ? 3000 : 8000);   // المتابعة الأصلية شغالة ⇒ من غير طلب تاني
   (j ? Promise.resolve(j) : einvRpc_('vat_job_get', { p_id: P.id })).then(function (j) {
     if (TX8.P !== P) return; if (j && j.ok && j.status) { P.st = j.status; P.prog = Array.isArray(j.prog) ? j.prog : null; P.sa = j.started_at; P.stop = j.stop; P.sum = j.summary; }
-    if (/^(done|failed)$/.test(P.st)) { return einvRpc_('vat_job_get', { p_id: P.id, p_full: true }).then(function (f) { if (TX8.P !== P) return; var R = f && f.report; P.fin = 1; P.steps = R && Array.isArray(R.steps) ? R.steps : null; P.cmp = tx8Cmp_(P, R);
+    if (/^(done|failed)$/.test(P.st)) { return einvRpc_('vat_job_get', { p_id: P.id, p_full: true }).then(function (f) { if (TX8.P !== P) return; var R = f && f.report; P.fin = 1; P.steps = R && Array.isArray(R.steps) ? R.steps : null; P.cmp = tx8Cmp_(P, R); try { P.no = R && R.save && /^[A-Za-z0-9]{4,30}$/.test(String(R.save.id || '')) ? String(R.save.id) : ''; } catch (e) { P.no = ''; }   // (V4.997) رقم النموذج كامل — المالك 29/12
       if (P.kind === 'pay' && P.st === 'done' && (!R || !R.result || R.result === 'draft_saved')) tx8Saved_(P.rin, 'pay_m', P.ym, 'por', 'منظومة المرتبات'); Object.keys(TX8.cal).forEach(function (k) { TX8.cal[k].at = 0; }); if (P.min) P.nw = 1; tx8Strip_(); tx8Re_(); }); }
     tx8Strip_(); TX8.pt = setTimeout(tx8Tick_, ms);
   }).catch(function () { if (TX8.P === P) TX8.pt = setTimeout(tx8Tick_, ms * 2); });
@@ -92449,7 +92451,7 @@ function tx8Strip_() {
     if (bad) h += '<div class="t8-ev bad"><b>لم يكتمل:</b> ' + E(String(P.sum || einvVjErr_(P.stop) || '').slice(0, 300)) + ' <button type="button" class="t8-b sm" id="tx8Ret" onclick="tx8Go_()">افتح الإقرار</button></div>';
     else if (fin) { var bd = C.L.filter(function (z) { return z.ok === false; }), nb = function (v) { return v == null ? 'لم يُقرأ' : txpN_(v); };
       h += '<div class="t8-fin ' + C.st + '" id="tx8Fin" data-cmp="' + C.st + '"><div><b>' + E(head) + '</b>' + (C.L.length ? '<table class="t8-t mob-keep"><thead><tr><th>البند</th><th>البرنامج</th><th>الموقع</th><th></th></tr></thead><tbody>' + (C.st === 'bad' ? bd.concat(C.L.filter(function (z) { return z.ok !== false; })) : C.L).slice(0, 10).map(function (z) { return '<tr class="' + (z.ok === false ? 'df' : '') + '"><td>' + E(z.l) + '</td><td dir="ltr">' + nb(z.a) + '</td><td dir="ltr">' + nb(z.b) + '</td><td>' + (z.ok ? '✓' : z.ok === false ? '✖ مختلف' : '—') + '</td></tr>'; }).join('') + '</tbody></table>' : '<p>لم تُرجع المهمة أرقاماً للمقارنة — راجع المسودة على الموقع قبل التقديم.</p>') +
-        '<small>' + (C.st === 'bad' ? 'لا تقدّم الإقرار قبل مراجعة الاختلاف. ' : C.st === 'part' ? C.nl + ' بند لم يُقرأ من الموقع. ' : '') + 'المسودة محفوظة على ' + (P.kind === 'vat' ? 'موقع الإقرارات' : 'منظومة المرتبات') + ' بدون توقيع ولا تقديم. الضغط على «تقديم» يتم منك على صفحة الموقع، وبعده اضغط «تحديث من المواقع» لحفظ الحالة.</small></div><span class="t8-ac">' + etaA_(P.kind === 'vat' ? 'vat' : 'pay', P.rin, '🌐 افتح صفحة التقديم', 't8-b' + (C.st === 'ok' ? ' p' : ''), '', 'tx8Site') + '<button type="button" class="t8-b" id="tx8CmpB" onclick="tx8Go_(1)">🔍 المقارنة بالتفصيل</button></span></div>'; }
+        '<small>' + (C.st === 'bad' ? 'لا تقدّم الإقرار قبل مراجعة الاختلاف. ' : C.st === 'part' ? C.nl + ' بند لم يُقرأ من الموقع. ' : '') + 'المسودة محفوظة على ' + (P.kind === 'vat' ? 'موقع الإقرارات' : 'منظومة المرتبات') + (P.no ? ' برقم نموذج <b dir="ltr" id="tx8No">' + escapeHtml_(P.no) + '</b>' : '') + ' بدون توقيع ولا تقديم. الضغط على «تقديم» يتم منك على صفحة الموقع، وبعده اضغط «تحديث من المواقع» لحفظ الحالة.</small></div><span class="t8-ac">' + etaA_(P.kind === 'vat' ? 'vat' : 'pay', P.rin, '🌐 افتح صفحة التقديم', 't8-b' + (C.st === 'ok' ? ' p' : ''), '', 'tx8Site') + '<button type="button" class="t8-b" id="tx8CmpB" onclick="tx8Go_(1)">🔍 المقارنة بالتفصيل</button></span></div>'; }
     if (ev.length) h += '<details class="t8-log"' + (P.lg ? ' open' : '') + ' ontoggle="if(TX8.P)TX8.P.lg=this.open"><summary>📜 السجل الكامل (' + ev.length + ')</summary><ul>' + ev.map(function (e) { return '<li' + (e.ok === false ? ' class="x"' : '') + '><span dir="ltr">' + tx8Tm_(P, e) + '</span> ' + (e.ok === false ? '✖ ' : '✓ ') + E(TX8_SL_[e.s] || e.s) + '</li>'; }).join('') + '</ul></details>';
     h += '</div>'; }
   o.className = P.min ? 'min' : 'max'; o.classList.toggle('up', !!document.getElementById('vzMasarPill')); if (o._h !== h) { o._h = h; o.innerHTML = h; } pad(P.min ? 70 : o.offsetHeight + 24);
@@ -92649,7 +92651,7 @@ function tx9SubHtml_(K) {
   var S0 = TX9_SK_[K]; if (tx9Off_(S0.off) || !hasPermission('admin') || (K === 'pay' ? !tx8Decl_(TXP.ym) : !(((TX9.v[tx9VK_()] || {}).j || {}).at))) return ''; tx9SubLoad_(K); var E = einvE_, k = tx9VK_(), q = k + '|' + K, j = (TX9.si[q] || {}).j, l = j && j.last, S = TX9.sb && TX9.sb.k === q ? TX9.sb : null, R = TX9.sr[q]; if (!j || !j.on && !l) return '';
   var b = (j.block || []).filter(function (x) { return !(S && x === 'busy'); }), msg = '', st0 = l ? String(l.stop || '').split(':')[0] : '', wm = !S && l && l.state === 'not_sent' && l.msgs && /^submit_(warn|errs)$/.test(st0) ? l.msgs : null;
   if (S) msg = '⏳ ' + E(S.m); else if (l) { var by = ' · ' + E(l.by || '') + ' · <span dir="ltr">' + E(tx9At_(l.at)) + '</span>';
-    msg = l.state === 'submitted' ? '✅ تم تقديم الإقرار' + (l.filed_at ? ' بتاريخ <span dir="ltr">' + E(l.filed_at) + '</span>' : '') + (l.no4 ? ' · رقم النموذج ينتهي بـ <span dir="ltr">' + E(l.no4) + '</span>' : '') + by : l.state === 'unknown' ? '⛔ <b>نتيجة آخر محاولة غير معروفة</b> — افتح ' + S0.site + ' وتأكد من حالة الإقرار. لن تُتاح محاولة أخرى إلا بعد قراءتين للموقع من هنا تُظهران الإقرار «مسودة»' + (l.read_from ? '، تبدأ كل منهما بعد <span dir="ltr">' + E(tx9At_(l.read_from)) + '</span>' : '') + ' (تم ' + (Number(l.reads) || 0) + ' من 2)' + (l.read ? '. آخر قراءة: ' + E(TX9_RD_[l.read.m] || l.read.m) + (l.read.st ? ' (<span dir="ltr">' + E(l.read.st) + '</span>)' : '') : '') + '. ويمكنك إغلاقها يدوياً بعد مراجعة الموقع بنفسك' + by : l.state === 'not_sent' ? 'آخر محاولة: لم يُقدَّم شيء' + (R && R.m ? ' — ' + E(R.m) : l.stop ? ' — ' + E(TX9_ST_[st0] || einvVjErr_(l.stop)) : '') + by : '⏳ محاولة قيد التنفيذ (المهمة #' + E(l.job) + ')' + by; if (l.closed) msg += '<br>أُغلقت يدوياً: ' + (l.state === 'submitted' ? '«تم التقديم»' : '«لم يُقدَّم»') + ' · ' + E(l.closed.by) + ' · <span dir="ltr">' + E(tx9At_(l.closed.at)) + '</span> · السبب: ' + E(l.closed.why) + ' <a href="#" id="tx9Fx' + S0.id + '" onclick="tx9Close_(\'' + K + '\');return false">تصحيح إغلاق خاطئ</a>'; }
+    msg = l.state === 'submitted' ? '✅ تم تقديم الإقرار' + (l.filed_at ? ' بتاريخ <span dir="ltr">' + E(l.filed_at) + '</span>' : '') + (l.no ? ' · رقم النموذج <b dir="ltr">' + E(l.no) + '</b>' : l.no4 ? ' · رقم النموذج ينتهي بـ <span dir="ltr">' + E(l.no4) + '</span>' : '') + by : l.state === 'unknown' ? '⛔ <b>نتيجة آخر محاولة غير معروفة</b> — افتح ' + S0.site + ' وتأكد من حالة الإقرار. لن تُتاح محاولة أخرى إلا بعد قراءتين للموقع من هنا تُظهران الإقرار «مسودة»' + (l.read_from ? '، تبدأ كل منهما بعد <span dir="ltr">' + E(tx9At_(l.read_from)) + '</span>' : '') + ' (تم ' + (Number(l.reads) || 0) + ' من 2)' + (l.read ? '. آخر قراءة: ' + E(TX9_RD_[l.read.m] || l.read.m) + (l.read.st ? ' (<span dir="ltr">' + E(l.read.st) + '</span>)' : '') : '') + '. ويمكنك إغلاقها يدوياً بعد مراجعة الموقع بنفسك' + by : l.state === 'not_sent' ? 'آخر محاولة: لم يُقدَّم شيء' + (R && R.m ? ' — ' + E(R.m) : l.stop ? ' — ' + E(TX9_ST_[st0] || einvVjErr_(l.stop)) : '') + by : '⏳ محاولة قيد التنفيذ (المهمة #' + E(l.job) + ')' + by; if (l.closed) msg += '<br>أُغلقت يدوياً: ' + (l.state === 'submitted' ? '«تم التقديم»' : '«لم يُقدَّم»') + ' · ' + E(l.closed.by) + ' · <span dir="ltr">' + E(tx9At_(l.closed.at)) + '</span> · السبب: ' + E(l.closed.why) + ' <a href="#" id="tx9Fx' + S0.id + '" onclick="tx9Close_(\'' + K + '\');return false">تصحيح إغلاق خاطئ</a>'; }
   var sub = l && l.state === 'submitted', unk = l && l.state === 'unknown', f = j.figs || {}, n = !j.figs ? '—' : K === 'pay' ? f.n + ' موظف' : (f.s || {}).rows + ' صف مبيعات و' + (f.p || {}).rows + ' صف مشتريات';
   return '<div class="tx9-s fin' + (sub ? ' ok' : unk ? ' bd' : wm ? ' wr' : '') + '" id="tx9Sub' + S0.id + '"><i>' + (S0.id === 'V' && txpLy_() && txp2On_() ? 4 : 3) + '</i><div><b>التقديم النهائي — للمدير فقط</b><small>' + (msg ? '<span id="tx9SubSt' + S0.id + '">' + msg + '</span><br>' : '') + (b.length && !sub ? '⛔ ' + b.map(function (x) { return E((TX9_SB_[x] || x) + (x === 'off' ? ' (' + S0.sw + ')' : '')); }).join(' · ') : sub ? '' : 'خطوة قانونية لا رجوع فيها، منفصلة عن حفظ المسودة. المسودة المُعتمدة: ' + E(n) + (j.draft_at ? ' · <span dir="ltr">' + E(tx9At_(j.draft_at)) + '</span>' : '')) + '</small>' + (wm ? '<details class="tx9-md"><summary>رسائل الموقع في آخر محاولة (' + E(wm.n) + ')</summary>' + tx9Msgs_(wm) + '</details>' : '') + '</div>' +
     (sub ? j.receipt ? '<span class="t8-c ok">📎 الإيصال محفوظ</span>' : '<button type="button" class="btn btn-sm btn-outline-secondary" id="tx9Rc' + S0.id + '" onclick="tx9Rcpt_(\'' + K + '\')">📎 حفظ الإيصال الرسمي</button>' : unk ? '<button type="button" class="btn btn-sm btn-outline-danger" id="tx9Rd' + S0.id + '" onclick="txpExplore_(false)">🔍 قراءة الموقع</button><button type="button" class="btn btn-sm btn-outline-secondary" id="tx9Cl' + S0.id + '" onclick="tx9Close_(\'' + K + '\')">إغلاق المحاولة يدوياً…</button>' : '<button type="button" class="btn btn-sm btn-outline-danger" id="tx9SubGo' + S0.id + '" onclick="tx9SubDlg_(\'' + K + '\')"' + (b.length || S || TX9.sb || (K === 'pay' ? TXP.busy || TXP.dirty : EIVJ.busy) ? ' disabled' : '') + '>🏛 تقديم الإقرار…</button>') + '</div>';
@@ -92711,6 +92713,136 @@ function tx9SubGo_(K, k, rin, ym, ty, g, ack) {
     '.tx9-ty{ display:flex; flex-direction:column; gap:4px; font-weight:700; max-width:280px; } .tx9-ty.wy{ max-width:none; margin-bottom:8px; } .tx9-ty textarea{ font-weight:400; padding:6px 8px; border:1px solid #c9ced6; border-radius:6px; } .tx9-cl{ display:flex; flex-direction:column; gap:6px; margin:8px 0; } .tx9-cl label, .tx9-ov{ display:flex; gap:8px; align-items:flex-start; } .tx9-ty input{ text-align:center; font-size:18px !important; letter-spacing:1px; } .vy-btn.tx9-dg{ background:#a11b1b; color:#fff; border-color:#a11b1b; } .vy-btn.tx9-dg:disabled{ opacity:.45; } .tx9-p td{ background:#eef8f1; } .tx9-m td{ background:#fdf1f1; } @media (max-width:760px){ .tx9{ padding:2px 10px; } .tx9-s{ flex-wrap:wrap; } .tx9-s > div{ flex:1 1 calc(100% - 40px); } .tx9-s > button{ width:100%; min-height:42px; } .tx9-kv{ grid-template-columns:1fr 1fr; } }';
   document.head.appendChild(st);
 })();
+</script>
+<script>
+/* ───── (V4.997 · dl97) طلبات المالك 29/12 — واجهة بس، من غير SQL:
+   ① «📦 تنزيل مجمّع» في «سجل السنة»: ملفات إقرارات ق.م / المرتبات الشهرية / الربع سنوية / التسوية — ZIP أو مجلد أو ملف ملف. الناقص بيتعرض بعدده وزرار جلبه من الموقع.
+   ② Excel «تحليل إقرارات ق.م»: ورقة منسّقة لكل شهر فيه بيانات (المبيعات والمدخلات بالتصنيف + ملخص الإقرار + رقم النموذج) ومربوطة بالجدول السنوي.
+   ③ «بيان الفواتير»: المبيعات والمشتريات معاً (ZIP/مجلد/ملف ملف) + «المنتج» بتصنيفات البرنامج لنفس الشركة والسنة.
+   الإيقاف: localStorage.v997_off_bulk / v997_off_mon / v997_off_r2cat / v997_off_r2both = '1' ───── */
+var DL97 = { open: false, t: { vat: 1, pay_m: 1, pay_q: 1, pay_y: 1 }, all: false, busy: '', cat: {} };
+function dl97On_(k) { try { return localStorage.getItem('v997_off_' + k) !== '1'; } catch (e) { return true; } }
+function dl97B_(b64) { var b = atob(b64), u = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; }
+function dl97How_(id) { var h = einvBkHow_(), o = function (v, l) { return '<option value="' + v + '"' + (v === h ? ' selected' : '') + '>' + l + '</option>'; }, T = einvT_; return '<select class="einv-sel" id="' + id + '" onchange="einvBkSet_(\'how\',this.value)" title="' + T('طريقة الحفظ', 'How to save') + '">' + o('zip', '🗜️ ' + T('ملف مضغوط ZIP', 'ZIP file')) + (einvBkDirOk_() ? o('dir', '📁 ' + T('في مجلد', 'Into a folder')) : '') + o('each', '📄 ' + T('ملف ملف', 'One by one')) + '</select>'; }
+// files: [{d: مجلد فرعي, n: اسم, b: Uint8Array/ArrayBuffer, m: mime}]
+function dl97Save_(files, zip, how, dir) {
+  var seen = {}; files.forEach(function (f) { var x = /^(.*?)(\.[A-Za-z0-9]{1,5})?$/.exec(f.n), n = f.n, i = 2; while (seen[(f.d + '/' + n).toLowerCase()]) n = x[1] + ' (' + i++ + ')' + (x[2] || ''); seen[(f.d + '/' + n).toLowerCase()] = 1; f.n = n; });
+  var bl = function (f) { return new Blob([f.b], { type: f.m || 'application/octet-stream' }); };
+  if (how === 'dir' && dir) { var sub = {}, c = Promise.resolve(); files.forEach(function (f) { c = c.then(function () { return f.d ? sub[f.d] || (sub[f.d] = dir.getDirectoryHandle(f.d, { create: true })) : dir; }).then(function (h) { return h.getFileHandle(f.n, { create: true }); }).then(function (h) { return h.createWritable(); }).then(function (w) { return Promise.resolve(w.write(f.b)).then(function () { return w.close(); }); }); }); return c; }
+  if (how === 'each' || files.length === 1) { files.forEach(function (f, i) { setTimeout(function () { euBlobDl_(bl(f), f.n); }, i * 400); }); return Promise.resolve(); }
+  return euZipLib_().then(function () { var z = new JSZip(); files.forEach(function (f) { z.file((f.d ? f.d + '/' : '') + f.n, f.b); }); return z.generateAsync({ type: 'blob', compression: 'DEFLATE' }); }).then(function (b) { euBlobDl_(b, zip + '.zip'); });
+}
+function dl97Start_(go) { var how = einvBkHow_(); if (how !== 'dir') return go(how, null); return einvBkPick_().then(function (h) { return h ? go('dir', h) : null; }); }
+
+// ── ① الإقرارات ──
+var DL97_T_ = { vat: 'القيمة المضافة', pay_m: 'المرتبات الشهرية', pay_q: 'الربع سنوية', pay_y: 'التسوية السنوية' };
+function dl97List_() {   // {k: {have: [], miss: [], arc: n}}
+  var rin = TXP.co, y = String(TX8.yr), o = {}, inY = function (p) { return DL97.all || String(p).slice(0, 4) === y; };
+  Object.keys(DL97_T_).forEach(function (k) { o[k] = { have: [], miss: [], arc: 0 }; }); var got = {};
+  (TX8.vf[rin] || []).forEach(function (f) { if (!inY(f.ym)) return; if (f.kb != null) { got['vat' + f.ym] = 1; o.vat.have.push({ k: 'vat', p: f.ym, id: f.id }); } else if (txwArc_(f)) { got['vat' + f.ym] = 1; o.vat.arc++; } });
+  (((TX8.files[rin] || {}).L) || []).forEach(function (f) { if (f.ft !== 'decl' || !o[f.k] || !inY(f.p)) return; if (f.k === 'vat' && got['vat' + f.p]) return; got[f.k + f.p] = 1; o[f.k].have.push({ k: f.k, p: f.p, f: f }); });
+  Object.keys(TX8.cal).forEach(function (c) { if (c.split('|')[0] !== rin) return; (TX8.cal[c].rows || []).forEach(function (r) { if (o[r.k] && inY(r.p) && r.st === 'filed' && !got[r.k + r.p]) { got[r.k + r.p] = 1; o[r.k].miss.push(r.p); } }); });
+  Object.keys(o).forEach(function (k) { o[k].have.sort(function (a, b) { return a.p < b.p ? -1 : a.p > b.p ? 1 : 0; }); o[k].miss.sort(); }); return o;
+}
+function dl97Html_() {
+  if (!DL97.open) return ''; var L = dl97List_(), n = 0, pm = 0, E = einvE_;
+  var row = Object.keys(DL97_T_).map(function (k) { var x = L[k], on = !!DL97.t[k]; if (on) n += x.have.length; if (k !== 'vat') pm += x.miss.length;
+    return '<label class="dl97-t"><input type="checkbox" data-dlt="' + k + '"' + (on ? ' checked' : '') + (DL97.busy ? ' disabled' : '') + ' onchange="DL97.t[\'' + k + '\']=this.checked?1:0;dl97Paint_()"> <b>' + DL97_T_[k] + '</b> <small>' + x.have.length + ' ملف جاهز' + (x.miss.length ? ' · <span class="dl97-w">' + x.miss.length + ' لم يُنزَّل من الموقع</span>' : '') + (x.arc ? ' · ' + x.arc + ' في الأرشيف المحلي' : '') + '</small></label>'; }).join('');
+  return '<div class="dl97" id="dl97"><div class="dl97-r">' + row + '</div><div class="dl97-r"><label class="dl97-t"><input type="checkbox" id="dl97All"' + (DL97.all ? ' checked' : '') + ' onchange="DL97.all=this.checked;dl97Paint_()"> كل السنوات</label>' + dl97How_('dl97How') +
+    '<button type="button" class="t8-b p" id="dl97Go" onclick="dl97Go_()"' + (n && !DL97.busy ? '' : ' disabled') + '>' + (DL97.busy ? E(DL97.busy) : '⬇ تنزيل ' + n + ' ملف') + '</button>' +
+    (L.vat.miss.length ? '<button type="button" class="t8-b" id="dl97Mv" onclick="tx8VpGet_()">🔄 جلب ملفات ق.م الناقصة</button>' : '') + (pm && txpDocOn_() ? '<button type="button" class="t8-b" id="dl97Mp" onclick="dl97Miss_()">🔄 جلب ' + Math.min(12, pm) + ' من ملفات المرتبات الناقصة</button>' : '') + '</div>' +
+    '<p class="t8-ft">الملفات الرسمية كما نزلت من الموقع. الإقرار الشهري للمرتبات ينزل ملف بيانات (CSV) لأن الموقع لا يطبعه PDF. الجلب من الموقع قراءة فقط.</p></div>';
+}
+function dl97Paint_() { var x = document.getElementById('dl97Box'); if (x) x.innerHTML = dl97Html_(); }
+function dl97Tgl_() { DL97.open = !DL97.open; if (DL97.open) { tx8Vf_(TXP.co); tx8Files_(TXP.co, false); } dl97Paint_(); }
+function dl97Miss_() {   // 12 ملف في المهمة (حد القاعدة)
+  var L = dl97List_(), q = [], lb = []; ['pay_m', 'pay_q', 'pay_y'].forEach(function (k) { L[k].miss.slice().reverse().forEach(function (p) { if (q.length >= 12) return; q.push(k === 'pay_m' ? 'U001:' + p.slice(5) + p.slice(2, 4) : k === 'pay_q' ? 'PY04:' + p.slice(2, 4) + p.slice(5) : 'UA01:' + p); lb.push(TX8_K_[k][0] + ' — ' + tx8Per_(k, p)); }); });
+  if (q.length) txpDocReq_([], q, lb);
+}
+function dl97Go_() {
+  if (DL97.busy) return; var rin = TXP.co, L = dl97List_(), I = [], co = euSafe_(vyCo_()).slice(0, 50); Object.keys(DL97_T_).forEach(function (k) { if (DL97.t[k]) I = I.concat(L[k].have); }); if (!I.length) return;
+  dl97Start_(function (how, dir) {
+    var F = [], bad = [], i = 0; DL97.busy = '⏳ 0 / ' + I.length; dl97Paint_();
+    var one = function () { var x = I[i++]; if (!x) return null;
+      return (x.id ? einvRpc_('vat_filed_get', { p_rin: rin, p_form: x.id }) : einvRpc_('tax_file_get_u', { p: { rin: rin, kind: x.k, period: x.p, ftype: x.f.ft, name: x.f.nm } })).then(function (j) {
+        if (!j || !j.ok || !j.b64) throw new Error('x'); var ex = x.id ? '.pdf' : (/\.[A-Za-z0-9]{1,5}$/.exec(x.f.nm) || ['.pdf'])[0];
+        F.push({ o: I.indexOf(x), d: DL97_T_[x.k], n: euSafe_('إقرار ' + DL97_T_[x.k] + ' ' + (x.k === 'vat' || x.k === 'pay_m' ? x.p : tx8Per_(x.k, x.p)) + (x.id ? ' - ' + x.id : '') + ' - ' + co) + ex, b: dl97B_(j.b64), m: x.id ? 'application/pdf' : x.f.mime });
+      }).catch(function () { bad.push(tx8Short_(x.k, x.p)); }).then(function () { DL97.busy = '⏳ ' + (F.length + bad.length) + ' / ' + I.length; dl97Paint_(); return one(); }); };
+    return Promise.all([one(), one()]).then(function () { F.sort(function (a, b) { return a.o - b.o; }); if (F.length) return dl97Save_(F, euSafe_('إقرارات ' + co + ' ' + (DL97.all ? 'كل السنوات' : TX8.yr)), how, dir); }).then(function () {
+      DL97.busy = ''; dl97Paint_(); if (bad.length) _showPopup('تم تنزيل ' + F.length + ' ملف، وتعذّر: ' + bad.join('، '), 'warning'); else showToast('✓ تم تنزيل ' + F.length + ' ملف');
+    }).catch(function (e) { DL97.busy = ''; dl97Paint_(); _showPopup('تعذّر الحفظ: ' + (e && e.message || e), 'error'); });
+  });
+}
+(function () {
+  var st = document.createElement('style'); st.textContent = '.dl97{border:1px solid #cfdfe2;background:#f6fafb;border-radius:12px;padding:12px 14px;margin:0 0 10px}.dl97-r{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;margin-bottom:8px}.dl97-t{display:inline-flex;gap:6px;align-items:center;cursor:pointer;min-height:32px}.dl97-t small{color:#5b6b74}.dl97-w{color:#92400e;font-weight:700}'; document.head.appendChild(st);
+  var o = tx8Grid_; tx8Grid_ = function () { var h = o.apply(this, arguments); if (!dl97On_('bulk')) return h; var i = h.indexOf('</div>'); return i < 0 ? h : h.slice(0, i) + '<button type="button" class="t8-b" id="dl97Btn" onclick="dl97Tgl_()" aria-expanded="' + DL97.open + '">📦 تنزيل الإقرارات مجمّعة</button></div><div id="dl97Box">' + dl97Html_() + '</div>' + h.slice(i + 6); };
+})();
+
+// ── ② ورقة لكل شهر ──
+function dl97Fn_(M) {   // رقم النموذج وتاريخ التقديم من الإقرارات المقدَّمة المحفوظة — لو مش متاحة الملف بيطلع من غيرها
+  if (!dl97On_('mon')) return Promise.resolve(); var rin = TXP.co, put = function (L) { M.fn = {}; (L || []).forEach(function (f) { if (String(f.ym).slice(0, 4) !== String(M.y)) return; var m = Number(String(f.ym).slice(5)), x = M.fn[m]; if (!x || String(f.at || '') > String(x.at || '')) M.fn[m] = f; }); };
+  if (TX8.vf[rin] && TX8.vf[rin].length) { put(TX8.vf[rin]); return Promise.resolve(); }
+  return einvRpc_('vat_filed_list', { p_rin: rin }).then(function (j) { put(j && j.ok && j.rows); }).catch(function () { });
+}
+function dl97Months_(wb, main, M, r0) {
+  var fill = function (a) { return { type: 'pattern', pattern: 'solid', fgColor: { argb: a } }; }, B = { style: 'thin', color: { argb: 'FFC9D3D9' } }, bd = { top: B, bottom: B, left: B, right: B }, NF = '#,##0.00;[Red]-#,##0.00;0.00', mid = { vertical: 'middle', horizontal: 'center', wrapText: true }, co = vyCo_(), pv = M.open && M.open.v;
+  M.m.forEach(function (R, q) {
+    var pc = pv; pv = R.ok ? R.c.carry.v : null; if (!R.ok) return;
+    var mn = VY_MN_[R.m - 1], ws = wb.addWorksheet(mn, { views: [{ rightToLeft: true, showGridLines: false }], properties: { tabColor: { argb: 'FF0F3B46' } }, pageSetup: { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 1, horizontalCentered: true, margins: { left: 0.4, right: 0.4, top: 0.5, bottom: 0.5, header: 0.2, footer: 0.25 } }, headerFooter: { oddFooter: '&C' + mn + ' ' + M.y } }), r = 1;
+    [34, 18, 20, 20].forEach(function (w, i) { ws.getColumn(i + 1).width = w; });
+    var bar = function (t, sz, bg, fg, h, bold) { ws.mergeCells(r, 1, r, 4); var x = ws.getCell(r, 1); x.value = t; x.font = { size: sz, bold: bold !== false, color: { argb: fg } }; x.alignment = mid; for (var i = 1; i <= 4; i++) ws.getCell(r, i).fill = fill(bg); ws.getRow(r).height = h; r++; };
+    var st = vyStTxt_(M.D.st[R.m], R.fut), S = M.D.st[R.m] || [], fn = (M.fn || {})[R.m], fa = S[3] || (fn && fn.at);
+    bar('ملخص إقرار ضريبة القيمة المضافة', 17, 'FF0F3B46', 'FFFFFFFF', 32); bar(mn + ' ' + M.y, 14, 'FF0F3B46', 'FFF3D58A', 24); bar(co + ' — رقم التسجيل ' + TXP.co, 12, 'FFEEF2F4', 'FF1D2B33', 24);
+    bar(['حالة الإقرار: ' + (st || '—'), st === 'مقدَّم' && fa ? 'تاريخ التقديم ' + String(fa).slice(0, 10).split('-').reverse().join('/') : '', st === 'مقدَّم' && fn ? 'رقم النموذج ' + fn.id : ''].filter(Boolean).join('   ·   '), 11, st === 'مقدَّم' ? 'FFE3F4E8' : 'FFFFF6DD', st === 'مقدَّم' ? 'FF176B3A' : 'FF8A5A00', 22); ws.getRow(r).height = 8; r++;
+    var cell = function (c, v, o) { var x = ws.getCell(r, c); o = o || {}; if (v !== null) x.value = v; x.border = bd; x.font = { bold: !!o.b, size: o.sz || 11, color: { argb: o.fg || 'FF1D2B33' } }; if (o.bg) x.fill = fill(o.bg); x.alignment = typeof v === 'number' || (v && v.formula) ? { horizontal: 'right', vertical: 'middle' } : { horizontal: c === 1 ? 'right' : 'center', vertical: 'middle', wrapText: true, indent: c === 1 ? 1 : 0 }; if (typeof v === 'number' || (v && v.formula)) x.numFmt = NF; if (o.nt) x.note = o.nt; return x; };
+    var ref = {}; [['i', 'المبيعات', 'FF8A5A00', 'FFFBF7EC', 'ضريبة المخرجات'], ['r', 'المدخلات (المشتريات)', 'FF1F4E8C', 'FFEEF5FB', 'ضريبة المدخلات']].forEach(function (d) {
+      bar(d[1] + ' — ' + Number(R['n' + d[0]] || 0).toLocaleString('en-US') + ' مستند', 12, d[2], 'FFFFFFFF', 22); ['التصنيف', 'المعاملة الضريبية', 'القيمة قبل الضريبة', d[4]].forEach(function (t, i) { cell(i + 1, t, { b: 1, bg: 'FFEEF2F4' }); }); ws.getRow(r).height = 20; r++;
+      var a = r, sx = 0, n = 0; M.cats[d[0]].forEach(function (c) { var z = R.c[c.k], t = vyR2_((R.bt || {})[c.k] || 0); if (!z || (!z.v && !t && !z.a)) return; n++; sx = vyR2_(sx + t); cell(1, c.nm, { bg: d[3] }); cell(2, c.tr ? VY_TR_[c.tr][0] : '—', { bg: d[3] }); cell(3, z.v, { bg: z.a ? 'FFEDE9FE' : d[3], nt: z.a ? 'تعديل يدوي — الأصل: ' + (z.o == null ? '—' : txpN_(z.o)) : '' }); cell(4, t, { bg: d[3] }); r++; });
+      var T0 = R.c['tx:' + d[0]], df = vyR2_(T0.v - sx); if (!n) { ws.mergeCells(r, 1, r, 4); cell(1, 'لا توجد فواتير', { bg: d[3], fg: 'FF6B7A84' }); r++; } else if (Math.abs(df) > 0.01) { cell(1, 'فرق تعديلات يدوية على الضريبة', { bg: 'FFEDE9FE' }); cell(2, '', { bg: 'FFEDE9FE' }); cell(3, null, { bg: 'FFEDE9FE' }); cell(4, df, { bg: 'FFEDE9FE' }); r++; }
+      cell(1, 'الإجمالي', { b: 1, bg: 'FFD6E4E5' }); cell(2, '', { bg: 'FFD6E4E5' }); cell(3, n ? { formula: 'SUM(C' + a + ':C' + (r - 1) + ')', result: R.c['tot:' + d[0]].v } : 0, { b: 1, bg: 'FFD6E4E5' }); cell(4, n ? { formula: 'SUM(D' + a + ':D' + (r - 1) + ')', result: T0.v } : T0.v, { b: 1, bg: 'FFD6E4E5' }); ref[d[0]] = 'D' + r; ws.getRow(r).height = 21; r++; ws.getRow(r).height = 8; r++; });
+    bar('ملخص الإقرار', 12, 'FF176B3A', 'FFFFFFFF', 22); var net = R.c.net.v, ln = function (t, v, o) { ws.mergeCells(r, 1, r, 3); o = Object.assign({ bg: 'FFEEF7F0' }, o); cell(1, t, o); cell(2, null, o); cell(3, null, o); cell(4, v, o); ws.getCell(r, 1).alignment = { horizontal: 'right', vertical: 'middle', indent: 1 }; ws.getRow(r).height = o.h || 20; r++; };
+    ln('ضريبة المخرجات (المبيعات)', { formula: ref.i, result: R.c['tx:i'].v }); ln('ضريبة المدخلات القابلة للخصم', { formula: ref.r, result: R.c['tx:r'].v });
+    ln(net < 0 ? 'صافي الشهر (رصيد دائن)' : 'صافي الشهر (مستحق)', { formula: 'D' + (r - 2) + '-D' + (r - 1), result: net }, { b: 1, sz: 13, bg: net < 0 ? 'FFCFEAD8' : 'FFFCE3C5', h: 26 });
+    ln('الرصيد المرحّل من الشهر السابق', pc == null ? 'غير مسجّل' : pc); ln('المسدد', R.c.paid.v == null ? 'غير مسجّل' : R.c.paid.v); ln('الرصيد المرحّل بعد الشهر' + (R.c.carry.v < 0 ? ' (دائن)' : ''), R.c.carry.v == null ? 'غير مسجّل' : R.c.carry.v, { b: 1 });
+    r++; ws.mergeCells(r, 1, r, 4); var f = ws.getCell(r, 1); f.value = 'صافي البنود من الفواتير الصالحة بعد خصم الإشعارات الدائنة. الرصيد السالب = دائن للشركة. الخانات البنفسجية تعديلات يدوية. ملخص داخلي لا يغني عن الإقرار الرسمي.'; f.font = { size: 9, color: { argb: 'FF6B7A84' } }; f.alignment = { wrapText: true, horizontal: 'right', vertical: 'top' }; ws.getRow(r).height = 28; r++;
+    var bk = ws.getCell(r, 1); bk.value = { formula: 'HYPERLINK("#\'' + main.name + '\'!A' + (r0 + q) + '","↩ الجدول السنوي")', result: '↩ الجدول السنوي' }; bk.font = { underline: true, color: { argb: 'FF1F4E8C' } }; bk.alignment = { horizontal: 'right' }; ws.pageSetup.printArea = 'A1:D' + (r - 1);
+    var lk = main.getCell(r0 + q, 1); lk.value = { formula: 'HYPERLINK("#\'' + mn + '\'!A1","' + mn + '")', result: mn }; lk.font = { bold: true, underline: true, color: { argb: 'FF1F4E8C' } };
+  });
+}
+
+// ── ③ بيان الفواتير ──
+function dl97Cat_() { return dl97On_('r2cat') && (function () { try { return localStorage.getItem('einv_r2_prod') !== 'inv'; } catch (e) { return true; } })(); }
+function dl97CatSet_(v) { try { localStorage.setItem('einv_r2_prod', v); } catch (e) { } EIVR2.d = {}; einvR2Load_(true); }
+function dl97R2Btn_() {
+  var T = einvT_, h = ''; if (dl97On_('r2both')) h += '<button class="einv-btn pri" id="dl97R2" onclick="dl97Both_()">📦 ' + T('المبيعات والمشتريات معاً', 'Sales + purchases') + '</button>' + dl97How_('dl97R2How');
+  if (dl97On_('r2cat')) h += '<select class="einv-sel" id="dl97R2Cat" onchange="dl97CatSet_(this.value)" title="' + T('اسم المنتج', 'Product name') + '"><option value="cat"' + (dl97Cat_() ? ' selected' : '') + '>' + T('المنتج: تصنيفات البرنامج', 'Product: my categories') + '</option><option value="inv"' + (dl97Cat_() ? '' : ' selected') + '>' + T('المنتج: كما في الفاتورة', 'Product: as invoiced') + '</option></select>'; return h;
+}
+function dl97CatGet_(co, y) {   // تصنيفات الشركة والسنة (نفس مصدر جدول الإقرارات السنوية) — كاش 5 دقايق
+  var k = co + '|' + y, c = DL97.cat[k]; if (c && Date.now() - c.at < 300000) return c.p;
+  var p = einvRpc_('vat_year_cats_u', { p: { rin: co, year: Number(y) } }).then(function (j) { if (!j || !j.ok || j.off) { delete DL97.cat[k]; return null; } var o = {}; ['i', 'r'].forEach(function (d) { var D = j[d], nm = {}, m = o[d] = {}; if (!D) return; (D.cats || []).forEach(function (x) { nm[x[0]] = x[1]; }); (D.map || []).forEach(function (x) { if (nm[x[1]]) m[x[0]] = nm[x[1]]; }); }); return o; }).catch(function () { delete DL97.cat[k]; return null; });
+  DL97.cat[k] = { at: Date.now(), p: p }; return p;
+}
+function dl97Prod_(j, d) {   // خانة «المنتج» = أسماء تصنيفات أكواد الفاتورة · كود من غير تصنيف ⇒ اسمه الأصلي
+  var K = {}; j.rows.forEach(function (r) { var y = String(r[3] || '').slice(0, 4); if (/^\d{9}$/.test(String(r[20])) && /^20\d\d$/.test(y)) K[r[20] + '|' + y] = 1; }); var ks = Object.keys(K);
+  return Promise.all(ks.map(function (k) { var a = k.split('|'); return dl97CatGet_(a[0], a[1]); })).then(function (L) {
+    var C = {}; ks.forEach(function (k, i) { C[k] = L[i]; }); j.rows.forEach(function (r) { var c = C[r[20] + '|' + String(r[3] || '').slice(0, 4)], m = c && c[d], ln = j.ln && j.ln[r[0]], o = []; if (!m || !Array.isArray(ln) || !ln.length) return;
+      ln.forEach(function (l) { var n = m[String(l[0] == null ? '' : l[0])] || l[1] || l[2] || ''; if (n && o.indexOf(n) < 0) o.push(n); }); if (o.length) r[6] = o.join(' + '); }); return j; });
+}
+(function () {
+  var o = einvR2Call_; einvR2Call_ = function (p) {
+    if (!dl97Cat_()) return o.apply(this, arguments); var want = !!(p && p.lines);
+    return o(Object.assign({}, p, { lines: true })).then(function (j) { if (!j || j.err || j.off || !Array.isArray(j.rows)) return j; return dl97Prod_(j, p.dir).then(function () { if (!want) { delete j.ln; if (j.lmore) { j.lmore = false; j.nocat = 1; } } return j; }); });
+  };
+})();
+function dl97Both_() {
+  var T = einvT_; if (EIVR2.busy) return; if (typeof ExcelJS === 'undefined') return _showPopup(T('مكتبة Excel غير محمَّلة — أعد تحميل الصفحة', 'The Excel library is not loaded'), 'error');
+  dl97Start_(function (how, dir) {
+    EIVR2.busy = true; var paint = function (t) { var b = document.getElementById('dl97R2'); if (b) { b.disabled = !!t; b.textContent = t || '📦 ' + T('المبيعات والمشتريات معاً', 'Sales + purchases'); } }, f = Object.assign({}, EIVR.f || einvRpF0_()), cs = einvCsL_().slice(), ln = !!EIVR2.lines, F = [], n = [0, 0]; paint('⏳ ' + T('جارٍ التجهيز…', 'Preparing…'));
+    var mk = function (d, i) { return einvR2Call_(einvR2Prm_({ dir: d, addr: einvR2Need_(d, true), lines: ln })).then(function (j) { if (j.err || j.off) throw new Error(j.msg || j.err); if (j.more) throw new Error(T('الفترة أكبر من 6000 مستند — قلّص الفترة', 'More than 6000 documents — narrow the period')); n[i] = j.rows.length; return einvR2Book_(d, j, f, cs, ln).xlsx.writeBuffer().then(function (b) { F[i] = { d: '', n: einvR2FName_(d, f, cs), b: b, m: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }; }); }); };
+    return mk('i', 0).then(function () { return mk('r', 1); }).then(function () { var z = F[0].n.replace(/\.xlsx$/i, '').replace(EINV_R2_DEF_.i.fn, T('مبيعات ومشتريات', 'sales and purchases')); return dl97Save_(F, z, how, dir); }).then(function () { EIVR2.busy = false; paint(''); ['i', 'r'].forEach(function (d, i) { einvRpLog_('register', { dir: d, from: f.from, to: f.to, cos: cs, lines: ln }, n[i]); }); showToast('✓ ' + T('المبيعات ', 'Sales ') + n[0] + T(' · المشتريات ', ' · purchases ') + n[1]); })
+      .catch(function (e) { EIVR2.busy = false; paint(''); _showPopup(T('تعذّر التنزيل: ', 'Could not download: ') + (e && e.message || e), 'error'); });
+  });
+}
 </script>
 <script>
 /* ============================================================================

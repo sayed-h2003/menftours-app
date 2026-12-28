@@ -292,7 +292,7 @@ function app(CFG) {
       const box = (ti, T, L) => dlg('<div class="sapMDialog sapMMessageBox" role="alertdialog"><header><h1 class="sapMTitle">' + ti + '</h1></header><section><span class="sapMText">' + T + '</span></section><footer>' + L.map((x, i) => btn('vb' + i, x)).join('') + '</footer></div>'), W = 'توجد رسائل تحذير/معلومات. هل لا تزال تريد تقديم النموذج؟';
       box('تأكيد', 'برجاء تأكيد طلب التقديم', ['نعم', 'لا']); document.getElementById('vb0').onclick = async () => { closeDlg(); ev('sub_yes'); if (!M._chk) return;
         if (vm[1] === 'rulesx') { await batch(SRV, [{ cs: [{ m: 'POST', u: 'FormBundleRules', b: { d: { FormBundleID: st.bundleId, FormData: formData(), AccountID: CFG.acct, RevenueType: 'VT01', FormBundleTypeID: 'VTF1', FormProcess: 'SUBMIT', RuleID: '01', PeriodID: st.period } } }] }]).catch(() => 0); return box('تم', 'تم التقديم', ['موافق']); }   // (مراجعة 2)
-        if (vm[1] === 'mutfig') M.VTF3Model.A_320_NET_TAX = '1.00'; if (vm[1] === 'mutrin') M.VTF3Model.A_004_TAX_REGNUM = '111222333'; if (vm[1] === 'mutrow') M.ZVTF1_SALESModel.pop(); if (vm[1] === 'muttab') M.VTF3T_FORM10_SALES[0].A_022_SAL_SERV = '1.00'; if (vm[1] === 'mutadd') M.VTF3T_FORM10_INPUT[0].A_777_NEW = '5'; if (vm[1] === 'realmut') M.VTF3R[2].A_228_SAL_ADJ_ADD = '9';
+        if (vm[1] === 'mutfig' || vm[1] === 'deltamut') M.VTF3Model.A_320_NET_TAX = '1.00'; if (vm[1] === 'mutrin') M.VTF3Model.A_004_TAX_REGNUM = '111222333'; if (vm[1] === 'mutrow') M.ZVTF1_SALESModel.pop(); if (vm[1] === 'muttab') M.VTF3T_FORM10_SALES[0].A_022_SAL_SERV = '1.00'; if (vm[1] === 'mutadd') M.VTF3T_FORM10_INPUT[0].A_777_NEW = '5'; if (vm[1] === 'realmut') M.VTF3R[2].A_228_SAL_ADJ_ADD = '9';
         if (vm[1] === 'signdlg') return box('توقيع', 'أدخل رمز التوقيع الإلكتروني', ['موافق', 'إلغاء']);
         if (vm[1] === 'draftfirst') await save('DRAFT'); if (!M._n) return save('SUBMITTED'); box('تنبيه', W, ['موافق', 'إلغاء']); document.getElementById('vb0').onclick = () => { closeDlg(); ev('warn_ok'); save('SUBMITTED'); }; }; };
   }
@@ -431,7 +431,7 @@ function payApp(CFG) {
 // ── حساب «التحقق» على السيرفر (شكل الرد بمفاتيح كابيتال) ──
 const num = (v) => Number(String(v == null ? '' : v).replace(/,/g, '')) || 0;
 const r2 = (x) => (Math.round(x * 100) / 100).toFixed(2);
-function validate(fdTxt, mode, period, vs) {
+function validate(fdTxt, mode, period, vs, rid) {
   let items = []; try { items = JSON.parse(fdTxt || '[]'); } catch { /* */ }
   const lines = (id) => items.filter((x) => x.FormId === id).map((x) => { const o = {}; (x.Data || []).forEach((d) => { o[d.FieldName] = d.FieldValue; }); return o; });
   const S1 = lines('ZVTF1_SALES'), P1 = lines('ZVTF1_PURCHASES');
@@ -460,6 +460,8 @@ function validate(fdTxt, mode, period, vs) {
   if (mode === 'errdlg') msgs.push({ MESSAGETEXT: 'يوجد أخطاء في ملف المشتريات', FIELDNAME: 'ERROR_PURCHASES', MESSAGETYPE: 'E', FORMID: 'ZVTF1_PURCHASES', FORMNO: '0001', LINE_NO: '0' });   // (942) ⇒ نافذة أخطاء الشيت
   if (vs) { msgs.splice(0, msgs.length, ...(vs.msgs || [])); Object.assign(main, { A_004_TAX_REGNUM: S.rin, ...(vs.siteMain || {}) }); out[0].DATA = Object.entries(main).map(([k, v]) => ({ FIELDNAME: k, FIELDVALUE: v })); }   // (904)
   if (/^vatsub_real/.test(mode)) { const t = out.filter((x) => /^VTF3T_/.test(x.TABLEFORM)); t.forEach((x) => { x.TABLEFORM = ''; x.DATA = x.DATA.map((d) => ({ FIELDNAME: d.FIELDNAME.replace(/^A_120_PUR/, 'A_034_INP').replace(/^A_126_PUR/, 'A_040_INP'), FIELDVALUE: d.FIELDVALUE })); }); out.push(...t.map((x) => ({ ...x, FIELDINDEX: '9' }))); out[0].DATA = out[0].DATA.filter((d) => d.FIELDNAME !== 'A_004_TAX_REGNUM'); }   // صف إجمالي مكرر ومن غير رقم التسجيل — زي مهمة 201
+  // (V4.997) زي مهمة 203: المسودة محسوبة ومحمّلة ⇒ رد «التحقق» فيه الخانات اللي اتغيّرت بس
+  if (/^vatsub_delta/.test(mode) && rid === '01') out.splice(0, out.length, { FORMNO: '0001', FORMID: 'VTF3', FIELDINDEX: '01', TABLEFORM: '', DATA: [{ FIELDNAME: 'A_242_VAT_STAT', FIELDVALUE: 'X' }] });
   return mode === 'nofd' ? { FormData: '', XFormData: JSON.stringify(out), MessageData: JSON.stringify(msgs) } : { FormData: JSON.stringify(out), MessageData: JSON.stringify(msgs) };
 }
 
@@ -571,7 +573,7 @@ export async function startMock(opts = {}) {
       const cr = { 'FB-V-10': '49000.00', 'FB-V-09B': '50000.25' }[id]; if (!cr || !/FormNo='1'/.test(u)) return { code: 200, j: { d: { results: [] } } };
       return { code: 200, j: { d: { results: [{ FormId: 'VTF3', TableForm: '', Data: [['A_051_TSUM1_CDB', cr], ['A_050_TSUM1_PRE_CR_BAL', '51000'], ['A_040_TOT_TAX', '420'], ['A_002_TAXP_NAME', S.company], ['A_003_TIN', S.rin], ['A_035_TEL', '01000000000'], ['A_148_SIG_REP', 'X']].map(([k, v]) => ({ FieldName: k, FieldValue: v })) }, { FormId: 'ZVTF1_SALES', TableForm: '', Data: [{ FieldName: 'A_051_TSUM1_CDB', FieldValue: '7' }, { FieldName: 'CUST_NAME', FieldValue: S.company }] }] } } }; }
     if (['GetAgentUserGroup', 'GetForms', 'GetFormData', 'CurrentUser', 'GetAccounts'].includes(ent) && m === 'GET') return { code: 200, j: { d: { ok: 'x' } } };   // (934)
-    if (ent === 'FormBundleRules') { const v = d.RuleID === '01' ? validate(d.FormData, mode, d.PeriodID, opts.vatsubmit) : { FormData: draftFD(), MessageData: '[]' }; return { code: 201, j: { d: { ...d, ...v } } }; }
+    if (ent === 'FormBundleRules') { const v = d.RuleID === '01' ? validate(d.FormData, mode, d.PeriodID, opts.vatsubmit, d.RuleID) : { FormData: draftFD(), MessageData: '[]' }; if (/^vatsub_delta/.test(mode) && d.RuleID === '21') { const z = JSON.parse(v.FormData || '[]'); v.FormData = JSON.stringify([...z, ...JSON.parse(validate(v.FormData, 'vatsub_ok', d.PeriodID, opts.vatsubmit).FormData).filter((x) => x.FORMID === 'VTF3')]); } return { code: 201, j: { d: { ...d, ...v } } }; }
     if (ent === 'FormBundles') {
       const key = (/\('([^']*)'\)$/.exec(path) || [])[1];
       if (key) { const x = st.bundles.find((y) => y.FormBundleID === key); if (!x) return { code: 404, j: { error: 'nf' } }; if (mode === 'vatsub_lost') return { code: 500, j: {} }; x.StatusID = d.StatusID; if (d.StatusID === 'SUBMITTED') Object.assign(x, { ReceiptDate: '/Date(' + Date.parse(CAIRO_DAY()) + ')/', StatusID: 'OPENED', ...(mode === 'vatsub_norecv' ? { ReceiptDate: null } : {}) }); st.saved = { mode: 'update', id: key, st: d.StatusID }; return { code: 204, j: { d: { FormBundleID: key, StatusID: d.StatusID } } }; }
