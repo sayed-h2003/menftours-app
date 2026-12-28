@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V4.992  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V4.993  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -16949,7 +16949,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "4.992";
+var CLIENT_APP_VERSION = "4.993";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -70602,11 +70602,12 @@ function euHead_() {
   h.innerHTML = '<div class="eu-hero' + (euHdrCmp_() ? ' cmp' : '') + '">' + tabs +
     '<div class="eu-hero-r"><div class="eu-co"><div class="eu-logo">🕋</div><div><div class="eu-co-n">' + euE_(co.name || a.name || '') + '</div><div class="eu-co-s">' + (co.name_en ? euE_(co.name_en) + ' · ' : '') + (co.licence ? 'ترخيص <b>' + euE_(co.licence) + '</b>' : '') + '</div></div></div>' +
     '<div class="eu-bal"><span>💳 الرصيد المتاح</span><b>' + (co.balance == null ? '—' : euN_(co.balance)) + '</b><small>جنيه · رسوم الغرفة</small></div>' +
-    '<div class="eu-sync"><button id="euSyncBtn" class="eu-btn pri" onclick="euSync_()">🔄 تحديث البوابة</button>' + (typeof eipCan_ === 'function' && eipCan_('view') ? ' <button class="eu-btn" onclick="eipOpen_(EUV.acc)" title="(V4.879 · 644) تجهيز شيت الفواتير الإلكترونية (InvoPort) لملفات الشركة: التجميع والأرقام المقترحة والتصدير">🧾 تجهيز الفواتير الإلكترونية</button>' : '') + (euWzOn_() ? ' <button class="eu-btn" onclick="euWzOpen_()" title="تجهيز ملف رحلة جديد بنفس خطوات البوابة وقيودها — محاكاة بدون أي كتابة على البوابة">🧩 تجهيز ملف للبوابة</button>' : '') + (EUV.accs.length > 1 && euCoCmpOn_() ? ' <button class="eu-btn" onclick="euCoCmp_()" title="أول عودة وأول مغادرة متاحة لكل الشركات — لاختيار الشركة التي تُراجع عليها الملفات الجديدة">🏁 مقارنة الشركات</button>' : '') + '<div class="eu-mut small" id="euSyncSt">' + syncTxt + '</div><div class="eu-mut small" id="euAutoSt"></div></div></div>' +
+    '<div class="eu-sync"><button id="euSyncBtn" class="eu-btn pri" onclick="euSync_()">🔄 تحديث البوابة</button>' + euSyncAllBtn_() + (typeof eipCan_ === 'function' && eipCan_('view') ? ' <button class="eu-btn" onclick="eipOpen_(EUV.acc)" title="(V4.879 · 644) تجهيز شيت الفواتير الإلكترونية (InvoPort) لملفات الشركة: التجميع والأرقام المقترحة والتصدير">🧾 تجهيز الفواتير الإلكترونية</button>' : '') + (euWzOn_() ? ' <button class="eu-btn" onclick="euWzOpen_()" title="تجهيز ملف رحلة جديد بنفس خطوات البوابة وقيودها — محاكاة بدون أي كتابة على البوابة">🧩 تجهيز ملف للبوابة</button>' : '') + (EUV.accs.length > 1 && euCoCmpOn_() ? ' <button class="eu-btn" onclick="euCoCmp_()" title="أول عودة وأول مغادرة متاحة لكل الشركات — لاختيار الشركة التي تُراجع عليها الملفات الجديدة">🏁 مقارنة الشركات</button>' : '') + '<div class="eu-mut small" id="euSyncSt">' + syncTxt + '</div><div class="eu-mut small" id="euAutoSt"></div></div></div>' +
     ops +
     '<div class="eu-scs"><span class="eu-mut">الرحلات:</span>' + sc('Approved', 'معتمدة', st.approved == null ? (n.pkg || 0) : st.approved, 'ok') + sc('Pending', 'قيد المراجعة', st.pending == null ? '—' : st.pending, 'wr') + sc('Rejected', 'مرفوضة', st.rejected == null ? '—' : st.rejected, 'dg') + sc('notSend', 'لم تُرسل', st.notSend == null ? '—' : st.notSend, 'mu') +
     '<span class="eu-sep"></span><span class="eu-mut">الملفات:</span>' + Object.keys(fs).map(function (s) { return '<button class="eu-sc in' + (EUV.f.fst === s ? ' on' : '') + '" onclick="euFstF_(\'' + euE_(s) + '\')"><b>' + fs[s] + '</b>' + euE_((EU_ST_[s] || EU_ST_[String(s).toLowerCase()] || [s])[0]) + '</button>'; }).join('') + '</div></div>';
   if (EUV.busy) { var sb = document.getElementById('euSyncBtn'); if (sb) { sb.disabled = true; sb.innerHTML = '⏳ جارٍ السحب من البوابة… (حتى دقيقتين)'; } }
+  if (SYA_.eu) syaDraw_('eu');
   euAutoSt_();
 }
 /* 🧾 (V4.879 · 644) «تجهيز فواتير العمرة الإلكترونية» — من شاشة «بوابة العمرة» (زرار في رأس الشركة).
@@ -75595,6 +75596,65 @@ async function euXlsExport_(xo) {
   await mfXlSave_(wb, _mfXlFileName([{ company: euCoName_() }], stamp), 'تم تصدير ' + vals.length + ' رحلة من البوابة — نفس شيت ملفات الوزارة (الشهور مجمّعة −/+)');
 }
 
+/* 🔄 (V4.993) «تحديث كل الشركات» في بوابة العمرة وبوابة الممول (طلب المالك 28/12): نفس طلب الشركة الواحدة بالظبط لكل شركة، وفشل شركة ما بيوقفش الباقي، ومن غير إعادة محاولة ولا force
+   (الحساب اللي آخر دخول ليه فشل بيتساب ويتكتب السبب). العمرة: واحدة ورا التانية (الصفحة تفضل مفتوحة) · الممول: مهمة على السيرفر لكل شركة مع بعض (بتكمّل لو الصفحة اتقفلت).
+   الإيقاف: localStorage.v993_off_syncall='1' */
+var SYA_ = { eu: null, tx: null };
+function syaOn_() { try { return localStorage.getItem('v993_off_syncall') !== '1'; } catch (e) { return true; } }
+function syaHtml_(k) {
+  var S = SYA_[k]; if (!S) return ''; var C = { q: ['⏺', '#64748b'], run: ['⏳', '#b45309'], ok: ['✅', '#166534'], bad: ['⚠️', '#b91c1c'] }, n = S.rows.filter(function (r) { return r.s === 'ok' || r.s === 'bad'; }).length;
+  return '<div class="d-flex flex-wrap align-items-center gap-2"><b>' + (S.done ? 'انتهى تحديث كل الشركات' : 'جارٍ تحديث كل الشركات') + ' (' + n + ' من ' + S.rows.length + ')</b><span style="color:#64748b">' + (S.done ? '' : S.note) + '</span>' + (S.done ? '<button type="button" class="btn btn-sm btn-outline-secondary py-0" style="margin-inline-start:auto" onclick="syaClose_(\'' + k + '\')">إخفاء</button>' : '') + '</div>' +
+    '<div class="d-flex flex-wrap gap-2 mt-1">' + S.rows.map(function (r) { var c = C[r.s]; return '<span data-sya="' + r.s + '" style="border:1px solid #d5dbdf;border-radius:9px;padding:3px 9px;background:#fff;color:' + c[1] + ';max-width:100%">' + c[0] + ' <b>' + escapeHtml_(r.nm) + '</b>' + (r.t ? ' — ' + escapeHtml_(r.t) : '') + '</span>'; }).join('') + '</div>';
+}
+function syaDraw_(k) {
+  var host = document.getElementById(k === 'eu' ? 'euHead' : 'txpRoot'), id = 'sya_' + k, o = document.getElementById(id), S = SYA_[k];
+  if (!S || !host || !host.parentNode) { if (o) o.remove(); } else {
+    if (!o) { o = document.createElement('div'); o.id = id; o.dir = 'rtl'; o.setAttribute('role', 'status'); o.style.cssText = 'background:#f0fdfa;border:1px solid #99f6e4;border-radius:12px;padding:8px 12px;margin:0 ' + (k === 'eu' ? '0' : '12px') + ' 8px;font-size:12.5px;line-height:1.7'; }
+    if (o.nextSibling !== host) host.parentNode.insertBefore(o, host); o.innerHTML = syaHtml_(k);
+  }
+  var b = document.getElementById(k === 'eu' ? 'euSyncAll' : 'txpExAll'); if (b) b.disabled = !!(S && !S.done) || (k === 'eu' && !!EUV.busy);
+}
+function syaClose_(k) { SYA_[k] = null; syaDraw_(k); }
+function syaRun_(k) { return !!(SYA_[k] && !SYA_[k].done); }
+function euSyncAllBtn_() { return syaOn_() && EUV.accs.filter(function (a) { return a.enabled; }).length > 1 ? ' <button id="euSyncAll" class="eu-btn" onclick="euSyncAll_()"' + (EUV.busy ? ' disabled' : '') + ' title="تحديث كل شركات البوابة واحدة بعد الأخرى">🔄 تحديث كل الشركات</button>' : ''; }
+function euSyncAll_() {
+  if (EUV.busy || syaRun_('eu')) return; var c = (window.__hbSupaCfg && window.__hbSupaCfg()) || null; if (!c || !c.url || !c.token) { _showPopup('الاتصال بقاعدة البيانات غير متاح الآن', 'error'); return; }
+  var L = EUV.accs.filter(function (a) { return a.enabled; }).map(function (a) { return { id: a.id, nm: (a.co && a.co.name) || a.name || '#' + a.id, s: 'q', t: '' }; }); if (!L.length) return;
+  EUV.busy = true; SYA_.eu = { rows: L, note: 'اترك البرنامج مفتوحاً حتى ينتهي' }; var b = document.getElementById('euSyncBtn'); if (b) b.disabled = true;
+  var fin = function () { EUV.busy = false; SYA_.eu.done = true; var b2 = document.getElementById('euSyncBtn'); if (b2) { b2.disabled = false; b2.innerHTML = '🔄 تحديث البوابة'; } syaDraw_('eu'); if (document.getElementById('euHead')) euLoadAccs_(); var bad = L.filter(function (r) { return r.s === 'bad'; }).length; showToast(bad ? '⚠️ انتهى التحديث — لم تُحدَّث ' + bad + ' من ' + L.length : '✅ تم تحديث كل الشركات من البوابة', !!bad); };
+  var step = function (i) {
+    var r = L[i]; if (!r) { fin(); return; } r.s = 'run'; r.t = 'جارٍ السحب…'; syaDraw_('eu'); c = (window.__hbSupaCfg && window.__hbSupaCfg()) || c;
+    fetch(c.url + '/functions/v1/eu', { method: 'POST', headers: { apikey: c.anon, Authorization: 'Bearer ' + c.token, 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'sync', id: r.id, hint: {} }) })
+      .then(function (x) { return x.json().catch(function () { return { error: 'HTTP ' + x.status }; }); })
+      .then(function (j) {
+        if (!j || !j.ok) { r.s = 'bad'; r.t = j && j.err === 'locked' ? 'آخر دخول فشل — راجع بيانات الدخول' : 'تعذّر: ' + String((j && (j.error || j.err)) || 'خطأ').slice(0, 80); return; }
+        var n = j.n || {}, ch = 0; Object.keys(n).forEach(function (q) { if (n[q] && typeof n[q].new === 'number') ch += n[q].new + n[q].upd + (n[q].del || 0); }); r.s = 'ok'; r.t = ch ? ch + ' تغيير' : 'لا جديد';
+      }, function () { r.s = 'bad'; r.t = 'تعذّر الاتصال'; }).then(function () { syaDraw_('eu'); step(i + 1); });
+  }; step(0);
+}
+function txpExAllBtn_() { return syaOn_() && hasPermission('admin') && txpCoList_().length > 1 ? '<button type="button" class="t8-b" id="txpExAll" onclick="txpExAll_()"' + (syaRun_('tx') ? ' disabled' : '') + ' title="بوابة الممول والإقرارات الضريبية والمرتبات لكل الشركات — قراءة فقط">🔄 تحديث كل الشركات</button>' : ''; }
+function txpExAll_() {
+  if (!hasPermission('admin') || syaRun_('tx')) return; var L = txpCoList_().map(function (c) { return { rin: c.rin, nm: c.nm || '…' + String(c.rin).slice(-3), s: 'q', t: '' }; }); if (!L.length) return;
+  if (!confirm('تحديث ' + L.length + ' شركات من مواقع الضرائب (قراءة فقط)؟\n\nيدخل البرنامج بحساب كل شركة على موقع الإقرارات ثم منظومة المرتبات ثم بوابة الممول، ويقرأ الإقرارات والمطالبات والأرصدة ويخرج. لا يحفظ ولا يقدّم ولا يدفع. محاولة دخول واحدة لكل شركة، والشركة التي فشل آخر دخول لها لا تُجرَّب.')) return;
+  var S = SYA_.tx = { rows: L, note: 'حوالي 5 إلى 10 دقائق، ويمكنك إغلاق الصفحة بعد بدء كل الشركات' }, t0 = Date.now();
+  var set = function (r, s, t) { r.s = s; r.t = t; if (s === 'run') TXP.exBusy['run' + r.rin] = t; else { delete TXP.exBusy['run' + r.rin]; if (r.id) txpExLoad_(r.rin, true); } if (r.rin === TXP.co) txpRepaint_('txpExBar', txpExBar_(false)); syaDraw_('tx'); };
+  var end = function () { if (SYA_.tx !== S || S.done || L.some(function (r) { return r.s === 'q' || r.s === 'run'; })) return; S.done = true; syaDraw_('tx'); txpRepaint_('txpExBar', txpExBar_(false)); var bad = L.filter(function (r) { return r.s === 'bad'; }).length; showToast(bad ? '⚠️ انتهى التحديث — لم تُحدَّث ' + bad + ' من ' + L.length : '✅ تم تحديث كل الشركات من المواقع', !!bad); };
+  var poll = function () {
+    var W = L.filter(function (r) { return r.s === 'run' && r.go; }); if (S.done) return;
+    if (Date.now() - t0 > 30 * 60000) { W.forEach(function (r) { set(r, 'bad', 'انتهت مهلة المتابعة — راجعها بعد قليل'); }); end(); return; }
+    Promise.all(W.map(function (r) { return einvRpc_('vat_job_get', { p_id: r.id }).then(function (x) { if (x && x.ok && x.status === 'done') set(r, 'ok', 'تم'); else if (x && x.ok && x.status === 'failed') set(r, 'bad', String(x.summary || 'فشل').slice(0, 110)); else if (x && x.ok) { var t = x.status === 'running' ? 'شغّال على المواقع…' : 'في الطابور…'; if (t !== r.t) set(r, 'run', t); } }); })).then(function () { end(); if (!S.done) setTimeout(poll, SYA_.ms || 8000); });
+  };
+  var start = function (i) {
+    var r = L[i]; if (!r) { syaDraw_('tx'); end(); if (!S.done) setTimeout(poll, SYA_.ms || 8000); return; } var nx = function () { start(i + 1); };
+    if (TXP.exBusy['run' + r.rin]) { set2(r); nx(); return; }
+    set(r, 'run', 'جارٍ الطلب…');
+    einvRpc_('vat_explore_req', { p: { rin: r.rin, deep: true } }).then(function (j) {
+      if (!j || !j.ok) { set(r, 'bad', j && j.off ? einvVjErr_('off') : j && j.err === 'locked' ? 'آخر دخول فشل — حدّث بيانات الدخول من الإعدادات' : j && j.err === 'limit' ? 'وصلت للحد اليومي للمحاولات — جرّب غداً' : einvVjErr_(j && (j.msg || j.err)) || 'تعذّر الطلب'); nx(); return; }
+      r.id = j.id; einvVjEdge_({ job: j.id }, function (e) { if (!e || !e.ok) set(r, 'bad', 'تعذّر التشغيل: ' + einvVjErr_(e && (e.err || e.error))); else { r.go = 1; set(r, 'run', 'في الطابور…'); } nx(); });
+    });
+  }, set2 = function (r) { r.s = 'bad'; r.t = 'تحديثها شغّال بالفعل'; syaDraw_('tx'); };
+  start(0);
+}
 function euSync_(force) {
   if (EUV.busy || !EUV.acc) return;
   var c = (window.__hbSupaCfg && window.__hbSupaCfg()) || null; if (!c || !c.url || !c.token) { _showPopup('الاتصال بقاعدة البيانات غير متاح الآن', 'error'); return; }
@@ -91702,7 +91762,7 @@ function tx8Yr_(y) { TX8.yr = y; txpDraw_(); }
 // ── الرسم ──
 function tx8ExBar_() {
   var E = einvE_, x = TXP.ex[TXP.co], b = TXP.exBusy['run' + TXP.co], at = x && x.finished_at ? new Date(x.finished_at).toLocaleString('en-GB', { timeZone: 'Africa/Cairo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', ' ·') : '';
-  return '<span id="txpExBar" class="t8-ex">' + (hasPermission('admin') ? '<button type="button" class="t8-b" id="txpExGo" onclick="txpExplore_(false)"' + (b ? ' disabled' : '') + ' title="دخول بقراءة فقط: المطالبات والأرصدة والإقرارات المقدَّمة">🔍 تحديث من المواقع</button>' : '') + '<small>' + (b ? '⏳ ' + E(b) : at ? 'آخر تحديث <span dir="ltr">' + E(at) + '</span>' : x && x.none ? 'لم يتم أي تحديث بعد' : x && x.err ? E(x.err) : '') + '</small></span>';
+  return '<span id="txpExBar" class="t8-ex">' + (hasPermission('admin') ? '<button type="button" class="t8-b" id="txpExGo" onclick="txpExplore_(false)"' + (b ? ' disabled' : '') + ' title="دخول بقراءة فقط: المطالبات والأرصدة والإقرارات المقدَّمة">🔍 تحديث من المواقع</button>' : '') + txpExAllBtn_() + '<small>' + (b ? '⏳ ' + E(b) : at ? 'آخر تحديث <span dir="ltr">' + E(at) + '</span>' : x && x.none ? 'لم يتم أي تحديث بعد' : x && x.err ? E(x.err) : '') + '</small></span>';
 }
 function tx8Claims_() { var c = (txpWsAgg_().A || {}).claims || null; return c ? { n: c.unpaid || 0, sums: c.sums || {}, L: c.list || [], ok: true } : { n: null, sums: {}, L: [], ok: false }; }
 function tx8ClYm_(x) { var v = String(x.pf || ''), m = /^(20\d\d-(0[1-9]|1[0-2]))-\d\d/.exec(v); if (m) return m[1]; m = /^(20\d\d-(0[1-9]|1[0-2]))$/.exec(String(x.period || '')); return m ? m[1] : ''; }

@@ -12,7 +12,7 @@ permissions: { contents: read }
 jobs:
   selftest:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -56,4 +56,6 @@ jobs:
       - name: Dry-run scenarios (local mock only)
         env:
           PW_MODULE: ${{ runner.temp }}/pw/node_modules/playwright/index.js
-        run: node tools/vat/dryrun_test.mjs > "$RUNNER_TEMP/dr.log" 2>&1 || { tail -n 60 "$RUNNER_TEMP/dr.log"; exit 1; }; tail -n 1 "$RUNNER_TEMP/dr.log"
+        run: |   # (V4.993) 3 أجزاء على التوازي: الاختبارات زادت وعدّت 15 دقيقة على التوالي (نفس الاختبارات كلها)
+          for i in 0 1 2; do VAT_SHARD=$i/3 node tools/vat/dryrun_test.mjs > "$RUNNER_TEMP/dr$i.log" 2>&1 & p[$i]=$!; done
+          f=0; for i in 0 1 2; do wait ${p[$i]} || { f=1; tail -n 60 "$RUNNER_TEMP/dr$i.log"; }; tail -n 1 "$RUNNER_TEMP/dr$i.log"; done; exit $f
