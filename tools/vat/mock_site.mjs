@@ -432,6 +432,7 @@ export async function startMock(opts = {}) {
   const mode = opts.mode || 'ok', period = opts.period || '1126';
   const st = { mode, atk: [], claimed: 0, cred: 0, done: null, ev: [], writes: [], violations: [], ops: [], login: 0, logoff: 0, sess: false, saved: null, bundles: [], acs: 0 };
   if (mode === 'filed' || mode === 'filedb') st.bundles.push({ FormBundleID: 'FB-SUB-1', PeriodID: period, StatusID: 'SUBMITTED', FormBundleTypeID: 'VTF1' });
+  if (opts.vatFiled) for (const [id, p, s0, mo, d] of [['FB-V-11D', '1126', 'DRAFT', 12, 5], ['FB-V-10', '1026', 'CLOSED', 11, 20], ['FB-V-09A', '0926', 'CLOSED', 10, 10], ['FB-V-09B', '0926', 'CLOSED', 10, 25]]) st.bundles.push({ FormBundleID: id, PeriodID: p, StatusID: s0, FormBundleTypeID: 'VTF1', ReceiptDate: '/Date(' + Date.UTC(2026, mo - 1, d) + ')/' });   // (V4.988)
   if (['draft', 'delfail', 'deldis', 'delpage', 'nomodel'].includes(mode)) st.bundles.push({ FormBundleID: 'FB-DRAFT-77', PeriodID: period, StatusID: 'DRAFT', FormBundleTypeID: 'VTF1', __metadata: { etag: 'W/"20261201"' } });
   // (942) شكل FilingObligations الحقيقي ($expand=Period): FormBundleSubmitted '' = لم يتم التقديم · 'X' = متقدّم (الفلتر الافتراضي بيخفيه) — مفيش حقل status
   const AR_M = ['', 'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
@@ -520,6 +521,9 @@ export async function startMock(opts = {}) {
     if (ent === 'FormBundleTypes' || ent === 'VATVHSet' || ent === 'DomainSet') return { code: 200, j: { d: { results: [{ Id: 'VTF1', Text: 'نموذج 10' }] } } };
     if (ent === 'UnlockObjects') return { code: 200, j: { d: { ok: true } } };
     if (pay && !opts.payForm && m === 'GET' && ent === 'GetFormData') return /FormNo='50000000000[13]'/.test(decodeURIComponent(o.url)) && /FormID='PYM1_X'&FormBundleID=''&TableForm='MAIN'/.test(decodeURIComponent(o.url)) ? { code: 200, j: { d: { GetFormData: { FormBundleID: '500000000001', FormData: JSON.stringify([{ FormId: 'PYM1', Data: [{ FieldName: 'TOT_TAX', FieldValue: '1250.50' }, { FieldName: 'FULLNAME', FieldValue: 'سري جداً' }, { FieldName: 'NID', FieldValue: '2900101' + '1234567' }] }, { FormId: 'PYM1', TableForm: 'EMP', Data: [{ FieldName: 'EI020', FieldValue: '2900101' + '1234567' }] }]) } } } } : { code: 400, j: {} };   // (978)
+    if (!pay && opts.vatFiled && m === 'GET' && ent === 'GetFormData' && /FormID='VTF3'/.test(decodeURIComponent(o.url))) { const u = decodeURIComponent(o.url), id = (/FormBundleID='([^']*)'/.exec(u) || [])[1]; (st.vfu = st.vfu || []).push(id + '|' + (/FormNo='([^']*)'/.exec(u) || [])[1]);   // (V4.988) إقرار مقدَّم: الخانات الرئيسية بس
+      const cr = { 'FB-V-10': '49000.00', 'FB-V-09B': '50000.25' }[id]; if (!cr || !/FormNo='1'/.test(u)) return { code: 200, j: { d: { results: [] } } };
+      return { code: 200, j: { d: { results: [{ FormId: 'VTF3', TableForm: '', Data: [['A_051_TSUM1_CDB', cr], ['A_050_TSUM1_PRE_CR_BAL', '51000'], ['A_040_TOT_TAX', '420'], ['A_002_TAXP_NAME', S.company], ['A_003_TIN', S.rin], ['A_035_TEL', '01000000000'], ['A_148_SIG_REP', 'X']].map(([k, v]) => ({ FieldName: k, FieldValue: v })) }, { FormId: 'ZVTF1_SALES', TableForm: '', Data: [{ FieldName: 'A_051_TSUM1_CDB', FieldValue: '7' }, { FieldName: 'CUST_NAME', FieldValue: S.company }] }] } } }; }
     if (['GetAgentUserGroup', 'GetForms', 'GetFormData', 'CurrentUser', 'GetAccounts'].includes(ent) && m === 'GET') return { code: 200, j: { d: { ok: 'x' } } };   // (934)
     if (ent === 'FormBundleRules') { const v = d.RuleID === '01' ? validate(d.FormData, mode, d.PeriodID) : { FormData: draftFD(), MessageData: '[]' }; return { code: 201, j: { d: { ...d, ...v } } }; }
     if (ent === 'FormBundles') {
@@ -547,6 +551,7 @@ export async function startMock(opts = {}) {
       if (fn === 'vat_filed_put') { st.filed = b.p_rows; return json(res, { ok: true, n: b.p_rows.length, have: opts.have || [], full: mode === 'pdfqfull' ? 'quota' : null }); }
       if (fn === 'vat_filed_pdf') { const t = Buffer.from(b.p_b64, 'base64'); if (mode === 'pdfqmid' && Object.keys(st.pdfs).length >= 2) return json(res, { ok: false, err: 'quota' }); st.pdfs[b.p_form] = t.length; return json(res, { ok: true }); }
       if (fn === 'pay_decl_arc_put') { if (opts.noArcFn) return send(res, 404, '{"code":"PGRST202"}', { 'Content-Type': 'application/json' }); (st.arc = st.arc || []).push(b); return json(res, { ok: true, n: b.p.r.length }); }
+      if (fn === 'vat_job_step' && opts.prog) { (st.prog = st.prog || []).push(b); return json(res, { ok: true }); }   // (893) خطوات شريط التقديم
       if (fn === 'vat_job_done') { st.done = b; return json(res, { ok: true, st: b.p_st }); }
       return send(res, 404, '{}');
     }

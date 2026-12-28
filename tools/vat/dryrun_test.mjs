@@ -65,6 +65,11 @@ async function scenario(name, opts, check) {
     ok(st.writes.every((w) => ['FormBundleRules', 'FormBundles', 'UnlockObjects'].includes(w.ent)) && st.writes.filter((w) => w.ent === 'FormBundles').length === 1, 'الكتابة: القواعد + مسودة واحدة بس ' + JSON.stringify(st.writes.map((w) => w.ent + (w.rid ? w.rid : '') + (w.st ? ':' + w.st : ''))));
     ok(/اتحفظت مسودة ✓/.test(f.p_sum) && /التقديم خطوتك/.test(f.p_sum) && /زي إقرارنا ✓/.test(f.p_sum), f.p_sum); noSubmit(st); payNoLeak(r, f);
   });
+  // ── (988 · 893) خطوات شريط التقديم أول بأول: اسم الخطوة وعدد بس، ومن غير الدالة المهمة تكمّل عادي (كل السيناريوهات التانية: 404) ──
+  await scenario('prog988: live steps are reported to our DB only (name + count), in order', { mode: 'ok', paySso: true, payForm: true, paydraft: PD, prog: true }, ({ r, st, rep, f }) => {
+    const P = st.prog || []; ok(f.p_st === 'done' && P.length >= 5 && P[0].p_s === 'login' && P.some((x) => x.p_s === 'upload_emp' && x.p_n === 2) && P[P.length - 1].p_s === 'pay_verify', 'الخطوات بالترتيب ' + JSON.stringify(P.map((x) => x.p_s)));
+    ok(P.every((x) => Object.keys(x).sort().join() === 'p_id,p_n,p_ok,p_s' && (x.p_n === null || Number.isInteger(x.p_n))) && P.map((x) => x.p_s).join() === rep.steps.map((x) => x.s).filter((x) => P.some((y) => y.p_s === x)).join(), 'اسم + عدد بس، ونفس تقرير المهمة'); noSubmit(st); payNoLeak(r, { P });
+  });
   // ── (966 · 868) قالب الموقع (EI/DTE…) + نوع الصرفية ──
   const SEMPS = [{ ei010: '1', name: 'موظف سري أول', nat: '01', nid: ('290' + '01011234567'), phone: '01099999901', job: 'محاسب', ei055: 'فرع وهمي', ei060: '01', ei130: 30, ei070: '01', ins_no: '7654321', hire: '20200225', ei100: 3500, ei105: 625, ei115: '02', basic: 3350 },
     { ei010: '2', name: 'موظفة سرية تانية', nat: '01', nid: ('295' + '05051234568'), ei060: '01', ei130: 30, ei070: '21', ei115: '02', basic: 4000 }];

@@ -6326,18 +6326,131 @@ function _glCsUSetup_(ss) {
   }
   return msg.join(' | ');
 }
+/* 🔁 (891) التحديث الذاتي للموصل (cs-18): المشروع الملصوق في الشيت = إعداد (var CS: الأكواد + المفاتيح — ما بيخرجش ولا بيتغيّر) + كود أساسي كامل + «مُحمِّل» صغير.
+   التحديث = «جسم» الكود الجديد (من غير أي إعداد ولا مفتاح) من القاعدة بمفتاح الشيت، يتراجع عليه sha256، يتجرّب بمزامنة حقيقية، وبعدها بس يتفعّل
+   (مخزّن مضغوط في خصائص المستند). **ملفات مشروع Apps Script ما بتتكتبش خالص** ⇒ مفيش script.projects ولا مشروع GCP، وأي ملف تاني في المشروع ما بيتلمسش،
+   والكود الملصوق فاضل زي ما هو = الرجوع الآمن. ليه مش projects.updateContent: Apps Script API ما ينفعش يتفعّل على مشروع GCP الافتراضي بتاع السكربت، وصلاحيته بتفتح كل سكربتات الحساب.
+   الدوال _glCsSu*_ (المُحمِّل) بتتنسخ نصاً في الموصل بأسماء csSu* ومش بتشتغل في البرنامج نفسه.
+   أي تغيير في كود الموصل ⇒ ارفع GL_CS_CONN_VER_ (القاعدة بترفض نفس الرقم بكود مختلف). محتاج لصق جديد بس لو: إعداد الشيت/المفتاح اتغيّر، صلاحية Google جديدة، أو المُحمِّل نفسه اتغيّر.
+   الإيقاف: p2 'cs_selfupd'=false (مفيش تحديثات جديدة؛ أمر الرجوع للأساسي فاضل شغال) · خاصية المستند cs_su_off=1 (الشيت ده يرجع للكود الملصوق) · خاصية السكربت V891_OFF_CSSUPD=1 (الموصل يتولّد من غير المُحمِّل زي cs-14…17). */
+var GL_CS_CONN_VER_ = 'cs-18';
+function _glCsSuOn_() { try { return PropertiesService.getScriptProperties().getProperty('V891_OFF_CSSUPD') !== '1'; } catch (e) { return true; } }
+function _glCsSuN_(v) { var m = /^cs-(\d+)/.exec(String(v || '')); return m ? +m[1] : 0; }
+function _glCsSuHex_(t) { return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, t, Utilities.Charset.UTF_8).map(function (b) { return ('0' + ((b + 256) % 256).toString(16)).slice(-2); }).join(''); }
+// أسماء الدوال العامة (المشغّلات/القوايم/setup) في كود الموصل = أي function cs… من غير _ في الآخر
+function _glCsSuNames_(core) { var out = [], rx = /^function ([A-Za-z]\w*)\(/gm, m; while ((m = rx.exec(core))) if (!/_$/.test(m[1])) out.push(m[1]); return out; }
+// الجسم اللي بيتنشر: نفس كود الموصل لكل الشيتات (من غير إعداد) + كائن بالدوال العامة
+function _glCsConnBody_() {
+  var core = _glCsConnScript_([{ ud: 1 }], null, null, 0, 1), names = _glCsSuNames_(core).concat(['csSync_']);
+  return core + '\nreturn { ' + names.map(function (n) { return n + ': ' + n; }).join(', ') + " , csAfterUpd_: typeof csAfterUpd_ === 'function' ? csAfterUpd_ : null };";
+}
+// الجسم المخزّن (مضغوط ومقسّم في خصائص المستند) ⇒ نص بعد مراجعة البصمة؛ مش مطابق ⇒ null
+function _glCsSuGet_(on, all) {
+  var z = ''; for (var i = 0; i < on.n; i++) z += all['cs_b_' + on.s + i] || '';
+  var t = ''; try { t = Utilities.ungzip(Utilities.newBlob(Utilities.base64Decode(z), 'application/x-gzip')).getDataAsString('UTF-8'); } catch (e) { return null; }
+  return csSuHex_(t) === on.h ? t : null;
+}
+function _glCsSuMk_(v, src) { return new Function('CS', 'csSuTop_', 'csSuRun_', src)(Object.assign({}, CS, { ver: v }), csSuTop_, csSuRun_); }
+// أول سطر في كل دالة عامة: فيه تحديث مفعّل وسليم ⇒ نسخته من الدالة، غير كده null ⇒ الكود الملصوق
+function _glCsSuL_(name) {
+  try {
+    if (CS_SU_.m === undefined) {
+      CS_SU_.m = null;
+      var P = PropertiesService.getDocumentProperties(), on = JSON.parse(P.getProperty('cs_b_on') || 'null');
+      if (!on || P.getProperty('cs_su_off') === '1') return null;
+      if (csSuN_(on.v) <= csSuN_(CS.ver)) { P.deleteProperty('cs_b_on'); return null; }   // اللي اتلصق أحدث
+      if (Date.now() - Math.max(+P.getProperty('cs_b_at') || 0, +on.at || 0) > 43200000) { CS_SU_.stale = on.v; return null; }   // 12 ساعة من غير دفعة ناجحة ⇒ الملصوق يجرّب (csSuTop_)
+      var src = csSuGet_(on, P.getProperties());
+      if (src === null) { P.deleteProperty('cs_b_on'); P.setProperty('cs_su', JSON.stringify({ v: on.v, st: 'fail', err: 'النسخة المخزّنة تالفة — رجع للكود الملصوق' })); return null; }
+      CS_SU_.m = csSuMk_(on.v, src);
+    }
+    return CS_SU_.m && typeof CS_SU_.m[name] === 'function' ? CS_SU_.m[name] : null;
+  } catch (x) { console.log('csSuL: ' + (x && x.message)); CS_SU_.m = null; return null; }
+}
+// بعد كل رد ناجح من cs_push_many (ver = نسخة الكود اللي دفع): إثبات إن النسخة شغالة + أمر التحديث لو موجود في الرد (su)
+function _glCsSuTop_(P, top, ver) {
+  try {
+    var r = (top && top.r) || {}, good = Object.keys(r).some(function (k) { return r[k] && !r[k].error; });
+    if (good) CS_SU_.ok = ver;
+    if (CS_SU_.busy) return;
+    if (good && ver !== CS.ver) { if (Date.now() - (+P.getProperty('cs_b_at') || 0) > 3600000) P.setProperty('cs_b_at', String(Date.now())); }
+    else if (good && CS_SU_.stale) { P.deleteProperty('cs_b_on'); P.setProperty('cs_su', JSON.stringify({ v: CS_SU_.stale, st: 'fail', err: '12 ساعة من غير مزامنة بالنسخة دي — رجع للكود الملصوق' })); CS_SU_.stale = ''; return; }
+    if (top && top.su && top.su.v) P.setProperty('cs_su', JSON.stringify({ v: String(top.su.v), h: String(top.su.h || '') }));
+  } catch (x) { console.log('csSuTop: ' + (x && x.message)); }
+}
+function _glCsSuRep_(v, st, err) {
+  try { csCall_('cs_conn_rep', { p: { items: CS.sheets.map(function (S) { return { c: S.code, k: S.key }; }), v: v, st: st, err: String(err || '').slice(0, 200), base: CS.ver } }); } catch (e) { console.log('csSuRep: ' + (e && e.message)); }
+}
+// تنفيذ الأمر (بعد فك قفل المزامنة): جلب ⇒ sha256 ⇒ تخزين في الخانة التانية ⇒ مزامنة تجريبية بالكود الجديد ⇒ تفعيل. أي فشل ⇒ النسخة الشغالة زي ما هي
+function _glCsSuRun_() {
+  if (CS_SU_.busy) return;
+  var P = PropertiesService.getDocumentProperties(); if (!P.getProperty('cs_su') || P.getProperty('cs_su_off') === '1') return;
+  var lk = LockService.getScriptLock(); if (!lk.tryLock(1000)) return;
+  CS_SU_.busy = 1;
+  try {
+    var raw = P.getProperty('cs_su'); if (!raw) return; P.deleteProperty('cs_su');
+    var w = JSON.parse(raw), S0 = CS.sheets[0], done = false;
+    if (w.st) { csSuRep_(w.v, w.st, w.err); return; }
+    if (w.v === 'base') { P.deleteProperty('cs_b_on'); csSuRep_('base', 'base', ''); return; }
+    if (csSuN_(w.v) <= csSuN_(CS.ver)) { csSuRep_(w.v, 'fail', 'الكود الملصوق (' + CS.ver + ') أحدث أو نفس النسخة'); return; }
+    try {
+      var r = csCall_('cs_conn_body', { p: { c: S0.code, k: S0.key, v: w.v } }) || {};
+      if (!r.body) throw new Error(r.err || 'الكود ما وصلش');
+      if (!/^[0-9a-f]{64}$/.test(w.h) || r.ver !== w.v || csSuHex_(r.body) !== w.h) throw new Error('بصمة الكود مش مطابقة — اترفض');
+      var z = Utilities.base64Encode(Utilities.gzip(Utilities.newBlob(r.body, 'text/plain')).getBytes()), cur = null, n = Math.ceil(z.length / 8000), i, set = {};
+      try { cur = JSON.parse(P.getProperty('cs_b_on') || 'null'); } catch (e0) {}
+      var on = { v: w.v, h: w.h, s: cur && cur.s === 'a' ? 'b' : 'a', n: n, at: Date.now() }, all = P.getProperties();
+      Object.keys(all).forEach(function (k) { if (k.indexOf('cs_b_' + on.s) === 0 && /^cs_b_[ab]\d+$/.test(k)) P.deleteProperty(k); });
+      for (i = 0; i < n; i++) set['cs_b_' + on.s + i] = z.slice(i * 8000, (i + 1) * 8000);
+      P.setProperties(set);
+      var src = csSuGet_(on, P.getProperties()); if (src === null) throw new Error('التخزين في خصائص الملف ما اتأكدش');
+      var M = csSuMk_(w.v, src);
+      ['setup', 'csOnEdit', 'csOnChange', 'csTick', 'csRefresh', 'csPull', 'csSync_'].forEach(function (k) { if (!M || typeof M[k] !== 'function') throw new Error('الكود ناقص: ' + k); });
+      CS_SU_.ok = ''; var o = M.csSync_('tick', 20000);
+      if (CS_SU_.ok !== w.v) { if (o === 'مشغول') { P.setProperty('cs_su', raw); return; } throw new Error('المزامنة التجريبية ما نجحتش: ' + String(o).slice(0, 120)); }
+      P.setProperty('cs_b_at', String(Date.now())); P.setProperty('cs_b_on', JSON.stringify(on)); done = true;   // التفعيل = خاصية واحدة
+      if (M.csAfterUpd_) try { M.csAfterUpd_(); } catch (eH) { console.log('csAfterUpd: ' + (eH && eH.message)); }
+      csSuRep_(w.v, 'ok', '');
+    } catch (e) { if (!done) csSuRep_(w.v, 'fail', e && e.message || e); }
+  } catch (x) { console.log('csSuRun: ' + (x && x.message)); }
+  finally { CS_SU_.busy = 0; lk.releaseLock(); }
+}
+// الملف الملصوق = المُحمِّل + الكود الأساسي وأول سطر في كل دالة عامة بيسأل المُحمِّل
+function _glCsSuWrap_(core) {
+  _glCsSuNames_(core).forEach(function (n) {
+    core = core.replace(new RegExp('^function ' + n + '\\(([^)]*)\\) \\{', 'm'), function (m) { return m + " var R_ = csSuL_('" + n + "'); if (R_) return R_.apply(null, arguments);"; });
+  });
+  return ['// 🔁 (cs-18) المُحمِّل: التحديثات اللي المدير بيطلبها من البرنامج بتتراجع ببصمة sha256 وتتجرّب قبل التفعيل، وبتتخزن في خصائص الملف — ملفات المشروع والمفاتيح ما بتتلمسش. الإيقاف: خاصية المستند cs_su_off=1',
+    'var CS_SU_ = { m: undefined, busy: 0, ok: \'\', stale: \'\' };',
+    [[_glCsSuN_, 'csSuN_'], [_glCsSuHex_, 'csSuHex_'], [_glCsSuGet_, 'csSuGet_'], [_glCsSuMk_, 'csSuMk_'], [_glCsSuL_, 'csSuL_'], [_glCsSuTop_, 'csSuTop_'], [_glCsSuRep_, 'csSuRep_'], [_glCsSuRun_, 'csSuRun_']]
+      .map(function (x) { return _glCsProtSrc_(x[0], x[1]); }).join('\n'),
+    '// محجوزة لمشغّل/قايمة جديدة في تحديث جاي (المشغّلات محتاجة اسم دالة موجود في الملف الملصوق)',
+    "function csExt(e) { var R_ = csSuL_('csExt'); if (R_) return R_.apply(null, arguments); }", core].join('\n');
+}
+// ⬆ تسجيل نسخة الموصل الحالية في القاعدة (service_role بس — المتصفح ما بيبعتش كود). ما بيحدّثش أي شيت: الاختيار والطلب من cs_conn_set_u / cs_conn_req_u
+function glCsConnPublish(authToken) {
+  var session = _glAdminPerm_(authToken), body = _glCsConnBody_(), sha = _glCsSuHex_(body);
+  var r = _supaReq_('post', 'rpc/cs_conn_body_put', { p: { ver: GL_CS_CONN_VER_, sha: sha, body: body, by: session.username } });
+  if (r.code >= 300) throw new Error('تعذّر تسجيل نسخة الموصل (ملف 891): ' + String(r.text).slice(0, 200));
+  var o = JSON.parse(r.text || '{}');
+  if (!o.same) logChange_(session.username, 'تسجيل نسخة موصل الشيتات', GL_CS_CONN_VER_, 'موصل الشيتات', '-', sha.slice(0, 12));
+  return { success: true, ver: GL_CS_CONN_VER_, sha: sha, same: !!o.same };
+}
 // (V4.452) عام: لكل ورقة cols (عدد الأعمدة، افتراضي 26) · txt=false (لا يحوّل الخلية لنص) · sc (عمود مفتاح الصف لتحديده بدل بصمة الصف كاملة)
-function _glCsConnScript_(list, cfg, label, pull) {
-  var C = { url: _supaP_('SUPA_URL').replace(/\/+$/, ''), anon: _supaP_('SUPA_ANON_KEY'), sheets: list, uid: list.some(function (x) { return x && x.ud; }) ? 1 : 0,
+function _glCsConnScript_(list, cfg, label, pull, bodyOnly) {   // bodyOnly (891) ⇒ الكود بس من غير إعداد ولا مفاتيح (_glCsConnBody_)
+  var su = bodyOnly || (typeof _glCsSuOn_ === 'function' && _glCsSuOn_());
+  var C = bodyOnly ? {} : { url: _supaP_('SUPA_URL').replace(/\/+$/, ''), anon: _supaP_('SUPA_ANON_KEY'), sheets: list, uid: list.some(function (x) { return x && x.ud; }) ? 1 : 0,
     ver: list.some(function (x) { return x && x.ud; }) ? 'cs-17' : list.some(function (x) { return x && +x.uc > 0; }) ? 'cs-16' : list.some(function (x) { return x && x.pv === 927; }) ? 'cs-15' : 'cs-14',   // (V4.964) cs-16 = عمود المسجِّل
     label: label || 'موصل العهدة' };
+  if (su && !bodyOnly) C.ver = GL_CS_CONN_VER_;
   if (pull) C.pull = 1;   // (V4.748) csPull (صفوف صفحة العهدة) بس لموصل شيت عهدة فيه مكتب وضعه مش off — موصل الحجوزات ما بيبعتهاش
   // (V4.571) cs-5: نداء شبكة واحد لكل أوراق الملف (cs_push_many) بدل نداء لكل ورقة · لا نداء إطلاقاً عند تعديل لم يغيّر محتوى الورقة ·
   //   onChange لتغييرات البنية فقط (التعديل العادي يلتقطه onEdit) · أقل فحص دوري 5 دقائق — كان ملف بسبع أوراق يستهلك ≈10,000 نداء يومياً من حصة الحساب
-  return [
+  var head = [
     '/* 🔌 ' + C.label + ' ببرنامج العمرة (' + C.ver + ') — لا تعدّل هذا الملف. يرسل أوراق هذا الملف لقاعدة بيانات البرنامج فور أي تعديل وكل فترة،',
     '   ويكتب أرقام القيود التي يسجّلها البرنامج. نداء واحد لكل الأوراق. التشغيل: اختر الدالة setup ثم ▶ تشغيل ووافق على الصلاحيات. */',
-    'var CS = ' + JSON.stringify(C) + ';',
+    'var CS = ' + JSON.stringify(C) + ';'].join('\n');
+  var core = [
     'function setup() {',
     '  // (V4.643) تُحذف مشغّلات الموصل فقط — كانت تُحذف كل مشغّلات ملف الشيت فتتوقف أكواده الأخرى (ترقيم الحجوزات والفلاتر بشيت الحجوزات توقفت هكذا)',
     '  ScriptApp.getProjectTriggers().forEach(function (t) { if (/^cs(OnEdit|OnChange|Tick|Refresh|Pull)$/.test(t.getHandlerFunction())) ScriptApp.deleteTrigger(t); });',
@@ -6397,7 +6510,7 @@ function _glCsConnScript_(list, cfg, label, pull) {
     '  var lk = LockService.getDocumentLock(), P = PropertiesService.getDocumentProperties();',
     '  // (V4.879) cs-12: تعديل جه والموصل مشغول ⇒ علامة، والمزامنة الشغالة تبعته أول ما تخلص (بدل ما يستنى الفحص الدوري 5 دقائق)',
     '  if (!lk.tryLock(wait || 3000)) { if (mode === \'edit\') try { P.setProperty(\'cs_dirty\', \'1\'); } catch (eD) {} return \'مشغول\'; }',
-    '  try { var o = csSyncL_(mode, only); for (var i = 0; i < 2 && P.getProperty(\'cs_dirty\'); i++) { P.deleteProperty(\'cs_dirty\'); o += \' | \' + csSyncL_(\'edit\'); } return o; } finally { lk.releaseLock(); }',
+    '  try { var o = csSyncL_(mode, only); for (var i = 0; i < 2 && P.getProperty(\'cs_dirty\'); i++) { P.deleteProperty(\'cs_dirty\'); o += \' | \' + csSyncL_(\'edit\'); } return o; } finally { lk.releaseLock();' + (su ? ' csSuRun_();' : '') + ' }',
     '}',
     '// (V4.748) cs-8: جسم المزامنة (القفل عند المنادي — csSync_ أو csPull)',
     'function csSyncL_(mode, only) {',
@@ -6433,7 +6546,7 @@ function _glCsConnScript_(list, cfg, label, pull) {
     '  }',
     '}',
     '// (V4.738) cs-7: حقول الرد الإضافية — pv (بصمة الدفعات لـ csRefresh) · hc (الخادم يقارن البصمة) · ph (آخر تعديل من البرنامج لـ whoGuard)',
-    'function csTop_(P, top) { try { if (top.pv) { P.setProperty(\'cs_pv\', String(top.pv)); P.setProperty(\'cs_pv_at\', String(Date.now())); } else P.deleteProperty(\'cs_pv\'); if (top.hc) P.setProperty(\'cs_hc\', \'1\'); else P.deleteProperty(\'cs_hc\'); if (top.ph !== undefined) PropertiesService.getScriptProperties().setProperty(\'cs_ph\', String(top.ph)); } catch (e) { console.log(e); } }',
+    'function csTop_(P, top) { try { if (top.pv) { P.setProperty(\'cs_pv\', String(top.pv)); P.setProperty(\'cs_pv_at\', String(Date.now())); } else P.deleteProperty(\'cs_pv\'); if (top.hc) P.setProperty(\'cs_hc\', \'1\'); else P.deleteProperty(\'cs_hc\'); if (top.ph !== undefined) PropertiesService.getScriptProperties().setProperty(\'cs_ph\', String(top.ph)); } catch (e) { console.log(e); }' + (su ? ' csSuTop_(P, top, CS.ver);' : '') + ' }',
     '// (V4.748) cs-8: af من الخادم ⇒ الكتابة اللي مش لاقية صفها تتأكد بالفشل (تفضل معلّقة) لحد 3 مرات، وبعدها زي الأول (تتأكد وتتشال)',
     'function csApply_(sh, S, rows, pend, af) {',
     '  var done = {}, n = 0, bad = 0, P = PropertiesService.getDocumentProperties(), ck = \'cs_af_\' + S.code, cnt = {}, cnt2 = {};',
@@ -6727,12 +6840,13 @@ function _glCsConnScript_(list, cfg, label, pull) {
     '  });',
     '}'
   ].join('\n');
+  return bodyOnly ? core : head + '\n' + (su ? _glCsSuWrap_(core) : core);
 }
 // (V4.226) أعمدة المزامنة قابلة للتغيير من إعدادات شيت العهدة — الافتراضي: رقم القيد بالعمود H (بدل F سابقاً)
 var GL_CS_COLS_DEF_ = { in: 'A', out: 'B', desc: 'C', date: 'D', party: 'G', qaid: 'H' };
 // 🏦 (V4.262) شيت خزينة/بنك (أو عهدة) متعدد العملات: عمودا وارد/صادر لكل عملة (العملة = عمود القيمة) + عمود «ok»
 // (الصف سُجّل من شاشات البرنامج ⇒ يُربط بقيده القائم بدل تسجيله مرتين) — كلها اختيارية (فارغ = غير مستخدم)
-var GL_CS_COLS_OPT_ = { inEGP: '', outEGP: '', inSAR: '', outSAR: '', inUSD: '', outUSD: '', ok: '', fee: '' };   // (V4.290) fee = مصاريف بنكية (شيت البنك)
+var GL_CS_COLS_OPT_ = { inEGP: '', outEGP: '', inSAR: '', outSAR: '', inUSD: '', outUSD: '', ok: '', fee: '', trip: '' };   // (V4.290) fee = مصاريف بنكية (شيت البنك) · (890) trip = عمود الرحلة (المحرك csn بيقراه؛ هنا بس علشان الحفظ ما يمسحوش)
 // 🏦 (V4.290) حساب «المصروفات البنكية» الافتراضي لعمود مصاريف البنك: بالاسم من الدليل وإلا 5204
 function _glBankFeeAcc_() {
   var accs = _glAccounts_(), rx = /(مصروفات|مصاريف|عمولات|رسوم)\s*(ال)?بنك/;
@@ -7164,6 +7278,17 @@ function glCustSheetSave(authToken, code, cfg) {
   var _oldC = _glCsCfg_(a.code); if (_oldC.conn && _oldC.id === o.id) o.conn = _oldC.conn;   // 🔌 (V4.438) الموصل يبقى مع نفس الشيت
   if (_oldC.prot && _oldC.id === o.id) o.prot = _oldC.prot;
   if (_oldC.ucol && _oldC.id === o.id) o.ucol = _oldC.ucol;   // 👤 (V4.964) عمود المسجِّل بيفضل مع نفس الشيت   // 🔒 (V4.927) عمود 🔓 والمسموح لهم بيفضلوا مع نفس الشيت
+  var _tripNote = '';
+  if (_oldC.id === o.id) {   // 🧳 (890) عمود الرحلة ووضعه بيتعدّلوا من شاشة «شيتات جوجل» (cs_sheet_cols_set) — الحفظ من هنا ما يمسحهمش لو الطلب ما بعتهمش
+    var _oT = _oldC.cols && _glStr_(_oldC.cols.trip).toUpperCase();
+    if (_oT && !(o.cols && _glStr_(o.cols.trip))) {
+      var _dup = Object.keys(o.cols || {}).filter(function (k) { return k !== 'trip' && _glStr_(o.cols[k]).toUpperCase() === _oT; });
+      if (_dup.length) _tripNote = 'أُلغي عمود الرحلة (' + _oT + ') لأن الحرف نفسه أصبح مستخدمًا لعمود آخر — حدّد عمود الرحلة من جديد من شاشة شيتات جوجل';   // ما نقراش عمود مرتين
+      else { o.cols = o.cols || {}; o.cols.trip = _oT; }
+    }
+    if (_oldC.tripMode === 'hold' && cfg.tripMode === undefined && o.cols && _glStr_(o.cols.trip)) o.tripMode = 'hold';
+  }
+  if (cfg.tripMode === 'hold' && o.cols && _glStr_(o.cols.trip)) o.tripMode = 'hold';
   var S = _glCsOpen_(o);
   o.tab = S.sh.getName(); o.title = S.ss.getName(); o.cur = _glCur_(a.currency || cfg.cur || 'SAR'); o.auto = !!cfg.auto;   // (V4.249) الافتراضي ريال ويمكن تغييره
   o.dupAutoLink = cfg.dupAutoLink !== false;   // (V4.284) ربط تلقائي صامت للصف المطابق لقيد قائم بنفس الطرف (افتراضي مُفعّل) — يقلّل زحمة الاعتمادات
@@ -7178,7 +7303,9 @@ function glCustSheetSave(authToken, code, cfg) {
   if (o.conn && o.conn.code) _glCsConnEvery_(o.conn.code, o);   // 🔌 (V4.440) الموصل يتبع زمن المزامنة الجديد تلقائياً
   _GL_SET_MEMO_ = null; try { _glCsEnsureTrigger_(); } catch (eT) { Logger.log('custsheet trigger: ' + eT.message); }
   logChange_(session.username, 'ربط شيت عهدة', 'GL:' + a.code, 'شيت العهدة', '-', o.title + ' / ' + o.tab + (o.auto ? ' — تلقائي كل ' + o.every.n + (o.every.unit === 'min' ? ' دقيقة' : ' ساعة') : ''));
-  return { success: true, cfg: o, rows: _glCsReadRows_(S.sh, o.startRow, o).length };
+  var _res = { success: true, cfg: o, rows: _glCsReadRows_(S.sh, o.startRow, o).length };
+  if (_tripNote) _res.note = _tripNote;   // (890) رسالة واضحة لما عمود الرحلة القديم يتشال بسبب تكرار الحرف
+  return _res;
 }
 // preview=true ⇒ معاينة فقط بلا كتابة
 function glCustSheetSync(authToken, code, preview) {

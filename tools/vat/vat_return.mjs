@@ -69,7 +69,18 @@ let JOBD = null, PID = '', ACCT = '';
 const R = { v: 1, kind: 'vat', pay: null, job: JOB, period_id: '', ym: '', rin: '', acct: '', host: '', steps: [], login: { st: 'not-run' }, obl: {}, bundle: {}, upload: {}, validate: {}, save: {},
   site: null, msgs: [], guard: { blocked: [], allowed: {}, blocked_names: {}, redirects: [], unrouted: [], ws: 0, fi: {}, apis: {} }, reqs: {}, ui: {}, logout: { called: false }, result: '', stop: null, trail: [], diag: null };
 class Stop extends Error { constructor(reason, detail = '') { super(reason); this.reason = reason; this.detail = detail; } }
-const step = (s, ok, extra) => { R.steps.push({ s, ok: !!ok, t: Math.round((Date.now() - T0) / 1000), ms: Date.now() - T0, ...(extra || {}) }); };   // (962) ms لقياس كل خطوة بدقة
+// (V4.988 · 893) الخطوات أول بأول لشريط التقديم في البرنامج: اسم الخطوة وعدد الصفوف بس ⇒ قاعدتنا (vat_job_step) — من غير أي طلب للموقع ولا بيانات. ما بيوقّفش المهمة ولا بيستناها: أي خطأ أو 404 (الملف مش مطبَّق) ⇒ يتقفل لوحده
+let PROG_ON = true, progQ = Promise.resolve();
+const PROG_S = /^(login|obl_tile|form|bundle|clear_p|clear_s|upload_p|upload_s|signer|validate|save|read|pay_enter|upload_emp|calc|pay_verify)$/;
+function prog(s, ok, extra) {
+  if (!PROG_ON || !PROG_S.test(s) || !JOB || !SB_URL || !SB_KEY) return; const n = extra && Number.isInteger(extra.n) ? extra.n : extra && Number.isInteger(extra.rows) ? extra.rows : null;
+  progQ = progQ.then(async () => {
+    if (!PROG_ON) return;
+    const r = await fetch(`${SB_URL}/rest/v1/rpc/vat_job_step`, { method: 'POST', signal: AbortSignal.timeout(4000), headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_id: Number(JOB), p_s: s, p_ok: !!ok, p_n: n }) });
+    if (!r.ok) PROG_ON = false; else { const d = await r.json().catch(() => null); if (d && d.err === 'off') PROG_ON = false; }
+  }).catch(() => { PROG_ON = false; });
+}
+const step = (s, ok, extra) => { R.steps.push({ s, ok: !!ok, t: Math.round((Date.now() - T0) / 1000), ms: Date.now() - T0, ...(extra || {}) }); prog(s, ok, extra); };   // (962) ms لقياس كل خطوة بدقة
 const bump = (o, k) => { o[k] = (o[k] || 0) + 1; };
 
 // ===== الحارس =====

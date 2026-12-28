@@ -159,13 +159,14 @@ function onResponse(resp) {
         if (DASH.on) dashSeen(p, b);
         if (CARDS.run && /card/i.test(p) && (resp.request().method() === 'GET' || (resp.request().method() === 'POST' && L.guard('POST', u, ORIGIN).rule === 'card-transactions'))) cardsSeen(p, u, b, resp.request().method() === 'POST');
         if (CARDS.run && resp.request().method() === 'POST' && !CARDS.pageBody && L.guard('POST', u, ORIGIN).rule === 'card-transactions') { try { const pd = resp.request().postDataJSON(); if (pd && typeof pd === 'object' && !Array.isArray(pd)) CARDS.pageBody = pd; } catch { /* */ } }   // (V4.916) طلب البوابة نفسها ⇒ نعيده بفترة أطول (في الذاكرة بس)   // (V4.898) + رد POST استعلام الحركات
-        if (STMT.run && /statement|report/i.test(p) && resp.request().method() === 'GET') stmtSeen(p, u, b);   // (676) قائمة طلبات الكشف — رد التطبيق نفسه   // (V4.896 · 672) حركات البطاقات — رد التطبيق نفسه
+        if (STMT.run && /statement|report/i.test(p) && resp.request().method() === 'GET') { stmtLearnJson(p, b); stmtSeen(p, u, b); }   // (676) قائمة طلبات الكشف — رد التطبيق نفسه   // (V4.896 · 672) حركات البطاقات — رد التطبيق نفسه
         if (BELL.on && resp.request().method() === 'GET' && /notif/i.test(p) && !/count/i.test(p)) bellSeen(p, b, u);   // (668) إشعارات الجرس — رد التطبيق نفسه   // (V4.896) أسماء حقول ردود اللوحة بس
         if (arr) { if (!DASH.iter) { OBS.summary = arr; OBS.summaryEp = L.maskPath(p); OBS.keys = Object.keys(arr.find((x) => x && typeof x === 'object') || {}); } }   // (V4.896) وقت تقليب عملة اللوحة: القائمة المفلترة بالعملة ما تغطّيش على الملخّص
         else if (/account-?details/i.test(p)) { const d = b.account || b.data || b; const an = String(d.accountNumber || d.accountNo || '').trim(); if (an) OBS.details.set(an, d); OBS.dseq++; OBS.dlast = { an, d }; }
       }
       return;
     }
+    if (STMT.on && SRULE.on && okStatus && !/\/api\//i.test(p) && /(i18n|locale|lang)[^?]*\.json$/i.test(p) && resp.request().method() === 'GET') { try { stmtLearnJson(p, await resp.json()); } catch { /* */ } return; }   // (V4.987) ملف ترجمة الموقع اللي الصفحة حمّلته ⇒ جمل قواعد الكشف
     if (!L.isLoginPath(p)) return;
     let body = null; try { body = await resp.json(); } catch { return; }
     if (!body || typeof body !== 'object') return;
@@ -1377,7 +1378,7 @@ function cardsVerdict(C, diags) {
 //  متى يتطلب (قاعدة المالك 17/12 «تلقائي عند حدوث تغير في الرصيد + زر يدوي»): تلقائي لو رصيد الحساب الحالي (bm_balances) مختلف عن الرصيد وقت آخر طلب (bal_at_req) أو أول مرة.
 //  الخطة بتفصل «ما تعملش طلب جديد» (create:false + wait:'pending'|'nochg'|'nobal'|'off') عن «ما تلمسش الحساب» (skip — بس لما مفيش طلب مفتوح): مع create:false السكربت لسه بيقرا القائمة وينزّل المكتمل، وبيمنع stmtCreate بس.
 //  إعداد المدير متوقف (cfg:false) ⇒ مفيش طلب جديد إلا اليدوي (تنزيل بس). معلق أقدم من 3 أيام = منتهي في القاعدة.
-//  المتنزّل قبل كده (dl من القاعدة) ما يتنزّلش تاني (وbm_stmt_store بترجّع {same} لو حصل). اليدوي بفترته بالظبط (من غير قصّ)؛ لو البنك رفض الطلب (4xx) ⇒ الصف failed + 'range-rejected' والواجهة «البنك رفض الفترة».
+//  المتنزّل قبل كده (dl من القاعدة) ما يتنزّلش تاني (وbm_stmt_store بترجّع {same} لو حصل). اليدوي بفترته بالظبط (من غير قصّ)؛ لو البنك رفض الطلب (4xx) ⇒ الصف failed + 'post-4xx | رسالة البنك' ('range-rejected' بس لو الرسالة نفسها عن الفترة).
 //  شبكة أمان مستقلة عن الخطة (fail-closed): قبل أي POST حجز في القاعدة (bm_stmt_post_reserve ⇒ عند ≥6 محاولات للحساب أو ≥30 للدخول في 24 ساعة err:'cap' ⇒ ولا ضغطة؛ أي خطأ/انقطاع = ولا ضغطة) وبعده التسجيل (bm_stmt_post_log)؛
 //  الخطة كمان بترجّع wait:'cap' (app_config bm_stmt_auto.max_acct_day/max_login_day). والسكربت نفسه ما بيعملش POST مرتين لنفس الحساب في اللفة، و≤6 حسابات محجوزة في اللفة. فشل POST تلقائي بيتسجّل صف failed (ما يتعادش كل مزامنة)؛ فشل التنزيل 3 مرات ⇒ الطلب failed (dl-fail).
 //  اليدوي: زرار «📥 اطلب كشف الآن» ⇒ صف queued (bm_stmt_req_manual) ⇒ الخطة بترجّعه manual{id,from,to} والسكربت بيطلبه في المزامنة الجاية حتى لو إعداد المدير التلقائي مقفول (p2 لسه بيوقف الكل)، وبيبعت qid في bm_stmt_req_put عشان الصف يتحوّل لطلب حقيقي.
@@ -1387,6 +1388,8 @@ function cardsVerdict(C, diags) {
 //  الحدود: ≤ 1 طلب لكل حساب في اللفة، ≤ 6 طلبات في اللفة، ميزانية BM_STMT_MS (≈90 ث). التنزيل في نفس اللفة لو اكتمل خلال 20 ث، وإلا في اللفة الجاية.
 //  الإيقاف: BM_STMT=0 · p2.bm_stmt_auto · إعداد المدير «🤖 طلب كشف الحساب تلقائياً» (القاعدة بترجّع on:false). التقرير R.stmt: أعداد/حالات/آخر 4 أرقام من الحساب بس — من غير أي قيمة.
 const STMT = { tpl0: null, on: env.BM_STMT !== '0', run: false, armed: null, learned: String(env.BM_STMT_POST_PATH || '').trim(), post: null, eps: [], list: null, listEp: '', listAt: 0, dl2: env.BM_STMT_DL2 !== '0', apipost: env.BM_STMT_APIPOST !== '0', tpl: null, fmt: env.BM_STMT_FMT !== '0', combo: env.BM_STMT_COMBO !== '0' };   // combo (V4.905): قوائم النموذج المخصّصة + خانات التاريخ المخفية — الإيقاف BM_STMT_COMBO=0   // fmt (V4.905): صيغة الطلب من القائمة + قراءة ردود التنزيل الأوسع (data-URI/PDF/HTML/CSV) — الإيقاف BM_STMT_FMT=0   // dl2 (V4.903): تنزيل كل المكتمل + اليدوي ما يعلقش — الإيقاف BM_STMT_DL2=0
+// (V4.987 · 892) قواعد طلب الكشف: حد الفترة (من القاعدة/المتعلَّم، وإلا 90) بيتطبّق هنا كمان قبل أي POST · رسالة البنك بتتسجّل من أي شكل رد · قراءة قواعد النموذج (DOM + ردود GET اللي الصفحة حمّلتها) من غير أي طلب جديد. الإيقاف: BM_STMT_RULES=0
+const SRULE = { on: env.BM_STMT_RULES !== '0', texts: [], attrs: [], api: [], got: { msgs: [], src: [] }, man: 90, auto: 89 };
 const STMT_PATH = '/bmonlinebusiness/statements/account-statement';
 const STMT_HARD_DENY = /(transfer|payment|\bpay\b|\/pay\/|approv|authori[sz]|beneficiar|otp|\bpin\b|\/pin|execute|initiate|cancel|delete|remove|block|limit|activat)/i;
 const STMT_ALLOW_RES = L.ALLOW.filter((a) => a[0] === 'statement-request').map((a) => a[1]);   // (V4.905) كل قواعد طلب الكشف (منها non-financial/statement الحقيقي)
@@ -1408,6 +1411,48 @@ function stmtDay(v) {   // أي شكل تاريخ ⇒ YYYY-MM-DD (أو '')
   m = s.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})/); if (m) return m[3] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2);
   if (typeof v === 'number' && v > 1e11) { const d = new Date(v); return isNaN(d) ? '' : d.toISOString().slice(0, 10); }
   return '';
+}
+function stmtLearnJson(p, b) {   // رد GET اتحمّل لوحده (الصفحة طلبته): ملف الترجمة ⇒ جمل كشف الحساب بس · رد صفحة الكشف ⇒ حقول الحدود
+  if (!SRULE.on || !b || typeof b !== 'object') return;
+  if (/\/api\//i.test(p)) { if (SRULE.api.length < 6 && !Array.isArray(b)) SRULE.api.push(b); return; }
+  const walk = (o, k, d) => { if (!o || d > 7 || SRULE.texts.length >= 60) return; for (const x of Object.keys(o)) { const v = o[x], kk = k + '.' + x; if (v && typeof v === 'object') walk(v, kk, d + 1); else if (typeof v === 'string' && v.length <= 400 && /statement/i.test(kk) && /\d|تجاوز|تزيد|exceed|max|أقصى/i.test(v)) SRULE.texts.push({ t: v, st: 1 }); } };
+  walk(b, '', 0);
+}
+const stmtPeriodGateSame = (w, A) => { if (!SRULE.on || stmtDays(w) <= SRULE.man) return true; A.st = 'limit'; A.err = 'limit:' + SRULE.man; return false; };   // النموذج اتملى خلاص ⇒ من غير تقصير
+async function stmtLearnDom() {   // قراءة بس: رسائل/تلميحات النموذج وحدود خانات التاريخ — ولا ضغطة ولا كتابة
+  if (!SRULE.on) return;
+  const d = await page.evaluate(() => {
+    const bad = (e) => !!e.closest('header, nav, table, [role="table"], [role="navigation"], [id*="table-row"], [class*="sidebar" i], [class*="sidenav" i]');
+    const texts = [], attrs = [];
+    for (const e of [...document.querySelectorAll('mat-error, mat-hint, small, label, p, span, div, li, [role="alert"], [class*="error" i], [class*="hint" i], [class*="note" i]')].slice(0, 4000)) {
+      if (texts.length >= 80) break; if (e.children.length > 3 || bad(e)) continue; const t = String(e.textContent || '').replace(/\s+/g, ' ').trim(); if (t.length >= 8 && t.length <= 300 && !texts.includes(t)) texts.push(t); }
+    for (const e of [...document.querySelectorAll('input, [class*="datepicker" i], mat-calendar, bm-datepicker, [min], [ng-reflect-min]')].slice(0, 60)) {
+      const nm = String(e.getAttribute('formcontrolname') || e.getAttribute('name') || e.id || '').slice(0, 60);
+      if (!/date|from|to|تاريخ/i.test(nm + ' ' + e.className + ' ' + (e.getAttribute('type') || ''))) continue;
+      for (const a of [...e.attributes]) if (/min|max/i.test(a.name) && attrs.length < 40) attrs.push({ k: nm + ':' + a.name, v: String(a.value).slice(0, 60) }); }
+    return { texts, attrs };
+  }).catch(() => null);
+  if (!d) return;
+  SRULE.texts.push(...d.texts.filter((t) => !SRULE.texts.includes(t))); SRULE.texts = SRULE.texts.slice(-160); SRULE.attrs.push(...d.attrs); SRULE.attrs = SRULE.attrs.slice(-80);
+  SRULE.got = L.stmtRules({ texts: SRULE.texts, attrs: SRULE.attrs, api: SRULE.api }, cairoToday()); SRULE.got.msgs = SRULE.got.msgs.map(scrubOut);
+  if (SRULE.got.max) { SRULE.man = SRULE.got.max; SRULE.auto = Math.min(89, SRULE.got.max - 1); }
+}
+async function stmtRulesSave(JOB, S) {   // اللي اتقرا بس · من غير 892 ⇒ بيتجاهل
+  const g = SRULE.got; if (!SRULE.on || !(g.max || g.min || g.msgs.length)) return;
+  S.rules = { ...(g.max ? { max: g.max } : {}), ...(g.min ? { min: g.min } : {}), msgs: g.msgs.length, src: g.src };
+  try { const r = await rpc('bm_stmt_rules_put', { p_job: JOB, p_rules: { ...(g.max ? { max: g.max } : {}), ...(g.min ? { min: g.min } : {}), ...(g.msgs.length ? { msgs: g.msgs } : {}), src: g.src.join('+') } });
+    S.rules.save = r.ok && r.data && r.data.ok ? (r.data.same ? 'same' : 'ok') : r.status === 404 ? 'no-892' : 'err'; } catch { S.rules.save = 'err'; }
+}
+const stmtDays = (w) => Math.round((new Date(w.to) - new Date(w.from)) / 864e5);
+// آخر بوابة قبل الإرسال: فترة أطول من الحد أو بتنتهي بعد النهارده ⇒ ولا طلب. التلقائي بيتقصّر، واليدوي بيترفض (من غير تقسيم).
+function stmtPeriodGate(w, A) {
+  if (!SRULE.on) return true;
+  const t = cairoToday();
+  if (!w.manual) { const lo = [addDays(w.to, -SRULE.auto), SRULE.got.min || ''].sort().pop(); if (w.from < lo && lo <= w.to) { w.from = lo; A.from = lo; A.days = stmtDays(w); A.cut = true; } }
+  if (w.to > t) { A.st = 'limit'; A.err = 'limit:future'; return false; }
+  if (stmtDays(w) > SRULE.man) { A.st = 'limit'; A.err = 'limit:' + SRULE.man; return false; }
+  if (w.manual && SRULE.got.min && w.from < SRULE.got.min) { A.st = 'limit'; A.err = 'limit:min:' + SRULE.got.min; return false; }
+  return true;
 }
 const cairoToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 const addDays = (iso, n) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
@@ -1549,7 +1594,15 @@ async function stmtDateFill(which, iso, miss, F) {   // input[type=date] ⇒ ISO
     return true;
   } catch { if (F) F['date-' + which] = 'err'; miss.push('date-' + which); return false; }
 }
+// رسالة رفض البنك من جسم الرد بأي شكل. قبل V4.987 كانت بتتقرا من JSON أول مستوى بس، وأول حقل مطابق كان ممكن يبقى كود رقمي ⇒ الرسالة بتضيع.
+//  مفيش رسالة ⇒ نسجّل شكل الرد (نوعه وأسماء حقوله من غير قيم) علشان المرة الجاية نعرف ليه
+function stmtErrNote(A, j, raw) {
+  if (!SRULE.on) { if (j && typeof j === 'object') A.api_err = cardsErrMsg(j); return; }
+  A.api_err = L.cleanBankText(scrubOut(L.bankErrText(j && typeof j === 'object' ? j : raw)));
+  if (!A.api_err) A.err_shape = !raw ? 'empty' : j && typeof j === 'object' ? 'json:' + keysOf(j).slice(0, 12).join(',') : 'text';
+}
 async function stmtCreate(w, S, A) {   // النموذج الحقيقي ⇒ زرار «طلب» (POST واحد مسموح وقت التسليح بس)
+  if (!stmtPeriodGate(w, A)) return false;
   const miss = [], F = STMT.combo ? {} : null;
   const pick = async (kind, re, hint) => { if (await stmtSelect(kind, re, F ? [] : miss)) return true; if (F && await stmtCombo(kind, re, F, hint)) return true; if (F) miss.push(kind); return false; };   // (V4.905) <select> الأول ⇒ القائمة المخصّصة
   await pick('account', new RegExp(w.acct.slice(-4) + '(\\D|$)'), w.acct.slice(-4));
@@ -1558,6 +1611,7 @@ async function stmtCreate(w, S, A) {   // النموذج الحقيقي ⇒ زر
   await pick('format', /excel|xls/i, 'Excel');
   await pick('lang', /عرب|arabic|^ar$/i, '');
   if (F && Object.keys(F).length) A.combo = F;
+  await stmtLearnDom(); if (!stmtPeriodGateSame(w, A)) return false;   // رسائل التحقق اللي ظهرت بعد ملء النموذج (قراءة بس)
   if (miss.length && STMT.apipost && !STMT.tpl && env.BM_STMT_TPL0 !== '0' && (STMT.tpl0 || !(S.diag && S.diag.form === 'none'))) { STMT.tpl = STMT.tpl0 || { format: 'EXCEL', language: 'AR', statementType: null, date: null }; S.tpl = STMT.tpl0 ? 'fallback' : 'default'; }   // (V4.916) مفيش طلب Excel قديم ⇒ قالب من أي طلب في القائمة (التاريخ/النوع) + EXCEL/AR
   if (miss.length && STMT.apipost && STMT.tpl) return stmtApiCreate(w, S, A, miss);   // (V4.911) النموذج ما اتملاش ⇒ نفس الطلب بالـAPI الموثّق (POST واحد مسلّح بعد الحجز)
   if (miss.length) { A.st = 'form-miss'; A.miss = miss; S.form = S.form || await stmtFormShape(); S.need = 'form'; if (S.diag && !S.diag.steps.some((x) => x.at === 'create')) S.diag.steps.push({ at: 'create', ...(await pageDiag()) }); return false; }
@@ -1572,9 +1626,9 @@ async function stmtCreate(w, S, A) {   // النموذج الحقيقي ⇒ زر
   try { await btn.click({ timeout: 5000 }); } catch (e) { A.click = safeErr(e); }
   const resp = await pr; STMT.armed = null; A.attempted = armed.n > 0;   // اتعملت محاولة فعلاً = الحارس سمح بـPOST واحد
   if (!resp) { A.st = armed.n > 0 ? 'post-noresp' : 'post-none'; if (armed.n > 0) await stmtPostLog(JOB_OF(S), w, 0, null, A); return false; }   // POST اتعمل والرد ما وصلش ⇒ الصف المحجوز بيتسجّل http=0 (ولو ما اتعملش ضغط الحجز بيفضل -1 وبيتحسب برضه)
-  A.http = resp.status(); let j = null; try { j = await resp.json(); } catch { /* */ }
+  A.http = resp.status(); let j = null, raw = ''; try { raw = await resp.text(); j = JSON.parse(raw); } catch { /* */ }
   S.posts++; S.post_ep = STMT.post.p;
-  if (resp.status() >= 400) { A.st = 'post-' + resp.status(); if (j && typeof j === 'object') A.api_err = cardsErrMsg(j); await stmtPostLog(JOB_OF(S), w, resp.status(), null, A); return false; }
+  if (resp.status() >= 400) { A.st = 'post-' + resp.status(); stmtErrNote(A, j, raw); await stmtPostLog(JOB_OF(S), w, resp.status(), null, A); return false; }
   let id = ''; if (j && typeof j === 'object') { noteValues(j); const r = stmtReqOf(j.data && typeof j.data === 'object' && !Array.isArray(j.data) ? j.data : j); id = r.id; if (!id) { const fa = findArr(j); if (fa && fa.a[0] && typeof fa.a[0] === 'object') id = stmtReqOf(fa.a[0]).id; } }
   if (id) addSecret(id);
   await sleep(1200); await stmtReload();
@@ -1611,9 +1665,9 @@ async function stmtApiCreate(w, S, A, miss) {
   if (!okGuard) { A.st = 'api-guard'; return false; }   // المسار مش هو المتعلَّم/المسموح ⇒ ولا طلب (الحجز بيتحسب)
   let rs = null; try { rs = await ctx.request.post(url, { headers: reqHeaders({ 'Content-Type': 'application/json' }), data: JSON.stringify(body), timeout: 20000, failOnStatusCode: false, maxRedirects: 0 }); } catch (e) { A.err = safeErr(e); }
   if (!rs) { A.st = 'post-noresp'; await stmtPostLog(JOB_OF(S), w, 0, null, A); return false; }
-  A.http = rs.status(); let j = null; try { j = await rs.json(); } catch { /* */ } await rs.dispose();
+  A.http = rs.status(); let j = null, raw = ''; try { raw = await rs.text(); j = JSON.parse(raw); } catch { /* */ } await rs.dispose();
   S.posts++; S.post_ep = STMT.post ? STMT.post.p : L.maskPath(new URL(url).pathname); guardBump('allowed', 'POST', url, 'stmt-post');
-  if (A.http >= 400) { A.st = 'post-' + A.http; if (j && typeof j === 'object') A.api_err = cardsErrMsg(j); await stmtPostLog(JOB_OF(S), w, A.http, null, A); return false; }
+  if (A.http >= 400) { A.st = 'post-' + A.http; stmtErrNote(A, j, raw); await stmtPostLog(JOB_OF(S), w, A.http, null, A); return false; }
   let id = ''; if (j && typeof j === 'object') { noteValues(j); const r = stmtReqOf(j.data && typeof j.data === 'object' && !Array.isArray(j.data) ? j.data : j); id = r.id; }
   if (id) addSecret(id);
   await sleep(1200); await stmtReload(); if (STMT.dl2 && !(STMT.list || []).length) await stmtApiList(S);
@@ -1634,6 +1688,7 @@ async function stmtReserve(JOB, w, A) {
   if (d && d.err === 'cap') A.cap = [d.acct_24h, d.login_24h];
   return false;
 }
+const errIsPeriod = L.errIsPeriod;   // «الفترة مرفوضة» بس لما رسالة البنك نفسها تقول كده
 async function stmtPostLog(JOB, w, http, id, A) {
   try { const r = await rpc('bm_stmt_post_log', { p_job: JOB, p_id: w.rsv, p_http: http == null ? 0 : http, p_req: id || null });
     if (r.ok && r.data && r.data.ok) { A.cap = [r.data.acct_24h, r.data.login_24h]; } else A.cap = 'log-err'; } catch { A.cap = 'log-err'; }
@@ -1816,6 +1871,7 @@ async function stmtDl2(JOB, w, A, S, mine, byDb, pend, putRows, budget, tryCreat
     return;
   }
   if (stored) return;
+  if (SRULE.on && ready.some((r) => stmtCovers(r, w))) return;   // (V4.987) فيه جاهز على البوابة بيغطي الفترة والتنزيل فشل ⇒ يتنزّل المرة الجاية، من غير طلب جديد (بعد 3 مرات القاعدة بتقفله)
   if (pend) { if (!ready.length) { A.st = 'pending'; S.pending++; } return; }
   if (canPost()) { if (ready.length) A.dl_then = 'create'; const got = await tryCreate(); if (got) await one(got); return; }
   if (!ready.length) { A.st = !w.create ? (A.wait || 'nocreate') : 'cap'; S.skipped++; }
@@ -1831,7 +1887,8 @@ async function stmtAuto(JOB, cfg) {
   if (!stRes) stRes = await rpc('bm_stmt_auto_state', { p_login: Number(cfg.login_id || 0) });
   if (!stRes.ok || !stRes.data || stRes.data.ok !== true) { S.st = 'db-err'; S.err = String((stRes.data && (stRes.data.err || stRes.data.code || stRes.data.message)) || stRes.status).slice(0, 40); log('stmt db-err'); return; }
   if (stRes.data.on === false) { S.st = 'off-db'; log('stmt off-db'); return; }
-  const D = stRes.data, today = cairoToday(), back = Number(D.back_days) || 90, overlap = Number(D.overlap_days) || 3, maxDays = Number(D.max_days) || 90;   // (back/overlap احتياطي لقاعدة قديمة بس — مفيش تخطّي بـ min_gap_h: الخطة من القاعدة)
+  const D = stRes.data, today = cairoToday(), back = Number(D.back_days) || 90, overlap = Number(D.overlap_days) || 3, maxDays = SRULE.on ? Math.min(89, Number(D.max_days) || 89) : Number(D.max_days) || 90;
+  if (SRULE.on) { SRULE.man = Math.min(366, Number(D.man_days) || 90); SRULE.auto = Math.min(maxDays, SRULE.man - 1); }   // (back/overlap احتياطي لقاعدة قديمة بس — مفيش تخطّي بـ min_gap_h: الخطة من القاعدة)
   // (V4.949 · 803) الدخول ده لمتابعة طلبات مفتوحة بس (stmt_open من غير نطاق البطاقات ولا طلب يدوي قديم المسار) ⇒ ولا طلب تلقائي جديد على حسابات تانية: فحص/تنزيل المفتوح + اليدوي المنتظر
   const openOnly = SCOPE === 'stmt' || ((LITE || SCOPE === 'manual') && cfg.stmt_pending !== true && cfg.stmt_open === true); if (openOnly) S.open_only = true;
   const work = [];
@@ -1859,7 +1916,7 @@ async function stmtAuto(JOB, cfg) {
   if (!work.length) { S.st = 'none'; S.ms = Date.now() - t0; log('stmt none n=' + S.n); return; }
   const prev = curPage; curPage = 'stmt'; STMT.run = true; if (env.BM_DIAG !== '0') PH.net = [];
   try {
-    await stmtOpen(S);
+    await stmtOpen(S); await stmtLearnDom();
     if (STMT.dl2 && !STMT.list) await stmtApiList(S);   // (V4.903) الصفحة ما جابتش القائمة ⇒ الـAPI الموثّق (GET)
     S.list_ep = STMT.listEp; S.list_n = STMT.list ? STMT.list.length : null;
     const putRows = [];
@@ -1884,10 +1941,11 @@ async function stmtAuto(JOB, cfg) {
           if (got) return got; A.st = 'created-pending'; return null;
         }
         S.skipped++;
+        if (A.st === 'limit' && w.manual) putRows.push({ acct: w.acct, req_id: 'manual-' + w.manual.id, from: w.from, to: w.to, status: 'failed', qid: w.manual.id, err: A.err });   // ما اتبعتش للبنك خالص
         const attempted = A.attempted === true;   // (I-B) الحارس سمح بـPOST فعلاً — cap/reserve-err/form-miss مش محاولة ⇒ مفيش صف failed
         if (attempted) {
-          let err = A.st; const why = String(A.api_err || '').replace(/[|·]/g, ' ').replace(/\d{6,}/g, '#').trim().slice(0, 80);   // (V4.949) رسالة البنك نفسها (من غير أرقام طويلة) ⇒ الشاشة تقول السبب
-          if (w.manual && /^post-4\d\d$/.test(A.st) && A.http !== 401 && A.http !== 403) { A.err = A.st; A.st = 'range-rejected'; S.rejected = (S.rejected || 0) + 1; err = 'range-rejected:' + A.http; } if (why && env.BM_STMT_WHY !== '0') err += ' | ' + why;   // البنك رفض الطلب اليدوي (غالباً الفترة) ⇒ الواجهة «البنك رفض الفترة» — من غير تقسيم ولا محاولة تانية
+          let err = A.st; const why = String(A.api_err || '').replace(/[|·]/g, ' ').replace(/\d{6,}/g, '#').trim().slice(0, SRULE.on ? 140 : 80);   // (V4.949) رسالة البنك نفسها (من غير أرقام طويلة) ⇒ الشاشة تقول السبب
+          if ((SRULE.on ? errIsPeriod(why) : !!w.manual) && /^post-4\d\d$/.test(A.st) && A.http !== 401 && A.http !== 403) { A.err = A.st; A.st = 'range-rejected'; S.rejected = (S.rejected || 0) + 1; err = 'range-rejected:' + A.http; } if (why && env.BM_STMT_WHY !== '0') err += ' | ' + why; else if (A.err_shape) err += ' no-text';   // البنك رفض الطلب اليدوي ⇒ الواجهة بتعرض رسالة البنك — من غير تقسيم ولا محاولة تانية
           putRows.push({ acct: w.acct, req_id: w.manual ? 'manual-' + w.manual.id : 'failed:' + w.from + ':' + w.to + ':' + Date.now(), from: w.from, to: w.to, status: 'failed', ...(w.manual ? { qid: w.manual.id } : {}), err });
         }
         return null;
@@ -1913,6 +1971,7 @@ async function stmtAuto(JOB, cfg) {
       const pr = await rpc('bm_stmt_req_put', { p_job: JOB, p_rows: rows });
       S.reqput = pr.ok && pr.data && pr.data.ok ? { seen: pr.data.seen, new: pr.data.new, chg: pr.data.chg } : { err: String((pr.data && (pr.data.err || pr.data.code)) || pr.status).slice(0, 30) };
     }
+    await stmtRulesSave(JOB, S);
     S.eps = STMT.eps; S.st = 'ok'; S.ms = Date.now() - t0;
     log('stmt ok n=' + S.n + ' created=' + S.created + ' downloaded=' + S.downloaded + ' pending=' + S.pending + ' skipped=' + S.skipped + ' manual=' + (S.manual || 0) + ' posts=' + S.posts + ' ms=' + S.ms);
   } finally { STMT.run = false; STMT.armed = null; curPage = prev; if (PH.net) { if (S.diag) S.diag.net = PH.net; PH.net = null; } }

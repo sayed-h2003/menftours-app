@@ -477,6 +477,21 @@ async function filedDirect(L, ERP, ms) {
     const q = Q.slice(1); await Promise.all([0, 1, 2].map(async () => { while (q.length) { const f = q.shift(); if (late()) { bump(out.why, 'time'); M.set(f.FormBundleID, { dw: 'time' }); continue; } const g = await rd(f, out.no[t]).catch(() => ({ st: 0 })); if (g.x) { out.ok++; M.set(f.FormBundleID, g.x); } else { const w = g.st === 200 ? 'no-rows' : 'http-' + g.st; bump(out.why, w); M.set(f.FormBundleID, { dw: w }); } } })); }
   out.ms = Date.now() - t0; return { M, out };
 }
+// (V4.988) الأرصدة من إقرارات القيمة المضافة **المقدَّمة** نفسها (الرصيد المرحّل…): نفس نداء شاشة العرض GetFormData بـGET بس — الخانات الرقمية للنموذج الرئيسي VTF3 (أرصدة/إجماليات A_030–A_069) وبس.
+//  لا صفوف فواتير ولا أسماء ولا أرقام تسجيل بتدخل التقرير. المسودات مستبعدة، وأحدث تقديم للفترة هو اللي بيتقرا. no = رقم النموذج اللي رد بيه الموقع · why = سبب عدم القراءة.
+const VF_RX = /^A_0[3-6]\d_[A-Z0-9_]*(?:TSUM|BAL|TOT|CDB|CR|NET|TAX|DUE|PAY)[A-Z0-9_]*$/, VF_NO = ['001', '1', '0001'];
+export function vfPick(fd) { const P = filedShape((Array.isArray(fd) ? fd : []).filter((x) => { const o = {}; for (const [k, v] of Object.entries(x || {})) o[k.toUpperCase()] = v; return String(o.FORMID || '') === 'VTF3' && !o.TABLEFORM; })), f = (P.VTF3 || {}).f || {}, v = {}; for (const [k, x] of Object.entries(f)) if (VF_RX.test(k) && typeof x === 'number' && Object.keys(v).length < 24) v[k] = Math.round(x * 100) / 100; return v; }
+async function vatFiled(ERP, forms, ms) {
+  const E = encodeURIComponent, t0 = Date.now(), by = new Map(), out = { list: [], n: 0, no: '', why: {} }, late = () => timedOut || Date.now() - t0 > ms || Date.now() - T0 > LIMIT - 60e3;
+  for (const f of forms) { const p = String(f.PeriodID || ''); if (f.FormBundleTypeID !== 'VTF1' || /DRAFT/i.test(f.StatusID || 'DRAFT') || !f.FormBundleID || !/^(0[1-9]|1[0-2])\d\d$/.test(p)) continue; const c = by.get(p), rv = odDate(f.ReceiptDate) || ''; if (!c || rv >= c.rv) by.set(p, { p, rv, id: String(f.FormBundleID) }); }
+  const L = [...by.values()].sort((a, b) => sortPid(b.p).localeCompare(sortPid(a.p))).slice(0, 24); out.n = L.length;
+  const rd = async (f, no) => { const r = await pageGet(ERP + "GetFormData?FormBundleID='" + E(f.id) + "'&FormID='VTF3'&FormNo='" + no + "'&TableForm=''&$format=json"), fd = r.st === 200 ? findFD(r.t) : null, v = fd ? vfPick(fd) : {}; return { why: r.st !== 200 ? 'http-' + r.st : fd ? 'no-fields' : 'no-form', v: Object.keys(v).length ? v : null }; };
+  const add = (f, v) => out.list.push({ period: '20' + f.p.slice(2) + '-' + f.p.slice(0, 2), recv: f.rv || null, v });
+  let w = ''; for (const f of L.slice(0, 2)) { for (const no of VF_NO) { if (late()) break; const g = await rd(f, no); if (g.v) { out.no = no; break; } w = g.why; } if (out.no) break; }
+  if (!out.no) { if (L.length) bump(out.why, w || 'time'); return out; }
+  await Promise.all([0, 1].map(async () => { while (L.length) { const f = L.shift(); if (late()) { bump(out.why, 'time'); continue; } const g = await rd(f, out.no); if (g.v) add(f, g.v); else bump(out.why, g.why); } }));
+  out.list.sort((a, b) => b.period.localeCompare(a.period)); out.ms = Date.now() - t0; return out;
+}
 async function filedProbe(ACC, forms, OD, acct) {
   const E = encodeURIComponent, ERP = OD + 'ERP_FMCA_MC_SRV/', t0 = Date.now(), out = { probe: [], all: [] }, full = await readSet(ACC + 'FormBundles'), rows = full.rows.length ? full.rows : forms;
   const md = await pageGet(ERP + '$metadata', 'application/xml'), FP = md.st === 200 ? fiParams(md.t, 'GetFormData') : []; out.fi = FP.map((x) => x.join(':'));
@@ -798,6 +813,7 @@ async function deepRead(P, key, url) {
   // التجميعات
   if (rows.obl_all || rows.obl_open) D.agg.obligations = aggObligations(rows.obl_all || [], rows.obl_open || []);
   if (rows.forms && rows.forms.length) D.agg.forms = aggForms(rows.forms);
+  if (key === 'site' && rows.forms && rows.forms.some((f) => f.FormBundleTypeID === 'VTF1')) { try { D.vat_filed = await vatFiled(ERP, rows.forms, 60e3); } catch (e) { D.vat_filed = { list: [], why: { [safeErr(e)]: 1 } }; } }
   if (key === 'pay' && ACC && rows.forms) { try { D.filed = await filedProbe(ACC, rows.forms, OD, A); } catch (e) { D.filed = { err: safeErr(e) }; } }
   if (rows.balances && rows.balances.length) D.agg.balances = aggBalances(rows.balances, rows.acct_balance);
   if (rows.alerts && rows.alerts.length) D.agg.alerts = aggAlerts(rows.alerts);
