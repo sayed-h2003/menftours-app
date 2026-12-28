@@ -700,7 +700,8 @@ export function dialogVerdict(txt) {
 //  السكربت بيدوس «حفظ المسودة» بس (+ التحقق/التحميل/التبويبات) — أي زرار نصه فيه «تقديم»/إرسال/اعتماد/توقيع/دفع ⇒ ممنوع دايماً (حتى لو اتطلب بالغلط) ⇒ الضغطة ما بتحصلش والمهمة بتقف.
 export const PAY_BTN_SAVE = /^(حفظ المسوده|حفظ مسوده|حفظ كمسوده)$/;   // بعد normText + ة⇒ه (الاسم الحقيقي: «حفظ المسودة»)
 export const PAY_BTN_NEVER = /تقديم|ارسال|اعتماد|توقيع|سداد|دفع|نهائي|submit|send|approve|\bsign\b|\bpay\b/i;   // من غير كلمات بتطلع جوه كلام عادي («الموقع» · «مقدم»)
-export function payBtnVerdict(txt) {
+export function payBtnVerdict(txt, ticket) {   // (904) ticket: تذكرة تقديم (submitTicket — مرتبات أو ق.م) — «تقديم» بالاسم بالظبط ومرة واحدة، وأي نص تاني لسه ممنوع
+  if (ticket && ticket.live === true && TICKETS.has(ticket) && !ticket.pressed && !ticketExpired(ticket) && normText(txt) === SUBMITS[ticket.kind].C.btn) return { ok: true, why: '', submit: true };
   const n = normText(txt).replace(/ة/g, 'ه'), l = n.replace(/[^A-Za-z]/g, '');
   const d = PAY_BTN_NEVER.exec(n) || /submit|approve|send/i.exec(l);
   if (d) return { ok: false, why: 'submit-btn:' + d[0].slice(0, 12) };
@@ -726,7 +727,76 @@ export function payHardCheck(req) {
   let body = req.body == null ? '' : Buffer.isBuffer(req.body) ? req.body.toString('utf8') : String(req.body);
   // جوه الـbatch: سطور الطلبات + أي StatusID/Action قيمته خطرة
   for (const mm of body.matchAll(/^(GET|POST|PUT|PATCH|MERGE|DELETE)\s+(\S+)\s+HTTP\/1\.1/gim)) { const last = mm[2].split('?')[0].split('/').map((x) => x.replace(/\(.*$/, '')).filter(Boolean); if (last.some((x) => PAY_DANGER_NAME.test(x))) return { why: 'danger-op:' + nm(last.join('/')), quiet: false }; }
-  for (const mm of body.matchAll(/"(StatusID|Status|Action|ActionID|Operation|Process|Mode)"\s*:\s*"([^"]{0,40})"/g)) if (PAY_DANGER_VAL.test(mm[2])) return { why: 'danger-val:' + mm[1], quiet: false };
+  for (const mm of body.matchAll(/"(StatusID|Status|Action|ActionID|Operation|Process|FormProcess|Mode)"\s*:\s*"([^"]{0,40})"/g)) if (PAY_DANGER_VAL.test(mm[2])) return { why: 'danger-val:' + mm[1], quiet: false };
   if (odata && /\$batch$/i.test(path) === false && /FormBundles/i.test(path) && !/"StatusID"\s*:\s*"DRAFT"/i.test(body) && m !== 'DELETE') return { why: 'bundle-no-draft', quiet: false };
   return { why: '', quiet: false };
 }
+
+// ═════════ (904 · pay_submit / vat_submit) التقديم بطلب المدير: مرتبات U001 + ق.م VTF1 — الاستثناءين الوحيدين من «ولا تقديم»، وكل واحد مقفول بثابت في الكود ═════════
+//  المرتبات — known=true: المالك قدّم إقرار حقيقي بإيده (فترة 1026) ووصف التسلسل كله: «تقديم» ⇒ نافذة «تنبيه» لو فيه رسايل (صورته 28/12) ⇒ «موافق» ⇒ رجوع لخطوة «بيانات نموذج الاحتساب» — من غير توقيع ولا رمز ولا نافذة تانية.
+//   الرجوع للخطوة مش دليل نجاح: الحكم من قراءة حالة النموذج نفسه (رقم المسودة + الحساب + الفترة + حالة مقدَّم + تاريخ). شكل طلب الشبكة نفسه لسه ما اتسجّلش ⇒ لو مش MERGE/PUT على نفس المسودة بنفس الثوابت والأرقام الحارس بيمنعه (submit_blocked)، وبرضه الحكم من قراءة الموقع بس.
+//  ق.م — المعروف من **كود** الموقع في تسجيل 24/12 (FullScreenForms.controller.js · model/DataProvider.js · OnlineDataProvider.js · i18n_ar): handleSubmitPress ⇒ MessageBox «برجاء تأكيد طلب التقديم» (YES/NO)
+//   ⇒ لازم كل التبويبات متحمّلة و«التحقق» اتداس ⇒ توقيع إلكتروني لو GetEnable=true والنموذج مش مستثنى (كان false يوم التسجيل) ⇒ _submitHelper ⇒ (لو checkBeforeSubmit) FormBundleRules والرسايل ⇒ نافذة «تنبيه» نفسها
+//   ⇒ processForm(SUBMITTED) = MERGE على Accounts('…')/FormBundles('المسودة') بنفس جسم المسودة. **مش** معروف: ولا تقديم حقيقي اتسجّل (رد السيرفر · أي نافذة بعده).
+//  ⇒ ق.م known=false: مفيش تذكرة حية على الموقع الحقيقي، والمشغّل بيقف قبل الضغطة ويسجّل الشاشة. التحويل لـtrue = تعديل كود بعد أول تقديم بإشراف (مش إعداد). دليل المرتبات ما بيثبتش حاجة لق.م — كل مسار بثابته.
+//  filed = حالة الإقرار المتقدِّم في قايمة الموقع زي ما اتقرت من الاستكشافات الحقيقية لغاية 28/12: المرتبات SUBMITTED (310 صف) · ق.م OPENED/CLOSED + تاريخ استلام (354 صف) — وعمرها ما كانت SUBMITTED.
+export const PAY_SUBMIT = Object.freeze({ known: true, btn: normText('تقديم'), status: 'SUBMITTED', filed: Object.freeze(['SUBMITTED', 'OPENED', 'CLOSED']) });
+//  ⚠ شرط قبل ما VAT_SUBMIT.known يبقى true: جداول VTF3T_FORM10_* (SALES/INPUT/TSUM1/TTADDVAL/VAT/VIN/TSUM2/DOC) لازم تتقارن **بالقيم** باللي المدير أكّده — vatBodyDiff (pay_map.mjs) دلوقتي بيتأكد من أسماء الجداول دي بس
+export const VAT_SUBMIT = Object.freeze({ known: false, btn: normText('تقديم'), status: 'SUBMITTED', filed: Object.freeze(['SUBMITTED', 'OPENED', 'CLOSED']) });
+// النوافذ المعروفة بالنص الكامل (مش «يحتوي على») وبأزرارها بالظبط — أي حاجة تانية ⇒ وقف من غير ضغط. warn: FORMS.WARNING_ON_SUBMIT · ask: FROMS.SUBMIT_MSG
+export const SUBMIT_DLG = Object.freeze({
+  warn: Object.freeze({ title: normText('تنبيه'), text: normText('توجد رسائل تحذير/معلومات. هل لا تزال تريد تقديم النموذج؟'), btns: Object.freeze([normText('موافق'), normText('إلغاء')]), press: 'موافق' }),
+  ask: Object.freeze({ title: '', text: normText('برجاء تأكيد طلب التقديم'), btns: Object.freeze([normText('نعم'), normText('لا')]), press: 'نعم' }) });
+const SUBMITS = { pay: { C: PAY_SUBMIT, dlg: ['warn'] }, vat: { C: VAT_SUBMIT, dlg: ['ask', 'warn'] } };
+// d = {title, text, btns} من النافذة نفسها · seen = النوافذ اللي اتردّ عليها في المحاولة دي (كل واحدة مرة) ⇒ {ok, id, press, why}
+export function submitDialogVerdict(kind, d, seen = []) {
+  const K = has(SUBMITS, String(kind)) ? SUBMITS[kind] : null, t = normText(d && d.text), T = normText(d && d.title), B = ((d && d.btns) || []).map(normText).filter(Boolean); if (!K) return { ok: false, why: 'kind' };
+  for (const id of K.dlg) { const W = SUBMIT_DLG[id]; if (t !== W.text) continue;
+    if (W.title && T !== W.title) return { ok: false, why: 'title' }; if (B.length !== W.btns.length || W.btns.some((x) => !B.includes(x))) return { ok: false, why: 'buttons' };
+    if (seen.includes(id) || (id === 'ask' && seen.length)) return { ok: false, why: 'repeat' }; return { ok: true, id, press: W.press, why: '' }; }
+  return { ok: false, why: 'text' };
+}
+const TICKETS = new WeakSet();   // التذكرة من submitTicket بس — كائن متقلّد ⇒ مرفوض
+//  (مراجعة 2) cmp = مقارنة FormData بتاع الطلب باللي المدير أكّده (payBodyDiff/vatBodyDiff) — من غيرها مفيش طلب بيعدّي · proc = FormProcess بتاع «احتساب»/«التحقق» · المهلة من التسليح: 60 ث للضغطة و«موافق» والطلب نفسه
+export const SUBMIT_TTL = 60000;
+export function submitTicket({ kind, id, acct, period, dry = false, cmp = null, proc = '', ttl } = {}) {
+  const K = has(SUBMITS, String(kind)) ? SUBMITS[kind] : null, t = { kind: String(kind || ''), id: String(id || ''), acct: String(acct || ''), period: String(period || ''), dry: dry === true, live: false, pressed: false, used: false, cmp: typeof cmp === 'function' ? cmp : null, proc: String(proc || ''), ttl: dry === true && ttl > 0 ? Math.min(ttl, SUBMIT_TTL) : SUBMIT_TTL, armedAt: 0 };
+  t.live = !!K && (K.C.known === true || dry === true) && /^\d{6,20}$/.test(t.id) && t.acct !== '' && /^\d{4}$/.test(t.period);
+  Object.defineProperties(t, { kind: { writable: false }, id: { writable: false }, acct: { writable: false }, period: { writable: false }, live: { writable: false }, dry: { writable: false }, cmp: { writable: false }, proc: { writable: false }, ttl: { writable: false }, armedAt: { writable: false, configurable: true } });
+  TICKETS.add(t); return t;
+}
+export function armTicket(t, now = Date.now()) { if (TICKETS.has(t) && t.live && !t.armedAt) Object.defineProperty(t, 'armedAt', { value: now, writable: false, configurable: false }); return t; }   // مرة واحدة، قبل نداء pay_submit_arm
+export const ticketExpired = (t, now = Date.now()) => !t || !t.armedAt || !(now >= t.armedAt && now - t.armedAt <= t.ttl);
+// (مراجعة 2) FormBundleRules بعد الضغطة: نفس FormProcess بتاع الحساب بالظبط (ومن غير حالة) — الموقع ممكن يقدّم من هنا ⇒ أي حاجة تانية أو جسم ما بيتقريش ⇒ منع
+export function submitRulesVerdict(req, ticket) {
+  let u; try { u = new URL(String(req.url || '')); } catch { return 'bad-url'; } const b = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : String(req.body == null ? '' : req.body);
+  const L = /\/\$batch$/.test(u.pathname) ? parseBatch(b, hdr(req.headers || {}, 'content-type')) : [{ method: req.method, url: u.pathname, body: b }]; if (!L) return 'batch';
+  for (const o of L) { if (/^(GET|HEAD)$/i.test(o.method) || entityOf(String(o.url).split('?')[0]) !== 'FormBundleRules') continue; let d = null; try { d = JSON.parse(o.body); d = d && d.d ? d.d : d; } catch { /* */ }
+    if (!d || !ticket || !ticket.proc || d.FormProcess !== ticket.proc) return 'process'; if (d.StatusID !== undefined) return 'status'; }
+  return '';
+}
+export const payTicket = (o = {}) => submitTicket({ ...o, kind: 'pay' });
+// طلب واحد بس: تعديل حالة نفس المسودة المؤكَّدة إلى SUBMITTED على موقعها هي. الفحوص القديمة كلها شغالة: check() لازم يرفض الأصل بسبب الحالة **بس**،
+//  ونفس الطلب بحالة DRAFT لازم يعدّي من payHardCheck وcheck بكل ثوابتهم (الحساب · الفترة · U001/UP01 أو VTF1/VT01 · رقم المسودة · المسار) ⇒ {ok, why}
+export function submitVerdict(req, cfg, ticket) {
+  const no = (why) => ({ ok: false, why });
+  if (!ticket || !TICKETS.has(ticket) || ticket.live !== true) return no('no-ticket');
+  if (!ticket.pressed) return no('not-pressed'); if (ticket.used) return no('used'); if (ticketExpired(ticket)) return no('expired');
+  const vat = ticket.kind === 'vat', form = vat ? PIN_CONST.FormBundleTypeID : PAY_PIN.FormBundleTypeID;
+  if (!cfg || cfg.acct !== ticket.acct || String(cfg.period) !== ticket.period || cfg.draftId !== ticket.id || (vat ? cfg.pin !== undefined && cfg.pin !== PIN_CONST : cfg.pin !== PAY_PIN) || cfg.requireAcct === false) return no('scope');
+  let u; try { u = new URL(String(req.url || '')); } catch { return no('bad-url'); }
+  if (ticket.dry ? !(cfg.dry && u.hostname === (vat ? '127.0.0.1' : '127.0.0.2')) : !(vat ? SITE_HOSTS : PAY_HOSTS).includes(u.hostname)) return no('host');   // تذكرة الاختبار ما تنفعش على موقع حقيقي · وتذكرة موقع ما تنفعش على التاني
+  const c = check(req, cfg); if (c.ok) return no('not-submit');
+  if (!/^(batch|direct):status$/.test(c.rule) || c.ops.length !== 1) return no('shape:' + c.rule);
+  let op, base = u.origin + u.pathname;
+  if (/\/\$batch$/.test(u.pathname)) { const L = parseBatch(Buffer.isBuffer(req.body) ? req.body.toString('utf8') : String(req.body), hdr(req.headers || {}, 'content-type')); if (!L || L.length !== 1) return no('batch'); op = L[0]; base = u.origin + u.pathname.replace(/\$batch$/, '') + op.url; }
+  else op = { method: req.method, headers: req.headers || {}, body: Buffer.isBuffer(req.body) ? req.body.toString('utf8') : String(req.body) };
+  let hit = 0; const body = String(op.body).replace(/("StatusID"\s*:\s*")SUBMITTED"/g, (m, a) => { hit++; return a + 'DRAFT"'; }); if (hit !== 1) return no('status');
+  let jd = null; try { jd = JSON.parse(body); jd = jd && jd.d ? jd.d : jd; } catch { /* */ } if (!jd || jd.FormBundleTypeID !== form || jd.PeriodID !== ticket.period) return no('missing-pin');   // لازم مكتوبين في الجسم، مش مجرد «مش مخالفين»
+  const as = { method: op.method, url: base, headers: op.headers, body };
+  const h = payHardCheck(as); if (h.why) return no('hard:' + h.why);
+  const d = check(as, cfg); if (!d.ok || d.rule !== 'direct:draft-update') return no('pin:' + d.rule);
+  let w = 'no-compare'; try { if (ticket.cmp) w = ticket.cmp(jd.FormData); } catch { w = 'unreadable'; } if (w !== '') return no('body:' + String(w));   // الجسم نفسه = الأرقام والشركة والموظفين اللي المدير أكّدهم
+  ticket.used = true; return { ok: true, why: '' };
+}
+export const paySubmitVerdict = (req, cfg, ticket) => (ticket && ticket.kind === 'pay' ? submitVerdict(req, cfg, ticket) : { ok: false, why: 'no-ticket' });

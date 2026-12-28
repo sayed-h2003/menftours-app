@@ -138,7 +138,7 @@ Deno.serve(async (req) => {
     if (!qv.data?.ok || qv.data.none) return json({ ok: false, err: 'not-found' });
     if (qv.data.status !== 'queued') return json({ ok: false, err: 'state:' + String(qv.data.status).slice(0, 12) });
     if (qv.data.dispatched_at) return json({ ok: true, id: jid, same: true });
-    const dv = await dispatchOrDevice(WF_VAT, { job_id: String(jid) }, 'vat', jid, {}, qv.data.kind === 'paydraft' && GH_REPO_PAY ? GH_REPO_PAY : GH_REPO);   // (964) paydraft ⇒ BM_GH_REPO_PAY لو متظبط
+    const dv = await dispatchOrDevice(WF_VAT, { job_id: String(jid) }, 'vat', jid, {}, /^(paydraft|paysubmit|vatsubmit)$/.test(String(qv.data.kind)) && GH_REPO_PAY ? GH_REPO_PAY : GH_REPO);   // (964) paydraft ⇒ BM_GH_REPO_PAY لو متظبط · (904) ومهام التقديم زيها
     await rpc('vat_job_dispatched', { p_id: jid, p_ok: dv.ok, p_err: dv.err || '', p_ref: dv.ref });
     return json({ ok: dv.ok, id: jid, kind: 'vat', err: dv.err || undefined });
   }

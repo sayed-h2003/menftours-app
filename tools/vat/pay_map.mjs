@@ -3,6 +3,8 @@
 //    المطابقة بتتعمل وقت التشغيل من أعمدة جدول الموظفين نفسه على الموقع (عنوان العمود + مسار الربط bindingPath) بالـregex، والكود الثابت احتياطي بس.
 //    أي عمود إجباري (req) ما اتلقاش ⇒ المهمة بتقف `map_needed` قبل أي رفع أو حفظ، والتقرير فيه أعمدة الموقع (الأسماء بس) عشان نكمّل الجدول ده.
 //  دوال نقية (من غير متصفح) — اختبارها: pay_map_test.mjs.
+import { createHash } from 'node:crypto';
+import { normText } from './guard.mjs';
 export const PAY_FORM = { form: 'U001', rev: 'UP01', desc: /U001|الاحتساب\s*الشهري|ضريبة\s*المرتبات/, confirmed: false };
 // أعمدة جدول الموظفين — ours = مفتاح في بيانات المسير (vat_job_claim ⇒ pay.emps[]) · rx على عنوان العمود أو مسار الربط
 export const EMP_COLS = [
@@ -249,4 +251,103 @@ export function rowsFrom(aoa, L) {
 export function siteCsv(rows) {
   const q = (v) => (/[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v);
   return '\ufeff' + [SITE_CODES.join(','), ...(rows || []).map((r) => SITE_COLS.map((c) => q(siteVal(c[3], r[c[2]]))).join(','))].join('\r\n') + '\r\n';
+}
+
+// (904) أرقام المسودة اللي المدير أكّدها (pay_submit.figs) × خانات النموذج على الموقع بعد «احتساب» — نفس خريطة _pay_site_figs في 904. رقم ناقص على الموقع ⇒ فرق
+export const SUBMIT_FIGS = { n: 'A_EMP_TOT', basic: 'A_TOT_PAID_SALARY', tax: 'A_EMP_TAXES_DUE', soc: 'A_EMP_SOC_INS', work: 'A_EMP_WORK_INS', mar: 'A_EMP_MAR_INS', hea: 'A_EMP_HEA_INS' };
+export function submitCompare(figs, main) {
+  const F = figs && typeof figs === 'object' ? figs : {}, need = ['n', 'basic', 'tax'].filter((k) => typeof F[k] !== 'number');
+  return [...need.map((k) => ({ k, want: null, site: null, ok: false })), ...Object.keys(F).map((k) => { const s = main && SUBMIT_FIGS[k] ? main[SUBMIT_FIGS[k]] : undefined; return { k, want: F[k], site: typeof s === 'number' ? s : null, ok: typeof s === 'number' && typeof F[k] === 'number' && Math.abs(s - F[k]) < 0.005 }; })];
+}
+
+// (904 · مراجعة 2) صف بصف: الموظف بالرقم القومي أو الجواز، ثم الأساسي وكل خانة رفعناها وليها عمود في موديل الموقع ⇒ {n, bad:[المسلسلات], cols:[أكواد الأعمدة]} — من غير أي اسم أو رقم
+const blank = (v) => /^[0\s./-]*$/.test(String(v == null ? '' : v)), fold = (v) => normAr(digits(v)).toUpperCase().replace(/^0+(?=\d+$)/, '');
+function sameCell(k, t, a, b) {
+  if (t === 'n' || t === 'i') { const x = blank(a) ? 0 : Number(siteVal('n', a)), y = blank(b) ? 0 : Number(siteVal('n', b)); return Number.isFinite(x) && Number.isFinite(y) && Math.abs(x - y) < 0.005; }
+  if (t === 'd') { const D = (v) => { const s = String(v == null ? '' : v), m = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(s), j = /^\/Date\((-?\d+)/.exec(s); return siteVal('d', m ? m[1] + '/' + m[2] + '/' + m[3] : j ? new Date(Number(j[1])).toISOString() : s).slice(0, 8); }; return D(a) === D(b); }
+  const V = (v) => fold(k === 'ei120' ? wivesVal(String(v == null ? '' : v).trim()) : siteVal(t, v)); return V(a) === V(b);
+}
+// أعمدة الموقع بيحسبها بنفسه ⇒ مسموح تبقى فاضية عندنا ومليانة على الموقع. أي عمود تاني كده ⇒ وقف باسمه (unk). المصدر (التفاصيل والأعداد في docs/eta_payroll_map.md §7):
+//  (أ) «نموذج القطاع الخاص 2026» الرسمي — رسالة العمود: «يتم احتسابه تلقائياً من النظام» / «ذاتي الملء» · (ب) ملف رفع حقيقي 9/2026 والخانة فاضية × ملف «البيانات المحفوظة» لنفس الشهر ومليانة
+//  (ج) إقرارات مقدَّمة مقروءة من الموقع نفسه بالأكواد: TC515 = TC530 وTC535 = TC515 − TC540 في كل الصفوف اللي عليها ضريبة. عناوين الموقع لآخر الأعمدة غير ملف المالك (END705 = صافي الأجر · CLD805 = حصة الشركة في التأمينات)
+//  مش هنا رغم إن القالب الرسمي كاتب «يتم احتسابه تلقائياً»: EI110 الأجر التأميني — المالك 26/12: بيتكتب يدوي لكل موظف (docs/eta_payroll_map.md §6)
+//  مش هنا لأن حالتها مش معروفة: DAE410 · DAE445 · TC520/525/550/555/560/565 · CLD810 · NAD665 (المبالغ المحولة فعلياً: القالب بيقول «يقبل عملة فقط»)
+export const SITE_CALC = ['EI005', 'DTE295', 'DAE405', 'DAE415', 'DAE420', 'DAE430', 'DAE435', 'DAE440', 'DAE470', 'DAE475', 'TC505', 'TC510', 'TC530', 'TC540', 'TC545', 'END705', 'CLD805', 'CLD815', 'CLD820',   // (أ)
+  'NAD610',   // (ب) + (ج)
+  'TC515', 'TC535'];   // (ج)
+const colName = (s) => String(s).replace(/[^A-Za-z0-9_]/g, '').slice(0, 30) || '?';
+// extra: أعمدة تانية تتفحص غير الأكواد المعروفة (أعمدة جدول الشاشة · true = كل خانات الصف، لجسم الطلب)
+export function rowDiff(ours, rows, map = {}, extra = []) {
+  const O = Array.isArray(ours) ? ours : [], L = Array.isArray(rows) ? rows : [], bad = new Set(), cols = new Set(), unk = new Set(), F = [];
+  for (const [c, , k, t] of SITE_COLS) { if (c === 'EI005') continue; const p = L.some((r) => r && c in r) ? c : map[k]; if (p) F.push([k, t, p, c]); }
+  for (const [k, p] of Object.entries(map)) if (!F.some((f) => f[0] === k)) F.push([k, TEXT_KEYS.includes(k) ? 't' : 'n', p, p]);
+  const at = (k) => (F.find((f) => f[0] === k) || [])[2], id = (o, n, p) => { const a = siteVal('nid', o[n]), b = fold(o[p]); return a && !blank(a) ? 'N' + a : b && !blank(b) ? 'P' + b : ''; }, S = new Map();
+  if (!at('nid') || !at('basic')) return { n: O.length || 1, bad: [], cols: [at('nid') ? 'DTE160' : 'EI025'], unk: [] };
+  L.forEach((r, i) => { const k = id(r || {}, at('nid'), at('ei026')); if (!k) { bad.add(i + 1); cols.add('EI025'); } else S.set(k, [...(S.get(k) || []), i]); });
+  O.forEach((o, i) => { const q = S.get(id(o, 'nid', 'ei026')); if (!q || !q.length) { bad.add(i + 1); cols.add('EI025'); return; } const r = L[q.shift()];
+    for (const [k, t, p, c] of F) { if (k !== 'basic' && (o[k] == null || String(o[k]).trim() === '')) continue; if (!sameCell(k, t, o[k], r[p])) { bad.add(i + 1); cols.add(c); } }
+    const U = new Map(F.map((f) => [f[2], f])); for (const p of Object.keys(r)) { if (!(CODE_RX.test(p) || U.has(p) || extra === true || extra.includes(p)) || SITE_CALC.includes(p) || p === 'EI005') continue; const f = U.get(p); if (f && o[f[0]] != null && String(o[f[0]]).trim() !== '') continue; if (!blank(r[p] && typeof r[p] === 'object' ? 'x' : r[p])) { bad.add(i + 1); unk.add(colName(p)); } } });
+  for (const q of S.values()) for (const i of q) { bad.add(i + 1); cols.add('EI025'); }
+  return { n: bad.size, bad: [...bad].sort((a, b) => a - b).slice(0, 200), cols: [...cols].slice(0, 20), unk: [...unk].slice(0, 20) };
+}
+// (904 · مراجعة 2) جسم طلب التقديم نفسه (FormData) ⇒ '' = زي اللي المدير أكّده بالظبط، وإلا السبب (أكواد بس). أي خانة ما بتتقريش ⇒ سبب
+export function fdItems(txt) { let a; try { a = JSON.parse(txt); } catch { return null; } if (!Array.isArray(a) || !a.length) return null; const uc = (o) => Object.fromEntries(Object.entries(o || {}).map(([k, v]) => [k.toUpperCase(), v])), out = [];
+  for (const x of a.map(uc)) { if (!Array.isArray(x.DATA)) return null; const o = {}; for (const d of x.DATA.map(uc)) { const k = String(d.FIELDNAME || ''); if (!k || (k in o && String(o[k]) !== String(d.FIELDVALUE))) return null; o[k] = d.FIELDVALUE; } out.push({ form: String(x.FORMID || ''), tab: String(x.TABLEFORM || ''), o }); }
+  return out; }
+export function bodyMain(items, form) { const m = {}; let n = 0; for (const x of items) if (x.form === form && !x.tab) { n++; for (const [k, v] of Object.entries(x.o)) { if (k in m && String(m[k]) !== String(v)) return null; m[k] = v; } } return n ? m : null; }
+export const numMain = (m) => Object.fromEntries(Object.entries(m || {}).filter(([, v]) => /^\s*-?[\d,]+(\.\d+)?\s*$/.test(String(v))).map(([k, v]) => [k, Number(String(v).replace(/,/g, ''))]));
+const badOf = (C) => { const L = C.filter((x) => !x.ok).map((x) => x.k); return L.length ? 'figs:' + L.slice(0, 4).join(',') : ''; };
+// table = جدول الموظفين المعروف (موديل الشاشة من غير Model). أي جدول تاني في الجسم ⇒ table:<الاسم>
+const oddTable = (it, known) => { const x = it.find((y) => !known(y)); return x ? 'table:' + colName(x.form + (x.tab ? '_' + x.tab : '')) : ''; };
+export function payBodyDiff({ figs, rin, emps, map, table }, fd) {
+  const it = fdItems(fd); if (!it) return 'unreadable'; const m = bodyMain(it, PAY_FORM.form); if (!m) return 'main'; if (!rin || digits(m.A_004_TAX_REGNUM == null ? '' : m.A_004_TAX_REGNUM).replace(/\D/g, '') !== String(rin)) return 'rin';
+  const tb = String(table || ''), isEmp = (x) => !!tb && x.form === tb && tb !== PAY_FORM.form, od = oddTable(it, (x) => isEmp(x) || (x.form === PAY_FORM.form && !x.tab)); if (od) return od;
+  const f = badOf(submitCompare(figs, numMain(m))); if (f) return f; const E = it.filter(isEmp).map((x) => x.o);
+  if (E.length !== figs.n || E.length !== (emps || []).length) return 'rows:' + E.length; const D = rowDiff(emps, E, map, true); return D.n ? 'emp:' + D.n + ':' + [...D.unk, ...D.cols].slice(0, 6).join(',') : '';
+}
+// جداول نموذج ق.م المعروفة (PORTAL_MAP.md — من الموقع الحقيقي)
+const VAT_TABS = ['ZVTF1_SALES', 'ZVTF1_PURCHASES', ...['SALES', 'INPUT', 'TSUM1', 'TTADDVAL', 'VAT', 'VIN', 'TSUM2', 'DOC'].map((x) => 'VTF3T_FORM10_' + x)];
+export function vatBodyDiff({ figs, rin, stat }, fd) {   // stat = sheetStat بتاع المشغّل (نفس حساب المراجعة قبل الضغطة)
+  const it = fdItems(fd); if (!it) return 'unreadable'; const m = bodyMain(it, 'VTF3'); if (!m) return 'main'; const od = oddTable(it, (x) => (x.form === 'VTF3' && !x.tab) || VAT_TABS.includes(x.tab || x.form)); if (od) return od;
+  const tin = Object.keys(m).filter((k) => /_TIN$|TAX_REGNUM$/.test(k)).map((k) => digits(m[k] == null ? '' : m[k]).replace(/\D/g, '')).filter(Boolean); if (!rin || !tin.length || tin.some((x) => x !== String(rin))) return 'rin';
+  const R = (id) => stat(it.filter((x) => (x.tab || x.form) === id).map((x) => x.o)); return badOf(vatSubmitCompare(figs, numMain(m), { s: R('ZVTF1_SALES'), p: R('ZVTF1_PURCHASES') }));
+}
+
+// ═════════ (904) أرقام إقرار ق.م قبل التقديم: كل خانة رقمية في النموذج الرئيسي (من غير بيانات الموقّع/التعريف) + صفوف وفواتير وصافي وضريبة كل شيت ═════════
+export const VAT_SKIP = 'SIG|TAXP|TIN|REGNUM|NID|PID|PHON|TEL|ZIP|POST|STAT|PERIOD';   // نفس النص في 904_tax_drafts_submit.sql (_vat_site_figs) — الاختبار بيقارنهم
+const VAT_SKIP_RX = new RegExp(VAT_SKIP, 'i'), numv = (v) => typeof v === 'number' && Number.isFinite(v);
+export const VAT_ROWF = ['rows', 'inv', 'net', 'tax'];
+export function vatSubmitCompare(figs, main, stats) {   // ⇒ [{k, want, site, ok}] — في الاتجاهين: خانة ظهرت على الموقع ومش في المؤكَّد ⇒ اختلاف (إلا لو صفر)
+  const F = figs && typeof figs === 'object' ? figs : {}, M = F.main && typeof F.main === 'object' ? F.main : null, S = main && typeof main === 'object' ? main : {}, out = [], near = (a, b) => Math.abs(a - b) < 0.005;
+  for (const s of ['s', 'p']) for (const f of VAT_ROWF) { const w = F[s] && F[s][f], x = stats && stats[s] && stats[s][f]; out.push({ k: s + '.' + f, want: numv(w) ? w : null, site: numv(x) ? x : null, ok: numv(w) && numv(x) && near(w, x) }); }
+  if (!M) { out.push({ k: 'main', want: null, site: null, ok: false }); return out; }
+  for (const k of [...new Set([...Object.keys(M), ...Object.keys(S).filter((k) => numv(S[k]) && !VAT_SKIP_RX.test(k))])].sort()) { const w = numv(M[k]) ? M[k] : null, x = numv(S[k]) ? S[k] : null; out.push({ k, want: w, site: x, ok: near(w || 0, x || 0) && !(k in M && w === null) }); }
+  return out;
+}
+
+// ═════════ (904) «عرض الرسائل»: تجميع رسايل الموقع بالنص من غير رقم المسلسل + الحكم قبل الضغط ═════════
+//  المصدر: MessageData بتاع آخر «احتساب»/«التحقق» = نفس القايمة اللي زرار الرسايل بيعرضها (_populateErrorButtonList)، والرقم على الزرار للمقارنة.
+//  E ⇒ وقف دايماً · النص المعروف (إبلاغ التأمينات) ⇒ عادي · أي نوع تاني ⇒ وقف لحد ما المدير يأكّد نفس الأنواع بالظبط للمحاولة دي بس.
+export const MSG_CAP = 100;   // المالك 28/12: 300 موظف والزرار عليه 100 بالظبط ⇒ غالباً القايمة مقصوصة
+export const MSG_KNOWN = { pay: ['برجاء العلم بأنه يستوجب إبلاغ الهيئة القومية للتأمين الاجتماعي للمسلسل: #'], vat: [] };
+const SER_RX = /(مسلسل|فاتورة رقم|فاتوره رقم|سطر رقم|صف رقم|السطر|الصف)(\s*:?\s*)(\d{1,6})(?!\d)/g;
+export const msgKey = (ty, t) => createHash('md5').update(ty + '|' + normText(t).replace(/\s*:\s*/g, ': ')).digest('hex').slice(0, 12);
+export function groupMsgs(list, scrub = (x) => String(x == null ? '' : x)) {   // [{MESSAGETEXT, MESSAGETYPE, LINE_NO…}] ⇒ [{k, ty, t, n, s:[المسلسلات]}]
+  const G = new Map();
+  for (const m0 of Array.isArray(list) ? list : []) { const m = {}; for (const k of Object.keys(m0 || {})) m[k.toUpperCase()] = m0[k];
+    const ty0 = String(m.MESSAGETYPE || m.TYPE || '').trim().toUpperCase(), ty = /^[WIS]$/.test(ty0) ? ty0 : 'E'; let s = '';   // نوع فاضي/مش معروف ⇒ خطأ (وقف)
+    const t = (scrub(m.MESSAGETEXT || m.MESSAGE || m.TEXT) || '(رسالة من غير نص)').replace(/…\d{1,4}/g, '#').replace(SER_RX, (_, a, b, d) => { s = s || d; return a + b + '#'; }).slice(0, 200), k = msgKey(ty, t);
+    if (!s) { const l = String(m.LINE_NO || m.LINENO || '').trim(); if (/^\d{1,6}$/.test(l) && Number(l)) s = String(Number(l)); }
+    const g = G.get(k) || { k, ty, t, n: 0, s: [] }; g.n++; if (s && g.s.length < 300 && !g.s.includes(s)) g.s.push(s); G.set(k, g); }
+  return [...G.values()].sort((a, b) => 'EWIS'.indexOf(a.ty) - 'EWIS'.indexOf(b.ty) || b.n - a.n);
+}
+const KNOWN_K = (kind) => new Set((MSG_KNOWN[kind] || []).flatMap((t) => ['W', 'I', 'S'].map((ty) => msgKey(ty, t))));
+// list = null ⇒ ما اتقرتش · shown = الرقم على زرار الرسايل (null لو مش ظاهر) · ack = مفاتيح الأنواع اللي المدير أكّدها للمحاولة دي
+//  partial = القايمة ما اتأكدش إنها كاملة (العدّاد مش رقم، أو «المزيد» لسه ظاهر) ⇒ مقصوصة. والعدّاد لو رقم لازم يساوي العدد بالظبط
+export function judgeMsgs({ kind, list, shown = null, partial = false, ack = [], scrub } = {}) {
+  if (!Array.isArray(list)) return { ok: false, why: 'unreadable', n: null, shown, cut: false, groups: [], need: [] };
+  const all = groupMsgs(list, scrub), K = KNOWN_K(kind), A = new Set(ack || []), cut = !!partial || list.length === MSG_CAP || (numv(shown) && shown !== list.length) || all.length > 40;
+  const groups = all.slice(0, 40).map((g) => (K.has(g.k) ? { ...g, known: true } : g)), err = groups.filter((g) => g.ty === 'E').length;
+  const need = [...groups.filter((g) => g.ty !== 'E' && !g.known).map((g) => g.k), ...(cut ? ['cut'] : [])], left = need.filter((k) => !A.has(k));
+  return { ok: !err && !left.length, why: err ? 'errors' : left.length ? 'warn' : '', n: list.length, shown, cut, groups, need, left };
 }

@@ -532,15 +532,25 @@ const iso = (ms: number) => new Date(ms).toISOString().slice(0, 19);   // UTC م
 // (V4.906 · eipsel906) قراءة فترة تاريخ إصدار محددة بس (زرار «🔄 تحديث حالة البوابة» في تجهيز فواتير العمرة) — نفس بحث المزامنة (قراءة بس)،
 //   الفواتير المصدرة بس، من غير ما المؤشر أو الاستكمال يتحركوا ومن غير أكواد/تمريرة عميقة · hint.win = {from:'YYYY-MM-DD', to:'YYYY-MM-DD'} · أقصى مدى WIN_MAX_DAYS
 export const WIN_MAX_DAYS = 400;
-export function winOf(h: any): { from: number; to: number } | null {
+export type Win = { from: number; to: number; yr?: boolean };
+export function winOf(h: any): Win | null {
   const w = h && typeof h === 'object' ? h.win : null; if (!w || typeof w !== 'object') return null;
   const re = /^\d{4}-\d{2}-\d{2}$/; if (!re.test(String(w.from || '')) || !re.test(String(w.to || ''))) return null;
   const f = Date.parse(w.from + 'T00:00:00Z'), t = Date.parse(w.to + 'T00:00:00Z') + 86400000;
   if (!isFinite(f) || !isFinite(t) || t <= f || t - f > WIN_MAX_DAYS * 86400000 || f < Date.parse('2020-01-01T00:00:00Z')) return null;
-  return { from: f - 2 * 3600000, to: t };   // التوقيت: البوابة بتوقيت مصر (+2)
+  return { from: f - 2 * 3600000, to: t, ...(w.yr ? { yr: true } : {}) };   // (906) yr = «تنزيل سنة أقدم» (بتتقص بفترة التنزيل)؛ تحديث الحالة اليدوي من غير yr ⇒ أي تاريخ · التوقيت: البوابة بتوقيت مصر (+2)
 }
-export async function syncAll(ctx: Ctx, E: any, cred: any, S: Session, only?: string[], pre = '', win: { from: number; to: number } | null = null) {
-  const N: any = {}, errs: string[] = []; let more = false;
+// (906) فترة التنزيل: السنة الحالية والسابقة بس (cred.win_from من القاعدة) — فترة أقدم بتتقرا بس لو المستخدم فتحها مؤقتاً للشركة (cred.win_tmp). القاعدة القديمة ما بترجّعش win_from ⇒ من غير قص
+export function winFloor(cred: any): number { const f = Date.parse(String(cred?.win_from || '') + 'T00:00:00Z'); return isFinite(f) ? f - 2 * 3600000 : 0; }
+export function winClamp(win: Win, cred: any, rin: string): Win | null {
+  const fl = winFloor(cred); if (!win.yr || !fl || win.from >= fl) return win;
+  const y1 = new Date(fl + 2 * 3600000).getUTCFullYear(), jan = (y: number) => Date.UTC(y, 0, 1) - 2 * 3600000;
+  for (const t of Array.isArray(cred.win_tmp) ? cred.win_tmp : []) { const y = Number(t?.y); if (String(t?.rin || '') === rin && y < y1 && win.from >= jan(y) && (win.to <= jan(y + 1) + 2 * 3600000 || y + 1 === y1)) return win; }
+  return win.to - 2 * 3600000 > fl ? { ...win, from: fl } : null;
+}
+export async function syncAll(ctx: Ctx, E: any, cred: any, S: Session, only?: string[], pre = '', win: Win | null = null): Promise<any> {
+  const N: any = {}, errs: string[] = []; let more = false, clamped = false, next = ''; const floor = winFloor(cred), win0 = win;
+  if (win) { win = winClamp(win, cred, pre ? pre.slice(0, -1) : String(flowOf(cred).taxpayer_rin || '')); if (!win) return { N: { iss: { new: 0, upd: 0, same: 0, read: 0, old: true } }, errs, more, old: true, login: true }; clamped = win.from !== win0!.from; }   // (906) الفترة كلها أقدم من فترة التنزيل
   const ing = async (kind: 'doc' | 'code', key: string, rows: any[]) => {
     const B = rows.some((x: any) => x.doc_json) ? 40 : 200;   // (V4.885) الدفعة أصغر لما فيها المستند كامل
     for (let i = 0; i < rows.length; i += B) {
@@ -564,13 +574,16 @@ export async function syncAll(ctx: Ctx, E: any, cred: any, S: Session, only?: st
     const ovl = byIssue && kind === 'inv' ? SEARCH.issueOverlapDays : SEARCH.overlapDays;   // تاريخ الإصدار ممكن يسبق الإرسال بأيام
     let from = isFinite(cur) ? cur - ovl * DAY : Date.parse(String(cred.since) + 'T00:00:00Z') - 2 * 3600000 - (byIssue && kind === 'inv' ? ovl * DAY : 0);
     // (V4.885) استكمال من «تاريخ البداية» في الإعدادات: لو المؤشر موجود بس الفترة من since لسه ما اتقرتش (أو since اتغير) ⇒ نبدأ منها ونمشي لقدّام. التقدم في <rin>:<key>_bf = "since|to" أو "since|done"
+    // (906) العلامة بتتكتب ببداية القراءة الفعلية (eff = الأحدث من since وبداية الفترة) ⇒ لو الفترة اتوقفت أو بقت أقدم، eff أقدم من العلامة ⇒ الاستكمال يشتغل تاني
+    const wf = floor ? String(cred.win_from).slice(0, 10) : '', eff = cred.since ? (wf > String(cred.since) ? wf : String(cred.since)) : '';
     const bfK = pre + key + '_bf', bfV = String(cred.cursor?.[bfK] || ''), bfS = bfV.split('|');
     let bf = false;
+    if (from < floor) { from = floor; clamped = clamped || (!win && kind === 'inv' && eff > String(cred.since)); }   // (906) التنبيه للفواتير بس ولو فعلاً فيه فترة مطلوبة اتقصت: شركة من غير إيصالات (404/403) عمرها ما بتحفظ مؤشر ⇒ كانت بتنبّه مع كل مزامنة
     if (win) from = win.from;   // (V4.906)
-    else if (byIssue && kind === 'inv' && isFinite(cur) && cred.since && !(bfS[0] === String(cred.since) && bfS[1] === 'done')) {
-      const bfFrom = bfS[0] === String(cred.since) && isFinite(Date.parse(bfS[1])) ? Date.parse(bfS[1]) : Date.parse(String(cred.since) + 'T00:00:00Z') - 2 * 3600000;
-      if (isFinite(bfFrom) && bfFrom < from) { from = bfFrom; bf = true; }
-      else await ctx.rpc('einv_mark', { p: { cursor: { [bfK]: String(cred.since) + '|done' } } });
+    else if (byIssue && kind === 'inv' && isFinite(cur) && eff && !(bfS[1] === 'done' && bfS[0] <= eff)) {
+      const bfFrom = bfS[0] === eff && isFinite(Date.parse(bfS[1])) ? Date.parse(bfS[1]) : Date.parse(eff + 'T00:00:00Z') - 2 * 3600000;
+      if (isFinite(bfFrom) && bfFrom < from) { from = bfFrom; bf = true; clamped = clamped || eff > String(cred.since); }
+      else await ctx.rpc('einv_mark', { p: { cursor: { [bfK]: eff + '|done' } } });
     }
     let done = true; const endMs = win ? Math.min(nowMs, win.to) : nowMs;
     while (from < endMs) {
@@ -587,7 +600,7 @@ export async function syncAll(ctx: Ctx, E: any, cred: any, S: Session, only?: st
           ? { [SEARCH.docFrom]: iso(from), [SEARCH.docTo]: iso(to), [SEARCH.docDir]: dir === 'i' ? SEARCH.dirIss : SEARCH.dirRec, pageSize: SEARCH.page, ...(tokn ? { continuationToken: tokn } : {}) }
           : { [SEARCH.rcptFrom]: iso(from), [SEARCH.rcptTo]: iso(to), [SEARCH.rcptDir]: dir === 'i' ? SEARCH.rcptIss : SEARCH.rcptRec, [SEARCH.rcptPage]: SEARCH.page, ...(tokn ? { [SEARCH.rcptTok]: tokn } : {}) };
         const r = await S.get(kind === 'inv' ? '/api/v1.0/documents/search' : '/api/v1/receipts/search', q);
-        if (r.st === -2) return { N, errs, more, login: false };
+        if (r.st === -2) return { N, errs, more, ...(clamped ? { clamped } : {}), login: false };
         if (kind === 'rcpt' && (r.st === 404 || r.st === 403)) { na = true; break; }   // الشركة مش على منظومة الإيصال ⇒ مش خطأ
         if (r.st !== 200) { errs.push(key + ' ' + r.st); ok = false; break; }
         const rs = rowsOf(r.j); for (const d of rs) { const n: any = normDoc(d, kind, dir); if (byIssue && kind === 'inv' && keepJson) { const j = docJsonOf(d); if (j) n.doc_json = j; } if (byIssue && kind === 'inv') n.dir = dirOf(d, ownSet); if (n.uuid) rows.push(n); }
@@ -611,9 +624,10 @@ export async function syncAll(ctx: Ctx, E: any, cred: any, S: Session, only?: st
       } else if (put.length) await ing('doc', key, put);
       if (na) { N[key].na = true; break; }
       if (!ok) { done = false; more = more || S.left() < 20000; break; }
-      if (!win) await ctx.rpc('einv_mark', { p: { cursor: { [pre + key]: iso(to) + 'Z', ...(bf ? { [bfK]: String(cred.since) + '|' + (to >= nowMs ? 'done' : iso(to) + 'Z') } : {}) } } });   // النافذة اتقرت كاملة ⇒ المؤشر يتقدم
+      if (!win) await ctx.rpc('einv_mark', { p: { cursor: { [pre + key]: iso(to) + 'Z', ...(bf ? { [bfK]: eff + '|' + (to >= nowMs ? 'done' : iso(to) + 'Z') } : {}) } } });   // النافذة اتقرت كاملة ⇒ المؤشر يتقدم
       from = to;
     }
+    if (win && !done) next = new Date(from + 2 * 3600000).toISOString().slice(0, 10);   // (906) اللي وقف عنده ⇒ الواجهة تكمّل منه بدل ما تبدأ من الأول
     if (more) break;   // الوقت/النداءات خلصت ⇒ الباقي في التشغيلة الجاية (خطأ في نوع ⇒ نكمّل الأنواع التانية)
   }
   // أكواد الأصناف المسجلة للشركة (EGS) — قراءة بس
@@ -622,7 +636,7 @@ export async function syncAll(ctx: Ctx, E: any, cred: any, S: Session, only?: st
     const rows: any[] = []; let pg = 1, total = 1, ok = true; const crin = /^\d{9}:$/.test(pre) ? pre.slice(0, 9) : '';
     do {
       const r = await S.get('/api/v1.0/codetypes/requests/my', { PageSize: SEARCH.codePage, PageNumber: pg });
-      if (r.st === -2) return { N, errs, more, login: false };
+      if (r.st === -2) return { N, errs, more, ...(clamped ? { clamped } : {}), login: false };
       if (r.st !== 200) { errs.push('code ' + r.st); ok = false; break; }
       for (const c of rowsOf(r.j)) { const n = normCode(c); if (n.item_code) rows.push(crin ? { ...n, rin: crin } : n); }
       total = Number(r.j?.metadata?.totalPages ?? r.j?.totalPages ?? 1) || 1; pg++;
@@ -631,7 +645,7 @@ export async function syncAll(ctx: Ctx, E: any, cred: any, S: Session, only?: st
     if (rows.length) await ing('code', 'code', rows);
     if (ok) await ctx.rpc('einv_mark', { p: { cursor: { [pre + 'code']: iso(ctx.now()) + 'Z' } } });
   }
-  return { N, errs, more, login: true };
+  return { N, errs, more, ...(clamped ? { clamped } : {}), ...(next ? { next } : {}), login: true };
 }
 
 // ══ (651) التمريرة العميقة: تفاصيل المستند الكاملة (details) ⇒ doc_json.full — كل حقول البوابة (العناوين، أمر الشراء/البيع، وصف البند والكود الداخلي، الدفع، التسليم…) ══
@@ -740,6 +754,7 @@ export async function runSync(ctx: Ctx, mode: string, who: string, hint: any = {
   catch (e) { R = { N: {}, errs: [String((e as Error)?.message || e).slice(0, 120)], more: false, login: true }; }
   if (!win && R.login && !R.more && !S.failed && fullOn(Array.isArray(hint?.only) ? hint.only : undefined)) {   // (651) التمريرة العميقة بالباقي من الوقت/النداءات
     const rin = String(flowOf(cred).taxpayer_rin || '') || rinsOf(S.s?.at || '')[0] || '';
+    if (S.bff && /^\d{9}$/.test(rin) && (await tpDue(ctx, [rin])).has(rin)) await tpAuto(ctx, S, rin);   // (910)
     try { const D = await deepPass(ctx, S, cred, rin); R.N.full = D.F; R.more = D.more; } catch (e) { R.N.full = { err: 0, x: String((e as Error)?.message || e).slice(0, 80) }; }
   }
   await finishLogin(ctx, S, who);
@@ -748,8 +763,8 @@ export async function runSync(ctx: Ctx, mode: string, who: string, hint: any = {
     const tp = S.s?.at ? taxpayerOf(jwtClaims(S.s.at)) : {};
     await ctx.rpc('einv_mark', { p: { st: 'ok', alert: null, ...(Object.keys(tp).length ? { taxpayer: tp } : {}) } });
   }
-  await ctx.rpc('einv_run_end', { p_id: id, p_ok: ok, p_n: { ...R.N, more: R.more, calls: S.calls, ...(win ? { win: [hint.win.from, hint.win.to] } : {}) }, p_err: S.failed ? (S.failed.stop || S.failed.err) : R.errs.join(' · ').slice(0, 300), p_ms: ctx.now() - t0 });
-  return { ok, n: R.N, more: R.more, calls: S.calls, ...(win ? { win: true } : {}), err: S.failed ? (S.failed.stop || S.failed.err) : (R.errs[0] || ''), msg: S.failed?.stop ? STOP_MSG[S.failed.stop] : undefined };
+  await ctx.rpc('einv_run_end', { p_id: id, p_ok: ok, p_n: { ...R.N, more: R.more, calls: S.calls, ...cutOf(R), ...(win ? { win: [hint.win.from, hint.win.to] } : {}) }, p_err: S.failed ? (S.failed.stop || S.failed.err) : R.errs.join(' · ').slice(0, 300), p_ms: ctx.now() - t0 });
+  return { ok, n: R.N, more: R.more, calls: S.calls, ...cutOf(R), ...(win ? { win: true } : {}), err: S.failed ? (S.failed.stop || S.failed.err) : (R.errs[0] || ''), msg: S.failed?.stop ? STOP_MSG[S.failed.stop] : undefined };
 }
 
 // تفاصيل/PDF وقت الطلب (مش بتتخزن) — بنفس الجلسة المحفوظة (لو مقفولة ⇒ رفض من einv_cred)
@@ -781,7 +796,8 @@ export async function runDoc(ctx: Ctx, what: 'details' | 'pdf', uuid: string, wh
 }
 
 // ══ (646) التشغيلات في وضع الشركات ══
-const addN = (agg: any, N: any) => { for (const [k, v] of Object.entries(N || {}) as [string, any][]) { const a = agg[k] = agg[k] || { new: 0, upd: 0, same: 0, read: 0 }; for (const f of ['new', 'upd', 'same', 'read']) a[f] += Number(v?.[f]) || 0; } };
+const addN = (agg: any, N: any) => { for (const [k, v] of Object.entries(N || {}) as [string, any][]) { const a = agg[k] = agg[k] || { new: 0, upd: 0, same: 0, read: 0 }; for (const f of ['new', 'upd', 'same', 'read']) a[f] += Number(v?.[f]) || 0; if (v?.old) a.old = true; } };
+const cutOf = (R: any) => ({ ...(R.old ? { old: true } : {}), ...(R.clamped ? { clamped: true } : {}), ...(R.next ? { next: R.next } : {}) });   // (906) اتقصّ من الطلب إيه — لازم يوصل للواجهة
 
 async function runSyncMulti(ctx: Ctx, who: string, hint: any, cred: any, id: any, t0: number) {
   const E = ctx.E || ENVS[cred.env] || ENVS.prod, all = cosOf(cred), st0 = cred.co_st || {};
@@ -790,14 +806,16 @@ async function runSyncMulti(ctx: Ctx, who: string, hint: any, cred: any, id: any
   const cos = all.filter((c) => !pick || pick.includes(String(c.rin))).sort((a, b) => String(st0[a.rin]?.at || '').localeCompare(String(st0[b.rin]?.at || '')));
   const only = Array.isArray(hint?.only) ? hint.only : undefined, map = sessMapOf(cred), base = { ...cred }, win = winOf(hint);   // (V4.906)
   const N: any = {}, agg: any = {}, out: any[] = [], coSt: any = {}, errs: string[] = [];
-  let calls = 0, more = false, acct: LoginOut | null = null, flow: any = null;
+  let calls = 0, more = false, acct: LoginOut | null = null, flow: any = null; const cut: any = {};
   const deep: { co: Co; S: Session; N: any }[] = [];   // (651) الشركات اللي اتقرت كاملة ⇒ التمريرة العميقة بعد البحث بتاع الكل
+  const due = win ? new Set<string>() : await tpDue(ctx, cos.map((c) => c.rin));   // (910)
   for (const co of cos) {
     if (BUDGET_MS - (ctx.now() - t0) < 30000 || calls >= MAX_CALLS - 5) { more = true; break; }
     const S = coSession(ctx, E, base, co, map, all.length, t0, calls);
     let R: any;
     try { R = await syncAll(ctx, E, base, S, only, co.rin + ':', win); }
     catch (e) { R = { N: {}, errs: [String((e as Error)?.message || e).slice(0, 120)], more: false, login: true }; }
+    if (due.has(co.rin) && S.bff && R.login && !R.more && !S.failed) await tpAuto(ctx, S, co.rin);   // (910)
     calls = S.calls;
     if (S.changed) { if (S.s) map[co.rin] = S.s; else delete map[co.rin]; }
     const F = S.failed;
@@ -810,10 +828,10 @@ async function runSyncMulti(ctx: Ctx, who: string, hint: any, cred: any, id: any
       acct = F; coSt[co.rin] = { st: F.stop ? 'وقف الدخول: ' + F.stop : 'تعذّر الدخول (' + F.err + ')', ok: false, err: String(F.stop || F.why || F.err || '').slice(0, 300) };
       out.push({ rin: co.rin, nm: co.nm, ok: false, err: F.stop || F.err || 'login', msg: F.stop ? STOP_MSG[F.stop] : String(F.why || '').slice(0, 160) }); break;
     }
-    const okc = R.login && !R.errs.length;
+    const okc = R.login && !R.errs.length; if (R.old) cut.old = true; if (R.clamped) cut.clamped = true; if (R.next && cos.length === 1) cut.next = R.next;
     N[co.rin] = R.N; addN(agg, R.N);
     coSt[co.rin] = { st: okc ? 'ok' : 'أخطاء في القراءة', ok: okc, n: R.N, ...(okc ? {} : { err: R.errs.join(' · ').slice(0, 300) }) };
-    out.push({ rin: co.rin, nm: co.nm, ok: okc, n: R.N, ...(okc ? {} : { err: R.errs[0] || '' }) });
+    out.push({ rin: co.rin, nm: co.nm, ok: okc, n: R.N, ...cutOf(R), ...(okc ? {} : { err: R.errs[0] || '' }) });
     for (const e of R.errs) errs.push(coName(co) + ': ' + e);
     if (R.more) { more = true; break; }
     if (!win && R.login && fullOn(only)) deep.push({ co, S, N: R.N });
@@ -839,8 +857,8 @@ async function runSyncMulti(ctx: Ctx, who: string, hint: any, cred: any, id: any
   if (acct) await markFail(ctx, acct, who, extra);
   else await ctx.rpc('einv_mark', { p: { ...extra, st: ok ? 'ok' : out.length ? 'شركات فيها مشكلة: ' + out.filter((x) => !x.ok).map((x) => x.nm).join('، ').slice(0, 160) : 'مفيش شركة اتقرت', ...(ok ? { alert: null } : {}) } });
   const err = acct ? (acct.stop || acct.err || 'login') : errs.join(' · ').slice(0, 300);
-  await ctx.rpc('einv_run_end', { p_id: id, p_ok: ok, p_n: { ...agg, co: N, more, calls, ...(win ? { win: [hint.win.from, hint.win.to] } : {}) }, p_err: err, p_ms: ctx.now() - t0 });
-  return { ok, n: agg, cos: out, more, calls, ...(win ? { win: true } : {}), err: acct ? err : (errs[0] || ''), msg: acct?.stop ? STOP_MSG[acct.stop] : undefined };
+  await ctx.rpc('einv_run_end', { p_id: id, p_ok: ok, p_n: { ...agg, co: N, more, calls, ...cut, ...(win ? { win: [hint.win.from, hint.win.to] } : {}) }, p_err: err, p_ms: ctx.now() - t0 });
+  return { ok, n: agg, cos: out, more, calls, ...cut, ...(win ? { win: true } : {}), err: acct ? err : (errs[0] || ''), msg: acct?.stop ? STOP_MSG[acct.stop] : undefined };
 }
 
 async function runTestMulti(ctx: Ctx, cred: any, who: string) {
@@ -1025,6 +1043,20 @@ export async function runDraft(ctx: Ctx, id: string, who: string, co = ''): Prom
 //   جلسة الشركة (co) زي المسودة الواحدة · المسارين بالترتيب: /taxpayers/{rin}/light ⇒ /taxpayers/core/light/{rin} (من InvoPort — docs/einv_portal_api_drafts.md)
 //   الرد مختصر: الاسم + الحالة + عنوان الفرع الرئيسي (مفيش إيميل ولا تليفون). شكل غريب ⇒ أسماء المفاتيح بس في اللوج.
 export function tpPaths(rin: string) { return ['/api/v1/taxpayers/' + rin + '/light', '/api/v1/taxpayers/core/light/' + rin]; }
+export const ACT_DEF = '7911';   // (910) الافتراضي لشركات السياحة (المالك 28/12)
+// (910) بيانات شركتنا + أنشطتها مع المزامنة: مرة أول مرة وبعدها كل 30 يوم (einv_tp_due) — رفض البوابة ليها ما بيوقفش المزامنة (فشل الدخول نفسه بيظهر زي أي نداء)
+export async function tpDue(ctx: Ctx, rins: string[]): Promise<Set<string>> {
+  try { const d = rins.length ? await ctx.rpc('einv_tp_due', { p_rins: rins }) : null; return new Set(Array.isArray(d?.rins) ? d.rins.map(String) : []); } catch { return new Set(); }
+}
+const tpPut = (ctx: Ctx, rin: string, tp: any, fill: boolean) => ctx.rpc('einv_tp_put', { p: tp ? { rin, got: true, fill, nm: tp.nm, acts: tp.acts, addr: { ...tp.addr, street: tp.addr.street || tp.addr.txt, branch: tp.br, txt: undefined } } : { rin, got: false } });
+export async function tpAuto(ctx: Ctx, S: Session, rin: string) {
+  let tp: any = null;
+  try {
+    for (const p of tpPaths(rin)) { const r = await S.get(p); if (r.st < 0) break; if (r.st === 200) { tp = normTp(r.j, rin); if (tp) break; } }
+    if (tp && tp.rin !== rin) tp = null;   // رد لشركة تانية ⇒ ما يتسجلش
+    await tpPut(ctx, rin, tp, true);
+  } catch { /* المحاولة الجاية */ }
+}
 export function normTp(x: any, rin: string) {
   let z = x && typeof x === 'object' ? x : null; if (!z) return null;
   if (z.result && typeof z.result === 'object') z = Array.isArray(z.result) ? z.result[0] : z.result;
@@ -1038,13 +1070,19 @@ export function normTp(x: any, rin: string) {
   const nm = pick(z, 'nameSecondaryLang', 'nameAr', 'taxpayerNameAr', 'namePrimaryLang', 'name', 'taxpayerName', 'legalName');
   const reg = pick(z, 'registrationNumber', 'rin', 'id', 'taxRegistrationNumber') || rin;
   if (!nm) return null;   // من غير اسم ⇒ شكل مش متوقع
-  const actv = [z.taxpayerActivities, z.activities].find((b) => Array.isArray(b) && b.length) || [];
+  // (910) كل أنشطة الممول: على مستوى الشركة أو جوه الفروع (الفرع الرئيسي الأول) — من غير تكرار · ساري = من غير toDate أو تاريخه لسه ما جاش
+  const lists = [z.taxpayerActivities, z.activities, br?.taxpayerActivities, br?.activities, ...brs.map((b: any) => b?.taxpayerActivities)].filter((b) => Array.isArray(b)), acts: { c: string; n: string; on: boolean }[] = [];
+  for (const x of lists.flat()) {
+    const c = s(x?.activityTypeCode, 10); if (!/^\d{1,8}$/.test(c)) continue;
+    const on = !x.toDate || !(Date.parse(String(x.toDate)) <= Date.now()), old = acts.find((k) => k.c === c);
+    if (old) old.on = old.on || on; else if (acts.length < 40) acts.push({ c, n: pick(x, 'activityTypeNameSecondaryLang', 'activityTypeNameAr', 'activityTypeNamePrimaryLang', 'activityTypeName'), on });
+  }
   const out: any = {
     rin: /^\d{9}$/.test(reg) ? reg : rin, nm, nmEn: pick(z, 'namePrimaryLang', 'nameEn', 'taxpayerNameEn'),
     active: z.isActive === false || /inactive|suspend|موقوف|غير نشط/i.test(String(z.status ?? '')) ? false : z.isActive === true || /^active$|نشط/i.test(String(z.status ?? '')) ? true : null,
     addr: { country: pick(a, 'country', 'countryCode') || 'EG', gov: pick(a, 'governate', 'governorate', 'governateNameSecondaryLang', 'governorateNameAr', 'governateName'), city: pick(a, 'regionCity', 'city', 'regionCityNameSecondaryLang', 'cityNameAr', 'regionCityName'),
       street: pick(a, 'street', 'streetName'), bldg: pick(a, 'buildingNumber', 'building', 'buildingNo'), txt: pick(a, 'formattedAddressAr', 'formattedAddress', 'formattedAddressEn', 'addressAr', 'fullAddress') },
-    act: s(actv.find((x: any) => !x?.toDate)?.activityTypeCode ?? actv[0]?.activityTypeCode ?? '', 10),
+    act: (acts.find((x) => x.on && x.c === ACT_DEF) || acts.find((x) => x.on))?.c || '', acts, br: pick(br, 'branchNumber', 'branchID'),
   };
   if (out.addr.country.length !== 2) out.addr.country = 'EG';
   return out;
@@ -1069,6 +1107,7 @@ export async function runTaxpayer(ctx: Ctx, rin: string, who: string, co = ''): 
     if (S.failed?.co) await ctx.rpc('einv_mark', { p: { co_st: { [c.rin]: { st: 'مشكلة في الشركة', ok: false, err: S.failed.why || '' } } } });
     else if (S.failed) await markFail(ctx, S.failed, who);
   }
+  if (tp && tp.rin === rin && (all.some((x) => x.rin === rin))) { try { await tpPut(ctx, rin, tp, false); } catch { /* */ } }   // (910) شركتنا ⇒ الأنشطة تتحدث (من غير تسجيل بيانات)
   await ctx.rpc('einv_audit_add', { p_who: who, p_act: 'taxpayer', p_info: { rin, st: r?.st, n: tried, ok: !!tp, ...(c ? { co: c.rin } : {}) } });
   if (r?.st === -2 && S.failed?.co) return { status: 409, json: { ok: false, err: 'co', msg: S.failed.why } };
   if (r?.st === -2) return { status: 409, json: { ok: false, err: S.failed?.stop || S.failed?.err || 'login', msg: S.failed?.stop ? STOP_MSG[S.failed.stop] : undefined } };

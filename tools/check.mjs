@@ -26,6 +26,11 @@ if (process.argv.includes('--update')) { fs.writeFileSync(allowF, JSON.stringify
 { const m = html.match(/var VZ_MASAR_TPL19_ = ("(?:[^"\\]|\\.)*");/); if (m) { const t = JSON.parse(m[1]);
   const v = (t.match(/^\/\/ @version\s+([0-9.]+)/m) || [])[1], b = (t.match(/const BUILT = '([0-9.]+)'/) || [])[1], r = (t.match(/const VER = '([0-9.]+)'/) || [])[1];
   if (!(v && v === b && v === r)) errs.push('سكربت الموظفين (VZ_MASAR_TPL19_): @version ' + v + ' / BUILT ' + b + ' / VER ' + r + ' لازم يكونوا واحد'); } }
+// ④ (V4.991) سكربت الدخول لمواقع الضرائب: النسخة المدمجة = tools/eta/eta_login.user.js بالحرف (python3 tools/eta/embed.py) · @version = VER · ‎@sandbox DOM‎ موجود. الريبو العام مفيهوش المصدر ⇒ المقارنة بتتخطّى هناك بس
+{ const f = path.join(root, 'tools/eta/eta_login.user.js'), m = html.match(/var ETA_LOGIN_TPL_ = ("(?:[^"\\]|\\.)*");/), src = fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : null, t = m ? JSON.parse(m[1]) : null;
+  if (src !== null && src !== t) errs.push('سكربت مواقع الضرائب: النسخة المدمجة (ETA_LOGIN_TPL_) مختلفة عن المصدر — شغّل python3 tools/eta/embed.py');
+  if (t !== null) { const v = (t.match(/^\/\/ @version\s+([0-9.]+)/m) || [])[1], r = (t.match(/const VER = '([0-9.]+)'/) || [])[1]; if (!v || v !== r) errs.push('سكربت مواقع الضرائب: @version ' + v + ' ≠ VER ' + r);
+    if (!/^\/\/ @sandbox\s+DOM$/m.test(t)) errs.push('سكربت مواقع الضرائب: سطر @sandbox DOM ناقص'); } }
 const allow = fs.existsSync(allowF) ? JSON.parse(fs.readFileSync(allowF, 'utf8')) : { web: {}, gs: {} };
 for (const k of ['web', 'gs']) for (const [n, c] of Object.entries(cur[k])) if (c > ((allow[k] || {})[n] || 1)) errs.push('اسم مكرر جديد (' + (k === 'web' ? 'index_web.html' : 'ملفات .gs') + '): ' + n + ' ×' + c);
 console.log('script blocks:', blocks.length, '· gs files:', gs.length, '· errors:', errs.length);
