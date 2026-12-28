@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V4.991  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V4.992  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -16949,7 +16949,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "4.991";
+var CLIENT_APP_VERSION = "4.992";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -39874,6 +39874,7 @@ function _accRender_() {
       '<button class="btn btn-outline-secondary btn-sm py-0" style="font-size:11px;" onclick="_accAlertAction_(\'' + jsT + '\',\'read\')">👁️ مقروء</button>' : '') + '</div>';
   }
 
+  if (!isGen) main += accDiscHtml_(d, sel.key, canEdit);
   main += '<div class="border border-top-0 rounded-bottom bg-white p-3">';
 
   // بطاقات KPI للمحدد
@@ -41117,6 +41118,58 @@ function _accQuickPaySave_(btn) {
    📋 (V4.24) سجل الدفعات العامة عبر كل العملاء — عرض وفلترة بالتاريخ/العميل/المبلغ
    ============================================================ */
 // 🔔 (V4.324) تنبيهات «تغيّرت الأعداد/التسكين منذ حفظ الحساب» قابلة للتعطيل من مركز التنبيهات (زر «مراجعة التغيّرات» يبقى يدوياً)
+/* ⚠️ (V4.992) خصم الفرد المثبَّت يدوياً عدده أكبر من معتمري الرحلة (رحلة اتقسمت كارتين أو نقص عددها) ⇒ تنبيه + تصحيح بضغطة وتأكيد.
+   المحرك بيحترم البند «معدّل» ومش بيعدّ عدده تاني (Code.gs 16334) ⇒ كان بيفضل بالعدد القديم من غير أي تنبيه.
+   لو العدد الزيادة = عدد خصم رحلة تانية لنفس العميل لسه من غير سعر ⇒ «قسّم الخصم» (الإجمالي على العميل ما بيتغيّرش).
+   إيقاف: localStorage.v992_off_discchk='1' */
+function accDiscProg_(d, trip) {   // عدد أفراد بنود البرنامج (الخصم التلقائي = مجموعها)
+  return (d.items || []).filter(function (i) { return i.trip === trip && !i.isDiscount && !i.hbKey && (i.currency || 'EGP') === 'EGP' && (i.auto === 'نعم' || (i.auto === 'معدّل' && /^برنامج/.test(String(i.desc || '').trim()))); })
+    .reduce(function (s, i) { return s + (+i.count || 0); }, 0);
+}
+function accDiscRow_(d, trip) { var L = (d.items || []).filter(function (i) { return i.trip === trip && i.isDiscount && !i.isDirect && String(i.desc || '').trim() === 'خصم' && (i.currency || 'EGP') === 'EGP'; }); return L.length === 1 ? L[0] : null; }
+function accDiscChk_(d, trip) {
+  try { if (localStorage.getItem('v992_off_discchk') === '1') return null; } catch (e) {}
+  if (!d || !trip || trip === 'عام' || (((d.meta || {})[trip] || {}).mode || 'برنامج') !== 'برنامج') return null;
+  var row = (d.trips || []).filter(function (r) { return r && r.trip === trip; })[0], it = accDiscRow_(d, trip); if (!row || !it) return null;
+  var pax = (+row.adults || 0) + (+row.children || 0) + (+row.infants || 0), n = +it.count || 0, pr = +it.price || 0;
+  if (!(pax > 0) || !(pr > 0) || n <= pax) return null;
+  var to = accDiscProg_(d, trip); if (!(to > 0) || to > pax) to = pax;
+  var sib = (d.trips || []).filter(function (r) { if (!r || r.trip === trip) return false; var s = accDiscRow_(d, r.trip); return s && !(+s.price > 0) && +s.count === n - to; });
+  return { it: it, n: n, pax: pax, to: to, pr: pr, sib: sib.length === 1 ? { trip: sib[0].trip, it: accDiscRow_(d, sib[0].trip) } : null };
+}
+function accDiscHtml_(d, trip, canEdit) {
+  var x = accDiscChk_(d, trip); if (!x) return ''; var F = _accFmt_, j = _accJs_(trip), e = escapeHtml_;
+  return '<div class="px-3 py-2 small" data-discchk="1" style="background:#fff7ed;border:1.5px solid #fdba74;border-top:0;color:#7c2d12;line-height:1.8">⚠️ <b>الخصم محسوب على ' + x.n + ' فرد، والرحلة فيها ' + x.pax + ' فقط.</b> بند الخصم معدّل يدوياً فلم يتغيّر مع تغيّر عدد الرحلة.' +
+    (x.sib ? ' الزيادة (' + (x.n - x.to) + ') تساوي عدد خصم «' + e(_accTripDisplay_(x.sib.trip)) + '» الذي ما زال بلا سعر.' : '') +
+    (canEdit ? '<div class="d-flex flex-wrap gap-2 mt-1">' + (x.sib ? '<button type="button" class="btn btn-warning btn-sm py-0 fw-bold" data-d="split" onclick="accDiscFix_(\'' + j + '\',true)">🔀 تقسيم الخصم: ' + x.to + ' هنا و' + (x.n - x.to) + ' هناك</button>' : '') +
+      '<button type="button" class="btn ' + (x.sib ? 'btn-outline-secondary' : 'btn-warning fw-bold') + ' btn-sm py-0" data-d="fix" onclick="accDiscFix_(\'' + j + '\',false)">✔️ عدد الخصم ' + x.to + ' هنا فقط</button>' +
+      '<button type="button" class="btn btn-outline-secondary btn-sm py-0" onclick="_accItemModal_(\'' + j + '\',\'' + x.it.id + '\')">✏️ تعديل يدوي</button></div>' : '') + '</div>';
+}
+function accDiscSave_(it, ch) {   // نفس مسار حفظ نافذة البند (saveAccItem)
+  var cl = _accData && _accData.client, p = Object.assign({ id: it.id, client: cl, trip: it.trip, desc: it.desc, cat: 'خصم', currency: it.currency || 'EGP', count: +it.count || 0, nights: +it.nights || 0, price: +it.price || 0, company: it.company || '', notes: it.notes || '', isDirect: false }, ch);
+  return new Promise(function (ok, no) {
+    google.script.run.withSuccessHandler(function (r) {
+      if (!r || !r.success) { no(new Error((r && r.error) || 'فشل الحفظ')); return; }
+      var i = _accData && _accData.client === cl ? _accData.items.findIndex(function (z) { return z.id === it.id; }) : -1;
+      if (i > -1) { var o = _accData.items[i], b = Object.assign({}, o); _accData.items[i] = Object.assign({}, o, p, { value: r.value, isDiscount: true, auto: o.auto === 'نعم' && +o.count !== +p.count ? 'معدّل' : o.auto }); _accUndoPush_({ type: 'item', before: b, after: Object.assign({}, _accData.items[i]), label: 'تعديل بند: ' + p.desc }); }
+      ok();
+    }).withFailureHandler(function (er) { no(new Error((er && er.message) || er)); }).saveAccItem(window.authToken, p);
+  });
+}
+function accDiscFix_(trip, split) {
+  var x = accDiscChk_(_accData, trip); if (!x || !_accCan_('edit')) return; var F = _accFmt_, cl = _accData.client; if (split && !x.sib) return;
+  var a = x.n * x.pr, b = x.to * x.pr, c = (x.n - x.to) * x.pr;
+  showElegantConfirm({ icon: '⚖️', title: split ? 'تقسيم الخصم على الرحلتين' : 'تعديل عدد الخصم',
+    message: 'هذه الرحلة: ' + x.n + ' × ' + F(x.pr) + ' = ' + F(a) + ' ⇐ ' + x.to + ' × ' + F(x.pr) + ' = ' + F(b) + ' جنيه' +
+      (split ? '\n«' + _accTripDisplay_(x.sib.trip) + '»: ' + (x.n - x.to) + ' × ' + F(x.pr) + ' = ' + F(c) + ' جنيه\n\nإجمالي الخصم على العميل يبقى ' + F(a) + ' جنيه كما هو.' : '\n\nسيزيد المستحق على العميل ' + F(a - b) + ' جنيه.'),
+    buttons: [{ label: 'تأكيد التعديل', class: 'btn-warning', onClick: function () {
+      if (ACCDC_.busy) return; ACCDC_.busy = true; var first = false;
+      (split ? accDiscSave_(x.sib.it, { price: x.pr }) : Promise.resolve()).then(function () { first = !!split; return accDiscSave_(x.it, { count: x.to }); }).then(function () {
+        ACCDC_.busy = false; if (_accData && _accData.client === cl) _accRender_(); try { glKickSoon_(true); } catch (e) {} showToast('✅ تم تعديل الخصم');
+      }).catch(function (er) { ACCDC_.busy = false; if (_accData && _accData.client === cl) _accRender_(); alert((first ? '⚠️ تم تسجيل خصم «' + x.sib.trip + '» لكن لم يُعدَّل خصم هذه الرحلة، فالخصم الآن مكرر. عدّل عدد هذه الرحلة إلى ' + x.to + ' يدوياً.\nالسبب: ' : '❌ لم يتم التعديل: ') + er.message); });
+    } }, { label: 'إلغاء', class: 'btn-secondary', onClick: function () {} }] });
+}
+var ACCDC_ = { busy: false };
 function _accAlerts_(d) { return ((typeof _notifOn_ !== 'function' || _notifOn_('ui_acc_trip_changed')) && d && d.alerts) || {}; }
 // ⚠️ (V4.33) فحص عام: أي عملاء لهم رحلات تغيّرت أعدادها أو تسكينها/فنادقها منذ حفظ حساباتهم
 /* ============================================================
@@ -46628,7 +46681,7 @@ function caccSecHtml_(M, title, sub, list, g, sk) {   // sk (V4.949) مفتاح 
     h += '<tr data-trip="' + caccE_(e.key) + '" data-nete="' + e.netE + '" data-nets="' + e.netS + '" data-net="' + caccE_(e.netTxt) + '" class="' + (pk ? 'pk' : CACC.hi === e.key ? 'hi' : e.unacc ? 'ua' : '') + '">' +
       '<td><input type="checkbox" class="cacc-chk" aria-label="تحديد ' + caccE_(e.ref || e.label) + '" ' + (pk ? 'checked ' : '') + 'onchange="caccPick_(\'' + kj + '\',this.checked)"></td>' +
       '<td><button type="button" class="cacc-code num" onclick="caccDetOpen_(\'' + kj + '\')">' + caccE_(e.ref || '—') + '</button></td>' +
-      '<td>' + caccE_(e.label) + (e.label !== e.key ? ' <span style="font-size:11px;color:#4b6461">(' + caccE_(e.key) + ')</span>' : '') + (e.unacc ? ' <span class="cacc-ua">لم يُحاسب</span>' : '') + (e.np && !e.unacc ? ' <span class="cacc-ua" title="بنود بدون سعر">⚠️ ' + e.np + ' بدون سعر</span>' : '') + (M.alerts[e.key] ? ' <span class="cacc-ua" style="background:#fee2e2;color:#991b1b">⚠️ تغيّرت</span>' : '') + '</td>' +
+      '<td>' + caccE_(e.label) + (e.label !== e.key ? ' <span style="font-size:11px;color:#4b6461">(' + caccE_(e.key) + ')</span>' : '') + (e.unacc ? ' <span class="cacc-ua">لم يُحاسب</span>' : '') + (e.np && !e.unacc ? ' <span class="cacc-ua" title="بنود بدون سعر">⚠️ ' + e.np + ' بدون سعر</span>' : '') + (M.alerts[e.key] ? ' <span class="cacc-ua" style="background:#fee2e2;color:#991b1b">⚠️ تغيّرت</span>' : '') + (accDiscChk_(M.d, e.key) ? ' <span class="cacc-ua" style="background:#ffedd5;color:#9a3412" title="عدد الخصم أكبر من عدد معتمري الرحلة">⚠️ راجع الخصم</span>' : '') + '</td>' +
       '<td class="num">' + caccSdCell_(e, M.d) + '</td><td class="num">' + e.pax + '</td>' +   // (V4.962 · umr962)
       '<td class="num">' + (e.unacc ? '—' : caccTwo_(e.dueE, e.dueS, hs)) + '</td>' +
       '<td class="num">' + caccTwo_(e.paidE, e.paidS, hs) + (e.g && (Math.abs(e.paidE - e.ownE) > 0.5 || Math.abs(e.paidS - e.ownS) > 0.5) ? '<div class="cacc-sub" style="color:#5b21b6">من المجموعة</div>' : '') + '</td>' +
@@ -47111,8 +47164,8 @@ function caccDetHead_() {
     var p = [];
     if (t.makkahHotel) p.push('مكة: ' + caccE_(t.makkahHotel) + (t.makkahNights ? ' <span class="num">' + caccE_(t.makkahNights) + '</span> ليالي' : ''));
     if (t.madinahHotel) p.push('المدينة: ' + caccE_(t.madinahHotel) + (t.madinahNights ? ' <span class="num">' + caccE_(t.madinahNights) + '</span> ليالي' : ''));
-    if (t.agent) p.push('الوكيل: ' + caccE_(t.agent));
-    line = p.length ? 'من شاشة الرحلات: ' + p.join(' · ') : '';
+    if (caccTsOn_()) { if (t.agent) p.unshift('الوكيل: <b>' + caccE_(t.agent) + '</b>'); if (t.company) p.unshift('الشركة المصرية: <b>' + caccE_(t.company) + '</b>'); } else if (t.agent) p.push('الوكيل: ' + caccE_(t.agent));
+    line = p.length ? (caccTsOn_() ? '' : 'من شاشة الرحلات: ') + p.join(' · ') : '';
   }
   var canTrip = typeof hasPermission === 'function' && (hasPermission('admin') || hasPermission('trips.view') || hasPermission('TRIPS'));
   inf.innerHTML = '<span' + (line ? '' : ' hidden') + '>' + line + '</span><div id="caccDetTs"></div><span style="margin-inline-start:auto;color:#4b6461">افتح في:</span>' +
@@ -47172,27 +47225,34 @@ function caccTsBk_(t) {
   if (!P) return { s: 'wait', t: 'جارٍ القراءة…', lb: n, go: 1 };
   return ids.every(function (id) { return P[id]; }) ? { s: 'ok', t: 'تمت الطباعة', lb: n, go: 1 } : { s: 'mid', t: 'لم يُطبع بعد', lb: n, go: 1 };
 }
+/* (V4.992) الإشعار بيتفتح في نافذة فوق الحساب ⇒ قفلها يرجّع لوحة نفس الرحلة · ولو اتفتح من شاشة البحث يظهر زر الرجوع العائم */
+function caccTsBkBack_(k) {
+  var m = document.getElementById('detailsModal'), c = CACC.client, sy = window.scrollY || 0;
+  if (m) { if (m._ctsBk) m.removeEventListener('hidden.bs.modal', m._ctsBk); m._ctsBk = function () { m.removeEventListener('hidden.bs.modal', m._ctsBk); m._ctsBk = null; if (caccActive_() && CACC.client === c && !CACC.det && caccTripRow_(k)) caccDetOpen_(k); }; m.addEventListener('hidden.bs.modal', m._ctsBk); }
+  try { navBackSet_({ to: 'search', label: '↩️ رجوع لحساب ' + c, title: 'رجوع لحساب «' + c + '» — نفس الرحلة', fn: function () { caccBackTo_(c, k, sy); } }); } catch (e) {}
+}
 function caccTsGo_(w) {
   var k = CACC.det; if (!k || k === 'عام') return;
   if (w === 'tkt') { _tripOpenTicket_(k); return; }
-  if (w === 'bk') { caccDetClose_(true); _tripOpenBooking_(k); return; }
+  if (w === 'trips') { caccOpenIn_('trips'); return; }
+  if (w === 'bk') { caccTsBkBack_(k); caccDetClose_(true); _tripOpenBooking_(k); return; }
   caccOpenIn_(w);
 }
 function caccTsCss_() {
   if (document.getElementById('caccTsCss')) return;
   var st = document.createElement('style'); st.id = 'caccTsCss';
-  st.textContent = '#caccDetInfo.cts-on{flex-wrap:nowrap}#caccDetInfo.cts-on>button,#caccDetInfo.cts-on>span:not(:first-child){flex:none;white-space:nowrap}#caccDetInfo.cts-on>span:first-child:not([hidden]){flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
-    '#caccDetTs{display:flex;flex:0 1 auto;gap:5px;min-width:0}#caccDetTs:empty{display:none}' +
-    '#caccDetTs .cts{display:flex;align-items:center;gap:5px;flex:0 1 auto;min-width:0;height:32px;min-height:0;padding:0 8px 0 6px;border-radius:9px;border:1px solid;font-family:inherit;text-align:start;line-height:1.15;cursor:default}' +
+  st.textContent = '#caccDetInfo.cts-on{flex-wrap:wrap}#caccDetInfo.cts-on>button,#caccDetInfo.cts-on>span:not(:first-child){flex:none;white-space:nowrap}#caccDetInfo.cts-on>span:first-child:not([hidden]){flex:1 1 100%;white-space:normal;line-height:1.6;font-size:12.5px}' +
+    '#caccDetInfo.cts-on>button,#caccDetInfo.cts-on .cacc-b{height:34px;min-height:0;padding-top:0;padding-bottom:0;font-size:12px;border-radius:10px}#caccDetTs{display:flex;flex:0 0 auto;gap:6px;max-width:100%}#caccDetTs:empty{display:none}' +
+    '#caccDetTs .cts{display:flex;align-items:center;gap:6px;flex:0 0 auto;min-width:0;height:34px;min-height:0;padding:0 9px 0 7px;border-radius:9px;border:1px solid;font-family:inherit;text-align:start;line-height:1.15;cursor:default}' +
     '#caccDetTs button.cts{cursor:pointer;transition:transform .15s,box-shadow .15s}#caccDetTs button.cts:hover{transform:translateY(-1px);box-shadow:0 3px 9px rgba(15,60,60,.18)}#caccDetTs button.cts:focus-visible{outline:2px solid #0f766e;outline-offset:2px}' +
     '#caccDetTs .ci{position:relative;flex:none;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font-size:11px;background:#fff}' +
     '#caccDetTs .ci i{position:absolute;inset-inline-end:-4px;bottom:-3px;width:12px;height:12px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-size:8px;font-weight:900;color:#fff;border:1px solid #fff}' +
-    '#caccDetTs .cx{display:block;min-width:0}#caccDetTs .cx small,#caccDetTs .cx b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#caccDetTs .cx small{font-size:9.5px;font-weight:600;opacity:.85}#caccDetTs .cx b{font-size:11px;font-weight:800}#caccDetTs .cx em{font-style:normal;font-weight:600;font-size:10px;opacity:.85}' +
+    '#caccDetTs .cx{display:block;min-width:0}#caccDetTs .cx small,#caccDetTs .cx b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#caccDetTs .cx small{font-size:10px;font-weight:600;opacity:.85}#caccDetTs .cx b{font-size:11.5px;font-weight:800}#caccDetTs .cx em{font-style:normal;font-weight:600;font-size:10px;opacity:.85}' +
     '#caccDetTs .s-ok{background:linear-gradient(135deg,#dcfce7,#bbf7d0);border-color:#4ade80;color:#14532d}#caccDetTs .s-ok i{background:#16a34a}' +
     '#caccDetTs .s-mid{background:linear-gradient(135deg,#fff7ed,#fed7aa);border-color:#fb923c;color:#7c2d12}#caccDetTs .s-mid i{background:#ea580c}' +
     '#caccDetTs .s-bad{background:linear-gradient(135deg,#fef2f2,#fecaca);border-color:#f87171;color:#7f1d1d}#caccDetTs .s-bad i{background:#dc2626}' +
     '#caccDetTs .s-no,#caccDetTs .s-na,#caccDetTs .s-wait{background:#f3f5f6;border-color:#d5dbdf;color:#5b6770}#caccDetTs .s-no .ci,#caccDetTs .s-na .ci,#caccDetTs .s-wait .ci{filter:grayscale(1);opacity:.75}#caccDetTs .s-no i,#caccDetTs .s-na i,#caccDetTs .s-wait i{background:#94a3b8}' +
-    '@media(max-width:1000px){#caccDetInfo.cts-on{flex-wrap:wrap}#caccDetTs{flex:1 1 100%}#caccDetTs .cts{flex:1 1 0}}@media(max-width:700px){#caccDetTs{display:grid;grid-template-columns:1fr 1fr;margin-bottom:8px}#caccDetTs .cts{height:38px}}@media(prefers-reduced-motion:reduce){#caccDetTs button.cts{transition:none}}';
+    '@media(max-width:1000px){#caccDetTs{flex:1 1 100%;flex-wrap:wrap}#caccDetTs .cts{flex:1 1 auto}}@media(max-width:700px){#caccDetTs{display:grid;grid-template-columns:1fr 1fr;margin-bottom:8px}#caccDetTs .cts{height:38px}}@media(prefers-reduced-motion:reduce){#caccDetTs button.cts{transition:none}}';
   document.head.appendChild(st);
 }
 function caccTsDraw_() {
@@ -47201,11 +47261,11 @@ function caccTsDraw_() {
   var vis = {}; CACC_OPEN_.filter(caccOpenOk_).forEach(function (o) { vis[o[0]] = 1; });
   if (caccTsCan_(CACC_TSP_.vz)) A.push(['vz', '🛂', 'التأشيرات', caccTsVisa_(k), vis.vz]);
   if (caccTsCan_(CACC_TSP_.mf)) A.push(['mf', '🏛️', 'الوزارة', caccTsMf_(k), vis.mf]);
-  if (t) { var tk = caccTsTkt_(t), bk = caccTsBk_(t); A.push(['tkt', '🎫', 'التذكرة', tk, tk.go]); A.push(['bk', '📨', 'الإشعار', bk, bk.go]); }
+  if (t) { var tk = caccTsTkt_(t), bk = caccTsBk_(t); A.push(['tkt', '🎫', 'التذكرة', tk, 1, tk.go ? '' : 'trips']); A.push(['bk', '📨', 'الإشعار', bk, 1, bk.go ? '' : 'trips']); }
   var mk = { ok: '✓', mid: '…', bad: '✕', no: '–', na: '–', wait: '…' }, nm = { ok: 'مكتمل', mid: 'جاري التجهيز', bad: 'مرفوض', no: 'لم يتم', na: 'لا ينطبق أو غير متاح', wait: 'جارٍ القراءة' };
   var h = A.map(function (a) {
-    var x = a[3], tag = a[4] ? 'button' : 'span', tip = a[2] + ': ' + nm[x.s] + (x.tip ? ' — ' + x.tip : '');
-    return '<' + tag + (a[4] ? ' type="button" onclick="caccTsGo_(\'' + a[0] + '\')"' : '') + ' class="cts s-' + x.s + '" data-ts="' + a[0] + '" title="' + caccE_(tip) + '"><span class="ci">' + a[1] + '<i>' + mk[x.s] + '</i></span><span class="cx"><small>' + a[2] + (x.lb ? ' · ' + caccE_(x.lb) : '') + '</small><b>' + caccE_(x.t) + (x.n ? ' <em>' + caccE_(x.n) + '</em>' : '') + '</b></span></' + tag + '>';
+    var x = a[3], tag = a[4] ? 'button' : 'span', tip = a[2] + ': ' + nm[x.s] + (x.tip ? ' — ' + x.tip : '') + (a[5] ? ' — اضغط لفتح الرحلة' : a[4] ? ' — اضغط للفتح' : '');
+    return '<' + tag + (a[4] ? ' type="button" onclick="caccTsGo_(\'' + (a[5] || a[0]) + '\')"' : '') + ' class="cts s-' + x.s + '" data-ts="' + a[0] + '"' + (a[4] ? ' data-open="' + a[0] + '"' : '') + ' title="' + caccE_(tip) + '"><span class="ci">' + a[1] + '<i>' + mk[x.s] + '</i></span><span class="cx"><small>' + a[2] + (x.lb ? ' · ' + caccE_(x.lb) : '') + '</small><b>' + caccE_(x.t) + (x.n ? ' <em>' + caccE_(x.n) + '</em>' : '') + '</b></span></' + tag + '>';
   }).join('');
   if (box._h !== h) { box._h = h; box.innerHTML = h; }
 }
