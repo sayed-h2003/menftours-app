@@ -23,6 +23,7 @@ const READ_RPC_RX = /^rpc\/(cs_get|cs_stamps|cs_fix_state|store_read|gl_entry_ve
 // (V4.462) نداءات خارجية للقراءة فقط مسموحة بلا قفل: سحب تحديثات تليجرام (لا يتقدّم offset إلا بنداء لاحق بعد حفظه) وفحص الحالة
 const READ_EXT_RX = /^https:\/\/api\.telegram\.org\/bot[^/]+\/(getUpdates|getWebhookInfo|getMe|getChat)\b/;
 const TG_SEND_RX = /^https:\/\/api\.telegram\.org\/bot[^/]+\/(sendMessage|editMessageText|editMessageReplyMarkup|editMessageCaption|answerCallbackQuery|sendChatAction|sendDocument|sendPhoto|sendMediaGroup|deleteMessage|pinChatMessage)(\?|$)/;
+const NOTE_OP_RX = /^(rpc\/(kv_set|dv_set|bot_mark|store_mirror_prune|ai_chat_put|ai_chat_del|gas_done_put|hb_changelog_add|hb_tg_seen|diag_kv_put|tg_edge_note|gas_once|app_presence_put|hbx_\w+|cd_att_\w+|glbot_pt_find|trip_nn_due|visa_drive_pending|bk_id_used|bk_att_purge_list|cd_mirror_mode|einv_idocr_on|ae_\w+)$|audit_log|gl_aux|read_cache)/;   // (V4.989) كتابات لا تمنع إعادة الطلب من مسار آخر (كاش/علامات/سجل)
 const FREE_RPC_RX = /^rpc\/(hb_changelog_add|hb_tg_seen)$/;   // إلحاق ذرّي بالقاعدة: لا يقرأ صورة جدول ولا يحتاج قفل الكتابة
 const HEAVY_RX = /^(hb_changelog|hb_tg_queue|hb_payments)$/;
 const needLease = (why) => { const e = new Error(NEED_LEASE + ': ' + why); e.needLease = true; return e; };
@@ -448,7 +449,7 @@ export class GasSession {
       if (oc && tb !== 'audit_log') return { upsert: tb, conflict: oc[1].split(','), rows: [].concat(q.b) };
       return tb === 'audit_log' ? { up: 'audit_log', rows: [].concat(q.b) } : { ins: tb, rows: [].concat(q.b) }; });
     await this.o.db('gas_apply', { ops });
-    pend.forEach((t) => { t.done = true; });
+    pend.forEach((t) => { t.done = true; if (!NOTE_OP_RX.test(t.req.p) && !(/^app_outbox/.test(t.req.p) && [].concat(t.req.b).every((x) => x && x.kind === 'audit'))) this.wrote = (this.wrote || 0) + 1; });   // (V4.989) بيانات اتثبّتت فعلاً (مش كاش/سجل تعديلات)
     }
     // رسائل تليجرام المؤجلة: بعد نجاح الكتابات، بالترتيب. رفض وسوم HTML ⇒ إعادة بلا <blockquote> ثم نصاً خاماً (كما كان يفعل tgSendTo_)
     for (const t of sends) {
@@ -528,6 +529,7 @@ export class GasSession {
           const bad = X ? !okExt : (String(sp.data.req.m).toLowerCase() !== 'get' && !READ_RPC_RX.test(sp.data.req.p) && !(this.o.roRpc && this.o.roRpc.test(sp.data.req.p)));
           if (bad || this.tape.some((t) => this.pendW(t))) throw needLease(X ? 'ext ' + String(X.url).replace(/bot[^/]+/, 'bot*').slice(0, 60) : sp.data.req.m + ' ' + sp.data.req.p);
         }
+        if (this.unsup) throw new Error('GAS_EDGE_UNSUPPORTED: ' + this.unsup);   // (V4.989) اتأكد إنها غير مدعومة ⇒ ممنوع تثبيت كتابات مؤجلة قبل ما نرجع «غير مدعوم» (كانت بتسيب حفظ جزئي)
         if (!(this.o.ro && this.o.deferTg) && !this.o.dry) await this.flushDeferred();   // (V4.564) بوت بلا قفل: الرسائل تُرسل عند اكتمال التشغيل فقط (فلا تتكرر لو أُعيد التشغيل بالقفل)
         let r; this.step = 'req-exec';
         if (this.o.dry) {   // (V4.564) تجربة بلا أثر: القراءات تُنفَّذ فعلاً، وأي كتابة/إرسال يُرَدّ عليه بنجاح وهمي ولا يُنفَّذ
@@ -535,6 +537,7 @@ export class GasSession {
           if (rd) r = X2 ? await this.o.ext(X2) : await this.o.http(sp.data.req);
           else { r = X2 ? { code: 200, text: '{"ok":true,"result":{}}' } : { code: 200, text: 'null' }; if (this.o.rec) { this.recFlush(); (this.rec = this.rec || []).push(X2 ? { ext: String(X2.url).replace(/bot[^/]+/, 'bot*').slice(0, 120) } : { req: sp.data.req }); } (this.dryW = this.dryW || []).push(X2 ? 'ext ' + String(X2.url).replace(/bot[^/]+/, 'bot*').slice(0, 80) : sp.data.req.m + ' ' + sp.data.req.p); }
         } else r = sp.data.ext ? await this.o.ext(sp.data.ext) : await this.o.http(sp.data.req);
+        if (!this.o.dry && sp.data.req && r && r.code < 300 && String(sp.data.req.m).toLowerCase() !== 'get' && !READ_RPC_RX.test(sp.data.req.p) && !/_get$|_list$|_md5$|_ready$/.test(sp.data.req.p) && !NOTE_OP_RX.test(sp.data.req.p)) this.wrote = (this.wrote || 0) + 1;   // (V4.989)
         this.tape.push({ k: sp.data.k, r, done: true }); this.step = 'req-done';
       }
       TM.io += Date.now() - tq; this.step = 'loop';

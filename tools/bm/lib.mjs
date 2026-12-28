@@ -284,3 +284,77 @@ export function bellParse(x) {
   if (!ref) { const m = /\b([A-Z]{2,5}\d{6,30})\b/.exec(text); if (m) ref = m[1]; }
   return { id: id ? id[1] : null, text, at: at ? at[1] : null, kind, ref, meta: Object.keys(meta).length ? meta : null };
 }
+
+// ── (V4.987 · 892) قواعد طلب كشف الحساب — دوال نص خالصة (من غير أي اتصال). الاختبار: tools/bm/stmt_rules_test.mjs
+const latin = (s) => String(s == null ? '' : s).replace(/[٠-٩]/g, (c) => String(c.charCodeAt(0) - 0x660)).replace(/[۰-۹]/g, (c) => String(c.charCodeAt(0) - 0x6F0));
+// نص من البنك ⇒ نص يتعرض: من غير وسوم/روابط/إيميلات/رموز طويلة/أرقام طويلة (حتى لو متقسّمة بمسافات) — التواريخ وعدد الأيام بيفضلوا
+export function cleanBankText(s, max = 140) {
+  const dates = [];
+  return latin(s).replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]*>/g, ' ').replace(/[|·"«»{}<>\\]/g, ' ')
+    .replace(/https?:\/\/\S+/gi, ' ').replace(/\S+@\S+/g, '***')
+    .replace(/\b(?:20\d{2}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/]\d{1,2}[-/]20\d{2})\b/g, (d) => { dates.push(d); return ' \u0001' + String.fromCharCode(0xE000 + dates.length - 1) + ' '; })
+    .replace(/[A-Za-z0-9_\-+/=.]{20,}/g, (w) => (/\d/.test(w) || w.length > 40 ? '***' : w))
+    .replace(/\d(?:[\s.,-]?\d){4,}/g, '#')
+    .replace(/\u0001([\uE000-\uF8FF])/g, (_, c) => dates[c.charCodeAt(0) - 0xE000] || '')
+    .replace(/[\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max).trim();
+}
+const ERR_KEY = /^(\w*message\w*|\w*msg|\w*descr?iption\w*|\w*desc|detail\w*|reason\w*|title|error\w*|errors|validation\w*|violations?|fault\w*|cause|status|data|response|result|body|info|ar|en)$/i;
+const ERR_SKIP = /token|session|secret|password|trace|stack|path|url|timestamp|account|cif|name|iban/i;
+// جسم رد الرفض (JSON بأي شكل، أو نص/HTML) ⇒ رسالة البنك. الكود الرقمي لوحده مش رسالة؛ الكود النصي (زي INVALID_PERIOD) آخر حل.
+export function bankErrText(raw, max = 140) {
+  let j = raw; if (typeof raw === 'string') { const t = raw.replace(/^\uFEFF/, '').trim(); if (!t) return ''; try { j = JSON.parse(t); } catch { const b = t.match(/<body[\s\S]*<\/body>/i); return cleanBankText(b ? b[0] : t, max); } }
+  const out = [], codes = [];
+  const walk = (v, k, d) => {
+    if (v == null || d > 5 || out.length >= 6) return;
+    if (typeof v === 'string') {
+      const s = v.trim(); if (!s || /^\d+$/.test(s)) return;
+      if (/^[\[{]/.test(s)) { try { walk(JSON.parse(s), k, d + 1); return; } catch { /* نص عادي */ } }
+      if (/^[A-Z0-9_.-]+$/i.test(s) && !/\s/.test(s)) { if (/code|error|status|message/i.test(k) && /[A-Za-z]{3}/.test(s)) codes.push(s); return; }
+      if (!out.includes(s)) out.push(s); return;
+    }
+    if (Array.isArray(v)) { for (const x of v.slice(0, 5)) walk(x, k, d + 1); return; }
+    if (typeof v === 'object') for (const kk of Object.keys(v)) { if (ERR_SKIP.test(kk)) continue; if (ERR_KEY.test(kk) || /code$/i.test(kk) || (/^errors?$|validation|violation/i.test(k) && typeof v[kk] !== 'number')) walk(v[kk], kk, d + 1); }
+  };
+  walk(j, 'message', 0);
+  // «Bad Request» وأخواتها عنوان عام: ما تتقالش لو فيه نص أوضح
+  const gen = /^(bad request|error|failed|failure|validation failed|internal server error|unprocessable entity)\.?$/i, good = out.filter((s) => !gen.test(s));
+  const ar = good.filter((s) => /[\u0600-\u06FF]/.test(s)), pick = ar.length ? ar : good.length ? good : codes.length ? codes : out;
+  return cleanBankText(pick.slice(0, 3).join(' — '), max);
+}
+// الرسالة نفسها بتقول إن المشكلة في الفترة/التاريخ؟ (غير كده: «البنك رفض الطلب» بس)
+export const errIsPeriod = (m) => /(period|date[\s_-]*range|range|(from|to|start|end)[\s_-]*date|date[\s_-]*(from|to)|\b\d{1,3}\s*(day|month)s?\b|الفترة|فترة|المدة|مدة|تاريخ|التاريخ|\d{1,3}\s*(يوم|شهر|أشهر))/i.test(latin(m));
+const MAX_W = '(?:max(?:imum)?(?:\\s+[A-Za-z]+){0,4}|(?:not|cannot|can\'t|must\\s+not)\\s+exceed|exceeds?|up\\s+to|(?:no\\s+)?(?:more|longer|greater)\\s+than|أقصى|اقصى|(?:تزيد|يزيد|تتجاوز|يتجاوز|تتعدى|يتعدى|تجاوز)(?:\\s+(?:عن|على))?|أكثر\\s+من|اكثر\\s+من|أطول\\s+من|اطول\\s+من|حتى)';
+const NUM_AR = { 'ثلاثة': 3, 'ثلاث': 3, 'ستة': 6, 'ست': 6, 'اثني عشر': 12 };
+const UNIT = '(يوم[اً]*|أيام|ايام|days?|شهر[اً]*|شهور|أشهر|اشهر|months?|سنة|عام|years?)';
+const RE_MAX = new RegExp(MAX_W + '[^.\\d]{0,40}?(\\d{1,3}|' + Object.keys(NUM_AR).join('|') + ')\\s*-?\\s*' + UNIT, 'i');
+const RE_MAX_Y = new RegExp(MAX_W + '[^.\\d]{0,30}?(سنة|عام|one\\s+year|a\\s+year)', 'i');
+const RE_MIN = /(?:before|earlier\s+than|prior\s+to|قبل|أقدم\s+من|اقدم\s+من)[^\d]{0,30}(\d{4}-\d{2}-\d{2}|\d{1,2}[/-]\d{1,2}[/-]\d{4})/i;
+export const ruleDay = (s) => { const t = latin(s).trim(); let m = t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/); if (m) return m[1] + '-' + m[2].padStart(2, '0') + '-' + m[3].padStart(2, '0'); m = t.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})/); if (m) return m[3] + '-' + m[2].padStart(2, '0') + '-' + m[1].padStart(2, '0'); m = t.match(/^\w{3} (\w{3}) (\d{1,2}) (\d{4})/); if (m) { const d = new Date(m[2] + ' ' + m[1] + ' ' + m[3] + ' 12:00 UTC'); return isNaN(d) ? '' : d.toISOString().slice(0, 10); } return ''; };
+const maxOk = (n) => n >= 28 && n <= 366, minOk = (iso, today) => /^\d{4}-\d{2}-\d{2}$/.test(iso) && iso > '2000-01-01' && Date.parse(today) - Date.parse(iso) >= 27 * 864e5;
+// {texts: جمل من الصفحة/ملف الترجمة · attrs: [{k: اسم الخانة/الخاصية, v}] · api: ردود اتحمّلت لصفحة الكشف} ⇒ {max?, min?, msgs[], src[]} — اللي مش مؤكد ما بيتسجّلش
+export function stmtRules({ texts = [], attrs = [], api = [] } = {}, today = new Date().toISOString().slice(0, 10)) {
+  const o = { msgs: [], src: [] }, max = [], min = [], src = (s) => { if (!o.src.includes(s)) o.src.push(s); };
+  for (const t1 of texts) {
+    const t0 = t1 && t1.t != null ? t1.t : t1, own = !!(t1 && t1.st);   // st = من مفاتيح كشف الحساب في ملف الترجمة
+    const t = latin(t0).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim(); if (!t || t.length > 400 || /\{\{|\$\{|%[sd]/.test(t)) continue;
+    if (!/(period|range|statement|duration|date|فترة|الفترة|مدة|المدة|كشف|تاريخ|التاريخ)/i.test(t)) continue;
+    let hit = false; const avail = /(download|availab|valid|expir|deliver|تحميل|تنزيل|متاح|إتاحة|اتاحة|صلاحية|صالح ل|سيتم|الرد|خلال|بحث|search|حركات|transactions?|من تاريخ اليوم|respon|within)/i.test(t) || !(own || /(statement|كشف|كشوف)/i.test(t)), m = avail ? null : t.match(RE_MAX);   // الحد من جملة عن كشف الحساب نفسه بس (مش بحث/حركات/مدة رد أو إتاحة)
+    if (m) { const n0 = /^\d/.test(m[1]) ? +m[1] : NUM_AR[m[1]], n = /شهر|شهور|أشهر|اشهر|month/i.test(m[2]) ? (n0 === 12 ? 365 : n0 * 30) : /سنة|عام|year/i.test(m[2]) ? n0 * 365 : n0; if (maxOk(n)) { max.push(n); hit = true; } }
+    else if (!avail && RE_MAX_Y.test(t)) { max.push(365); hit = true; }
+    const e = t.match(RE_MIN); if (e) { const d = ruleDay(e[1]); if (minOk(d, today)) { min.push(d); hit = true; } }
+    if (hit) src('text');
+    if (hit || /(must|cannot|can't|invalid|should|exceed|required|يجب|لا يمكن|غير صحيح|غير صالح|تجاوز|أقصى|اقصى)/i.test(t)) { const c = cleanBankText(t); if (c && !o.msgs.includes(c) && o.msgs.length < 5) o.msgs.push(c); }
+  }
+  for (const a of attrs) {
+    const k = String((a && a.k) || ''), v = String((a && a.v) || ''); if (!v) continue;
+    if (/max[-_]?(days|range|period|duration)/i.test(k) && /^\d{1,3}$/.test(v) && maxOk(+v)) { max.push(+v); src('attr'); }
+    else if (/(^|[\s:-])(ng-reflect-)?(data-)?min([-_]?date)?$/i.test(k) && !/(^|[^a-z])(to|end)([A-Z\s_:-]|$)/.test(k)) { const d = ruleDay(v); if (minOk(d, today)) { min.push(d); src('attr'); } }
+  }
+  const walk = (x, d) => { if (!x || typeof x !== 'object' || d > 5) return; for (const k of Object.keys(x)) { const v = x[k]; if (v && typeof v === 'object') { walk(v, d + 1); continue; }
+    if (/max\w*(day|period|duration|range)|(period|range|duration)\w*max/i.test(k) && /^\d{1,3}$/.test(String(v))) { const n = /month/i.test(k) ? +v * 30 : +v; if (maxOk(n)) { max.push(n); src('api'); } }
+    else if (/^(min|earliest|oldest)\w*(date|from)$/i.test(k)) { const dd = ruleDay(v); if (minOk(dd, today)) { min.push(dd); src('api'); } } } };
+  for (const j of api) walk(j, 0);
+  if (max.length) o.max = Math.min(...max);   // أكتر من رقم ⇒ الأصغر (الأكثر أماناً)
+  if (min.length) o.min = min.sort()[0];      // أكتر من تاريخ ⇒ الأقدم (ما نمنعش فترة ممكن تكون مقبولة)
+  return o;
+}

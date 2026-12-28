@@ -259,7 +259,7 @@ sealed class Card : Control
 sealed class MainForm : Form, IMirrorHost
 {
     readonly MirrorConfig _cfg; readonly LocalSecrets _sec; readonly NotifyIcon _tray; readonly bool _startHidden, _appMode; bool _quit, _shownOnce, _pendingApp; SplashForm? _splash;   // (0.3.4) _appMode: اتفتح من أيقونة «Smart Manager» ⇒ نافذة البرنامج بس
-    readonly Card _cPg = new("بيانات الجهاز"), _cPr = new("خدمة البيانات"), _cGw = new("شاشة البرنامج على الجهاز"), _cNet = new("البرنامج الأونلاين"), _cSync = new("آخر مزامنة"), _cBk = new("آخر نسخة يومية");
+    readonly Card _cPg = new("بيانات الجهاز"), _cPr = new("خدمة البيانات"), _cGw = new("شاشة البرنامج على الجهاز"), _cNet = new("البرنامج الأونلاين"), _cSync = new("آخر مزامنة"), _cBk = new("آخر نسخة يومية"), _cFl = new("المرفقات");
     readonly ListBox _log = new() { Dock = DockStyle.Fill, IntegralHeight = false, HorizontalScrollbar = true, BorderStyle = BorderStyle.None, BackColor = Theme.LogBg, ForeColor = Theme.Muted, Font = Theme.Log };
     readonly System.Windows.Forms.Timer _t = new() { Interval = 5000 };
     readonly System.Windows.Forms.Timer _verTimer = new() { Interval = 10 * 60 * 1000 };   // فحص إصدار السحابة مقابل الواجهة المحلية كل 10 دقايق
@@ -271,7 +271,7 @@ sealed class MainForm : Form, IMirrorHost
     public MainForm(MirrorConfig cfg, bool startHidden, bool appMode = false, bool afterUpdate = false)
     {
         _cfg = cfg; _startHidden = startHidden; _appMode = appMode; Theme.Rtl(this); int P(int v) => Theme.P(v);
-        Text = Theme.Name + " " + MirrorConfig.Version; ClientSize = Theme.Fit(900, 740); MinimumSize = new Size(Math.Min(P(760), Width), Math.Min(P(560), Height));
+        Text = Theme.Name + " " + MirrorConfig.Version; ClientSize = Theme.Fit(900, 820); MinimumSize = new Size(Math.Min(P(760), Width), Math.Min(P(560), Height));
         _logPath = Path.Combine(cfg.BaseDir, "mirror.log");
         _sec = LocalSecrets.LoadOrCreate(Path.Combine(cfg.BaseDir, "secrets.dat"), new Dpapi(), Log);
         _pg = new PostgresService(cfg, Log); _pr = new PostgrestService(cfg, Log);
@@ -285,10 +285,10 @@ sealed class MainForm : Form, IMirrorHost
         Listen(ref _showEv, Program.ShowEvent, ShowMe); Listen(ref _appEv, Program.AppEvent, RequestApp);
 
         var body = new Panel { Dock = DockStyle.Fill, Padding = new Padding(P(14), P(10), P(14), P(14)), BackColor = Theme.Bg };
-        var grid = new TableLayoutPanel { Dock = DockStyle.Top, Height = P(3 * 112 + 6), ColumnCount = 2, RowCount = 3, BackColor = Theme.Bg, RightToLeft = RightToLeft.Yes };
+        var grid = new TableLayoutPanel { Dock = DockStyle.Top, Height = P(4 * 112 + 6), ColumnCount = 2, RowCount = 4, BackColor = Theme.Bg, RightToLeft = RightToLeft.Yes };
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50)); grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-        for (int i = 0; i < 3; i++) grid.RowStyles.Add(new RowStyle(SizeType.Absolute, P(112)));
-        grid.Controls.Add(_cPg, 0, 0); grid.Controls.Add(_cPr, 1, 0); grid.Controls.Add(_cGw, 0, 1); grid.Controls.Add(_cNet, 1, 1); grid.Controls.Add(_cSync, 0, 2); grid.Controls.Add(_cBk, 1, 2);
+        for (int i = 0; i < 4; i++) grid.RowStyles.Add(new RowStyle(SizeType.Absolute, P(112)));
+        grid.Controls.Add(_cPg, 0, 0); grid.Controls.Add(_cPr, 1, 0); grid.Controls.Add(_cGw, 0, 1); grid.Controls.Add(_cNet, 1, 1); grid.Controls.Add(_cSync, 0, 2); grid.Controls.Add(_cBk, 1, 2); grid.Controls.Add(_cFl, 0, 3); grid.SetColumnSpan(_cFl, 2);   // (0.4.3)
 
         var btns = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, FlowDirection = FlowDirection.LeftToRight, RightToLeft = RightToLeft.Yes, Padding = new Padding(0, P(6), 0, P(10)), BackColor = Theme.Bg, WrapContents = true };
         _bOpen = Theme.Btn("فتح البرنامج (النسخة المحلية)", BtnKind.Primary, OpenApp, 200);
@@ -298,6 +298,7 @@ sealed class MainForm : Form, IMirrorHost
         btns.Controls.Add(Theme.Btn("مزامنة الآن", BtnKind.Secondary, () => _ = RunSyncAsync(true), 110));
         btns.Controls.Add(Theme.Btn("فحص التطابق", BtnKind.Secondary, () => _ = RunCheckAsync(), 110));
         btns.Controls.Add(Theme.Btn("نسخة احتياطية الآن", BtnKind.Secondary, () => _ = RunBackupAsync(true), 150));
+        btns.Controls.Add(Theme.Btn("تنزيل المرفقات الآن", BtnKind.Secondary, () => { var (ok, msg) = _gw?.Files.Kick() ?? (false, "شغّل الخدمات أولاً."); if (ok) Paint2(); else Theme.Ask(this, msg, "المرفقات", MessageBoxButtons.OK, MessageBoxIcon.Information); }, 150));   // (0.4.3)
         btns.Controls.Add(Theme.Btn("استرجاع نسخة…", BtnKind.Secondary, () => _ = RestoreAsync(), 120));
         btns.Controls.Add(Theme.Btn("الإعدادات", BtnKind.Secondary, () => { using var f = new SettingsForm(_cfg, _sec, SaveSecrets); if (f.ShowDialog(this) == DialogResult.OK) { _cfg.Save(); Log("الإعدادات اتحفظت ✓"); Paint2(); } }, 100));
         btns.Controls.Add(Theme.Btn("أيقونة سطح المكتب", BtnKind.Secondary, () => { var n = WshShortcutWriter.CreateDesktop(_cfg, Log); if (n == Shortcuts.Count) { _cfg.ShortcutsMade = true; _cfg.Save(); } Theme.Ask(this, n == Shortcuts.Count ? "اتعملت أيقونة «Smart Manager» على سطح المكتب — بتفتح البرنامج مباشرة لأي مستخدم.\n\nلوحة نسخة الويندوز بتتفتح من زر «⚙ لوحة نسخة الويندوز» فوق نافذة البرنامج (للمدير بس)." : "ما قدرناش نعمل الأيقونة — راجع السجل.", "اختصارات سطح المكتب", MessageBoxButtons.OK, n == Shortcuts.Count ? MessageBoxIcon.Information : MessageBoxIcon.Warning); }, 150));
@@ -703,6 +704,7 @@ sealed class MainForm : Form, IMirrorHost
         _cSync.Set(_state.LastSync.Length > 0 ? St.Ok : St.Warn, _state.LastSync.Length > 0 ? "حتى " + _state.LastSync : "لسه", _verify.Length > 0 || LiveText().Length > 0 ? string.Join(" · ", new[] { LiveText(), _verify }.Where(x => x.Length > 0)) : "لوحدها كل ليلة الساعة " + _cfg.SyncTime + "، أو أول ما تفتح الجهاز");
         var lb = LastBackupDay();
         _cBk.Set(lb == null ? St.Warn : lb == DateOnly.FromDateTime(DateTime.Now) ? St.Ok : St.Warn, lb?.ToString("yyyy-MM-dd") ?? "لسه مفيش", _cfg.BackupDirR);
+        var fl = _gw?.Files; _cFl.Set(fl == null || !_cfg.FilesSync ? St.Off : fl.Running ? St.Busy : fl.Serving ? St.Ok : St.Warn, fl == null ? "الخدمات متوقفة" : !_cfg.FilesSync ? "موقوفة" : fl.Running ? "جارٍ التنزيل" : fl.Serving ? "تُفتح من الجهاز دون اتصال" : "لم تُنزَّل بعد", fl?.Line() ?? "");   // (0.4.3)
         _bStop.Enabled = _gw != null || _pg.Up; _bOpen.Enabled = _gw != null;
     }
 }
@@ -801,7 +803,7 @@ sealed class SettingsForm : Form
 {
     readonly MirrorConfig _cfg; readonly LocalSecrets _sec; readonly Action _saveSec;
     readonly TextBox _dir = new(), _page = new(), _url = new(), _anon = new(), _time = new(), _muser = new(), _mpw = new() { UseSystemPasswordChar = true }; readonly NumericUpDown _days = new() { Minimum = 3, Maximum = 3650 }, _months = new() { Minimum = 0, Maximum = 120 };
-    readonly ComboBox _mode = new() { DropDownStyle = ComboBoxStyle.DropDownList }; readonly CheckBox _auto = new() { Text = "تشغيل تلقائي مع ويندوز (جنب الساعة)", AutoSize = true }, _missed = new() { Text = "لو الجهاز كان قافل وقت المزامنة ⇒ اعملها عند أول فتح", AutoSize = true }, _bkAfter = new() { Text = "النسخة اليومية بعد المزامنة مباشرة", AutoSize = true }, _live = new() { Text = "تحديث بيانات الجهاز كل دقيقة أثناء الاتصال", AutoSize = true }, _offw = new() { Text = "السماح بالتسجيل دون اتصال (للمالك والمدير)", AutoSize = true }, _autoUpd = new() { Text = "تحديث النسخة تلقائياً عند فتح البرنامج", AutoSize = true };   // (0.4.1)
+    readonly ComboBox _mode = new() { DropDownStyle = ComboBoxStyle.DropDownList }; readonly CheckBox _auto = new() { Text = "تشغيل تلقائي مع ويندوز (جنب الساعة)", AutoSize = true }, _missed = new() { Text = "لو الجهاز كان قافل وقت المزامنة ⇒ اعملها عند أول فتح", AutoSize = true }, _bkAfter = new() { Text = "النسخة اليومية بعد المزامنة مباشرة", AutoSize = true }, _live = new() { Text = "تحديث بيانات الجهاز كل دقيقة أثناء الاتصال", AutoSize = true }, _offw = new() { Text = "السماح بالتسجيل دون اتصال (للمالك والمدير)", AutoSize = true }, _autoUpd = new() { Text = "تحديث النسخة تلقائياً عند فتح البرنامج", AutoSize = true }, _files = new() { Text = "تنزيل مرفقات البرنامج إلى هذا الجهاز لتُفتح دون اتصال", AutoSize = true };   // (0.4.1)
     public SettingsForm(MirrorConfig cfg, LocalSecrets sec, Action saveSec)
     {
         _cfg = cfg; _sec = sec; _saveSec = saveSec; Theme.Rtl(this); int P(int v) => Theme.P(v);
@@ -818,7 +820,7 @@ sealed class SettingsForm : Form
         }
         _dir.Text = cfg.BackupDir; _page.Text = cfg.AppPageUrl; _url.Text = cfg.CloudUrl; _anon.Text = cfg.CloudAnon; _time.Text = cfg.SyncTime; _days.Value = Math.Clamp(cfg.RetentionDays, 3, 3650); _months.Value = Math.Clamp(cfg.MonthlyKeepMonths, 0, 120);
         _mode.Items.AddRange(new object[] { "auto — متصل: السحابة · أوفلاين: المحلي", "local — المحلي دايماً (قراءة فقط)", "cloud — السحابة دايماً" }); _mode.SelectedIndex = cfg.Mode == "local" ? 1 : cfg.Mode == "cloud" ? 2 : 0;
-        _auto.Checked = cfg.AutoStart; _missed.Checked = cfg.SyncOnStartIfMissed; _bkAfter.Checked = cfg.BackupAfterSync; _live.Checked = cfg.LiveRefresh; _offw.Checked = cfg.OfflineWrites; _autoUpd.Checked = cfg.AutoUpdateOnStart;
+        _auto.Checked = cfg.AutoStart; _missed.Checked = cfg.SyncOnStartIfMissed; _bkAfter.Checked = cfg.BackupAfterSync; _live.Checked = cfg.LiveRefresh; _offw.Checked = cfg.OfflineWrites; _autoUpd.Checked = cfg.AutoUpdateOnStart; _files.Checked = cfg.FilesSync;
         var browse = Theme.Btn("اختيار…", BtnKind.Secondary, () => { using var d = new FolderBrowserDialog { Description = "فولدر النسخة اليومية (داخلي أو هارد خارجي)", UseDescriptionForTitle = true, SelectedPath = Directory.Exists(_dir.Text) ? _dir.Text : "" }; if (d.ShowDialog(this) == DialogResult.OK) _dir.Text = d.SelectedPath; }, 80);
         Row("فولدر النسخة اليومية", _dir, browse, "فاضي = فولدر backups جنب البرنامج · هارد خارجي: لو مش متوصل بيتسجّل تنبيه وبنعيد المحاولة");
         Row("الاحتفاظ (يوم)", _days, null, "النسخ الأقدم بتتمسح — عدا نسخة أول كل شهر");
@@ -834,6 +836,7 @@ sealed class SettingsForm : Form
         Row("", _auto); Row("", _missed); Row("", _bkAfter);
         Row("", _live, null, "يعمل بعد تفعيله على السحابة أيضاً، وإلا يبقى التحديث الليلي كما هو");
         Row("", _offw, null, "تُحفظ العمليات على الجهاز بأرقام مؤقتة، ثم تُراجع وتُرفع عند عودة الإنترنت");
+        Row("", _files, null, "تُنزَّل المرفقات الجديدة فقط في الخلفية بعد كل مزامنة، وتُحفظ مع النسخة اليومية. الإيقاف يوقف التنزيل فقط ولا يحذف الملفات الموجودة.");   // (0.4.3)
         Row("", _autoUpd, null, "لو فيه نسخة ويندوز أحدث منشورة وقت الفتح تتنزّل وتتبدّل لوحدها (البيانات والإعدادات كما هي) — وإلا يظهر إشعار وزر «تحديث الآن»");   // (0.4.1)
         { int r = g.RowCount++; g.RowStyles.Add(new RowStyle(SizeType.AutoSize)); var l = new Label { Text = "يمكنك أيضاً إدارة هذه الإعدادات من داخل البرنامج: الإعدادات ← نسخة الجهاز (للمدير)", AutoSize = true, Font = Theme.Small, ForeColor = Theme.Navy, Margin = new Padding(P(4), P(12), P(4), P(4)) }; g.Controls.Add(l, 0, r); g.SetColumnSpan(l, 3); }   // (0.3.6)
         var ok = Theme.Btn("حفظ", BtnKind.Primary, () => _ = SaveAsync(), 120); var no = Theme.Btn("إلغاء", BtnKind.Secondary, null, 100); no.DialogResult = DialogResult.Cancel;
@@ -860,7 +863,7 @@ sealed class SettingsForm : Form
         if (!FirstRunForm.FolderOk(_dir.Text.Trim(), out var why)) { Theme.Ask(this, why, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
         _cfg.BackupDir = _dir.Text.Trim(); _cfg.RetentionDays = (int)_days.Value; _cfg.MonthlyKeepMonths = (int)_months.Value; _cfg.SyncTime = _time.Text.Trim();
         _cfg.AppPageUrl = _page.Text.Trim(); _cfg.CloudUrl = url; _cfg.CloudAnon = an; _cfg.Mode = _mode.SelectedIndex == 1 ? "local" : _mode.SelectedIndex == 2 ? "cloud" : "auto";
-        _cfg.AutoStart = _auto.Checked; _cfg.SyncOnStartIfMissed = _missed.Checked; _cfg.BackupAfterSync = _bkAfter.Checked; _cfg.LiveRefresh = _live.Checked; _cfg.OfflineWrites = _offw.Checked; _cfg.AutoUpdateOnStart = _autoUpd.Checked;
+        _cfg.AutoStart = _auto.Checked; _cfg.SyncOnStartIfMissed = _missed.Checked; _cfg.BackupAfterSync = _bkAfter.Checked; _cfg.LiveRefresh = _live.Checked; _cfg.OfflineWrites = _offw.Checked; _cfg.AutoUpdateOnStart = _autoUpd.Checked; _cfg.FilesSync = _files.Checked;
         var mu = _muser.Text.Trim(); var mp = _mpw.Text;
         if (mu != _sec.MirrorUser || mp.Length > 0) { _sec.MirrorUser = mu; if (mp.Length > 0) _sec.MirrorHash = LocalSecrets.Sha256Hex(mp); if (mu.Length == 0) _sec.MirrorHash = ""; _sec.CloudToken = ""; _saveSec(); }
         WinReg.AutoStart(_cfg.AutoStart);

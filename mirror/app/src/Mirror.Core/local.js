@@ -22,6 +22,11 @@
     var lm = typeof u === 'string' && LOC.exec(u);
     if (lm) { var lb = {}; try { lb = JSON.parse((o && o.body) || '{}'); } catch (e) {} u = u.slice(0, -lm[1].length) + 'mirror_loc'; o = Object.assign({}, o, { body: JSON.stringify({ p_fn: lm[1], p: lb }) }); }
     var p = F.apply(this, arguments), m = /\/rest\/v1\/rpc\/(\w+)/.exec(String((u && u.url) || u));
+    // (0.4.3) مرفق ما اتفتحش: الشاشات بتعرض «HTTP 503» — هنا رسالة البوابة نفسها (مش متنزّل على الجهاز / مالكش صلاحية) توصل للمستخدم زي ما هي
+    if (!m && /\/storage\/v1\/object\/authenticated\//.test(String((u && u.url) || u)) && !(o && o.method && o.method !== 'GET')) return p.then(function (r) {
+      if (r.ok || !/json/.test(r.headers.get('content-type') || '')) return r;
+      return r.clone().json().then(function (j) { return j && (j.mirror || j.offline) && (j.msg || j.error) || ''; }, function () { return ''; }).then(function (t) { if (t) throw new Error(t); return r; });
+    });
     if (m) try {
       var fn = m[1], tok = ''; try { var b = JSON.parse((o && o.body) || '{}'); if (b.p_fn) fn = String(b.p_fn); else if (b.p_op) fn += ':' + b.p_op; } catch (e) {} try { tok = String(o.headers.Authorization || '').replace(/^Bearer /, ''); if (tok && tok !== (window.__SUPA_PUB || {}).anon) TOK = tok; } catch (e) {}
       p.then(function (r) {
@@ -34,6 +39,10 @@
     } catch (e) {}
     return p;
   };
+  // (0.4.3) شعار الشركة: رابطه العام بيشاور على السحابة ⇒ لو ما اتحمّلش يتجاب من الجهاز (مرة واحدة لكل صورة)
+  document.addEventListener('error', function (e) {
+    var t = e.target, x = t && t.tagName === 'IMG' && /^https:\/\/[^\/]+(\/storage\/v1\/object\/public\/logos\/[^?#]+)/.exec(t.src || ''); if (!x || t.__mirrLogo) return; t.__mirrLogo = 1; t.src = x[1];
+  }, true);
   function expired() {
     var t = String(window.authToken || ''); if (!t) return false; if (dead[t.slice(-24)]) return true;
     try { var b = t.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'); while (b.length % 4) b += '='; return JSON.parse(atob(b)).exp * 1000 < Date.now(); } catch (e) { return false; }

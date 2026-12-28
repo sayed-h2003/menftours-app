@@ -35,7 +35,7 @@ fs.rmSync(out, { recursive: true, force: true });
 const sec1 = async () => {
 // ── (963) المرحلة 2: deep=1 + منظومة المرتبات بدخول موحّد ──
 console.log('▶ deep=1 + payroll SSO');
-const m2 = await startMock({ mode: 'ok', paySso: true });
+const m2 = await startMock({ mode: 'ok', paySso: true, vatFiled: true });
 const out2 = fs.mkdtempSync(path.join(os.tmpdir(), 'explore-d-'));
 const r2 = await new Promise((done) => { const p = spawn(process.execPath, [path.join(HERE, 'portal_explore.mjs')], { env: { ...process.env, VAT_DRY: '1', VAT_DRY_SITE: m2.site, VAT_DRY_PAYROLL: m2.pay, ETA_USER: SECRET.user, ETA_PASS: SECRET.pw, OUT_DIR: out2, EXPLORE_DEEP: '1', EXPLORE_MINUTES: '3' }, stdio: ['ignore', 'pipe', 'pipe'] }); let o = ''; p.stdout.on('data', (d) => (o += d)); p.stderr.on('data', (d) => (o += d)); p.on('exit', (code) => done({ code, out: o })); });
 await m2.close();
@@ -51,6 +51,8 @@ ok(S2.deep.sets.alerts.sample[0].AlertID === '<x>' && /\*\*\*/.test(S2.deep.sets
 ok((S2.deep.captured || []).some((c) => /FilingObligations\?.*\$filter/.test(c)) && Object.keys(S2.deep.sets).some((k) => /^cap:/.test(k)), 'نداءات الواجهة اتسجلت واتعادت ' + Object.keys(S2.deep.sets).filter((k) => /^cap:/.test(k)).join(','));
 ok(Y2.sso === 'carried' && Y2.login.st === 'sso' && gy.kpi && gy.kpi.KPISet[0].Employees === 13 && gy.kpi.KPISet[0].Year === '2026', 'المرتبات: SSO + مؤشرات الرئيسية من نفس نداء الكروت (بفلتر السنة) ' + JSON.stringify(gy.kpi));
 ok(gy.forms && gy.forms.by_type.PYM1 && gy.forms.by_type.PYM1.DRAFT === 1 && gy.forms.list[0].period === '1126', 'نماذج المرتبات بالحالة والفترة ' + JSON.stringify(gy.forms && gy.forms.by_type));
+{ const V = S2.deep.vat_filed || {}, L = V.list || []; ok(V.n === 2 && V.no === '1' && L.length === 2 && L[0].period === '2026-10' && L[0].v.A_051_TSUM1_CDB === 49000 && L[1].period === '2026-09' && L[1].v.A_051_TSUM1_CDB === 50000.25 && L[1].recv === '2026-10-25' && L.every((x) => Object.keys(x.v).sort().join() === 'A_040_TOT_TAX,A_050_TSUM1_PRE_CR_BAL,A_051_TSUM1_CDB'), '(988) أرصدة إقرارات ق.م المقدَّمة: أحدث تقديم للفترة · خانات الأرصدة بس ' + JSON.stringify(V));
+  ok(!(m2.st.vfu || []).some((x) => /11D|09A/.test(x)) && !m2.st.atk.length && (m2.st.writes || []).every((w) => w.ent === 'UnlockObjects') && !m2.st.violations.length, '(988) المسودة والتقديم الأقدم ما اتقروش · ولا كتابة وصلت ' + JSON.stringify([m2.st.vfu, m2.st.writes, m2.st.violations])); }
 { const D = Y2.deep.filed || {}, a = D.all || [], q = (D.probe || [])[0] || {}; ok(a.length === 2 && a.every((x) => x.f && x.f.TOT_TAX === 1250.5 && Object.keys(x.f).length === 1) && a[0].period === '1026' && a[0].recv === '2026-11-14' && q.tried[0].how === 'ui0' && D.ui[0].by === 'row' && D.ui[0].vals.A_TOT_TAX === 1250.5 && D.ui[0].vals.A_002_NAME === undefined && D.ui[0].reqs.some((x) => /GetFormData\?FormNo='<ID>'/.test(x)) && q.fd.PYM1.f.FULLNAME === 'txt' && q.fd['PYM1/EMP'].f.EI020 === 'num' && (D.fi || []).length === 4 && !JSON.stringify(D).includes('2900101' + '1234567'), 'كل الإقرارات المقدَّمة بأرقامها الإجمالية (GetFormData) من غير بيانات العاملين ' + JSON.stringify(D).slice(0, 700)); }
 ok(/runExplore\([\s\S]{0,300}\brin: JOBD\.rin\b/.test((await import('node:fs')).readFileSync(new URL('./vat_return.mjs', import.meta.url), 'utf8')), 'رقم التسجيل بيوصل للاستكشاف كامل (مش آخر 4)');
 ok(Y2.pages.filter((p) => p.via === 'kpi').length === 3 && !m2.st.ev.some((e) => /^paytile:k/.test(e)), 'كروت المؤشرات اتسجلت من غير ضغط');

@@ -79,6 +79,12 @@ switch (cmd)
         foreach (var t in args.Length > 2 ? new[] { args[2] } : await src.SeedTablesAsync(default)) { var (n, done) = await ds.SeedTableAsync(src, t); Console.WriteLine($"{t} rows={n} done={done}"); }
         break;
     }
+    case "files":
+    {
+        // (0.4.3) جولة مرفقات واحدة بمستخدم المزامنة المحفوظ (تشخيص): dotnet Mirror.Host.dll files
+        state.Net = NetState.Ok; state.Online = true; using var fm = new FileMirror(cfg, sec, () => state, Log, () => sec.Save(Path.Combine(cfg.BaseDir, "secrets.dat"), new PlainFileProtector()));
+        var why = await fm.RunAsync(true); Console.WriteLine((why.Length == 0 ? "ok" : why) + " · " + fm.Line()); return why.Length == 0 ? 0 : 1;
+    }
     case "login-cloud":
     {
         // مستخدم المزامنة (app_users بصلاحية mirror أو admin): كلمة السر من stdin (مش من الأمر) ⇒ بيتخزن sha256 بس + تجربة mirror_login فوراً

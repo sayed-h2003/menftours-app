@@ -7,6 +7,7 @@
 //   GET  /_mirror/status           ⇒ حالة الخدمات (من غير أسرار) + حالة الاتصال net: ok / cloud_down / no_internet / unset (Online.cs) ونصها وسببها + (0.4.1) update {ver, newer, checked, updated}
 //   GET  /_mirror/offw/list · POST /_mirror/offw/{cancel,reapply} ⇒ الأوراق المستنية الرفع (رمز مستخدم) — بس لو offlineWrites مفتوح
 //   GET  /_mirror/admin/state · POST /_mirror/admin/{sync,backup,check,restart,shortcuts,autostart,settings,restore,restore/apply} ⇒ (0.3.6) إدارة نسخة الجهاز من جوه البرنامج — للمدير بس (Admin.cs)
+//   (0.4.3) المرفقات (FilesHttp.cs): GET /storage/v1/object/{authenticated/bk-att|authenticated/gl-att|public/logos}/… · GET /functions/v1/msgf/{get,bmr} · einv att_url ⇒ من الجهاز بعد فحص نفس صلاحية السحابة محلياً · /_mirror/file/<رمز 10 دقايق>
 //   (0.3.8) «خدمة التحويل للسحابة» (RenderWorker.cs): الجهاز بياخد وظايف render_jobs من السحابة (ملف 853) ويحوّلها بالمحرك المحلي ويرفع الملف — لما المدير يفتح cloudRender ونحن متصلين · العدّادات في /_mirror/status.render.cloud
 //   (0.3.7) التحويل المحلي (Render.cs): POST /functions/v1/gas {fn: htmlToPdfText|glStmtPdf|…} بيتجاوب عليه من الجهاز بنفس شكل السحابة · POST /_mirror/render {as:pdf|png, html, name} ⇒ {ok, b64, ct, name} · GET /_mirror/render/doc/<id> المستند للـWebView2 المخفي (لمرة واحدة) — المضيف مش موجود ⇒ 503 «غير متاح خارج ويندوز»
 //   (0.3.6) وضع الطوارئ (Emergency.cs): /_mirror/emergency/* للمدير · /functions/v1/{gas,tg,eu} بتتخدم من الجهاز **بس** لما net = cloud_down والوضع مفتوح، وإلا 503 برسالة الحالة (فصحى: «يلزم الاتصال بالإنترنت» ≠ «السحابة لا تستجيب»)
@@ -53,16 +54,17 @@ public sealed class Gateway : IAsyncDisposable
 
     /// <summary>المفتاح العام المحلي للصفحة (الواجهة محتاجة قيمة) — لوحده ما بيفتحش غير دوال PreLogin.</summary>
     public static string AnonKey(LocalSecrets sec) => LocalJwt.Sign(sec.JwtSecret, "anon", TimeSpan.FromDays(3650));
-    readonly Offw? _offw; readonly AdminApi _admin; readonly Emergency? _em; readonly LocalRender _render; readonly RenderWorker _rw; readonly OpsWorker _ops;
-    public Gateway(MirrorConfig cfg, LocalSecrets sec, Func<GatewayState> state, Action<string> log, Offw? offw = null, IMirrorHost? host = null, Func<string, Task<bool?>>? dbAdmin = null, Emergency? em = null, HttpMessageHandler? renderHandler = null, ISecretProtector? opsProtector = null, IJobRunner? opsRunner = null, OpsRuntime? opsRuntime = null)
+    readonly Offw? _offw; readonly AdminApi _admin; readonly Emergency? _em; readonly LocalRender _render; readonly RenderWorker _rw; readonly OpsWorker _ops; readonly FileMirror _files; readonly FilesHttp _fh;
+    public Gateway(MirrorConfig cfg, LocalSecrets sec, Func<GatewayState> state, Action<string> log, Offw? offw = null, IMirrorHost? host = null, Func<string, Task<bool?>>? dbAdmin = null, Emergency? em = null, HttpMessageHandler? renderHandler = null, ISecretProtector? opsProtector = null, IJobRunner? opsRunner = null, OpsRuntime? opsRuntime = null, HttpMessageHandler? filesHandler = null)
     {
         _offw = offw; _em = em; _render = new LocalRender(cfg, host, log);
         _rw = new RenderWorker(cfg, sec, _render, state, log, host != null ? host.SaveSecrets : null, renderHandler);   // (0.3.8) خدمة التحويل للسحابة — بتبدأ في StartAsync وبتشتغل بس لما الإعداد مفتوح
         var opsPath = Path.Combine(cfg.BaseDir, "ops_secrets.dat"); var opsProt = opsProtector ?? new PlainFileProtector(); var ops = OpsSecrets.LoadOrCreate(opsPath, opsProt, log); var rt = opsRuntime ?? new OpsRuntime(cfg, log, renderHandler);
         _ops = new OpsWorker(cfg, sec, ops, rt, state, log, host != null ? host.SaveSecrets : null, opsRunner, renderHandler, () => em is { Enabled: true } && state().Net == NetState.CloudDown);   // (0.3.9) عامل العمليات — مقفول افتراضياً؛ بيقف وقت الطوارئ
-        _admin = new AdminApi(cfg, sec, state, log, host, dbAdmin, () => _render.Status(_rw.Status()), _ops, () => ops.Save(opsPath, opsProt));
+        _admin = new AdminApi(cfg, sec, state, log, host, dbAdmin, () => _render.Status(_rw.Status()), _ops, () => ops.Save(opsPath, opsProt), () => _files);
         _cfg = cfg; _sec = sec; _anon = AnonKey(sec); _st = state; _log = log;
         _local = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false, AutomaticDecompression = DecompressionMethods.None }) { Timeout = TimeSpan.FromSeconds(120) };
+        _files = new FileMirror(cfg, sec, state, log, host != null ? host.SaveSecrets : null, filesHandler); _fh = new FilesHttp(cfg, sec, _files, _local, state, log);   // (0.4.3) المرفقات على الجهاز — Files.cs / FilesHttp.cs
         _cloud = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, AutomaticDecompression = DecompressionMethods.All }) { Timeout = TimeSpan.FromSeconds(120) };
     }
     public int Port => _cfg.Port;
@@ -72,6 +74,8 @@ public sealed class Gateway : IAsyncDisposable
     public RenderWorker CloudRender => _rw;
     /// <summary>(0.3.9) «عامل العمليات» — للاختبار وللحالة.</summary>
     public OpsWorker Ops => _ops;
+    /// <summary>(0.4.3) مرفقات البرنامج على الجهاز.</summary>
+    public FileMirror Files => _files; public FilesHttp FilesHttp => _fh;
 
     public async Task StartAsync()
     {
@@ -84,6 +88,7 @@ public sealed class Gateway : IAsyncDisposable
         await _app.StartAsync(); if (_offw != null || _em != null) _auto = new Timer(_ => _ = AutoUploadAsync(), null, 60_000, 60_000);
         _rw.Start();   // (0.3.8) بيفحص الشروط كل جولة؛ مقفول ⇒ ولا نداء
         _ops.Start();   // (0.3.9) نفس الفكرة — مقفول افتراضياً
+        _files.Start();   // (0.4.3) بعد 45 ثانية ثم بعد كل مزامنة/ساعة — السحابة من غير 895/mf ⇒ سطر واحد وساكت
         _log("البوابة شغالة على " + _cfg.LocalUrl);
     }
     /// <summary>فيه أوراق لسه ما خلصتش رفع؟ (شريط نافذة البرنامج)</summary>
@@ -96,7 +101,7 @@ public sealed class Gateway : IAsyncDisposable
         catch (Exception e) { _log("الرفع التلقائي: " + e.Message); }
         try { if (_em != null && CloudSet && _st().Online && _sec.CloudReady) await _em.UploadAsync(() => new CloudApi(_cfg), _sec); } catch (Exception e) { _log("رفع سجل الطوارئ: " + e.Message); }   // (0.3.6) سجل الطوارئ بهوية مستخدم المزامنة
     }
-    public async ValueTask DisposeAsync() { _auto?.Dispose(); _rw.Dispose(); _ops.Dispose(); if (_app != null) { try { await _app.StopAsync(TimeSpan.FromSeconds(3)); } catch { } await _app.DisposeAsync(); } _local.Dispose(); _cloud.Dispose(); }
+    public async ValueTask DisposeAsync() { _auto?.Dispose(); _rw.Dispose(); _ops.Dispose(); _files.Dispose(); if (_app != null) { try { await _app.StopAsync(TimeSpan.FromSeconds(3)); } catch { } await _app.DisposeAsync(); } _local.Dispose(); _cloud.Dispose(); }
 
     async Task Handle(HttpContext ctx)
     {
@@ -132,6 +137,7 @@ public sealed class Gateway : IAsyncDisposable
             { await Json(res, 400, new { code = "P0001", message = ReadOnlyMsg, details = (string?)null, hint = (string?)null }); return; }   // P0001 = رسالة شغل ⇒ الواجهة بتعرضها زي ما هي
             if (rest != null) { await Proxy(ctx, _local, "http://127.0.0.1:" + _cfg.PostgrestPort + req.Path.ToUriComponent()[8..], rest); return; }
             if (path == "/functions/v1/gas" && req.Method == "GET" && req.Query.ContainsKey("web")) { await ServeEngine(ctx, req.Query["web"].ToString()); return; }   // دايماً من الجهاز (رمز الدخول المحلي السحابة ما بتقبلوش)
+            if ((path.StartsWith("/storage/v1/object/") || path.StartsWith("/functions/v1/msgf/") || path == "/functions/v1/einv" || path.StartsWith("/_mirror/file/")) && await _fh.TryAsync(ctx, path)) return;   // (0.4.3) المرفقات من الجهاز
             if (path.StartsWith("/functions/v1/") || path.StartsWith("/storage/v1/"))
             {
                 var st = _st();
@@ -272,7 +278,7 @@ public sealed class Gateway : IAsyncDisposable
         var res = ctx.Response; res.Headers["Cache-Control"] = "no-store";
         var html = Regex.IsMatch(id, @"^[0-9a-f]{32}$") ? _render.TakeDoc(id) : null;
         if (html == null) { res.StatusCode = 404; await res.WriteAsync("no doc"); return; }
-        res.ContentType = "text/html; charset=utf-8"; await res.WriteAsync(Cdn(html, _cfg.LocalUrl.TrimEnd('/') + "/vendor/"));
+        res.ContentType = "text/html; charset=utf-8"; await res.WriteAsync(Cdn(_fh.LocalLogos(html), _cfg.LocalUrl.TrimEnd('/') + "/vendor/"));
     }
     /// <summary>POST /_mirror/render {as, html, name, width, scale} برمز مستخدم ⇒ {ok, b64, ct, name} (شكل renderDoc في دالة gas) · تعذّر ⇒ 503 {ok:false, error}.</summary>
     async Task RenderApi(HttpContext ctx)

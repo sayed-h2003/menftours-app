@@ -49,9 +49,9 @@ public sealed class AdminApi
     string? _pendingRestore; DateTime _pendingAt; string _pendingTok = "";
     (long bytes, DateTime at)? _size;
 
-    public AdminApi(MirrorConfig cfg, LocalSecrets sec, Func<GatewayState> st, Action<string> log, IMirrorHost? host, Func<string, Task<bool?>>? dbAdmin = null, Func<object?>? render = null, OpsWorker? ops = null, Action? saveOps = null)
-    { _cfg = cfg; _sec = sec; _st = st; _log = log; _host = host; _dbAdmin = dbAdmin ?? DbAdminAsync; _render = render; _ops = ops; _saveOps = saveOps ?? (() => { }); }
-    readonly OpsWorker? _ops; readonly Action _saveOps;
+    public AdminApi(MirrorConfig cfg, LocalSecrets sec, Func<GatewayState> st, Action<string> log, IMirrorHost? host, Func<string, Task<bool?>>? dbAdmin = null, Func<object?>? render = null, OpsWorker? ops = null, Action? saveOps = null, Func<FileMirror?>? files = null)
+    { _cfg = cfg; _sec = sec; _st = st; _log = log; _host = host; _dbAdmin = dbAdmin ?? DbAdminAsync; _render = render; _ops = ops; _saveOps = saveOps ?? (() => { }); _files = files ?? (() => null); }
+    readonly OpsWorker? _ops; readonly Action _saveOps; readonly Func<FileMirror?> _files;
 
     /// <summary>المستخدم ده مدير في app_users المحلي؟ null = القاعدة مش بترد (نكتفي بالرمز).</summary>
     async Task<bool?> DbAdminAsync(string user)
@@ -95,6 +95,7 @@ public sealed class AdminApi
         JsonElement b; try { using var d = await JsonDocument.ParseAsync(ctx.Request.Body); b = d.RootElement.Clone(); } catch (JsonException) { b = default; }
         if (op == "settings") { await Json(res, 200, Settings(b)); return; }
         if (op.StartsWith("ops/", StringComparison.Ordinal)) { await Json(res, 200, await OpsAsync(op[4..], b)); return; }   // (0.3.9) عامل العمليات — من غير مضيف ويندوز كمان (الحالة/الإعدادات)
+        if (op == "files/run") { var (ok, msg) = _files()?.Kick() ?? (false, "المرفقات غير متاحة."); if (ok) _log("الإعدادات من داخل البرنامج: تنزيل المرفقات الآن"); await Json(res, 200, new { ok, msg }); return; }   // (0.4.3)
         if (_host == null) { await Json(res, 503, new { ok = false, msg = "هذه العملية متاحة من برنامج ويندوز فقط." }); return; }
         switch (op)
         {
@@ -120,12 +121,12 @@ public sealed class AdminApi
         {
             ok = true, ver = MirrorConfig.Version, htmlVer = HtmlVer(), host = _host != null, busy = _host?.Busy ?? false,
             pg = s.PgUp, postgrest = s.PostgrestUp, online = s.Online, net = OnlineMonitor.Key(s.Net), netText = OnlineMonitor.Text(s.Net), netWhy = s.NetWhy,
-            lastSync = s.LastSync, lastBackup = s.LastBackup, rights = s.RightsKnown, sqlFailed = s.SqlFailed, updateNote = Scrub(s.UpdateNote), dataMb = DataMb(), render = _render?.Invoke(), update = s.Update(),   // (0.3.8) حالة محرك التحويل + خدمة التحويل للسحابة
+            lastSync = s.LastSync, lastBackup = s.LastBackup, rights = s.RightsKnown, sqlFailed = s.SqlFailed, updateNote = Scrub(s.UpdateNote), dataMb = DataMb(), render = _render?.Invoke(), update = s.Update(), files = _files()?.Status(),   // (0.4.3) المرفقات · (0.3.8) حالة محرك التحويل + خدمة التحويل للسحابة
             cfg = new
             {
                 backupDir = _cfg.BackupDirR, backupDirSet = _cfg.BackupDir, retentionDays = _cfg.RetentionDays, monthlyKeepMonths = _cfg.MonthlyKeepMonths, syncTime = _cfg.SyncTime, mode = _cfg.Mode,
                 appPageUrl = _cfg.AppPageUrl, cloudUrl = _cfg.CloudUrl, cloudAnonLast4 = Last4(_cfg.CloudAnon), mirrorUser = _sec.MirrorUser, mirrorPwSet = _sec.MirrorHash.Length == 64,
-                autoStart = _host?.AutoStartOn ?? _cfg.AutoStart, syncOnStartIfMissed = _cfg.SyncOnStartIfMissed, backupAfterSync = _cfg.BackupAfterSync, liveRefresh = _cfg.LiveRefresh, offlineWrites = _cfg.OfflineWrites, cloudRender = _cfg.CloudRender, autoUpdateOnStart = _cfg.AutoUpdateOnStart, shortcutsMade = _cfg.ShortcutsMade, port = _cfg.Port, exe = ex
+                autoStart = _host?.AutoStartOn ?? _cfg.AutoStart, syncOnStartIfMissed = _cfg.SyncOnStartIfMissed, backupAfterSync = _cfg.BackupAfterSync, liveRefresh = _cfg.LiveRefresh, offlineWrites = _cfg.OfflineWrites, cloudRender = _cfg.CloudRender, autoUpdateOnStart = _cfg.AutoUpdateOnStart, filesSync = _cfg.FilesSync, shortcutsMade = _cfg.ShortcutsMade, port = _cfg.Port, exe = ex
             },
             backups = Backups(bs), log = LogTail(60)
         };
@@ -182,6 +183,7 @@ public sealed class AdminApi
         if (B("syncOnStartIfMissed") is { } m1) _cfg.SyncOnStartIfMissed = m1; if (B("backupAfterSync") is { } m2) _cfg.BackupAfterSync = m2; if (B("liveRefresh") is { } m3) _cfg.LiveRefresh = m3; if (B("offlineWrites") is { } m4) _cfg.OfflineWrites = m4; if (B("cloudRender") is { } m5) { if (m5 != _cfg.CloudRender) _log("الإعدادات من داخل البرنامج: خدمة التحويل للسحابة " + (m5 ? "اتفتحت" : "اتقفلت")); _cfg.CloudRender = m5; }
         if (B("autoStart") is { } a) { _cfg.AutoStart = a; _host?.SetAutoStart(a); }
         if (B("autoUpdateOnStart") is { } m6) { if (m6 != _cfg.AutoUpdateOnStart) _log("الإعدادات من داخل البرنامج: تحديث النسخة تلقائياً عند الفتح " + (m6 ? "اتفتح" : "اتقفل")); _cfg.AutoUpdateOnStart = m6; }   // (0.4.1)
+        if (B("filesSync") is { } m7) { if (m7 != _cfg.FilesSync) _log("الإعدادات من داخل البرنامج: تنزيل المرفقات إلى الجهاز " + (m7 ? "اتفتح" : "اتقفل")); _cfg.FilesSync = m7; }   // (0.4.3)
         _cfg.Save();
         var mu = S("mirrorUser"); var mp = b.TryGetProperty("mirrorPass", out var pv) && pv.ValueKind == JsonValueKind.String ? pv.GetString()! : "";
         if ((mu != null && mu != _sec.MirrorUser) || mp.Length > 0)

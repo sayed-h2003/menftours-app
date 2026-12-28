@@ -1,6 +1,7 @@
 // Smart Manager Local Mirror — النسخة اليومية المحلية: pg_dump -Fc من القاعدة المحلية (مش من Supabase ⇒ صفر خروج) لفولدر المالك
 //   الملف بيتكتب الأول في data\tmp (pg_dump/pg_restore ما بيعرفوش المسارات العربي على ويندوز) ثم بيتنقل لفولدر المالك · من غير بيانات app_secrets
 //   الاسترجاع: RestoreAsync ⇒ قاعدة جانبية smp_restore + عدّ الجداول والصفوف (القاعدة الحالية ما بتتلمسش) · SwapAsync ⇒ تبديلها بالحالية والقديمة بتفضل باسم <db>_old
+//   (0.4.3) المرفقات: attachments\ جنب الملفات — الجديد بس كل يوم (FilesBackup في Files.cs)، وبترجع الناقص بعد التبديل
 //   smp_YYYY-MM-DD.dump · تحقق pg_restore --list · احتفاظ N يوم + نسخة أول الشهر M شهر · backup.log جنب الملفات
 using System.Text.RegularExpressions;
 using Npgsql;
@@ -40,7 +41,9 @@ public sealed class BackupService
         finally { try { File.Delete(tmp); } catch { } }
         var mb = new FileInfo(file).Length / 1048576.0;
         var pruned = Prune(d);
-        return Log(true, $"{Path.GetFileName(file)} · {mb:0.0} MB · {(DateTime.UtcNow - t0).TotalSeconds:0}s" + (pruned > 0 ? $" · اتشال {pruned} نسخة قديمة" : ""));
+        // (0.4.3) المرفقات: الجديد بس في attachments\ جنب ملفات القاعدة — تعذّرها ما بيوقعش نسخة القاعدة
+        string att = ""; try { var (n, b, _) = FilesBackup.Copy(_cfg); if (n > 0) att = $" · المرفقات: {n} ملف جديد ({b / 1048576.0:0.0} MB)"; } catch (Exception e) { att = " · ⚠ المرفقات ما اتنسختش: " + e.Message; }
+        return Log(true, $"{Path.GetFileName(file)} · {mb:0.0} MB · {(DateTime.UtcNow - t0).TotalSeconds:0}s" + att + (pruned > 0 ? $" · اتشال {pruned} نسخة قديمة" : ""));
     }
 
     public const string RestoreDb = "smp_restore";
@@ -91,7 +94,8 @@ public sealed class BackupService
         var r = await Psql("postgres", "-c", $"select pg_terminate_backend(pid) from pg_stat_activity where datname in ('{db}', '{RestoreDb}') and pid <> pg_backend_pid()",
             "-c", $"drop database if exists \"{old}\" with (force)", "-c", $"alter database \"{db}\" rename to \"{old}\"", "-c", $"alter database {RestoreDb} rename to \"{db}\"");
         if (!r.Ok) { await Psql("postgres", "-c", $"alter database \"{old}\" rename to \"{db}\""); return Log(false, "تبديل القاعدة: " + r.Tail); }
-        await DbInit.EnsureLocalAsync(_cfg, _sec); _log("القاعدة المسترجعة بقت هي الحالية (القديمة محفوظة باسم " + old + ")"); return (true, "");
+        await DbInit.EnsureLocalAsync(_cfg, _sec); try { var n = FilesBackup.Restore(_cfg); if (n > 0) _log("المرفقات: رجع " + n + " ملف ناقص من فولدر النسخ"); } catch (Exception e) { _log("المرفقات ما رجعتش من فولدر النسخ: " + e.Message); }
+        _log("القاعدة المسترجعة بقت هي الحالية (القديمة محفوظة باسم " + old + ")"); return (true, "");
     }
 
     // ── نسخ أقدم من منع هاشات كلمات السر: نسخة جديدة نضيفة متأكد منها بالاسترجاع، وبعدها المسح بضغطة من المدير (/_mirror/oldbackups) — عمرنا ما بنمسح لوحدنا ──

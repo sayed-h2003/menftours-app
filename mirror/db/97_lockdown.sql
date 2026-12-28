@@ -19,6 +19,9 @@ begin
   if pg_has_role('authenticator', 'service_role', 'member') and exists (select 1 from pg_auth_members m where m.member = 'authenticator'::regrole and m.roleid = 'service_role'::regrole)
   then revoke service_role from authenticator; end if;   -- الواجهة ما بتشتغلش بيه أبداً
 
+  -- (0.4.3) زي السحابة بالظبط: app_has/gl_can_cap بيقروا auth.jwt() بدور المستخدم — من غيرها شرط قراءة المرفقات (Files.cs) بيقع ويترفض للكل. جداول auth نفسها من غير أي صلاحية، وPostgREST بيعرض public بس
+  if to_regnamespace('auth') is not null and not has_schema_privilege('authenticated', 'auth', 'usage') then grant usage on schema auth to authenticated; end if;
+
   for r in select p.oid::regprocedure::text sig, p.proname::text nm, a.priv,
              array(select distinct case x.grantee when 0 then 'public' else x.grantee::regrole::text end from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x where x.grantee <> p.proowner order by 1) have
            from pg_proc p left join mirror.acl a on a.obj = 'f:' || p.oid::regprocedure::text
