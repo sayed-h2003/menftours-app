@@ -33,7 +33,7 @@ var __PERF_T0__ = (typeof __PERF_T0__ === 'number') ? __PERF_T0__ : Date.now();
 // 🏷️ رقم إصدار الخادم — يُطبع في سجل Executions مع كل طلب، وارفعه مع كل نشر
 // جنباً إلى جنب مع شارة الإصدار في index_web.html (سطر الـ badge بالشريط العلوي)
 // حتى تتأكد من مطابقة الاثنين بعد أي Deploy.
-var APP_VERSION = "4.989";
+var APP_VERSION = "4.990";
 
 // يستدعيها العميل (index_web.html) لمقارنة إصدار الخادم الفعلي المنشور بإصدار الواجهة الظاهر بالشريط العلوي
 function getAppVersion() {
@@ -81,6 +81,7 @@ function clearAllCacheManual_() {
 function doGet(e) {
   // 🧪 (V4.365) اختبار سرعة الاتصال عبر الرابط مباشرة — يرجع فوراً قبل أي عمل آخر
   if (e && e.parameter && e.parameter.perfping && typeof _perfPingOut_ === 'function') return _perfPingOut_();
+  if (e && e.parameter && e.parameter.mv) return ContentService.createTextOutput(JSON.stringify({ ok: true, mv: typeof _fm900Held_ === 'function' ? 900 : 0 })).setMimeType(ContentService.MimeType.JSON);   // (900) نسخة الكود المنشورة — رقم بس
   // 🌐 (V4.602) صفحة GitHub Pages تسأل مرة واحدة لكل جهاز عن رابط دالة «app» (البرنامج من Supabase بدل Apps Script) — رابط عام فقط
   if (e && e.parameter && e.parameter.appcfg) {
     var _u = ''; try { _u = String(_supaP_('SUPA_URL') || '').replace(/\/+$/, ''); } catch (eU) {}
@@ -2448,6 +2449,8 @@ function deleteTicketFile(authToken, fileId) {
       };
     }
 
+    // (900) ملف منقول من Drive ممكن يكون مشترك بين الإشعار والرحلة ⇒ تعليم محذوف بس، والكنس (bk_att_purge_list) بيسيبه لو أي سجل لسه بيستعمله
+    if (/^sb:t\/mig(900)?-/.test(String(fileId))) { var rM = _supaReq_('post', 'rpc/bk_att_bot', { p_op: 'del', p_path: String(fileId).slice(3), p_name: '', p_mime: '' }); if (rM.code >= 300) throw new Error('تعذّر حذف التذكرة'); return { success: true, sb: true }; }
     if (/^sb:/.test(String(fileId))) { _sbDel957_('bk-att', String(fileId).slice(3)); return { success: true, sb: true }; }   // 🗑️ (V4.957) تذكرة في مخزن Supabase (bk-att) — بتشتغل على edge كمان
 
     _driveSafeTrash_(fileId);   // 🔒 (V4.360) لا شيتات/مستندات/مجلدات
@@ -2744,9 +2747,15 @@ function bookingAfterSaveBg(authToken, finalId, bookingData) {
 
 // (V4.398) بعد نقل معتمرين من Postgres: حسابات العملاء تتبع النقل (نفس _accAfterPilgrimsMoved_) ثم يُعلَّم بند accmoved منجزاً
 function accAfterMovedBg(authToken, clients, fromTrip, toTrip, jobId) {
-  var session = requireAuth_(authToken), note = '';
-  try { note = _accAfterPilgrimsMoved_(clients || [], String(fromTrip || ''), String(toTrip || ''), session.username, authToken).note; } catch (e) { Logger.log('accAfterMovedBg: ' + e.message); return { success: false, error: String(e.message || e) }; }
-  try { if (jobId) _supaReq_('patch', 'app_outbox?id=eq.' + encodeURIComponent(String(jobId)) + '&kind=eq.accmoved', { done_at: new Date().toISOString() }); } catch (e2) {}
+  var session = requireAuth_(authToken), note = '', job = null;
+  if (jobId) {   // (899) الحجز الأول: لو تشغيل تاني خد الصف ⇒ خلاص، مش هيتنفّذ مرتين
+    var rj = _supaReq_('get', 'app_outbox?id=eq.' + encodeURIComponent(String(jobId)) + '&kind=eq.accmoved&select=id,payload,done_at'), aj = [];
+    if (rj.code !== 200) return { success: false, error: 'تعذّرت قراءة طلب مزامنة الحسابات — سيُنفَّذ في الخلفية' };   // القراءة فشلت ⇒ ما ننفّذش من غير حجز (كان بيتنفّذ والصف يفضل مفتوح فيتعاد)
+    try { aj = JSON.parse(rj.text || '[]'); } catch (eJ) {}
+    job = aj[0] || null; if (job && (job.done_at || !_obClaim_(job))) return { success: true, already: true, accNote: '' };
+  }
+  try { note = _accAfterPilgrimsMoved_(clients || [], String(fromTrip || ''), String(toTrip || ''), session.username, authToken).note; } catch (e) { if (job) _obEnd_(job, false); Logger.log('accAfterMovedBg: ' + e.message); return { success: false, error: String(e.message || e) }; }
+  if (job) _obEnd_(job, true);
   try { _cacheBust_('pilgrims'); } catch (e3) {}
   return { success: true, accNote: note };
 }
@@ -2764,9 +2773,9 @@ function kashfAfterSaveBg(authToken, jobId) {
   var session = requireAuth_(authToken);
   var r = _supaReq_('get', 'app_outbox?id=eq.' + encodeURIComponent(String(jobId)) + '&kind=eq.kashfsave&done_at=is.null&select=id,payload');
   var rows = []; try { rows = JSON.parse(r.text || '[]'); } catch (e) {}
-  if (!rows.length) return { success: true, already: true };
+  if (!rows.length || !_obClaim_(rows[0])) return { success: true, already: true };
   var out = _kashfAfterSave_(rows[0].payload || {}, authToken, session.username);
-  try { _supaReq_('patch', 'app_outbox?id=eq.' + rows[0].id, { done_at: new Date().toISOString() }); } catch (e2) {}
+  _obEnd_(rows[0], true);
   return out;
 }
 function _kashfAfterSave_(p, authToken, username) {
@@ -7233,6 +7242,7 @@ function _tz_() {
 // 🔒 (V4.360) نقل ملف Drive للمهملات بمعرّف قادم من الواجهة: لا يُسمح أبداً بملفات جوجل (شيتات/مستندات/مجلدات —
 //   أي ملفات البيانات نفسها)، ومع folderId يجب أن يكون الملف داخل ذلك المجلد (ملفات المشاركة المؤقتة).
 function _driveSafeTrash_(fileId, folderId) {
+  if (!folderId && _fm900Held_(fileId)) return true;   // (900) الأصل محفوظ للرجوع — السجل بيتفصل عن الملف عادي
   var f = DriveApp.getFileById(String(fileId || '').trim());
   if (/^application\/vnd\.google-apps\./.test(String(f.getMimeType() || ''))) throw new Error('🔒 لا يُسمح بحذف هذا النوع من الملفات');
   if (folderId) {
@@ -7251,6 +7261,13 @@ function _driveSafeTrash_(fileId, folderId) {
   // ⚡ (V4.367) وفي كل الأحوال داخل شجرة المجلد الرئيسي فقط (مع مجلد: يكفي أن يكون المجلد نفسه داخلها)
   _appTrash_(f, { via: folderId || null });
   return true;
+}
+/* 📦 (900) ملف Drive اتنسخ للمخزن ⇒ أصله ما يتحذفش (شاشة اتفتحت قبل تحويل الروابط لسه شايلة معرّفه، والرجوع filesDrive900Undo محتاجه).
+   الدالة مش موجودة في القاعدة (404) = 900 ما اتطبّقش ⇒ زي الأول. أي خطأ تاني ⇒ نفترض إنه محفوظ: ملف زيادة أهون من ملف ضايع. */
+function _fm900Held_(fileId) {
+  var id = String(fileId || '').trim(); if (!/^[A-Za-z0-9_-]{25,}$/.test(id) || !_supaOn_()) return false;
+  try { var r = _supaReq_('post', 'rpc/drv_mv', { p: { op: 'held', id: id } }); if (r.code === 404) return false; return r.code >= 300 || JSON.parse(r.text).held !== false; }
+  catch (e) { return true; }
 }
 /* 🗑️ (V4.186) حذف ملف من جوجل درايف نهائياً (بلا المرور بسلة المهملات) — Drive.Files.remove بخدمة
    Drive المتقدمة يحذف الملف مباشرةً فتُسترَد مساحته فوراً، بعكس setTrashed(true) الذي يُبقيه بالسلة
@@ -8511,6 +8528,13 @@ function buildMovementAlertTable_(
 
 
 // دالة لإنشاء التريجر التلقائي اليومي
+// (899) إلغاء تنبيه البريد اليومي: يحذف مشغّل sendArrivalAlerts وحده (كان زر «إلغاء التفعيل» ينادي setupDailyAlertTrigger فيركّبه من جديد)
+function removeDailyAlertTrigger_() {
+  var n = 0;
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'sendArrivalAlerts') { ScriptApp.deleteTrigger(t); n++; } });
+  _svcLiveNote_({ emailTrig: false });
+  return n ? '✅ تم إلغاء تنبيه البريد اليومي' : '✅ تنبيه البريد اليومي غير مُفعَّل أصلاً';
+}
 function setupDailyAlertTrigger_() {
   // احذف أي تريجر قديم للدالة نفسها
   ScriptApp.getProjectTriggers().forEach(function(t) {
@@ -12516,6 +12540,7 @@ function runAdminSetupAction(authToken, actionName) {
     'setupSmartSystem': { fn: setupSmartSystem_, label: 'إنشاء/تحديث هيكل الشيت الأساسي' },
     'setupUsersSystem': { fn: setupUsersSystem_, label: 'إنشاء نظام المستخدمين' },
     'setupDailyAlertTrigger': { fn: setupDailyAlertTrigger_, label: 'تفعيل التنبيه اليومي بالبريد', basic: true },
+    'removeDailyAlertTrigger': { fn: removeDailyAlertTrigger_, label: 'إلغاء التنبيه اليومي بالبريد', basic: true },   // (899)
     'setupTelegramDailyTrigger': { fn: setupTelegramDailyTrigger_, label: 'تفعيل التنبيه اليومي في تيليجرام', basic: true },
     'testSendAlerts': { fn: testSendAlerts_, label: 'اختبار إرسال تنبيه البريد الآن', basic: true },
     'testTelegramNow': { fn: testTelegramNow_, label: 'اختبار إرسال تنبيه تيليجرام الآن', basic: true },

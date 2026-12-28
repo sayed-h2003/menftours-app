@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V4.989  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V4.990  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -3780,7 +3780,7 @@ input[type="date"]:not(:focus):not(:valid) {
         </div>
         <div class="d-flex flex-wrap gap-2">
           <button class="btn btn-success btn-sm" onclick="saveAndActivateEmail(this)">💾 حفظ وتفعيل</button>
-          <button class="btn btn-outline-danger btn-sm" onclick="runAdminAction('setupDailyAlertTrigger', this)" title="تعطيل التنبيه اليومي">🔕 إلغاء التفعيل</button>
+          <button class="btn btn-outline-danger btn-sm" onclick="runAdminAction('removeDailyAlertTrigger', this)" title="تعطيل التنبيه اليومي">🔕 إلغاء التفعيل</button>
           <button class="btn btn-outline-secondary btn-sm" onclick="runAdminAction('testSendAlerts', this)">🧪 اختبار الإرسال الآن</button>
         </div>
         <div id="svcResult-email" class="mt-2"></div>
@@ -11116,6 +11116,8 @@ function _glKick_(d) { try { if (localStorage.getItem('v919_off_nokick') !== '1'
       out: function (r) { var d = r.d || {}, f = {}; if (d.fams) { ['cp', 'ap', 'hb'].concat(Object.keys(d.fams)).forEach(function (k) { if (d.fams[k] && !f[k]) f[k] = d.fams[k]; }); d.fams = f; } return d; } },   // ترتيب الشاشات زي Ledger.gs (jsonb بيرتّب المفاتيح)
     recycleList: { need: ['wbk'], rpc: 'rx_call2' },
     recycleRestore: { need: ['wbk'], rpc: 'rw_call' },
+    snapRowList: { need: ['cfg'], rpc: 'rx_call2', skip: function () { return !!window.__snapOld899 || localStorage.getItem('v899_off_snaprow') === '1'; } },
+    snapRowRestore: { need: ['wbk'], rpc: 'rw_call', skip: function () { return localStorage.getItem('v899_off_snaprow') === '1'; } },   /* (899) نسخ الدفعات من row_snapshots — 0A000 (الملف غير مطبَّق · المفتاح موقوف · نسخة قديمة محفوظة في جوجل) ⇒ المسار السابق */
     recycleDelete: { need: ['wbk'], rpc: 'rw_call' },
     recycleSetDays: { need: ['wbk'], rpc: 'rw_call' },
     recycleEmpty: { need: ['wbk'], rpc: 'rw_call' },
@@ -11932,7 +11934,7 @@ function _glKick_(d) { try { if (localStorage.getItem('v919_off_nokick') !== '1'
           return;
         }
         if (!stRoute(prop, a, stCb(0), undefined, undefined, undefined, rid)) {
-          if (wrTok951(prop) && typeof fetch === 'function' && spInitWait(STRPC[prop].need)) {   // (V4.913) (ج) الرمز بيتجهز/بيتجدد ⇒ استنى لحد 10 ث بدل Apps Script فوراً
+          if (STRPC[prop] && wrTok951(prop) && typeof fetch === 'function' && spInitWait(STRPC[prop].need)) {   // (دوال w989 مالهاش مدخل STRPC ⇒ كان TypeError والعملية بتعلق لما القاعدة ترجّع 0A000) · (V4.913) (ج) الرمز بيتجهز/بيتجدد ⇒ استنى لحد 10 ث بدل Apps Script فوراً
             var t913 = now(), tk913 = function () { if (ep0r !== S.epoch) return; if (mf913Ready(STRPC[prop].need)) { if (!stRoute(prop, a, stCb(0), undefined, undefined, undefined, rid)) viaApps(); return; }
               if (now() - t913 < 10000 && spInitWait(STRPC[prop].need)) { setTimeout(tk913, 250); return; } viaApps('notready'); };
             setTimeout(tk913, 250); return;
@@ -15907,7 +15909,7 @@ function _hbNewDb_(cb) {
   var D = window.__hbNewDiag = window.__hbNewDiag || {}; D.try = (D.try || 0) + 1; D.at = new Date().toLocaleTimeString();
   var ok = vzMasarRpc_('hb_newp_list', {}, function (res, err) {
     D.res = res ? (res.off ? 'off' : 'rows:' + ((res.rows || []).length)) : 'err:' + err;
-    if (!res || res.ok !== true || res.off) { cb(null); return; }
+    if (!res || res.ok !== true || res.off) { cb(null, res && res.off ? 'off' : (/غير مصرح|صلاحي|42501|permission/i.test(String(err || '')) ? 'perm' : 'fail')); return; }   // (899) السبب
     _HBNEW_.dbAt = Date.now();
     var lab = {}, dn = _HBNEW_.done || {}, now = Date.now(); HBNEW_TYPES_.forEach(function (t) { lab[t.v] = t.label; });
     cb({ success: true, on: true, db: true, types: HBNEW_TYPES_, rows: (res.rows || []).filter(function (r) { return !(dn[r.name] && now - dn[r.name] < 30 * 60000); }).map(function (r) {
@@ -15917,7 +15919,7 @@ function _hbNewDb_(cb) {
   });
   if (!ok) {   // (V4.838) رمز القاعدة لسه ما جهزش وقت الفحص ⇒ نعيد المحاولة بعد 20 ث (لحد 6 مرات) بدل ما نسيبها لـ Apps Script وبس
     D.res = 'no-cfg'; if ((D.retry = (D.retry || 0) + 1) <= 6) setTimeout(function () { try { _hbNewAlert_(); } catch (e) {} }, 20000);
-    cb(null);
+    cb(null, 'wait');
   }
 }
 function _hbNewEnsure_() {   // (V4.838) عند فتح شاشة الفنادق أو الحسابات العامة: لو القائمة ما اتجابتش من القاعدة آخر 5 دقايق ⇒ نجيبها دلوقتي
@@ -15932,12 +15934,15 @@ function hbnNewBanner_() {
   box.innerHTML = '<div class="alert alert-warning py-2 d-flex align-items-center gap-2 mb-2 flex-wrap" style="font-size:13px;">🆕 <b>' + n + '</b> اسم جديد من الحجوزات غير مربوط بحساب عام <span class="text-muted small">(' + names + ') — لا تُقيَّد حركته في الحسابات العامة حتى يتم ربطه</span>'
     + '<button class="btn btn-warning btn-sm fw-bold ms-auto" onclick="_hbNewOpen_()">ربط واعتماد</button></div>';
 }
-function _hbNewAlert_(force) {
+function _hbNewAlert_(force, quiet) {   // quiet (899): بعد الاعتماد — من غير رسالة تعذّر فوق رسالة النجاح
   // ⚡ (V4.468) الفحص ثقيل (يقرأ كل الحجوزات + كل القيود) ⇒ مرة كل 3 ساعات لكل متصفح، والنتيجة محفوظة محلياً
   clearTimeout(_HBNEW_.t); _HBNEW_.t = setTimeout(function () { _hbNewAlert_(); }, 20 * 60000);   // (V4.493) كل 20 دقيقة (كان 3 ساعات) — القراءة صارت من المتصفح
   if (!window.authToken) return;
   if (_hbNewDbOn_()) {   // (V4.837) القاعدة أولاً — من غير كاش 15 د ومن غير «رفض 7 أيام» (الصلاحية بتتفحص في القاعدة)
-    _hbNewDb_(function (r) {
+    _hbNewDb_(function (r, why) {
+      /* (899) من لا يملك الصلاحية ⇒ مفيش شريط ولا نداء Apps Script (اللي كان هيرفض كمان)؛ الرسالة للفحص اليدوي بس. الإيقاف نفس v899_off_hbnewas */
+      if (!r && why === 'perm') { var o99 = false; try { o99 = localStorage.getItem('v899_off_hbnewas') === '1'; } catch (eO) {}
+        if (!o99) { _hbNewShow_({ rows: [] }); if (force && !quiet) showToast('لا تملك صلاحية عرض الحسابات الجديدة من الحجوزات.', true); return; } }
       if (r) { _HBNEW_.db = r; _hbNewShow_(r); }
       /* (V4.919 · الدفعة أ · 727) القاعدة بقت بتحسب «الحساب المقترح» بنفس قواعد Apps Script ⇒ مفيش نداء glHbNewParties كل 20 دقيقة.
          لو 727 لسه ما اتطبقش أو p2.hb_newp_sug مقفول (الصفوف من غير sug) ⇒ Apps Script زي الأول. الإيقاف: localStorage.v919_off_hbnewas='1' */
@@ -15949,6 +15954,9 @@ function _hbNewAlert_(force) {
       /* (V4.961 · الدفعة 7 — تجهيز) القاعدة ردّت (r موجود) ⇒ مفيش glHbNewParties على Apps Script خالص حتى لو صف من غير اقتراح (sugDb) — كان أعلى نداء متبقٍ (39 في 13 يوم · 13 منذ 21/12)؛
          الاقتراح الناقص يتربط يدوياً من الشاشة. الفحص اليدوي (force) زي الأول. الإيقاف: localStorage.v961_off_hbnewas='1' */
       if (r && !sk919 && !force) { try { if (localStorage.getItem('v961_off_hbnewas') !== '1' && localStorage.getItem('v919_off_hbnewas') !== '1') { sk919 = true; (window.__SRC = window.__SRC || []).push(['glHbNewParties', 'drop', 0, 'V4.961: القاعدة ردّت — بدون Apps Script', Date.now()]); } } catch (eH61) {} }
+      /* (899) وكمان الفحص اليدوي وبعد الاعتماد: القاعدة ردّت ⇒ نتيجتها هي النهائية · ما ردّتش ⇒ آخر نتيجة + رسالة — من غير Apps Script (كان النداء الوحيد يوم 28/12). الإيقاف: localStorage.v899_off_hbnewas='1' */
+      if (force && !sk919 && why !== 'off') { try { if (localStorage.getItem('v899_off_hbnewas') !== '1' && localStorage.getItem('v919_off_hbnewas') !== '1') { sk919 = true;
+        if (!r && !quiet) showToast('تعذّر تحديث قائمة الحسابات الجديدة حالياً — تظهر آخر نتيجة محفوظة، ويمكن إعادة المحاولة بعد قليل.', true); } } catch (eH99) {} }
       if (!sk919) _hbNewAs_(force, !!r);
     });
     return;
@@ -16137,7 +16145,9 @@ function _hbNewApprove_(idx) {
   /* V4.920 · الدفعة أ2: glRun ⇒ القاعدة (rw2_glhbapprovenew — 731) و0A000/الإيقاف v920_off_hbapprove ⇒ Apps Script زي الأول */
   glRun('glHbApproveNew', [rows], function (res) {
     if (res && res.success) { _HBNEW_.done = _HBNEW_.done || {}; rows.forEach(function (x) { _HBNEW_.done[x.name] = Date.now(); });   // (V4.837) مرآة الربط في القاعدة ممكن تتأخر دقيقة
-      try { showToast('✅ اعتُمد ' + res.saved + (res.made && res.made.length ? ' · حسابات جديدة ' + res.made.length : '')); } catch (e) {} _hbNewAlert_(true); }
+      try { showToast('✅ اعتُمد ' + res.saved + (res.made && res.made.length ? ' · حسابات جديدة ' + res.made.length : '')); } catch (e) {}
+      try { var ok99 = {}; rows.forEach(function (x) { ok99[x.name] = 1; }); _hbNewShow_({ rows: (_HBNEW_.rows || []).filter(function (x) { return !ok99[x.name]; }), types: _HBNEW_.types }); } catch (e99) {}   // (899) المعتمد يخرج من الشريط فوراً
+      _hbNewAlert_(true, true); }
     else _showPopup((res && res.error) || 'تعذّر الاعتماد', 'error');
   }, function (e) { _showPopup((e && e.message) || String(e), 'error'); });
 }
@@ -16939,7 +16949,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "4.989";
+var CLIENT_APP_VERSION = "4.990";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -20730,7 +20740,7 @@ function executeAdminActionCall(actionName, btn) {
 
   // نوجّه النتيجة للبطاقة المناسبة
   var actionToKey = {
-    'testSendAlerts': 'email', 'setupDailyAlertTrigger': 'email',
+    'testSendAlerts': 'email', 'setupDailyAlertTrigger': 'email', 'removeDailyAlertTrigger': 'email',
     'testTelegramNow': 'tgDaily', 'setupTelegramDailyTrigger': 'tgDaily',
     'setupTelegramWebhook': 'tgWebhook', 'removeTelegramWebhook': 'tgWebhook', 'getTelegramWebhookInfo': 'tgWebhook',
     'setTelegramBotCommands': 'tgWebhook',
@@ -20754,7 +20764,7 @@ function executeAdminActionCall(actionName, btn) {
 
       showSvcResult(targetKey, msg, isSuccess);
 
-      var refreshAfter = ['setupDailyAlertTrigger','setupTelegramDailyTrigger','setupTelegramWebhook','removeTelegramWebhook'];
+      var refreshAfter = ['setupDailyAlertTrigger','removeDailyAlertTrigger','setupTelegramDailyTrigger','setupTelegramWebhook','removeTelegramWebhook'];
       if (refreshAfter.indexOf(actionName) !== -1) setTimeout(refreshAllServiceBadges, 800);
 
       if (actionName === 'addBusPriceColumns') refreshBusPriceColumnsButton();
@@ -36453,10 +36463,20 @@ function audFilt_(total) {
   document.getElementById('_audBody').innerHTML = _auditRowsHtml_(rows, { global: true, rowAct: rowAct }) || '<tr><td colspan="7" class="text-center text-muted py-4">لا سطور مطابقة</td></tr>';
   document.getElementById('_audCnt').textContent = '📋 ' + _auditGroup_(rows).length + ' عملية (' + rows.length + ' تغيير) من آخر ' + AUD_ROWS_.length + ' سطر محمَّل — إجمالي السجل ' + (audFilt_._t || 0) + ' سطر · الأحدث أولاً';
 }
+// (899) استعادة نسخ الدفعات واحدة واحدة: DB… ⇒ القاعدة (rw2_snaprowrestore بصلاحية المستخدم نفسه) · القديمة ⇒ المسار السابق (نفس الدالة)
+function audUndoRows899_(sids, btn) {
+  var i = 0, fail = function (e) { btn.disabled = false; btn.textContent = '↩️ استعادة'; _showPopup((i ? 'استُعيدت ' + i + ' من ' + sids.length + ' ثم توقفت العملية: ' : '') + ((e && (e.message || e.error)) || e || 'تعذّرت الاستعادة'), 'error'); if (i) audLoad_(); };
+  var next = function () {
+    if (i >= sids.length) { showToast('✅ تمت الاستعادة'); audLoad_(); return; }
+    google.script.run.withSuccessHandler(function (r) { if (r && r.success === false) { fail(r); return; } i++; next(); }).withFailureHandler(fail).snapRowRestore(window.authToken, String(sids[i]));
+  };
+  next();
+}
 function audUndo_(idx, btn) {
   var x = AUD_ROWS_[idx]; if (!x || !x.undo) return;
   var un = x.undo, go = function () {
     btn.disabled = true; btn.textContent = '⏳';
+    if (un.k === 'rows' && (un.sids || []).some(function (s) { return /^DB/.test(s); })) { audUndoRows899_(un.sids.slice(0, 50), btn); return; }   /* (899) نسخ محفوظة في القاعدة */
     google.script.run.withSuccessHandler(function (res) {
       if (res && res.success === false) { btn.disabled = false; btn.textContent = '↩️ استعادة'; _showPopup(res.error || 'تعذّرت الاستعادة', 'error'); return; }
       if (res && res.conflicts && res.conflicts.length) { btn.disabled = false; btn.textContent = '↩️ استعادة'; _showPopup('تعذّرت الاستعادة:\n• ' + res.conflicts.join('\n• '), 'error'); return; }
@@ -36689,16 +36709,25 @@ function snapDeletedLoad_() {
     }).join('') + '</tbody></table>';
   }, b);
 }
-function snapRowsLoad_() {
+function snapRowsLoad_(asOld) {
   var b = document.getElementById('_snapBody'), e = escapeHtml_; b.innerHTML = '<div class="text-center text-muted py-4">⏳</div>';
-  _snapRun_('snapRowList', ['', ''], function (r) {
-    if (!r.rows.length) { b.innerHTML = '<div class="text-muted p-3">لا نسخ دفعات بعد (تُحفظ قبل كل تعديل/حذف من V4.346).</div>'; return; }
-    b.innerHTML = '<table class="table table-sm" style="font-size:12.5px;"><thead><tr><th>الوقت</th><th>العملية</th><th>بواسطة</th><th>الورقة</th><th>البيانات</th><th></th></tr></thead><tbody>' + r.rows.map(function (x) {
+  /* (899) النسخ الجديدة من القاعدة (src=pg)؛ الأقدم محفوظة في ملف جوجل وتُعرض عند الطلب بزر مستقل */
+  var done = function (r) {
+    var old = r.src === 'pg' ? '<button class="btn btn-sm btn-outline-secondary mb-2" onclick="snapRowsLoad_(true)">🗂️ عرض النسخ الأقدم المحفوظة في ملف جوجل</button>' : (asOld ? '<button class="btn btn-sm btn-outline-secondary mb-2" onclick="snapRowsLoad_()">⬅️ العودة إلى النسخ الحديثة</button>' : '');
+    if (!r.rows.length) { b.innerHTML = old + '<div class="text-muted p-3">لا نسخ دفعات بعد (تُحفظ قبل كل تعديل/حذف' + (r.src === 'pg' ? '' : ' من V4.346') + ').</div>'; return; }
+    b.innerHTML = old + '<table class="table table-sm" style="font-size:12.5px;"><thead><tr><th>الوقت</th><th>العملية</th><th>بواسطة</th><th>الورقة</th><th>البيانات</th><th></th></tr></thead><tbody>' + r.rows.map(function (x) {
       var d = (x.row || []).slice(1, 9).map(function (v) { return e(String(v == null ? '' : v)); }).filter(Boolean).join(' · ');
       return '<tr><td class="gl-latin" style="white-space:nowrap">' + e(_tsMdy_(x.at)) + '</td><td>' + e(x.action) + '</td><td>' + e(x.by) + '</td><td>' + e(x.sheet === 'AgentAccounts_Payments' ? 'دفعات الوكلاء' : (x.sheet === 'ClientAccounts_Payments' ? 'دفعات العملاء' : x.sheet)) + '</td><td style="font-size:11.5px;">' + d + '</td><td>' +
         (r.canRestore ? '<button class="btn btn-sm btn-warning py-0" onclick="snapRowRestore_(\'' + e(x.sid) + '\', this)">↩️ استعادة</button>' : '') + '</td></tr>';
     }).join('') + '</tbody></table>';
-  }, b);
+  };
+  if (asOld) {
+    window.__snapOld899 = true;   /* يتخطى القاعدة لهذا الطلب وحده */
+    google.script.run.withSuccessHandler(function (r) { window.__snapOld899 = false; if (r && r.success) done(r); else b.innerHTML = '<div class="text-danger p-3">' + escapeHtml_((r && r.error) || 'تعذّر عرض النسخ الأقدم.') + '</div>'; })
+      .withFailureHandler(function (e) { window.__snapOld899 = false; b.innerHTML = '<button class="btn btn-sm btn-outline-secondary mb-2" onclick="snapRowsLoad_()">⬅️ العودة إلى النسخ الحديثة</button><div class="text-danger p-3">❌ ' + escapeHtml_(String((e && e.message) || e)) + '</div>'; })
+      .snapRowList(window.authToken, '', ''); return;
+  }
+  _snapRun_('snapRowList', ['', ''], done, b);
 }
 function snapRowRestore_(sid, btn) {
   askConfirm_('استعادة الدفعة لهذه النسخة (أو إعادتها إن حُذفت)؟', function () {
@@ -94777,12 +94806,18 @@ function glSbRpc_(fn, body) {
 var KSW_GRP_ = [['payroll', '💼 المرتبات'], ['msg', '✉️ الرسائل'], ['masar', '🛰️ مسار والمعتمرين والتأشيرات'], ['acc', '🧾 الحسابات والعهد والشيتات'],
   ['hotels', '🏨 الحجوزات والفنادق'], ['google', '☁️ الهجرة من جوجل (Apps Script)'], ['perf', '⚡ الأداء والحمل'], ['perm', '🔐 الجلسة والصلاحيات'], ['other', '🧩 أخرى']];
 var KSW_DB_ = [
+  ['kv_drop2', 'google', '899', 'عدم إيقاظ Apps Script من أجل خصائص داخلية لا يستخدمها', 'موقوف ⇒ تُرسل بصمة البيانات المساعدة وآخر محادثة تليجرام إلى Apps Script كما كان'],
+  ['snaprow_pg', 'google', '899', 'نسخ الدفعات قبل التعديل والحذف في قاعدة البيانات', 'موقوف ⇒ تُحفظ النسخ وتُقرأ من ملف جوجل الرئيسي القديم'],
+  ['glcat_pg', 'google', '899', 'قيد الإعاشة التلقائي من محرك قاعدة البيانات وحده', 'موقوف ⇒ يُطلب من Apps Script أيضاً بعد كل حفظ اتفاقية'],
+  ['as_nowake', 'google', '899', 'إيقاف كل إيقاظ لـ Apps Script (عدا كتابة شيت الحجوزات)', 'غير متاح حالياً: يلزم أولاً نقل حسابات العملاء الخلفية إلى قاعدة البيانات. شغّال ⇒ لا يوقَظ Apps Script، وما يتعذّر تنفيذه يظهر تنبيهاً للمدير · موقوف (الافتراضي) ⇒ يعمل الإيقاظ الاحتياطي كما كان، ويُرسل ما تعلّق خلال آخر يومين', 'confirm2'],
+  ['cs_gap', 'google', '899', 'تنبيه المدير إذا وُجد شيت تلقائي لا يزامنه محرك قاعدة البيانات', 'يُشغَّل مع إيقاف مشغّل glCustSheetCron · موقوف (الافتراضي) ⇒ بلا تنبيه'],
   ['rd_alertctr', 'google', '896', 'مركز التنبيهات من قاعدة البيانات', 'موقوف ⇒ يُقرأ من المسار السابق'],
   ['rd_hbprofiles', 'google', '896', 'بيانات حسابات الحجوزات من قاعدة البيانات', 'موقوف ⇒ تُقرأ من المسار السابق'],
   ['cs_set_pg', 'google', '897', 'إعدادات شيتات جوجل من قاعدة البيانات', 'موقوف ⇒ تُحفظ إعدادات الشيتات من المسار القديم (Apps Script)'],
   ['cs_conn_pg', 'google', '897', 'إنشاء موصلات الشيتات من قاعدة البيانات', 'موقوف ⇒ يُنشأ الموصل من المسار القديم (Apps Script)'],
   ['cs_conn_writer', 'google', '897', 'الموصل هو كاتب شيت الحجوزات (للأوراق المحوَّلة فقط)', 'موقوف ⇒ تعود الكتابة في كل الأوراق إلى Apps Script، وإعادة تشغيله لا تُرجع الموصل كاتباً إلا بتحويل جديد'],
   ['cs_ack_fail', 'google', '897', 'تسجيل الخلايا التي رفضها الشيت وإظهارها للمدير', 'موقوف ⇒ تبقى الخلية المرفوضة بالانتظار، وتنتظر أرقام القيود الفحص الدوري'],
+  ['drv_mv', 'other', '900', 'نقل مرفقات Google Drive القديمة إلى المخزن', 'موقوف ⇒ يتوقف النسخ وتحويل الروابط فوراً، وما نُقل من قبل يبقى كما هو'],
   ['mirror_files', 'other', '895', 'تنزيل المرفقات إلى نسخة الجهاز (Windows)', 'موقوف ⇒ لا تُنزَّل مرفقات جديدة إلى الأجهزة، وما نُزِّل من قبل يبقى متاحاً عليها'],
   ['cs_tripcol', 'acc', '890', 'عمود الرحلة في شيتات الخزينة والبنوك والعهد', 'موقوف ⇒ يُتجاهل عمود الرحلة وتُسجَّل الدفعات كما كانت قبل إضافته'],
   ['cs_selfupd', 'acc', '891', 'التحديث الذاتي لموصلات شيتات جوجل', 'موقوف ⇒ لا يُطلب تحديث من أي شيت، وتعمل الموصلات بنسختها الحالية'],

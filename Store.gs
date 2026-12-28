@@ -801,20 +801,32 @@ function supaWriteOff(which) {
   if (!which) { P.deleteProperty('SUPA_W_MF'); P.deleteProperty('SUPA_W_VZ'); P.deleteProperty('SUPA_W_BK'); } else P.deleteProperty(which === 'vz' ? 'SUPA_W_VZ' : (which === 'bk' ? 'SUPA_W_BK' : 'SUPA_W_MF'));
   var m = 'أُوقف الحفظ من Supabase (' + (which || 'الكل') + ') — الحفظ يرجع لـApps Script'; Logger.log(m); return m;
 }
+/* (899) حجز صف حسابات (accsync/kashfsave/accmoved) قبل تنفيذه: من غيره تشغيلين مع بعض (أو تشغيل + نداء المتصفح) بينفّذوا نفس الصف.
+   asAt = وقت الحجز؛ لو التنفيذ اتقطع القاعدة بتفتح الصف تاني بعد 10 د (_ob_watch899 في 899 — 3 مرات بالكتير ثم تنبيه). */
+function _obClaim_(x) {
+  try {   // أي تعذّر (شبكة/رد غريب) ⇒ مش محجوز ⇒ الصف ما يتنفّذش دلوقتي؛ لو الحجز اتكتب فعلاً القاعدة بتفتحه بعد 10 د
+    var p = x.payload || {}, q = Object.assign({}, p, { asAt: Date.now() / 1000, asTry: (Number(p.asTry) || 0) + 1 });
+    var u = _supaReq_('patch', 'app_outbox?id=eq.' + x.id + '&done_at=is.null', { done_at: new Date().toISOString(), payload: q }, 'return=representation');
+    if (u.code < 200 || u.code >= 300) return false;
+    var got = JSON.parse(u.text || '[]'); return Array.isArray(got) && got.length > 0;
+  } catch (e) { Logger.log('outbox claim ' + x.id + ': ' + e.message); return false; }
+}
+function _obEnd_(x, ok) { try { _supaReq_('patch', 'app_outbox?id=eq.' + x.id, { done_at: ok ? new Date().toISOString() : null, payload: x.payload || {} }); } catch (e) { Logger.log('outbox end ' + x.id + ': ' + e.message); } }
 function _outboxDrain_(maxMs) {
   if (!_supaP_('SUPA_URL') || !_supaP_('SUPA_SERVICE_KEY') || (_supaP_('SUPA_W_MF') !== '1' && _supaP_('SUPA_W_VZ') !== '1' && _supaP_('SUPA_W_BK') !== '1')) return 0;
   var t0 = Date.now(), n = 0;
   while (Date.now() - t0 < (maxMs || 20000)) {
-    var r = _supaReq_('get', 'app_outbox?done_at=is.null&order=id.asc&limit=100&select=id,kind,payload');
+    var r = _supaReq_('get', 'app_outbox?done_at=is.null&order=id.asc&limit=100&select=id,kind,payload,at');
     if (r.code !== 200) { Logger.log('outbox read ' + r.code + ' ' + String(r.text).slice(0, 160)); break; }
     var rows = []; try { rows = JSON.parse(r.text || '[]'); } catch (e) {}
     if (!rows.length) break;
     var recs = [], ids = [];
     rows.forEach(function (x) {
       ids.push(x.id); var p = x.payload || {};
+      if (/^(kvset|hbedit)$/.test(x.kind) && Date.parse(x.at) < Date.now() - 172800000) { ids.pop(); return; }   // (899) أقدم من يومين: تنفيذه دلوقتي بيكتب قيمة قديمة ⇒ يفضل مفتوح لقرار بشري
       if (x.kind === 'audit') recs.push({ user: p.user, action: p.action, record: p.record, field: p.field, old: p.old, 'new': p['new'] });
       else if (x.kind === 'snaprow') {   // (V4.393) لقطة استرجاع صف (قبل حذف/تعديل دفعة) بنفس _snapRowTake_ — تُسجَّل بالخلفية بعد الكتابة من Postgres
-        try { _RB_SKIP_ = true; _snapRowTake_(String(p.sheet), String(p.key), (p.row || []).map(function (c) { return (c && typeof c === 'object' && c['$d'] !== undefined) ? new Date(c['$d']) : c; }), String(p.action || ''), String(p.user || '')); }
+        try { _RB_SKIP_ = true; _snapRowSheetTake_(String(p.sheet), String(p.key), (p.row || []).map(function (c) { return (c && typeof c === 'object' && c['$d'] !== undefined) ? new Date(c['$d']) : c; }), String(p.action || ''), String(p.user || '')); }
         catch (eSn) { Logger.log('outbox snaprow: ' + eSn.message); } finally { _RB_SKIP_ = false; }
       }
       else if (x.kind === 'bkdiff') {   // (V4.388) أثر تدقيق حفظ الإشعار من Postgres: إنشاء ⇒ سطر إنشاء · تعديل ⇒ فرق حقل بحقل (نفس logBookingRowDiff_)
@@ -841,16 +853,16 @@ function _outboxDrain_(maxMs) {
           if (Array.isArray(p.cache_rm) && p.cache_rm.length) { try { CacheService.getScriptCache().removeAll(p.cache_rm.slice(0, 50).map(String)); } catch (eCR) {} } /* (V4.961 · 854) مسح مفاتيح كاش بعينها (p2_957/p2_961g) لما as_fallback/القائمة يتغيّروا */ } catch (eK) { Logger.log('outbox kvset: ' + eK.message); }
       }
       else if (x.kind === 'accsync') {   // (V4.403) مزامنة حسابات رحلات بعد كتابة Postgres — المتصفح ينفّذها فوراً؛ وإلا بعد ~دقيقتين
-        if (Date.now() / 1000 - Number(p.at || 0) < 120) { ids.pop(); return; }
-        try { _ACC_HB_CITY_MEMO_ = null; (p.trips || []).forEach(function (t) { try { _syncTripAccounts_(null, String(t), String(p.user || '')); } catch (eT) {} }); } catch (eA) { Logger.log('outbox accsync: ' + eA.message); }
+        if (Date.now() / 1000 - Number(p.at || 0) < 120 || !_obClaim_(x)) { ids.pop(); return; }
+        try { _ACC_HB_CITY_MEMO_ = null; (p.trips || []).forEach(function (t) { try { _syncTripAccounts_(null, String(t), String(p.user || '')); } catch (eT) {} }); } catch (eA) { Logger.log('outbox accsync: ' + eA.message); } _obEnd_(x, true);
       }
       else if (x.kind === 'kashfsave') {   // (V4.401/402) مزامنة حسابات العملاء بعد حفظ الكشف من Postgres — المتصفح ينفّذها فوراً؛ وإلا بعد ~دقيقتين هنا
-        if (Date.now() / 1000 - Number(p.at || 0) < 120) { ids.pop(); return; }
-        try { _kashfAfterSave_(p, null, String(p.user || '')); } catch (eK) { Logger.log('outbox kashfsave: ' + eK.message); }
+        if (Date.now() / 1000 - Number(p.at || 0) < 120 || !_obClaim_(x)) { ids.pop(); return; }
+        try { _kashfAfterSave_(p, null, String(p.user || '')); } catch (eK) { Logger.log('outbox kashfsave: ' + eK.message); } _obEnd_(x, true);
       }
       else if (x.kind === 'accmoved') {   // (V4.398) المتصفح ينفّذها فوراً؛ إن لم يصل (أُغلقت الصفحة) نتولاها هنا بعد ~دقيقتين
-        if (Date.now() / 1000 - Number(p.at || 0) < 120) { ids.pop(); return; }
-        try { _accAfterPilgrimsMoved_(p.clients || [], String(p.from || ''), String(p.to || ''), String(p.user || ''), null); } catch (eM) { Logger.log('outbox accmoved: ' + eM.message); }
+        if (Date.now() / 1000 - Number(p.at || 0) < 120 || !_obClaim_(x)) { ids.pop(); return; }
+        try { _accAfterPilgrimsMoved_(p.clients || [], String(p.from || ''), String(p.to || ''), String(p.user || ''), null); } catch (eM) { Logger.log('outbox accmoved: ' + eM.message); } _obEnd_(x, true);
       }
       else if (x.kind === 'hbedit') { try { _hbEditClaimRun_(x); } catch (eHe) { Logger.log('outbox hbedit: ' + eHe.message); } }   // (V4.474) آثار تعديل حجز كُتب بـ Postgres (094)
       else if (x.kind === 'notif') { try { _notifPush_(p.type, p.message, '', p.trip || '', p.perm || '', p.user || ''); } catch (eN) { Logger.log('outbox notif: ' + eN.message); } }
@@ -921,9 +933,10 @@ function _glOutboxDrain_(maxMs, kinds) {   // (V4.636) kinds: أنواع محد�
   if (!_supaP_('SUPA_URL') || !_supaP_('SUPA_SERVICE_KEY') || (_supaP_('SUPA_W_BK') !== '1' && _supaP_('SUPA_W_GL') !== '1')) return 0;
   var t0 = Date.now(), n = 0;
   while (Date.now() - t0 < (maxMs || 20000)) {
-    var r = _supaReq_('get', 'gl_outbox?done_at=is.null&attempts=lt.' + (kinds ? 3 : 5) + '&payload-%3E%3Epgsend=is.null' + (kinds ? '&kind=in.(' + kinds.map(function (k) { return encodeURIComponent('"' + k + '"'); }).join(',') + ')' : '') + '&order=id.asc&limit=40&select=id,kind,payload,attempts');   // (V4.538) «->>» مرمَّزة: UrlFetchApp يرفض «>» غير المرمَّزة (Invalid argument) فكان التفريغ كله يفشل · (V4.517) أحداث pgsend يرسلها Supabase (125)
+    var r = _supaReq_('get', 'gl_outbox?done_at=is.null&attempts=lt.' + (kinds ? 3 : 5) + '&payload-%3E%3Epgsend=is.null' + (kinds ? '&kind=in.(' + kinds.map(function (k) { return encodeURIComponent('"' + k + '"'); }).join(',') + ')' : '') + '&order=id.asc&limit=40&select=id,kind,payload,attempts,created_at');   // (V4.538) «->>» مرمَّزة: UrlFetchApp يرفض «>» غير المرمَّزة (Invalid argument) فكان التفريغ كله يفشل · (V4.517) أحداث pgsend يرسلها Supabase (125)
     if (r.code !== 200) { Logger.log('gl_outbox read ' + r.code + ' ' + String(r.text).slice(0, 160)); break; }
     var rows = []; try { rows = JSON.parse(r.text || '[]'); } catch (e) {}
+    rows = rows.filter(function (x) { return !(/^bot:/.test(x.kind) && Date.parse(x.created_at) < Date.now() - 172800000); });   // (899) رسالة تليجرام أقدم من يومين ما بتتبعتش من نفسها
     if (!rows.length) break;
     rows.forEach(function (x) {
       var p = x.payload || {}, err = '';
@@ -1006,9 +1019,9 @@ function accAsKick(authToken) {
   var rows = []; try { rows = JSON.parse(r.text || '[]'); } catch (e) {}
   try { _ACC_HB_CITY_MEMO_ = null; } catch (e0) {}
   rows.forEach(function (x) {
-    var p = x.payload || {};
+    var p = x.payload || {}; if (!_obClaim_(x)) return;   // (899)
     (p.trips || []).forEach(function (t) { t = String(t || '').trim(); if (!t || t === 'عام') return; try { _syncTripAccounts_(authToken, t, String(p.user || session.username)); } catch (eT) { Logger.log('accAsKick ' + t + ': ' + eT); } });
-    try { _supaReq_('patch', 'app_outbox?id=eq.' + x.id + '&done_at=is.null', { done_at: new Date().toISOString() }); n++; } catch (e2) {}
+    _obEnd_(x, true); n++;
   });
   return { success: true, n: n };
 }

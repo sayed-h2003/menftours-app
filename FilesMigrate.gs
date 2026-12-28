@@ -109,3 +109,137 @@ function _filesToSupabase_(dry) {
     (R.errs.length ? '\n⚠️ أخطاء (' + R.errs.length + '):\n' + R.errs.join('\n') : '');
   Logger.log(out); return out;
 }
+
+/* ============================================================================
+   📦 (900) نقل باقي ملفات Drive للمخزن الخاص — المصدر قاعدة البيانات (store_rows/cd_att) مش الشيت: ملف 900 ⇒ دالة drv_mv (service_role بس).
+   كله من محرر Apps Script بحساب صاحب السكربت، وما فيش مشغّل ولا نداء تلقائي. ولا سطر هنا بيحذف من Drive أو من المخزن:
+   1) filesDrive900Preview(): عدّ وأحجام من غير نقل (يكمّل لو الوقت خلص)      2) filesDrive900Copy(): نسخ + تأكيد حجم وmd5 (دفعات 4.5 د، يستأنف) — الروابط زي ما هي
+   3) filesDrive900Link(): تغيير الروابط للمؤكَّد نسخه بس (40 سطر من جدول واحد في المعاملة؛ مشغول ⇒ يعيد بعد شوية، وبيرفض لو الكود المنشور قديم)   4) filesDrive900Status() · filesDrive900Skipped(): اللي ما اتقراش ومكانه
+   filesDrive900Stop()/Go(): إيقاف/سماح (بيتفحص قبل كل ملف) · filesDrive900Undo(): إرجاع كل الروابط القديمة · filesDrive900RetrySkipped()
+   ممنوع 1–5 العصر و2:20–3:20 الفجر (القاعدة بترفض).
+   ============================================================================ */
+var FM900_MAX_ = 15 * 1024 * 1024, FM900_MS_ = 240000;   // + ملف واحد في النص < 330 ث (عمر _glNamedLock_)
+function _fm900Own_() { if (typeof __EDGE !== 'undefined') throw new Error('من محرر Apps Script بس'); requireScriptOwner_(); if (!_supaOn_()) throw new Error('Supabase غير مفعّل بخصائص السكربت'); }
+function _fm900_(p) {
+  var r = _supaReq_('post', 'rpc/drv_mv', { p: p }); if (r.code >= 300) throw new Error('drv_mv ' + r.code + ' ' + String(r.text).slice(0, 160));
+  return JSON.parse(r.text);
+}
+function _fm900Gate_(g) { return { off: '⛔ النقل موقوف (p2.drv_mv)', stop: '⏹️ النقل موقوف (filesDrive900Go للسماح)', peak: '🕐 وقت الذروة 1–5 العصر — شغّله بعدها', bak: '🌙 وقت النسخة الليلية — شغّله بعد 3:20' }[g] || ''; }
+function _fm900Lock_(fn) {
+  // قفل باسم لوحده: قفل السكربت بيتمسك لحظة بس، فالحفظ ودفعات تليجرام ما بيقفوش. من غير كاش كان هيرجع لقفل السكربت طول التشغيل ⇒ نرفض
+  _fm900Own_(); try { CacheService.getScriptCache().put('fm900_chk', '1', 21); if (CacheService.getScriptCache().get('fm900_chk') !== '1') throw 0; } catch (eC) { throw new Error('الكاش مش متاح دلوقتي — جرّب بعد شوية'); }
+  var L = _glNamedLock_('drv900'); if (!L.tryLock(1000)) throw new Error('فيه تشغيل تاني شغال');
+  try { var out = fn(); Logger.log(out); return out; } finally { L.releaseLock(); }
+}
+function _fm900Hex_(bytes) { return Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, bytes).map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join(''); }
+// النوع من أول بايتات الملف نفسه (مش الاسم ولا اللي Drive بيقوله)
+function _fm900Mime_(b) {
+  var h = []; for (var i = 0; i < 12; i++) h.push(b[i] & 255); var s = String.fromCharCode.apply(null, h);
+  return h[0] === 255 && h[1] === 216 && h[2] === 255 ? 'image/jpeg' : s.slice(1, 4) === 'PNG' && h[0] === 137 ? 'image/png' : s.slice(0, 4) === 'GIF8' ? 'image/gif' : s.slice(0, 4) === 'RIFF' && s.slice(8, 12) === 'WEBP' ? 'image/webp' : s.slice(0, 5) === '%PDF-' ? 'application/pdf' : '';
+}
+function _fm900Ext_(m) { return { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp', 'application/pdf': 'pdf' }[m]; }
+function _fm900Obj_(bucket, path) { return _fmBase_() + '/storage/v1/object/' + bucket + '/' + String(path).split('/').map(encodeURIComponent).join('/'); }
+function _fm900Hdr_(x) { var k = _supaP_('SUPA_SERVICE_KEY'), h = { Authorization: 'Bearer ' + k, apikey: k }; if (x) h['x-upsert'] = 'true'; return h; }
+// خطأ Drive نهائي (مش موجود/مفيش صلاحية) ولا مؤقت (ضغط/شبكة)؟
+function _fm900Gone_(e) { return /not found|no item|لم يتم العثور|not exist|permission|access denied|إذن|صلاحية|trashed/i.test(String((e && e.message) || e)); }
+function filesDrive900Preview() {
+  return _fm900Lock_(function () {
+    var PR = PropertiesService.getScriptProperties(), t0 = Date.now(), st; try { st = JSON.parse(PR.getProperty('FM900_DRY') || '{}'); } catch (e) { st = {}; }
+    if (!st.by) st = { after: '', by: {}, n: 0 };
+    var g = _fm900_({ op: 'gate' }).gate; if (g === 'peak' || g === 'bak') return _fm900Gate_(g);
+    for (;;) {
+      var fs = _fm900_({ op: 'list', n: 40, after: st.after, retry: true }).files; if (!fs.length) break;
+      for (var i = 0; i < fs.length; i++) {
+        if (Date.now() - t0 > FM900_MS_) { PR.setProperty('FM900_DRY', JSON.stringify(st)); return '⏳ المعاينة وصلت ' + st.n + ' ملف — شغّلها تاني للإكمال'; }
+        var f = fs[i], b = st.by[f.kind] = st.by[f.kind] || { ok: 0, bytes: 0, max: 0, bad: 0, big: 0, type: 0 };
+        try { var d = DriveApp.getFileById(f.id), z = d.getSize(), m = String(d.getMimeType() || '');
+          if (z > FM900_MAX_) b.big++; else if (!/^(image\/(jpeg|png|gif|webp)|application\/pdf)$/i.test(m)) b.type++; else { b.ok++; b.bytes += z; b.max = Math.max(b.max, z); }
+        } catch (e2) { if (!_fm900Gone_(e2)) { PR.setProperty('FM900_DRY', JSON.stringify(st)); return '⚠️ خطأ مؤقت من Drive — شغّلها تاني للإكمال'; } b.bad++; }
+        st.n++; st.after = f.k;
+      }
+    }
+    PR.deleteProperty('FM900_DRY'); var N = { gl: 'القيود', bk: 'الإشعارات والرحلات', cd: 'العهدة' }, tot = 0;
+    var L = Object.keys(st.by).map(function (k) { var b = st.by[k]; tot += b.bytes; return N[k] + ': ' + b.ok + ' ملف · ' + (b.bytes / 1048576).toFixed(1) + ' م.ب (الأكبر ' + (b.max / 1048576).toFixed(1) + ') · مش مقروء ' + b.bad + ' · أكبر من 15 م.ب ' + b.big + ' · نوع مش مدعوم ' + b.type; });
+    return '🔎 معاينة من غير نقل — ' + st.n + ' ملف · ' + (tot / 1048576).toFixed(1) + ' م.ب هتتضاف للمخزن\n' + L.join('\n');
+  });
+}
+// ملف واحد ⇒ '' تمام · 'skip:…' نهائي · 'soft:…' مؤقت · 'gate:…'
+function _fm900One_(f) {
+  var d, blob, bytes, name;
+  try { d = DriveApp.getFileById(f.id); if (d.getSize() > FM900_MAX_) return 'skip:أكبر من 15 ميجا'; if (/^application\/vnd\.google-apps/.test(String(d.getMimeType() || ''))) return 'skip:ملف جوجل (مش صورة/PDF)'; blob = d.getBlob(); bytes = blob.getBytes(); name = d.getName(); }
+  catch (e) { return (_fm900Gone_(e) ? 'skip:مش موجود أو مفيش صلاحية على Drive' : 'soft:Drive ' + String((e && e.message) || e).slice(0, 80)); }
+  if (!bytes.length) return 'skip:ملف فاضي'; if (bytes.length !== d.getSize()) return 'soft:حجم القراءة مختلف عن Drive';
+  var mime = _fm900Mime_(bytes); if (!mime) return 'skip:مش صورة ولا PDF';
+  var path = f.base + '.' + _fm900Ext_(mime), md5 = _fm900Hex_(bytes), url = _fm900Obj_(f.bucket, path);
+  try {
+    var r = UrlFetchApp.fetch(url, { method: 'post', contentType: mime, payload: bytes, muteHttpExceptions: true, headers: _fm900Hdr_(true) });
+    if (r.getResponseCode() >= 300) return 'soft:رفع ' + r.getResponseCode();
+    var q = { op: 'copied', kind: f.kind, id: f.id, path: path, size: bytes.length, md5: md5, mime: mime, name: name }, a = _fm900_(q);
+    if (a.why === 'dl') {   // بصمة المخزن مش md5 ⇒ نزّل النسخة وقارنها بايت ببايت
+      var g = UrlFetchApp.fetch(url, { method: 'get', muteHttpExceptions: true, headers: _fm900Hdr_() });
+      if (g.getResponseCode() !== 200 || _fm900Hex_(g.getBlob().getBytes()) !== md5) return 'soft:النسخة مش مطابقة للأصل';
+      q.dl = true; a = _fm900_(q);
+    }
+    return a.ok ? '' : a.gate ? 'gate:' + a.gate : 'soft:التأكيد ' + (a.why || '');
+  } catch (e2) { return 'soft:' + String((e2 && e2.message) || e2).slice(0, 120); }
+}
+function filesDrive900Copy(retry) {
+  return _fm900Lock_(function () {
+    var t0 = Date.now(), ok = 0, skip = 0, soft = 0, streak = 0, after = '', end = '';
+    for (;;) {
+      var L = _fm900_({ op: 'list', n: 25, after: after, retry: retry === true }); if (!L.files.length) break;
+      for (var i = 0; i < L.files.length && !end; i++) {
+        var f = L.files[i], g = _fm900_({ op: 'gate' }).gate; if (g) { end = _fm900Gate_(g); break; }
+        if (Date.now() - t0 > FM900_MS_) { end = '⏳ الوقت خلص — شغّلها تاني للإكمال'; break; }
+        var x = _fm900One_(f); after = f.k;
+        if (!x) { ok++; streak = 0; } else if (/^gate:/.test(x)) end = _fm900Gate_(x.slice(5));
+        else { var s = /^soft:/.test(x); _fm900_({ op: 'skip', kind: f.kind, id: f.id, err: x.slice(5), soft: s }); if (s) { soft++; if (++streak >= 5) end = '⚠️ 5 أخطاء مؤقتة ورا بعض — جرّب بعد شوية'; } else { skip++; streak = 0; } }
+      }
+      if (end) break;
+    }
+    return (end || '✅ النسخ خلص') + '\nاتنسخ واتأكد: ' + ok + ' · ما اتقراش (اتسجّل): ' + skip + ' · خطأ مؤقت (هيتعاد): ' + soft + '\nالروابط ما اتغيّرتش — filesDrive900Link للتحويل';
+  });
+}
+function filesDrive900RetrySkipped() { return filesDrive900Copy(true); }
+// يمشي على الجداول واحد واحد لحد ما next يخلص. busy = حد بيحفظ دلوقتي (القاعدة ما استنتش ورجّعت كل حاجة) ⇒ نفس النداء بعد شوية، مش إيقاف
+function _fm900Walk_(q) {
+  var t0 = Date.now(), out = { rows: 0, links: 0, end: '' }, at = { tbl: 'bookings', after: '' }, busy = 0;
+  try {
+    while (at) {
+      if (Date.now() - t0 > FM900_MS_) { out.end = '⏳ الوقت خلص — شغّلها تاني للإكمال'; break; }
+      var p = { n: 40, tbl: at.tbl, after: at.after }; Object.keys(q).forEach(function (k) { p[k] = q[k]; });
+      var r = _fm900_(p);
+      if (r.ok) { out.rows += r.rows; out.links += r.links; at = r.next; busy = 0; continue; }
+      if (r.why === 'busy') { if (++busy > 12) { out.end = '🔁 القاعدة مشغولة بحفظ مستخدمين — ما فيش حاجة اتعملت غلط، شغّلها تاني بعد دقايق'; break; } Utilities.sleep(Math.min(5000, 500 * busy)); continue; }
+      if (r.why === 'code') { out.end = _FM900_CODE_; break; }
+      out.gate = r.gate; break;
+    }
+  } finally { if (out.rows) try { _fm900_({ op: 'note', what: q.op, rows: out.rows, links: out.links }); } catch (eN) { Logger.log('سجل التعديلات: ' + eN.message); } }
+  return out;
+}
+var _FM900_CODE_ = '⛔ الكود المنشور لسه قديم: حذف تذكرة بيمسح الملف المشترك مع الرحلة نهائياً. انشر دالة gas وتطبيق Apps Script الأول، وبعدها شغّل filesDrive900Link';
+// اللي شغال فعلاً عند المستخدمين (مش اللي في المحرر): دالة gas وتطبيق الويب المنشور لازم الاتنين يردّوا mv ≥ 900
+function _fm900Live_() {
+  var ask = function (u, h) { try { var r = UrlFetchApp.fetch(u, { method: 'get', muteHttpExceptions: true, headers: h || {} }); return r.getResponseCode() === 200 ? +(JSON.parse(r.getContentText()).mv || 0) : 0; } catch (e) { return 0; } };
+  var P = PropertiesService.getScriptProperties(), ex = String(P.getProperty('APP_EXEC_URL') || P.getProperty('TG_RELAY_EXEC') || '').split('?')[0];
+  if (!/^https:\/\/script\.google\.com\/.+\/exec$/.test(ex)) return 0;
+  return Math.min(ask(_fmBase_() + '/functions/v1/gas?web=mv'), ask(ex + '?mv=1'));
+}
+function filesDrive900Link() {
+  return _fm900Lock_(function () {
+    var code = _fm900Live_(); if (code < 900) return _FM900_CODE_;
+    var x = _fm900Walk_({ op: 'link', code: code }), t = x.links + ' رابط في ' + x.rows + ' سطر';
+    return x.gate ? _fm900Gate_(x.gate) + '\nاتحوّل قبلها: ' + t : (x.end || '✅ الروابط اتحوّلت') + '\n' + t;
+  });
+}
+function filesDrive900Undo(force) {
+  return _fm900Lock_(function () {
+    var x = _fm900Walk_({ op: 'undo', force: force === true }), t = x.links + ' رابط في ' + x.rows + ' سطر';
+    return x.gate ? _fm900Gate_(x.gate) + ' — للضرورة filesDrive900UndoNow\nرجع قبلها: ' + t : x.end ? x.end + '\nرجع لحد دلوقتي: ' + t : '↩️ رجعت الروابط القديمة: ' + t + ' (النسخ فاضلة في المخزن)';
+  });
+}
+function filesDrive900UndoNow() { return filesDrive900Undo(true); }
+function filesDrive900Stop() { _fm900Own_(); _fm900_({ op: 'stop' }); Logger.log('⏹️ اتوقف'); return 'stop'; }   // من غير القفل: لازم يشتغل والنسخ شغال
+function filesDrive900Go() { _fm900Own_(); _fm900_({ op: 'go' }); Logger.log('▶️ مسموح'); return 'go'; }
+function filesDrive900Status() { _fm900Own_(); var s = JSON.stringify(_fm900_({ op: 'stat' }), null, 1); Logger.log(s); return s; }
+function filesDrive900Skipped() { _fm900Own_(); var s = _fm900_({ op: 'skipped' }).map(function (x) { return x.tbl + ' · ' + x.ref + ' · ' + x.err; }).join('\n') || 'مفيش'; Logger.log(s); return s; }
