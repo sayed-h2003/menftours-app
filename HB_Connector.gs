@@ -140,7 +140,7 @@ function _hbSrcSetupCore_() {
   });
   var cfg = { sheetId: id, tabs: tabs, at: new Date().toISOString(), on: false };
   PropertiesService.getScriptProperties().setProperty(HB_CONN_PROP_ + '_PENDING', JSON.stringify(cfg));
-  return { script: _glCsConnScript_(list, {}, 'موصل الحجوزات'), codes: list.map(function (x) { return x.code; }) };
+  return { script: _glCsConnScript_(list, {}, 'موصل الحجوزات', 1), codes: list.map(function (x) { return x.code; }) };
 }
 // التفعيل بعد وصول أول صورة للأوراق الثلاث (يرفض لو لم تصل)
 function hbSrcConnectorOn() {

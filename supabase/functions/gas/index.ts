@@ -234,7 +234,8 @@ async function renderDoc(q: { as: string; html?: string; pdfB64?: string; name?:
   if (z && 'err' in z) errs.push(z.err);
   const a = await renderExternal(q); if (a && 'b64' in a) return { code: 200, b64: a.b64, ct: a.ct, name: a.via }; if (a && 'err' in a) errs.push(a.err);
   // (mig957 · 843) p2.q2_render_noas (مقفول افتراضياً): محرك خارجي مضبوط ⇒ من غير الرجوع لـApps Script ?conv=1 (الملف يتسلّم كـ HTML للمتصفح بدل PDF)
-  if (Deno.env.get('RENDER_KIND') && await db('p2_edge_on', { p_key: 'q2_render_noas' }).then((v) => v === true).catch(() => false)) return { code: 502, text: ('بدون Apps Script: ' + errs.join(' · ')).slice(0, 400), ct: 'text/plain' };
+  // (V4.989) طلبات الواجهة (مش البوت): المتصفح عنده مولّد PDF محلي ⇒ المفتاح يسري لها حتى من غير محرك خارجي
+  if ((Deno.env.get('RENDER_KIND') || !q.bg) && await db('p2_edge_on', { p_key: 'q2_render_noas' }).then((v) => v === true).catch(() => false)) return { code: 502, text: ('بدون Apps Script: ' + errs.join(' · ')).slice(0, 400), ct: 'text/plain' };
   const g = await renderGoogle(q); if ('b64' in g) return { code: 200, b64: g.b64, ct: g.ct, name: g.via + (errs.length ? ' (بعد تعذّر: ' + errs.join(' · ').slice(0, 120) + ')' : '') }; errs.push(g.err);
   return { code: 502, text: errs.join(' · ').slice(0, 400), ct: 'text/plain' };
 }
@@ -395,7 +396,7 @@ Deno.serve(async (req) => {
     return json({ ok: true, sent, claimed: claimed.length });
   }
   const fn = String(body.fn || '');
-  if (!/^[A-Za-z][A-Za-z0-9]{2,60}$/.test(fn) || DENY.test(fn) || DENY_X.test(fn) || JOB_DENY.test(fn)) return json({ ok: false, error: 'دالة غير مسموحة: ' + fn, unsupported: true }, 400);
+  if (!/^[A-Za-z][A-Za-z0-9]{2,60}$/.test(fn) || DENY.test(fn) || DENY_X.test(fn) || JOB_DENY.test(fn) || fn === 'glAccountDelete' /* (V4.989) بتثبّت علامات الحذف ثم تقف عند AuditLog ⇒ حذف جزئي — لحد ما تتعمل بمعاملة واحدة */) return json({ ok: false, error: 'دالة غير مسموحة: ' + fn, unsupported: true }, 400);
   const A = Array.isArray(body.args) ? body.args : [];   // raw: برنامج الحجوزات يرسل رمز جلسته بنفسه كأول معامل
   // 🛡️ (V4.528) كتابة آمنة: الطلب يحمل rid ⇒ سجل إتمام بالمعاملة نفسها (136). بلا 136 ⇒ «غير مدعوم» قبل أي تنفيذ (الواجهة تبقى على مسارها)
   const rid = typeof (body as any).rid === 'string' && /^[A-Za-z0-9-]{16,64}$/.test((body as any).rid) ? String((body as any).rid) : '';
@@ -407,9 +408,11 @@ Deno.serve(async (req) => {
 // 📎 (V4.525) دوال الملفات والذكاء الاصطناعي من الواجهة: بلا كتابة ببيانات البرنامج (رفع للمخزن + قراءة Gemini) ⇒ تحميل خفيف، والملفات لمخزن bk-att
 let DONE_OK: boolean | null = null, DONE_AT = 0;
 const FILE_AI_FNS = /^(getBookingNoticeHtmlForImage|accStatementPdf|glStmtPdf|flightCmpPdf|generateHousingPdf|htmlToPdfText|createBookingPdfFromHtml|uploadAndAnalyzeTicket|uploadCateringAttachment|uploadCompanyLogo|glVchCoLogoUpload|extractPassportData|extractPassportDataManual|extractPassportOcrV2|visionKeyStatus|fetchSarSellRate|extractPassportFromText|analyzeTicketTextServer|extractCateringContract|extractCateringContractText|extractHousingAgreement|extractRoomFeeReceiptSmart|einvIdExtract|flightPrintExtract|flightPrintOcr|parseTicketTextOnly|aiChatList|aiChatOpen|aiChatSend|aiChatStep|aiChatDelete|aiGetSettings|aiSaveSettings|aiTestConnection)$/;
+// (V4.989) هل الخطأ تعثّر عابر من القاعدة/الشبكة (مش نقص في الدالة)؟
+function gasTransient(m: string): boolean { return !/GAS_EDGE_UNSUPPORTED/.test(m) && (/GAS_EDGE: \w+ \((408|429|5\d\d)\)/.test(m) || /GAS_EDGE: \w+ \(\d+\)[\s\S]*"code"\s*:\s*"(57014|57P0\d|55P03|40P01|40001|53\w{3}|08\w{3}|PGRST00\d)"/.test(m) || /^(TypeError: )?(error sending request|fetch failed|connection (reset|closed|refused)|client error|network error)/i.test(m)); }
 async function runFn(fn: string, args: unknown[], session: Record<string, unknown>, hbPre: boolean, rid = '') {
   const owner = crypto.randomUUID(), t0 = Date.now();
-  let got = false, why = '';
+  let got = false, why = '', cur: any = null, propsAt = false;
   try {
     const lite = FILE_AI_FNS.test(fn);
     const secretKeys: Record<string, string> = lite ? { SUPA_URL: URL_, SUPA_SERVICE_KEY: KEY, __EDGE_FILES: '1' } : { SUPA_URL: URL_, SUPA_SERVICE_KEY: KEY };
@@ -420,20 +423,24 @@ async function runFn(fn: string, args: unknown[], session: Record<string, unknow
         final: rid ? (d: unknown) => { let res: unknown = d === undefined ? null : d; try { if (JSON.stringify(res).length > 600000) res = { __big: true }; } catch { res = { __big: true }; } return { m: 'post', p: 'rpc/gas_done_put', b: { p_rid: rid, p_user: String(session.username || ''), p_fn: fn, p_res: res } }; } : undefined });
     };
     // (V4.455) 1) قراءة بلا قفل (لا تنتظر الكتّاب ولا بعضها) · 2) أول محاولة كتابة ⇒ NEED_LEASE قبل أي أثر ⇒ إعادة التشغيل بقفل التأجير (كاتب واحد في وقت واحد — بديل LockService)
-    let s = await mk(!lite), d;   // دوال الملفات/الذكاء: بلا قفل الكتابة (لا تكتب ببيانات البرنامج) وبلا تشغيل «قراءة فقط» أولاً
+    let s = cur = await mk(!lite), d;   // دوال الملفات/الذكاء: بلا قفل الكتابة (لا تكتب ببيانات البرنامج) وبلا تشغيل «قراءة فقط» أولاً
     try { d = lite ? await s.run(fn, args, 30) : await s.run(fn, args); }
     catch (e0) {
       if (!(e0 && (e0 as { needLease?: boolean }).needLease)) throw e0;
       why = String((e0 as Error).message || '').replace(/^GAS_NEED_LEASE:\s*/, '').slice(0, 80);
       for (let i = 0; i < 12 && !got; i++) { got = await db('gas_lease_take', { p_name: 'gas', p_owner: owner, p_ttl_sec: 120, p_what: 'app:' + String(fn).slice(0, 60) }); if (!got) await new Promise((r) => setTimeout(r, 500)); }
       if (!got) return json({ ok: false, error: 'الخادم مشغول — أعد المحاولة بعد لحظات', busy: true }, 503);
-      s = await mk(false); d = await s.run(fn, args);
+      s = cur = await mk(false); d = await s.run(fn, args);
     }
     // خصائص السكربت التي تغيّرت ⇒ gas_props + صادر kvset لـ Apps Script (ما دام يعمل)
     const w = s.propW as Record<string, string | null>, put: Record<string, string> = {}, del: string[] = [];
     Object.keys(w).forEach((k) => { if (k in secretKeys) return; if (w[k] === null) del.push(k); else put[k] = w[k] as string; });
-    if (Object.keys(put).length) await db('gas_props_put', { p: put, p_src: 'edge' });   // (085) مملوكة لـgas 15 دقيقة (لا يكتب فوقها رفع Apps Script)
-    if (del.length) await db('gas_props_del', { p_keys: del });
+    // (V4.989) الناتج وسجل الإتمام اتثبّتوا قبل الخصائص ⇒ تعثّر عابر هنا يُعاد (put/del آمنة الإعادة)، ولو فضل واقف ⇒ partial (مش «تم» ومش «غير مدعوم»)
+    const pdb = async (f: string, a: Record<string, unknown>) => { for (let i = 0; ; i++) { try { return await db(f, a); } catch (e) { if (i >= 2 || !gasTransient(String((e as Error)?.message || e))) throw e; await new Promise((r) => setTimeout(r, 400 * (i + 1))); } } };
+    propsAt = Object.keys(put).length > 0 || del.length > 0;
+    if (Object.keys(put).length) await pdb('gas_props_put', { p: put, p_src: 'edge' });   // (085) مملوكة لـgas 15 دقيقة (لا يكتب فوقها رفع Apps Script)
+    if (del.length) await pdb('gas_props_del', { p_keys: del });
+    propsAt = false;
     if (Object.keys(put).length || del.length) { const kv: Record<string, string> = Object.assign({}, put, Object.fromEntries(del.map((k) => [k, ''])));
       // (دفعة النقل) خصائص داخلية لمهام تعمل الآن على Supabase فقط (مزامنة الشيتات · البيانات المساعدة) لا تُنسخ لـ Apps Script — كانت توقظه ≈75 مرة يومياً بلا فائدة
       for (const k of Object.keys(kv)) if (/^(GL_CS_PV_|GL_CS_LAST_AUTO$|GL_CS_SIG$|GLBOT_CS_|SUPA_GLAUX_VER$)/.test(k)) delete kv[k];
@@ -441,7 +448,14 @@ async function runFn(fn: string, args: unknown[], session: Record<string, unknow
     return json({ ok: true, d: d === undefined ? null : d, ms: Date.now() - t0, runs: s.runs + 1, lease: got, why: why || undefined });
   } catch (e) {
     const m = String((e as Error)?.message || e);
-    return json({ ok: false, error: m.replace(/^Error:\s*/, ''), unsupported: /GAS_EDGE_UNSUPPORTED|GAS_EDGE:/.test(m) }, 200);
+    /* (V4.989) ثلاث حالات بدل «غير مدعوم» لكل GAS_EDGE:
+         • تعثّر عابر من القاعدة (5xx/408/429 · 57014 · PGRST00x · انقطاع) ⇒ 503 {transient, wrote} — الواجهة تسأل gas_done_get (gas_apply 504 ممكن يكون اتثبّت) قبل أي إعادة.
+         • اتثبّت جزء من بيانات كتابة لها rid ثم وقفت ⇒ {partial} من غير unsupported ⇒ مفيش إعادة على مسار تاني (رسالة مراجعة).
+         • غير مدعوم فعلاً وما اتكتبش حاجة ⇒ unsupported زي الأول. */
+    const tr = gasTransient(m), unsup = /GAS_EDGE_UNSUPPORTED|GAS_EDGE:/.test(m);
+    if ((rid && unsup && !tr && cur && cur.wrote) || propsAt) { console.log('gas partial', fn, m.slice(0, 200)); return json({ ok: false, partial: true, error: 'لم تكتمل العملية: حُفظ جزء منها ثم توقف الخادم. يرجى تحديث الشاشة ومراجعة النتيجة قبل إعادة المحاولة.', unsupported: false }, 200); }
+    if (tr) return json({ ok: false, transient: true, wrote: !!(cur && cur.wrote), error: m.replace(/^Error:\s*/, ''), unsupported: false }, 503);
+    return json({ ok: false, error: m.replace(/^Error:\s*/, ''), unsupported: unsup }, 200);
   } finally { if (got) await db('gas_lease_drop', { p_name: 'gas', p_owner: owner }).catch(() => {}); }
 }
 

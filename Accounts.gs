@@ -5682,6 +5682,37 @@ function _glCsVirt_(cfg) {
   };
   return { ss: { getName: function () { return d.title || cfg.title || ''; } }, sh: sh, conn: true };
 }
+// (897) عنصر الورقة في إعداد الموصل — نفس الكود للمسارين: glCsConnectorSetup (Apps Script) و glCsConnRender (من غير المشروع المركزي)
+function _glCsConnItem_(code, cfg, key) {
+  var x = { code: code, cfg: cfg || {} }, it = { code: code, key: key, tab: x.cfg.tab || '' };
+  // 🔒 (V4.922 · 740) شيت خزينة/بنك (110…): أول صف بيانات + عمود التاريخ لـ«حماية الصفوف القديمة» (csProtectOld) — مش بيأثر على المزامنة
+  if (/^110/.test(x.code)) { it.sr = Math.max(2, parseInt(x.cfg.startRow, 10) || 2); var _dc = _glStr_((x.cfg.cols || {}).date).toUpperCase(); if (/^[A-Z]{1,2}$/.test(_dc)) it.dc = _dc; }
+  // 🔒 (V4.927) cs-15: الحماية بالتاريخ (عمود التاريخ = إعداد الشيت أو افتراضي المحرك D) + عمود 🔓 والمسموح لهم بفك الحماية (cfg.prot) — الإيقاف V927_OFF_SHPROT
+  if (/^110/.test(x.code) && _glCsProt927On_()) {
+    it.pv = 927; if (!it.dc) it.dc = 'D';
+    var _pr = x.cfg.prot || {}; if (/^[A-Z]{1,2}$/.test(_glStr_(_pr.lk))) it.lk = _glStr_(_pr.lk).toUpperCase();
+    if (_pr.ul && _pr.ul.length) it.ul = _pr.ul.slice(0, 20);
+  }
+  // 👤 (V4.964 · 864) cs-16: عمود «المسجِّل» (cfg.ucol — عمود فاضي بيختاره الأدمن) — الإيقاف V964_OFF_CSUSER
+  if (_glCsUserOn_() && /^[A-Z]{1,2}$/.test(_glStr_(x.cfg.ucol))) { it.uc = _glColIdx_(x.cfg.ucol) + 1; it.us = Math.max(2, parseInt(x.cfg.startRow, 10) || 2); }
+  // 👤 (864 · مراجعة المالك 26/12) cs-17: التعرّف التلقائي على اللي عدّل (Drive — حساب المالك) لكل شيتات العهد/الخزينة/البنوك، من غير تسجيل لكل مستخدم
+  if (_glCsUserOn_()) { it.ud = 1; if (!it.us) it.us = it.sr || Math.max(2, parseInt(x.cfg.startRow, 10) || 2); }
+  return it;
+}
+/* 🔌 (897) نص الموصل من غير أي سر ولا أي كتابة: القاعدة بتدّي وصف الأوراق (cs_conn_spec_u)، والدالة دي بتطلّع النص وفيه علامات مكان الرابط والمفتاح العام
+   ومفتاح كل ورقة («@@URL@@» · «@@ANON@@» · «@@K:<الكود>@@»)، والمتصفح بيبدّلهم بعد ما القاعدة تولّد المفاتيح (cs_conn_keys_u) ⇒ المفتاح ما بيعدّيش على gas ولا على
+   Apps Script، ولو النص ما طلعش مفيش مفتاح بيتغيّر. بتشتغل في المتصفح (نفس الكود) أو على edge. */
+function glCsConnRender(authToken, spec) {
+  _glAdminPerm_(authToken);
+  spec = spec || {}; var hb = !!spec.hb, sh = Array.isArray(spec.sheets) ? spec.sheets : [];
+  if (!sh.length || sh.length > 30) throw new Error('وصف الموصل غير صالح');
+  var list = sh.map(function (x) {
+    var code = _glStr_(x && x.code); if (!/^[A-Za-z0-9:_-]{1,40}$/.test(code)) throw new Error('كود ورقة غير صالح');
+    var k = '@@K:' + code + '@@';
+    return hb ? { code: code, key: k, tab: _glStr_(x.tab), cols: +x.cols || 26, txt: !!x.txt, sc: +x.sc || undefined } : _glCsConnItem_(code, x.cfg, k);
+  });
+  return { success: true, ver: GL_CS_CONN_VER_, script: _glCsConnScript_(list, { _pub: { url: '@@URL@@', anon: '@@ANON@@' } }, hb ? 'موصل الحجوزات' : undefined, hb ? 1 : (spec.pull ? 1 : 0)) };
+}
 // إعداد الموصل لحساب عهدة مربوط بشيت: يولّد مفتاحاً جديداً (يُبطل أي موصل سابق) ويعيد نص السكربت الذي يُلصق بالشيت
 function glCsConnectorSetup(authToken, code) {
   var session = _glAdminPerm_(authToken);
@@ -5710,19 +5741,7 @@ function glCsConnectorSetup(authToken, code) {
     x.cfg.conn = { code: x.code, at: _glNow_(), by: session.username };
     _glCsConnEvery_(x.code, x.cfg);
     _glSetSetting_('custsheet:' + x.code, JSON.stringify(x.cfg));
-    var it = { code: x.code, key: key, tab: x.cfg.tab || '' };
-    // 🔒 (V4.922 · 740) شيت خزينة/بنك (110…): أول صف بيانات + عمود التاريخ لـ«حماية الصفوف القديمة» (csProtectOld) — مش بيأثر على المزامنة
-    if (/^110/.test(x.code)) { it.sr = Math.max(2, parseInt(x.cfg.startRow, 10) || 2); var _dc = _glStr_((x.cfg.cols || {}).date).toUpperCase(); if (/^[A-Z]{1,2}$/.test(_dc)) it.dc = _dc; }
-    // 🔒 (V4.927) cs-15: الحماية بالتاريخ (عمود التاريخ = إعداد الشيت أو افتراضي المحرك D) + عمود 🔓 والمسموح لهم بفك الحماية (cfg.prot) — الإيقاف V927_OFF_SHPROT
-    if (/^110/.test(x.code) && _glCsProt927On_()) {
-      it.pv = 927; if (!it.dc) it.dc = 'D';
-      var _pr = x.cfg.prot || {}; if (/^[A-Z]{1,2}$/.test(_glStr_(_pr.lk))) it.lk = _glStr_(_pr.lk).toUpperCase();
-      if (_pr.ul && _pr.ul.length) it.ul = _pr.ul.slice(0, 20);
-    }
-    // 👤 (V4.964 · 864) cs-16: عمود «المسجِّل» (cfg.ucol — عمود فاضي بيختاره الأدمن) — الإيقاف V964_OFF_CSUSER
-    if (_glCsUserOn_() && /^[A-Z]{1,2}$/.test(_glStr_(x.cfg.ucol))) { it.uc = _glColIdx_(x.cfg.ucol) + 1; it.us = Math.max(2, parseInt(x.cfg.startRow, 10) || 2); }
-    // 👤 (864 · مراجعة المالك 26/12) cs-17: التعرّف التلقائي على اللي عدّل (Drive — حساب المالك) لكل شيتات العهد/الخزينة/البنوك، من غير تسجيل لكل مستخدم
-    if (_glCsUserOn_()) { it.ud = 1; if (!it.us) it.us = it.sr || Math.max(2, parseInt(x.cfg.startRow, 10) || 2); }
+    var it = _glCsConnItem_(x.code, x.cfg, key);
     list.push(it);
     logChange_(session.username, 'إنشاء موصل شيت عهدة', 'GL:' + x.code, 'شيت العهدة', '-', x.cfg.title || x.cfg.id);
   });
@@ -6333,7 +6352,7 @@ function _glCsUSetup_(ss) {
    الدوال _glCsSu*_ (المُحمِّل) بتتنسخ نصاً في الموصل بأسماء csSu* ومش بتشتغل في البرنامج نفسه.
    أي تغيير في كود الموصل ⇒ ارفع GL_CS_CONN_VER_ (القاعدة بترفض نفس الرقم بكود مختلف). محتاج لصق جديد بس لو: إعداد الشيت/المفتاح اتغيّر، صلاحية Google جديدة، أو المُحمِّل نفسه اتغيّر.
    الإيقاف: p2 'cs_selfupd'=false (مفيش تحديثات جديدة؛ أمر الرجوع للأساسي فاضل شغال) · خاصية المستند cs_su_off=1 (الشيت ده يرجع للكود الملصوق) · خاصية السكربت V891_OFF_CSSUPD=1 (الموصل يتولّد من غير المُحمِّل زي cs-14…17). */
-var GL_CS_CONN_VER_ = 'cs-18';
+var GL_CS_CONN_VER_ = 'cs-19';   // (897) cs-19: الموصل بيكتب بعد مطابقة الصف على قراءة جديدة وبيأكد بعد قراءة تانية (_glCsApply_) · كتابات الحجوزات المحوَّلة وأرقام القيود من سؤال الدقيقة (csPull ⇒ pn) في الملفات اللي فيها csPull، غير كده الفحص الدوري
 function _glCsSuOn_() { try { return PropertiesService.getScriptProperties().getProperty('V891_OFF_CSSUPD') !== '1'; } catch (e) { return true; } }
 function _glCsSuN_(v) { var m = /^cs-(\d+)/.exec(String(v || '')); return m ? +m[1] : 0; }
 function _glCsSuHex_(t) { return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, t, Utilities.Charset.UTF_8).map(function (b) { return ('0' + ((b + 256) % 256).toString(16)).slice(-2); }).join(''); }
@@ -6437,9 +6456,120 @@ function glCsConnPublish(authToken) {
   return { success: true, ver: GL_CS_CONN_VER_, sha: sha, same: !!o.same };
 }
 // (V4.452) عام: لكل ورقة cols (عدد الأعمدة، افتراضي 26) · txt=false (لا يحوّل الخلية لنص) · sc (عمود مفتاح الصف لتحديده بدل بصمة الصف كاملة)
+// ✍️ (cs-19 · 897) كتابات البرنامج في الشيت — الدوال دي بتتنسخ حرفياً جوه الموصل (csSame_ / csKind_ / csDv_ / csApply_ / csPullGap_) ومش بتشتغل في البرنامج نفسه (tools/cs897_test.mjs)
+// القيمة المطلوبة = اللي في الخلية بالظبط؟ نصين ⇒ حرف بحرف (من غير مسافات الأطراف) · رقم حقيقي في واحدة منهم ⇒ نفس الرقم («0012» مش 12، «محمدعلي» مش «محمد علي») · تاريخ ⇒ نفس الوقت
+function _glCsSame_(v, x) {
+  v = v === null || v === undefined ? '' : v; x = x === null || x === undefined ? '' : x;
+  if (v.$d !== undefined || x.$d !== undefined) return v.$d !== undefined && x.$d !== undefined && Math.abs(v.$d - x.$d) < 1000;
+  if (typeof v === 'number' && typeof x === 'number') return v === x;
+  if (typeof v === 'boolean' || typeof x === 'boolean') return v === x;
+  return String(v).trim() === String(x).trim();
+}
+// نوع القيمة (قراءة التأكيد بعد الكتابة: جوجل ممكن يحوّل النص لرقم/تاريخ أو العكس)
+function _glCsKind_(x) { return x === null || x === undefined ? 'string' : x.$d !== undefined ? 'date' : typeof x; }
+// (V982) شيت الحجوزات: قائمة تحقق بترفض اسم جديد ⇒ الخلية دي بس تبقى «تنبيه» بدل «رفض». كل القراءات الأول (نداء لكل صف) وبعدين التغيير وflush — قبل أي كتابة قيم
+function _glCsDv_(sh, L) {
+  var by = {}, X = [];
+  L.forEach(function (w) { (by[w.t] = by[w.t] || []).push(w); });
+  Object.keys(by).forEach(function (t) {
+    try {
+      var cs = by[t].map(function (w) { return w.c; }), lo = Math.min.apply(null, cs), D = sh.getRange(+t, lo, 1, Math.max.apply(null, cs) - lo + 1).getDataValidations()[0];
+      by[t].forEach(function (w) { var d = D[w.c - lo]; if (d && !d.getAllowInvalid()) X.push({ w: w, d: d }); });
+    } catch (e) { console.log('csDv: ' + (e && e.message)); }
+  });
+  X.forEach(function (x) { try { sh.getRange(x.w.t, x.w.c).setDataValidation(x.d.copy().setAllowInvalid(true).build()); SpreadsheetApp.flush(); } catch (e) { console.log('csDv ' + x.w.k + ': ' + (e && e.message)); } });   // فشل ⇒ الكتابة نفسها هترفض وتتسجّل تحت
+}
+// rows/lc = الصورة اللي اتبعتت (لتحديد الصفوف المبدئي بس). الترتيب: قوائم التحقق ⇒ قراءة جديدة ومطابقة العلامة ⇒ الكتابة كلها ⇒ flush ⇒ قراءة وتأكيد ⇒ اللي ما وصلش: خلية خلية ⇒ قراءة وتأكيد.
+//   مش واصلة ⇒ تفضل معلّقة (من غير تأكيد)، وبعد 3 محاولات {ok:false, why:'failed'} (القاعدة بتسجّلها فاشلة للمدير، مش «مكتوبة») · شيت العملاء والموردين: خلية فيها اسم تاني ⇒ why:'conflict' من غير كتابة
+//   (القاعدة بتنقله لصف فاضي)؛ والاسم موجود في عموده بفرق مسافات بس ⇒ why:'alias' + cur: نفس الطرف، اسم المستخدم يفضل زي ما هو ومفيش صف جديد، والحجز المستني ياخد الاسم المكتوب في الشيت.
+//   حجز جديد رقمه لسه مش في الشيت وصفه فيه خلية كتبها مستخدم ⇒ why:'taken' لكل خلاياه من غير كتابة (القاعدة بتنقل الحجز كله لصف فاضي).
+function _glCsApply_(sh, S, rows, pend, lc) {
+  var ks = Object.keys(pend || {}), P = PropertiesService.getDocumentProperties(), ck = 'cs_af_' + S.code, cs0 = P.getProperty(ck);
+  if (!ks.length) { if (cs0) P.deleteProperty(ck); return 0; }
+  var pty = S.code === 'HBSRC:party', cnt = {}, cnt2 = {}, done = {}, n = 0, ack = 0, U = [], mc = lc;
+  try { cnt = JSON.parse(cs0 || '{}') || {}; } catch (e) { cnt = {}; }
+  var uc = typeof csUOn_ === 'function' ? csUOn_(S) : 0;
+  var W = ks.map(function (k) {
+    var it = pend[k], obj = !!it && typeof it === 'object' && it.v !== undefined, r = +k.split('|')[0], c = +k.split('|')[1], sc = obj ? +it.sc || 0 : 0, sig = obj ? it.sig : undefined, nk = '';
+    if (pty) { sc = c; sig = ''; }
+    else if (sig === '' && sc) { var m = pend[r + '|' + sc]; nk = String(it.nk || (m && typeof m === 'object' && m.v !== undefined ? m.v : m) || '').trim(); }   // حجز جديد: رقمه (علامة الصف بعد ما الرقم يتكتب)
+    mc = Math.max(mc, c); return { k: k, it: it, v: obj ? it.v : it, r: r, c: c, sc: sc, sig: sig, nk: nk };
+  });
+  var read = function () { return sh.getRange(1, 1, Math.max(1, sh.getLastRow()), mc).getValues().map(function (r) { return r.map(csEnc_); }); };
+  // علامة الصف (من غير عمود المسجِّل، ومن غير الخلايا اللي إحنا كتبناها فيه دلوقتي)
+  var fp = function (img, i, w) {
+    if (w.sc) { var y = (img[i] || []).slice(); U.forEach(function (u) { if (u.t === i + 1 && u.c === w.sc && csSame_(u.v, y[u.c - 1])) y[u.c - 1] = u.b; }); return csKey_(y, w.sc); }
+    var x = (img[i] || []).slice(0, lc); if (uc && uc <= x.length) x[uc - 1] = '';
+    U.forEach(function (u) { if (u.t === i + 1 && u.c !== w.c && u.c <= x.length && csSame_(u.v, x[u.c - 1])) x[u.c - 1] = u.b; });
+    return csSig_(x, w.c - 1);
+  };
+  // فاضية (القوالب الفاضية في شيت الحجوزات فيها 0 وfalse ومسافات من المعادلات ومربعات الاختيار)
+  var blank = function (x) { return x === null || x === undefined || x === 0 || x === false || (typeof x === 'string' && !x.trim()); };
+  var flat = function (x) { return String(x === null || x === undefined ? '' : x).replace(/([0-9٠-٩])[\s\u00a0\ufeff]+(?=[0-9٠-٩])/g, '$1|').replace(/[\s\u00a0\ufeff]+/g, ''); };   // المسافة بين رقمين بتفرق («شركة 12 3» مش «شركة 1 23»)
+  // صف الخلية دلوقتي: رقم · 0 = مش لاقيه · -1 = فيه قيمة كتبها حد تاني (العملاء والموردين) · -2 = نفس الاسم بفرق مسافات · -3 = صف الحجز الجديد اتاخد
+  var loc = function (img, w) {
+    var i, h = [], f = null;
+    if (w.r < 1 || w.c < 1) return 0;
+    if (pty) {
+      for (i = 1; i < img.length; i++) if (csSame_(w.v, img[i][w.c - 1])) return i + 1;   // الاسم موجود خلاص
+      for (i = 1; i < img.length; i++) if (flat(w.v) && flat(img[i][w.c - 1]) === flat(w.v)) { w.cur = String(img[i][w.c - 1]).trim(); return -2; }
+      return csSame_('', (img[w.r - 1] || [])[w.c - 1]) ? w.r : -1;
+    }
+    if (w.sig === undefined) return w.r;
+    if (w.nk) { for (i = 0; i < img.length; i++) if (csKey_(img[i], w.sc) === w.nk) h.push(i + 1); if (h.length) return h.length === 1 ? h[0] : h.indexOf(w.r) >= 0 ? w.r : 0; }   // الحجز بقى له صف برقمه (حتى لو اتزحزح)
+    if (fp(img, w.r - 1, w) === w.sig) {
+      if (w.nk && W.some(function (o) { if (o.r !== w.r || o.nk !== w.nk) return false; var x = (img[o.r - 1] || [])[o.c - 1]; return !blank(x) && !csSame_(o.v, x) && !U.some(function (u) { return u.t === o.r && u.c === o.c; }); })) return -3;
+      return w.r;
+    }
+    if (w.sig === '') return 0;
+    for (i = 0; i < img.length; i++) if (fp(img, i, w) === w.sig) h.push(i + 1);
+    return h.length === 1 ? h[0] : 0;
+  };
+  // القيمة نفسها مكتوبة في صفها، والعلامة اتغيرت بس لأن معادلة في الصف بتقرا الخلية دي (رقم القيد ⇒ «مسجّل») ومفيش صف تاني بالعلامة
+  var here = function (img, w, t) { return !w.sc && !csSame_('', w.v) && csSame_(w.v, (img[t - 1] || [])[w.c - 1]); };
+  var plan = function (L, img) { return L.filter(function (w) { w.t = loc(img, w); if (!w.t && here(img, w, w.r)) w.t = w.r; w.b = w.t > 0 ? (img[w.t - 1] || [])[w.c - 1] : ''; w.st = w.t < 0 ? { '-1': 'conflict', '-2': 'alias', '-3': 'taken' }[w.t] : !w.t ? 'miss' : csSame_(w.v, w.b) ? 'ok' : 'go'; return w.st === 'go'; }); };
+  // وصلت؟ نفس القيمة، أو (من غير خطأ كتابة) جوجل حوّل شكلها (نص تاريخ ⇒ تاريخ مثلاً)
+  var land = function (img, w) {
+    var t = loc(img, w); if (!t && w.t > 0 && here(img, w, w.t)) return true;
+    var x = t > 0 ? (img[t - 1] || [])[w.c - 1] : ''; if (t < 1) return false;
+    return csSame_(w.v, x) || (!w.err && !pty && t === w.t && !csSame_('', x) && csKind_(w.v) !== csKind_(x));
+  };
+  var put = function (w) { var g = sh.getRange(w.t, w.c); if (S.txt !== false) g.setNumberFormat('@'); g.setValue(w.v && typeof w.v === 'object' && w.v.$d !== undefined ? new Date(w.v.$d) : w.v); };
+  if (/^HBSRC:/.test(S.code)) csDv_(sh, plan(W, rows));
+  var img = read(), L = plan(W, img), er = false;
+  if (L.length) {
+    try { L.forEach(put); SpreadsheetApp.flush(); } catch (eB) { er = true; console.log('csApply: ' + (eB && eB.message)); }
+    L.forEach(function (w) { w.err = er; U.push({ t: w.t, c: w.c, v: w.v, b: w.b }); });
+    img = read();
+    var R = L.filter(function (w) { if (!land(img, w)) return true; w.st = 'ok'; return false; });
+    R = plan(R, img);
+    if (R.length) {
+      R.forEach(function (w) { w.err = false; try { put(w); SpreadsheetApp.flush(); } catch (eW) { w.err = true; console.log('csApply ' + w.k + ': ' + (eW && eW.message)); } });
+      img = read(); R.forEach(function (w) { w.st = land(img, w) ? 'ok' : 'miss'; });
+    }
+    n = L.filter(function (w) { return w.st === 'ok'; }).length;
+  }
+  W.forEach(function (w) {
+    if (w.st === 'ok') { done[w.k] = w.it; ack++; return; }
+    var c0 = (cnt[w.k] || 0) + 1, why = /^(conflict|alias|taken)$/.test(w.st) ? w.st : c0 >= 3 ? 'failed' : '';
+    if (why) { done[w.k] = { ok: false, why: why, v: w.it }; if (why === 'alias') done[w.k].cur = w.cur; ack++; } else cnt2[w.k] = c0;
+  });
+  var cs2 = JSON.stringify(cnt2); if (cs2 === '{}') { if (cs0) P.deleteProperty(ck); } else if (cs2 !== cs0 && cs2.length < 8500) P.setProperty(ck, cs2);
+  var ar = ack ? csCall_('cs_ack', { p_code: S.code, p_key: S.key, p_done: done }) : null;
+  if (ack && !(ar && ar.ch === false)) P.deleteProperty('cs_h_' + S.code);   // الطابور اتغيّر (كتابة، أو تأكيد متأخر لخلية مكتوبة، أو فشل) ⇒ الورقة تتبعت كاملة تاني علشان القاعدة تراجع على صورة حقيقية · القاعدة ما غيّرتش حاجة (ch:false، مثلاً cs_ack_fail مقفول) ⇒ من غير إعادة إرسال كل دقيقة
+  return n;
+}
+// تباعد سؤال الدقيقة (csPull): 0 = مش دلوقتي · 1 = كل دقيقة (10:00–24:00 وفيه شغل قريب) · 2 = دقيقة آه ودقيقة لأ (مفيش كتابات من نص ساعة) · 5/30 = برّه ساعات العمل (الموصل كاتب / لأ)
+function _glCsPullGap_(h, now, A) {
+  var last = +A.cs_pull_n || 0;
+  if (h < 10) { var g = A.cs_pn ? 5 : 30; return now - last < (g - 1) * 60000 ? 0 : g; }
+  if (now - (+A.cs_pull_w || 0) < 1800000) return 1;
+  return Math.floor(now / 60000) % 2 ? 0 : 2;
+}
 function _glCsConnScript_(list, cfg, label, pull, bodyOnly) {   // bodyOnly (891) ⇒ الكود بس من غير إعداد ولا مفاتيح (_glCsConnBody_)
   var su = bodyOnly || (typeof _glCsSuOn_ === 'function' && _glCsSuOn_());
-  var C = bodyOnly ? {} : { url: _supaP_('SUPA_URL').replace(/\/+$/, ''), anon: _supaP_('SUPA_ANON_KEY'), sheets: list, uid: list.some(function (x) { return x && x.ud; }) ? 1 : 0,
+  var pb = (cfg && cfg._pub) || null;   // (897) علامات بدل القيم (glCsConnRender)
+  var C = bodyOnly ? {} : { url: pb ? pb.url : _supaP_('SUPA_URL').replace(/\/+$/, ''), anon: pb ? pb.anon : _supaP_('SUPA_ANON_KEY'), sheets: list, uid: list.some(function (x) { return x && x.ud; }) ? 1 : 0,
     ver: list.some(function (x) { return x && x.ud; }) ? 'cs-17' : list.some(function (x) { return x && +x.uc > 0; }) ? 'cs-16' : list.some(function (x) { return x && x.pv === 927; }) ? 'cs-15' : 'cs-14',   // (V4.964) cs-16 = عمود المسجِّل
     label: label || 'موصل العهدة' };
   if (su && !bodyOnly) C.ver = GL_CS_CONN_VER_;
@@ -6487,7 +6617,8 @@ function _glCsConnScript_(list, cfg, label, pull, bodyOnly) {   // bodyOnly (891
     'function csOnChange(e) { try { if (e && e.changeType === \'EDIT\') return; if (typeof csUEd_ === \'function\') csUEd_(e, 1); csSync_(\'edit\', 3000); } catch (x) { console.log(x); } }',
     '// ساعات الخمول (بتوقيت القاهرة، يضبطها البرنامج): لا فحص دوري — التعديل اليدوي يُرسل فوراً كما هو',
     'function csQuiet_() { var q = PropertiesService.getDocumentProperties().getProperty(\'cs_quiet\') || \'2-10\'; if (q === \'off\') return false; var a = +q.split(\'-\')[0], b = +q.split(\'-\')[1], h = +Utilities.formatDate(new Date(), \'Africa/Cairo\', \'H\'); return a < b ? (h >= a && h < b) : (h >= a || h < b); }',
-    'function csTick() { try { if (csQuiet_()) return; csSync_(\'tick\', 20000); } catch (x) { console.log(x); } }',
+    '// (cs-19) الموصل كاتب شيت الحجوزات (cs_pn) ⇒ csPull بيوصّل الكتابات وcsOnEdit بيبعت التعديلات فوراً ⇒ القراءة الكاملة الدورية كل 15 دقيقة بدل 5 (حصة المشغّلات)',
+    'function csTick() { try { if (csQuiet_()) return; var P = PropertiesService.getDocumentProperties(); var pn = P.getProperty(\'cs_pn\'); if (pn && Date.now() - (+P.getProperty(\'cs_tk\') || 0) < 840000 && !CS.sheets.some(function (S) { return !P.getProperty(\'cs_h_\' + S.code); })) return; if (csSync_(\'tick\', 20000) !== \'مشغول\' && pn) P.setProperty(\'cs_tk\', String(Date.now())); } catch (x) { console.log(x); } }',
     'function csEnsureTick_(n) {',
     '  n = Math.max(5, +n || 60); var P = PropertiesService.getDocumentProperties();',
     '  if (+P.getProperty(\'cs_every\') === n && ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === \'csTick\'; })) return;',
@@ -6527,7 +6658,7 @@ function _glCsConnScript_(list, cfg, label, pull, bodyOnly) {   // bodyOnly (891
     '      var B = typeof csUBy_ === \'function\' ? csUBy_(S) : null;   // (864) cs-17: آخر تعديل اتعرف صاحبه (Drive) ⇒ يوصل قبل الصفوف',
     '      if (U || B) try { csUPut_(S, U ? U.u : null, B); } catch (eU) { console.log(eU); }   // (V4.964) قيم عمود المسجِّل لوحدها — نداء بس لو اتغيرت',
     '      if (!send && mode === \'edit\') return;   // تعديل لم يغيّر المحتوى ⇒ لا نداء',
-    '      ctx[S.code] = { S: S, sh: sh, rows: rows, h: h, send: send };',
+    '      ctx[S.code] = { S: S, sh: sh, rows: rows, h: h, send: send, lc: lc };',
     '      items.push({ c: S.code, k: S.key, p: send ? { sheetId: ss.getId(), tab: sh.getName(), title: ss.getName(), firstRow: 1, lastCol: lc, rows: rows, hash: h, agent: CS.ver } : { sheetId: ss.getId(), agent: CS.ver, hash: h } });',
     '    });',
     '    if (!items.length) return out.join(\' | \') || \'بلا تغيير\';',
@@ -6537,7 +6668,7 @@ function _glCsConnScript_(list, cfg, label, pull, bodyOnly) {   // bodyOnly (891
     '    Object.keys(ctx).forEach(function (code) {',
     '      var x = ctx[code], r = (res || {})[code] || {}; if (r.error) { out.push(code + \': \' + r.error); return; }',
     '      if (x.send) { P.setProperty(\'cs_h_\' + code, x.h); P.setProperty(\'cs_at_\' + code, String(Date.now())); } else if (r.need) P.deleteProperty(\'cs_h_\' + code);   // (V4.738) الخادم لا يحمل هذه البصمة ⇒ إرسال كامل بالمرة القادمة',
-    '      var n = csApply_(x.sh, x.S, x.rows, r.pending || {}, !!r.af); if (n) P.deleteProperty(\'cs_h_\' + code);',
+    '      var n = 0; try { n = csApply_(x.sh, x.S, x.rows, r.pending || {}, x.lc); } catch (eA) { console.log(eA); P.deleteProperty(\'cs_h_\' + code); out.push(code + \': \' + (eA && eA.message)); } if (n) { P.deleteProperty(\'cs_h_\' + code); P.deleteProperty(\'cs_pull_off\'); }   // (cs-19) فيه كتابات ⇒ csPull يسأل تاني من الدقيقة الجاية (من غير انتظار الساعة)',
     '      if (r.every && (!every || r.every < every)) every = r.every;',
     '      out.push(code + \': \' + (x.send ? \'أُرسل \' + x.rows.length + \' صف\' : \'بلا تغيير\') + (n ? \' · كُتب \' + n + \' خلية\' : \'\'));',
     '    });',
@@ -6546,23 +6677,9 @@ function _glCsConnScript_(list, cfg, label, pull, bodyOnly) {   // bodyOnly (891
     '  }',
     '}',
     '// (V4.738) cs-7: حقول الرد الإضافية — pv (بصمة الدفعات لـ csRefresh) · hc (الخادم يقارن البصمة) · ph (آخر تعديل من البرنامج لـ whoGuard)',
-    'function csTop_(P, top) { try { if (top.pv) { P.setProperty(\'cs_pv\', String(top.pv)); P.setProperty(\'cs_pv_at\', String(Date.now())); } else P.deleteProperty(\'cs_pv\'); if (top.hc) P.setProperty(\'cs_hc\', \'1\'); else P.deleteProperty(\'cs_hc\'); if (top.ph !== undefined) PropertiesService.getScriptProperties().setProperty(\'cs_ph\', String(top.ph)); } catch (e) { console.log(e); }' + (su ? ' csSuTop_(P, top, CS.ver);' : '') + ' }',
-    '// (V4.748) cs-8: af من الخادم ⇒ الكتابة اللي مش لاقية صفها تتأكد بالفشل (تفضل معلّقة) لحد 3 مرات، وبعدها زي الأول (تتأكد وتتشال)',
-    'function csApply_(sh, S, rows, pend, af) {',
-    '  var done = {}, n = 0, bad = 0, P = PropertiesService.getDocumentProperties(), ck = \'cs_af_\' + S.code, cnt = {}, cnt2 = {};',
-    '  if (af) { try { cnt = JSON.parse(P.getProperty(ck) || \'{}\') || {}; } catch (e) { cnt = {}; } }',
-    '  Object.keys(pend).forEach(function (k) {',
-    '    var it = pend[k], obj = it && typeof it === \'object\' && it.v !== undefined, v = obj ? it.v : it, r = +k.split(\'|\')[0], c = +k.split(\'|\')[1], t = r;',
-    '    var fp = function (rw) { return obj && it.sc ? csKey_(rw, it.sc) : csSig_(rw, c - 1); };',
-    '    if (obj && it.sig !== undefined && fp(rows[r - 1]) !== it.sig) { var hits = []; rows.forEach(function (rw, i) { if (fp(rw) === it.sig) hits.push(i + 1); }); t = it.sig !== \'\' && hits.length === 1 ? hits[0] : 0; }',
-    '    if (t) { try { var cell = sh.getRange(t, c); if (S.txt !== false) cell.setNumberFormat(\'@\'); cell.setValue(v && typeof v === \'object\' && v.$d !== undefined ? new Date(v.$d) : v); n++; done[k] = it; } catch (eW) { console.log(\'csApply \' + k + \': \' + (eW && eW.message)); done[k] = it; } }   // (cs-11) خلية مرفوضة (قائمة تحقق) ما توقفش الباقي',
-    '    else if (af && (cnt[k] || 0) < 3) { cnt2[k] = (cnt[k] || 0) + 1; done[k] = { ok: false, v: it }; bad++; }   // مكانها مش لاقيه ⇒ تأكيد بالفشل (القيمة غير مطابقة ⇒ تفضل معلّقة)',
-    '    else done[k] = it;',
-    '  });',
-    '  if (af || P.getProperty(ck)) { var cs2 = JSON.stringify(cnt2); if (cs2 === \'{}\') P.deleteProperty(ck); else if (cs2 !== P.getProperty(ck)) P.setProperty(ck, cs2.slice(0, 8000)); }',
-    '  if (Object.keys(done).length > bad) csCall_(\'cs_ack\', { p_code: S.code, p_key: S.key, p_done: done });',
-    '  return n;',
-    '}',
+    'function csTop_(P, top) { try { if (top.pv) { P.setProperty(\'cs_pv\', String(top.pv)); P.setProperty(\'cs_pv_at\', String(Date.now())); } else P.deleteProperty(\'cs_pv\'); if (top.hc) P.setProperty(\'cs_hc\', \'1\'); else P.deleteProperty(\'cs_hc\'); if (top.po && !P.getProperty(\'cs_pn\')) { P.setProperty(\'cs_pn\', \'1\'); P.deleteProperty(\'cs_pull_off\'); } if (top.ph !== undefined) PropertiesService.getScriptProperties().setProperty(\'cs_ph\', String(top.ph)); } catch (e) { console.log(e); }' + (su ? ' csSuTop_(P, top, CS.ver);' : '') + ' }',
+    '// (cs-19) كتابات البرنامج: كل خلية بتتكتب في صف اتطابقت علامته على قراءة جديدة قبل الكتابة على طول، وبعد الكتابة الشيت بيتقري تاني — اللي ما اتأكدش وجوده ما بيتأكدش للقاعدة.',
+    _glCsProtSrc_(_glCsSame_, 'csSame_'), _glCsProtSrc_(_glCsKind_, 'csKind_'), _glCsProtSrc_(_glCsDv_, 'csDv_'), _glCsProtSrc_(_glCsApply_, 'csApply_'), _glCsProtSrc_(_glCsPullGap_, 'csPullGap_'),
     '// (V4.748) cs-8: صفوف «صفحة العهدة» تتكتب في الشيت — csPull كل دقيقة 10:00–24:00 (القاهرة) وكل 30 دقيقة باقي اليوم (cs-9) تحت نفس قفل الملف (بس لو فيه مكتب وضعه مش off وقت توليد الموصل):',
     '//   فحص خفيف cs_ops_peek (يرد {} لو مفيش شغل · {off:1} ⇒ ما فيش سؤال تاني لآخر اليوم)، وإلا لكل عملية: البحث بالعلامة (CD-<رقم> أو رقم القيد) في عمود رقم القيد فوق صف الإجمالي ·',
     '//   مش موجودة ⇒ أول صف فاضي بعد آخر صف بيانات وقبل آخر صفين فوق الإجمالي (الصفين دول محجوزين وما بيتكتبش فيهم أبداً) — مفيش ⇒ (cs-10) صف جديد فوق الصفين',
@@ -6571,17 +6688,23 @@ function _glCsConnScript_(list, cfg, label, pull, bodyOnly) {   // bodyOnly (891
     'function csPull() {',
     '  try {',
     '    if (!CS.pull) return;',
-    '    var P = PropertiesService.getDocumentProperties(), day = Utilities.formatDate(new Date(), \'Africa/Cairo\', \'yyyy-MM-dd\');',
-    '    var po = P.getProperty(\'cs_pull_off\') || \'\'; if (po === day || Date.now() - (+po || 0) < 3600000) return;   // (cs-13) {off} ⇒ سؤال تاني بعد ساعة (كان لآخر اليوم: تشغيل بنك في نص اليوم كان بيستنى لبكرة)',
-    '    if (+Utilities.formatDate(new Date(), \'Africa/Cairo\', \'H\') < 10) {   // (V4.752) cs-9: برا ساعات الشغل ⇒ فحص كل 30 دقيقة بس',
-    '      var lp = +P.getProperty(\'cs_pull_n\') || 0; if (Date.now() - lp < 29 * 60000) return; P.setProperty(\'cs_pull_n\', String(Date.now()));',
-    '    }',
+    '    // (cs-19) الخروج الرخيص الأول: قراءة خصائص واحدة، من غير قفل ولا فتح شيت ولا نداء شبكة',
+    '    var P = PropertiesService.getDocumentProperties(), A = P.getProperties(), now = Date.now(), po = A.cs_pull_off || \'\';',
+    '    if (now - (+po || 0) < 3600000 || (po && po === Utilities.formatDate(new Date(), \'Africa/Cairo\', \'yyyy-MM-dd\'))) return;   // (cs-13) {off} ⇒ سؤال تاني بعد ساعة',
+    '    var g = csPullGap_(+Utilities.formatDate(new Date(), \'Africa/Cairo\', \'H\'), now, A); if (!g) return;',
+    '    if (g > 2) P.setProperty(\'cs_pull_n\', String(now));',
+    '    if (A.cs_dirty) csSync_(\'edit\', 5000);   // تعديل جه وقت ما الملف كان مشغول ولسه ما اتبعتش',
+    '    var q = { p: { pn: 1, items: CS.sheets.map(function (S) { return { c: S.code, k: S.key }; }) } }, top = csCall_(\'cs_ops_peek\', q) || {};   // السؤال قبل القفل (مفيش شغل ⇒ ما بنقفلش الملف على التعديلات)',
+    '    if (!!top.po !== !!A.cs_pn) { if (top.po) P.setProperty(\'cs_pn\', \'1\'); else P.deleteProperty(\'cs_pn\'); }   // الموصل هو كاتب الشيت ⇒ قبل 10 الصبح كل 5 دقايق بدل 30',
+    '    if (top.off) { P.setProperty(\'cs_pull_off\', String(now)); return; }',
+    '    if (!top.r && !top.pn) return;',
+    '    P.setProperty(\'cs_pull_w\', String(now));',
     '    var lk = LockService.getDocumentLock(); if (!lk.tryLock(5000)) return;',
     '    try {',
-    '      var top = csCall_(\'cs_ops_peek\', { p: { items: CS.sheets.map(function (S) { return { c: S.code, k: S.key }; }) } }) || {};',
-    '      if (top.off) { P.setProperty(\'cs_pull_off\', String(Date.now())); return; }',
-    '      if (!top.r) return;',
-    '      var ss = SpreadsheetApp.getActive();',
+    '      if (top.r) top = csCall_(\'cs_ops_peek\', q) || {};   // عمليات صفحة العهدة/البنك لازم تتقري تحت القفل (تشغيلة تانية ممكن تكون نفذتها)',
+    '      var ss = SpreadsheetApp.getActive(); top.r = top.r || {};',
+    '      // (cs-19 · 897) فيه كتابات مستنية ⇒ نفس مزامنة الفحص الدوري (دفع ⇒ كتابة ⇒ تأكيد) للورقة دي دلوقتي، وبعد الكتابة (أو التعارض) صورة الورقة تتبعت فوراً',
+    '      CS.sheets.forEach(function (S) { if (!(top.pn || {})[S.code]) return; var sp = S.tab ? ss.getSheetByName(S.tab) : ss.getSheets()[0]; if (!sp) return; csSyncL_(\'tick\', sp.getName()); for (var z = 0; z < 2 && !P.getProperty(\'cs_h_\' + S.code); z++) csSyncL_(\'edit\', sp.getName()); });',
     '      CS.sheets.forEach(function (S) {',
     '        var R = top.r[S.code]; if (!R || !((R.ops && R.ops.length) || (R.bk && R.bk.length))) return;',
     '        var sh = S.tab ? ss.getSheetByName(S.tab) : ss.getSheets()[0]; if (!sh) return;',
@@ -6590,6 +6713,7 @@ function _glCsConnScript_(list, cfg, label, pull, bodyOnly) {   // bodyOnly (891
     '        csCall_(\'cs_ops_ack\', { p_code: S.code, p_key: S.key, p: ack });',
     '        if (wr) csSyncL_(\'force\', sh.getName());',
     '      });',
+    '      if (P.getProperty(\'cs_dirty\')) { P.deleteProperty(\'cs_dirty\'); csSyncL_(\'edit\'); }   // تعديل جه وإحنا شغالين (كان بيستنى الفحص الدوري)',
     '    } finally { lk.releaseLock(); }',
     '  } catch (x) { console.log(x); }',
     '}',
@@ -8438,17 +8562,34 @@ function glCustSheetCron(src) {
   try { if (!_idle) _glMirFlush_(20000); } catch (eQ) { Logger.log('mirror flush: ' + eQ.message); }   // ⚡ (V4.307) طابور النسخ لكشف الحجوزات (احتياطاً) — (V4.322) ميزانية 20 ثانية بدل 60 (الدورة الآن كل 10 دقائق لا كل دقيقة)
   finally { try { if (PH) PH.deleteProperty('GL_CS_CRON_HB'); } catch (eF) {} }
 }
+// (897) كل الشيتات الموصولة التلقائية على المحرك الجديد (csn live) ⇒ المشغّل كان بيقرا الإعدادات والأوضاع (122 نداء شبكة يوم 26/12) ويتخطى كل الشيتات ⇒ يخرج من غير أي نداء شبكة.
+//   الفحص الكامل (قراءة الإعدادات) مرة كل ساعة أو لما قائمة المحرك الجديد تتغيّر، وبينهم الخاصية GL_CS_IDLE897 بتكفي (بتتمسح مع أي حفظ إعداد: من هنا، ومن القاعدة rw2_glcustsheetsave بـ kvset). الإيقاف: خاصية V897_OFF_CSIDLE = 1
+function _glCsAllNative_() {
+  try {
+    var P = PropertiesService.getScriptProperties(); if (P.getProperty('V897_OFF_CSIDLE') === '1' || P.getProperty('GL_CS_NATIVE_KILL') === '1') return false;
+    var nat = P.getProperty('GL_CS_NATIVE') || '[]', l = JSON.parse(nat) || []; if (!l.length) return false;
+    var o = null; try { o = JSON.parse(P.getProperty('GL_CS_IDLE897') || 'null'); } catch (e0) {}
+    if (o && o.n === nat && Date.now() - o.at >= 0 && Date.now() - o.at < 3600000) return true;
+    var set = _glSettings_();
+    var idle = !Object.keys(set).some(function (k) { if (k.indexOf('custsheet:') !== 0) return false; try { var c = JSON.parse(set[k] || '{}'); return !!(c && c.id && c.auto && l.indexOf(k.slice(10)) < 0); } catch (e) { return true; } });
+    if (idle) P.setProperty('GL_CS_IDLE897', JSON.stringify({ n: nat, at: Date.now() })); else if (o) P.deleteProperty('GL_CS_IDLE897');
+    return idle;
+  } catch (e) { return false; }
+}
 // (V4.738) A29: هل لمشغّل glCustSheetCron عمل الآن؟ (الموصولة مع GL_EDGE_CS=1 يتخطاها _glCsAutoAll_ أصلاً)
 function _glCsEdgeAll_() { var P = PropertiesService.getScriptProperties(); return P.getProperty('GL_EDGE_CS') === '1' && P.getProperty('V738_OFF_A29') !== '1'; }
 function _glCsCronIdle_() {
   try {
-    if (!_glCsEdgeAll_()) return false;
     if (PropertiesService.getScriptProperties().getKeys().some(function (k) { return k.indexOf('GLMQ_') === 0; })) return false;   // طابور نسخ كشف الحجوزات
+    if (_glCsAllNative_()) return true;   // (897)
+    if (!_glCsEdgeAll_()) return false;
     var set = _glSettings_();
     return !Object.keys(set).some(function (k) { if (k.indexOf('custsheet:') !== 0) return false; try { var c = JSON.parse(set[k] || '{}'); return !!(c && c.id && c.auto && !(c.conn && c.conn.code)); } catch (e) { return false; } });
   } catch (e) { return false; }
 }
 function _glCsEnsureTrigger_() {
+  if (typeof __EDGE !== 'undefined') return { every: 0 };   // (897) على edge مفيش مشغّلات (كانت بتوقّع العملية كلها)
+  try { PropertiesService.getScriptProperties().deleteProperty('GL_CS_IDLE897'); } catch (e897) {}
   var set = _glSettings_(), minI = 0, connMin = 0, fileMin = 0, edgeOnly = 0, edgeAll = _glCsEdgeAll_();
   Object.keys(set).forEach(function (k) {
     if (k.indexOf('custsheet:') !== 0) return;
