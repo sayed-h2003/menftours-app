@@ -28,7 +28,7 @@ function csAuthorize() {
   try { ss.toast('✅ تمت الموافقة على الأذونات — الموصل وسجل الهوية يعملان', 'الإعداد', 8); } catch (e) {}
   console.log('csAuthorize: ok');
 }
-var WHO = '_cs_who', REG = '_cs_reg', USERS = '_cs_users', PDESC = 'cs-who', WHO_VER = 'V5.7', LAST_COL = 36;   // AJ: «آخر تعديل» بجوار كل حجز
+var WHO = '_cs_who', REG = '_cs_reg', USERS = '_cs_users', PDESC = 'cs-who', WHO_VER = 'V5.8', LAST_COL = 36;   // AJ: «آخر تعديل» بجوار كل حجز
 // صيغة اسم المعدِّل بشيت «سجل التعديلات» وعمود «آخر تعديل»: الاسم فقط (الافتراضي) — لإظهار الإيميل معه أضف بورقة Settings سطراً: LOG_WHO_EMAIL | نعم
 function whoShow_(who, forceShort) {
   who = String(who || '').trim(); if (!who) return 'غير مسجَّل';
@@ -213,7 +213,7 @@ function whoEdit(e) {
     var C = CacheService.getScriptCache(), key = 'w|' + sn + '|' + row + '|' + col;
     var ss = e.source || SS_();
     if (mine && ed === mine) { try { C.put(key, (nameOf_(ss, mine) || mine.split('@')[0]) + ' <' + mine + '>', 180); } catch (eC) {} }
-    if (mine && ed === mine && mine !== owner) cuAuto_(ss, mine);   // (V5.7) المسجَّل قبل كده بيتوصّل بشيتات العهد لوحده — من غير ما يضغط حاجة
+    if (mine && mine !== owner) cuAuto_(ss, mine);   // (V5.8) أي تعديل من أي حد في شيت الحجوزات بيشغّل مشغّل كل مسجَّل بحسابه ⇒ الكل بيتوصّل بشيتات العهد من أول تعديل (كان: لازم المستخدم نفسه يعدّل هنا الأول)
     if (!owner || mine !== owner) return;                  // غير المالك: انتهى دوره (وضع هويته بالذاكرة)
     // ===== المالك: يكتب السجلات =====
     var who = ed === mine ? C.get(key) : '';
