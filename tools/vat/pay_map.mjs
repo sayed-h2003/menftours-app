@@ -307,10 +307,19 @@ export function payBodyDiff({ figs, rin, emps, map, table }, fd) {
 }
 // جداول نموذج ق.م المعروفة (PORTAL_MAP.md — من الموقع الحقيقي)
 const VAT_TABS = ['ZVTF1_SALES', 'ZVTF1_PURCHASES', ...['SALES', 'INPUT', 'TSUM1', 'TTADDVAL', 'VAT', 'VIN', 'TSUM2', 'DOC'].map((x) => 'VTF3T_FORM10_' + x)];
-export function vatBodyDiff({ figs, rin, stat }, fd) {   // stat = sheetStat بتاع المشغّل (نفس حساب المراجعة قبل الضغطة)
-  const it = fdItems(fd); if (!it) return 'unreadable'; const m = bodyMain(it, 'VTF3'); if (!m) return 'main'; const od = oddTable(it, (x) => (x.form === 'VTF3' && !x.tab) || VAT_TABS.includes(x.tab || x.form)); if (od) return od;
-  const tin = Object.keys(m).filter((k) => /_TIN$|TAX_REGNUM$/.test(k)).map((k) => digits(m[k] == null ? '' : m[k]).replace(/\D/g, '')).filter(Boolean); if (!rin || !tin.length || tin.some((x) => x !== String(rin))) return 'rin';
-  const R = (id) => stat(it.filter((x) => (x.tab || x.form) === id).map((x) => x.o)); return badOf(vatSubmitCompare(figs, numMain(m), { s: R('ZVTF1_SALES'), p: R('ZVTF1_PURCHASES') }));
+// (V4.995) الموقع الحقيقي بيحط صفوف الجداول جوه VTF3 نفسه (نفس الخانة بتتكرر لكل فئة) ⇒ نفس تجميع parseFD في المشغّل بالظبط، وإلا المقارنة هتوقف كل تقديم
+const isVM = (x) => x.form === 'VTF3' && (!x.tab || x.tab === 'VTF3');
+export const VAT_SUM_RX = /^A_0(20|22|24|26|34|36|38|40)_/;
+export function vatMain(items) { const m = {}; let n = 0; for (const x of items || []) if (isVM(x)) { n++; for (const [k, v] of Object.entries(numMain(x.o))) m[k] = VAT_SUM_RX.test(k) && k in m ? Math.round((m[k] + v) * 100) / 100 : v; } return n ? m : null; }
+// (V4.995) شرط فتح تقديم ق.م: كل قيمة رقمية (مش صفر) في كل صف من VTF3 وجداولها في جسم الطلب = رد آخر «التحقق» اللي أرقامه اتقارنت بالمؤكَّد. خانة زيادة/ناقصة/مختلفة ⇒ أسماء الخانات
+function vatVals(items) { const T = {}; for (const x of items) { if (!/^VTF3/.test(x.tab || x.form)) continue; const t = isVM(x) ? 'VTF3' : x.tab || x.form, r = Object.entries(numMain(x.o)).filter(([k, v]) => v && !VAT_SKIP_RX.test(k)).map(([k, v]) => k + '=' + v).sort(); if (r.length) (T[t] = T[t] || []).push(r); } return T; }
+export function vatValsDiff(a, b) { const A = vatVals(a), B = vatVals(b), D = new Set(); for (const t of new Set([...Object.keys(A), ...Object.keys(B)])) { const L = (A[t] || []).map((r) => r.join('|')).sort(), M = (B[t] || []).map((r) => r.join('|')).sort(); if (L.join('\n') === M.join('\n')) continue;
+  const c = (Z) => { const C = {}; for (const r of Z || []) for (const x of r) C[x] = (C[x] || 0) + 1; return C; }, p = c(A[t]), q = c(B[t]); let n = D.size; for (const x of new Set([...Object.keys(p), ...Object.keys(q)])) if (p[x] !== q[x]) D.add(x.split('=')[0]); if (D.size === n) D.add(t); } return [...D].slice(0, 4).join(','); }
+export function vatBodyDiff({ figs, rin, stat, ref }, fd) {   // stat = sheetStat بتاع المشغّل (نفس حساب المراجعة قبل الضغطة) · ref = FormData بتاع آخر «التحقق»
+  const it = fdItems(fd); if (!it) return 'unreadable'; const m = vatMain(it); if (!m) return 'main'; const od = oddTable(it, (x) => isVM(x) || VAT_TABS.includes(x.tab || x.form)); if (od) return od;
+  const tin = it.filter(isVM).flatMap((x) => Object.entries(x.o)).filter(([k]) => /_TIN$|TAX_REGNUM$/.test(k)).map(([, v]) => digits(v == null ? '' : v).replace(/\D/g, '')).filter(Boolean); if (!rin || tin.some((x) => x !== String(rin))) return 'rin';   // (V4.995) الموقع الحقيقي مش بيرجّع الرقم في النموذج (مهمة 201) ⇒ الشركة متثبتة برقم المسودة + الحساب في الحارس، ولو الرقم موجود لازم يطابق
+  const R = (id) => stat(it.filter((x) => (x.tab || x.form) === id).map((x) => x.o)), f = badOf(vatSubmitCompare(figs, m, { s: R('ZVTF1_SALES'), p: R('ZVTF1_PURCHASES') })); if (f) return f;
+  const rf = fdItems(ref); if (!rf) return 'noref'; const d = vatValsDiff(it, rf); return d ? 'vals:' + d : '';
 }
 
 // ═════════ (904) أرقام إقرار ق.م قبل التقديم: كل خانة رقمية في النموذج الرئيسي (من غير بيانات الموقّع/التعريف) + صفوف وفواتير وصافي وضريبة كل شيت ═════════

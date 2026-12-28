@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V4.994  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V4.995  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -16949,7 +16949,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "4.994";
+var CLIENT_APP_VERSION = "4.995";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -55305,6 +55305,10 @@ function mfClrCellHtml_(f, c) {
   if (MF.can && MF.can.edit && f.id && mfManOn_()) h += ' <button class="mf-rowbtn" title="تعديل المخالصة يدوياً ✋ (عندما يطلب المراجع على البوابة تغيير التكلفة)" onclick="event.stopPropagation();mfManEdit_(\'' + f.id + '\')">✋</button>';
   return h;
 }
+function mfManRow_(f, j, note) {   // نتيجة mf_man_set على الملف في الذاكرة + إعادة حسابه
+  MF.man = MF.man || {}; if (!j.same) { var row0 = MF.man[f.id] || { id: f.id }; row0.man = j.clr == null ? null : +j.clr; row0.note = note || ''; row0.manBy = (window.currentUser && (currentUser.username || currentUser.name)) || ''; row0.manAt = new Date().toISOString(); MF.man[f.id] = row0; }
+  f._c = mfCalc(f);
+}
 function mfManEdit_(id, val, note, done) {
   var f = mfGet(id); if (!f) return;
   if (!MF.can || !MF.can.edit) { _showPopup('لا تملك صلاحية تعديل ملفات المراجعة', 'error'); return; }
@@ -55319,8 +55323,7 @@ function mfManEdit_(id, val, note, done) {
   var ok = vzMasarRpc_('mf_man_set', { p: { id: f.id, clr: val === '' || val == null ? '' : String(val), note: note || '' } }, function (j, err) {
     if (!j || j.ok !== true) { _showPopup('تعذّر الحفظ: ' + mfEsc(err || 'خطأ'), 'error'); return; }
     MF.man = MF.man || {};
-    if (!j.same) { var row0 = MF.man[f.id] || { id: f.id }; row0.man = j.clr == null ? null : +j.clr; row0.note = note || ''; row0.manBy = (window.currentUser && (currentUser.username || currentUser.name)) || ''; row0.manAt = new Date().toISOString(); MF.man[f.id] = row0; }
-    f._c = mfCalc(f); try { mfRender(); } catch (e) {}
+    mfManRow_(f, j, note); try { mfRender(); } catch (e) {}
     showToast(j.same ? 'القيمة نفسها — لا يوجد تغيير' : (j.clr == null ? '↩️ عادت المخالصة إلى القيمة المحسوبة' : '✋ تم تسجيل المخالصة اليدوية ' + j.clr + ' ريال'));
     if (done) done(true);
   });
@@ -66376,6 +66379,12 @@ function bmxInit_() {
    الإيقاف: localStorage.v938_off_bar / v938_off_seen / v938_off_stmt = '1' */
 function bm938On_(k) { try { return localStorage.getItem('v938_off_' + k) !== '1'; } catch (e) { return true; } }
 function bm938Hm_(ms) { try { return new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; } }
+/* (V4.995) طلب مزامنة منتظر من أكتر من 12 دقيقة ومفيش حاجة شغالة ولا فاصل ⇒ واقف (بيرجّع وقت الطلب بالمللي، وإلا 0). قبلها «المتوقع» كان بيتحسب من دلوقتي في كل تحديث ⇒ «هيبدأ بعد دقيقة» للأبد، والزرار مقفول */
+function bmStuck995_(res) {
+  var q = (res && res.queue) || [], o = 0, le = 0; if (!q.length || res.run || (res.runs || []).length || res.busy_tf || +res.gap_wait > 0) return 0;
+  q.forEach(function (x) { var v = x.at ? new Date(x.at).getTime() : 0; if (v && (!o || v < o)) o = v; }); (res.last || []).forEach(function (j) { var v = j.end ? new Date(j.end).getTime() : 0; if (v > le) le = v; });
+  return o && Date.now() - Math.max(o, le) > 12 * 60000 ? o : 0;
+}
 function bm938Wait_(res, q, runs) {
   var E = vzEsc, now = Date.now(), has772 = res && res.gap_wait != null;
   var run = Math.max(60, +(res && res.avg_run) || 150) * 1000 + 40000;   // تشغيلة شركة + فتح المتصفح (~40 ث)
@@ -66384,6 +66393,8 @@ function bm938Wait_(res, q, runs) {
   else if (has772) t = now + Math.max(0, +res.gap_wait || 0) * 1000 + 40000;
   else { var le = 0; (res && res.last || []).forEach(function (j) { var v = j.end ? new Date(j.end).getTime() : 0; if (v > le) le = v; }); t = Math.max(now + 40000, le ? le + gap : now + 40000); }
   var tf = res && res.busy_tf ? ' <span class="small">(بانتظار انتهاء مهمة التحويل)</span>' : '';
+  var o995 = bmStuck995_(res); if (o995)
+    return '<b>⚠ الطلب متوقف ولم يبدأ: ' + q.map(function (x) { return E(x.label || ''); }).join(' · ') + '</b> <span class="small">(مطلوب منذ ' + bm938Hm_(o995) + ') — اضغط «مزامنة الكل الآن» لإعادة المحاولة، أو «إيقاف المزامنة» لإلغائه.</span>';
   return '<b>في الانتظار: ' + E(q[0].label || '') + ' · متوقع ' + bm938Hm_(t) + '</b>' + tf
     + (q.length > 1 ? ' <span class="small">— بعدها: ' + q.slice(1).map(function (x, i) { return E(x.label || '') + ' ≈ ' + bm938Hm_(t + (i + 1) * (run + gap)); }).join(' · ') + '</span>' : '');
 }
@@ -75555,6 +75566,65 @@ function euCmpAck_(i, k, on, side) {
   });
   if (!ok) _showPopup('الاتصال بقاعدة البيانات غير جاهز', 'error');
 }
+/* ☑ (V4.995 · eucmpb) اعتماد مجمّع: بند أو أكتر (مثلاً قيمة المخالصة) × ملفات متعلّم عليها ⇒ «✔ البوابة» أو «✔ ملفنا» — نفس دوال الاعتماد الفردي بالظبط (mf_man_set · saveMinistryFile · eu_cmp_ack_set) ملف ورا ملف.
+   الملف اللي فيه أكتر من بند بيتحفظ مرة واحدة. فشل ملف ما بيوقفش الباقي، و3 مرات ورا بعض ⇒ وقف. الإيقاف: localStorage.v995_off_eucmpb='1' */
+function euCbOn_() { try { if (localStorage.getItem('v995_off_eucmpb') === '1') return false; } catch (e) { } return euAckOn_() && typeof MF !== 'undefined' && !!(MF.can && MF.can.edit); }
+function euCb_() { return EUV._cb || (EUV._cb = { on: 0, it: {}, sel: {} }); }
+var EU_CBL_ = { goDate: 'تاريخ السفر', retDate: 'تاريخ العودة', pilgrims: 'عدد المعتمرين', progPrice: 'سعر البيع', ticket: 'تذكرة الطيران', roomFee: 'رسوم الغرفة', sar: 'قيمة المخالصة', reviewType: 'نوع المراجعة', fileType: 'نوع الملف', sups: 'المشرف', tripName: 'الرحلة المرتبطة' };
+function euCbKey_(r, d) { return [EUV.acc, r.P.code, d.k, d.p, d.o].join('|'); }
+function euCbTake_(k) { return k === 'sar' ? typeof mfManOn_ === 'function' && mfManOn_() : !!EU_TAKE_[k]; }   // البوابة بتعدّل ملفنا (وإلا تسجيل اعتماد بس)
+function euCbList_(rows) { var L = []; rows.forEach(function (r) { if (r.P && r.O) r.diffs.forEach(function (d) { if (!d.ack) L.push({ r: r, d: d, key: euCbKey_(r, d) }); }); }); return L; }
+function euCbTgl_() { var C = euCb_(); C.on = C.on ? 0 : 1; C.sel = {}; if (C.on) EUV.cmpF = 'diff'; euDraw_(); }
+function euCbItem_(k) { var C = euCb_(); if (C.it[k]) delete C.it[k]; else C.it[k] = 1; C.sel = {}; euDraw_(); }
+function euCbCnt_() { var C = euCb_(), n = 0, f = {}; (EUV._cbL || []).forEach(function (x) { if (C.sel[x.key]) { n++; f[x.r.O.id] = 1; } }); var nf = Object.keys(f).length, e = document.getElementById('euCbN'); if (e) e.textContent = n ? 'المحدد: ' + nf + ' ملف' + (n !== nf ? ' (' + n + ' بند)' : '') : 'علّم على الملفات المطلوبة';
+  ['euCbP', 'euCbO'].forEach(function (i) { var b = document.getElementById(i); if (b) b.disabled = !n || !!C.busy; }); var a = document.getElementById('euCbA'); if (a) { a.checked = !!n && n === (EUV._cbL || []).length; a.indeterminate = !!n && !a.checked; } }
+function euCbTick_(i, on) { var x = (EUV._cbL || [])[i], C = euCb_(); if (!x) return; if (on) C.sel[x.key] = 1; else delete C.sel[x.key]; euCbCnt_(); }
+function euCbAll_(on) { var C = euCb_(); (EUV._cbL || []).forEach(function (x) { if (on) C.sel[x.key] = 1; else delete C.sel[x.key]; }); document.querySelectorAll('#euCbT tbody input[type=checkbox]').forEach(function (c) { c.checked = !!on; }); euCbCnt_(); }
+function euCbDraw_(rows) {
+  var C = euCb_(), all = euCbList_(rows), n = {}, num = function (v) { v = String(v).replace(/,/g, ''); return /^-?\d+(\.\d+)?$/.test(v) ? +v : null; }; all.forEach(function (x) { n[x.d.k] = (n[x.d.k] || 0) + 1; });
+  Object.keys(C.it).forEach(function (k) { if (!n[k] && !C.busy) delete C.it[k]; });
+  var L = EUV._cbL = all.filter(function (x) { return C.it[x.d.k]; }), many = Object.keys(C.it).length > 1;
+  var h = '<div class="eu-cmp-h"><span>١. اختر البند:</span>' + (Object.keys(EU_CBL_).filter(function (k) { return n[k]; }).map(function (k) { return '<button class="eu-sc wr' + (C.it[k] ? ' on' : '') + '" onclick="euCbItem_(\'' + k + '\')"><b>' + n[k] + '</b>' + EU_CBL_[k] + '</button>'; }).join('') || '<span class="eu-mut">لا توجد فروق مفتوحة بهذا الفلتر</span>') + '</div>';
+  if (!L.length) return h + (all.length ? '<div class="eu-empty">اختر بنداً واحداً أو أكثر لتظهر الملفات المختلفة فيه</div>' : '');
+  h += '<div class="eu-cmp-h eu-cb-bar"><span>٢. علّم على الملفات:</span><span id="euCbN" class="eu-mut"></span><button class="eu-btn pri" id="euCbP" onclick="euCbGo_(\'P\')" title="قيمة البوابة هي الصحيحة — تُكتب في ملفات البرنامج المحددة لهذا البند فقط">✔ اعتماد قيمة البوابة</button><button class="eu-btn" id="euCbO" onclick="euCbGo_(\'O\')" title="قيمة البرنامج هي الصحيحة — يُغلق الفرق ولا يتغير الملف">✔ اعتماد قيمة ملفنا</button></div>';
+  return h + '<div class="eu-cc diff" style="overflow-x:auto"><table class="eu-dt" id="euCbT"><thead><tr><th><input type="checkbox" id="euCbA" onchange="euCbAll_(this.checked)" title="تحديد الكل الظاهر"></th><th>الرحلة</th><th>رحلتنا</th><th>السفر</th>' + (many ? '<th>البند</th>' : '') + '<th>البوابة</th><th>في البرنامج</th><th>الفرق</th></tr></thead><tbody>' + L.map(function (x, i) {
+    var a = num(x.d.p), b = num(x.d.o), df = a != null && b != null ? Math.round((a - b) * 100) / 100 : null;
+    return '<tr><td><input type="checkbox"' + (C.sel[x.key] ? ' checked' : '') + ' onchange="euCbTick_(' + i + ',this.checked)"></td><td><b>' + euE_(x.r.P.code) + '</b></td><td>' + euE_(x.r.O.tripName || '—') + '</td><td>' + euD_(x.r.P.dep) + '</td>' + (many ? '<td>' + euE_(EU_CBL_[x.d.k] || x.d.l) + '</td>' : '') + '<td class="p">' + euE_(x.d.p) + '</td><td class="o">' + euE_(x.d.o) + '</td><td dir="ltr" style="text-align:right">' + (df == null ? '' : (df > 0 ? '+' : '') + euN_(df)) + '</td></tr>'; }).join('') + '</tbody></table></div>';
+}
+function euCbGo_(side) {
+  var C = euCb_(); if (C.busy || !euCbOn_()) return; var L = (EUV._cbL || []).filter(function (x) { return C.sel[x.key]; }); if (!L.length) return;
+  var P_ = side === 'P', by = {}, files = {}, acc = EUV.acc; L.forEach(function (x) { by[x.d.k] = (by[x.d.k] || 0) + 1; files[x.r.O.id] = 1; });
+  var wr = P_ && L.some(function (x) { return euCbTake_(x.d.k); }), nf = Object.keys(files).length;
+  if (!confirm((P_ ? 'اعتماد قيمة البوابة' : 'اعتماد قيمة ملفنا') + ' لعدد ' + nf + ' ملف:\n' + Object.keys(by).map(function (k) { return '• ' + (EU_CBL_[k] || k) + ': ' + by[k] + ' ملف' + (P_ && k === 'sar' && euCbTake_(k) ? ' (تُسجَّل مخالصة يدوية ✋)' : ''); }).join('\n') + '\n\n' + L.slice(0, 10).map(function (x) { return 'رحلة ' + x.r.P.code + ': ' + (P_ ? x.d.o + ' ← ' + x.d.p : x.d.o + ' (البوابة ' + x.d.p + ')'); }).join('\n') + (L.length > 10 ? '\n… و' + (L.length - 10) + ' غيرها' : '') +
+    '\n\n' + (wr ? 'ستتغير قيمة هذه البنود فقط في ملفات البرنامج، وتُسجَّل في سجل التعديلات.' : 'ستُغلق الفروق وتُسجَّل باسمك، ولن تتغير ملفات البرنامج.') + ' هل تريد المتابعة؟')) return;
+  var J = [], fj = {};   // مهمة لكل نداء: حفظ ملف (كل بنوده مرة واحدة) · مخالصة · تسجيل اعتماد
+  L.forEach(function (x) { if (P_ && x.d.k !== 'sar' && euCbTake_(x.d.k)) { var j = fj[x.r.O.id]; if (!j) J.push(j = fj[x.r.O.id] = { t: 'save', r: x.r, ds: [] }); j.ds.push(x); } else J.push({ t: P_ && euCbTake_(x.d.k) ? 'man' : 'ack', r: x.r, ds: [x] }); });
+  var i = 0, okN = 0, bad = [], row = 0, trips = {}; C.busy = 1; C.stop = 0; euCbCnt_();
+  var rpc = function (n, p, cb) { if (!vzMasarRpc_(n, { p: p }, cb)) cb(null, 'الاتصال بقاعدة البيانات غير جاهز'); };
+  var fin = function () {
+    C.busy = 0; euProg_(null); var T = Object.keys(trips); if (T.length) google.script.run.withSuccessHandler(function () { }).withFailureHandler(function () { }).syncTripAccountsBg(window.authToken, T);
+    try { mfRender(); } catch (e) { } var left = {}; if (wr) try { euCbList_(euCmpCalc_().rows).forEach(function (x) { left[x.r.P.code + '|' + x.d.k] = x; }); } catch (e) { }
+    var still = J.filter(function (j) { return j.ok && j.t !== 'ack'; }).reduce(function (a, j) { return a.concat(j.ds.filter(function (x) { return left[x.r.P.code + '|' + x.d.k]; })); }, []), rest = J.length - i;
+    if (EUV.acc === acc) euAcksLoad_(true); if (EUV.tab === 'cmp') euDraw_();
+    var esc = function (s) { return euE_(String(s || '')); };
+    if (!bad.length && !still.length && !rest) { showToast('✅ تم اعتماد ' + okN + ' بند في ' + nf + ' ملف'); return; }
+    _showPopup('✅ تم اعتماد ' + okN + ' بند' + (bad.length ? '<br>❌ لم يُعتمد:<br>' + bad.slice(0, 15).map(function (b) { return 'رحلة ' + esc(b.c) + ': ' + esc(b.e); }).join('<br>') + (bad.length > 15 ? '<br>… و' + (bad.length - 15) + ' غيرها' : '') : '') + (still.length ? '<br>⚠️ حُفظت لكن الفرق ما زال ظاهراً: ' + still.slice(0, 15).map(function (x) { return 'رحلة ' + esc(x.r.P.code) + ' (' + esc(EU_CBL_[x.d.k] || x.d.l) + ')'; }).join('، ') : '') + (rest ? '<br>⏹️ توقف قبل الانتهاء — المتبقي ' + rest + '، ويمكن المتابعة من نفس القائمة' : ''), bad.length ? 'error' : 'info');
+  };
+  var next = function () {
+    if (i >= J.length || C.stop || row >= 3) { fin(); return; }
+    var j = J[i++]; euProg_('⏳ اعتماد ' + i + ' من ' + J.length + ' <button class="eu-btn sm" onclick="euCb_().stop=1;this.disabled=true">⏹️ إيقاف</button>');
+    var done = function (e) { if (e) { row++; bad.push({ c: j.r.P.code, e: e }); } else { row = 0; j.ok = 1; okN += j.ds.length; j.ds.forEach(function (x) { delete C.sel[x.key]; }); } next(); }, f = mfGet(j.r.O.id), d0 = j.ds[0].d;
+    try {
+      if (j.t === 'ack') { rpc('eu_cmp_ack_set', { acc: acc, code: j.r.P.code, k: d0.k + (P_ ? 'P' : ''), pv: String(d0.p), ov: String(d0.o), on: true }, function (o, e) { done(o && o.ok === true ? '' : e || 'خطأ'); }); return; }
+      if (!f) { done('الملف غير موجود'); return; }
+      if (j.t === 'man') { var note = 'من البوابة — رحلة ' + j.r.P.code; rpc('mf_man_set', { id: f.id, clr: String(j.r.P.sar), note: note }, function (o, e) { if (o && o.ok === true) { try { mfManRow_(f, o, note); } catch (x) { } done(''); } else done(e || 'خطأ'); }); return; }
+      var d = JSON.parse(JSON.stringify(mfPayload(f))); j.ds.forEach(function (x) { EU_TAKE_[x.d.k](d, j.r.P); });
+      google.script.run.withSuccessHandler(function (res) { if (!res || !res.success) { done((res && res.error) || 'تعذّر الحفظ'); return; } (res.syncTrips || []).forEach(function (t) { trips[t] = 1; }); try { mfApplySaved(res, { silent: true, noBg: true }); } catch (x) { } done(''); })
+        .withFailureHandler(function (e) { done((e && e.message) || String(e)); }).saveMinistryFile(window.authToken, d);
+    } catch (x) { done((x && x.message) || String(x)); }
+  };
+  next();
+}
 function euCmpDraw_() {
   if (typeof MF === 'undefined' || !MF.loaded) {
     euMfReady_(function (ok) { if (EUV.tab === 'cmp') { if (ok) euDraw_(); else { var b = document.getElementById('euBody'); if (b) b.innerHTML = '<div class="alert alert-warning">لم تُحمَّل ملفات المراجعة — افتح شاشة «مراجعة ملفات الوزارة» مرة ثم ارجع</div>'; } } });
@@ -75577,8 +75647,10 @@ function euCmpDraw_() {
   var chip = function (k, l) { return '<button class="eu-sc ' + (ST[k] ? ST[k][1] : 'mu') + (EUV.cmpF === k ? ' on' : '') + '" onclick="EUV.cmpF=\'' + k + '\';euDraw_()"><b>' + cnt[k] + '</b>' + l + '</button>'; };
   var head = '<div class="eu-cmp-h"><span>شركة المراجعة المقابلة:</span><select class="eu-sel" onchange="try{localStorage.setItem(\'eu_mf_co_' + EUV.acc + '\',this.value)}catch(e){};euDraw_()"><option value="">— اختر —</option>' + cos.map(function (c) { return '<option' + (c === R.co ? ' selected' : '') + '>' + euE_(c) + '</option>'; }).join('') + '</select>' +
     chip('diff', 'يوجد اختلاف') + chip('portal', 'في البوابة فقط') + chip('ours', 'في البرنامج فقط') + chip('ok', 'مطابق') + chip('all', 'الكل') +
-    (cnt.diff || cnt.portal ? '<button class="eu-btn" onclick="euCmpLinkAll_()" title="لكل ملف في البرنامج غير مربوط برحلة: يربطه بالرحلة التي تضم أغلب جوازات معتمريه + يحدد المعتمرين">🔗 ربط تلقائي بالجوازات</button>' : '') + '</div>';
+    (cnt.diff || cnt.portal ? '<button class="eu-btn" onclick="euCmpLinkAll_()" title="لكل ملف في البرنامج غير مربوط برحلة: يربطه بالرحلة التي تضم أغلب جوازات معتمريه + يحدد المعتمرين">🔗 ربط تلقائي بالجوازات</button>' : '') +
+    (cnt.diff && euCbOn_() ? '<button class="eu-btn' + (euCb_().on ? ' pri' : '') + '" onclick="euCbTgl_()" title="اعتماد بند محدد (مثل قيمة المخالصة) لعدة ملفات مرة واحدة">' + (euCb_().on ? '✕ إغلاق الاعتماد المجمّع' : '☑ اعتماد مجمّع') + '</button>' : '') + '</div>';
   if (!R.co) return head + '<div class="alert alert-info">اختر شركة المراجعة المقابلة لحساب البوابة هذا لتعمل المقارنة</div>';
+  if (euCb_().on && euCbOn_()) { setTimeout(euCbCnt_, 0); return head + euHdStrip_('eu_cmp') + '<div class="eu-cmp">' + euCbDraw_(rows) + '</div>'; }
   return head + euHdStrip_('eu_cmp') + '<div class="eu-cmp">' + (rows.length ? rows.map(function (r, i) {
     var P = r.P, O = r.O, idx = R.rows.indexOf(r);
     var t = '<div class="eu-cc ' + r.st + '"><div class="eu-cc-h">' + euSt2_(ST[r.st]) + ' <b>رحلة ' + euE_((P && P.code) || (O && O.fileNo)) + '</b>' + (P && P.file ? ' <span class="eu-mut">ملف الوزارة ' + euE_(P.file) + '</span>' : '') +
@@ -75889,11 +75961,14 @@ function bmFailWhy_(s, j) {   // (V4.994) السبب بالظبط: j = صف bm_s
   var c = String((j && j.code) || ''), nt = String((j && j.net) || ''), k = c.replace(/^net::/, ''), sf = k ? ' [' + k + ']' : '', nl = j && j.pg === 'login' ? ' — لم تُرسَل بيانات الدخول' : '';
   if (BMST9_HELD_[s]) return BMST9_HELD_[s]; if (s === 'user') return 'أوقفها أحد المستخدمين'; if (s !== 'error' && s !== 'timeout') return ({ 'no-rows': 'فُتح البنك ولم تظهر أرصدة', store_failed: 'قُرئت الأرصدة وتعذّر حفظها في البرنامج', logout_unverified: 'لم يتأكد الخروج من البنك', unexpected: 'ظهرت صفحة غير متوقعة في موقع البنك', crash: 'توقف برنامج المزامنة فجأة', stale: 'انقطعت المزامنة دون نتيجة' })[s] || String(s || 'خطأ');
   if (nt === 'no-net') return 'الإنترنت مقطوع على الجهاز الذي ينفّذ المزامنة' + sf; if (nt === 'dns') return 'تعذّر العثور على عنوان موقع البنك (DNS)' + sf;
+  if (nt === 'tls-timeout' || nt === 'tls-reset' || nt === 'tls-err') return 'سيرفر البنك يقبل الاتصال ثم لا يكمل تأمينه مع جهاز المزامنة — غالباً البنك يحجب عنوان الجهاز أو الموقع متوقف' + sf + nl;   // (V4.995)
+  if (nt === 'tls-cert') return 'شهادة أمان موقع البنك غير سليمة — لم يكتمل الاتصال' + sf + nl; if (nt === 'http-timeout' || nt === 'http-reset' || nt === 'http-err') return 'موقع البنك يتصل ولا يُرجع صفحة الدخول لجهاز المزامنة — الموقع متوقف أو يحجب الجهاز' + sf + nl;
+  if (/^http-(403|406|429)$/.test(nt)) return 'موقع البنك رفض جهاز المزامنة (' + nt.slice(5) + ') — حجب من البنك' + sf + nl; if (/^http-5\d\d$/.test(nt)) return 'موقع البنك معطّل من ناحيته (' + nt.slice(5) + ')' + sf + nl; if (/^http-[23]\d\d$/.test(nt)) return 'موقع البنك يرد على الطلب البسيط ولا يفتح في المتصفح الآلي — غالباً حماية ضد البرامج' + sf + nl;
   if (nt === 'tcp-timeout') return 'سيرفر البنك لا يرد على جهاز المزامنة، وباقي الإنترنت عليه يعمل' + sf + nl; if (nt === 'tcp-refused' || nt === 'tcp-err') return 'سيرفر البنك رفض اتصال جهاز المزامنة' + sf + nl;
   if (/TIMED_OUT|^Timeout/.test(k)) return (nl ? 'صفحة دخول البنك لم تفتح: لم يصل رد من سيرفر البنك في المهلة المحددة' : 'تأخر موقع البنك في الرد') + sf + nl; if (k) return 'انقطع الاتصال بموقع البنك' + sf + nl; return 'لم يكتمل الاتصال بموقع البنك';
 }
 function bmSyncLock_(res) {   // (V4.994 · 913) شركة تانية بتتزامن ⇒ زرار الشركة المختارة يفضل شغّال (الطلب يدخل الطابور)
-  var r = res.run, q = res.queue || [], A = (res.runs || []).concat(q), co = String(BMB.co); if (!r && !q.length) return false; if (co === '*' || (r && r.kind && r.kind !== 'balance')) return true; if (!A.length) return true;
+  var r = res.run, q = res.queue || [], A = (res.runs || []).concat(q), co = String(BMB.co); if ((!r && !q.length) || bmStuck995_(res)) return false; if (co === '*' || (r && r.kind && r.kind !== 'balance')) return true; if (!A.length) return true;
   return A.some(function (x) { return String(x.login) === co; });
 }
 function actMasar_(codes) { if (!actOn_() || !codes.length) return; ACT_.mz = { c: codes, at: Date.now(), n: 0, ask: Date.now() }; actSet_('mz', { t: 'مزامنة مسار', s: 'run', scr: 'masar', m: 'في انتظار متصفح مفتوح على موقع مسار' }); }
@@ -92411,7 +92486,7 @@ function tx8Boot_() { var k = null; try { k = JSON.parse(sessionStorage.getItem(
    ② المرتبات: ① حفظ ⇒ ② زرار إرسال واحد: الفحص والأرقام ونوع الصرفية والفرق عن الشهر السابق كلهم في نافذة التأكيد («معاينة» اتشالت).
    ③ التقديم النهائي (المرتبات وق.م — نفس الكود tx9Sub*('pay'|'vat')): للمدير بس · p2.pay_submit / p2.vat_submit مقفولين افتراضياً · الشهر بيتكتب بالإيد · المشغّل بيقارن المسودة قبل الضغطة · تحذيرات الموقع بتتعرض مجمّعة والمدير بيأكّد أنواعها للمحاولة دي بس. TX9_SUB_KNOWN_ / TX9_VSUB_KNOWN_ = guard.mjs PAY_SUBMIT.known / VAT_SUBMIT.known (اختبار التطابق في txp991_smoke).
    الإيقاف: localStorage v991_off_taxdraft (① و②) · v991_off_months (شهور السنة الحالية بس) · v991_off_paysubmit / v991_off_vatsubmit (③) = '1' · من القاعدة: p2 vat_locdraft / pay_submit / vat_submit. 904 مش مطبَّق ⇒ ق.م ترجع لوحة «مكان الحفظ» القديمة. ───── */
-var TX9 = { v: {}, si: {}, sr: {}, h: {} }, TX9_SUB_KNOWN_ = true, TX9_VSUB_KNOWN_ = false;
+var TX9 = { v: {}, si: {}, sr: {}, h: {} }, TX9_SUB_KNOWN_ = true, TX9_VSUB_KNOWN_ = true;
 function tx9Off_(k) { try { return localStorage.getItem('v991_off_' + k) === '1'; } catch (e) { return false; } }
 function tx9On_() { return !tx9Off_('taxdraft') && typeof tx8On_ === 'function' && tx8On_(); }
 function tx9At_(s) { var d = new Date(s); return isNaN(d) ? '' : d.toLocaleString('en-GB', { timeZone: 'Africa/Cairo', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).replace(',', ''); }

@@ -738,11 +738,11 @@ export function payHardCheck(req) {
 //  ق.م — المعروف من **كود** الموقع في تسجيل 24/12 (FullScreenForms.controller.js · model/DataProvider.js · OnlineDataProvider.js · i18n_ar): handleSubmitPress ⇒ MessageBox «برجاء تأكيد طلب التقديم» (YES/NO)
 //   ⇒ لازم كل التبويبات متحمّلة و«التحقق» اتداس ⇒ توقيع إلكتروني لو GetEnable=true والنموذج مش مستثنى (كان false يوم التسجيل) ⇒ _submitHelper ⇒ (لو checkBeforeSubmit) FormBundleRules والرسايل ⇒ نافذة «تنبيه» نفسها
 //   ⇒ processForm(SUBMITTED) = MERGE على Accounts('…')/FormBundles('المسودة') بنفس جسم المسودة. **مش** معروف: ولا تقديم حقيقي اتسجّل (رد السيرفر · أي نافذة بعده).
-//  ⇒ ق.م known=false: مفيش تذكرة حية على الموقع الحقيقي، والمشغّل بيقف قبل الضغطة ويسجّل الشاشة. التحويل لـtrue = تعديل كود بعد أول تقديم بإشراف (مش إعداد). دليل المرتبات ما بيثبتش حاجة لق.م — كل مسار بثابته.
+//  ⇒ ق.م known=true (V4.995): المالك طلب فتحه 29/12 («افتح تقديم الاقرار») لأول تقديم بإشرافه. الخطوات من كود الموقع نفسه؛ أي نافذة/طلب/رقم غيرها ⇒ وقف، والنتيجة من قراءة الموقع بس، ومفيش إعادة ضغط. كل مسار بثابته.
 //  filed = حالة الإقرار المتقدِّم في قايمة الموقع زي ما اتقرت من الاستكشافات الحقيقية لغاية 28/12: المرتبات SUBMITTED (310 صف) · ق.م OPENED/CLOSED + تاريخ استلام (354 صف) — وعمرها ما كانت SUBMITTED.
 export const PAY_SUBMIT = Object.freeze({ known: true, btn: normText('تقديم'), status: 'SUBMITTED', filed: Object.freeze(['SUBMITTED', 'OPENED', 'CLOSED']) });
-//  ⚠ شرط قبل ما VAT_SUBMIT.known يبقى true: جداول VTF3T_FORM10_* (SALES/INPUT/TSUM1/TTADDVAL/VAT/VIN/TSUM2/DOC) لازم تتقارن **بالقيم** باللي المدير أكّده — vatBodyDiff (pay_map.mjs) دلوقتي بيتأكد من أسماء الجداول دي بس
-export const VAT_SUBMIT = Object.freeze({ known: false, btn: normText('تقديم'), status: 'SUBMITTED', filed: Object.freeze(['SUBMITTED', 'OPENED', 'CLOSED']) });
+//  الشرط اللي كان ناقص اتعمل: vatBodyDiff بيقارن كل قيمة رقمية في VTF3 وجداولها برد آخر «التحقق» (vatValsDiff)، والإجماليات باللي المدير أكّده
+export const VAT_SUBMIT = Object.freeze({ known: true, btn: normText('تقديم'), status: 'SUBMITTED', filed: Object.freeze(['SUBMITTED', 'OPENED', 'CLOSED']) });
 // النوافذ المعروفة بالنص الكامل (مش «يحتوي على») وبأزرارها بالظبط — أي حاجة تانية ⇒ وقف من غير ضغط. warn: FORMS.WARNING_ON_SUBMIT · ask: FROMS.SUBMIT_MSG
 export const SUBMIT_DLG = Object.freeze({
   warn: Object.freeze({ title: normText('تنبيه'), text: normText('توجد رسائل تحذير/معلومات. هل لا تزال تريد تقديم النموذج؟'), btns: Object.freeze([normText('موافق'), normText('إلغاء')]), press: 'موافق' }),

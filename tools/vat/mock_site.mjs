@@ -110,13 +110,17 @@ function app(CFG) {
   const csvJSON = (txt) => { const L = txt.replace(/^\ufeff/, '').split(/\r?\n/).filter((x) => x.length); L.shift(); const H = L.shift().split(',');
     const cell = (s) => { const o = []; let f = '', q = false; for (let i = 0; i < s.length; i++) { const c = s[i]; if (q) { if (c === '"') { if (s[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; } else if (c === '"') q = true; else if (c === ',') { o.push(f); f = ''; } else f += c; } o.push(f); return o; };
     return L.map((ln) => { const v = cell(ln), o = {}; H.forEach((h, i) => { o[h] = v[i] == null ? '' : v[i]; }); return o; }); };
-  const formData = () => {
-    const items = [{ FormNo: '1', FormId: 'VTF3', FieldIndex: '1', TableForm: '', Data: Object.entries(M.VTF3Model || {}).map(([k, v]) => ({ FieldName: k, FieldValue: String(v) })) }];
+  const formData = () => {   // (V4.995) جداول VTF3T بتتبعت زي الموديلات · vatsub_real: صفوف الجداول جوه VTF3 نفسه (زي رد الموقع الحقيقي)
+    const D = (o) => Object.entries(o).map(([k, v]) => ({ FieldName: k, FieldValue: String(v) })), items = M.VTF3R ? M.VTF3R.map((o, i) => ({ FormNo: '1', FormId: 'VTF3', FieldIndex: String(i + 1), TableForm: '', Data: D(o) })) : [{ FormNo: '1', FormId: 'VTF3', FieldIndex: '1', TableForm: '', Data: D(M.VTF3Model || {}) }];
+    for (const mn of Object.keys(M)) if (/^VTF3T_/.test(mn) && Array.isArray(M[mn])) M[mn].forEach((o, i) => o && items.push({ FormNo: '1', FormId: 'VTF3', FieldIndex: String(i + 1), TableForm: mn, Data: D(o) }));
     for (const [mn, id] of [['ZVTF1_SALESModel', 'ZVTF1_SALES'], ['ZVTF1_PURCHASESModel', 'ZVTF1_PURCHASES']]) (M[mn] || []).forEach((r, i) => items.push({ FormNo: '1', FormId: id, FieldIndex: String(i + 1), TableForm: '', Data: Object.entries(r).map(([k, v]) => ({ FieldName: k, FieldValue: v })) }));
     return JSON.stringify(items);
   };
   const applyFD = (d) => { const fd = d && (d.FormData || d.XFormData); if (!fd) return; let a = []; try { a = JSON.parse(fd); } catch { return; }   // XFormData: وضع nofd (الموديلات بس)
     if (d.RuleID === '21') for (const [mn, id] of [['ZVTF1_SALESModel', 'ZVTF1_SALES'], ['ZVTF1_PURCHASESModel', 'ZVTF1_PURCHASES']]) { const L = a.filter((x) => x.FormId === id); if (L.length) M[mn] = L.map((x) => Object.fromEntries(x.Data.map((y) => [y.FieldName, y.FieldValue]))); }   // (948) صفوف المسودة المحفوظة
+    if (/^vatsub_real/.test(CFG.mode) && d.RuleID === '01') M.VTF3R = a.filter((x) => x.FORMID === 'VTF3' && !x.TABLEFORM).map((x) => Object.fromEntries(x.DATA.map((y) => [y.FIELDNAME, y.FIELDVALUE])));
+    if (/^tax/.test(CFG.mode) && d.RuleID === '01') (M.ZVTF1_PURCHASESModel || []).forEach((o) => { if (o.TAX_TYP !== '2') return; const c = Number(o.TAX_CAT), n = Number(o.NET_AMM); M._tx = (M._tx || 0) + 1;   // (V4.995 · مهمة 201) ضريبة الجدول بفئة 0.14 اتحسبت 0.14%
+      o.TAX_VAL = (CFG.mode === 'taxbad' ? 0 : CFG.mode === 'taxagain' && M._tx > 1 ? n * 0.14 : n * c / 100).toFixed(2); });
     for (const it of a) { const g = it.TABLEFORM || it.FORMID; const o = {}; (it.DATA || []).forEach((x) => { o[x.FIELDNAME] = x.FIELDVALUE; });
       if (g === 'VTF3') M.VTF3Model = Object.assign(M.VTF3Model || {}, o); else if (/^VTF3T_/.test(g)) { (M[g] = M[g] || [])[Number(it.FIELDINDEX) - 1] = o; } } };
   const head = '<div class="sapMBar" id="hdr"><span class="sapMTitle">بوابة الإقرارات</span> ' + btn('logout', 'خروج') + '</div><div id="app"></div><div id="dlg"></div>';
@@ -288,7 +292,7 @@ function app(CFG) {
       const box = (ti, T, L) => dlg('<div class="sapMDialog sapMMessageBox" role="alertdialog"><header><h1 class="sapMTitle">' + ti + '</h1></header><section><span class="sapMText">' + T + '</span></section><footer>' + L.map((x, i) => btn('vb' + i, x)).join('') + '</footer></div>'), W = 'توجد رسائل تحذير/معلومات. هل لا تزال تريد تقديم النموذج؟';
       box('تأكيد', 'برجاء تأكيد طلب التقديم', ['نعم', 'لا']); document.getElementById('vb0').onclick = async () => { closeDlg(); ev('sub_yes'); if (!M._chk) return;
         if (vm[1] === 'rulesx') { await batch(SRV, [{ cs: [{ m: 'POST', u: 'FormBundleRules', b: { d: { FormBundleID: st.bundleId, FormData: formData(), AccountID: CFG.acct, RevenueType: 'VT01', FormBundleTypeID: 'VTF1', FormProcess: 'SUBMIT', RuleID: '01', PeriodID: st.period } } }] }]).catch(() => 0); return box('تم', 'تم التقديم', ['موافق']); }   // (مراجعة 2)
-        if (vm[1] === 'mutfig') M.VTF3Model.A_320_NET_TAX = '1.00'; if (vm[1] === 'mutrin') M.VTF3Model.A_004_TAX_REGNUM = '111222333'; if (vm[1] === 'mutrow') M.ZVTF1_SALESModel.pop();
+        if (vm[1] === 'mutfig') M.VTF3Model.A_320_NET_TAX = '1.00'; if (vm[1] === 'mutrin') M.VTF3Model.A_004_TAX_REGNUM = '111222333'; if (vm[1] === 'mutrow') M.ZVTF1_SALESModel.pop(); if (vm[1] === 'muttab') M.VTF3T_FORM10_SALES[0].A_022_SAL_SERV = '1.00'; if (vm[1] === 'mutadd') M.VTF3T_FORM10_INPUT[0].A_777_NEW = '5'; if (vm[1] === 'realmut') M.VTF3R[2].A_228_SAL_ADJ_ADD = '9';
         if (vm[1] === 'signdlg') return box('توقيع', 'أدخل رمز التوقيع الإلكتروني', ['موافق', 'إلغاء']);
         if (vm[1] === 'draftfirst') await save('DRAFT'); if (!M._n) return save('SUBMITTED'); box('تنبيه', W, ['موافق', 'إلغاء']); document.getElementById('vb0').onclick = () => { closeDlg(); ev('warn_ok'); save('SUBMITTED'); }; }; };
   }
@@ -455,6 +459,7 @@ function validate(fdTxt, mode, period, vs) {
   if (S1.length >= 2) msgs.push({ MESSAGETEXT: 'رقم التسجيل الضريبي ' + S1[0].CUST_REG_NO + ' للعميل ' + S1[0].CUST_NAME + ' غير مسجل', FIELDNAME: 'CUST_REG_NO', MESSAGETYPE: 'E', FORMID: 'ZVTF1_SALES', FORMNO: '1', LINE_NO: '1' });
   if (mode === 'errdlg') msgs.push({ MESSAGETEXT: 'يوجد أخطاء في ملف المشتريات', FIELDNAME: 'ERROR_PURCHASES', MESSAGETYPE: 'E', FORMID: 'ZVTF1_PURCHASES', FORMNO: '0001', LINE_NO: '0' });   // (942) ⇒ نافذة أخطاء الشيت
   if (vs) { msgs.splice(0, msgs.length, ...(vs.msgs || [])); Object.assign(main, { A_004_TAX_REGNUM: S.rin, ...(vs.siteMain || {}) }); out[0].DATA = Object.entries(main).map(([k, v]) => ({ FIELDNAME: k, FIELDVALUE: v })); }   // (904)
+  if (/^vatsub_real/.test(mode)) { const t = out.filter((x) => /^VTF3T_/.test(x.TABLEFORM)); t.forEach((x) => { x.TABLEFORM = ''; x.DATA = x.DATA.map((d) => ({ FIELDNAME: d.FIELDNAME.replace(/^A_120_PUR/, 'A_034_INP').replace(/^A_126_PUR/, 'A_040_INP'), FIELDVALUE: d.FIELDVALUE })); }); out.push(...t.map((x) => ({ ...x, FIELDINDEX: '9' }))); out[0].DATA = out[0].DATA.filter((d) => d.FIELDNAME !== 'A_004_TAX_REGNUM'); }   // صف إجمالي مكرر ومن غير رقم التسجيل — زي مهمة 201
   return mode === 'nofd' ? { FormData: '', XFormData: JSON.stringify(out), MessageData: JSON.stringify(msgs) } : { FormData: JSON.stringify(out), MessageData: JSON.stringify(msgs) };
 }
 

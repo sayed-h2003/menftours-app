@@ -732,24 +732,49 @@ function sheetStat(rows) {
   for (const o of rows) { const sg = String(o.DOC_TYP_S || o.DOC_TYP_P || '').trim() === '3' ? -1 : 1; if (String(o.INVNUM || '').trim()) inv.add(String(o.INVNUM).trim() + '|' + String(o.CUST_REG_NO || '').trim()); net += sg * numOf(o.NET_AMM); tax += sg * numOf(o.TAX_VAL); }
   const r2 = (x) => Math.round(x * 100) / 100; return { rows: rows.length, inv: inv.size, net: r2(net), tax: r2(tax) };
 }
-function csvObjs(txt) {   // CSV (بعلامات تنصيص) ⇒ صفوف بأسماء أكواد السطر التاني
+function csvRows(txt) {   // CSV (بعلامات تنصيص) ⇒ مصفوفة سطور
   const L = []; let row = [], f = '', q = false; const t = String(txt || '').replace(/^\ufeff/, '');
   for (let i = 0; i < t.length; i++) { const c = t[i]; if (q) { if (c === '"') { if (t[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; } else if (c === '"') q = true; else if (c === ',') { row.push(f); f = ''; } else if (c === '\n') { row.push(f); L.push(row); row = []; f = ''; } else if (c !== '\r') f += c; }
   if (f || row.length) { row.push(f); L.push(row); }
-  const D = L.filter((r) => r.some((x) => x !== '')), H = D[1] || []; return D.slice(2).map((r) => Object.fromEntries(H.map((h, i) => [h, r[i] || ''])));
+  return L.filter((r) => r.some((x) => x !== ''));
+}
+function csvObjs(txt) {   // صفوف بأسماء أكواد السطر التاني
+  const D = csvRows(txt), H = D[1] || []; return D.slice(2).map((r) => Object.fromEntries(H.map((h, i) => [h, r[i] || ''])));
+}
+async function sheetCmp(k) {
+  const ours = sheetStat(csvObjs(k === 'p' ? JOBD.csv_p : JOBD.csv_s)), a = await sheetRows(k), site = a ? sheetStat(a) : !ours.rows ? ours : null;
+  return { ours, site, cleared: (R.upload[k] && R.upload[k].cleared) || 0, ok: !!site && site.rows === ours.rows && site.inv === ours.inv && Math.abs(site.net - ours.net) <= 0.01 && Math.abs(site.tax - ours.tax) <= 0.01 };
+}
+// (V4.995 · مهمة 201) سطر عليه ضريبة جدول (TAX_TYP 2) بفئة 0.14: «التحقق» على الموقع حسبه 0.14% مش 14% ⇒ الضريبة ÷ 100. المالك فتح المسودة وضغط «تحقق» تاني ⇒ اتظبطت.
+//  ⇒ قبل الحفظ: ① «التحقق» مرة تانية ② لسه ⇒ نعيد رفع الشيت والفئة بالنسبة المئوية (14) للسطور دي بس ③ لسه ⇒ نرجّع ملفنا الأصلي، والمسودة تتحفظ والفرق يظهر زي الأول. الأرقام اللي بنقارن بيها ما بتتغيرش أبداً. الإيقاف: VAT_TAXFIX=0.
+const taxOff = async (k) => { const c = await sheetCmp(k); return !!c.site && c.site.rows === c.ours.rows && c.site.inv === c.ours.inv && Math.abs(c.site.net - c.ours.net) <= 0.01 && Math.abs(c.site.tax - c.ours.tax) > 0.01; };
+async function offRows(k) {   // السطور المختلفة (أرقام بس، بالترتيب) — null لو ترتيب الموقع مش زي الملف
+  const o = csvObjs(k === 'p' ? JOBD.csv_p : JOBD.csv_s), a = await sheetRows(k); if (!a || a.length !== o.length || o.some((x, i) => Math.abs(numOf(x.NET_AMM) - numOf(a[i].NET_AMM)) > 0.01)) return null;
+  return o.map((x, i) => ({ i, ty: numOf(x.TAX_TYP), sch: numOf(x.TYP_SCH), cat: numOf(x.TAX_CAT), cat_site: numOf(a[i].TAX_CAT), tax: numOf(x.TAX_VAL), tax_site: numOf(a[i].TAX_VAL) })).filter((x) => Math.abs(x.tax - x.tax_site) > 0.01);
+}
+async function fixTax(gate) {
+  if (process.env.VAT_TAXFIX === '0') return; const F = {};
+  for (const k of ['p', 's']) {
+    if (!(await taxOff(k))) continue; const L = await offRows(k), X = F[k] = { n: L ? L.length : null, rows: (L || []).slice(0, 10), by: '' }; R.taxfix = F;
+    await validate(); gate(); if (!(await taxOff(k))) { X.by = 'again'; continue; }
+    const P = await offRows(k), pct = (P || []).filter((x) => x.ty === 2 && x.cat > 0 && x.cat < 1); if (!pct.length || pct.length !== P.length) { X.by = 'no'; continue; }
+    const orig = JOBD[k === 'p' ? 'csv_p' : 'csv_s'], D = csvRows(orig), c = (D[1] || []).indexOf('TAX_CAT'); if (c < 0) { X.by = 'no'; continue; }
+    for (const x of pct) D[x.i + 2][c] = String(Math.round(x.cat * 1e6) / 1e4);
+    await upload(k, '\ufeff' + D.map((r) => r.map((v) => (/[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v)).join(',')).join('\r\n') + '\r\n'); gate(); await validate(); gate();
+    if (!(await taxOff(k))) { X.by = 'pct'; continue; }
+    X.by = 'no'; await upload(k); gate(); await validate(); gate();
+  }
+  if (R.taxfix) step('taxfix', true);
 }
 async function compareSheets() {   // بعد الحفظ: اللي على الموقع قدّام اللي عندنا
   R.cmp = {};
-  for (const k of ['s', 'p']) {
-    const ours = sheetStat(csvObjs(k === 'p' ? JOBD.csv_p : JOBD.csv_s)), a = await sheetRows(k), site = a ? sheetStat(a) : !ours.rows ? ours : null;
-    R.cmp[k] = { ours, site, cleared: (R.upload[k] && R.upload[k].cleared) || 0, ok: !!site && site.rows === ours.rows && site.inv === ours.inv && Math.abs(site.net - ours.net) <= 0.01 && Math.abs(site.tax - ours.tax) <= 0.01 };
-  }
+  for (const k of ['s', 'p']) R.cmp[k] = await sheetCmp(k);
 }
 
 // ===== الرفع =====
-async function upload(k) {   // k: 'p' (المشتريات) | 's' (المبيعات)
+async function upload(k, alt) {   // k: 'p' (المشتريات) | 's' (المبيعات)
   curPage = 'upload-' + k; const U = R.upload[k] = {};
-  const csv = k === 'p' ? JOBD.csv_p : JOBD.csv_s;
+  const csv = alt || (k === 'p' ? JOBD.csv_p : JOBD.csv_s);
   U.rows = Math.max(0, String(csv || '').replace(/^\ufeff/, '').split(/\r?\n/).filter((x) => x.length).length - 2);
   U.tab = await clickText('tab_' + k, k === 'p' ? /^(?:\S+\s)?(المشتريات|Purchases?)(?:\s\S+)?$/i : /^(?:\S+\s)?(المبيعات|Sales)(?:\s\S+)?$/i, { sel: '[role="tab"], .sapMITBFilter, .sapMITBItem, button, a', wait: 15000 });
   if (!U.tab) throw new Stop('no_tab', k);
@@ -1237,7 +1262,7 @@ async function subPress() {
   curPage = 'sub-press'; const S = R.submit; S.screen = await subScreen();
   const pay = !!PAYD, rin = String(JOBD.rin || '');
   TICKET = G.submitTicket({ kind: subKind(), id: GCFG.draftId, acct: ACCT, period: PID, dry: DRY && env.VAT_DRY_SUBMIT === '1', ttl: DRY ? Number(env.VAT_DRY_TTL) || undefined : undefined, proc: NET.rule01 && NET.rule01.proc,
-    cmp: (fd) => (pay ? PM.payBodyDiff({ figs: SUBJ.figs, rin, emps: JOBD.pay.emps, map: PAYMAP, table: String((PAYT || {}).model || '').replace(/Model$/, '') }, fd) : PM.vatBodyDiff({ figs: SUBJ.figs, rin, stat: sheetStat }, fd)) });
+    cmp: (fd) => (pay ? PM.payBodyDiff({ figs: SUBJ.figs, rin, emps: JOBD.pay.emps, map: PAYMAP, table: String((PAYT || {}).model || '').replace(/Model$/, '') }, fd) : PM.vatBodyDiff({ figs: SUBJ.figs, rin, stat: sheetStat, ref: NET.rule01 && NET.rule01.d && NET.rule01.d.FormData }, fd)) });
   if (!TICKET.live || (DRY && !TICKET.dry)) throw new Stop('submit_unverified');
   const f = await findText(/^تقديم$/, { danger: null, sel: 'button, [role="button"], .sapMBtn' }); if (!f || !(await f.el.isEnabled().catch(() => false))) throw new Stop('no_submit_btn');
   if (WRITE_BLOCKED || TRIP || timedOut) throw new Stop('guard_blocked', TRIP);
@@ -1265,7 +1290,7 @@ async function subFlow(S, late) {   // النوافذ بعد الضغطة لحد
 }
 async function subAgain() {   // الأرقام تاني والنافذة مفتوحة: آخر حساب من الموقع + الصفوف اللي في الصفحة دلوقتي (الموقع ممكن يكون حسب من جديد بعد الضغطة)
   if (PAYD) { const m = rawMain(PM.PAY_FORM.form); subCo(digitsOf(m.A_004_TAX_REGNUM) === String(JOBD.rin)); subCmp(PM.submitCompare(SUBJ.figs, PM.numMain(m))); return payRecheck('dialog'); }
-  const T = {}; for (const k of ['s', 'p']) T[k] = sheetStat((await sheetRows(k)) || []); subCmp(PM.vatSubmitCompare(SUBJ.figs, PM.numMain(rawMain('VTF3')), T));
+  const T = {}; for (const k of ['s', 'p']) T[k] = sheetStat((await sheetRows(k)) || []); subCmp(PM.vatSubmitCompare(SUBJ.figs, PM.vatMain(PM.fdItems(NET.rule01 && NET.rule01.d && NET.rule01.d.FormData)) || {}, T));
 }
 
 // ===== الخروج (دايماً) =====
@@ -1547,6 +1572,7 @@ async function main() {
     await upload('s'); gate();
     await fillSigner(SIG); gate();
     await validate(); gate();
+    await fixTax(gate); gate();
     await saveDraft();
     await compareSheets();
     await readSite();

@@ -9,7 +9,7 @@
 //  (V4.896 · 676) الاستثناء الوحيد للكتابة: طلب كشف الحساب (stmtAuto) — POST واحد لمسار واحد وقت ما الخطوة تسلّح الحارس بس، بقرار المالك الصريح 16/12.
 //  اختبار محلي: tools/bm/bm_balance_dryrun.mjs (بنك + قاعدة وهميين) — BM_DRY=1 بيسمح بـ http://127.0.0.1 بس.
 import { createRequire } from 'node:module';
-import net from 'node:net'; import dns from 'node:dns/promises';
+import net from 'node:net'; import dns from 'node:dns/promises'; import tls from 'node:tls'; import https from 'node:https';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import * as L from './lib.mjs';
 import * as BF from './bal_fast.mjs';   // (V4.962) ⚡ تسريع: انتظار بشرط + مراحل حية + توقيت
@@ -223,10 +223,18 @@ async function pickUserType(ut) {
 }
 // (V4.994) موقع البنك ما فتحش ⇒ فحص ≤ 6 ث يحدد المشكلة فين: اسم الموقع / الاتصال بسيرفر البنك / نت الجهاز نفسه. من غير أي بيانات دخول. النتيجة كود بس في report.net.v
 function tcpTry(host, port) { return new Promise((res) => { const s = net.connect({ host, port }); const end = (v) => { clearTimeout(t); s.destroy(); res(v); }; const t = setTimeout(() => end('timeout'), 5000); s.once('connect', () => end('ok')); s.once('error', (e) => end(e && e.code === 'ECONNREFUSED' ? 'refused' : 'err')); }); }
+// (V4.995) الاتصال اتفتح والصفحة ما ردّتش (29/12: tcp-ok + ERR_TIMED_OUT) ⇒ فين بالظبط: التشفير (TLS) ولا رد الصفحة (HTTP) — نفس عنوان صفحة الدخول، GET واحدة من غير أي بيانات
+function tlsTry(host, port) { return new Promise((res) => { let s; const end = (v) => { clearTimeout(t); try { s.destroy(); } catch { /* */ } res(v); }, t = setTimeout(() => end('timeout'), 6000); try { s = tls.connect({ host, port, servername: host }); } catch { return end('err'); } s.once('secureConnect', () => end('ok')); s.once('error', (e) => end(e && e.code === 'ECONNRESET' ? 'reset' : /CERT|SELF_SIGNED|ALTNAME/.test(String(e && e.code)) ? 'cert' : 'err')); }); }
+function httpTry(base) { return new Promise((res) => { let q; const end = (v) => { clearTimeout(t); try { q.destroy(); } catch { /* */ } res(v); }, t = setTimeout(() => end('timeout'), 8000);
+  try { q = https.request({ host: base.hostname, port: +base.port || 443, path: base.pathname || '/', method: 'GET', headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', Accept: 'text/html' } }, (r) => end(String(r.statusCode || 0))); } catch { return end('err'); }
+  q.once('error', (e) => end(e && e.code === 'ECONNRESET' ? 'reset' : 'err')); q.end(); }); }
+async function netDeep(base, T = tlsTry, H = httpTry) {   // ⇒ tls-timeout · tls-reset · tls-cert · tls-err · http-timeout · http-reset · http-err · http-<كود>
+  if (base.protocol !== 'https:') return 'tcp-ok'; const port = +base.port || 443, a = await T(base.hostname, port); if (a !== 'ok') return 'tls-' + a; const h = await H(base); return 'http-' + h; }
 async function netDiag(base) {
   const port = +base.port || (base.protocol === 'http:' ? 80 : 443);
   const [d, b, c] = await Promise.all([dns.lookup(base.hostname).then(() => 'ok', () => 'err'), tcpTry(base.hostname, port), tcpTry(new URL(SB_URL).hostname, +new URL(SB_URL).port || (SB_URL.startsWith('http:') ? 80 : 443))]);
-  return { v: c !== 'ok' ? 'no-net' : d !== 'ok' ? 'dns' : b === 'timeout' ? 'tcp-timeout' : b === 'refused' ? 'tcp-refused' : b === 'err' ? 'tcp-err' : 'tcp-ok' };
+  const v = c !== 'ok' ? 'no-net' : d !== 'ok' ? 'dns' : b === 'timeout' ? 'tcp-timeout' : b === 'refused' ? 'tcp-refused' : b === 'err' ? 'tcp-err' : 'tcp-ok';
+  if (v !== 'tcp-ok' || env.BM_NETDEEP === '0') return { v }; let d2 = 'tcp-ok'; try { d2 = await netDeep(base); } catch { /* */ } return { v: d2 };
 }
 async function doLogin(base, user, pw, utype) {
   curPage = 'login'; const t0 = Date.now();
