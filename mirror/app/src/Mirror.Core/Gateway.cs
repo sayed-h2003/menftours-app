@@ -80,7 +80,9 @@ public sealed class Gateway : IAsyncDisposable
     public async Task StartAsync()
     {
         if (Proc.PortOpen(_cfg.Port)) { var np = Proc.FreePort(_cfg.Port + 1, _cfg.PgPort, _cfg.PostgrestPort); _log($"المنفذ {_cfg.Port} مشغول ببرنامج تاني — هنستخدم {np}"); _cfg.Port = np; _cfg.Save(); }
-        var b = WebApplication.CreateBuilder(new WebApplicationOptions { Args = Array.Empty<string>(), ContentRootPath = _cfg.BaseDir });
+        var b = WebApplication.CreateBuilder(new WebApplicationOptions { Args = new[] { "--hostBuilder:reloadConfigOnChange=false" }, ContentRootPath = _cfg.BaseDir });   // (0.4.3) من غير مراقب ملفات على فولدر البرنامج كله
+        // فلتر العناوين الجاهز كان بيرفض طلب سليم («Invalid Hostname») لو الإعدادات اتقرت من جديد في نفس اللحظة ⇒ يتشال؛ الفحص الأشدّ في Refuse (أول سطر في Handle)
+        foreach (var d in b.Services.Where(d => d.ServiceType == typeof(IStartupFilter) && (d.ImplementationType ?? d.ImplementationInstance?.GetType())?.Name == "HostFilteringStartupFilter").ToList()) b.Services.Remove(d);
         b.Logging.ClearProviders();
         b.WebHost.ConfigureKestrel(o => { o.Listen(IPAddress.Loopback, _cfg.Port); o.Limits.MaxRequestBodySize = 64L * 1024 * 1024; o.AddServerHeader = false; });
         _app = b.Build();

@@ -737,7 +737,7 @@ sealed class AppWindow : Form
                 var env = await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(null, Path.Combine(cfg.BaseDir, "data", "webview2"));
                 await _web.EnsureCoreWebView2Async(env);
                 _web.CoreWebView2.Settings.IsStatusBarEnabled = false;
-                _web.CoreWebView2.NavigationCompleted += (_, e) => { if (!e.IsSuccess && _onCloud) { if (!_online.Online) Navigate(false); else _ = _online.CheckAsync(); } };   // الصفحة ما فتحتش على السحابة ⇒ المحلي لو الحالة مش ok، وإلا نفحص فوراً (مش نستنى الـ30 ث)
+                _web.CoreWebView2.NavigationCompleted += (_, e) => { if (!e.IsSuccess && _onCloud) { if (!_online.Online) Navigate(false); else _ = _online.CheckAsync(); } else if (e.IsSuccess) _localTry = 0; else if (!_onCloud && _localTry < 5) { _localTry++; _ = RetryLocalAsync(); } };   // الصفحة ما فتحتش على السحابة ⇒ المحلي لو الحالة مش ok، وإلا نفحص فوراً (مش نستنى الـ30 ث)
                 Navigate();
             }
             catch (Exception)
@@ -768,6 +768,9 @@ sealed class AppWindow : Form
         try { _bar.Text = "⏳ بنجرّب السحابة دلوقتي…"; await _online.CheckAsync(); } catch { } finally { _checking = false; }
         AutoSwitch();
     }
+    // (0.4.3) الشاشة المحلية ما فتحتش من أول مرة ⇒ إعادة بعد ثانية (5 مرات بالكتير) بدل ما النافذة تفضل واقفة على رسالة الخطأ
+    int _localTry;
+    async Task RetryLocalAsync() { await Task.Delay(1000); if (!IsDisposed && !_onCloud) Navigate(ShouldUseCloud()); }
     void Navigate() => Navigate(ShouldUseCloud());
     void Navigate(bool cloud)
     {
