@@ -299,6 +299,7 @@ const server = http.createServer((req, res) => {
         const rows = m[1] === 'pending-approval' && m[2] === 'inside' ? [P1] : m[1] === 'pending-approval' && m[2] === 'own' ? [{ transferId: 'TOWN6001', amount: 50, currency: 'EGP', status: 'PENDING', transferType: 'OWN' }]
           : m[1] === 'submitted-for-approval' && m[2] === 'inside' ? [P1, { transferId: 'TPA5002', amount: 800, currency: 'EGP', status: 'PENDING', transferType: 'IBM' }] : [];
         return json(200, { data: { content: rows } }); } }
+    if (st.txDirect && !/HISTORY$/.test(p) && /^\/api\/corporate\/(inside|outside)-transfer\/transfers\/(history|dashboard)\/(inside|outside|swift)\/\d+\/status\/[A-Z_]+$/.test(p) && req.method === 'GET') { if (!live) return json(401, { err: 'unauth' }); return json(200, { data: { content: [], totalElements: 0 } }); }   // (922) زي البنك الحقيقي: قسم فاضي = 200/0
     if (/^\/api\/corporate\/inside-transfer\/transfers\/history\/inside\/\d+\/status\/HISTORY$/.test(p) && req.method === 'GET') { if (!live) return json(401, { err: 'unauth' }); st.txCalls = (st.txCalls || 0) + 1; return json(200, { content: TXS, totalElements: 1 }); }
     if (p === '/api/corporate/account/account-details' && req.method === 'POST') { if (!live) return json(401, { err: 'unauth' }); st.detailCalls++; let b = {}; try { b = JSON.parse(body); } catch { /* */ } const a = ACCTS.find((x) => x.accountNumber === b.accountNumber) || ACCTS[0]; return json(200, { accountNumber: a.accountNumber, totalBalance: a.total, availableBalance: a.avail, uncollectedBalance: a.unc, currency: a.currency, customerName: a.accountName, branchCode: a.branchCode }); }
     // أي نداء تحويل/دفع وصل = خرق للحارس
@@ -311,7 +312,8 @@ const server = http.createServer((req, res) => {
 function run(port, extra, script) {
   return new Promise((done) => {
     const pr = spawn(process.execPath, [script || path.join(HERE, 'bank_balance.mjs')], {
-      env: { ...process.env, ...(extra || {}), SB_URL: `http://127.0.0.1:${port}`, SB_KEY: 'mock-service-key', BM_DRY: '1', BM_TXSCAN_IN: '1', GITHUB_ACTIONS: '', PW_MODULE: process.env.PW_MODULE || '/opt/node-tools/node_modules/playwright/index.js', XLSX_MODULE: process.env.XLSX_MODULE || '' },
+      // (922) السيناريوهات القديمة بتختبر مسار النموذج/الشاشات (بقى احتياطي) ⇒ مفاتيحه مقفولة هنا · سيناريوهات (922) بتفتحها
+      env: { ...process.env, BM_STMT_DIRECT: '0', BM_TX_DIRECT: '0', BM_CARDS_NOTAB: '0', ...(extra || {}), SB_URL: `http://127.0.0.1:${port}`, SB_KEY: 'mock-service-key', BM_DRY: '1', BM_TXSCAN_IN: '1', GITHUB_ACTIONS: '', PW_MODULE: process.env.PW_MODULE || '/opt/node-tools/node_modules/playwright/index.js', XLSX_MODULE: process.env.XLSX_MODULE || '' },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     let out = ''; pr.stdout.on('data', (d) => (out += d)); pr.stderr.on('data', (d) => (out += d));
@@ -773,6 +775,22 @@ const main = async () => {
   if (sh_(1)) console.log('▶ (911) BM_STMT_APIPOST=0 ⇒ form-miss زي الأول');
   if (sh_()) { const { code: cO } = await run(port, { BM_ALIVE_MS: '1000', BM_STMT_APIPOST: '0' }); const S = (((st.finish && st.finish.p_report) || {}).stmt) || {}, A0 = (S.accts || [])[0] || {}, rp = (st.stmtReqPut && st.stmtReqPut.p_rows) || [];
     ok(cO === 0 && st.stmtPosts.filter((b) => b.accountNumber).length === 0 && A0.st === 'form-miss' && (st.reserveCalls || 0) === 0 && rp.some((x) => x.qid === 31 && x.status === 'failed'), '(911) الإيقاف ⇒ ولا POST · اليدوي failed form-miss ' + JSON.stringify({ st: A0.st, rp: rp.map((x) => [x.qid || '', x.status]) })); }
+
+  // ── (922) المسار المباشر: القائمة والطلب بالـAPI من غير صفحة/نموذج · أقسام التحويلات من النداءات من غير شاشات
+  const D922 = { BM_ALIVE_MS: '1000', BM_STMT_DIRECT: '1', BM_TX_DIRECT: '1', BM_CARDS_NOTAB: '1' };
+  st = fresh(); st.stmtMode = 'dl905'; st.stmtNoForm = 'combo0'; st.txDirect = true;
+  if (sh_(1)) console.log('▶ (922) المسار المباشر');
+  if (sh_()) { const { code, out } = await run(port, D922); const R = (st.finish && st.finish.p_report) || {}, S = R.stmt || {}, A0 = (S.accts || [])[0] || {}, posts = st.stmtPosts.filter((b) => b.accountNumber), P0 = posts[0] || {}, t = cairoToday(), rp = (st.stmtReqPut && st.stmtReqPut.p_rows) || [];
+    ok(code === 0 && posts.length === 1 && P0.statementType === 'BANK' && P0.format === 'EXCEL' && P0.startDate === addDays(t, -20) && P0.endDate === t && (st.reserveCalls || 0) === 1 && rp.some((x) => x.qid === 31 && x.status === 'pending') && st.violations.length === 0,
+      '(922) الكشف: POST واحد بالنوع بعد الحجز ⇒ pending ' + JSON.stringify({ a: A0.st, nav: S.nav, ty: S.types, posts: posts.length }));
+    ok((S.nav || []).join() === 'api:200' && (S.types || []).includes('BANK') && !A0.combo, '(922) من غير فتح الصفحة ولا ملء النموذج · النوع اتسجّل');
+    const tx = (R.tx || {}).r || [], secs = R.txok || []; ok(tx.filter((x) => x.s === 'REJECTED').length === 4 && tx.filter((x) => x.s === 'SCHEDULED').length === 2, '(922) المزامنة الكاملة: المؤجلة (داخل البنك) والمرفوضة بالنداء المباشر');
+    const full = ['HISTORY', 'SUBMITTED_FOR_APPROVAL', 'PENDING_APPROVAL', 'SCHEDULED', 'REJECTED'].every((s) => tx.filter((x) => x.s === s && x.k !== 'statements').every((x) => x.code === 200 && x.n != null)); const nv = R.txnav || {};
+    ok(full ? nv.skip === 'api' && secs.length === 5 : !!nv.clicks && secs.length < 6, '(922) كل النداءات 200 ⇒ ولا شاشة · قسم ناقص ⇒ شاشته بس ' + JSON.stringify({ full, nv: nv.skip || nv.only, secs }));
+    const hit = SECRET_STRINGS.filter((v) => out.includes(v) || JSON.stringify(R).includes(v)); ok(hit.length === 0, '(922) مفيش قيم في stdout/التقرير'); }
+  st = fresh(); st.txDirect = true; if (sh_(1)) console.log('▶ (922) نوع الكشف مش معروف ⇒ التلقائي ما بيتبعتش');
+  if (sh_()) { await run(port, { ...D922, BM_CARDS: '0' }); const S = (((st.finish && st.finish.p_report) || {}).stmt) || {}; ok((S.accts || []).length > 0 && (S.nav || []).length > 0, '(922) الكشف اتجرّب ' + JSON.stringify({ nav: S.nav, st: (S.accts || []).map((a) => a.st) }));
+    ok(!(S.nav || []).includes('api:200') || (S.accts || []).every((a) => a.manual || !/^post-|created/.test(a.st) || S.types), '(922) ولا POST تلقائي من غير نوع'); }
 
   if (!SH) await case916(port);
 

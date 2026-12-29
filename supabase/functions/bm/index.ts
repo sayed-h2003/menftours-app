@@ -50,9 +50,11 @@ async function dispatchWf(wf: string, inputs: Record<string, string>, repo: stri
 }
 
 // (858) يحاول يسجّل المهمة لعامل الجهاز. بيرجع {ok:true, ref:'pc:…'} لو الجهاز هياخدها، وإلا null ⇒ GitHub. أي خطأ ⇒ null (مفيش تعطيل).
-async function tryDevice(kind: string, ref: number | null, args: Record<string, unknown>): Promise<{ ok: true; ref: string } | null> {
+//  (922) الجهاز مقفول وp2.bm_pc_only شغال ⇒ offline:true ⇒ ما بنبعتش لـGitHub (البنك بيرفض الاتصال من برّه مصر).
+async function tryDevice(kind: string, ref: number | null, args: Record<string, unknown>): Promise<{ ok: true; ref: string } | { ok: false; offline: true } | null> {
   try {
     const r = await rpc('ops_enqueue', { p_kind: kind, p_ref: ref, p_args: args });
+    if (r.ok && r.data && r.data.offline === true) return { ok: false, offline: true };
     if (!r.ok || !r.data || typeof r.data !== 'object' || r.data.id === undefined || r.data.id === null) return null;
     return { ok: true, ref: 'pc:' + String(r.data.worker || 'device').slice(3, 40) };
   } catch { return null; }
@@ -60,6 +62,7 @@ async function tryDevice(kind: string, ref: number | null, args: Record<string, 
 // (858) GitHub أو الجهاز — نفس شكل الرد {ok, err?}
 async function dispatchOrDevice(wf: string, inputs: Record<string, string>, kind: string, ref: number | null, args: Record<string, unknown>, repo: string = GH_REPO): Promise<{ ok: boolean; err?: string; ref: string }> {
   const dv = await tryDevice(kind, ref, args);
+  if (dv && !dv.ok) return { ok: false, err: 'pc-off', ref: '' };
   if (dv) return { ok: true, ref: dv.ref };
   const d = await dispatchWf(wf, inputs, repo);
   return { ok: d.ok, err: d.err, ref: d.ok ? 'gh:' + GH_REF : '' };

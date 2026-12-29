@@ -916,7 +916,7 @@ function chunks(chat, text) {
 }
 
 // ===== تنبيهات بوت الحسابات (125) — نقل _glBotFmt_ / _glBotHead_ / _glBotLinesTxt_ / _glBotGroups_ / _glBotBase_ / _glAmtTxt_ =====
-const GLB_EVENTS_DEF = { vch_new: true, entry_edit: true, entry_void: true, cd_new: true, stmt: false, cs_fix_daily: true, custody_err: true, eu_pkg: true, eu_req: true, eu_daily: true, bm_alert: true, bm_bal: true, cs_row: true, cs_orphan: true, cs_recon: true, einv_doc: true };   // (744) einv_doc: فاتورة/إشعار إلكتروني وارد أو صادر
+const GLB_EVENTS_DEF = { vch_new: true, entry_edit: true, entry_void: true, cd_new: true, stmt: false, cs_fix_daily: true, custody_err: true, eu_pkg: true, eu_req: true, eu_daily: true, bm_alert: true, bm_done: true, bm_bal: true, cs_row: true, cs_orphan: true, cs_recon: true, einv_doc: true };   // (744) einv_doc: فاتورة/إشعار إلكتروني وارد أو صادر
 function glbGroups(p) {
   const by = {}, order = [];
   (p.ls || []).forEach((l) => { const k = String(l[1]); if (!by[k]) { by[k] = { name: k, parts: [], tag: '', dr: 0, cr: 0, ok: true }; order.push(k); }
@@ -1061,6 +1061,13 @@ export function glAlertText(kind, p, cfg) {
     return '🏦 <b>بنك مصر — ' + (K[p.kind] || 'الاستكشاف') + ' ' + (p.st === 'stopped' ? 'اتوقف' : 'فشل') + '</b> · مهمة #' + esc(p.job) +
       '\n❓ ' + esc((p.stop === 'error' && /الدخول: error/.test(String(p.sum || '')) ? 'موقع البنك ما فتحش أو ما ردّش وقت الدخول' : '') || W[p.stop] || W[p.err] || p.stop || p.err || '—') + (p.sum ? '\n📝 ' + esc(p.sum) : '') +
       '\n<i>مفيش إعادة محاولة تلقائية. التفاصيل: الإعدادات ← بنك مصر</i>';
+  }
+  // ✅ (923 · V5.001) مزامنة بنك طلبها مستخدم خلصت بنجاح (آخر 4 أرقام بس)
+  if (t === 'bm_done') {
+    const A = Array.isArray(p.acc) ? p.acc : [], s = Math.max(0, +p.sec || 0), n = +p.n || 0;
+    return '✅ <b>تمت مزامنة ' + esc(p.label || 'بنك مصر') + '</b>' + (s ? ' · ' + (s < 60 ? s + ' ث' : Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') + ' د') : '') +
+      A.slice(0, 15).map((a) => '\n• ***' + esc(a.tail || '----') + ' ' + esc(a.cur || '') + ': <b>' + (a.total == null ? '—' : glFmt(+a.total)) + '</b>').join('') +
+      (A.length > 15 ? '\n… و' + (A.length - 15) + ' حساب كمان' : '') + '\n' + (n > 0 ? '🔔 تغيّر رصيد ' + n + ' من الحسابات' : 'لم يتغيّر أي رصيد');
   }
   // 🏦 (614) بنك مصر — تغيّر رصيد حساب (قراءة دورية). من غير أرقام حسابات كاملة (آخر 4 بس).
   if (t === 'bm_bal') {
