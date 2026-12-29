@@ -9,7 +9,7 @@ mkdir -p /tmp/srv; cp test-v2.apk /tmp/srv/SmartManager.apk; H=$(sha256sum test-
 man() { echo "{\"code\":$1,\"ver\":\"0.2.0\",\"sha256\":\"$2\",\"size\":$(stat -c%s test-v2.apk),\"notes\":\"تجربة\",\"file\":\"SmartManager.apk\"}" > /tmp/srv/manifest.json; }
 (cd /tmp/srv && exec python3 -m http.server 8099 >/tmp/srv.log 2>&1) & SV=$!; trap 'kill $SV' EXIT; sleep 1; adb reverse tcp:8099 tcp:8099; adb shell appops set $P REQUEST_INSTALL_PACKAGES allow
 man 1 $H; adb shell am start -W -n $P/.MainActivity >/dev/null; sleep 6; ok "نفس النسخة ⇒ ولا إشعار" '[ -z "$(ui | grep "يوجد تحديث")" ] && ! adb shell dumpsys notification --noredact | grep -q "يوجد تحديث"'
-adb shell "run-as $P sh -c 'echo باقي > files/keep.txt'"; W1=$(adb shell run-as $P cat files/keep.txt)
+adb shell "run-as $P sh -c 'mkdir -p files; echo keep123 > files/keep.txt'"; W1=$(adb shell run-as $P cat files/keep.txt)
 adb shell am force-stop $P; man 2 $(printf 'a%.0s' $(seq 64)); adb shell am start -W -n $P/.MainActivity >/dev/null; tap "تحديث الآن|تحديث الآن" ; sleep 12; ok "ملف ببصمة غلط ⇒ ما بيتثبّتش" '[ "$(code)" = 1 ] && [ -z "$(ui | grep -iE "Do you want to update")" ]'
 adb shell am force-stop $P; man 2 $H; adb shell am start -W -n $P/.MainActivity >/dev/null; sleep 5; ok "إشعار بوجود تحديث" 'adb shell dumpsys notification --noredact | grep -q "يوجد تحديث"'
 adb exec-out screencap -p > upd1.png; tap "تحديث الآن"; sleep 6; tap "Update|UPDATE|Install|تحديث"; for i in $(seq 1 20); do [ "$(code)" = 2 ] && break; sleep 2; done; ok "اتثبّت فوق القديم (النسخة $(code))" '[ "$(code)" = 2 ]'
