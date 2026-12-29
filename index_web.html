@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V5.002  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V5.003  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -16949,7 +16949,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "5.002";
+var CLIENT_APP_VERSION = "5.003";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -70112,6 +70112,7 @@ function bmst9BarIn_() {
 // سبب الفشل بكلام مفهوم (من note الطلب)
 function bmst9Why_(note) {
   note = String(note || ''); var m, bank = (m = note.match(/\| ([^·|]{3,80})/)) ? ' — رسالة البنك: «' + m[1].trim() + '»' : '';
+  if (/bank:no-data/.test(note)) return 'لا توجد حركات على هذا الحساب في البنك خلال هذه الفترة، فلم يصدر كشف.';
   if (/fmt-(pdf|mt940)/.test(note)) return 'الكشف الجاهز على البنك ملف PDF، والبرنامج يقرأ Excel فقط — اطلب كشفاً جديداً.';
   if (/dl:|dl-fail/.test(note) && !/range-rejected|form-miss|post-/.test(note)) {
     var c = (note.match(/dl:([\w\/:.-]+)/) || [])[1] || '';
