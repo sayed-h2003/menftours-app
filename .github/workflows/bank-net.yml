@@ -1,0 +1,31 @@
+# فحص شبكة لموقع البنك (تشخيص بس): من غير بيانات دخول ولا متصفح. النتيجة أزمنة وأكواد في السجل — العنوان masked.
+name: Bank network check
+on:
+  workflow_dispatch: {}
+permissions:
+  contents: read
+jobs:
+  net:
+    strategy:
+      fail-fast: false
+      matrix: { os: [ubuntu-latest, macos-latest] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with: { sparse-checkout: tools/bm, persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Check
+        env:
+          SRK: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+        run: |
+          set -euo pipefail
+          KEY="${SRK:-}"
+          [ -n "$KEY" ] || KEY=$(curl -sf -m 20 -H "Authorization: Bearer ${SUPABASE_ACCESS_TOKEN}" "https://api.supabase.com/v1/projects/${REF}/api-keys?reveal=true" | jq -r '[.[] | select(.name == "service_role")][0].api_key // empty')
+          [ -n "$KEY" ] || { echo "no service key"; exit 1; }
+          echo "::add-mask::$KEY"
+          if [ "$RUNNER_OS" = Linux ]; then command -v traceroute >/dev/null || sudo apt-get install -y -q traceroute >/dev/null 2>&1 || true; fi
+          SB_KEY="$KEY" SB_URL="https://${REF}.supabase.co" node tools/bm/net_report.mjs
