@@ -747,20 +747,20 @@ async function cardsInfo() {
 // للتقرير: آخر 4 من كل رقم + العملة بس (من غير أسماء)
 const cardsMasked = (cs) => cs.map((c) => ({ tails: [...new Set(c.d.split(' ').filter((x) => x.length >= 4).map((x) => '••••' + x.slice(-4)))].slice(0, 3), cur: c.cur }));
 async function drawerSearch(q) {   // خانة البحث جوه الدرج (مش المبلغ/الوصف) ⇒ كتابة من غير Enter
-  const si = page.locator('[data-bmdry-root] input[type="search"], [data-bmdry-root] input[type="text"], [data-bmdry-root] input:not([type]), input[type="search"], input[placeholder*="بحث"], input[placeholder*="ابحث"], input[placeholder*="earch" i]').filter({ visible: true }).first();
+  const si = page.locator('[data-bmdry-root] input[type="search"], [data-bmdry-root] input[type="text"], [data-bmdry-root] input:not([type]), input[type="search"], input[placeholder*="بحث"], input[placeholder*="ابحث"], input[placeholder*="earch" i]').locator('visible=true').first();
   if (!q || !(await si.count().catch(() => 0))) return false;
   const name = String(await si.getAttribute('formcontrolname').catch(() => '') || '');
   if (/amount|reason|purpose/i.test(name)) return false;
   await si.fill('').catch(() => {}); await si.fill(String(q)).catch(() => {}); await sleep(1500);
   return true;
 }
-async function drawerSearchClear() { const si = page.locator('[data-bmdry-root] input[type="search"], [data-bmdry-root] input[type="text"], [data-bmdry-root] input:not([type])').filter({ visible: true }).first(); if (await si.count().catch(() => 0)) { await si.fill('').catch(() => {}); await sleep(1000); } }
+async function drawerSearchClear() { const si = page.locator('[data-bmdry-root] input[type="search"], [data-bmdry-root] input[type="text"], [data-bmdry-root] input:not([type])').locator('visible=true').first(); if (await si.count().catch(() => 0)) { await si.fill('').catch(() => {}); await sleep(1000); } }
 async function drawerClose() {   // × / إغلاق / Escape ⇒ لازم الدرج يختفي قبل أي خطوة تانية
-  const open = async () => !!(await page.locator('[data-bmdry-root]').filter({ visible: true }).count().catch(() => 0))
+  const open = async () => !!(await page.locator('[data-bmdry-root]').locator('visible=true').count().catch(() => 0))
     || (await page.evaluate((OS) => { const e = document.elementFromPoint(innerWidth / 2, innerHeight / 2); return !!(e && e.closest(OS + ', [class*="backdrop"]')); }, OVL_SEL).catch(() => false));
   if (REC_ON && (await panelOpen())) await recPanelClose();   // (936) الدرج الحقيقي ⇒ #legacy-side-panel-close
   for (let i = 0; i < 3 && (await open()); i++) {
-    const x = page.locator('[data-bmdry-root] [aria-label*="close" i], [data-bmdry-root] [aria-label*="إغلاق"], [data-bmdry-root] .close, [data-bmdry-root] button:has-text("×"), [data-bmdry-root] button:has-text("✕"), [data-bmdry-root] mat-icon:has-text("close")').filter({ visible: true }).first();
+    const x = page.locator('[data-bmdry-root] [aria-label*="close" i], [data-bmdry-root] [aria-label*="إغلاق"], [data-bmdry-root] .close, [data-bmdry-root] button:has-text("×"), [data-bmdry-root] button:has-text("✕"), [data-bmdry-root] mat-icon:has-text("close")').locator('visible=true').first();
     if (i === 0 && (await x.count().catch(() => 0))) { try { await dryClick(x, 'drawer-close'); } catch (e) { if (e instanceof DryRefuse) throw e; } }
     else await page.keyboard.press('Escape').catch(() => {});
     await sleep(800);
@@ -787,7 +787,7 @@ async function pickCard({ t4, words, api, cur, why }) {
   await sleep(900);
   let sel = await selected(), via = tgt === radio ? 'mark' : 'card';
   if (!sel && tgt === card) {   // الكارت ما اتعلّمش ⇒ أول عنصر فيه نص جوه الكارت
-    const inner = card.locator('div, span, p, label').filter({ visible: true }).first();
+    const inner = card.locator('div, span, p, label').locator('visible=true').first();
     if (await inner.count().catch(() => 0)) { try { await dryClick(inner, why); via = 'inner'; } catch (e) { if (e instanceof Stop) throw e; } await sleep(700); sel = await selected(); }
   }
   return { st: 'ok', n: info.length, how, selected: sel, via };
@@ -1002,7 +1002,7 @@ async function formReadyCheck(tx, RRX) {
   const rErr = pre.errors.find(isReason);
   if (rErr && tx.kind === 'ibm') {
     const k = rErr.ctl.fcn ? '[formcontrolname="' + rErr.ctl.fcn.replace(/"/g, '') + '"]' : rErr.ctl.name ? '[name="' + rErr.ctl.name.replace(/"/g, '') + '"]' : rErr.ctl.id ? '#' + rErr.ctl.id.replace(/[^\w-]/g, '') : '';
-    const l = k ? page.locator('input' + k + ', textarea' + k).filter({ visible: true }).first() : null;
+    const l = k ? page.locator('input' + k + ', textarea' + k).locator('visible=true').first() : null;
     if (l && (await l.count().catch(() => 0))) { await l.fill(''); await l.fill(String(tx.reason || '').trim() || 'تحويل'); await l.blur().catch(() => {}); await sleep(700); pre.reason_forced = true; pre.errors = await formErrors(); }
   }
   // (944) اسم صاحب الحساب بنجوم تحت خانة الرقم = تأكيد من البنك مش خطأ (المقارنة بالاسم في newBenefCheck)
@@ -1478,8 +1478,8 @@ async function dryRun(tx, base) {
   await ready(calm(), oldWait(0, 1500), 400);
   // (932) قبل «استمر»: مفيش درج مفتوح ومفيش أخطاء في الفورم (والوصف لو البنك طالبه)
   // (934) المبلغ لسه مكتوب؟ (ممكن يتمسح بعد اختيار المستفيد/الحساب) ⇒ كتابة تانية مرة واحدة
-  if (cm) { if (!(await page.locator('[data-bmdry-amt="1"]').count().catch(() => 0))) await page.locator('input[formcontrolname="amount"], input#amount').filter({ visible: true }).first().evaluate((e) => e.setAttribute('data-bmdry-amt', '1')).catch(() => {});
-    const a0 = await amountCheck(tx.amount); if (!a0.ok) { let al = page.locator('[data-bmdry-amt="1"]').first(); if (!(await al.count().catch(() => 0))) al = page.locator('input[formcontrolname="amount"], input#amount').filter({ visible: true }).first(); const a = await writeAmount(al, tx.amount); R.dry.amount_reset = true; R.dry.amount_re = { how: a.how, ok: a.ok, len: a.len, match: a.match, was_len: a0.len }; st('amount', a.ok ? 'ok' : 'not-verified', { re: true }); } }
+  if (cm) { if (!(await page.locator('[data-bmdry-amt="1"]').count().catch(() => 0))) await page.locator('input[formcontrolname="amount"], input#amount').locator('visible=true').first().evaluate((e) => e.setAttribute('data-bmdry-amt', '1')).catch(() => {});
+    const a0 = await amountCheck(tx.amount); if (!a0.ok) { let al = page.locator('[data-bmdry-amt="1"]').first(); if (!(await al.count().catch(() => 0))) al = page.locator('input[formcontrolname="amount"], input#amount').locator('visible=true').first(); const a = await writeAmount(al, tx.amount); R.dry.amount_reset = true; R.dry.amount_re = { how: a.how, ok: a.ok, len: a.len, match: a.match, was_len: a0.len }; st('amount', a.ok ? 'ok' : 'not-verified', { re: true }); } }
   R.dry.pre = await formReadyCheck(tx, RRX);
   if (R.dry.pre.reason_forced) st('reason', 'ok', { from: 'bank-required' });
   if (modeWant(tx) === 'instant') {   // (V4.950) لازم اللحظي يكون هو المختار فعلاً
@@ -1683,11 +1683,11 @@ async function achMode() {
 const bankSay = (t) => scrubOut(String(t || '')).replace(/\s+/g, ' ').replace(/[\d٠-٩]{6,}/g, '#').trim().slice(0, 120);
 async function otpInputs() {   // خانة واحدة أو خانات رقم-رقم (≥4 · maxlength=1)
   if (REC_ON) {   // (936) التسجيل: 6 خانات #bm-otp-input-0..5 (من غير maxlength=1 — التسجيل كتب رقمين في أول خانة)
-    const rb = page.locator(REC.otpBox).filter({ visible: true }); const n = await rb.count().catch(() => 0);
+    const rb = page.locator(REC.otpBox).locator('visible=true'); const n = await rb.count().catch(() => 0);
     if (n >= 4 && n <= 8) return { kind: 'boxes', loc: rb, n, rec: 1 };
   }
-  const one = page.locator(OTP_SEL).filter({ visible: true });
-  const boxes = page.locator('input[maxlength="1"]').filter({ visible: true });
+  const one = page.locator(OTP_SEL).locator('visible=true');
+  const boxes = page.locator('input[maxlength="1"]').locator('visible=true');
   const nb = await boxes.count().catch(() => 0);
   if (nb >= 4 && nb <= 8) return { kind: 'boxes', loc: boxes, n: nb };
   if (await one.count().catch(() => 0)) return { kind: 'one', loc: one.first(), n: 1 };

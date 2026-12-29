@@ -116,6 +116,19 @@ console.log('▶ edge bm — 922 office pc only');
     const dp = o.m.find((x) => x.fn === 'bm_job_dispatched'); ok(b.kind === 'balance' ? !dp : !!dp && dp.b.p_ok === false && dp.b.p_err === 'pc-off', n + ': المهمة اتقفلت بسببها (مش معلّقة)');
     const p = await T(b, { id: 7, worker: 'pc:X' }); ok(p.r.j.ok === true && !p.g, n + ': الجهاز موجود ⇒ عليه ومفيش GitHub');
     const q = await T(b, { skip: true, offline: false, seen_s: -1 }); ok(q.r.j.ok === true && !!q.g, n + ': المفتاح مقفول ⇒ GitHub زي الأول'); } }
+// ── (924) تطبيق الموبايل: الطلب بيتاخد له فوراً · ولا جهاز تاني ولا GitHub لو اترفض ──
+console.log('▶ edge bm — 924 phone');
+{ const W = 'ph:00000000000000aa', T = async (body, dev, take) => { const m = []; const r = await call({ ...ENV, BM_GH_TOKEN: 't' }, (fn, b, a) => { m.push({ fn, b, a }); if (fn === 'ops_phone_dev') return dev; if (fn === 'ops_phone_take') return { b: take }; if (fn === 'bm_balance_req') return { b: { ok: true, n: 1 } }; return { b: { ok: true, id: 88 } }; }, 204, undefined, body); return { r, m, g: r.log.some((x) => x.u.includes('github')), has: (f) => m.find((x) => x.fn === f) }; };
+  const ON = { b: { ok: true, mine: true } }, JOB = { ok: true, job: { id: 5, key: 'k' } };
+  for (const b of [{ action: 'run', kind: 'balance' }, { action: 'run', kind: 'transfer', tx: 5 }, { action: 'run', kind: 'transfer', add: 5, dry: true }, { action: 'run', kind: 'transfer', benef: true, login: 2 }]) { const n = b.kind + (b.tx ? '/tx' : b.add ? '/add' : b.benef ? '/benef' : '');
+    let x = await T({ ...b, phone: W }, ON, JOB); ok(x.r.j.ok === true && x.r.j.job.key === 'k' && !x.g && !x.has('ops_enqueue') && x.has('ops_phone_dev').a === 'Bearer ' + 'u'.repeat(40) && x.has('ops_phone_take').a === 'Bearer svc', n + ': الموبايل المتسجّل ⇒ المهمة ليه (الفحص برمز المستخدم)');
+    if (b.kind === 'transfer') ok(x.has('ops_phone_take').b.p_ref === 88 && x.has('ops_phone_take').b.p_args.dry === (b.dry === true) && x.has('bm_job_dispatched').b.p_ref === W, n + ': رقم المهمة والتجربة');
+    x = await T({ ...b, phone: W }, { b: { ok: true, mine: false } }, JOB); ok(x.r.j.err === 'phone-off' && x.m.length === 1 && !x.g, n + ': موبايل حد تاني ⇒ ولا مهمة بتتسجّل');
+    x = await T({ ...b, phone: W }, ON, { ok: false, why: 'pc-busy' }); ok(x.r.j.ok === false && x.r.j.err === 'pc-busy' && !x.r.j.job && !x.g && !x.has('ops_enqueue'), n + ': مشغول ⇒ رفض من غير تحويل لجهاز تاني'); }
+  let x = await T({ action: 'run', kind: 'balance', phone: 'pc:x' }, ON, JOB); ok(x.r.st === 400 && !x.m.length, 'معرّف غلط ⇒ 400');
+  x = await T({ action: 'run', kind: 'balance' }, ON, JOB); ok(!x.has('ops_phone_take') && !x.r.j.job, 'من غير موبايل ⇒ الطريق العادي'); 
+  for (const [w, fn] of [['beat', 'ops_key_beat'], ['done', 'ops_key_done']]) { let c = []; globalThis.fetch = async (u, o) => { c.push([String(u).split('/').pop(), JSON.parse(o.body)]); return new Response(w === 'beat' ? 'true' : '{"ok":true}'); }; const h = await load({ ...ENV }), q = (k) => h(new Request('https://x/bm/ops/' + w, { method: 'POST', headers: { authorization: 'Bearer ' + k }, body: '{"ok":true,"rc":0}' }));
+    const good = await (await q('a'.repeat(64))).json(), n0 = c.length, bad = await q('zz'); ok(good.ok === true && c[0][0] === fn && bad.status === 401 && c.length === n0, '/ops/' + w + ' بمفتاح المهمة بس'); } }
 // ── (747 · V4.926) 🧾 إقرار ق.م ──
 console.log('▶ edge bm — vat');
 const dbVat = (marks, get) => (fn, b, a) => { marks.push({ fn, b, a }); if (fn === 'vat_job_get') return a === 'Bearer svc' ? { st: 500, b: {} } : get; if (fn === 'vat_job_dispatched') return { b: { ok: true } }; return { st: 404, b: {} }; };

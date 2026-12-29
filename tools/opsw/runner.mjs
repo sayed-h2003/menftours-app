@@ -44,8 +44,22 @@ async function rpc(fn, body) {
   } catch { return { ok: false, status: 0, data: null }; } finally { clearTimeout(t); }
 }
 
+/** (phone) الموبايل ما بيسمحش بعمليات فرعية ⇒ نفس السكربت في خيط (worker) — نفس النتيجة {rc, ms, err}. */
+async function runThread(script, extraEnv, timeoutMs, onLine) {
+  const { Worker } = await import('node:worker_threads');
+  return new Promise((done) => {
+    const t0 = Date.now(); let err = '', killed = false;
+    const w = new Worker(script, { execArgv: process.execArgv, env: { ...env, ...extraEnv }, stdout: true, stderr: true });
+    for (const st of [w.stdout, w.stderr]) { let b = ''; st.setEncoding('utf8'); st.on('data', (d) => { b += d; let i; while ((i = b.indexOf('\n')) >= 0) { const l = b.slice(0, i); b = b.slice(i + 1); if (l) onLine?.(l); } }); }
+    const tm = setTimeout(() => { killed = true; w.terminate(); }, timeoutMs);
+    w.on('error', (e) => { err = String((e && e.message) || e).slice(0, 120); });
+    w.on('exit', (c) => { clearTimeout(tm); setTimeout(() => done({ rc: killed ? -1 : err ? 1 : c, ms: Date.now() - t0, err: killed ? 'timeout' : err }), 100); });
+  });
+}
+
 /** تشغيل سكربت واحد: stdout/stderr ⇒ أحداث log (محجوبة) ⇒ rc. مهلة قاسية بتقتل العملية (شجرة). */
 export function runChild(script, extraEnv, timeoutMs, { nodeExe = process.execPath, cwd, onLine } = {}) {
+  if (env.OPSW_THREADS === '1') return runThread(script, extraEnv, timeoutMs, onLine);
   return new Promise((done) => {
     const t0 = Date.now();
     let p;

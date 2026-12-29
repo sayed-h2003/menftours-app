@@ -616,7 +616,7 @@ async function scenario(name, sc, env, check) {
 
   // ═══ (930 · #517) تغطية نصوص الأدراج/الكروت في اللقطات ═══
   console.log('▶ (930) markSensitive على درج بكروت أسماء: القديم بيسيب الأسماء · الجديد مفيش نص مقري برا الغطا');
-  { const pw = await import(process.env.PW_MODULE); const chromium = pw.chromium || (pw.default && pw.default.chromium);
+  if (process.env.PW_NO_LOCAL === '1') console.log('  (مفيش متصفح محلي على جهاز الاختبار ⇒ اتعدّى؛ بيتشغّل في الاختبار العادي)'); else { const pw = await import(process.env.PW_MODULE); const chromium = pw.chromium || (pw.default && pw.default.chromium);
     const br = await chromium.launch(); const pg = await br.newPage();
     await pg.setContent('<html dir="rtl"><body><p>تحويل</p><button>استمر</button><aside class="side-drawer" style="position:fixed;left:0;top:0;width:400px;height:100%;background:#fff"><button aria-label="إغلاق">×</button><h3>المستفيدين</h3><span class="chip">مسح</span>'
       + '<div class="ben-card"><div>شركة النقل السريع</div><div>**** 5678</div><span>EGP</span></div><div class="ben-card"><div>مورد تاني</div><div>حساب جاري</div><small>بنك القاهرة</small></div><button>اختار من المستفيدين</button></aside></body></html>');
