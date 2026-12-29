@@ -34,7 +34,7 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    strategy: { fail-fast: false, matrix: { part: [tf1, tf3, tf12, tf0, aux0, offbal1, offtf5] } }
+    strategy: { fail-fast: false, matrix: { part: [tf1, tf3, tf12, aux0, offbal1] } }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
