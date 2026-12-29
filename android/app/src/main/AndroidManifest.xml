@@ -6,6 +6,8 @@
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
   <uses-permission android:name="android.permission.WAKE_LOCK"/>
   <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+  <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
   <application android:label="@string/app" android:icon="@drawable/ic" android:allowBackup="false" android:dataExtractionRules="@xml/nobackup" android:supportsRtl="true" android:theme="@style/App">
     <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode|density|fontScale">
       <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
@@ -13,5 +15,10 @@
     <receiver android:name=".Update$Result" android:exported="false"/>
     <service android:name=".Update" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE"/>
     <service android:name=".BankService" android:exported="false" android:process=":bank" android:foregroundServiceType="dataSync"/>
+    <service android:name=".Agent" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE"/>
+    <service android:name=".Spare" android:exported="false" android:foregroundServiceType="dataSync"/>
+    <receiver android:name=".Spare$Wake" android:exported="false">
+      <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter>
+    </receiver>
   </application>
 </manifest>
