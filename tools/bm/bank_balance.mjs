@@ -1502,6 +1502,8 @@ function stmtReqOf(x) {   // صف من قائمة الطلبات (رد التط�
   const cl = (v) => String(v ?? '').replace(/\d{4,}/g, '#').replace(/\s+/g, ' ').trim().slice(0, 60), scode = cl(cardPick(x, /^statuscode$/i)), sdesc = cl(cardPick(x, /^statusdescription$/i));
   let why = '';
   if (st === 'other' && env.BM_STMT_STX !== '0') { const fin = !!cardPick(x, /^completedat$/i), fl = !!cardPick(x, /^filelocation$/i); st = fin && fl ? 'completed' : fin ? 'failed' : 'pending'; if (st === 'failed') why = 'bank:' + [cl(stRaw), scode, sdesc].filter(Boolean).join('/'); }
+  // (29/12) البنك بيقفل الطلب «مكتمل» من غير ملف لما الفترة مفيهاش حركات (رمز 408) ⇒ فشل بسبب واضح، مش 3 محاولات تنزيل
+  if (st === 'completed' && env.BM_STMT_STX !== '0' && (/_408$/.test(scode) || /لم يتم العثور على بيانات|no data/i.test(sdesc))) { st = 'failed'; why = 'bank:no-data'; }
   if (STMT.stx.size < 12) STMT.stx.add([cl(stRaw), scode, sdesc].join('|') + '>' + st);
   const nofmt = STMT.fmt && (fmt === 'pdf' || fmt === 'mt940') ? fmt : '';
   return { id, st, acct, from, to, file: /^(\/|https?:)/.test(file) ? file : '', fmtRaw, lang, ...(nofmt ? { nofmt } : {}), ...(why ? { why } : {}) };
