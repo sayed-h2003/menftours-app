@@ -67,7 +67,7 @@ public class BankService extends Service {
   }
   static void copy(LocalSocket a, LocalSocket b) { byte[] x = new byte[65536]; try { InputStream i = a.getInputStream(); OutputStream o = b.getOutputStream(); for (int n; (n = i.read(x)) > 0; ) { o.write(x, 0, n); o.flush(); } } catch (IOException e) { /* */ } finally { try { b.shutdownOutput(); } catch (IOException e) { /* */ } } }
   void send(String s) { new Thread(() -> { synchronized (lk) { try { if (ctl != null) { ctl.write((s + "\n").getBytes("UTF-8")); ctl.flush(); } } catch (IOException e) { Log.w(TAG, "ctl " + e); } } }).start(); }
-  void go() { JSONObject j = cur; if (j != null) try { send(new JSONObject().put("c", "run").put("job", j).toString()); } catch (JSONException e) { /* */ } }
+  void go() { JSONObject j = cur; if (j != null) try { j.put("tz", TimeZone.getTimeZone("Africa/Cairo").getOffset(System.currentTimeMillis()) / 60000); send(new JSONObject().put("c", "run").put("job", j).toString()); } catch (JSONException e) { /* */ } }
   void line(String l) {
     if (BuildConfig.DEBUG) Log.i("SMPHOST", l);
     ui.post(() -> { try { JSONObject o = new JSONObject(l); if ("done".equals(o.optString("ev"))) { tell(o); done(o.optBoolean("ok"), null); } else if (!"log".equals(o.optString("ev"))) tell(o); } catch (Exception e) { /* */ } });

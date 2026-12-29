@@ -49,7 +49,7 @@ async function runThread(script, extraEnv, timeoutMs, onLine) {
   const { Worker } = await import('node:worker_threads');
   return new Promise((done) => {
     const t0 = Date.now(); let err = '', killed = false;
-    const w = new Worker(script, { env: { ...env, ...extraEnv }, stdout: true, stderr: true });
+    const w = new Worker(script, { execArgv: process.execArgv, env: { ...env, ...extraEnv }, stdout: true, stderr: true });
     for (const st of [w.stdout, w.stderr]) { let b = ''; st.setEncoding('utf8'); st.on('data', (d) => { b += d; let i; while ((i = b.indexOf('\n')) >= 0) { const l = b.slice(0, i); b = b.slice(i + 1); if (l) onLine?.(l); } }); }
     const tm = setTimeout(() => { killed = true; w.terminate(); }, timeoutMs);
     w.on('error', (e) => { err = String((e && e.message) || e).slice(0, 120); });
