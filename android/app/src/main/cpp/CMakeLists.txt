@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.18)
+project(smp CXX)
+add_library(node SHARED IMPORTED)
+set_target_properties(node PROPERTIES IMPORTED_LOCATION ${NODE_DIR}/bin/${ANDROID_ABI}/libnode.so)
+add_library(smp SHARED smp.cpp)
+target_include_directories(smp PRIVATE ${NODE_DIR}/include/node)
+target_link_libraries(smp node log)

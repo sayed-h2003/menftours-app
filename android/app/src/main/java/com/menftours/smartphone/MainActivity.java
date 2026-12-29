@@ -1,0 +1,95 @@
+package com.menftours.smartphone;
+
+import android.app.Activity; import android.app.DownloadManager; import android.content.*; import android.net.Uri; import android.os.*; import android.provider.MediaStore; import android.util.Base64;
+import android.webkit.*; import android.widget.Toast; import android.view.ViewGroup;
+import androidx.webkit.*;
+import org.json.*; import java.io.*; import java.util.*;
+
+/** البرنامج نفسه جوه التطبيق + جسر «SMPhone» (لموقع البرنامج بس) بيشغّل مهام البنك على الموبايل. */
+public class MainActivity extends Activity {
+  WebView w; ValueCallback<Uri[]> pick; JavaScriptReplyProxy page;
+  static String origin() { Uri u = Uri.parse(BuildConfig.HOME); return u.getScheme() + "://" + u.getAuthority(); }
+
+  @Override protected void onCreate(Bundle b) {
+    super.onCreate(b);
+    w = new WebView(this); setContentView(w, new ViewGroup.LayoutParams(-1, -1));
+    WebSettings s = w.getSettings(); s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true); s.setSupportMultipleWindows(true); s.setJavaScriptCanOpenWindowsAutomatically(true); s.setMediaPlaybackRequiresUserGesture(false);
+    s.setAllowFileAccess(false); s.setAllowContentAccess(false);
+    s.setUserAgentString(s.getUserAgentString() + " SmartManagerPhone/" + BuildConfig.VERSION_NAME);
+    if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER))
+      WebViewCompat.addWebMessageListener(w, "SMPhone", Collections.singleton(origin()), (v, m, src, main, rp) -> { if (origin().equals(src.getScheme() + "://" + src.getAuthority())) onMsg(m.getData(), rp); });
+    w.setWebViewClient(new WebViewClient() {
+      @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return outside(r.getUrl(), r.isForMainFrame()); }
+      @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) { recreate(); return true; }
+    });
+    w.setWebChromeClient(new WebChromeClient() {
+      @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
+        if (pick != null) pick.onReceiveValue(null); pick = cb;
+        try { Intent i = p.createIntent(); if (p.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true); startActivityForResult(i, 7); } catch (Exception e) { pick = null; return false; }
+        return true;
+      }
+      // نافذة جديدة (طباعة/كشف) ⇒ شاشة فوق البرنامج، والروابط الخارجية ⇒ المتصفح
+      @Override public boolean onCreateWindow(WebView v, boolean dlg, boolean gesture, Message msg) {
+        if (!gesture) return false;
+        WebView n = new WebView(MainActivity.this); n.getSettings().setJavaScriptEnabled(true); n.getSettings().setDomStorageEnabled(true); n.getSettings().setBuiltInZoomControls(true); n.getSettings().setDisplayZoomControls(false);
+        android.app.Dialog d = new android.app.Dialog(MainActivity.this, android.R.style.Theme_Material_Light_NoActionBar); d.setContentView(n, new ViewGroup.LayoutParams(-1, -1));
+        n.setWebViewClient(new WebViewClient() { @Override public boolean shouldOverrideUrlLoading(WebView x, WebResourceRequest r) { boolean o = outside(r.getUrl(), r.isForMainFrame()); if (o && x.getUrl() == null) d.dismiss(); return o; } });
+        n.setWebChromeClient(new WebChromeClient() { @Override public void onCloseWindow(WebView x) { d.dismiss(); } });
+        n.setDownloadListener(MainActivity.this::download); d.setOnDismissListener(z -> n.destroy()); d.show();
+        ((WebView.WebViewTransport) msg.obj).setWebView(n); msg.sendToTarget(); return true;
+      }
+      @Override public void onPermissionRequest(PermissionRequest r) { r.deny(); }
+    });
+    w.setDownloadListener(this::download);
+    if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
+    if (b == null || w.restoreState(b) == null) w.loadUrl(BuildConfig.HOME);
+  }
+  @Override protected void onSaveInstanceState(Bundle b) { super.onSaveInstanceState(b); w.saveState(b); }
+  @Override protected void onDestroy() { w.destroy(); super.onDestroy(); }
+  @Override public void onBackPressed() { if (w.canGoBack()) w.goBack(); else moveTaskToBack(true); }
+
+  boolean outside(Uri u, boolean main) {
+    String s = u.getScheme(); if (!main || u.toString().startsWith(origin() + "/") || "about".equals(s) || "blob".equals(s) || "data".equals(s)) return false;
+    try { if ("https".equals(s) || "http".equals(s) || "tel".equals(s) || "mailto".equals(s) || "whatsapp".equals(s)) startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (Exception e) { toast("مفيش تطبيق يفتح الرابط ده"); }
+    return true;
+  }
+  void download(String url, String ua, String cd, String mime, long len) {
+    if (url.startsWith("blob:") || url.startsWith("data:")) {   // الملف جوه الصفحة ⇒ الصفحة بتبعته على الجسر
+      w.evaluateJavascript("(async()=>{try{const u=" + JSONObject.quote(url) + ",r=await fetch(u),b=await r.blob(),f=new FileReader();f.onload=()=>SMPhone.postMessage(JSON.stringify({a:'save',name:(window.__smpDl||{})[u]||'',mime:b.type,data:String(f.result).split(',')[1]}));f.readAsDataURL(b)}catch(e){SMPhone.postMessage(JSON.stringify({a:'savefail'}))}})()", null); return;
+    }
+    if (!url.startsWith("https:")) return;
+    try { DownloadManager.Request r = new DownloadManager.Request(Uri.parse(url)); r.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED); r.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, URLUtil.guessFileName(url, cd, mime)); ((DownloadManager) getSystemService(DOWNLOAD_SERVICE)).enqueue(r); toast("بينزّل…"); }
+    catch (Exception e) { outside(Uri.parse(url), true); }
+  }
+  void save(String name, String mime, String b64) {
+    try {
+      if (Build.VERSION.SDK_INT < 29) { toast("التنزيل محتاج أندرويد 10 أو أحدث"); return; }
+      String m = mime == null || mime.isEmpty() ? "application/octet-stream" : mime.split(";")[0], n = name.replaceAll("[\\\\/:*?\"<>|]", "_"); if (n.isEmpty()) { String x = MimeTypeMap.getSingleton().getExtensionFromMimeType(m); n = "SmartManager_" + System.currentTimeMillis() + (x == null ? "" : "." + x); }
+      ContentValues c = new ContentValues(); c.put(MediaStore.Downloads.DISPLAY_NAME, n); c.put(MediaStore.Downloads.MIME_TYPE, m);
+      Uri u = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, c);
+      try (OutputStream o = getContentResolver().openOutputStream(u)) { o.write(Base64.decode(b64, Base64.DEFAULT)); }
+      toast("اتحفظ في التنزيلات: " + n);
+    } catch (Exception e) { toast("تعذّر حفظ الملف"); }
+  }
+  void toast(String t) { Toast.makeText(this, t, Toast.LENGTH_LONG).show(); }
+  @Override protected void onActivityResult(int q, int r, Intent d) {
+    if (q != 7 || pick == null) return; Uri[] o = null;
+    if (r == RESULT_OK && d != null) { if (d.getClipData() != null) { o = new Uri[d.getClipData().getItemCount()]; for (int i = 0; i < o.length; i++) o[i] = d.getClipData().getItemAt(i).getUri(); } else if (d.getData() != null) o = new Uri[]{d.getData()}; }
+    pick.onReceiveValue(o); pick = null;
+  }
+
+  // ── الجسر ── {a:'hello'} ⇒ {ev:'hello', w, ver, busy} · {a:'run', job:{id,kind,ref,args,key,vars,url}} · {a:'stop'} · {a:'save'}
+  void onMsg(String t, JavaScriptReplyProxy rp) {
+    try {
+      JSONObject m = new JSONObject(t); String a = m.optString("a");
+      if (a.equals("hello")) { page = rp; rp.postMessage(new JSONObject().put("ev", "hello").put("w", Job.worker(this)).put("ver", BuildConfig.VERSION_NAME).put("model", Build.MODEL).toString()); }
+      else if (a.equals("run")) { page = rp; JSONObject j = m.getJSONObject("job"); String bad = Job.check(j); if (bad != null) { rp.postMessage(new JSONObject().put("ev", "refused").put("why", bad).toString()); return; } Job.start(this, j, recv); }
+      else if (a.equals("stop")) startService(new Intent(this, BankService.class).setAction("stop"));
+      else if (a.equals("save")) save(m.optString("name"), m.optString("mime"), m.getString("data"));
+      else if (a.equals("savefail")) toast("تعذّر حفظ الملف");
+    } catch (Exception e) { try { rp.postMessage("{\"ev\":\"refused\",\"why\":\"bad\"}"); } catch (Exception x) { /* */ } }
+  }
+  final ResultReceiver recv = new ResultReceiver(new Handler(Looper.getMainLooper())) {
+    @Override protected void onReceiveResult(int c, Bundle b) { String s = b == null ? null : b.getString("m"); if (s != null && page != null) try { page.postMessage(s); } catch (Exception e) { /* الصفحة اتقفلت */ } }
+  };
+}

@@ -1,0 +1,2 @@
+<resources><string name="app">Smart Manager</string>
+<style name="App" parent="android:Theme.Material.Light.NoActionBar"><item name="android:statusBarColor">#0f3d3e</item></style></resources>

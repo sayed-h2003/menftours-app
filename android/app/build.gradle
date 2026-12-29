@@ -1,0 +1,21 @@
+plugins { id 'com.android.application' }
+android {
+  namespace 'com.menftours.smartphone'
+  compileSdk 35
+  defaultConfig {
+    applicationId 'com.menftours.smartphone'; minSdk 28; targetSdk 34
+    versionCode 1; versionName '0.1.0'
+    buildConfigField 'String', 'HOME', '"https://sayed-h2003.github.io/umrah-menftours/"'
+    ndk { abiFilters((project.findProperty('abis') ?: 'arm64-v8a,armeabi-v7a').split(',')) }
+    externalNativeBuild { cmake { arguments '-DANDROID_STL=c++_shared', '-DNODE_DIR=' + rootProject.file('libnode') } }
+  }
+  signingConfigs { release { if (System.getenv('PHONE_KS')) { storeFile file(System.getenv('PHONE_KS')); storePassword System.getenv('PHONE_KS_PASS'); keyAlias 'phone'; keyPassword System.getenv('PHONE_KS_PASS') } } }
+  buildTypes { release { minifyEnabled false; if (System.getenv('PHONE_KS')) signingConfig signingConfigs.release } }
+  buildFeatures { buildConfig true }
+  externalNativeBuild { cmake { path 'src/main/cpp/CMakeLists.txt' } }
+  sourceSets { main { jniLibs.srcDirs = [rootProject.file('libnode/bin')] } }
+  packagingOptions { jniLibs { useLegacyPackaging true } }
+  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+  lint { abortOnError false; checkReleaseBuilds false }
+}
+dependencies { implementation 'androidx.webkit:webkit:1.12.1' }

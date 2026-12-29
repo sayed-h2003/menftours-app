@@ -1,0 +1,45 @@
+# تطبيق الأندرويد: بناء + تشغيل اختبارات البنك الوهمي جوه التطبيق على أندرويد حقيقي (محاكي). من غير أي أسرار ولا اتصال بالبنك أو القاعدة.
+name: Phone (Android) build + test
+on:
+  workflow_dispatch:
+  push: { branches: [phone-build] }
+permissions: { contents: read }
+concurrency: { group: phone-build, cancel-in-progress: true }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - name: libnode
+        run: |
+          curl -fsSL -o /tmp/n.zip https://github.com/nodejs-mobile/nodejs-mobile/releases/download/v18.20.4/nodejs-mobile-v18.20.4-android.zip
+          sha256sum /tmp/n.zip; S=$(cat android/libnode.sha256 2>/dev/null || true); [ -z "$S" ] || echo "$S  /tmp/n.zip" | sha256sum -c
+          mkdir -p android/libnode && unzip -q /tmp/n.zip -d android/libnode && ls -la android/libnode android/libnode/bin/*
+      - run: bash tools/phone/pack.sh
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.10.2' }
+      - run: cd android && gradle --no-daemon -q assembleDebug -Pabis=x86_64 && cp app/build/outputs/apk/debug/app-debug.apk ../test-x86_64.apk && gradle --no-daemon -q assembleRelease && ls -la app/build/outputs/apk/release
+      - uses: actions/upload-artifact@v4
+        with: { name: apks, path: 'test-x86_64.apk', retention-days: 3 }
+  device:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy: { fail-fast: false, matrix: { part: [bal21, bal0, tf0, aux0] } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/download-artifact@v4
+        with: { name: apks }
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules; sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          mkdir -p /tmp/x && cd /tmp/x && npm i --silent playwright-core@1.49.1 xlsx@0.18.5
+      - uses: reactivecircus/android-emulator-runner@v2
+        env: { PART: '${{ matrix.part }}' }
+        with: { api-level: 34, target: google_apis, arch: x86_64, cores: 4, ram-size: 4096M, disable-animations: true, emulator-options: '-no-window -no-audio -no-boot-anim -gpu swiftshader_indirect', script: bash tools/phone/device_test.sh }

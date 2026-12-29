@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+adb install -r test-x86_64.apk; adb shell pm grant com.menftours.smartphone android.permission.POST_NOTIFICATIONS
+adb shell dumpsys webviewupdate | grep -i "current" ; adb logcat -G 16M
+export XLSX_MODULE=/tmp/x/node_modules/xlsx PW_MODULE=/tmp/x/node_modules/playwright-core NODE_OPTIONS="--require $PWD/tools/phone/adb_hook.cjs"
+case "$PART" in
+  bal*) BM_DRY_SHARD=${PART#bal}/100 timeout 1500 node tools/bm/bm_balance_dryrun.mjs ;;
+  tf*) TF_SHARD=${PART#tf}/40 timeout 1500 node tools/bm/transfer_dryrun.mjs ;;
+  aux*) TF_SHARD=${PART#aux}/20 timeout 1500 node tools/bm/aux_dryrun.mjs ;;
+esac
+rc=$?; echo "rc=$rc"; [ $rc = 0 ] || { adb logcat -d -t 300 | grep -iE "SMPhone|SMPHOST|AndroidRuntime|chromium|libc  |DEBUG" | tail -80 | cut -c1-400; adb shell dumpsys activity services com.menftours.smartphone | head -30; }; exit $rc
