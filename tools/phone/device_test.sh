@@ -7,4 +7,4 @@ case "$PART" in
   tf*) TF_SHARD=${PART#tf}/40 timeout 1500 node tools/bm/transfer_dryrun.mjs ;;
   aux*) TF_SHARD=${PART#aux}/20 timeout 1500 node tools/bm/aux_dryrun.mjs ;;
 esac
-rc=$?; echo "rc=$rc"; [ $rc = 0 ] || { adb logcat -d -t 300 | grep -iE "SMPhone|SMPHOST|AndroidRuntime|chromium|libc  |DEBUG" | tail -80 | cut -c1-400; adb shell dumpsys activity services com.menftours.smartphone | head -30; }; exit $rc
+rc=$?; echo "rc=$rc"; [ $rc = 0 ] || { echo "--- first jobs"; adb logcat -d -v time -s SMPHOST:* SMPhone:* AndroidRuntime:* | head -150 | cut -c1-420; echo "--- tail"; adb logcat -d -t 300 | grep -iE "SMPhone|SMPHOST|AndroidRuntime|chromium|libc  |DEBUG" | tail -80 | cut -c1-400; adb shell dumpsys activity services com.menftours.smartphone | head -30; }; exit $rc
