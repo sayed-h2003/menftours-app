@@ -7,7 +7,7 @@ on:
       publish: { description: 'إتاحة النسخة لزر «تحديث النسخة» (بموافقة المالك)', type: boolean, default: false }
   push:
     branches: [mirror-build]
-    paths: ['mirror/**', '.github/workflows/mirror-build.yml']
+    paths: ['mirror/**', 'tools/bm/**', 'tools/vat/**', 'tools/opsw/**', '.github/workflows/mirror-build.yml']
 permissions: { contents: read }
 concurrency: { group: mirror-build, cancel-in-progress: true }
 jobs:
