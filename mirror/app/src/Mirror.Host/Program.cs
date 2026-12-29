@@ -17,7 +17,7 @@ switch (cmd)
         var online = new OnlineMonitor(cfg, on => Log(on ? "🟢 متصل بالسحابة" : "🔴 أوفلاين"));
         if (!args.Contains("--no-online")) online.Start();
         state.PgUp = Proc.PortOpen(cfg.PgPort); state.PostgrestUp = Proc.PortOpen(cfg.PostgrestPort);
-        await using var gw = new Gateway(cfg, sec, () => { state.Online = online.Online; state.Net = online.State; state.NetWhy = online.Why; state.PgUp = Proc.PortOpen(cfg.PgPort); state.PostgrestUp = Proc.PortOpen(cfg.PostgrestPort); return state; }, Log, Offw.Create(cfg, sec, Log), em: em);
+        await using var gw = new Gateway(cfg, sec, () => { online.Fill(state); state.PgUp = Proc.PortOpen(cfg.PgPort); state.PostgrestUp = Proc.PortOpen(cfg.PostgrestPort); return state; }, Log, Offw.Create(cfg, sec, Log), em: em);
         await gw.StartAsync();
         Console.WriteLine("READY " + cfg.LocalUrl);
         await Task.Delay(Timeout.Infinite);
@@ -34,7 +34,7 @@ switch (cmd)
         await DbInit.EnsureLocalAsync(cfg, sec);
         if (!await pr.StartAsync(sec.AuthenticatorPw, sec.GatewaySecret)) return 2;
         var online = new OnlineMonitor(cfg); online.Start();
-        await using var gw = new Gateway(cfg, sec, () => { state.Online = online.Online; state.Net = online.State; state.NetWhy = online.Why; state.PgUp = pg.Up; state.PostgrestUp = pr.Up; return state; }, Log, Offw.Create(cfg, sec, Log), em: em);
+        await using var gw = new Gateway(cfg, sec, () => { online.Fill(state); state.PgUp = pg.Up; state.PostgrestUp = pr.Up; return state; }, Log, Offw.Create(cfg, sec, Log), em: em);
         await gw.StartAsync(); Console.WriteLine("READY " + cfg.LocalUrl);
         Console.CancelKeyPress += (_, e) => { e.Cancel = true; pr.Stop(); pg.StopAsync().Wait(); Environment.Exit(0); };
         await Task.Delay(Timeout.Infinite);

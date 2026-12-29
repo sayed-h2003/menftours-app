@@ -10,6 +10,9 @@ public static class PanelGate
 {
     /// <summary>هل المستخدم اللي داخل مدير؟ الصفحة المحلية = البرنامج نفسه، أما الأونلاين فالبرنامج جوه إطار الغلاف (iframe#app srcdoc، نفس الأصل) ⇒ بنسأل الاتنين.</summary>
     public const string AdminJs = "(function(){function a(w){try{return !!w&&!!w.authToken&&typeof w.hasPermission==='function'&&w.hasPermission('admin')===true}catch(e){return false}}if(a(window))return true;try{var f=document.getElementById('app');return !!f&&a(f.contentWindow)}catch(e){return false}})()";
+    /// <summary>(0.4.5) كل نافذة برنامج جديدة بتبدأ بشاشة الدخول: الجلسة المحفوظة ومفتاح «تذكّر الجهاز» بيتشالوا مرة واحدة قبل ما الصفحة تشتغل.
+    ///   العلامة في sessionStorage بتاعة النافذة نفسها ⇒ التحديث والتنقل جوه نفس النافذة ما بيطلبوش كلمة السر تاني. المسودات وباقي التخزين زي ما هم.</summary>
+    public const string LockJs = "(function(){try{if(sessionStorage.getItem('smwOpen')==='1')return;['smartManagerUser','authToken','mfDevKey'].forEach(function(k){try{localStorage.removeItem(k)}catch(e){}try{sessionStorage.removeItem(k)}catch(e){}});sessionStorage.setItem('smwOpen','1')}catch(e){}})()";
     public static string VerText(string? newer) => "نسخة الويندوز " + MirrorConfig.Version + (string.IsNullOrEmpty(newer) ? "" : " (متاح " + newer + ")");
 }
 
@@ -24,6 +27,10 @@ public static class LaunchArgs
         if (a.Contains(TraySwitch) || a.Contains("/tray")) return LaunchMode.Tray;
         return LaunchMode.Settings;
     }
+    /// <summary>(0.4.5) فتح الملف من غير وسائط على جهاز متجهّز ⇒ نافذة البرنامج (بكلمة السر) مش لوحة النسخة؛ اللوحة من جوه البرنامج للمدير، أو لو الخدمات ما قامتش.</summary>
+    public static LaunchMode Effective(LaunchMode m, bool configured) => m == LaunchMode.Settings && configured ? LaunchMode.App : m;
+    /// <summary>(0.4.5) الفتح بعد التحديث: البرنامج كان ظاهر ⇒ نافذته · كان في الخلفية جنب الساعة ⇒ يرجع في الخلفية.</summary>
+    public static string Relaunch(bool visible) => visible ? AppSwitch : TraySwitch;
     /// <summary>وضع --app محتاج تجهيز أول مرة من أيقونة الإعدادات: null = تمام، وإلا الرسالة اللي تتعرض قبل الخروج.</summary>
     public static string? SetupProblem(MirrorConfig cfg, bool cloudConfigured)
     {

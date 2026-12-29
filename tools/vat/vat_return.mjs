@@ -157,7 +157,7 @@ async function guardRoute(route) {
     log('BLOCK ' + res.m + ' ' + res.p + ' (' + res.rule + ')');
     return route.abort('blockedbyclient');
   }
-  bump(R.guard.allowed, res.kind + ':' + res.rule); if (SUBJ && TICKET && TICKET.pressed && res.kind !== 'local' && !/^(GET|HEAD)$/i.test(rq.method()) && !res.readOnly) R.submit.left = (R.submit.left || 0) + 1;   // (904) طلب كتابة خرج بعد الضغطة ⇒ «ما اتقدّمش» ما بقتش ممكنة
+  bump(R.guard.allowed, res.kind + ':' + res.rule); if (SUBJ && TICKET && TICKET.pressed && res.kind !== 'local' && !/^(GET|HEAD)$/i.test(rq.method()) && !res.readOnly) { R.submit.left = (R.submit.left || 0) + 1; if (!res.ops.length || res.ops.some((o) => o.ent !== 'FormBundleRules')) R.submit.left_other = (R.submit.left_other || 0) + 1; }   // (904) طلب كتابة خرج بعد الضغطة ⇒ «ما اتقدّمش» ما بقتش ممكنة
   if (res.ops.some((o) => o.ok && o.rule === 'draft-create')) GCFG.created = true;   // إنشاء مسودة مرة واحدة بس في التشغيل
   if (res.kind === 'local') return route.continue();
   // كل طلب (GET كمان) بيتبعت من هنا من غير متابعة تحويلات (Playwright ما بيعملش route للطلب المحوَّل):
@@ -1229,6 +1229,7 @@ async function vatSubCheck() {   // «التحقق» (من غير حفظ) ⇒ ك
   const raw = rawMain('VTF3'), tin = Object.keys(raw).filter((k) => /_TIN$|TAX_REGNUM$/.test(k)).map((k) => digitsOf(raw[k])).filter(Boolean);   // الرقم الضريبي مش دايماً في رد «التحقق» ⇒ الحساب نفسه اللي اتحفظت بيه المسودة، ولو الرقم موجود لازم يطابق
   subCo(!!SUBJ.acct4 && tail4(ACCT) === String(SUBJ.acct4) && tin.every((x) => x === String(JOBD.rin)));
   for (const k of ['s', 'p']) SUBJ.stats[k] = sheetStat((await sheetRows(k)) || []); subCmp(PM.vatSubmitCompare(SUBJ.figs, R.site.main, SUBJ.stats)); await recheckCounts('submit');
+  { const rq = NET.rule01 && NET.rule01.req, w = rq ? PM.vatBodyPre({ figs: SUBJ.figs, stat: sheetStat }, rq) : ''; if (w) { R.submit.shape = PM.bodyShape(rq); throw new Stop('submit_diff', 'pre:' + w); } }   // (V4.998)
   await subSign(); step('sub_check', true, { n: R.submit.cmp.length });
 }
 async function subSign() {   // التوقيع الإلكتروني (كود الموقع: bEnabledServer && !aExecludedForms) — مطلوب أو مش معروف ⇒ وقف وخطوة الشخص نفسه
@@ -1285,7 +1286,7 @@ async function subPress() {
   curPage = 'sub-press'; const S = R.submit; S.screen = await subScreen();
   const pay = !!PAYD, rin = String(JOBD.rin || '');
   TICKET = G.submitTicket({ kind: subKind(), id: GCFG.draftId, acct: ACCT, period: PID, dry: DRY && env.VAT_DRY_SUBMIT === '1', ttl: DRY ? Number(env.VAT_DRY_TTL) || undefined : undefined, proc: NET.rule01 && NET.rule01.proc,
-    cmp: (fd) => (pay ? PM.payBodyDiff({ figs: SUBJ.figs, rin, emps: JOBD.pay.emps, map: PAYMAP, table: String((PAYT || {}).model || '').replace(/Model$/, '') }, fd) : PM.vatBodyDiff({ figs: SUBJ.figs, rin, stat: sheetStat, ref: effFD() }, fd)) });
+    cmp: (fd) => { const w = (pay ? PM.payBodyDiff({ figs: SUBJ.figs, rin, emps: JOBD.pay.emps, map: PAYMAP, table: String((PAYT || {}).model || '').replace(/Model$/, '') }, fd) : PM.vatBodyDiff({ figs: SUBJ.figs, rin, stat: sheetStat, ref: effFD() }, fd)); if (w) { try { R.submit.shape = PM.bodyShape(fd); } catch { /* */ } } return w; } });
   if (!TICKET.live || (DRY && !TICKET.dry)) throw new Stop('submit_unverified');
   const f = await findText(/^تقديم$/, { danger: null, sel: 'button, [role="button"], .sapMBtn' }); if (!f || !(await f.el.isEnabled().catch(() => false))) throw new Stop('no_submit_btn');
   if (WRITE_BLOCKED || TRIP || timedOut) throw new Stop('guard_blocked', TRIP);
@@ -1298,7 +1299,7 @@ async function subPress() {
   SUB_SHUT = true; await sleep(300 * MS); if (NET.sub) S.http = NET.sub.st;   // ولا طلب كتابة تاني يخرج، وبعدها القراءة
   if (!why && WRITE_BLOCKED) why = new Stop('submit_blocked', String(S.why || TRIP || '').slice(0, 30)); if (!why && !S.left) why = new Stop('submit_noreq');
   S.back = await page.evaluate((t) => [...document.querySelectorAll('li, h1, h2, h3, h4, [role="tab"], [role="listitem"], .sapMTitle, .sapMITBFilter, .sapMWizardStepTitle')].some((e) => (e.offsetWidth || e.offsetHeight) && (e.innerText || '').replace(/\s+/g, ' ').includes(t)), PAYD ? 'بيانات نموذج الاحتساب' : 'المبيعات').catch(() => null);   // للتسجيل بس: الرجوع للنموذج مش دليل تقديم
-  for (let i = 0; i < 3; i++) { if (i) await sleep(5000 * MS); await subRead().catch(() => {}); if (S.out === 'submitted') return; if (!S.left && S.st === 'DRAFT') { S.out = 'not_sent'; throw why; } }   // «ما اتقدّمش» = نفس المسودة لسه DRAFT ومفيش أي طلب كتابة خرج بعد الضغطة
+  for (let i = 0; i < 3; i++) { if (i) await sleep(5000 * MS); await subRead().catch(() => {}); if (S.out === 'submitted') return; if ((!S.left || (/^body:/.test(S.why || '') && !S.left_other && !S.sent)) && S.st === 'DRAFT') { S.out = 'not_sent'; throw why; } }   // «ما اتقدّمش» = نفس المسودة لسه DRAFT ومفيش أي طلب كتابة خرج بعد الضغطة · (V4.998) أو طلب التقديم نفسه اتمسك واترفض عندنا وكل اللي خرج قبله «تحقق» (الموقع بيعمله بعد «نعم»)
   throw new Stop('submit_unknown', (why ? why.reason + ' ' + why.detail : String(S.why || S.http || '')).slice(0, 40));
 }
 async function subFlow(S, late) {   // النوافذ بعد الضغطة لحد ما الطلب يتبعت أو أي وقفة

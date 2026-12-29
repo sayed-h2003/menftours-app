@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V4.998  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V5.000  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -11722,7 +11722,7 @@ function _glKick_(d) { try { if (localStorage.getItem('v919_off_nokick') !== '1'
   /* 🛡️ (V4.528) «كتابة آمنة» عبر دالة gas لدوال الإعدادات والتنبيهات (بلا Apps Script): كل طلب يحمل rid، والخادم يكتب سجل إتمامه بالمعاملة نفسها (136).
      عند أي انقطاع يُسأل gas_done_get(rid): تمّ ⇒ يُعاد الناتج بلا إعادة تنفيذ · لم يتم ⇒ المسار الاحتياطي بأمان (لا تكرار). للإيقاف: localStorage.edge_w_off='1' */
   var EDGE_W_RX_ = /^(saveUiPref|saveBookingsSortDefault|saveRequiredFieldsConfig|saveSessionDurationConfig|saveAlertCenter|saveSystemSettings|deleteNotification|markAllNotificationsRead|linkTripNotification|saveTgAlertGroups|saveTgCateringConfig|saveTgNoticeConfig|glBotSave|glBotLinkSet|glBotLinkPend|glBotLinkPendDel|glBotLinkCode|saveCompanySetting|deleteCompanySetting|setAgentAccItemEntryNo|setAgentPaymentEntryNo|setTransportRowEntryNo|glCsApproveAll|glCustSheetApprove|glCsDupResolve|glCsAutoSuspSet)$/;
-  /* 🗑️ (V4.989) glAccountDelete ممنوع هنا: على edge بيثبّت علامات الحذف ثم يقف عند كتابة AuditLog ⇒ حذف جزئي. يفضل على Apps Script لحد ما يتعمل بمعاملة واحدة في القاعدة */
+  /* 🗑️ (V4.989) glAccountDelete ممنوع هنا: على edge بيثبّت علامات الحذف ثم يقف عند كتابة AuditLog ⇒ حذف جزئي. بقى بيتعمل من القاعدة بمعاملة واحدة (920 — GL_PGW_)، والمنع هنا بيفضل للمسار الاحتياطي */
   /* 🔒 (V4.677) عمليات لا تُعاد: كتابات دالة gas تُنفَّذ بمعاملة واحدة مع سجل الإتمام (كلها أو لا شيء)؛ إن تعذّر التأكد من الإتمام لا تُعاد على Apps Script بل يُطلب من المستخدم التحقق */
   var EDGE_STRICT_RX_ = /^(glImportCommit|glUndoBatch|glCloseYear|glReopenYear|glMergeAccounts|glAccountDelete|glHbSeasonClose|glEntrySnapRestore|glHbSetup|glSetupLink)$/;
   /* 🏋️ (V4.676) عمليات ثقيلة «آمنة الإعادة» (مزامنة/مطابقة/إعادة بناء): تُجرَّب على Supabase بمهلة أطول؛ تجاوز حد المعالج ⇒ Apps Script لهذه الدالة 30 دقيقة دون تعطيل بقية الكتابات */
@@ -16949,7 +16949,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "4.998";
+var CLIENT_APP_VERSION = "5.000";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -36487,20 +36487,24 @@ function audUndo_(idx, btn) {
   var un = x.undo, go = function () {
     btn.disabled = true; btn.textContent = '⏳';
     if (un.k === 'rows' && (un.sids || []).some(function (s) { return /^DB/.test(s); })) { audUndoRows899_(un.sids.slice(0, 50), btn); return; }   /* (899) نسخ محفوظة في القاعدة */
-    google.script.run.withSuccessHandler(function (res) {
+    var okU = function (res) {
       if (res && res.success === false) { btn.disabled = false; btn.textContent = '↩️ استعادة'; _showPopup(res.error || 'تعذّرت الاستعادة', 'error'); return; }
       if (res && res.conflicts && res.conflicts.length) { btn.disabled = false; btn.textContent = '↩️ استعادة'; _showPopup('تعذّرت الاستعادة:\n• ' + res.conflicts.join('\n• '), 'error'); return; }
       showToast('✅ تمت الاستعادة' + (res && res.code ? ' — الحساب ' + res.code : ''));
       try { if (un.k === 'acc' || un.k === 'entry') glAfterChange(); } catch (e0) {}
       audLoad_();
-    }).withFailureHandler(function (e) { btn.disabled = false; btn.textContent = '↩️ استعادة'; _showPopup((e && e.message) || e, 'error'); }).audUndo(window.authToken, un, false);
+    }, noU = function (e) { btn.disabled = false; btn.textContent = '↩️ استعادة'; _showPopup((e && e.message) || e, 'error'); };
+    if (un.k === 'acc' && ACCRES921_) { glRun('glAccountRestore', [un.id, false], okU, noU); return; }   /* (921) */
+    google.script.run.withSuccessHandler(okU).withFailureHandler(noU).audUndo(window.authToken, un, false);
   };
   if (un.k === 'acc') {
-    google.script.run.withSuccessHandler(function (P) {
+    var okP = function (P) {
       if (!P || !P.ok) { _showPopup('لا يمكن استعادة هذا الحساب:\n• ' + ((P && P.conflicts) || []).join('\n• '), 'error'); return; }
       askConfirm_('↩️ استعادة الحساب ' + P.code + ' — ' + P.name + ' بنفس كوده، و' + P.entries + ' قيداً (' + P.lines + ' سطراً) بنفس أرقامها' + (P.moved ? '، وإعادة ' + P.moved + ' سطراً افتتاحياً لحسابه' : '') +
-        (P.voidRules ? '، وإزالة ' + P.voidRules + ' قاعدة إلغاء أضافها الحذف' : '') + '؟\nتؤخذ نقطة استعادة قبلها.', go, { title: 'استعادة حساب محذوف', danger: false, yesLabel: 'نعم، استعِد' });
-    }).withFailureHandler(function (e) { _showPopup((e && e.message) || e, 'error'); }).audUndo(window.authToken, un, true);
+        (P.voidRules ? '، وإزالة ' + P.voidRules + ' قاعدة إلغاء أضافها الحذف' : '') + '؟' + (ACCRES921_ ? '' : '\nتؤخذ نقطة استعادة قبلها.'), go, { title: 'استعادة حساب محذوف', danger: false, yesLabel: 'نعم، استعِد' });
+    }, noP = function (e) { _showPopup((e && e.message) || e, 'error'); };
+    if (ACCRES921_) { glRun('glAccountRestore', [un.id, true], okP, noP); return; }   /* (921) */
+    google.script.run.withSuccessHandler(okP).withFailureHandler(noP).audUndo(window.authToken, un, true);
     return;
   }
   askConfirm_((un.label || 'استعادة') + ' — «' + x.action + '» على ' + x.recordId + ' (' + x.timestamp + ' — ' + x.username + ')؟\nالحالة الحالية تُحفظ كنسخة قبل الاستعادة، فيمكن التراجع عنها.', go, { title: '↩️ استعادة', danger: false, yesLabel: 'نعم، استعِد' });
@@ -36539,8 +36543,10 @@ function _snapOv_(id, title, z) {
     '<button class="btn btn-sm btn-outline-secondary ms-auto" onclick="document.getElementById(\'' + id + '\').remove()">✕ إغلاق</button></div><div class="_body"><div class="text-center text-muted py-4">⏳ جارٍ التحميل…</div></div></div></div>');
   return document.querySelector('#' + id + ' ._body');
 }
-function _snapRun_(fn, args, ok, box) {
-  var r = google.script.run.withSuccessHandler(ok).withFailureHandler(function (e) { var m = (e && e.message) || e; if (box) box.innerHTML = '<div class="text-danger p-3">❌ ' + escapeHtml_(m) + '</div>'; else _showPopup(m, 'error'); });
+function _snapRun_(fn, args, ok, box, bad) {
+  var no = function (e) { var m = (e && e.message) || e; if (bad) bad(); if (box) box.innerHTML = '<div class="text-danger p-3">❌ ' + escapeHtml_(m) + '</div>'; else _showPopup(m, 'error'); };
+  if (ACCRES921_ && (fn === 'glAccDeletedList' || fn === 'glAccountRestore')) { glRun(fn, args, ok, no); return; }   /* (921) */
+  var r = google.script.run.withSuccessHandler(ok).withFailureHandler(no);
   r[fn].apply(r, [window.authToken].concat(args));
 }
 function snapEntryDlg_(id) {
@@ -36763,13 +36769,15 @@ function snapAccRestore_(delId, btn) {
   _snapRun_('glAccountRestore', [delId, true], function (P) {
     if (!P.ok) { _showPopup('لا يمكن استعادة هذا الحساب:\n• ' + (P.conflicts || []).join('\n• '), 'error'); return; }
     askConfirm_('↩️ استعادة الحساب ' + P.code + ' — ' + P.name + ' بنفس كوده، و' + P.entries + ' قيداً (' + P.lines + ' سطراً) بنفس أرقامها' + (P.moved ? '، وإعادة ' + P.moved + ' سطراً افتتاحياً لحسابه' : '') +
-      (P.voidRules ? '، وإزالة ' + P.voidRules + ' قاعدة إلغاء أضافها الحذف' : '') + (P.movedMissing && P.movedMissing.length ? '\n⚠️ أسطر افتتاحية تغيّرت منذ الحذف ولن تُعاد: ' + P.movedMissing.join('، ') : '') + '؟\nتؤخذ نقطة استعادة قبلها.', function () {
+      (P.voidRules ? '، وإزالة ' + P.voidRules + ' قاعدة إلغاء أضافها الحذف' : '') + (P.movedMissing && P.movedMissing.length ? '\n⚠️ أسطر افتتاحية تغيّرت منذ الحذف ولن تُعاد: ' + P.movedMissing.join('، ') : '') + '؟' + (ACCRES921_ ? '' : '\nتؤخذ نقطة استعادة قبلها.'), function () {
       btn.disabled = true; btn.textContent = '⏳';
       _snapRun_('glAccountRestore', [delId, false], function (R) {
+        if (R && R.conflicts && R.conflicts.length) { btn.disabled = false; btn.textContent = '↩️ استعادة'; _showPopup('لا يمكن استعادة هذا الحساب:\n• ' + R.conflicts.join('\n• '), 'error'); return; }
+        if (!R || !R.code) { _showPopup('✅ استُعيد الحساب ' + P.code + ' — ' + P.name + ' من المحاولة السابقة', 'success'); try { glAfterChange(); } catch (e1) {} snapAccDelLoad_(); return; }
         _showPopup('✅ استُعيد الحساب ' + R.code + ' — ' + R.name + '\nالقيود: ' + R.entries + ' (' + R.lines + ' سطراً)' + (R.moved ? '\nأسطر افتتاحية أُعيدت: ' + R.moved : ''), 'success');
         try { glAfterChange(); } catch (e0) {}
         snapAccDelLoad_();
-      });
+      }, null, function () { btn.disabled = false; btn.textContent = '↩️ استعادة'; });
     }, { title: 'استعادة حساب محذوف', danger: false, yesLabel: 'نعم، استعِد' });
   });
 }
@@ -92665,10 +92673,10 @@ function tx9SubHtml_(K) {
   var S0 = TX9_SK_[K]; if (tx9Off_(S0.off) || !hasPermission('admin') || (K === 'pay' ? !tx8Decl_(TXP.ym) : !(((TX9.v[tx9VK_()] || {}).j || {}).at))) return ''; tx9SubLoad_(K); var E = einvE_, k = tx9VK_(), q = k + '|' + K, j = (TX9.si[q] || {}).j, l = j && j.last, S = TX9.sb && TX9.sb.k === q ? TX9.sb : null, R = TX9.sr[q]; if (!j || !j.on && !l) return '';
   var b = (j.block || []).filter(function (x) { return !(S && x === 'busy'); }), msg = '', st0 = l ? String(l.stop || '').split(':')[0] : '', wm = !S && l && l.state === 'not_sent' && l.msgs && /^submit_(warn|errs)$/.test(st0) ? l.msgs : null;
   if (S) msg = '⏳ ' + E(S.m); else if (l) { var by = ' · ' + E(l.by || '') + ' · <span dir="ltr">' + E(tx9At_(l.at)) + '</span>';
-    msg = l.state === 'submitted' ? '✅ تم تقديم الإقرار' + (l.filed_at ? ' بتاريخ <span dir="ltr">' + E(l.filed_at) + '</span>' : '') + (l.no ? ' · رقم النموذج <b dir="ltr">' + E(l.no) + '</b>' : l.no4 ? ' · رقم النموذج ينتهي بـ <span dir="ltr">' + E(l.no4) + '</span>' : '') + by : l.state === 'unknown' ? '⛔ <b>نتيجة آخر محاولة غير معروفة</b> — افتح ' + S0.site + ' وتأكد من حالة الإقرار. لن تُتاح محاولة أخرى إلا بعد قراءتين للموقع من هنا تُظهران الإقرار «مسودة»' + (l.read_from ? '، تبدأ كل منهما بعد <span dir="ltr">' + E(tx9At_(l.read_from)) + '</span>' : '') + ' (تم ' + (Number(l.reads) || 0) + ' من 2)' + (l.read ? '. آخر قراءة: ' + E(TX9_RD_[l.read.m] || l.read.m) + (l.read.st ? ' (<span dir="ltr">' + E(l.read.st) + '</span>)' : '') : '') + '. ويمكنك إغلاقها يدوياً بعد مراجعة الموقع بنفسك' + by : l.state === 'not_sent' ? 'آخر محاولة: لم يُقدَّم شيء' + (R && R.m ? ' — ' + E(R.m) : l.stop ? ' — ' + E(TX9_ST_[st0] || einvVjErr_(l.stop)) : '') + by : '⏳ محاولة قيد التنفيذ (المهمة #' + E(l.job) + ')' + by; if (l.closed) msg += '<br>أُغلقت يدوياً: ' + (l.state === 'submitted' ? '«تم التقديم»' : '«لم يُقدَّم»') + ' · ' + E(l.closed.by) + ' · <span dir="ltr">' + E(tx9At_(l.closed.at)) + '</span> · السبب: ' + E(l.closed.why) + ' <a href="#" id="tx9Fx' + S0.id + '" onclick="tx9Close_(\'' + K + '\');return false">تصحيح إغلاق خاطئ</a>'; }
+    msg = l.state === 'submitted' ? '✅ تم تقديم الإقرار' + (l.filed_at ? ' بتاريخ <span dir="ltr">' + E(l.filed_at) + '</span>' : '') + (l.no ? ' · رقم النموذج <b dir="ltr">' + E(l.no) + '</b>' : l.no4 ? ' · رقم النموذج ينتهي بـ <span dir="ltr">' + E(l.no4) + '</span>' : '') + by : l.state === 'unknown' ? '⛔ <b>نتيجة آخر محاولة غير معروفة</b> — افتح ' + S0.site + ' وتأكد من حالة الإقرار. ' + (l.easy ? 'اضغط «قراءة الموقع»: إذا ظهر الإقرار «مسودة» تُتاح محاولة جديدة مباشرة' : 'لن تُتاح محاولة أخرى إلا بعد قراءتين للموقع من هنا تُظهران الإقرار «مسودة»') + (l.read_from ? '، تبدأ كل منهما بعد <span dir="ltr">' + E(tx9At_(l.read_from)) + '</span>' : '') + (l.easy ? '' : ' (تم ' + (Number(l.reads) || 0) + ' من 2)') + (l.read ? '. آخر قراءة: ' + E(TX9_RD_[l.read.m] || l.read.m) + (l.read.st ? ' (<span dir="ltr">' + E(l.read.st) + '</span>)' : '') : '') + '. ويمكنك إغلاقها يدوياً بعد مراجعة الموقع بنفسك' + by : l.state === 'not_sent' ? 'آخر محاولة: لم يُقدَّم شيء' + (R && R.m ? ' — ' + E(R.m) : l.stop ? ' — ' + E(TX9_ST_[st0] || einvVjErr_(l.stop)) : '') + by : '⏳ محاولة قيد التنفيذ (المهمة #' + E(l.job) + ')' + by; if (l.closed) msg += '<br>أُغلقت يدوياً: ' + (l.state === 'submitted' ? '«تم التقديم»' : '«لم يُقدَّم»') + ' · ' + E(l.closed.by) + ' · <span dir="ltr">' + E(tx9At_(l.closed.at)) + '</span> · السبب: ' + E(l.closed.why) + ' <a href="#" id="tx9Fx' + S0.id + '" onclick="tx9Close_(\'' + K + '\');return false">تصحيح إغلاق خاطئ</a>'; }
   var sub = l && l.state === 'submitted', unk = l && l.state === 'unknown', f = j.figs || {}, n = !j.figs ? '—' : K === 'pay' ? f.n + ' موظف' : (f.s || {}).rows + ' صف مبيعات و' + (f.p || {}).rows + ' صف مشتريات';
   return '<div class="tx9-s fin' + (sub ? ' ok' : unk ? ' bd' : wm ? ' wr' : '') + '" id="tx9Sub' + S0.id + '"><i>' + (S0.id === 'V' && txpLy_() && txp2On_() ? 4 : 3) + '</i><div><b>التقديم النهائي — للمدير فقط</b><small>' + (msg ? '<span id="tx9SubSt' + S0.id + '">' + msg + '</span><br>' : '') + (b.length && !sub ? '⛔ ' + b.map(function (x) { return E((TX9_SB_[x] || x) + (x === 'off' ? ' (' + S0.sw + ')' : '')); }).join(' · ') : sub ? '' : 'خطوة قانونية لا رجوع فيها، منفصلة عن حفظ المسودة. المسودة المُعتمدة: ' + E(n) + (j.draft_at ? ' · <span dir="ltr">' + E(tx9At_(j.draft_at)) + '</span>' : '')) + '</small>' + (wm ? '<details class="tx9-md"><summary>رسائل الموقع في آخر محاولة (' + E(wm.n) + ')</summary>' + tx9Msgs_(wm) + '</details>' : '') + '</div>' +
-    (sub ? j.receipt ? '<span class="t8-c ok">📎 الإيصال محفوظ</span>' : '<button type="button" class="btn btn-sm btn-outline-secondary" id="tx9Rc' + S0.id + '" onclick="tx9Rcpt_(\'' + K + '\')">📎 حفظ الإيصال الرسمي</button>' : unk ? '<button type="button" class="btn btn-sm btn-outline-danger" id="tx9Rd' + S0.id + '" onclick="txpExplore_(false)">🔍 قراءة الموقع</button><button type="button" class="btn btn-sm btn-outline-secondary" id="tx9Cl' + S0.id + '" onclick="tx9Close_(\'' + K + '\')">إغلاق المحاولة يدوياً…</button>' : '<button type="button" class="btn btn-sm btn-outline-danger" id="tx9SubGo' + S0.id + '" onclick="tx9SubDlg_(\'' + K + '\')"' + (b.length || S || TX9.sb || (K === 'pay' ? TXP.busy || TXP.dirty : EIVJ.busy) ? ' disabled' : '') + '>🏛 تقديم الإقرار…</button>') + '</div>';
+    (sub ? j.receipt ? '<span class="t8-c ok">📎 الإيصال محفوظ</span>' : '<button type="button" class="btn btn-sm btn-outline-secondary" id="tx9Rc' + S0.id + '" onclick="tx9Rcpt_(\'' + K + '\')">📎 حفظ الإيصال الرسمي</button>' : unk ? '<button type="button" class="btn btn-sm btn-outline-danger" id="tx9Rd' + S0.id + '" onclick="txpExplore_(false)">🔍 قراءة الموقع</button><button type="button" class="btn btn-sm btn-outline-secondary" id="tx9Cl' + S0.id + '" onclick="tx9Close_(\'' + K + '\')">' + (l.easy ? 'راجعت الموقع بنفسي…' : 'إغلاق المحاولة يدوياً…') + '</button>' : '<button type="button" class="btn btn-sm btn-outline-danger" id="tx9SubGo' + S0.id + '" onclick="tx9SubDlg_(\'' + K + '\')"' + (b.length || S || TX9.sb || (K === 'pay' ? TXP.busy || TXP.dirty : EIVJ.busy) ? ' disabled' : '') + '>🏛 تقديم الإقرار…</button>') + '</div>';
 }
 function tx9Rcpt_(K) {   // المستند الرسمي بالمهام الموجودة (قراءة فقط): U001 من مستندات المنظومة · نموذج 10 من «الإقرارات المقدّمة» (PDF)
   if (K === 'pay') return txpFiledDoc_('U001', TXP.ym.slice(5, 7) + TXP.ym.slice(2, 4), tx9My_(TXP.ym)); var rin = TXP.co;
@@ -92697,13 +92705,13 @@ function tx9SubDlg_(K) {
 }
 function tx9Close_(K) {   // المدير راجع الموقع بنفسه ⇒ يقفل «غير معروفة» بسبب مكتوب، أو يصحّح قفل غلط (ترجع غير معروفة) — من غير أي طلب للموقع
   var S0 = TX9_SK_[K], k = tx9VK_(), q = k + '|' + K, ym = TXP.ym, rin = TXP.co, p = tx9SubLoad_(K, true); if (!p) return; p.then(function () {
-    var l = ((TX9.si[q] || {}).j || {}).last || {}, fx = !!l.closed, m = l.read && l.read.m; if (tx9VK_() !== k || TXP.tab !== S0.tab) return; if (!fx && l.state !== 'unknown') return _showPopup(TX9_SB_.state, 'error'); var a = { to: fx ? 'unknown' : '', ty: '', why: '', ov: '' };
+    var l = ((TX9.si[q] || {}).j || {}).last || {}, fx = !!l.closed, ez = !!l.easy && !fx, m = l.read && l.read.m;   /* (919) ق.م: اختيار واحد بس من غير سبب ولا شهر */ if (tx9VK_() !== k || TXP.tab !== S0.tab) return; if (!fx && l.state !== 'unknown') return _showPopup(TX9_SB_.state, 'error'); var a = { to: fx ? 'unknown' : '', ty: '', why: '', ov: '' };
     var o = tx9Dlg_(fx ? 'تصحيح إغلاق خاطئ' : 'إغلاق المحاولة يدوياً', tx9Kv_([['الشركة', tx8CoNm_()], ['الشهر', tx9My_(ym)], ['آخر قراءة للموقع', m ? TX9_RD_[m] || m : fx ? '—' : 'لا توجد']]) + (fx ? '<div class="tx9-w">تعود المحاولة إلى «غير معروفة»، وتعود حالة الإقرار كما كانت قبل الإغلاق، ويُمنع أي تقديم جديد حتى تُحسم.</div>' :
       '<div class="tx9-w bd"><b>افتح ' + S0.site + ' وراجع حالة هذا الشهر بنفسك أولاً.</b> إغلاقها «لم يُقدَّم» يسمح بمحاولة تقديم جديدة، والخطأ هنا قد يؤدي إلى تقديم الإقرار مرتين.</div><div class="tx9-cl"><label><input type="radio" name="tx9To" value="submitted"> الإقرار مقدَّم على الموقع</label><label><input type="radio" name="tx9To" value="not_sent"> الإقرار غير مقدَّم، وما زال مسودة على الموقع</label></div><label class="tx9-w tx9-ov" id="tx9Ov" style="display:none"><input type="checkbox"> <span>اختيارك يخالف آخر قراءة للموقع (' + einvE_(TX9_RD_[m] || '') + '). أؤكد أنني راجعت الموقع بعدها.</span></label>') +
-      '<label class="tx9-ty wy"><span>السبب — ماذا رأيت على الموقع؟</span><textarea id="tx9Why" rows="2" maxlength="500"></textarea></label><label class="tx9-ty"><span>اكتب شهر الإقرار (شهر/سنة) للتأكيد</span><input id="tx9Ty" dir="ltr" inputmode="numeric" autocomplete="off" maxlength="9" placeholder="MM/YYYY"></label>', fx ? 'إعادة إلى «غير معروفة»' : 'إغلاق المحاولة', function () {
+      (ez ? '<div style="display:none">' : '<div>') + '<label class="tx9-ty wy"><span>السبب — ماذا رأيت على الموقع؟</span><textarea id="tx9Why" rows="2" maxlength="500"></textarea></label><label class="tx9-ty"><span>اكتب شهر الإقرار (شهر/سنة) للتأكيد</span><input id="tx9Ty" dir="ltr" inputmode="numeric" autocomplete="off" maxlength="9" placeholder="MM/YYYY"></label></div>', fx ? 'إعادة إلى «غير معروفة»' : ez ? 'تأكيد' : 'إغلاق المحاولة', function () {
         einvRpc_('pay_submit_close_u', { p: Object.assign({ rin: rin, ym: ym, form: K === 'pay' ? 'U001' : 'VTF1', to: a.to, why: a.why, typed: a.ty }, a.ov ? { over: a.ov } : {}) }).then(function (j) { var ok = j && j.ok; delete TX9.si[q]; delete TX9.sr[q]; delete TXP.list[rin]; if (tx9VK_() === k) { tx9SubLoad_(K, true); if (TXP.tab === S0.tab) S0.dr(); } _showPopup(ok ? 'سُجّل الإجراء باسمك' : 'لم يُسجَّل: ' + tx9SbErr_(j), ok ? 'success' : 'error'); }).catch(function () { _showPopup('تعذّر الاتصال — راجع الحالة هنا قبل إعادة المحاولة', 'error'); }); }, true), $ = function (s) { return o.querySelector(s); }, ov = $('#tx9Ov');
     var up = function (e) { var r = $('[name=tx9To]:checked'), cf; if (r) a.to = r.value; cf = a.to === 'submitted' && m === 'draft' || a.to === 'not_sent' && m === 'other'; if (ov) { ov.style.display = cf ? '' : 'none'; if (!cf) ov.querySelector('input').checked = false; } a.ov = cf && ov.querySelector('input').checked ? m : ''; a.ty = tx9TyIn_($('#tx9Ty'), e && e.target && e.target.id === 'tx9Ty' ? e : null); a.why = $('#tx9Why').value.replace(/\s+/g, ' ').trim();
-      $('#tx9Yes').disabled = !a.to || a.why.length < 10 || (a.why.match(/[A-Za-zء-ي]/g) || []).length < 5 || a.ty !== tx9My_(ym) || cf && !a.ov; }; [].forEach.call(o.querySelectorAll('input, textarea'), function (x) { x.oninput = x.onchange = up; });
+      $('#tx9Yes').disabled = !a.to || !ez && (a.why.length < 10 || (a.why.match(/[A-Za-zء-ي]/g) || []).length < 5 || a.ty !== tx9My_(ym)) || cf && !a.ov; }; [].forEach.call(o.querySelectorAll('input, textarea'), function (x) { x.oninput = x.onchange = up; });
   });
 }
 function tx9SubGo_(K, k, rin, ym, ty, g, ack) {
@@ -92715,7 +92723,7 @@ function tx9SubGo_(K, k, rin, ym, ty, g, ack) {
       try { if (localStorage.getItem('v998_off_substrip') !== '1') tx8Track_({ id: j.id, kind: K === 'pay' ? 'pay' : 'vat', sub: 1, rin: rin, ym: ym, nm: cn }); } catch (e9) { }
       var t0 = Date.now(), go = function () { if (Date.now() - t0 > 25 * 60000) return end('انتهت مهلة المتابعة — راجع الحالة هنا وعلى الموقع قبل أي محاولة أخرى', true);
         einvRpc_('vat_job_get', { p_id: j.id }).then(function (x) { if (x && x.ok && /^(done|failed)$/.test(x.status)) { TX9.sr[q] = { m: String((x.stop === 'submit_rows' && /م ([\d،]+…?)/.test(x.summary || '') ? TX9_ST_.submit_rows + ' — المسلسلات: ' + RegExp.$1 : '') || TX9_ST_[String(x.stop || '').split(':')[0]] || x.summary || einvVjErr_(x.stop) || '').slice(0, 300) }; TX9.sb = null; delete TXP.list[rin]; delete TX9.si[q]; return (tx9VK_() === k ? Promise.resolve(tx9SubLoad_(K, true)) : einvRpc_(S0.info, { p: { rin: rin, ym: ym } }).then(function (z) { TX9.si[q] = { j: z && z.ok ? z : null, at: Date.now() }; })).then(function () { var l = ((TX9.si[q] || {}).j || {}).last || {}; dr();
-            _showPopup(l.state === 'submitted' ? '✅ تم تقديم ' + S0.nm + ' عن ' + tx9My_(ym) : l.state === 'not_sent' ? 'لم يُقدَّم الإقرار: ' + TX9.sr[q].m : 'نتيجة التقديم غير معروفة — افتح ' + S0.site + ' وتأكد من حالة الإقرار قبل أي إجراء. لن تُتاح محاولة أخرى قبل قراءة الموقع', l.state === 'submitted' ? 'success' : l.state === 'not_sent' ? 'warning' : 'error'); if (l.state === 'submitted' && tx9VK_() === k) tx9Rcpt_(K); }); }
+            _showPopup(l.state === 'submitted' ? '✅ تم تقديم ' + S0.nm + ' عن ' + tx9My_(ym) : l.state === 'not_sent' ? 'لم يُقدَّم الإقرار: ' + TX9.sr[q].m : 'نتيجة التقديم غير معروفة — افتح ' + S0.site + ' وتأكد من حالة الإقرار قبل أي إجراء. ' + (l.easy ? 'اضغط «قراءة الموقع» لإتاحة محاولة جديدة' : 'لن تُتاح محاولة أخرى قبل قراءة الموقع'), l.state === 'submitted' ? 'success' : l.state === 'not_sent' ? 'warning' : 'error'); if (l.state === 'submitted' && tx9VK_() === k) tx9Rcpt_(K); }); }
           if (x && x.ok && TX9.sb) { var m = x.status === 'running' ? 'المهمة #' + j.id + ' تعمل على الموقع…' : 'المهمة #' + j.id + ' في الطابور…'; if (TX9.sb.m !== m) { TX9.sb.m = m; dr(); } } setTimeout(go, TX9.ms || 4000); }).catch(function () { setTimeout(go, 8000); }); };
       setTimeout(go, TX9.ms || 3000);
     });
@@ -93029,6 +93037,18 @@ try { if (localStorage.getItem('v920_off_glrowdel') !== '1') GL_PGW_.glRowDelete
 /* 🔗 V4.920 · الدفعة أ2 (731): اعتماد/ربط أسماء الحجوزات (glHbApproveNew) بالقاعدة — rw2_glhbapprovenew (للمدير، نفس الحسابات الجديدة وصفوف الخريطة).
    0A000 (p2.hb_approve_pg موقوف / الدليل لسه بالشيت) ⇒ Apps Script. الإيقاف: localStorage v920_off_hbapprove = '1' */
 try { if (localStorage.getItem('v920_off_hbapprove') !== '1') GL_PGW_.glHbApproveNew = 1; } catch (eHa) { GL_PGW_.glHbApproveNew = 1; }
+/* 🗂️ (920) حذف حساب من الدليل مع قيوده بالقاعدة — rw2_glaccountdelete بمعاملة واحدة (يا كله يا ولا حاجة)، والمعاينة من نفس الخطة (rx2_glaccountdeletepreview) ⇒ البصمة بتتحسب في مكان واحد.
+   0A000 (p2.acc_del_pg موقوف / الملف مش متطبّق / جدول لسه بالشيت) ⇒ المسار القديم. الإيقاف: localStorage v1000_off_accdel = '1' */
+if (!(function () { try { return localStorage.getItem('v1000_off_accdel') === '1'; } catch (eAd) { return false; } })()) {
+  GL_PGW_.glAccountDelete = 1;
+  GL_SUPA_.glAccountDeletePreview = { rpc: 'rx_call2', aux: 0, body: function (a) { return { p_fn: 'glAccountDeletePreview', p_args: [null].concat(a || []) }; }, out: function (r) { return r && r.d; } };
+}
+/* ↩️ (921) استعادة حساب محذوف وقائمة المحذوف بالقاعدة — rw2_glaccountrestore بمعاملة واحدة، والمعاينة نفس النداء بـ dry (rx2_glaccdeletedlist للقائمة). 0A000 ⇒ المسار القديم. الإيقاف: localStorage v1000_off_accres = '1' */
+var ACCRES921_ = !(function () { try { return localStorage.getItem('v1000_off_accres') === '1'; } catch (eAr) { return false; } })();
+if (ACCRES921_) {
+  GL_PGW_.glAccountRestore = 1;
+  GL_SUPA_.glAccDeletedList = { rpc: 'rx_call2', aux: 0, body: function (a) { return { p_fn: 'glAccDeletedList', p_args: [null].concat(a || []) }; }, out: function (r) { return r && r.d; } };
+}
 /* 📗 (897) إعدادات شيتات جوجل وموصلاتها من القاعدة مباشرة (من غير مشروع Apps Script المركزي):
    rw2_glcustsheet* / rw2_glcs* عن طريق rw_call · الموصل: cs_conn_spec_u (وصف) ⇒ glCsConnRender (نص من غير أسرار، نفس كود Accounts.gs في المتصفح/edge) ⇒ cs_conn_keys_u (مفاتيح جديدة).
    المفتاح السري بيتركّب في النص هنا في المتصفح بس: ما بيتبعتش لأي مكان ولا بيتسجّل. 0A000 / الملف مش متطبّق ⇒ المسار القديم. أخطاء العمل بتتعرض زي ما هي.
@@ -96325,6 +96345,8 @@ var KSW_DB_ = [
   ['cs_gap', 'google', '899', 'تنبيه المدير إذا وُجد شيت تلقائي لا يزامنه محرك قاعدة البيانات', 'يُشغَّل مع إيقاف مشغّل glCustSheetCron · موقوف (الافتراضي) ⇒ بلا تنبيه'],
   ['rd_alertctr', 'google', '896', 'مركز التنبيهات من قاعدة البيانات', 'موقوف ⇒ يُقرأ من المسار السابق'],
   ['rd_hbprofiles', 'google', '896', 'بيانات حسابات الحجوزات من قاعدة البيانات', 'موقوف ⇒ تُقرأ من المسار السابق'],
+  ['acc_res_pg', 'google', '921', 'استعادة الحسابات المحذوفة وقائمتها من قاعدة البيانات', 'موقوف ⇒ تُنفَّذ الاستعادة من المسار القديم (Apps Script)'],
+  ['acc_del_pg', 'google', '920', 'حذف حساب من الدليل مع قيوده من قاعدة البيانات', 'موقوف ⇒ يُنفَّذ الحذف من المسار القديم (Apps Script)'],
   ['cs_set_pg', 'google', '897', 'إعدادات شيتات جوجل من قاعدة البيانات', 'موقوف ⇒ تُحفظ إعدادات الشيتات من المسار القديم (Apps Script)'],
   ['cs_conn_pg', 'google', '897', 'إنشاء موصلات الشيتات من قاعدة البيانات', 'موقوف ⇒ يُنشأ الموصل من المسار القديم (Apps Script)'],
   ['cs_conn_writer', 'google', '897', 'الموصل هو كاتب شيت الحجوزات (للأوراق المحوَّلة فقط)', 'موقوف ⇒ تعود الكتابة في كل الأوراق إلى Apps Script، وإعادة تشغيله لا تُرجع الموصل كاتباً إلا بتحويل جديد'],
@@ -96623,7 +96645,7 @@ var KSW_DEV_ = [
   ['v808_off_walcard', 'masar', '', 'بطاقات المحفظة'], ['v811_off_kv', 'masar', '', 'عمود حالة التأشيرة في الكشف'], ['v811_off_pplnf', 'masar', '', 'معتمرون غير موجودين في البرنامج'],
   ['v811_off_reg', 'masar', '', 'بيانات مسار في شاشة التسجيل'],
   ['cs_local_off', 'acc', 'V4.699', 'معاينة شيت العهدة بالمتصفح'], ['gl_idb_off', 'acc', 'V4.738', 'ذاكرة القيود على الجهاز (IndexedDB)'],
-  ['v738_off_coa_move_pg', 'acc', '', 'نقل حساب في الدليل (القاعدة)'], ['v748_off_cdmirror', 'acc', '', 'العهد: قسم المرآة (إخفاء فقط)'], ['v748_off_csfix_ui', 'acc', '', 'شاشة إصلاح الشيتات'],
+  ['v738_off_coa_move_pg', 'acc', '', 'نقل حساب في الدليل (القاعدة)'], ['v1000_off_accdel', 'acc', '', 'حذف حساب مع قيوده (القاعدة)'], ['v1000_off_accres', 'acc', '', 'استعادة حساب محذوف (القاعدة)'], ['v748_off_cdmirror', 'acc', '', 'العهد: قسم المرآة (إخفاء فقط)'], ['v748_off_csfix_ui', 'acc', '', 'شاشة إصلاح الشيتات'],
   ['v749_off_cdarr', 'acc', '', 'العهد: قسم الوصول (إخفاء فقط)'], ['v749_off_cdedit', 'acc', '', 'العهد: طلبات التعديل'], ['v749_off_cdpg', 'acc', '', 'العهد: مدة التعديل والمتواجدين'],
   ['v749_off_cdstmt', 'acc', '', 'العهد: كشف الطرف'], ['v750_off_cdattlink', 'acc', '', 'العهد: عدد المرفقات المشتركة'], ['v752_off_cdpa', 'acc', '', 'العهد: الطرف من الحسابات'],
   ['v753_off_csn', 'acc', '', 'توجيه شيتات العهد للمحرك الجديد (تشخيص)'], ['v756_off_cdone', 'acc', '', 'العهد: تجاوز مدة التعديل لأي مستخدم'], ['v757_off_cdsettings', 'acc', '', 'العهد: شاشة الإعدادات الجديدة'],
@@ -103828,10 +103850,11 @@ function glAccDelDraw_(P) {
 function glAccDelGo_(code, sig, n, btn) {
   var t = ((document.getElementById('glAdConf') || {}).value || '').trim();
   if (!t) { _showPopup('اكتب كود الحساب أو اسمه للتأكيد', 'warning'); return; }
-  askConfirm_('تأكيد أخير: حذف الحساب ' + glAccLabel(code) + (n ? ' و' + n + ' قيداً بكل أطرافها نهائياً' : '') + '؟\nتُحفظ نسخة كاملة من كل صف محذوف بشيت «GL_Deleted» للاستعادة اليدوية.', function () {
+  askConfirm_('تأكيد أخير: حذف الحساب ' + glAccLabel(code) + (n ? ' و' + n + ' قيداً بكل أطرافها نهائياً' : '') + '؟\nتُحفظ نسخة كاملة من كل صف محذوف بقائمة «الحسابات المحذوفة» للاستعادة.', function () {
     btn.disabled = true;
     glRun('glAccountDelete', [code, t, sig], function (res) {
       glDlgClose();
+      if (!res || !res.delId) { _showPopup('🗑️ حُذف الحساب ' + glAccLabel(code) + ' من المحاولة السابقة.\nرقم عملية الحذف وتفاصيلها (وزر الاستعادة) بقائمة: سجل التعديلات ← ⏪ التراجع الزمني ← 🗂️ الحسابات المحذوفة', 'success', 'حذف حساب'); glRefreshData(function () { glTab('coa'); }); return; }
       _showPopup('🗑️ حُذف الحساب ' + res.code + ' — ' + res.name + '\n↩️ للاستعادة: سجل التعديلات ← ⏪ التراجع الزمني ← 🗂️ الحسابات المحذوفة' + (res.deleted ? '\nقيود محذوفة: ' + res.deleted + ' (' + res.lines + ' سطراً)' : '') + (res.reassigned ? '\nقيود افتتاحية حُوِّل سطره فيها لـ34: ' + res.reassigned : '') + '\nرقم عملية الحذف (للاستعادة): ' + res.delId, 'success', 'حذف حساب');
       try { glApplyDelta_(res); } catch (e) {}
       glRefreshData(function () { glTab('coa'); });

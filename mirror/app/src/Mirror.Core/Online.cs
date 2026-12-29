@@ -22,6 +22,8 @@ public sealed class OnlineMonitor : IDisposable
     public DateTime LastCheck { get; private set; }
     /// <summary>بيتنادى لما الحالة تتغيّر (مش بس Online) — للشريط.</summary>
     public Action<NetState>? StateChanged { get; set; }
+    /// <summary>(0.4.5) الحالة كلها في مكان واحد: برنامج ويندوز كان بينقل Online بس من غير Net ⇒ عامل البنوك وتنزيل المرفقات كانوا مستنيين «متصل» للأبد.</summary>
+    public void Fill(GatewayState s) { s.Online = Online; s.Net = State; s.NetWhy = Why; }
     public OnlineMonitor(MirrorConfig cfg, Action<bool>? changed = null) { _cfg = cfg; _changed = changed; }
     public void Start(int everySec = 30) { _loop ??= Task.Run(async () => { while (!_cts.IsCancellationRequested) { await CheckAsync(); try { await Task.Delay(TimeSpan.FromSeconds(everySec), _cts.Token); } catch { } } }); }
 

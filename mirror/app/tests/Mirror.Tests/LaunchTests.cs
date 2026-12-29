@@ -11,6 +11,21 @@ public class LaunchArgsTests
     [Fact]
     public void NullArgsIsSettings() => Assert.Equal(LaunchMode.Settings, LaunchArgs.Parse(null));
     [Fact]
+    public void ConfiguredDeviceAlwaysOpensTheAppAndUpdateKeepsBackground()
+    {
+        Assert.Equal(LaunchMode.App, LaunchArgs.Effective(LaunchMode.Settings, true)); Assert.Equal(LaunchMode.Settings, LaunchArgs.Effective(LaunchMode.Settings, false)); Assert.Equal(LaunchMode.Tray, LaunchArgs.Effective(LaunchMode.Tray, true));
+        Assert.Equal(LaunchMode.Tray, LaunchArgs.Parse(new[] { LaunchArgs.Relaunch(false), AppUpdater.AfterSwitch, "5" })); Assert.Equal(LaunchMode.App, LaunchArgs.Parse(new[] { LaunchArgs.Relaunch(true) }));
+    }
+    /// <summary>برنامج ويندوز ما بيتبنيش على لينكس ⇒ فحص نصي: الحالة كاملة (Net) بتوصل للبوابة، واللوحة ما بتتفتحش من بره من غير دخول.</summary>
+    [Fact]
+    public void WindowsAppPassesFullNetStateAndLocksEveryWindow()
+    {
+        var d = AppContext.BaseDirectory; while (d != null && !File.Exists(Path.Combine(d, "src", "Mirror.App", "Program.cs"))) d = Path.GetDirectoryName(d);
+        var s = File.ReadAllText(Path.Combine(d!, "src", "Mirror.App", "Program.cs"));
+        Assert.Contains("GatewayState State() { _online.Fill(_state);", s); Assert.Contains("AddScriptToExecuteOnDocumentCreatedAsync(PanelGate.LockJs)", s); Assert.Contains("Program.ShowEvent, ShowSafe)", s);
+        var st = new GatewayState(); using var m = new OnlineMonitor(new MirrorConfig()); m.Fill(st); Assert.Equal(m.State, st.Net); Assert.Equal(m.Online, st.Online);
+    }
+    [Fact]
     public void AppModeNeedsFirstRunAndCloud()
     {
         var c = new MirrorConfig();

@@ -44,7 +44,9 @@ static class Program
             string? problem; try { var sec = LocalSecrets.LoadOrCreate(Path.Combine(cfg.BaseDir, "secrets.dat"), new Dpapi(), _ => { }); problem = LaunchArgs.SetupProblem(cfg, CloudSync.Configured(cfg, sec)); } catch (Exception e) { problem = LaunchArgs.SetupProblem(cfg, false) + "\n\n(" + e.Message + ")"; }
             if (problem != null) { MessageBox.Show(problem, Theme.Name, MessageBoxButtons.OK, MessageBoxIcon.Information, MessageBoxDefaultButton.Button1, MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign); mode = LaunchMode.Settings; quiet = false; }
         }
-        Application.Run(new MainForm(cfg, quiet, mode == LaunchMode.App, afterUpdate: AppUpdater.WaitPid(args) > 0));   // (0.4.1) أول فتح بعد التحديث ⇒ إشعار «اتحدّث البرنامج إلى …»
+        // (0.4.5) جهاز متجهّز ⇒ أي فتح بيروح لنافذة البرنامج بكلمة السر، ولوحة النسخة بتظهر لوحدها بس لو الخدمات ما قامتش
+        bool bare = false; if (mode == LaunchMode.Settings) { bool ready = false; try { ready = LaunchArgs.SetupProblem(cfg, CloudSync.Configured(cfg, LocalSecrets.LoadOrCreate(Path.Combine(cfg.BaseDir, "secrets.dat"), new Dpapi(), _ => { }))) == null; } catch { } if (LaunchArgs.Effective(mode, ready) != mode) { bare = quiet = true; mode = LaunchMode.App; } }
+        Application.Run(new MainForm(cfg, quiet, mode == LaunchMode.App, afterUpdate: AppUpdater.WaitPid(args) > 0, panelOnFail: bare));   // (0.4.1) أول فتح بعد التحديث ⇒ إشعار «اتحدّث البرنامج إلى …»
     }
 }
 
@@ -258,7 +260,7 @@ sealed class Card : Control
 /// <summary>النافذة الرئيسية: كروت (Postgres · PostgREST · البوابة · السحابة · آخر مزامنة · آخر نسخة) + أزرار + سجل — وبتشغّل/تقفل الخدمات.</summary>
 sealed class MainForm : Form, IMirrorHost
 {
-    readonly MirrorConfig _cfg; readonly LocalSecrets _sec; readonly NotifyIcon _tray; readonly bool _startHidden, _appMode; bool _quit, _shownOnce, _pendingApp; SplashForm? _splash;   // (0.3.4) _appMode: اتفتح من أيقونة «Smart Manager» ⇒ نافذة البرنامج بس
+    readonly MirrorConfig _cfg; readonly LocalSecrets _sec; readonly NotifyIcon _tray; readonly bool _startHidden, _appMode, _panelOnFail; bool _quit, _shownOnce, _pendingApp; SplashForm? _splash;   // (0.3.4) _appMode: اتفتح من أيقونة «Smart Manager» ⇒ نافذة البرنامج بس
     readonly Card _cPg = new("بيانات الجهاز"), _cPr = new("خدمة البيانات"), _cGw = new("شاشة البرنامج على الجهاز"), _cNet = new("البرنامج الأونلاين"), _cSync = new("آخر مزامنة"), _cBk = new("آخر نسخة يومية"), _cFl = new("المرفقات");
     readonly ListBox _log = new() { Dock = DockStyle.Fill, IntegralHeight = false, HorizontalScrollbar = true, BorderStyle = BorderStyle.None, BackColor = Theme.LogBg, ForeColor = Theme.Muted, Font = Theme.Log };
     readonly System.Windows.Forms.Timer _t = new() { Interval = 5000 };
@@ -268,9 +270,9 @@ sealed class MainForm : Form, IMirrorHost
     RenderEngine? _render; readonly bool _canRender = RenderEngine.Supported(); readonly object _rlk = new();   // (0.3.7) محرك التحويل المحلي (RenderEngine.cs) — بيتعمل عند أول طلب
     readonly UpdateWatch _uw; bool _uwStarted;   // (0.4.1) فحص نسخة ويندوز أحدث لوحده (AppUpdate.cs) — بيبدأ بعد ما الخدمات تقوم
 
-    public MainForm(MirrorConfig cfg, bool startHidden, bool appMode = false, bool afterUpdate = false)
+    public MainForm(MirrorConfig cfg, bool startHidden, bool appMode = false, bool afterUpdate = false, bool panelOnFail = false)
     {
-        _cfg = cfg; _startHidden = startHidden; _appMode = appMode; Theme.Rtl(this); int P(int v) => Theme.P(v);
+        _cfg = cfg; _startHidden = startHidden; _appMode = appMode; _panelOnFail = panelOnFail; Theme.Rtl(this); int P(int v) => Theme.P(v);
         Text = Theme.Name + " " + MirrorConfig.Version; ClientSize = Theme.Fit(900, 820); MinimumSize = new Size(Math.Min(P(760), Width), Math.Min(P(560), Height));
         _logPath = Path.Combine(cfg.BaseDir, "mirror.log");
         _sec = LocalSecrets.LoadOrCreate(Path.Combine(cfg.BaseDir, "secrets.dat"), new Dpapi(), Log);
@@ -282,7 +284,7 @@ sealed class MainForm : Form, IMirrorHost
         _online.StateChanged += st => { Log(OnlineMonitor.Text(st) + (_online.Why.Length > 0 ? " (" + _online.Why + ")" : "") + (st == NetState.Ok ? "" : cfg.OfflineWrites ? " · التسجيل متاح" : " · للعرض بس")); try { if (IsHandleCreated) BeginInvoke(new Action(Paint2)); } catch { } };
         WinPath.Warn = Log;
         if (cfg.FirstRunDone) WinReg.AutoStart(cfg.AutoStart);
-        Listen(ref _showEv, Program.ShowEvent, ShowMe); Listen(ref _appEv, Program.AppEvent, RequestApp);
+        Listen(ref _showEv, Program.ShowEvent, ShowSafe); Listen(ref _appEv, Program.AppEvent, RequestApp);
 
         var body = new Panel { Dock = DockStyle.Fill, Padding = new Padding(P(14), P(10), P(14), P(14)), BackColor = Theme.Bg };
         var grid = new TableLayoutPanel { Dock = DockStyle.Top, Height = P(4 * 112 + 6), ColumnCount = 2, RowCount = 4, BackColor = Theme.Bg, RightToLeft = RightToLeft.Yes };
@@ -324,7 +326,7 @@ sealed class MainForm : Form, IMirrorHost
         // (0.4.1) نسخة ويندوز أحدث: فحص بعد 30 ث من قيام الخدمات ثم كل 6 ساعات ⇒ نص الزر + بالون جنب الساعة مرة لكل رقم + شريط في الصفحة (local.js)؛ ولو «تحديث تلقائي عند الفتح» ⇒ نفس مسار الزر
         _uw = new UpdateWatch(cfg, _state, async ct => { using var up = new AppUpdater(AppContext.BaseDirectory, Log); return await up.LatestAsync(ct); }, Log) { AutoApply = async v => { var (ok, _, msg) = await AppUpdateAsync(true); if (!ok) Log("التحديث التلقائي: " + msg); } };
         _uw.Found += v => { try { if (IsHandleCreated) BeginInvoke(new Action(() => UpdateFound(v))); } catch { } };
-        _tray.BalloonTipClicked += (_, _) => { if (_state.UpdateNewer.Length > 0) ShowMe(); };
+        _tray.BalloonTipClicked += (_, _) => { if (_state.UpdateNewer.Length > 0) ShowSafe(); };
         if (_uw.AfterUpdate(afterUpdate) is { } nv) _tray.ShowBalloonTip(6000, Theme.Name, "اتحدّث البرنامج إلى " + nv + " ✓", ToolTipIcon.Info);
         _bUpd.Text = UpdBtnText;
         _verTimer.Tick += (_, _) => { if (_online.Online && _gw != null && _online.CloudVersion.Length > 0 && UpdateService.CompareVer(_online.CloudVersion, _gw.HtmlVersion()) > 0) _ = RunUpdateAsync("إصدار جديد " + _online.CloudVersion); }; _verTimer.Start();
@@ -340,7 +342,7 @@ sealed class MainForm : Form, IMirrorHost
         try { if (IsHandleCreated && InvokeRequired) BeginInvoke(new Action(Add)); else if (!IsDisposed) Add(); } catch { }
         try { var fi = new FileInfo(_logPath); if (fi.Exists && fi.Length > 2_000_000) File.Move(_logPath, _logPath + ".1", true); File.AppendAllText(_logPath, DateTime.Now.ToString("yyyy-MM-dd ") + line + Environment.NewLine); } catch { }
     }
-    GatewayState State() { _state.Online = _online.Online; _state.PgUp = _pg.Up; _state.PostgrestUp = _pr.Up; return _state; }
+    GatewayState State() { _online.Fill(_state); _state.PgUp = _pg.Up; _state.PostgrestUp = _pr.Up; return _state; }
 
     /// <summary>أول تشغيل: شاشة التجهيز. «بعدين» ⇒ البرنامج بيشتغل من غير سحابة وبتظهر تاني المرة الجاية. false = المستخدم اختار الخروج.</summary>
     bool FirstRun()
@@ -407,7 +409,7 @@ sealed class MainForm : Form, IMirrorHost
         {
             Interlocked.Exchange(ref _starting, 0); _bStart.Enabled = true; Paint2();
             // (0.3.4) حد مستني نافذة البرنامج (أيقونة سطح المكتب): قامت ⇒ تتفتح · ما قامتش في وضع --app ⇒ الرسالة اتعرضت (SetupFailed) وبنخرج — هنا في finally لأن فشل التشغيل بيرجع من نص الدالة
-            if (!again && _pendingApp && !_quit) { _pendingApp = false; CloseSplash(); if (_gw != null) OpenApp(); else if (_appMode) { Log("وضع التشغيل المباشر: الخدمات ما قامتش ⇒ خروج"); _quit = true; BeginInvoke(new Action(Close)); } }
+            if (!again && _pendingApp && !_quit) { _pendingApp = false; CloseSplash(); if (_gw != null) OpenApp(); else if (_panelOnFail) ShowMe(); else if (_appMode) { Log("وضع التشغيل المباشر: الخدمات ما قامتش ⇒ خروج"); _quit = true; BeginInvoke(new Action(Close)); } }
         }
         if (again && !_quit) { Npgsql.NpgsqlConnection.ClearAllPools(); await Task.Delay(2000); await StartServicesAsync(false); }
     }
@@ -576,6 +578,8 @@ sealed class MainForm : Form, IMirrorHost
         CloseSplash();
         if (_appWin == null || _appWin.IsDisposed) { _appWin = new AppWindow(_cfg, _online, () => _gw?.HasPapers == true, ShowMe, () => _state.UpdateNewer); _appWin.Show(); } else { if (_appWin.WindowState == FormWindowState.Minimized) _appWin.WindowState = FormWindowState.Maximized; _appWin.Activate(); }
     }
+    /// <summary>(0.4.5) طلب اللوحة من بره البرنامج: الخدمات شغالة ⇒ نافذة البرنامج بكلمة السر (والمدير يفتح اللوحة منها) · غير كده ⇒ اللوحة نفسها للإصلاح.</summary>
+    void ShowSafe() { if (_gw != null && _cfg.FirstRunDone) RequestApp(); else ShowMe(); }
     public void ShowMe() { _shownOnce = true; Show(); WindowState = FormWindowState.Normal; Activate(); }
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
@@ -624,12 +628,12 @@ sealed class MainForm : Form, IMirrorHost
                 if (!said) { said = true; Log("تحديث النسخة: مستنيين العملية الشغالة تخلص…"); } await Task.Delay(1000);
             }
             if (!got) { Interlocked.Exchange(ref _upg, 0); _uw.ClearPending(); if (_quit) return; Log("تحديث النسخة: العملية الشغالة طوّلت — اتأجّل"); _bUpd.Text = UpdBtnText; Theme.Ask(this, "البرنامج مشغول بعملية طويلة، والتحديث اتأجّل. جرّب تاني بعد شوية.", "تحديث النسخة", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
-            var exe = Path.Combine(AppContext.BaseDirectory, "SmartManagerMirror.exe"); bool panel = Visible; string? err;
+            var exe = Path.Combine(AppContext.BaseDirectory, "SmartManagerMirror.exe"); bool shown = Visible || _appWin is { IsDisposed: false }; string? err;
             try { Log("تحديث النسخة: بنقفل الخدمات ونبدّل لـ " + ver + "…"); try { _appWin?.Close(); } catch { } try { _render?.Dispose(); _render = null; } catch { } await StopServicesAsync(); await Task.Delay(800); err = await Task.Run(() => up.Swap()); }
             catch (Exception e) { err = e.Message; Log("تحديث النسخة: " + e.Message); }
             Interlocked.Exchange(ref _syncing, 0); Interlocked.Exchange(ref _starting, 0);
             if (err == null)
-                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe, (panel ? "" : LaunchArgs.AppSwitch + " ") + AppUpdater.AfterSwitch + " " + Environment.ProcessId) { WorkingDirectory = AppContext.BaseDirectory, UseShellExecute = false }); Log("تحديث النسخة: اتبدّلت ✓ — بنفتح " + ver); _quit = true; Close(); return; }
+                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe, LaunchArgs.Relaunch(shown) + " " + AppUpdater.AfterSwitch + " " + Environment.ProcessId) { WorkingDirectory = AppContext.BaseDirectory, UseShellExecute = false }); Log("تحديث النسخة: اتبدّلت ✓ — بنفتح " + ver); _quit = true; Close(); return; }
                 catch (Exception e) { err = "النسخة اتبدّلت لكن ما اتفتحتش لوحدها — افتح البرنامج من أيقونته. (" + e.Message + ")"; }
             Interlocked.Exchange(ref _upg, 0); _uw.ClearPending(); _bUpd.Text = UpdBtnText; await StartServicesAsync(); Theme.Ask(this, err, "تحديث النسخة", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
@@ -736,7 +740,8 @@ sealed class AppWindow : Form
             {
                 var env = await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(null, Path.Combine(cfg.BaseDir, "data", "webview2"));
                 await _web.EnsureCoreWebView2Async(env);
-                _web.CoreWebView2.Settings.IsStatusBarEnabled = false;
+                _web.CoreWebView2.Settings.IsStatusBarEnabled = false; _web.CoreWebView2.Settings.IsPasswordAutosaveEnabled = false;
+                await _web.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(PanelGate.LockJs);   // (0.4.5) كل فتح للنافذة ⇒ شاشة الدخول
                 _web.CoreWebView2.NavigationCompleted += (_, e) => { if (!e.IsSuccess && _onCloud) { if (!_online.Online) Navigate(false); else _ = _online.CheckAsync(); } else if (e.IsSuccess) _localTry = 0; else if (!_onCloud && _localTry < 5) { _localTry++; _ = RetryLocalAsync(); } };   // الصفحة ما فتحتش على السحابة ⇒ المحلي لو الحالة مش ok، وإلا نفحص فوراً (مش نستنى الـ30 ث)
                 Navigate();
             }
