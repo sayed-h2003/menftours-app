@@ -154,7 +154,7 @@ public sealed class RenderWorkerTests
         var dir = Path.Combine(Path.GetTempPath(), "rwg" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(dir); var html = Path.Combine(dir, "index_web.html"); await File.WriteAllTextAsync(html, "<title>x</title><script>var APP_VERSION = \"4.961\";</script>");
         var sec = LocalSecrets.LoadOrCreate(Path.Combine(dir, "s.dat"), new PlainFileProtector()); sec.MirrorUser = "mir"; sec.MirrorHash = new string('a', 64);
         var cfg = MirrorConfig.Load(Path.Combine(dir, "mirror.json")); cfg.Port = Free(); cfg.PostgrestPort = 1; cfg.AppHtmlPath = html; cfg.CloudUrl = "https://cloud.test"; cfg.CloudAnon = "anon-key";
-        Assert.False(cfg.CloudRender);
+        cfg.OpsBank = false; Assert.False(cfg.CloudRender);
         var c = new FakeCloud(); var h = new FakeHost { Reply = Pdf() }; var st = new GatewayState { Net = NetState.Ok, Online = true, PgUp = true, PostgrestUp = true }; var log = new List<string>();
         await using var gw = new Gateway(cfg, sec, () => st, log.Add, null, h, _ => Task.FromResult<bool?>(true), renderHandler: c); await gw.StartAsync();
         using var http = new HttpClient(new HttpClientHandler { UseProxy = false }); var me = "http://127.0.0.1:" + cfg.Port;

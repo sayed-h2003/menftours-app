@@ -7,7 +7,7 @@ namespace Mirror;
 
 public sealed class MirrorConfig
 {
-    public const string Version = "0.4.3";
+    public const string Version = "0.4.4";
     public int Port { get; set; } = 18766;                         // البوابة المحلية (الواجهة بتفتح http://127.0.0.1:18766)
     public int PgPort { get; set; } = 5433;                        // Postgres المحمول
     public int PostgrestPort { get; set; } = 3001;                 // PostgREST المحلي
@@ -44,6 +44,7 @@ public sealed class MirrorConfig
     [JsonIgnore] public string UpdateChecked { get; set; } = "";     // وقت آخر فحص اتغيّرت فيه النتيجة (القاهرة)
     [JsonIgnore] public string UpdateNotified { get; set; } = "";    // آخر رقم اتعمل له إشعار جنب الساعة (مرة واحدة لكل رقم)
     [JsonIgnore] public string UpdatePending { get; set; } = "";     // الرقم اللي بنبدّل له دلوقتي ⇒ أول فتح بعده «اتحدّث البرنامج»
+    public bool OpsBank { get; set; } = true;                       // (0.4.4) وظائف شاشة البنوك جاهزة من غير إعداد (موافقة المالك 29/12): الجهاز اللي السحابة سجّلته «المنفّذ» بينزّل بيئة التشغيل لوحده وبيشتغل بإذن مؤقت من غير مفتاح خدمة. أي حفظ لإعدادات العامل من الشاشة ⇒ false والاختيارات الصريحة هي اللي بتمشي
     public string OpsKinds { get; set; } = "";                      // الأنواع المفتوحة مفصولة بفاصلة: balance · probe · explore · vat · transfer (التحويل لازم يتفتح صراحة — ومن غيره أي مهمة تحويل بتتنفّذ جافة)
     public bool OpsBackup { get; set; }                             // النسخة الليلية المشفّرة (.smpb) من آخر smp_*.dump + تدوير 14 يومية + 8 أسبوعية + نسخة لفولدر اختياري
     public string OpsBackupDir { get; set; } = "";                  // فولدر النسخة المشفّرة الإضافي (مثلاً فولدر Google Drive) — فاضي = من غير نسخة إضافية
@@ -85,7 +86,8 @@ public sealed class MirrorConfig
     [JsonIgnore] public string VendorDirR => Resolve(VendorDir, "vendor", "files");
     [JsonIgnore] public string MigrationsDirR => Resolve(MigrationsDir, "sql");
     [JsonIgnore] public string OpsRuntimeDirR => Resolve(OpsRuntimeDir, "runtime");
-    [JsonIgnore] public string[] OpsKindList => OpsKinds.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Where(k => k is "balance" or "probe" or "explore" or "vat" or "transfer").Distinct().ToArray();
+    [JsonIgnore] public bool OpsOn => OpsWorker || OpsBank;
+    [JsonIgnore] public string[] OpsKindList => (OpsBank ? "balance,transfer,probe,explore," + OpsKinds : OpsKinds).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Where(k => k is "balance" or "probe" or "explore" or "vat" or "transfer").Distinct().ToArray();
     [JsonIgnore] public string LocalUrl => "http://127.0.0.1:" + Port;
     public string PgBin(string exe)
     {

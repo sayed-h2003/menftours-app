@@ -12,7 +12,7 @@ public sealed class LiveSync
     readonly string _conn; readonly HashSet<string> _exclude; readonly Action<string> _log; readonly DeltaSync _ds;
     public LiveSync(string conn, IEnumerable<string> exclude, Action<string> log) { _conn = conn; _log = log; _exclude = new(exclude.Except(Extra), StringComparer.Ordinal); _ds = new DeltaSync(conn, _exclude, log); }
     /// <summary>(809) جداول شاشات مش في النسخة الليلية ⇒ بتيجي من هنا بس. إعداد ExcludeTables المحفوظ على الأجهزة من نسخ قديمة فيه بعضها.</summary>
-    public static readonly string[] Extra = { "store_meta", "hb_snap", "hb_snap_meta", "hb_snap_ovr", "hb_bk_seen", "hb_newp_seen", "gas_ver", "masar_agents", "masar_lease", "masar_lease_st", "bm_jobs", "vat_jobs", "vat_filed", "vat_filed_part", "einv_prep_tpl", "cs_recon", "aud_trail" };
+    public static readonly string[] Extra = { "store_meta", "hb_snap", "hb_snap_meta", "hb_snap_ovr", "hb_bk_seen", "hb_newp_seen", "gas_ver", "masar_agents", "masar_lease", "masar_lease_st", "bm_jobs", "vat_jobs", "vat_filed", "vat_filed_part", "einv_prep_tpl", "cs_recon", "aud_trail", "tax_file", "pay_decl_arc", "vat_loc_draft" };   // (906) مرفوعات الإقرارات وأرشيف المرتبات · (904) مسودة ق.م
     // أرقام الإصدار بتتطبّق بعد بياناتها: لو سبقت، شاشة مفتوحة في النص كانت بتحفظ رد قديم بالرقم الجديد (rx_cache لحد نص ساعة)
     static readonly string[] Last = { "store_meta", "hb_snap_meta" };
 

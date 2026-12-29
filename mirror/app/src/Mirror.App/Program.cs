@@ -446,7 +446,7 @@ sealed class MainForm : Form, IMirrorHost
             if (!r.Ok) { Theme.Ask(this, "الاسترجاع ما نجحش: " + r.Msg, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
             if (Theme.Ask(this, $"النسخة سليمة: {r.Tables} جدول فيهم {r.Rows:N0} صف.\n\nتستخدمها بدل البيانات اللي على الجهاز دلوقتي؟\n(ده على الجهاز ده بس — البرنامج الأونلاين ما بيتغيّرش، والبيانات الحالية بتفضل محفوظة.)", "استرجاع نسخة") != DialogResult.Yes) { Log("الاسترجاع: النسخة سليمة واتسابت من غير تبديل"); return; }
             _pr.Stop(); var (ok, msg) = await bs.SwapAsync(); await _pr.StartAsync(_sec.AuthenticatorPw, _sec.GatewaySecret);
-            Theme.Ask(this, ok ? "تم — النسخة المسترجعة هي اللي شغالة دلوقتي." : "التبديل ما نجحش والبيانات زي ما هي: " + msg, Text, MessageBoxButtons.OK, ok ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+            Theme.Ask(this, ok ? "تم — النسخة المسترجعة هي اللي شغالة دلوقتي." + (msg.Length > 0 ? "\n\n⚠ " + msg : "") : "التبديل ما نجحش والبيانات زي ما هي: " + msg, Text, MessageBoxButtons.OK, ok && msg.Length == 0 ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
         }
         catch (Exception e) { Log("الاسترجاع: " + e.Message); }
         finally { Interlocked.Exchange(ref _syncing, 0); Paint2(); }

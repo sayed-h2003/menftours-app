@@ -95,6 +95,12 @@ public sealed class FilesTests : IDisposable
         _cfg.FilesSync = false; Assert.False(g.Serving); Assert.False(g.Due(DateTime.UtcNow.AddDays(1))); Assert.False(g.Kick().ok);
     }
     [Fact]
+    public async Task FilesMovedFromDrive900AreMirroredLikeAnyOther()
+    {
+        var m = "mig900-" + new string('a', 32); var L = new[] { ("bk-att", "t/" + m + ".pdf"), ("gl-att", "JE-000001/" + m + ".jpg"), ("gl-att", "cd/AB1/" + m + ".png") }; int n = 300;
+        foreach (var (b, p) in L) _c.Put(b + "/" + p, Pdf(n++)); using var f = New(); Assert.Equal("", await f.RunAsync(false)); foreach (var (b, p) in L) Assert.Equal(FileMirror.Found.File, f.Find(b, p).st);
+    }
+    [Fact]
     public async Task ListThatKeepsMovingStopsAfterAFewTriesThenWaitsTheNormalCycle()
     {
         for (int i = 0; i < 5; i++) _c.Put("gl-att/" + i, Pdf(100 + i)); int k = 0; _c.MovedH = () => "h" + ++k; using var f = New();

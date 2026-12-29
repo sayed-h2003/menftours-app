@@ -30,7 +30,11 @@ public sealed class BackupService
         var tmp = _cfg.Tool(Path.Combine(tmpDir, "backup.part"));
         var env = new Dictionary<string, string> { ["PGPASSWORD"] = _sec.MirrorPw, ["PGCLIENTENCODING"] = "UTF8" };
         var t0 = DateTime.UtcNow;
-        var r = await Proc.RunAsync(_cfg.PgBin("pg_dump"), new[] { "-h", "127.0.0.1", "-p", _cfg.PgPort.ToString(), "-U", "mirror", "-d", _cfg.DbName, "-Fc", "-Z", "6", "--schema=public", "--schema=mirror", "--no-owner", "--exclude-table-data=public.app_secrets", "-f", tmp }, env, timeoutSec: 1800);
+        // (906) محتوى أرشيف الإقرارات والفواتير موجود سليم في archive\ جنب النسخ ⇒ ما بيتكررش في كل نسخة يومية؛ أي شك في الملفات ⇒ بيدخل النسخة عادي
+        //   وجهاز واحد بيكفي ⇒ نسخة كاملة بيه كل أسبوع وأول كل شهر (اللي بتفضل بالشهور): ملف واحد يرجّع كل حاجة على جهاز جديد حتى من غير فولدر archive
+        var arc = new ArchiveService(_cfg, DeltaSync.Conn(_cfg, _sec), _log); try { await arc.SumAsync(); } catch (Exception e) { _log("عدّ الأرشيف قبل النسخة: " + e.GetType().Name); }
+        var full = d.Day == 1 || LastFull(dir) is not { } lf || lf == d || lf <= d.AddDays(-7) || !await arc.FilesCoverAsync(); var noArc = !full ? new[] { "--exclude-table-data=mirror.arc_blob", "--exclude-table-data=mirror.arc_row" } : Array.Empty<string>();
+        var r = await Proc.RunAsync(_cfg.PgBin("pg_dump"), new[] { "-h", "127.0.0.1", "-p", _cfg.PgPort.ToString(), "-U", "mirror", "-d", _cfg.DbName, "-Fc", "-Z", "6", "--schema=public", "--schema=mirror", "--no-owner", "--exclude-table-data=public.app_secrets", "-f", tmp }.Concat(noArc), env, timeoutSec: 1800);
         if (!r.Ok) { try { File.Delete(tmp); } catch { } return Log(false, "pg_dump فشل: " + r.Tail); }
         var chk = await Proc.RunAsync(_cfg.PgBin("pg_restore"), new[] { "--list", tmp }, timeoutSec: 300);
         if (!chk.Ok) { try { File.Delete(tmp); } catch { } return Log(false, "الملف ما اتقراش بـ pg_restore --list: " + chk.Tail); }
@@ -39,12 +43,17 @@ public sealed class BackupService
         try { File.Copy(tmp, part, true); File.Move(part, file, true); }
         catch (Exception e) { try { File.Delete(part); } catch { } return Log(false, "كتابة النسخة في " + dir + ": " + e.Message); }
         finally { try { File.Delete(tmp); } catch { } }
+        try { if (full) File.WriteAllText(FullMark(dir), Path.GetFileName(file)); } catch { }
         var mb = new FileInfo(file).Length / 1048576.0;
         var pruned = Prune(d);
         // (0.4.3) المرفقات: الجديد بس في attachments\ جنب ملفات القاعدة — تعذّرها ما بيوقعش نسخة القاعدة
         string att = ""; try { var (n, b, _) = FilesBackup.Copy(_cfg); if (n > 0) att = $" · المرفقات: {n} ملف جديد ({b / 1048576.0:0.0} MB)"; } catch (Exception e) { att = " · ⚠ المرفقات ما اتنسختش: " + e.Message; }
         return Log(true, $"{Path.GetFileName(file)} · {mb:0.0} MB · {(DateTime.UtcNow - t0).TotalSeconds:0}s" + att + (pruned > 0 ? $" · اتشال {pruned} نسخة قديمة" : ""));
     }
+
+    // آخر نسخة فيها الأرشيف كامل: اسم الملف جنب النسخ (بيتنقل معاها)، والملف نفسه لازم لسه موجود
+    static string FullMark(string dir) => Path.Combine(dir, "archive_full.txt");
+    static DateOnly? LastFull(string dir) { try { var n = File.ReadAllText(FullMark(dir)).Trim(); return File.Exists(Path.Combine(dir, n)) && DateOnly.TryParseExact(n, "'smp_'yyyy-MM-dd'.dump'", out var d) ? d : null; } catch { return null; } }
 
     public const string RestoreDb = "smp_restore";
     public sealed record RestoreInfo(bool Ok, string Msg, int Tables, long Rows);
@@ -94,8 +103,16 @@ public sealed class BackupService
         var r = await Psql("postgres", "-c", $"select pg_terminate_backend(pid) from pg_stat_activity where datname in ('{db}', '{RestoreDb}') and pid <> pg_backend_pid()",
             "-c", $"drop database if exists \"{old}\" with (force)", "-c", $"alter database \"{db}\" rename to \"{old}\"", "-c", $"alter database {RestoreDb} rename to \"{db}\"");
         if (!r.Ok) { await Psql("postgres", "-c", $"alter database \"{old}\" rename to \"{db}\""); return Log(false, "تبديل القاعدة: " + r.Tail); }
-        await DbInit.EnsureLocalAsync(_cfg, _sec); try { var n = FilesBackup.Restore(_cfg); if (n > 0) _log("المرفقات: رجع " + n + " ملف ناقص من فولدر النسخ"); } catch (Exception e) { _log("المرفقات ما رجعتش من فولدر النسخ: " + e.Message); }
-        _log("القاعدة المسترجعة بقت هي الحالية (القديمة محفوظة باسم " + old + ")"); return (true, "");
+        await DbInit.EnsureLocalAsync(_cfg, _sec); var warn = "";   // (906) الأرشيف بيرجع من ملفاته، والناقص بيتقال بوضوح (رسالة + backup.log)
+        try
+        {
+            var arc = new ArchiveService(_cfg, DeltaSync.Conn(_cfg, _sec), _log); try { await arc.ImportAllAsync(); } catch (Exception e) { _log("أرشيف الإقرارات ما رجعش من ملفاته: " + e.GetType().Name); }
+            var (n, what) = await arc.LostAsync();
+            if (n > 0) { warn = $"الأرشيف المحلي ناقص بعد الاسترجاع: {n} سجل — {what}. النسخة دي من غير محتوى الأرشيف وفولدر archive مش موجود أو ناقص جنب النسخ: انقل فولدر archive لجنب النسخ ثم زامن، أو استرجع النسخة الكاملة" + (LastFull(_cfg.BackupDirR) is { } lf ? " " + FileName(lf) : "") + ". الموجود في السحابة بيتبني لوحده مع المزامنة الجاية."; Log(false, "بعد الاسترجاع: " + warn); }
+        }
+        catch (Exception e) { _log("فحص الأرشيف بعد الاسترجاع: " + e.GetType().Name); }
+        try { var n = FilesBackup.Restore(_cfg); if (n > 0) _log("المرفقات: رجع " + n + " ملف ناقص من فولدر النسخ"); } catch (Exception e) { _log("المرفقات ما رجعتش من فولدر النسخ: " + e.Message); }
+        _log("القاعدة المسترجعة بقت هي الحالية (القديمة محفوظة باسم " + old + ")"); return (true, warn);
     }
 
     // ── نسخ أقدم من منع هاشات كلمات السر: نسخة جديدة نضيفة متأكد منها بالاسترجاع، وبعدها المسح بضغطة من المدير (/_mirror/oldbackups) — عمرنا ما بنمسح لوحدنا ──

@@ -5,6 +5,7 @@
 import { GasSession } from './runtime.mjs';
 import { SRC, SRC_H, SRC_AV } from './bundle.mjs';
 import { WEB_RT, RT_H } from './web_rt.mjs';
+const MV900 = /function _fm900Held_\(/.test(SRC) ? 900 : 0;
 
 const URL_ = Deno.env.get('SUPABASE_URL')!, KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const origin = Deno.env.get('ALLOWED_ORIGIN') || '*';
@@ -295,6 +296,7 @@ Deno.serve(async (req) => {
   // 🧠 (V4.470) تشغيل القراءات بالمتصفح: يُسلَّم كود التشغيل (rt) وملفات .gs (src) لمستخدم مسجَّل فقط — نص ثابت بلا حساب (لا يستهلك معالج Edge)
   if (req.method === 'GET') {
     const WQ = new URL(req.url).searchParams, W = WQ.get('web');
+    if (W === 'mv') return json({ ok: true, mv: MV900 });   // (900) الكود المنشور بيحافظ على أصول Drive المنقولة؟ رقم بس — بيسأله filesDrive900Link قبل تحويل الروابط
     if (W !== 'rt' && W !== 'src' && W !== 'ver') return json({ ok: false, error: 'method' }, 405);
     const cl = await verifyJwt(String(req.headers.get('authorization') || '').replace(/^Bearer\s+/i, ''), Deno.env.get('APP_JWT_SECRET') || '').catch(() => null);
     if (!cl) return json({ ok: false, error: 'unauthorized' }, 401);

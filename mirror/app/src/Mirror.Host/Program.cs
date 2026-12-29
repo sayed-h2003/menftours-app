@@ -144,7 +144,7 @@ switch (cmd)
         var ri = await bs.RestoreAsync(f); var (lt, ln) = await bs.CountAsync(cfg.DbName);
         Console.WriteLine($"{(ri.Ok ? "OK" : "ERR " + ri.Msg)} restored tables={ri.Tables} rows={ri.Rows} · live tables={lt} rows={ln}");
         if (!ri.Ok) return 1;
-        if (args.Contains("--swap")) { var (so, sm) = await bs.SwapAsync(); Console.WriteLine(so ? "swapped" : "ERR " + sm); return so ? 0 : 1; }
+        if (args.Contains("--swap")) { var (so, sm) = await bs.SwapAsync(); Console.WriteLine(so ? "swapped" + (sm.Length > 0 ? " ⚠ " + sm : "") : "ERR " + sm); return so ? 0 : 1; }
         return 0;
     }
     case "ensure-local": await DbInit.EnsureLocalAsync(cfg, sec); Console.WriteLine("ok"); break;

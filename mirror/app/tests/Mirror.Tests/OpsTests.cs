@@ -18,7 +18,7 @@ public sealed class OpsTests : IDisposable
     /// <summary>سحابة وهمية: mirror_login + ops_take/ops_beat/ops_done — بتسجّل كل نداء</summary>
     sealed class FakeCloud : HttpMessageHandler
     {
-        public readonly List<(string fn, JsonElement args, string auth)> Rpc = new(); public string TakeBody = "[]"; public string DoneBody = "{\"ok\":true,\"status\":\"done\"}"; public bool LoginFail; public int TakeStatus = 200; public int Takes;
+        public readonly List<(string fn, JsonElement args, string auth)> Rpc = new(); public string TakeBody = "[]"; public string DevBody = "{\"ok\":true,\"mine\":true,\"name\":\"OFFICE\"}"; public string DoneBody = "{\"ok\":true,\"status\":\"done\"}"; public bool LoginFail; public int TakeStatus = 200; public int Takes;
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage req, CancellationToken ct)
         {
             var fn = req.RequestUri!.ToString().Split("/rpc/")[1]; var args = JsonDocument.Parse(await req.Content!.ReadAsStringAsync(ct)).RootElement.Clone();
@@ -29,6 +29,7 @@ public sealed class OpsTests : IDisposable
             {
                 "mirror_login" => LoginFail ? "{\"success\":false,\"locked\":true}" : "{\"success\":true,\"token\":\"" + LocalJwt.Sign("s", "mirror", TimeSpan.FromHours(8)) + "\"}",
                 "ops_take" => ++Takes == 1 ? TakeBody : "[]",
+                "ops_dev" => DevBody,
                 "ops_beat" => "{\"ok\":true,\"queued\":0}",
                 "ops_done" => DoneBody,
                 _ => "null",
@@ -59,7 +60,7 @@ public sealed class OpsTests : IDisposable
     (OpsWorker w, FakeCloud c, FakeRunner r, GatewayState st, List<string> log, MirrorConfig cfg, OpsSecrets os) Make(bool on = true, string kinds = "balance,probe", bool key = true, bool runtime = true, NetState net = NetState.Ok, bool user = true, Func<bool>? halt = null)
     {
         var d = Path.Combine(_dir, Guid.NewGuid().ToString("N")[..8]); Directory.CreateDirectory(d);   // فولدر لكل عامل (القفل + بيئة التشغيل)
-        var cfg = MirrorConfig.Load(Path.Combine(d, "mirror.json")); cfg.CloudUrl = "https://cloud.test"; cfg.CloudAnon = "anon-key"; cfg.OpsWorker = on; cfg.OpsKinds = kinds;
+        var cfg = MirrorConfig.Load(Path.Combine(d, "mirror.json")); cfg.CloudUrl = "https://cloud.test"; cfg.CloudAnon = "anon-key"; cfg.OpsWorker = on; cfg.OpsKinds = kinds; cfg.OpsBank = false;
         var sec = new LocalSecrets { MirrorUser = user ? "mir" : "", MirrorHash = user ? new string('a', 64) : "" }; var os = new OpsSecrets { SbKey = key ? Svc : "", BackupPass = "pass-word-1234" };
         var tools = Tools(); if (runtime) ReadyRuntime(cfg);
         var c = new FakeCloud(); var r = new FakeRunner(); var st = new GatewayState { Net = net, Online = net == NetState.Ok, PgUp = true, PostgrestUp = true }; var log = new List<string>();
@@ -75,7 +76,7 @@ public sealed class OpsTests : IDisposable
     {
         var (w, _, _, st, _, cfg, os) = Make(on: false); Assert.False(w.Ready(out var why)); Assert.Equal("off", why);
         cfg.OpsWorker = true; cfg.OpsKinds = ""; Assert.False(w.Ready(out why)); Assert.Equal("no-kinds", why);
-        cfg.OpsKinds = "balance, bogus ,probe"; Assert.Equal(new[] { "balance", "probe" }, cfg.OpsKindList); os.SbKey = ""; Assert.False(w.Ready(out why)); Assert.Equal("no-key", why);
+        cfg.OpsKinds = "balance, bogus ,probe"; Assert.Equal(new[] { "balance", "probe" }, cfg.OpsKindList); os.SbKey = ""; Assert.True(w.Ready(out why)); cfg.OpsKinds = "vat"; Assert.False(w.Ready(out why)); Assert.Equal("no-key", why); cfg.OpsKinds = "balance,probe";
         os.SbKey = Svc; File.Delete(Path.Combine(cfg.OpsRuntimeDirR, "pw", "node_modules", "playwright", "package.json")); Assert.False(w.Ready(out why)); Assert.Equal("no-runtime", why);
         ReadyRuntime(cfg); st.Net = NetState.CloudDown; Assert.False(w.Ready(out why)); Assert.Equal("cloud_down", why);
         st.Net = NetState.Ok; Assert.True(w.Ready(out why)); Assert.Equal("", why);
@@ -85,7 +86,7 @@ public sealed class OpsTests : IDisposable
     [Fact]
     public async Task NoCallsWhenNotReady()
     {
-        foreach (var (w, c) in new[] { Make(on: false), Make(user: false), Make(net: NetState.NoInternet), Make(key: false), Make(runtime: false), Make(halt: () => true) }.Select(m => (m.w, m.c)))
+        foreach (var (w, c) in new[] { Make(on: false), Make(user: false), Make(net: NetState.NoInternet), Make(kinds: "vat", key: false), Make(runtime: false), Make(halt: () => true) }.Select(m => (m.w, m.c)))
         { Assert.False(w.Ready(out _)); Assert.Empty(c.Rpc); w.Dispose(); }
         var (w3, _, _, _, _, _, _) = Make(halt: () => true); Assert.False(w3.Ready(out var why)); Assert.Equal("halt", why); w3.Dispose();
     }
@@ -126,6 +127,27 @@ public sealed class OpsTests : IDisposable
     {
         var (w, c, r, _, _, _, _) = Make(kinds: "balance"); c.TakeBody = "[{\"id\":9,\"kind\":\"transfer\",\"ref\":55,\"args\":{},\"age_s\":1}]";
         await w.TickAsync(); Assert.Empty(r.Runs); var d = c.Rpc.Single(x => x.fn == "ops_done").args; Assert.False(d.GetProperty("p_ok").GetBoolean()); Assert.Equal("kind not enabled on device", d.GetProperty("p_err").GetString()); w.Dispose();
+    }
+    // (0.4.4 · 917) وظائف البنوك من غير مفتاح خدمة: إذن مؤقت للمهمة · متغيّرات السحابة · الجهاز المنفّذ · تنزيل البيئة لوحدها للمنفّذ بس
+    [Fact]
+    public async Task BankJobsRunWithTemporaryKeyAndNoServiceKey()
+    {
+        var (w, c, r, _, log, cfg, os) = Make(on: false, kinds: "", key: false); cfg.OpsBank = true; Assert.True(w.Ready(out _)); Assert.DoesNotContain("vat", cfg.OpsKindList);
+        var key = new string('c', 64); c.TakeBody = "[{\"id\":7,\"kind\":\"transfer\",\"ref\":55,\"args\":{\"dry\":false},\"key\":\"" + key + "\",\"vars\":{\"BM_TF_SUBMIT\":\"1\",\"PATH\":\"x\",\"BM_SECRET\":\"y\"},\"age_s\":1}]"; r.Lines = new[] { "k " + key };
+        Assert.Equal(OpsWorker.TickResult.Job, await w.TickAsync()); var e = r.Runs.Single().env;
+        Assert.Equal("https://cloud.test/functions/v1/bm/ops", e["SB_URL"]); Assert.Equal(key, e["SB_KEY"]); Assert.Equal("1", e["OPSW_ALLOW_TRANSFER"]); Assert.Equal("1", e["BM_TF_SUBMIT"]); Assert.False(e.ContainsKey("BM_SECRET")); Assert.False(e.TryGetValue("PATH", out var pv) && pv == "x");
+        Assert.DoesNotContain(key, JsonSerializer.Serialize(w.Status()) + string.Join("\n", log)); w.Dispose();
+        // مهمة من غير إذن ولا مفتاح ⇒ مرفوضة من غير تشغيل
+        var (w2, c2, r2, _, _, cfg2, _) = Make(on: false, kinds: "", key: false); cfg2.OpsBank = true; c2.TakeBody = Job; await w2.TickAsync(); Assert.Empty(r2.Runs); Assert.Equal("no key", c2.Rpc.Single(x => x.fn == "ops_done").args.GetProperty("p_err").GetString()); w2.Dispose();
+    }
+    [Fact]
+    public async Task OnlyTheDesignatedDeviceWorksOrDownloads()
+    {
+        var (w, c, _, _, _, cfg, _) = Make(on: false, kinds: "", key: false, runtime: false); cfg.OpsBank = true; c.DevBody = "{\"ok\":true,\"mine\":false,\"name\":\"OTHER\"}";
+        Assert.False(w.Ready(out var why)); Assert.Equal("no-runtime", why); await w.PrepareAsync(); Assert.False(w.Ready(out why)); Assert.Equal("standby", why); Assert.Equal(1, c.Rpc.Count(x => x.fn == "ops_dev")); Assert.False(Directory.Exists(cfg.OpsRuntimeDirR)); await w.PrepareAsync(); Assert.Equal(1, c.Rpc.Count(x => x.fn == "ops_dev"));
+        c.DevBody = "{\"ok\":false,\"why\":\"busy\"}"; Assert.False((await w.DeviceAsync(true)).ok); c.DevBody = "{\"ok\":true,\"mine\":true,\"name\":\"X\"}"; Assert.True((await w.DeviceAsync(true)).ok); Assert.True(c.Rpc.Last().args.GetProperty("p_take").GetBoolean()); w.Dispose();
+        var (w2, c2, _, _, _, cfg2, _) = Make(on: false, kinds: "", key: false); cfg2.OpsBank = true; c2.TakeBody = "{\"standby\":true}"; c2.DevBody = "{\"ok\":true,\"mine\":false,\"name\":\"OTHER\"}";
+        Assert.Equal(OpsWorker.TickResult.Standby, await w2.TickAsync()); Assert.False(w2.Ready(out why)); Assert.Equal("standby", why); w2.Dispose();
     }
     [Fact]
     public async Task OffAndAuthBackoff()

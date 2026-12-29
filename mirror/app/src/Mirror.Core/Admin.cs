@@ -121,7 +121,7 @@ public sealed class AdminApi
         {
             ok = true, ver = MirrorConfig.Version, htmlVer = HtmlVer(), host = _host != null, busy = _host?.Busy ?? false,
             pg = s.PgUp, postgrest = s.PostgrestUp, online = s.Online, net = OnlineMonitor.Key(s.Net), netText = OnlineMonitor.Text(s.Net), netWhy = s.NetWhy,
-            lastSync = s.LastSync, lastBackup = s.LastBackup, rights = s.RightsKnown, sqlFailed = s.SqlFailed, updateNote = Scrub(s.UpdateNote), dataMb = DataMb(), render = _render?.Invoke(), update = s.Update(), files = _files()?.Status(),   // (0.4.3) المرفقات · (0.3.8) حالة محرك التحويل + خدمة التحويل للسحابة
+            lastSync = s.LastSync, lastBackup = s.LastBackup, rights = s.RightsKnown, sqlFailed = s.SqlFailed, updateNote = Scrub(s.UpdateNote), dataMb = DataMb(), render = _render?.Invoke(), update = s.Update(), files = _files()?.Status(), taxArc = ArchiveService.Card(_cfg),   // (906) أرشيف الإقرارات والفواتير · (0.4.3) المرفقات · (0.3.8) حالة محرك التحويل + خدمة التحويل للسحابة
             cfg = new
             {
                 backupDir = _cfg.BackupDirR, backupDirSet = _cfg.BackupDir, retentionDays = _cfg.RetentionDays, monthlyKeepMonths = _cfg.MonthlyKeepMonths, syncTime = _cfg.SyncTime, mode = _cfg.Mode,
@@ -211,8 +211,8 @@ public sealed class AdminApi
                 var bdir = S("backupDir"); if (b.TryGetProperty("backupDir", out _) && bdir.Length > 0 && !FolderOk(bdir, out var why)) return new { ok = false, msg = why };
                 var bt = S("backupTime"); if (bt.Length > 0 && !TimeOnly.TryParse(bt, out _)) return new { ok = false, msg = "وقت النسخة بالشكل HH:mm." };
                 var repo = S("bridgeRepo"); if (repo.Length > 0 && !OpsBridge.RepoOk(repo)) return new { ok = false, msg = "اسم الريبو بالشكل owner/name." };
-                if (B("on") is { } on) { if (on != _cfg.OpsWorker) _log("الإعدادات من داخل البرنامج: عامل العمليات " + (on ? "اتفتح" : "اتقفل")); _cfg.OpsWorker = on; }
-                if (kinds != null) { var nk = string.Join(",", kinds.Distinct()); if (nk != _cfg.OpsKinds) _log("الإعدادات من داخل البرنامج: أنواع عامل العمليات ⇒ " + (nk.Length > 0 ? nk : "لا شيء") + (kinds.Contains("transfer") && !_cfg.OpsKindList.Contains("transfer") ? " ⚠ التحويلات الحقيقية اتفتحت على الجهاز" : "")); _cfg.OpsKinds = nk; }
+                if (B("on") is { } on) { if (on != _cfg.OpsOn) _log("الإعدادات من داخل البرنامج: عامل العمليات " + (on ? "اتفتح" : "اتقفل")); _cfg.OpsWorker = on; _cfg.OpsBank = false; }
+                if (kinds != null) { var had = _cfg.OpsKindList.Contains("transfer"); var nk = string.Join(",", kinds.Distinct()); if (nk != _cfg.OpsKinds) _log("الإعدادات من داخل البرنامج: أنواع عامل العمليات ⇒ " + (nk.Length > 0 ? nk : "لا شيء") + (kinds.Contains("transfer") && !had ? " ⚠ التحويلات الحقيقية اتفتحت على الجهاز" : "")); _cfg.OpsKinds = nk; if (_cfg.OpsBank) { _cfg.OpsWorker = true; _cfg.OpsBank = false; } }
                 if (B("backup") is { } bk) _cfg.OpsBackup = bk; if (b.TryGetProperty("backupDir", out _)) _cfg.OpsBackupDir = bdir; if (bt.Length > 0) _cfg.OpsBackupTime = bt; if (repo.Length > 0) _cfg.OpsBridgeRepo = repo;
                 if (b.TryGetProperty("vars", out var vj) && vj.ValueKind == JsonValueKind.Object) { var d = new Dictionary<string, string>(); foreach (var pr in vj.EnumerateObject()) if (pr.Value.ValueKind == JsonValueKind.String && Regex.IsMatch(pr.Name, "^(BM|VAT)_[A-Z0-9_]{1,40}$") && pr.Value.GetString()!.Length <= 200) d[pr.Name] = pr.Value.GetString()!.Trim(); _cfg.OpsVars = d; }
                 _cfg.Save(); return new { ok = true, msg = "تم الحفظ.", ops = _ops.Status() };
@@ -224,6 +224,7 @@ public sealed class AdminApi
                 return new { ok = true, msg = changed ? "محفوظ ✓" : "لا تغيير.", secrets = _ops.Secrets.Masked() };
             }
             case "runtime/install": { if (_ops.Runtime.Installing) return new { ok = false, msg = "التنزيل شغّال بالفعل." }; _log("الإعدادات من داخل البرنامج: تنزيل بيئة التشغيل"); _ = Task.Run(() => _ops.Runtime.InstallAsync()); return new { ok = true, msg = "بدأ التنزيل — تابع التقدّم." }; }
+            case "dev/take": { var (ok, msg) = await _ops.DeviceAsync(true); _log("الإعدادات من داخل البرنامج: هذا الجهاز ينفّذ مهام البنوك ⇒ " + (ok ? "تم" : "لم يتم")); return new { ok, msg, ops = _ops.Status() }; }   // (0.4.4) تبديل الجهاز المنفّذ بضغطة المدير
             case "run": { var w = S("which"); return _ops.RunSelfTest(w) ? new { ok = true, msg = "بدأت التجربة (" + w + ") — النتيجة في سجل العامل." } : new { ok = false, msg = "تعذّر البدء: بيئة التشغيل مش جاهزة أو فيه مهمة/تجربة شغّالة." }; }
             case "backup/now": { var ok = await _ops.BackupTickAsync(Scheduler.NowCairo(), force: true); return new { ok, msg = ok ? "تمت النسخة المشفّرة." : "تعذّر — راجع سجل العامل." }; }
             case "bridge/install": { var (ok, msg) = await OpsBridge.InstallAsync(_cfg, _ops.Runtime, S("version"), S("sha256").ToLowerInvariant(), S("token"), _log); return new { ok, msg }; }
@@ -262,7 +263,7 @@ public sealed class AdminApi
         if (_pendingRestore == null || file != _pendingRestore || tok.Length == 0 || tok != _pendingTok || DateTime.UtcNow - _pendingAt > TimeSpan.FromMinutes(10)) { _pendingRestore = null; await Json(res, 400, new { ok = false, msg = "انتهت مهلة التأكيد — ابدأ الاسترجاع من جديد." }); return; }
         _pendingRestore = null; _pendingTok = ""; _log("الإعدادات من داخل البرنامج: تبديل القاعدة بالنسخة " + Path.GetFileName(file!));
         var (ok, msg) = await _host!.RestoreApplyAsync();
-        await Json(res, 200, new { ok, msg = ok ? "تم — النسخة المسترجعة هي العاملة الآن. أعد تحميل الصفحة." : "لم يتم التبديل والبيانات كما هي: " + Scrub(msg) });
+        await Json(res, 200, new { ok, warn = ok && msg.Length > 0, msg = ok ? "تم — النسخة المسترجعة هي العاملة الآن. أعد تحميل الصفحة." + (msg.Length > 0 ? " ⚠️ " + Scrub(msg) : "") : "لم يتم التبديل والبيانات كما هي: " + Scrub(msg) });
     }
     static async Task Json(HttpResponse res, int status, object o) { res.StatusCode = status; res.ContentType = "application/json; charset=utf-8"; await res.WriteAsync(JsonSerializer.Serialize(o)); }
 }

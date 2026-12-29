@@ -4373,7 +4373,7 @@ function glAttachDelete(authToken, fileId) {
   var sh = _glSheet_('attach'), rows = _glRows_('attach'), hit = -1, ent = '';
   rows.forEach(function (r, i) { if (_glStr_(r[1]) === _glStr_(fileId)) { hit = i; ent = _glStr_(r[0]); } });
   if (hit < 0) throw new Error('المرفق غير موجود');
-  _appTrash_(_glStr_(fileId), { soft: true });   // ⚡ (V4.367) عبر الحارس: داخل المجلد الرئيسي فقط (والسطر يُحذف بكل الأحوال كما كان)
+  if (!_fm900Held_(_glStr_(fileId))) _appTrash_(_glStr_(fileId), { soft: true });   // (900) أصل منقول ⇒ يفضل · ⚡ (V4.367) عبر الحارس: داخل المجلد الرئيسي فقط (والسطر يُحذف بكل الأحوال كما كان)
   sh.deleteRow(hit + 2);
   logChange_(session.username, 'حذف مرفق قيد', 'GL:' + ent, 'مرفق', _glStr_(rows[hit][2]), '-');
   return { success: true };

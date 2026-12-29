@@ -189,6 +189,19 @@ public sealed class OpsBackup
         foreach (var x in dated.Skip(daily)) { var d = x.d!.Value; var wk = (System.Globalization.ISOWeek.GetYear(d.ToDateTime(TimeOnly.MinValue)), System.Globalization.ISOWeek.GetWeekOfYear(d.ToDateTime(TimeOnly.MinValue))); if (weeks.Count < weekly && weeks.Add(wk)) keep.Add(x.n); else if (weeks.Contains(wk) || weeks.Count >= weekly) { } }
         return dated.Where(x => !keep.Contains(x.n)).Select(x => x.n).ToList();
     }
+    /// <summary>ملفات archive\arc_*.jsonl.gz ⇒ arc_*.smpb بنفس الصيغة وكلمة السر، هنا وفي الفولدر الإضافي — الناقص أو الأقدم من أصله بس. ما بيتمسحوش مع التدوير.</summary>
+    static bool Opens(string f, string pass) { try { Decrypt(f, pass); return true; } catch { return false; } }   // كلمة السر اتغيّرت أو الملف تلف ⇒ يتشفّر من جديد
+    int Archive(string pass)
+    {
+        var src = Path.Combine(_cfg.BackupDirR, "archive"); if (!Directory.Exists(src)) return 0; var n = 0;
+        foreach (var f in Directory.GetFiles(src, "arc_*.jsonl.gz"))
+        {
+            var name = Path.GetFileName(f).Replace(".jsonl.gz", ".smpb"); var dst = Path.Combine(Dir, name); var t = File.GetLastWriteTimeUtc(f);
+            if (!File.Exists(dst) || File.GetLastWriteTimeUtc(dst) < t || !Opens(dst, pass)) { Encrypt(f, dst, pass); n++; }
+            if (_cfg.OpsBackupDir.Length > 0) try { Directory.CreateDirectory(_cfg.OpsBackupDir); var o = Path.Combine(_cfg.OpsBackupDir, name); if (!File.Exists(o) || new FileInfo(o).Length != new FileInfo(dst).Length || File.GetLastWriteTimeUtc(o) < File.GetLastWriteTimeUtc(dst)) File.Copy(dst, o, true); } catch { }
+        }
+        return n;
+    }
     public IEnumerable<object> List() { try { return Directory.Exists(Dir) ? new DirectoryInfo(Dir).GetFiles("smpb_*.smpb").OrderByDescending(f => f.Name, StringComparer.Ordinal).Take(30).Select(f => (object)new { name = f.Name, mb = Math.Round(f.Length / 1048576.0, 1), at = f.LastWriteTime.ToString("yyyy-MM-dd HH:mm") }).ToList() : Array.Empty<object>(); } catch { return Array.Empty<object>(); } }
     /// <summary>آخر smp_*.dump ⇒ مشفّر ⇒ تدوير ⇒ نسخة للفولدر الإضافي (لو متضبّط ومتاح). بيرجع نص للسجل.</summary>
     public async Task<(bool ok, string msg)> RunAsync(string pass, DateOnly today)
@@ -200,16 +213,17 @@ public sealed class OpsBackup
         {
             Directory.CreateDirectory(Dir); var dst = Path.Combine(Dir, FileName(today)); var t0 = DateTime.UtcNow;
             await Task.Run(() => Encrypt(src, dst, pass));
+            var arc = await Task.Run(() => Archive(pass));   // (906) النسخة اليومية من غير محتوى الأرشيف ⇒ ملفاته بتتشفّر معاها (المتغيّر بس)
             var del = ToDelete(Directory.GetFiles(Dir, "smpb_*.smpb").Select(Path.GetFileName)!); foreach (var n in del) { try { File.Delete(Path.Combine(Dir, n!)); } catch { } }
             var copy = ""; if (_cfg.OpsBackupDir.Length > 0) { try { Directory.CreateDirectory(_cfg.OpsBackupDir); File.Copy(dst, Path.Combine(_cfg.OpsBackupDir, FileName(today)), true); foreach (var n in ToDelete(Directory.GetFiles(_cfg.OpsBackupDir, "smpb_*.smpb").Select(Path.GetFileName)!)) { try { File.Delete(Path.Combine(_cfg.OpsBackupDir, n!)); } catch { } } copy = " · نسخة في الفولدر الإضافي ✓"; } catch (Exception e) { copy = " · الفولدر الإضافي ✖ " + e.GetType().Name; } }
-            var msg = $"{Path.GetFileName(dst)} · {new FileInfo(dst).Length / 1048576.0:0.0} MB · {(DateTime.UtcNow - t0).TotalSeconds:0}s" + (del.Count > 0 ? $" · اتشال {del.Count} قديمة" : "") + copy;
+            var msg = $"{Path.GetFileName(dst)} · {new FileInfo(dst).Length / 1048576.0:0.0} MB · {(DateTime.UtcNow - t0).TotalSeconds:0}s" + (arc > 0 ? $" · الأرشيف: {arc} ملف" : "") + (del.Count > 0 ? $" · اتشال {del.Count} قديمة" : "") + copy;
             _log("النسخة المشفّرة ✓ " + msg); return (true, msg);
         }
         catch (Exception e) { _log("النسخة المشفّرة ✖ " + e.Message); return (false, e.Message); }
     }
 }
 
-public sealed record OpsJob(long Id, string Kind, long? Ref, string Args, int AgeS);
+public sealed record OpsJob(long Id, string Kind, long? Ref, string Args, int AgeS) { public string Key { get; init; } = ""; public IReadOnlyDictionary<string, string> Vars { get; init; } = new Dictionary<string, string>(); }   // (0.4.4) Key = إذن مؤقت للمهمة دي بس · Vars = متغيّرات BM_ من السحابة
 public sealed record OpsResult(bool Ok, int Rc, int Ms, string Err, string Note);
 /// <summary>مشغّل مهمة واحدة — قابل للاستبدال في الاختبار.</summary>
 public interface IJobRunner { Task<OpsResult> RunAsync(OpsJob job, IReadOnlyDictionary<string, string> env, TimeSpan budget, Action<string> log, CancellationToken ct); }
@@ -259,20 +273,22 @@ public sealed class OpsWorker : IDisposable
     int _taken, _done, _failed, _polls; string _lastErr = "", _why = "off", _manual = ""; DateTime _lastAt, _lastPoll, _until; OpsJob? _cur; DateTime _curAt; DateOnly? _bakDay; string _bakLast = "";
     public OpsWorker(MirrorConfig cfg, LocalSecrets sec, OpsSecrets os, OpsRuntime rt, Func<GatewayState> st, Action<string> log, Action? saveSecrets = null, IJobRunner? runner = null, HttpMessageHandler? handler = null, Func<bool>? halt = null)
     { _cfg = cfg; _sec = sec; _os = os; _rt = rt; _runner = runner ?? new NodeJobRunner(rt); _st = st; _log = log; _save = saveSecrets ?? (() => { }); _handler = handler; _halt = halt; }
-    public string Worker { get; init; } = RenderWorker.Name(Environment.MachineName);
+    public string Worker { get; init; } = WorkerName();
+    /// <summary>(0.4.4) الاسم + جزء من رقم الجهاز — جهازين بنفس الاسم ما يتلخبطوش (الجهاز المنفّذ متسجّل بالاسم ده في السحابة).</summary>
+    static string WorkerName() { var n = RenderWorker.Name(Environment.MachineName); if (n.Length > 28) n = n[..28]; var m = ArchiveService.MachineId(); return m.Length < 8 ? n : n + "-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("ops|" + m))).ToLowerInvariant()[..8]; }
     public OpsSecrets Secrets => _os; public OpsRuntime Runtime => _rt;
     /// <summary>الشروط كلها — why = أول شرط ناقص (off · no-kinds · no-key · no-runtime · locked · cloud_down/no_internet · no-cloud-user · halt · switch-off/auth).</summary>
     public bool Ready(out string why)
     {
-        if (!_cfg.OpsWorker) { why = "off"; return false; }
+        if (!_cfg.OpsOn) { why = "off"; return false; }
         if (_cfg.OpsKindList.Length == 0) { why = "no-kinds"; return false; }
-        if (_os.SbKey.Length == 0) { why = "no-key"; return false; }
-        if (!_rt.Check().ready) { why = "no-runtime"; return false; }
+        if (Kinds.Length == 0) { why = "no-key"; return false; }   // (0.4.4) وظائف البنوك بإذن مؤقت من السحابة — المفتاح للإقرار الضريبي بس
         if (!Lock()) { why = "locked"; return false; }
         var s = _st(); if (s.Net != NetState.Ok) { why = OnlineMonitor.Key(s.Net); return false; }
         if (_halt?.Invoke() == true) { why = "halt"; return false; }
         if (!CloudSync.Configured(_cfg, _sec)) { why = "no-cloud-user"; return false; }
         if (DateTime.UtcNow < _until) { why = _why; return false; }
+        if (!_rt.Check().ready) { why = _dev == false ? "standby" : "no-runtime"; return false; }
         why = ""; return true;
     }
     /// <summary>نسخة واحدة من البرنامج بس هي العامل (قفل ملف data/ops.lock طول عمر العملية).</summary>
@@ -287,7 +303,7 @@ public sealed class OpsWorker : IDisposable
         var active = Ready(out var w); object[] jobs; string[] ring; lock (_lk) { jobs = _jobs.ToArray(); ring = _ring.TakeLast(60).ToArray(); }
         return new
         {
-            on = _cfg.OpsWorker, kinds = _cfg.OpsKindList, active, why = w, worker = Worker, taken = _taken, done = _done, failed = _failed, polls = _polls, lastErr = _lastErr, lastAt = _lastAt == default ? "" : _lastAt.ToString("yyyy-MM-dd HH:mm:ss"), lastPoll = _lastPoll == default ? "" : _lastPoll.ToString("HH:mm:ss"),
+            on = _cfg.OpsOn, bank = _cfg.OpsBank, dev = new { mine = _dev, name = _devName }, kinds = _cfg.OpsKindList, active, why = w, worker = Worker, taken = _taken, done = _done, failed = _failed, polls = _polls, lastErr = _lastErr, lastAt = _lastAt == default ? "" : _lastAt.ToString("yyyy-MM-dd HH:mm:ss"), lastPoll = _lastPoll == default ? "" : _lastPoll.ToString("HH:mm:ss"),
             until = _until == default || _until < DateTime.UtcNow ? "" : _until.ToLocalTime().ToString("HH:mm:ss"), current = _cur == null ? null : new { _cur.Id, _cur.Kind, secs = (int)(DateTime.UtcNow - _curAt).TotalSeconds }, manual = _manual,
             runtime = _rt.Status(), secrets = _os.Masked(), backup = new { on = _cfg.OpsBackup, time = _cfg.OpsBackupTime, dir = _cfg.OpsBackupDir, last = _bakLast, day = _bakDay?.ToString("yyyy-MM-dd") ?? "", files = new OpsBackup(_cfg, _log).List() },
             bridge = OpsBridge.Status(_cfg), jobs, log = ring
@@ -298,8 +314,9 @@ public sealed class OpsWorker : IDisposable
     {
         while (!_cts.IsCancellationRequested)
         {
-            var ok = Ready(out _); var d = ok ? Poll : NotReady;
-            if (ok) { try { var r = await TickAsync(_cts.Token); if (r == TickResult.Off) d = OffBackoff; else if (r == TickResult.Auth) d = AuthBackoff; } catch (OperationCanceledException) { break; } catch (Exception e) { Note("ops_take: " + Short(e.Message)); } }
+            var ok = Ready(out var w0); var d = ok ? Poll : NotReady;
+            if (w0 is "no-runtime" or "standby") try { await PrepareAsync(_cts.Token); } catch (OperationCanceledException) { break; } catch (Exception e) { Note("التجهيز: " + Short(e.Message)); }
+            if (ok) { try { var r = await TickAsync(_cts.Token); if (r is TickResult.Off or TickResult.Standby) d = OffBackoff; else if (r == TickResult.Auth) d = AuthBackoff; } catch (OperationCanceledException) { break; } catch (Exception e) { Note("ops_take: " + Short(e.Message)); } }
             try { await BackupTickAsync(Scheduler.NowCairo()); } catch (Exception e) { Note("النسخة المشفّرة: " + Short(e.Message)); }
             try { await Task.Delay(d, _cts.Token); } catch { break; }
         }
@@ -319,17 +336,47 @@ public sealed class OpsWorker : IDisposable
     static bool AuthFail(Exception e) => e is CloudApiException c ? c.Status is 401 or 403 || c.Code == "42501" : e is InvalidOperationException && e.Message.Contains("دخول المزامنة");
     (CloudApi api, MirrorAuth auth) Clients() { if (_api == null) { _api = new CloudApi(_cfg, _handler); _auth = new MirrorAuth(_api, _sec, _save, _log); } return (_api, _auth!); }
     /// <summary>البيئة اللي بتتبعت للمشغّل (نفس أسماء الـworkflows) — التحويل الحقيقي بس لو النوع مفتوح. متغيّرات OpsVars: أسماء BM_/VAT_ بس وقيم قصيرة من غير أسرار.</summary>
-    public Dictionary<string, string> BuildEnv()
+    public Dictionary<string, string> BuildEnv(OpsJob? job = null)
     {
         var e = new Dictionary<string, string>
         {
             ["SB_URL"] = _cfg.CloudUrl, ["SB_KEY"] = _os.SbKey, ["PW_MODULE"] = _rt.PwModule, ["XLSX_MODULE"] = _rt.XlsxModule, ["PLAYWRIGHT_BROWSERS_PATH"] = _rt.Browsers,
             ["OPSW_WORKER"] = Worker, ["OPSW_ALLOW_TRANSFER"] = _cfg.OpsKindList.Contains("transfer") ? "1" : "0", ["GITHUB_ACTIONS"] = "", ["CI"] = ""
         };
-        foreach (var (k, v) in _cfg.OpsVars) if (Regex.IsMatch(k, "^(BM|VAT)_[A-Z0-9_]{1,40}$") && !Regex.IsMatch(k, "KEY|TOKEN|PASS|SECRET") && v.Length <= 200 && !AdminApi.Scrub(v).Contains('…')) e[k] = v;
+        // (0.4.4) الإذن المؤقت: السكربتات بتنادي دالة الحافة bm/ops بمفتاح المهمة بدل القاعدة مباشرة بمفتاح الخدمة
+        if (job is { Key.Length: > 0 } && Bank(job.Kind)) { e["SB_URL"] = _cfg.CloudUrl.TrimEnd('/') + "/functions/v1/bm/ops"; e["SB_KEY"] = job.Key; }
+        foreach (var (k, v) in _cfg.OpsVars.Concat(job?.Vars ?? new Dictionary<string, string>())) if (Regex.IsMatch(k, "^(BM|VAT)_[A-Z0-9_]{1,40}$") && !Regex.IsMatch(k, "KEY|TOKEN|PASS|SECRET") && v.Length <= 200 && !AdminApi.Scrub(v).Contains('…')) e[k] = v;
         return e;
     }
-    public enum TickResult { Empty, Job, Off, Auth }
+    string[] Kinds => _os.SbKey.Length > 0 ? _cfg.OpsKindList : _cfg.OpsKindList.Where(Bank).ToArray();   // الإقرار الضريبي محتاج مفتاح الخدمة ⇒ من غيره ما بنطلبهوش
+    static bool Bank(string k) => k is "balance" or "transfer" or "probe" or "explore";
+    bool? _dev; string _devName = ""; DateTime _devAt, _instAt;
+    /// <summary>(0.4.4 · ملف 917) الجهاز ده هو المنفّذ؟ أول جهاز بحساب مدير بيتسجّل لوحده · take = تبديل بضغطة المدير.</summary>
+    public async Task<(bool ok, string msg)> DeviceAsync(bool take, CancellationToken ct = default)
+    {
+        try
+        {
+            var (api, auth) = Clients(); var tok = await auth.TokenAsync(ct); using var d = await api.RpcAsync("ops_dev", new { p_worker = Worker, p_name = Environment.MachineName, p_take = take }, tok, ct); var r = d.RootElement;
+            bool T(string k) => r.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.True;
+            if (r.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String) _devName = n.GetString()!;
+            if (T("off")) { _dev = null; return (false, "تنفيذ مهام البنوك من الأجهزة موقوف من السحابة."); }
+            if (r.TryGetProperty("why", out _)) return (false, "الجهاز الحالي ينفّذ مهمة بنك الآن — أعد المحاولة بعد انتهائها.");
+            _dev = T("mine"); _devAt = DateTime.UtcNow; if (take && _dev == true) _until = default;
+            return _dev == true ? (true, "هذا الجهاز هو منفّذ مهام البنوك.") : (false, "منفّذ مهام البنوك هو الجهاز: " + _devName);
+        }
+        catch (Exception e) when (e is not OperationCanceledException) { _lastErr = Redact(Short(e.Message)); if (AuthFail(e)) { _why = "auth"; _until = DateTime.UtcNow + AuthBackoff; } return (false, "تعذّر سؤال السحابة: " + _lastErr); }
+    }
+    /// <summary>بيئة التشغيل ناقصة: السحابة بتقول مين المنفّذ (كل 10 دقايق)، والمنفّذ بس بينزّلها لوحده — محاولة كل نص ساعة ومساحة فاضية ≥ 1.5 جيجا.</summary>
+    public async Task PrepareAsync(CancellationToken ct = default)
+    {
+        if (!_cfg.OpsOn || !_cfg.OpsKindList.Any(Bank) || _rt.Installing) return;
+        if (_dev != true || DateTime.UtcNow - _devAt > TimeSpan.FromMinutes(10)) { if (DateTime.UtcNow - _devAt < TimeSpan.FromMinutes(3)) return; _devAt = DateTime.UtcNow; await DeviceAsync(false, ct); }
+        if (_dev != true || _rt.Check().ready || DateTime.UtcNow - _instAt < TimeSpan.FromMinutes(30)) return;
+        _instAt = DateTime.UtcNow;
+        try { var free = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(_rt.Dir))!).AvailableFreeSpace; if (free < 1_500_000_000L) { Note("مساحة القرص غير كافية لبيئة تشغيل البنوك (المطلوب 1.5 جيجا)"); return; } } catch { }
+        Note("تنزيل بيئة تشغيل البنوك تلقائياً (≈ 140 ميجا)"); var (ok, msg) = await _rt.InstallAsync(ct); Note(ok ? "بيئة تشغيل البنوك جاهزة ✓" : "تنزيل بيئة التشغيل تعذّر: " + Short(msg));
+    }
+    public enum TickResult { Empty, Job, Off, Auth, Standby }
     /// <summary>جولة واحدة: ops_take ⇒ (مهمة) ⇒ المشغّل + نبضات ⇒ ops_done. ما بتفحصش الشروط — اللي بينادي بيفحص.</summary>
     public async Task<TickResult> TickAsync(CancellationToken ct = default)
     {
@@ -337,31 +384,38 @@ public sealed class OpsWorker : IDisposable
         try { tok = await auth.TokenAsync(ct); }
         catch (Exception e) when (AuthFail(e)) { _why = "auth"; _until = DateTime.UtcNow + AuthBackoff; _lastErr = Short(e.Message); Note("الدخول فشل ⇒ توقف " + (int)AuthBackoff.TotalMinutes + " دقيقة: " + Short(e.Message)); return TickResult.Auth; }
         var env = _rt.Check().env; JsonDocument doc;
-        try { doc = await api.RpcAsync("ops_take", new { p_worker = Worker, p_kinds = _cfg.OpsKindList, p_env = env }, tok, ct); }
+        try { doc = await api.RpcAsync("ops_take", new { p_worker = Worker, p_kinds = Kinds, p_env = env }, tok, ct); }
         catch (CloudApiException e) when (AuthFail(e)) { _why = "auth"; _until = DateTime.UtcNow + AuthBackoff; _lastErr = Short(e.Message); _sec.CloudToken = ""; Note("ops_take مرفوض ⇒ توقف " + (int)AuthBackoff.TotalMinutes + " دقيقة: " + Short(e.Message)); return TickResult.Auth; }
         OpsJob? job;
         using (doc)
         {
             var root = doc.RootElement;
             if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("off", out var off) && off.ValueKind == JsonValueKind.True) { _why = "switch-off"; _until = DateTime.UtcNow + OffBackoff; Note("مفتاح ops_device مقفول من السحابة ⇒ توقف " + (int)OffBackoff.TotalMinutes + " دقايق"); return TickResult.Off; }
+            if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("standby", out var sb) && sb.ValueKind == JsonValueKind.True) { var (mine, _) = await DeviceAsync(false, ct); if (mine) return TickResult.Empty; _why = "standby"; _until = DateTime.UtcNow + OffBackoff; return TickResult.Standby; }   // (917) جهاز تاني هو المنفّذ (أو أول مرة ⇒ بيتسجّل)
             if (root.ValueKind != JsonValueKind.Array || root.GetArrayLength() == 0) return TickResult.Empty;
             var j = root[0];
-            job = new OpsJob(j.GetProperty("id").GetInt64(), j.GetProperty("kind").GetString() ?? "", j.TryGetProperty("ref", out var rj) && rj.ValueKind == JsonValueKind.Number ? rj.GetInt64() : null, j.TryGetProperty("args", out var aj) ? aj.GetRawText() : "{}", j.TryGetProperty("age_s", out var ag) && ag.ValueKind == JsonValueKind.Number ? ag.GetInt32() : 0);
+            job = new OpsJob(j.GetProperty("id").GetInt64(), j.GetProperty("kind").GetString() ?? "", j.TryGetProperty("ref", out var rj) && rj.ValueKind == JsonValueKind.Number ? rj.GetInt64() : null, j.TryGetProperty("args", out var aj) ? aj.GetRawText() : "{}", j.TryGetProperty("age_s", out var ag) && ag.ValueKind == JsonValueKind.Number ? ag.GetInt32() : 0)
+            {
+                Key = j.TryGetProperty("key", out var kj) && kj.ValueKind == JsonValueKind.String && Regex.IsMatch(kj.GetString()!, "^[a-f0-9]{64}$") ? kj.GetString()! : "",
+                Vars = j.TryGetProperty("vars", out var vj) && vj.ValueKind == JsonValueKind.Object ? vj.EnumerateObject().Where(p => p.Value.ValueKind == JsonValueKind.String).ToDictionary(p => p.Name, p => p.Value.GetString()!) : new Dictionary<string, string>()
+            };
         }
-        await JobAsync(api, tok, job, ct); return TickResult.Job;
+        await JobAsync(api, auth, tok, job, ct); return TickResult.Job;
     }
-    async Task JobAsync(CloudApi api, string tok, OpsJob job, CancellationToken ct)
+    async Task JobAsync(CloudApi api, MirrorAuth auth, string tok, OpsJob job, CancellationToken ct)
     {
         if (!_cfg.OpsKindList.Contains(job.Kind)) { await DoneAsync(api, tok, job, new(false, 2, 0, "kind not enabled on device", ""), ct); return; }   // حزام أمان (ops_take أصلاً بيرجّع أنواعنا بس)
+        if (job.Key.Length == 0 && _os.SbKey.Length == 0) { await DoneAsync(api, tok, job, new(false, 2, 0, "no key", ""), ct); return; }
         Interlocked.Increment(ref _taken); _cur = job; _curAt = DateTime.UtcNow; Add($"▶ #{job.Id} {job.Kind}" + (job.Ref != null ? " ref=" + job.Ref : "") + (job.Args is { Length: > 2 } ? " " + job.Args : ""));
         _log($"عامل العمليات: ▶ {job.Kind} #{job.Id}" + (job.Ref != null ? " (مهمة " + job.Ref + ")" : ""));
         using var beatCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        var beat = Task.Run(async () => { while (!beatCts.IsCancellationRequested) { try { await Task.Delay(Beat, beatCts.Token); using var _ = await api.RpcAsync("ops_beat", new { p_worker = Worker, p_kinds = _cfg.OpsKindList, p_env = _rt.Check().env }, tok, beatCts.Token); } catch (OperationCanceledException) { break; } catch { } } });
+        var beat = Task.Run(async () => { while (!beatCts.IsCancellationRequested) { try { await Task.Delay(Beat, beatCts.Token); using var _ = await api.RpcAsync("ops_beat", new { p_worker = Worker, p_kinds = Kinds, p_env = _rt.Check().env }, await auth.TokenAsync(beatCts.Token), beatCts.Token); } catch (OperationCanceledException) { break; } catch { } } });
         OpsResult r;
-        try { r = await _runner.RunAsync(job, BuildEnv(), Budget(job.Kind), Add, ct); }
+        try { r = await _runner.RunAsync(job, BuildEnv(job), Budget(job.Kind), Add, ct); }
         catch (OperationCanceledException) { beatCts.Cancel(); throw; }
         catch (Exception e) { r = new(false, 1, 0, "runner: " + Short(e.Message), ""); }
         beatCts.Cancel(); try { await beat; } catch { }
+        try { tok = await auth.TokenAsync(ct); } catch (OperationCanceledException) { throw; } catch { }   // مهمة طويلة ⇒ رمز جديد لـ ops_done
         await DoneAsync(api, tok, job, r, ct);
     }
     async Task DoneAsync(CloudApi api, string tok, OpsJob job, OpsResult r, CancellationToken ct)

@@ -146,10 +146,22 @@ function _snapRowSheet_() {
   return sh;
 }
 // row: قيم الصف كاملة كما بالورقة · key: معرّف السجل (العمود الأول)
+// (899) كل الكتّاب (المطابقة · إصلاح الترحيل · تعديل/حذف الدفعات · «قبل الاستعادة») بيعدّوا من هنا ⇒ صندوق القاعدة (snaprow ⇒ جدول row_snapshots) بدل ورقة RowSnapshots.
+//   فشل الإرسال ⇒ الورقة زي الأول. لو p2.snaprow_pg مقفول: Apps Script بيفرّغ الصف في الورقة (_snapRowSheetTake_ مباشرة ⇒ مفيش لفة). الإيقاف: خاصية V899_OFF_SNAPDB=1
+function _snapRowDb_(sheetName, key, row, action, user) {
+  try {
+    if (!_supaP_('SUPA_URL') || !_supaP_('SUPA_SERVICE_KEY') || PropertiesService.getScriptProperties().getProperty('V899_OFF_SNAPDB') === '1') return false;
+    var r = _supaReq_('post', 'app_outbox', { kind: 'snaprow', payload: { sheet: String(sheetName), key: String(key), row: (row || []).map(_stEnc_), action: String(action || ''), user: String(user || '') } });
+    return r.code >= 200 && r.code < 300;
+  } catch (e) { Logger.log('snapRowDb: ' + e.message); return false; }
+}
+function _snapRowSheetTake_(sheetName, key, row, action, user) {
+  _snapAppend_(_snapRowSheet_(), [_snapId_('R'), _snapNowTxt_(), String(user || ''), String(action || ''), String(sheetName), String(key)], _snapPack_(row));
+}
 function _snapRowTake_(sheetName, key, row, action, user) {
   try {
     var packed = _snapPack_(row);
-    _snapAppend_(_snapRowSheet_(), [_snapId_('R'), _snapNowTxt_(), String(user || ''), String(action || ''), String(sheetName), String(key)], packed);
+    if (!_snapRowDb_(sheetName, key, row, action, user)) _snapRowSheetTake_(sheetName, key, row, action, user);
     if (/^قبل حذف/.test(String(action || '')) && !_RB_SKIP_) { _rbQueueRow_(String(sheetName), String(key), row, packed, user); _rbFlush_(); }   // 🗑️ (V4.400)
   } catch (e) { Logger.log('snapRowTake: ' + e.message); }
 }
@@ -165,6 +177,7 @@ function snapRowList(authToken, sheetName, key) {
 }
 function snapRowRestore(authToken, sid) {
   var session = requireAuth_(authToken);
+  if (/^DB\d+$/.test(String(sid))) throw new Error('هذه النسخة محفوظة في قاعدة البيانات وتُستعاد منها مباشرة — يرجى تحديث الصفحة ثم إعادة المحاولة.');   // (899)
   if (!_snapCanRestore_(authToken)) throw new Error('استعادة النسخ السابقة للمدير أو لمن مُنح صلاحية «استعادة النسخ السابقة»');
   _audGate_();
   var sh = _snapRowSheet_(), last = sh.getLastRow(), hit = null;

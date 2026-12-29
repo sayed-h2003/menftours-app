@@ -682,7 +682,7 @@ function _audMdy_(ms) {   // mm/dd/yyyy hh:mm
   return p(d.getUTCMonth() + 1) + '/' + p(d.getUTCDate()) + '/' + d.getUTCFullYear() + ' ' + p(d.getUTCHours()) + ':' + p(d.getUTCMinutes());
 }
 // فهارس اللقطات (أعمدة الرأس فقط — بلا المحتوى المضغوط) لربط كل عملية بلقطتها
-function _audUndoIdx_() {
+function _audUndoIdx_(minMs) {
   var X = { ent: {}, rowk: {}, rowc: [], trip: {} };
   try {
     var g = _snapGlSheet_(), gl = g.getLastRow();
@@ -696,6 +696,14 @@ function _audUndoIdx_() {
       if (typeof ACC_PAY_SHEET !== 'undefined' && o.sheet === ACC_PAY_SHEET) X.rowc.push(o);
     });
   } catch (e2) {}
+  try {   // (899) النسخ الجديدة من جدول القاعدة لنفس فترة السطور المعروضة (المعرّف DB… — الاستعادة من المتصفح على القاعدة مباشرة)
+    var q9 = _supaReq_('get', 'row_snapshots?select=id,at,by_user,action,sheet,row_key,payload&at=gte.' + new Date((minMs || Date.now()) - 86400000).toISOString() + '&order=id.desc&limit=1000'), a9 = q9.code === 200 ? JSON.parse(q9.text || '[]') : [];
+    a9.reverse().forEach(function (v) {
+      var o = { sid: 'DB' + v.id, ms: _audNaive_(Utilities.formatDate(new Date(v.at), 'Africa/Cairo', 'yyyy-MM-dd HH:mm:ss')), by: String(v.by_user || ''), act: String(v.action || ''), sheet: String(v.sheet || ''), key: String(v.row_key || ''), raw: v.payload || [] };
+      (X.rowk[o.sheet + '|' + o.key] = X.rowk[o.sheet + '|' + o.key] || []).push(o);
+      if (typeof ACC_PAY_SHEET !== 'undefined' && o.sheet === ACC_PAY_SHEET) X.rowc.push(o);
+    });
+  } catch (e9) { Logger.log('audUndoIdx db: ' + e9.message); }
   try {
     var t = _accSheet_(TRIP_SNAP_SHEET_, TRIP_SNAP_HEADERS_), tl = t.getLastRow();
     if (tl >= 2) t.getRange(2, 1, tl - 1, 5).getValues().forEach(function (v) { var n = String(v[1] || '').trim(); (X.trip[n] = X.trip[n] || []).push({ sid: String(v[0]), ms: _audNaive_(v[2]), by: String(v[3]), act: String(v[4]) }); });
@@ -723,9 +731,10 @@ function _audUndoFor_(x, X, ms) {
   m = rec.match(/^AP:(.+)$/);
   if (m && typeof VZ_PAY_SHEET !== 'undefined' && X.rowk[VZ_PAY_SHEET + '|' + m[1]]) { var q = _audPick_(X.rowk[VZ_PAY_SHEET + '|' + m[1]], ms, user, false); if (q) return { k: 'rows', sids: [q.s.sid], label: 'استعادة الدفعة لما قبل هذه العملية' }; }
   if (/^(تعديل دفعة حساب|تعديل دفعات حساب|حذف دفعة|حذف تحويل عملة)/.test(act) && X.rowc.length) {
-    var rsh = null; try { rsh = _snapRowSheet_(); } catch (eR) {}
+    var rsh = null; if (X.rowc.some(function (s) { return !s.raw; })) try { rsh = _snapRowSheet_(); } catch (eR) {}
     var hits = X.rowc.filter(function (s) {
       var d = ms - s.ms; if (isNaN(d) || d < -5000 || d > 120000 || (s.by && s.by !== user)) return false;
+      if (s.raw) return String(s.raw[1]) === rec;   // (899)
       try { var v = rsh.getRange(s.row, 1, 1, rsh.getLastColumn()).getValues()[0], row = _snapUnpack_(v.slice(6)); return row && String(row[1]) === rec; } catch (eU) { return false; }   // نفس العميل
     });
     if (hits.length) return { k: 'rows', sids: hits.slice(0, 50).map(function (s) { return s.sid; }), client: rec, label: 'استعادة ' + (hits.length > 1 ? hits.length + ' دفعات' : 'الدفعة') + ' لما قبل هذه العملية' };
@@ -761,7 +770,7 @@ function audList2(authToken, f) {
       return out.length >= lim;
   });
   if (canUndo && out.length) {
-    var X = _audUndoIdx_(), seenReq = {};
+    var X = _audUndoIdx_(out.reduce(function (m, e) { return isNaN(e.ms) ? m : Math.min(m, e.ms); }, Date.now())), seenReq = {};
     out.forEach(function (e) {
       if (!/تعديل|حذف|إلغاء|إضافة/.test(e.type)) { delete e._r; return; }
       var key = e.req + '|' + e.recordId;

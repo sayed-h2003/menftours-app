@@ -91,6 +91,14 @@ public sealed class CloudSync
             if (withDays && !_cfg.LiveRefresh) { var x = await ExtraAsync(src, true, ct); if (x > 0) _log($"جداول الشاشات: {x} اتحدّث"); }   // التحديث المستمر مقفول ⇒ مع كل مزامنة
             if (!rightsDone) await PullRightsAsync(src, ct);   // كل مزامنة (نداء واحد): صلاحية اتسحبت أونلاين ما تفضلش مفتوحة هنا لحد تطابق البنية
             if (!_test) await DbInit.EnsureLocalAsync(_cfg, _sec);
+            if (withDays && left == 0 && seedErr.Count == 0)   // (906) بعد ما البيانات اكتملت: أرشيف الفترات الأقدم + تأكيدها للسحابة — فشله ما يوقفش المزامنة
+                try
+                {
+                    if (_cfg.LiveRefresh) await ExtraAsync(src, true, ct);   // PDF الإقرارات والمرفوعات والمرتبات بتيجي من هنا بس ⇒ لازم تكون وصلت قبل ما الأرشيف يتحسب
+                    var arc = new ArchiveService(_cfg, _conn, _log); var a1 = await arc.RunAsync((fn, a) => src.CallAsync(fn, a, ct), ct);
+                    if (a1 is { Off: false, Err: "" } && a1.Periods.Any(p => !p.Ok)) { await ExtraAsync(src, true, ct); await arc.RunAsync((fn, a) => src.CallAsync(fn, a, ct), ct); }   // حاجة اتغيّرت في السحابة وسط الحساب ⇒ محاولة تانية واحدة قبل ما المدير يشوف «فشل»
+                }
+                catch (Exception e) when (!ct.IsCancellationRequested) { _log("أرشيف الإقرارات والفواتير اتأجّل: " + (e is PostgresException p ? p.SqlState : e.GetType().Name)); }   // من غير نص الخطأ: ممكن يكون فيه صف كامل
             if (!_test && left == 0 && seedErr.Count == 0) try { await new BackupService(_cfg, _sec, _log).CleanOnceAsync(); } catch (Exception e) { _log("النسخة النضيفة اتأجّلت: " + e.Message); }
             return new Result(schemaDone, seedRows, left, days, src.Calls, seedErr.Count == 0 ? null : $"{seedErr.Count} جدول ما اتنقلش: " + string.Join(" · ", seedErr.Take(3)), ss);
         }
