@@ -8,6 +8,8 @@ echo "▶ تحديث من داخل التطبيق"
 mkdir -p /tmp/srv; cp test-v2.apk /tmp/srv/SmartManager.apk; H=$(sha256sum test-v2.apk | cut -d' ' -f1)
 man() { echo "{\"code\":$1,\"ver\":\"0.2.0\",\"sha256\":\"$2\",\"size\":$(stat -c%s test-v2.apk),\"notes\":\"تجربة\",\"file\":\"SmartManager.apk\"}" > /tmp/srv/manifest.json; }
 (cd /tmp/srv && exec python3 -m http.server 8099 >/tmp/srv.log 2>&1) & SV=$!; trap 'kill $SV' EXIT; sleep 1; adb reverse tcp:8099 tcp:8099; adb shell appops set $P REQUEST_INSTALL_PACKAGES allow
+adb shell am start -W -a android.intent.action.APPLICATION_PREFERENCES -p $P >/dev/null; sleep 3; U=$(ui); ok "شاشة حول التطبيق: المالك والحقوق والإصدار" 'echo "$U" | grep -q "S.H — Smart Software Solutions" && echo "$U" | grep -q "جميع الحقوق محفوظة" && echo "$U" | grep -q "الإصدار 0"'; adb shell input keyevent 4
+ok "اختصار «حول التطبيق» على الأيقونة" 'adb shell dumpsys shortcut | grep -A40 "$P" | grep -q "id=about"'
 man 1 $H; adb shell am start -W -n $P/.MainActivity >/dev/null; sleep 6; ok "نفس النسخة ⇒ ولا إشعار" '[ -z "$(ui | grep "يوجد تحديث")" ] && ! adb shell dumpsys notification --noredact | grep -q "يوجد تحديث"'
 adb shell "run-as $P sh -c 'mkdir -p files; echo keep123 > files/keep.txt'"; W1=$(adb shell run-as $P cat files/keep.txt)
 adb shell am force-stop $P; man 2 $(printf 'a%.0s' $(seq 64)); adb shell am start -W -n $P/.MainActivity >/dev/null; tap "تحديث الآن|تحديث الآن" ; sleep 12; ok "ملف ببصمة غلط ⇒ ما بيتثبّتش" '[ "$(code)" = 1 ] && [ -z "$(ui | grep -iE "Do you want to update")" ]'

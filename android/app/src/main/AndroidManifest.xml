@@ -11,6 +11,12 @@
   <application android:label="@string/app" android:icon="@mipmap/ic" android:allowBackup="false" android:dataExtractionRules="@xml/nobackup" android:supportsRtl="true" android:theme="@style/App">
     <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode|density|fontScale">
       <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+      <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts"/>
+    </activity>
+    <meta-data android:name="copyright" android:value="@string/copyright"/>
+    <meta-data android:name="publisher" android:value="@string/owner"/>
+    <activity android:name=".About" android:label="@string/about" android:exported="true">
+      <intent-filter><action android:name="android.intent.action.APPLICATION_PREFERENCES"/><category android:name="android.intent.category.DEFAULT"/></intent-filter>
     </activity>
     <receiver android:name=".Update$Result" android:exported="false"/>
     <service android:name=".Update" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE"/>
