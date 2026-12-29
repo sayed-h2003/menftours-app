@@ -30,7 +30,7 @@ async function run(j) {
       Object.assign(env, { SB_URL: j.url, SB_KEY: j.key, OPSW_ALLOW_TRANSFER: '1', OPSW_BUDGET_MS: String((j.kind === 'transfer' ? 15 : 20) * 60e3) });
       let last = null; const argv = ['--kind', j.kind, '--args', JSON.stringify(j.args || {}), '--tools', path.join(HERE, 'tools'), '--worker', String(j.worker || 'ph:x')]; if (j.ref != null) argv.push('--ref', String(j.ref));
       const x = await thread(path.join(HERE, 'tools/opsw/runner.mjs'), argv, env, (l) => { try { const o = JSON.parse(l); if (o.ev === 'done') { last = o; return; } say(o); } catch { /* */ } });
-      r = last ? { ok: last.ok, rc: last.rc, ms: last.ms, err: last.err } : { ok: false, rc: x.rc, ms: x.ms, err: x.err || 'no-result' };
+      r = last ? { ok: last.ok, rc: last.rc, ms: last.ms, err: last.err } : { ok: x.rc === 0 && !x.err, rc: x.rc, ms: x.ms, err: x.err || (x.rc ? 'no-result' : '') }   /* المشغّل بيخرج 0 لما كله ينجح بس */;
     }
     if (stopped) r = { ...r, ok: false, err: 'stopped' };
   } catch (e) { r = { ok: false, rc: 1, err: String((e && e.message) || e).slice(0, 160) }; }

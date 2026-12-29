@@ -8,6 +8,7 @@ export PW_NO_LOCAL=1 XLSX_MODULE=/tmp/x/node_modules/xlsx PW_MODULE=/tmp/x/node_
 [ "$PART" = dbg ] && { export BM_PWDBG=1; TF_ONLY='مالقاش الحساب|تجربة جافة — داخل بنك مصر \(IBM\)' timeout 900 node tools/bm/transfer_dryrun.mjs | grep -E "^▶ 🧪|✖" | cut -c1-300; adb logcat -d -v time -s SMPHOST:* | grep -v "relay >" | grep '"ev":"out"' | cut -c1-14,40-330 | sed -n '/dry open/,$p' | head -400; exit 1; }
 case "$PART" in off*) adb shell input keyevent 223; adb shell dumpsys power | grep -m1 mWakefulness=; PART=${PART#off} ;; esac   # الشاشة مقفولة طول الاختبار
 case "$PART" in
+  balmain) BM_DRY_SHARD=main timeout 2700 node tools/bm/bm_balance_dryrun.mjs ;;
   bal*) BM_DRY_SHARD=${PART#bal}/8 timeout 2700 node tools/bm/bm_balance_dryrun.mjs ;;
   tf*) TF_SHARD=${PART#tf}/14 timeout 2700 node tools/bm/transfer_dryrun.mjs ;;
   aux*) TF_SHARD=${PART#aux}/1 timeout 2700 node tools/bm/aux_dryrun.mjs ;;

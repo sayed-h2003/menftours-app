@@ -179,5 +179,6 @@ async function main() {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === SELF) {
-  main().then((c) => process.exit(c), (e) => { emit({ ev: 'done', ok: false, rc: 1, ms: 0, err: 'fatal ' + String(e && e.message || e).slice(0, 160) }); process.exit(1); });
+  const out = env.OPSW_THREADS === '1' ? 400 : 0;   // جوه خيط: process.exit بيرمي آخر سطور stdout ⇒ مهلة قصيرة لحد ما سطر done يوصل
+  main().then(async (c) => { if (out) await sleep(out); process.exit(c); }, (e) => { emit({ ev: 'done', ok: false, rc: 1, ms: 0, err: 'fatal ' + String(e && e.message || e).slice(0, 160) }); process.exit(1); });
 }
