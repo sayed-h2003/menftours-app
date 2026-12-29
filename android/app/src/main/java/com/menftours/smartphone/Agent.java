@@ -17,7 +17,7 @@ public class Agent extends JobService {
     JSONObject t = new JSONObject(); try { t.put("url", m.optString("url")).put("kind", "balance").put("key", m.optString("key", p(c).getString("key", ""))); } catch (JSONException e) { return; }
     if (Job.check(t) != null || !t.optString("key").matches("[a-f0-9]{64}")) return;
     p(c).edit().putString("url", t.optString("url")).putString("key", t.optString("key")).putBoolean("spare", m.optBoolean("spare")).putBoolean("hide", m.optBoolean("hide", true)).apply();
-    plan(c);
+    plan(c); new Thread(() -> { if (!Spare.up) tick(c, false); }).start();   // أول اتصال فوراً ⇒ الإشعار اللحظي بيتجهّز
   }
   static void clear(Context c) { p(c).edit().clear().apply(); c.getSystemService(JobScheduler.class).cancel(JOB); c.stopService(new Intent(c, Spare.class)); Spare.alarm(c, 0); }
   static void plan(Context c) {
@@ -25,7 +25,7 @@ public class Agent extends JobService {
     if (s.getPendingJob(JOB) == null) s.schedule(new JobInfo.Builder(JOB, new ComponentName(c, Agent.class)).setPeriodic(15 * 60_000L).setPersisted(true).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).build());
     if (spare(c)) Spare.start(c); else c.stopService(new Intent(c, Spare.class));
   }
-  static JSONObject state(Context c) throws JSONException { return new JSONObject().put("key", has(c)).put("spare", spare(c)).put("batt", free(c)).put("hide", p(c).getBoolean("hide", true)).put("ntf", c.getSystemService(NotificationManager.class).areNotificationsEnabled()); }
+  static JSONObject state(Context c) throws JSONException { return new JSONObject().put("key", has(c)).put("spare", spare(c)).put("batt", free(c)).put("hide", p(c).getBoolean("hide", true)).put("push", !p(c).getString("tok", "").isEmpty()).put("ntf", c.getSystemService(NotificationManager.class).areNotificationsEnabled()); }
 
   @Override public boolean onStartJob(JobParameters j) { new Thread(() -> { try { if (spare(this) && !Spare.up) plan(this); if (!Spare.up) tick(this, false); } catch (Exception e) { Log.w("SMPhone", "agent " + e); } jobFinished(j, false); }).start(); return true; }
   @Override public boolean onStopJob(JobParameters j) { return false; }
@@ -35,13 +35,13 @@ public class Agent extends JobService {
     String key = p(c).getString("key", ""), url = p(c).getString("url", ""); if (!has(c)) return 0;
     try {
       HttpURLConnection h = (HttpURLConnection) new URL(url + "/agent").openConnection(); h.setRequestMethod("POST"); h.setConnectTimeout(15000); h.setReadTimeout(25000); h.setDoOutput(true); h.setUseCaches(false);
-      h.setRequestProperty("Authorization", "Bearer " + key); h.setRequestProperty("Content-Type", "application/json"); h.getOutputStream().write(new JSONObject().put("ready", ready).put("ack", new JSONObject(p(c).getString("ack", "{}"))).toString().getBytes("UTF-8"));
+      h.setRequestProperty("Authorization", "Bearer " + key); h.setRequestProperty("Content-Type", "application/json"); h.getOutputStream().write(new JSONObject().put("ready", ready).put("tok", p(c).getString("tok", "")).put("ack", new JSONObject(p(c).getString("ack", "{}"))).toString().getBytes("UTF-8"));
       InputStream i = h.getResponseCode() < 400 ? h.getInputStream() : h.getErrorStream(); if (i == null) return 120;
       ByteArrayOutputStream o = new ByteArrayOutputStream(); byte[] b = new byte[8192]; for (int n; (n = i.read(b)) > 0 && o.size() < 262144; ) o.write(b, 0, n); i.close();
       JSONObject r = new JSONObject(o.toString("UTF-8"));
       if ("key".equals(r.optString("why"))) { if (key.equals(p(c).getString("key", ""))) clear(c); return 0; }   // اتلغى من البرنامج
-      if (!r.optBoolean("ok")) return 120;
-      JSONArray a = r.optJSONArray("news"); if (a != null) for (int x = 0; x < a.length(); x++) { JSONObject n = a.getJSONObject(x); show(c, n.optString("id"), n.optString("k"), n.optString("t")); }
+      if (!r.optBoolean("ok")) return 120; if (r.optBoolean("retok")) Push.renew(c, r.optJSONObject("fcm")); else Push.cfg(c, r.optJSONObject("fcm"));
+      JSONArray a = r.optJSONArray("news"); if (a != null) for (int x = 0; x < a.length(); x++) { JSONObject n = a.getJSONObject(x); show(c, n.optString("id"), n.optString("k"), n.optString("t"), n.optString("r")); }
       if (r.optInt("more") > 0) show(c, "more" + r.optJSONObject("ack"), "", "يوجد " + r.optInt("more") + " تنبيه آخر في الجرس"); if (r.has("ack")) p(c).edit().putString("ack", r.getJSONObject("ack").toString()).apply();   // استلمنا ⇒ التأكيد مع السؤال الجاي
       JSONObject j = r.optJSONObject("job"); if (j != null) { j.put("url", url); String bad = Job.check(j); if (bad != null) Job.fail(j, bad); else new Handler(Looper.getMainLooper()).post(() -> { try { Job.start(c, j, null); } catch (Exception e) { Log.w("SMPhone", "spare run " + e); Job.fail(j, "bg"); } }); }
       return Math.max(30, Math.min(3600, r.optInt("next", 900)));
@@ -49,11 +49,12 @@ public class Agent extends JobService {
   }
 
   /** كل تنبيه بيظهر مرة واحدة سواء جه من الخلفية أو من البرنامج وهو مفتوح */
-  static synchronized void show(Context c, String id, String k, String t) {
+  static synchronized void show(Context c, String id, String k, String t) { show(c, id, k, t, ""); }
+  static synchronized void show(Context c, String id, String k, String t, String r) {
     if (id.isEmpty() || t.isEmpty()) return; id = id.replaceAll("[^A-Za-z0-9_.:-]", ""); String z = p(c).getString("seen", ""); if (("," + z + ",").contains("," + id + ",")) return;
     String[] l = (id + "," + z).split(","); p(c).edit().putString("seen", String.join(",", Arrays.copyOf(l, Math.min(l.length, 80), String[].class)).replaceAll(",null", "")).apply();
     NotificationManager n = c.getSystemService(NotificationManager.class); n.createNotificationChannel(new NotificationChannel(CH, "تنبيهات البرنامج", NotificationManager.IMPORTANCE_DEFAULT));
-    PendingIntent pi = PendingIntent.getActivity(c, id.hashCode(), new Intent(c, MainActivity.class).setAction("ntf." + id).putExtra("nid", id), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    PendingIntent pi = PendingIntent.getActivity(c, id.hashCode(), new Intent(c, MainActivity.class).setAction("ntf." + id).putExtra("nid", id).putExtra("nk", k).putExtra("nt", t).putExtra("nr", r), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     boolean hide = p(c).getBoolean("hide", true); String s = t.replaceAll("\\s+", " ").trim();
     Notification pub = new Notification.Builder(c, CH).setSmallIcon(android.R.drawable.ic_popup_reminder).setContentTitle("Smart Manager").setContentText("لديك تنبيه جديد").build();
     n.notify("n" + id, 5, new Notification.Builder(c, CH).setSmallIcon(android.R.drawable.ic_popup_reminder).setContentTitle("Smart Manager").setContentText(s).setStyle(new Notification.BigTextStyle().bigText(s)).setContentIntent(pi).setAutoCancel(true)

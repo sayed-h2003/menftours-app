@@ -7,7 +7,7 @@ import org.json.*; import java.io.*; import java.util.*;
 
 /** البرنامج نفسه جوه التطبيق + جسر «SMPhone» (لموقع البرنامج بس) بيشغّل مهام البنك على الموبايل. */
 public class MainActivity extends Activity {
-  WebView w; ValueCallback<Uri[]> pick; JavaScriptReplyProxy page; String nid = ""; final ArrayList<WebView> pops = new ArrayList<>(); boolean view;
+  WebView w; ValueCallback<Uri[]> pick; JavaScriptReplyProxy page; String nid = ""; Intent nx; final ArrayList<WebView> pops = new ArrayList<>(); boolean view;
   static String origin() { Uri u = Uri.parse(BuildConfig.HOME); return u.getScheme() + "://" + u.getAuthority(); }
 
   @Override protected void onCreate(Bundle b) {
@@ -37,7 +37,7 @@ public class MainActivity extends Activity {
         n.setWebViewClient(new WebViewClient() { @Override public boolean shouldOverrideUrlLoading(WebView x, WebResourceRequest r) { boolean o = outside(r.getUrl(), r.isForMainFrame()); if (o && x.getUrl() == null) d.dismiss(); return o; } });
         n.setWebChromeClient(new WebChromeClient() { @Override public void onCloseWindow(WebView x) { d.dismiss(); } });
         n.setDownloadListener((u, ua, cd, mt, len) -> { view = u.startsWith("blob:") && (String.valueOf(mt).contains("pdf") || String.valueOf(mt).startsWith("image/")); download(u, ua, cd, mt, len); d.dismiss(); });   // ملف في نافذة ⇒ يتحفظ ويتفتح
-        pops.add(n); d.setOnDismissListener(z -> { pops.remove(n); n.destroy(); }); d.show();
+        pops.add(n); d.setOnDismissListener(z -> { pops.remove(n); n.destroy(); w.requestFocus(); }); d.show();
         ((WebView.WebViewTransport) msg.obj).setWebView(n); msg.sendToTarget(); return true;
       }
       @Override public void onPermissionRequest(PermissionRequest r) { r.deny(); }
@@ -48,9 +48,13 @@ public class MainActivity extends Activity {
     try { Update.schedule(this); } catch (Exception e) { android.util.Log.w("SMPhone", "sched " + e); }
     try { Agent.plan(this); } catch (Exception e) { android.util.Log.w("SMPhone", "agent " + e); } if (b == null) opened(getIntent());   // الفحص في الخلفية ما يوقفش البرنامج
   }
+  /** بعد الطباعة أو المشاركة أو نافذة: التركيز بيرجع للبرنامج (من غيره النسخ للحافظة بيترفض) */
+  @Override public void onWindowFocusChanged(boolean f) { super.onWindowFocusChanged(f); if (f && w != null && !w.hasFocus()) w.requestFocus(); }
   @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); if (i.getBooleanExtra("upd", false)) Update.asked = 0; opened(i); }
   /** ضغطة على تنبيه ⇒ البرنامج بيفتح تفاصيله (لو لسه بيحمّل بتستنى hello) */
-  void opened(Intent i) { String n = i == null ? null : i.getStringExtra("nid"); if (n == null || !n.matches("[A-Za-z0-9_.:-]{1,80}")) return; nid = n; if (page != null) try { page.postMessage(new JSONObject().put("ev", "open").put("id", nid).toString()); nid = ""; } catch (Exception e) { page = null; } }
+  void opened(Intent i) { String n = i == null ? null : i.getStringExtra("nid"); if (n == null || !n.matches("[A-Za-z0-9_.:-]{1,80}")) return; nid = n; nx = i; if (page != null) try { page.postMessage(open(new JSONObject().put("ev", "open").put("id", nid)).toString()); nid = ""; } catch (Exception e) { page = null; } }
+  /** النوع والنص والمرجع مع الضغطة: البرنامج بيفتح الشاشة والفلتر المناسب من غير ما يستنى الجرس */
+  JSONObject open(JSONObject o) throws JSONException { if (nx != null) for (String x : new String[]{"nk", "nt", "nr"}) { String v = nx.getStringExtra(x); if (v != null && !v.isEmpty()) o.put(x, v.length() > 400 ? v.substring(0, 400) : v); } return o; }
   void agent(JavaScriptReplyProxy rp) throws JSONException { rp.postMessage(new JSONObject().put("ev", "agent").put("st", Agent.state(this)).toString()); }
   @Override protected void onResume() { super.onResume(); Update.check(this); }
   @Override protected void onSaveInstanceState(Bundle b) { super.onSaveInstanceState(b); w.saveState(b); }
@@ -91,7 +95,7 @@ public class MainActivity extends Activity {
   void onMsg(String t, JavaScriptReplyProxy rp) {
     try {
       JSONObject m = new JSONObject(t); String a = m.optString("a");
-      if (a.equals("hello")) { page = rp; rp.postMessage(new JSONObject().put("ev", "hello").put("w", Job.worker(this)).put("ver", BuildConfig.VERSION_NAME).put("model", Build.MODEL).put("agent", Agent.state(this)).put("open", nid).toString()); if (BuildConfig.DEBUG && !nid.isEmpty()) android.util.Log.i("SMPhone", "open via hello " + nid); nid = ""; }
+      if (a.equals("hello")) { page = rp; rp.postMessage(open(new JSONObject().put("ev", "hello").put("w", Job.worker(this)).put("ver", BuildConfig.VERSION_NAME).put("model", Build.MODEL).put("agent", Agent.state(this)).put("open", nid)).toString()); if (BuildConfig.DEBUG && !nid.isEmpty()) android.util.Log.i("SMPhone", "open via hello " + nid); nid = ""; }
       else if (a.equals("run")) { page = rp; JSONObject j = m.getJSONObject("job"); String bad = Job.check(j); if (bad != null) { if (!bad.equals("url")) Job.fail(j, bad); rp.postMessage(new JSONObject().put("ev", "refused").put("why", bad).toString()); return; } Job.start(this, j, recv); }
       else if (a.equals("stop")) startService(new Intent(this, BankService.class).setAction("stop"));
       else if (a.equals("save")) save(m.optString("name"), m.optString("mime"), m.getString("data"));

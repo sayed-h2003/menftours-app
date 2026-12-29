@@ -4,7 +4,7 @@ android {
   compileSdk 35
   defaultConfig {
     applicationId 'com.menftours.smartphone'; minSdk 28; targetSdk 34
-    versionCode((project.findProperty('vc') ?: '1').toInteger()); versionName '0.1.3'
+    versionCode((project.findProperty('vc') ?: '1').toInteger()); versionName '0.1.4'
     buildConfigField 'String', 'HOME', '"https://sayed-h2003.github.io/umrah-menftours/"'
     ndk { abiFilters((project.findProperty('abis') ?: 'arm64-v8a,armeabi-v7a').split(',')) }
     externalNativeBuild { cmake { arguments '-DANDROID_STL=c++_shared', '-DNODE_DIR=' + rootProject.file('libnode') } }
@@ -18,4 +18,4 @@ android {
   compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
   lint { abortOnError false; checkReleaseBuilds false }
 }
-dependencies { implementation 'androidx.webkit:webkit:1.12.1' }
+dependencies { implementation 'androidx.webkit:webkit:1.12.1'; implementation 'com.google.firebase:firebase-messaging:24.1.0' }
