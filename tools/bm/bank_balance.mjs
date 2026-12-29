@@ -1416,7 +1416,7 @@ function cardsVerdict(C, diags) {
 //  · ولا واحد ⇒ طلب واحد بس من النموذج الحقيقي (الحارس بيتسلّح لمسار واحد ومرة واحدة — BM_STMT_POST_PATH أو المسار اللي اتعلّم من البوابة؛ أي non-GET تاني بيفضل ممنوع ومسجّل).
 //  الحدود: ≤ 1 طلب لكل حساب في اللفة، ≤ 6 طلبات في اللفة، ميزانية BM_STMT_MS (≈90 ث). التنزيل في نفس اللفة لو اكتمل خلال 20 ث، وإلا في اللفة الجاية.
 //  الإيقاف: BM_STMT=0 · p2.bm_stmt_auto · إعداد المدير «🤖 طلب كشف الحساب تلقائياً» (القاعدة بترجّع on:false). التقرير R.stmt: أعداد/حالات/آخر 4 أرقام من الحساب بس — من غير أي قيمة.
-const STMT = { direct: env.BM_STMT_DIRECT !== '0', api: false, types: new Set(), tpl0: null, on: env.BM_STMT !== '0', run: false, armed: null, learned: String(env.BM_STMT_POST_PATH || '').trim(), post: null, eps: [], list: null, listEp: '', listAt: 0, dl2: env.BM_STMT_DL2 !== '0', apipost: env.BM_STMT_APIPOST !== '0', tpl: null, fmt: env.BM_STMT_FMT !== '0', combo: env.BM_STMT_COMBO !== '0' };   // combo (V4.905): قوائم النموذج المخصّصة + خانات التاريخ المخفية — الإيقاف BM_STMT_COMBO=0   // fmt (V4.905): صيغة الطلب من القائمة + قراءة ردود التنزيل الأوسع (data-URI/PDF/HTML/CSV) — الإيقاف BM_STMT_FMT=0   // dl2 (V4.903): تنزيل كل المكتمل + اليدوي ما يعلقش — الإيقاف BM_STMT_DL2=0
+const STMT = { direct: env.BM_STMT_DIRECT !== '0', api: false, types: new Set(), stx: new Set(), tpl0: null, on: env.BM_STMT !== '0', run: false, armed: null, learned: String(env.BM_STMT_POST_PATH || '').trim(), post: null, eps: [], list: null, listEp: '', listAt: 0, dl2: env.BM_STMT_DL2 !== '0', apipost: env.BM_STMT_APIPOST !== '0', tpl: null, fmt: env.BM_STMT_FMT !== '0', combo: env.BM_STMT_COMBO !== '0' };   // combo (V4.905): قوائم النموذج المخصّصة + خانات التاريخ المخفية — الإيقاف BM_STMT_COMBO=0   // fmt (V4.905): صيغة الطلب من القائمة + قراءة ردود التنزيل الأوسع (data-URI/PDF/HTML/CSV) — الإيقاف BM_STMT_FMT=0   // dl2 (V4.903): تنزيل كل المكتمل + اليدوي ما يعلقش — الإيقاف BM_STMT_DL2=0
 // (V4.987 · 892) قواعد طلب الكشف: حد الفترة (من القاعدة/المتعلَّم، وإلا 90) بيتطبّق هنا كمان قبل أي POST · رسالة البنك بتتسجّل من أي شكل رد · قراءة قواعد النموذج (DOM + ردود GET اللي الصفحة حمّلتها) من غير أي طلب جديد. الإيقاف: BM_STMT_RULES=0
 const STMT_TYPE = /^[A-Za-z_ -]{2,40}$/.test(String(env.BM_STMT_TYPE || '')) ? String(env.BM_STMT_TYPE) : '';   // (922) نوع الكشف المعروف من شركة تانية (اسم ثابت مش سر)
 const SRULE = { on: env.BM_STMT_RULES !== '0', texts: [], attrs: [], api: [], got: { msgs: [], src: [] }, man: 90, auto: 89 };
@@ -1489,7 +1489,7 @@ const addDays = (iso, n) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDa
 function stmtReqOf(x) {   // صف من قائمة الطلبات (رد التطبيق) ⇒ {id, st, acct, from, to, file}
   const id = String(cardPick(x, /^(requestid|request_id|reqid|id|referenceid|referencenumber|reference|refno|requestno|requestnumber|statementid|statementrequestid|code)$/i) || '').trim().slice(0, 80);
   const stRaw = String(cardPick(x, /status|state/i) || '').trim();
-  const st = /مكتمل|complet|ready|done|success|finish|avail|generated/i.test(stRaw) ? 'completed' : /معلق|pend|progress|process|wait|new|submit|queue|initiat/i.test(stRaw) ? 'pending' : /fail|error|reject|فشل|مرفوض/i.test(stRaw) ? 'failed' : /expir|منتهي/i.test(stRaw) ? 'expired' : 'other';
+  let st = /مكتمل|complet|ready|done|success|finish|avail|generated/i.test(stRaw) ? 'completed' : /معلق|pend|progress|process|wait|new|submit|queue|initiat/i.test(stRaw) ? 'pending' : /fail|error|reject|فشل|مرفوض/i.test(stRaw) ? 'failed' : /expir|منتهي/i.test(stRaw) ? 'expired' : 'other';
   let acct = String(cardPick(x, /^(accountnumber|accountno|account|acct|accountnum|iban|debitaccount|fromaccount)$/i) || '').replace(/\D/g, '');
   if (acct.length < 4) { for (const k of Object.keys(x)) { const v = x[k]; if (typeof v === 'string' && /^[\d\s*Xx•]{8,34}$/.test(v) && /\d{4}$/.test(v)) { acct = v.replace(/\D/g, ''); break; } } }
   const from = stmtDay(cardPick(x, /^(from|fromdate|from_date|startdate|start|datefrom|begin|begindate|periodfrom)$/i)), to = stmtDay(cardPick(x, /^(to|todate|to_date|enddate|end|dateto|until|periodto)$/i));
@@ -1498,8 +1498,13 @@ function stmtReqOf(x) {   // صف من قائمة الطلبات (رد التط�
   const fmtRaw = String(cardPick(x, /^(format|fileformat|filetype|statementformat|extension)$/i) || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 10);
   const lang = String(cardPick(x, /^(language|lang|locale|statementlanguage)$/i) || '').replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 6);
   const fmt = /PDF/.test(fmtRaw) ? 'pdf' : /MT|940|SWIFT/.test(fmtRaw) ? 'mt940' : /XLS|EXCEL|SHEET/.test(fmtRaw) ? 'xls' : /CSV|TXT/.test(fmtRaw) ? 'csv' : '';
+  // (V5.001) كلمة حالة مش معروفة (29/12: طلب اتحوّل من «معلق» لحالة تانية فوقفت متابعته): له ملف ووقت اكتمال ⇒ جاهز · خلص من غير ملف ⇒ فشل بسبب البنك · غير كده لسه بيتجهّز ⇒ معلق (فيتفحص تاني)
+  const cl = (v) => String(v ?? '').replace(/\d{4,}/g, '#').replace(/\s+/g, ' ').trim().slice(0, 60), scode = cl(cardPick(x, /^statuscode$/i)), sdesc = cl(cardPick(x, /^statusdescription$/i));
+  let why = '';
+  if (st === 'other' && env.BM_STMT_STX !== '0') { const fin = !!cardPick(x, /^completedat$/i), fl = !!cardPick(x, /^filelocation$/i); st = fin && fl ? 'completed' : fin ? 'failed' : 'pending'; if (st === 'failed') why = 'bank:' + [cl(stRaw), scode, sdesc].filter(Boolean).join('/'); }
+  if (STMT.stx.size < 12) STMT.stx.add([cl(stRaw), scode, sdesc].join('|') + '>' + st);
   const nofmt = STMT.fmt && (fmt === 'pdf' || fmt === 'mt940') ? fmt : '';
-  return { id, st, acct, from, to, file: /^(\/|https?:)/.test(file) ? file : '', fmtRaw, lang, ...(nofmt ? { nofmt } : {}) };
+  return { id, st, acct, from, to, file: /^(\/|https?:)/.test(file) ? file : '', fmtRaw, lang, ...(nofmt ? { nofmt } : {}), ...(why ? { why } : {}) };
 }
 function stmtSeen(p, u, b) {   // ردود صفحة الكشف (GET) — قائمة الطلبات بالشكل: مصفوفة عناصر فيها حقل حالة
   const fa = findArr(b), mp = L.maskPath(p);
@@ -1966,7 +1971,7 @@ async function stmtAuto(JOB, cfg) {
       const mine = list.filter((r) => stmtAcctMatch(r.acct, w.acct));
       // طلباتنا المتسجّلة في القاعدة (المفتوحة): لو ظاهرة في القائمة بناخد حالتها منها، ولو مش ظاهرة بنعتبرها لسه معلقة (ما نعملش طلب تاني)
       const byDb = w.reqs.map((q) => list.find((r) => r.id === String(q.req_id)) || { id: String(q.req_id), st: q.st === 'completed' ? 'completed' : 'pending', acct: w.acct, from: stmtDay(q.from), to: stmtDay(q.to), db: true });
-      for (const r of mine) if (r.id) putRows.push({ acct: w.acct, req_id: r.id, from: r.from || null, to: r.to || null, status: r.nofmt && r.st === 'completed' ? 'failed' : r.st, ...(r.nofmt && r.st === 'completed' ? { err: 'fmt-' + r.nofmt } : {}) });   // (V4.905) مكتمل PDF ⇒ failed 'fmt-pdf'
+      for (const r of mine) if (r.id) putRows.push({ acct: w.acct, req_id: r.id, from: r.from || null, to: r.to || null, status: r.nofmt && r.st === 'completed' ? 'failed' : r.st, ...(r.nofmt && r.st === 'completed' ? { err: 'fmt-' + r.nofmt } : r.why ? { err: r.why } : {}) });   // (V4.905) مكتمل PDF ⇒ failed 'fmt-pdf'
       if (mine.length) { const f = {}; for (const r of mine) { const k = (r.fmtRaw || '?') + (r.lang ? '/' + r.lang : ''); f[k] = (f[k] || 0) + 1; } A.fmts = f; }   // (V4.905) صيغ/لغات طلبات الحساب على البوابة (أعداد بس)   // (أول مزامنة بتسجّل الطلبات القديمة اللي على البوابة أصلاً — من غير ما تنزّلها لو مش بتغطي الفترة)
       // اليدوي: المستخدم طلب كشف جديد ⇒ ما نكتفيش بطلب مكتمل قديم بيغطي الفترة؛ لكن لو فيه معلق على البوابة بنستنّاه
       // (B-new) المكتمل اللي اتنزّل قبل كده (dl من القاعدة) ما يتنزّلش تاني؛ الأولوية للطلب المكتمل المفتوح المسجّل في القاعدة، وبعده أي مكتمل بيغطي الفترة
@@ -2012,7 +2017,7 @@ async function stmtAuto(JOB, cfg) {
       S.reqput = pr.ok && pr.data && pr.data.ok ? { seen: pr.data.seen, new: pr.data.new, chg: pr.data.chg } : { err: String((pr.data && (pr.data.err || pr.data.code)) || pr.status).slice(0, 30) };
     }
     await stmtRulesSave(JOB, S);
-    if (STMT.types.size) S.types = [...STMT.types]; S.eps = STMT.eps; S.st = 'ok'; S.ms = Date.now() - t0;
+    if (STMT.types.size) S.types = [...STMT.types]; if (STMT.stx.size) S.stx = [...STMT.stx]; S.eps = STMT.eps; S.st = 'ok'; S.ms = Date.now() - t0;
     log('stmt ok n=' + S.n + ' created=' + S.created + ' downloaded=' + S.downloaded + ' pending=' + S.pending + ' skipped=' + S.skipped + ' manual=' + (S.manual || 0) + ' posts=' + S.posts + ' ms=' + S.ms);
   } finally { STMT.run = false; STMT.armed = null; curPage = prev; if (PH.net) { if (S.diag) S.diag.net = PH.net; PH.net = null; } }
 }
