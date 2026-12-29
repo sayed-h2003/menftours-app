@@ -105,6 +105,7 @@ public class MainActivity extends Activity {
       else if (a.equals("ntfset")) startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName()));
       else if (a.equals("share")) { String id = m.optString("id"); boolean ok = true; try { Out.share(this, m); } catch (Exception e) { ok = false; toast("تعذّرت المشاركة"); } rp.postMessage(new JSONObject().put("ev", "shim").put("id", id).put("ok", ok).toString()); }
       else if (a.equals("print")) print(m, rp);
+      else if (a.equals("copy")) { String cp = m.optString("t"); if (cp.length() <= 500000) getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("", cp)); rp.postMessage(shimDone(m.optString("id"))); }
       else if (a.equals("savefail")) toast("تعذّر حفظ الملف");
     } catch (Exception e) { try { rp.postMessage("{\"ev\":\"refused\",\"why\":\"bad\"}"); } catch (Exception x) { /* */ } }
   }

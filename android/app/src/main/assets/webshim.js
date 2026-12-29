@@ -27,6 +27,9 @@
       snap(w).then(function (h) { o.html = h; o.base = String(document.baseURI || location.href); call(o, after(w)); }, function () { call({ a: 'print', kind: 'fail' }, function () {}); });
     };
     try { links(w); } catch (e) {}
+    try {   // WebView بيرفض النسخ للحافظة حتى بعد لمسة المستخدم ⇒ التطبيق بينسخ
+      var cb = w.navigator.clipboard, wt = cb && cb.writeText; if (wt) cb.writeText = function (t) { t = String(t); return wt.call(cb, t).catch(function () { return new Promise(function (ok) { call({ a: 'copy', t: t }, function () { ok(); }); }); }); };
+    } catch (e) {}
     var op = w.open; w.open = function () { var x = op.apply(w, arguments); if (x && x !== w) install(x, 'pop'); return x; };
     try {
       var de = Object.getOwnPropertyDescriptor(w.HTMLIFrameElement.prototype, 'contentWindow');

@@ -21,6 +21,10 @@ public class Update extends JobService {
     if (Math.abs(now - p.getLong("upd", 0)) < (BuildConfig.DEBUG ? 0 : 6 * 3600_000L)) return;
     new Thread(() -> { JSONObject m = fetch(); if (m == null) return; p.edit().putLong("upd", now).apply(); if (m.length() == 0) return; avail = m; note(a, m); UI.post(() -> ask(a)); }).start();
   }
+  /** زرار «البحث عن تحديث» في «حول التطبيق»: من غير انتظار الـ6 ساعات */
+  static void now(Activity a) {
+    toast(a, "جارٍ البحث عن تحديث…"); new Thread(() -> { JSONObject m = fetch(); UI.post(() -> { if (a.isFinishing()) return; if (m == null) toast(a, "تعذّر الاتصال — أعد المحاولة"); else if (m.length() == 0) toast(a, "لديك أحدث إصدار"); else { avail = m; asked = 0; ask(a); } }); }).start();
+  }
   /** null = فشل الاتصال · {} = مفيش جديد */
   static JSONObject fetch() {
     try (InputStream i = open(BuildConfig.UPD)) {
