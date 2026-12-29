@@ -45,7 +45,7 @@ public class Out extends ContentProvider {
   }
   static void html(Activity a, String html, String base, String title, boolean land, Runnable end) {
     WebView v = new WebView(a); temp = v; v.getSettings().setJavaScriptEnabled(false); boolean[] once = {false};
-    v.setWebViewClient(new WebViewClient() { @Override public void onPageFinished(WebView x, String u) { if (once[0]) return; once[0] = true; x.postDelayed(() -> { if (!a.isFinishing()) print(a, x, title, land, () -> { end.run(); temp = null; x.postDelayed(x::destroy, 1000); }); }, 700); } @Override public boolean shouldOverrideUrlLoading(WebView x, WebResourceRequest r) { return true; } });
+    v.setWebViewClient(new WebViewClient() { @Override public void onPageFinished(WebView x, String u) { if (once[0]) return; once[0] = true; Handler h = new Handler(Looper.getMainLooper()); /* مش x.postDelayed: صفحة مش معلّقة على الشاشة عمرها ما بتنفّذه */ h.postDelayed(() -> { if (!a.isFinishing()) print(a, x, title, land, () -> { end.run(); temp = null; h.postDelayed(x::destroy, 1000); }); }, 700); } @Override public boolean shouldOverrideUrlLoading(WebView x, WebResourceRequest r) { return true; } });
     v.loadDataWithBaseURL(base.startsWith("https://") ? base : MainActivity.origin(), html, "text/html", "UTF-8", null);
   }
   static void pdf(Activity a, byte[] b, String title, Runnable end) {
