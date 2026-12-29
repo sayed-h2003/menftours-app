@@ -738,7 +738,7 @@ const main = async () => {
   // ── (V4.906) زي الريبو العام قبل الإصلاح: bank_balance.mjs + lib.mjs من غير bm_stmt_parse.mjs ⇒ ولا تنزيل ولا dl_try (الكشوف الجاهزة تفضل «جاهزة») + S.lib='no-parser'
   st = fresh(); st.stmtMode = 'dl902'; st.stmtNoForm = 'none';
   if (sh_(1)) console.log('▶ (906) قارئ الكشف مش موجود (الريبو العام) ⇒ ولا تنزيل ولا dl_try');
-  if (sh_()) { const tdir = fs.mkdtempSync(path.join(os.tmpdir(), 'bm906-')); for (const f of ['bank_balance.mjs', 'lib.mjs', 'bal_fast.mjs' /* (V4.962) بيتنشر مع السكربت */]) fs.copyFileSync(path.join(HERE, f), path.join(tdir, f));
+  if (sh_() && process.env.PW_NO_LOCAL !== '1' /* بيشيل ملف من نسخة السكربت المحلية — مالوش معنى جوه التطبيق */) { const tdir = fs.mkdtempSync(path.join(os.tmpdir(), 'bm906-')); for (const f of ['bank_balance.mjs', 'lib.mjs', 'bal_fast.mjs' /* (V4.962) بيتنشر مع السكربت */]) fs.copyFileSync(path.join(HERE, f), path.join(tdir, f));
     const { code: cJ, out: oJ } = await run(port, { BM_ALIVE_MS: '1000', BM_STMT_APIPOST: '0' }, path.join(tdir, 'bank_balance.mjs')); fs.rmSync(tdir, { recursive: true, force: true });
     const R = (st.finish && st.finish.p_report) || {}, S = R.stmt || {}, A0 = (S.accts || [])[0] || {}, rp = (st.stmtReqPut && st.stmtReqPut.p_rows) || [];
     ok(cJ === 0 && S.lib === 'no-parser' && A0.lib === 'no-parser' && !(st.apiDl || []).length && !(st.stmtStores || []).length && !rp.some((x) => x.dl_fail) && !rp.some((x) => x.status === 'failed' && /^SRD/.test(x.req_id)) && st.violations.length === 0,

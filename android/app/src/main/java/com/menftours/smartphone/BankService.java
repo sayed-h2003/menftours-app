@@ -12,7 +12,7 @@ public class BankService extends Service {
   final Handler ui = new Handler(Looper.getMainLooper()); WebView web; VirtualDisplay vd; ImageReader ir; Presentation pres; PowerManager.WakeLock wl;
   OutputStream ctl; final Object lk = new Object(); JSONObject cur; ResultReceiver recv; File dir; boolean booted;
 
-  @Override public IBinder onBind(Intent i) { return null; }
+  @Override public IBinder onBind(Intent i) { return new Binder(); }   // للمراقبة بس (Job.watch)
   @Override public void onCreate() {
     super.onCreate(); WebView.setDataDirectorySuffix("bank"); WebView.setWebContentsDebuggingEnabled(true);   // المقبس متاح لنفس التطبيق بس
     NotificationManager m = getSystemService(NotificationManager.class); m.createNotificationChannel(new NotificationChannel(CH, "مزامنة البنك", NotificationManager.IMPORTANCE_LOW)); m.createNotificationChannel(new NotificationChannel(CH + "2", "نتيجة مهام البنك", NotificationManager.IMPORTANCE_DEFAULT));
