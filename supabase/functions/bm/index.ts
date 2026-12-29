@@ -60,7 +60,11 @@ async function tryDevice(kind: string, ref: number | null, args: Record<string, 
   } catch { return null; }
 }
 // (858) GitHub أو الجهاز — نفس شكل الرد {ok, err?}
-async function dispatchOrDevice(wf: string, inputs: Record<string, string>, kind: string, ref: number | null, args: Record<string, unknown>, repo: string = GH_REPO): Promise<{ ok: boolean; err?: string; ref: string }> {
+async function dispatchOrDevice(wf: string, inputs: Record<string, string>, kind: string, ref: number | null, args: Record<string, unknown>, repo: string = GH_REPO, phone = ''): Promise<{ ok: boolean; err?: string; ref: string; job?: unknown }> {
+  if (phone) {   // (924) اتطلبت من جوه تطبيق الموبايل ⇒ بتتاخد له فوراً بمفتاح مؤقت — ولو اترفضت ما بتتحوّلش لجهاز تاني من غير علم المستخدم
+    const t = await rpc('ops_phone_take', { p_worker: phone, p_kind: kind, p_ref: ref, p_args: args }).catch(() => null);
+    return t?.ok && t.data?.ok === true ? { ok: true, ref: phone, job: t.data.job } : { ok: false, err: String(t?.data?.why || 'phone-db').slice(0, 20), ref: '' };
+  }
   const dv = await tryDevice(kind, ref, args);
   if (dv && !dv.ok) return { ok: false, err: 'pc-off', ref: '' };
   if (dv) return { ok: true, ref: dv.ref };
@@ -117,9 +121,17 @@ async function opsRelay(req: Request, kind: string, rest: string, q: URLSearchPa
   return no('path');
 }
 
+// (924) تطبيق الموبايل: نبضة/قفل المهمة بنفس مفتاحها المؤقت
+async function phoneNote(req: Request, what: string): Promise<Response> {
+  const key = (req.headers.get('authorization') || '').replace(/^Bearer /, ''); if (!/^[a-f0-9]{64}$/.test(key)) return json({ ok: false }, 401);
+  const b: any = await req.json().catch(() => ({})), n = (v: unknown) => (Number.isInteger(v) ? v : null);
+  const r = await rpc(what === 'beat' ? 'ops_key_beat' : 'ops_key_done', what === 'beat' ? { p_key: key } : { p_key: key, p_ok: b?.ok === true, p_rc: n(b?.rc), p_ms: n(b?.ms), p_err: String(b?.err || '').slice(0, 160) }).catch(() => null);
+  return r?.ok ? json({ ok: r.data === true || r.data?.ok === true }) : json({ ok: false }, 503);
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: cors });
-  { const u = new URL(req.url), m = /\/ops\/(rest|storage)\/v1\/(.+)$/.exec(u.pathname); if (m) { try { return await opsRelay(req, m[1], m[2], u.searchParams); } catch { return json({ code: 'OPS', message: 'relay' }, 503); } } }   // (917)
+  { const u = new URL(req.url), pd = /\/ops\/(done|beat)$/.exec(u.pathname), m = /\/ops\/(rest|storage)\/v1\/(.+)$/.exec(u.pathname); if (pd && req.method === 'POST') return await phoneNote(req, pd[1]); if (m) { try { return await opsRelay(req, m[1], m[2], u.searchParams); } catch { return json({ code: 'OPS', message: 'relay' }, 503); } } }   // (917)
   if (req.method !== 'POST') return json({ error: 'method' }, 405);
   let b: any = {}; try { b = await req.json(); } catch { /* */ }
   // (653) المزامنة التلقائية من القاعدة: pg_cron «bm-auto» ⇒ bm_auto_fire ⇒ هنا بسر داخلي (BM_AUTO_SEC) ⇒ نفس بوابة bm_balance_due ⇒ bank-balance.yml.
@@ -133,6 +145,13 @@ Deno.serve(async (req) => {
   const auth = req.headers.get('authorization') || '';
   if (!/^Bearer .{20,}/.test(auth)) return json({ error: 'auth' }, 401);
   if (b.action !== 'run') return json({ error: 'action' }, 400);
+  let phone = '';   // (924) الموبايل لازم يكون متسجّل بنفس المستخدم (مدير) — قبل تسجيل أي مهمة
+  if (b.phone !== undefined && (b.kind === 'balance' || b.kind === 'transfer')) {
+    if (!/^ph:[a-f0-9]{16}$/.test(String(b.phone))) return json({ ok: false, err: 'phone-bad' }, 400);
+    const pv = await rpc('ops_phone_dev', { p_worker: String(b.phone) }, auth);
+    if (!pv.ok || pv.data?.ok !== true || pv.data.mine !== true) return json({ ok: false, err: 'phone-off' });
+    phone = String(b.phone);
+  }
   // مزامنة الأرصدة الآن (للمدير): بتتأكد من المدير + التفعيل + مفيش مهمة شغّالة (bm_balance_req) ⇒ تشغيل bank-balance.yml.
   // البوابة الحقيقية (ساعات/50د/اختيار الأقدم) جوه bm_balance_job_start وقت تشغيل الـworkflow. مفيش job_id — الـworkflow بيعمل المهمة بنفسه.
   if (b.kind === 'balance') {
@@ -145,8 +164,8 @@ Deno.serve(async (req) => {
     const qb = await rpc('bm_balance_req', scope ? { p_login: pl, p_scope: scope } : { p_login: pl }, auth);
     if (!qb.ok) return json({ ok: false, err: qb.status === 403 || qb.data?.code === '42501' ? 'admin' : (qb.data?.code === 'PGRST202' ? 'no-621' : 'db') }, qb.status === 403 ? 403 : 200);
     if (!qb.data?.ok) return json(qb.data || { ok: false, err: 'db' });
-    const db = await dispatchOrDevice(WF_BAL, {}, 'balance', null, {});
-    return json({ ok: db.ok, kind: 'balance', n: qb.data.n, all: qb.data.all, err: db.err || undefined, ref: db.ref || undefined });
+    const db = await dispatchOrDevice(WF_BAL, {}, 'balance', null, {}, GH_REPO, phone);
+    return json({ ok: db.ok, kind: 'balance', n: qb.data.n, all: qb.data.all, err: db.err || undefined, ref: db.ref || undefined, job: db.job });
   }
   // (733 · V4.921) 💸 التحويل: { kind:'transfer', tx:<رقم الطلب> } ⇒ bm_tx_out_submit · { kind:'transfer', benef:true, login } ⇒ bm_benef_sync_req (تحديث المستفيدين بس).
   //  الصلاحية (bm.transfer/المدير) + المفاتيح (p2.bm_tf + p2.bm_tf_submit) + المستفيد المعتمد + القفل كلهم جوه القاعدة برمز المستخدم نفسه.
@@ -163,9 +182,9 @@ Deno.serve(async (req) => {
     if (!qa.data?.ok) return json(qa.data || { ok: false, err: 'db' });
     const jid = Number(qa.data.id), ref = isAdd ? { add: aid } : { tx: aid };
     if (qa.data.same) return json({ ok: true, id: jid, ...ref, same: true, dry: dry || undefined });
-    const da = await dispatchOrDevice(WF_TF, dry ? { job_id: String(jid), dry: '1' } : { job_id: String(jid) }, 'transfer', jid, { dry });
+    const da = await dispatchOrDevice(WF_TF, dry ? { job_id: String(jid), dry: '1' } : { job_id: String(jid) }, 'transfer', jid, { dry }, GH_REPO, phone);
     await rpc('bm_job_dispatched', { p_id: jid, p_ok: da.ok, p_err: da.err || '', p_ref: da.ref });
-    return json({ ok: da.ok, id: jid, ...ref, kind: 'transfer', dry: dry || undefined, err: da.err || undefined });
+    return json({ ok: da.ok, job: da.job, id: jid, ...ref, kind: 'transfer', dry: dry || undefined, err: da.err || undefined });
   }
   if (b.kind === 'transfer') {
     const txId = Number(b.tx), byTx = b.benef !== true, dry = byTx && b.dry === true;   // (761) dry لازم true صريح
@@ -178,9 +197,9 @@ Deno.serve(async (req) => {
     if (!qt.data?.ok) return json(qt.data || { ok: false, err: 'db' });
     const jid = Number(qt.data.id);
     if (qt.data.same) return json({ ok: true, id: jid, tx: qt.data.tx, same: true, dry: dry || undefined });
-    const dt = await dispatchOrDevice(WF_TF, dry ? { job_id: String(jid), dry: '1' } : { job_id: String(jid) }, 'transfer', jid, { dry });
+    const dt = await dispatchOrDevice(WF_TF, dry ? { job_id: String(jid), dry: '1' } : { job_id: String(jid) }, 'transfer', jid, { dry }, GH_REPO, phone);
     await rpc('bm_job_dispatched', { p_id: jid, p_ok: dt.ok, p_err: dt.err || '', p_ref: dt.ref });
-    return json({ ok: dt.ok, id: jid, tx: byTx ? qt.data.tx : undefined, kind: 'transfer', dry: dry || undefined, err: dt.err || undefined });
+    return json({ ok: dt.ok, job: dt.job, id: jid, tx: byTx ? qt.data.tx : undefined, kind: 'transfer', dry: dry || undefined, err: dt.err || undefined });
   }
   // (747 · V4.926) 🧾 إقرار ق.م: { kind:'vat', job:<vat_jobs.id> }
   if (b.kind === 'vat') {

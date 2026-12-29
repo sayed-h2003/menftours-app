@@ -243,6 +243,7 @@ const server = http.createServer((req, res) => {
     if (st.stmtMode === 'dl905' && /^\/api\/corporate\/non-financial\/statement\/\d+$/.test(p) && req.method === 'GET') { if (!live) return json(401, { err: 'unauth' }); st.apiList = (st.apiList || 0) + 1; const t = cairoToday();
       const base = [{ id: 'SRF6601', cif: CIF, accountNumber: ACCTS[0].accountNumber, accountName: ACCTS[0].accountName, userId: 'u9', format: 'PDF', fileLocation: 'stmt/SRF6601.pdf', language: 'AR', status: 'COMPLETED', createdAt: t, completedAt: t, startDate: addDays(t, -40), endDate: addDays(t, -30), statusCode: '00', statusDescription: 'Completed', statementType: 'BANK' },
         { id: 'SRF6602', cif: CIF, accountNumber: ACCTS[0].accountNumber, accountName: ACCTS[0].accountName, userId: 'u9', format: 'EXCEL', fileLocation: 'stmt/SRF6602.xls', language: 'EN', status: 'COMPLETED', createdAt: t, completedAt: t, startDate: addDays(t, -60), endDate: addDays(t, -50), statusCode: '00', statusDescription: 'Completed', statementType: 'BANK' }];
+      if (st.oddStx) base.push(...[['SRX71', 'DISPATCHED', null, null, 'Sent'], ['SRX72', 'CLOSED', t, null, 'No transactions'], ['SRX73', 'DELIVERED', t, 'stmt/x.xls', 'Ok']].map(([id, status, completedAt, fileLocation, statusDescription], i) => ({ id, cif: CIF, accountNumber: ACCTS[1].accountNumber, format: 'EXCEL', language: 'EN', status, createdAt: t, completedAt, fileLocation, startDate: addDays(t, -70 - i * 9), endDate: addDays(t, -65 - i * 9), statusCode: '07', statusDescription, statementType: 'BANK' })));
       return json(200, base.concat(st.stmtCreated.map((x) => ({ id: x.requestId, accountNumber: x.accountNumber, startDate: x.fromDate, endDate: x.toDate, status: 'PENDING', format: x.format, language: x.language })))); }
     if (st.stmtMode === 'dl905' && /^\/api\/corporate\/non-financial\/statement\/cif\/\d+\/[\w-]+\/download$/.test(p) && req.method === 'GET') { if (!live) return json(401, { err: 'unauth' }); const id = p.split('/')[7]; (st.apiDl = st.apiDl || []).push(id);
       if (id === 'SRF6601') { res.writeHead(200, { 'Content-Type': 'application/pdf' }); return res.end(Buffer.from('%PDF-1.4\n' + 'x'.repeat(500))); }
@@ -737,7 +738,7 @@ const main = async () => {
   // ── (V4.906) زي الريبو العام قبل الإصلاح: bank_balance.mjs + lib.mjs من غير bm_stmt_parse.mjs ⇒ ولا تنزيل ولا dl_try (الكشوف الجاهزة تفضل «جاهزة») + S.lib='no-parser'
   st = fresh(); st.stmtMode = 'dl902'; st.stmtNoForm = 'none';
   if (sh_(1)) console.log('▶ (906) قارئ الكشف مش موجود (الريبو العام) ⇒ ولا تنزيل ولا dl_try');
-  if (sh_()) { const tdir = fs.mkdtempSync(path.join(os.tmpdir(), 'bm906-')); for (const f of ['bank_balance.mjs', 'lib.mjs', 'bal_fast.mjs' /* (V4.962) بيتنشر مع السكربت */]) fs.copyFileSync(path.join(HERE, f), path.join(tdir, f));
+  if (sh_() && process.env.PW_NO_LOCAL !== '1' /* بيشيل ملف من نسخة السكربت المحلية — مالوش معنى جوه التطبيق */) { const tdir = fs.mkdtempSync(path.join(os.tmpdir(), 'bm906-')); for (const f of ['bank_balance.mjs', 'lib.mjs', 'bal_fast.mjs' /* (V4.962) بيتنشر مع السكربت */]) fs.copyFileSync(path.join(HERE, f), path.join(tdir, f));
     const { code: cJ, out: oJ } = await run(port, { BM_ALIVE_MS: '1000', BM_STMT_APIPOST: '0' }, path.join(tdir, 'bank_balance.mjs')); fs.rmSync(tdir, { recursive: true, force: true });
     const R = (st.finish && st.finish.p_report) || {}, S = R.stmt || {}, A0 = (S.accts || [])[0] || {}, rp = (st.stmtReqPut && st.stmtReqPut.p_rows) || [];
     ok(cJ === 0 && S.lib === 'no-parser' && A0.lib === 'no-parser' && !(st.apiDl || []).length && !(st.stmtStores || []).length && !rp.some((x) => x.dl_fail) && !rp.some((x) => x.status === 'failed' && /^SRD/.test(x.req_id)) && st.violations.length === 0,
@@ -778,12 +779,13 @@ const main = async () => {
 
   // ── (922) المسار المباشر: القائمة والطلب بالـAPI من غير صفحة/نموذج · أقسام التحويلات من النداءات من غير شاشات
   const D922 = { BM_ALIVE_MS: '1000', BM_STMT_DIRECT: '1', BM_TX_DIRECT: '1', BM_CARDS_NOTAB: '1' };
-  st = fresh(); st.stmtMode = 'dl905'; st.stmtNoForm = 'combo0'; st.txDirect = true;
+  st = fresh(); st.stmtMode = 'dl905'; st.stmtNoForm = 'combo0'; st.txDirect = true; st.oddStx = true;
   if (sh_(1)) console.log('▶ (922) المسار المباشر');
   if (sh_()) { const { code, out } = await run(port, D922); const R = (st.finish && st.finish.p_report) || {}, S = R.stmt || {}, A0 = (S.accts || [])[0] || {}, posts = st.stmtPosts.filter((b) => b.accountNumber), P0 = posts[0] || {}, t = cairoToday(), rp = (st.stmtReqPut && st.stmtReqPut.p_rows) || [];
     ok(code === 0 && posts.length === 1 && P0.statementType === 'BANK' && P0.format === 'EXCEL' && P0.startDate === addDays(t, -20) && P0.endDate === t && (st.reserveCalls || 0) === 1 && rp.some((x) => x.qid === 31 && x.status === 'pending') && st.violations.length === 0,
       '(922) الكشف: POST واحد بالنوع بعد الحجز ⇒ pending ' + JSON.stringify({ a: A0.st, nav: S.nav, ty: S.types, posts: posts.length }));
     ok((S.nav || []).join() === 'api:200' && (S.types || []).includes('BANK') && !A0.combo, '(922) من غير فتح الصفحة ولا ملء النموذج · النوع اتسجّل');
+    { const X = (S.stx || []).join(' '); ok(/DISPATCHED\|07\|Sent>pending/.test(X) && /CLOSED\|07\|No transactions>failed/.test(X) && /DELIVERED\|07\|Ok>completed/.test(X) && /COMPLETED\|00\|Completed>completed/.test(X), '(922) كلمة حالة مش معروفة ⇒ معلق / فشل بسبب البنك / جاهز ' + X); }
     const tx = (R.tx || {}).r || [], secs = R.txok || []; ok(tx.filter((x) => x.s === 'REJECTED').length === 4 && tx.filter((x) => x.s === 'SCHEDULED').length === 2, '(922) المزامنة الكاملة: المؤجلة (داخل البنك) والمرفوضة بالنداء المباشر');
     const full = ['HISTORY', 'SUBMITTED_FOR_APPROVAL', 'PENDING_APPROVAL', 'SCHEDULED', 'REJECTED'].every((s) => tx.filter((x) => x.s === s && x.k !== 'statements').every((x) => x.code === 200 && x.n != null)); const nv = R.txnav || {};
     ok(full ? nv.skip === 'api' && secs.length === 5 : !!nv.clicks && secs.length < 6, '(922) كل النداءات 200 ⇒ ولا شاشة · قسم ناقص ⇒ شاشته بس ' + JSON.stringify({ full, nv: nv.skip || nv.only, secs }));

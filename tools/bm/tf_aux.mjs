@@ -244,7 +244,7 @@ export function makeAux(cfg, d) {
     if (m.name === 1) { const v = (await val('name')).trim(); if (!v) { if (!(await type('name', String(add.name).replace(/\s+/g, ' ').trim()))) return halt('name-locked'); st('name', 'ok'); } else st('name', 'bank-filled'); }
     else if (!S.vres || !S.vres.cust) return halt('name-not-found'); else st('name', 'bank-only');
     if (m.nick === 1 && !(await val('nick')).trim()) { const mx = Number(await loc('nick').getAttribute('maxlength').catch(() => 0)) || 35; st('nick', (await type('nick', String(add.nick || add.name).replace(/\s+/g, ' ').trim().slice(0, mx))) ? 'ok' : 'locked'); }
-    const cs = pg().locator('select').filter({ visible: true }), nc = await cs.count().catch(() => 0);   // العملة (قايمة عادية فيها EGP/جنيه)
+    const cs = pg().locator('select').locator('visible=true'), nc = await cs.count().catch(() => 0);   // العملة (قايمة عادية فيها EGP/جنيه)
     for (let i = 0; i < nc; i++) { const o = await cs.nth(i).locator('option').allInnerTexts().catch(() => []), k = o.findIndex((x) => /\bEGP\b|جنيه\s*مصر/i.test(x)); if (k >= 0 && (await cs.nth(i).evaluate((e) => e.selectedIndex).catch(() => k)) !== k) { await cs.nth(i).selectOption({ index: k }).catch(() => {}); st('cur', 'ok'); } }
     names(S.vres && S.vres.cust); if (S.blocked) return halt(wrote());
     if (!(await typedOk())) return halt('acct-field');
@@ -335,9 +335,9 @@ export function makeAux(cfg, d) {
     st('open', (await open(async () => { const o = await openers(); return o.from || o.to; })) ? 'ok' : 'not-found', { nav: R.dry.nav }); if (!R.dry.nav) return halt('no-form', 'no-form');
     await d.shot('form');
     for (const [k, no] of [['from', own.from], ['to', own.to]]) { const w = await pickAcct(k, no); st(k, w || 'ok'); if (w) return halt(w); await settle(4000); }
-    const am = pg().locator('input#amount, input[formcontrolname="amount"]').filter({ visible: true }); if ((await am.count().catch(() => 0)) !== 1) return halt('amount-not-found');
+    const am = pg().locator('input#amount, input[formcontrolname="amount"]').locator('visible=true'); if ((await am.count().catch(() => 0)) !== 1) return halt('amount-not-found');
     const a = await d.writeAmount(am.first(), own.amount); st('amount', a.ok ? 'ok' : 'not-verified'); if (!a.ok) return halt('amount-not-verified');
-    if (own.reason) { const r = pg().locator(d.REC.reason + ', #reasonOfTransfer, [formcontrolname="reasonOfTransfer"], [formcontrolname="reason"]').filter({ visible: true }).first();
+    if (own.reason) { const r = pg().locator(d.REC.reason + ', #reasonOfTransfer, [formcontrolname="reasonOfTransfer"], [formcontrolname="reason"]').locator('visible=true').first();
       if (await r.count().catch(() => 0)) { const tg = await r.evaluate((e) => e.tagName).catch(() => ''); if (tg === 'SELECT') st('reason', 'list'); else { await r.fill(own.reason).catch(() => {}); await r.blur().catch(() => {}); st('reason', 'ok'); } } else st('reason', 'not-found'); }
     st('now', await d.ensureNow()); if (S.blocked) return halt(wrote()); { const x = await d.amountCheck(own.amount); if (!x.ok) return halt('amount-changed'); }
     await d.shot('filled'); R.dry.form = await pg().evaluate(D.readFormShape).catch(() => null); R.dry.shape = await shape();

@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V5.001  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V5.002  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -16949,7 +16949,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "5.001";
+var CLIENT_APP_VERSION = "5.002";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -63026,6 +63026,61 @@ function vzMasarVerBadge_(a) {   // (V4.776) نسخة السكربت عند كل
   var v = String(a.ver || ''), cur = v && parseFloat(v) >= parseFloat(VZ_MASAR_VER_);
   return cur ? '<span class="badge bg-light text-dark border" title="نسخة السكربت المثبّتة عند هذا الموصل">📜 v' + vzEsc(v) + ' ✓</span>' : '<span class="badge bg-warning text-dark" title="' + (v ? 'نسخة قديمة — نزّل السكربت الجديد' : 'لم تصل نسخة (سكربت أقدم من 1.6 أو لم يزامن بعد) — نزّل السكربت الجديد') + '">⚠ سكربت ' + (v ? 'v' + vzEsc(v) : 'قديم') + '</span>';
 }
+/* (924) 📱 تطبيق أندرويد: البرنامج مفتوح جوه التطبيق (window.SMPhone) والمدير فعّل «مزامنة البنك من هذا الموبايل» ⇒ طلبات البنك بتتنفّذ من الموبايل نفسه:
+   الطلب بيروح لدالة bm زي العادي + رقم الموبايل ⇒ القاعدة بترجّع مهمة بمفتاح مؤقت ⇒ بنسلّمها للتطبيق. النتيجة بتتكتب في السحابة، فالمتابعة والشاشات زي ما هي. القاعدة: p2.ops_phone. */
+var PH_ = { o: null, w: '', ver: '', reg: null, why: '', q: false };
+function phObj_() { try { if (window.SMPhone) return window.SMPhone; } catch (e) {} try { if (window.parent !== window && window.parent.SMPhone) return window.parent.SMPhone; } catch (e2) {} return null; }
+function phOn_() { try { return !!(PH_.w && PH_.reg && localStorage.getItem('ph_bank') === '1'); } catch (e) { return false; } }
+function phBody_(b) { return phOn_() && (b.kind === 'balance' || b.kind === 'transfer') ? Object.assign({}, b, { phone: PH_.w }) : b; }
+function phGot_(j) {   // رد دالة bm: فيه مهمة للموبايل ⇒ للتطبيق فوراً، والمفتاح ما بيفضلش في الصفحة
+  if (j && j.job) { var c = (window.__hbSupaCfg && window.__hbSupaCfg()) || {}, k = j.job; delete j.job;
+    try { PH_.o.postMessage(JSON.stringify({ a: 'run', job: Object.assign({}, k, { url: String(c.url).replace(/\/+$/, '') + '/functions/v1/bm/ops' }) })); } catch (e) { j.ok = false; j.err = 'phone-app'; } }
+  return j;
+}
+function phInit_() {
+  var o = phObj_(); if (!o || PH_.o) return; PH_.o = o;
+  o.onmessage = function (ev) {
+    var m = null; try { m = JSON.parse(ev.data); } catch (e) { return; }
+    if (m.ev === 'hello') { PH_.w = String(m.w || ''); PH_.ver = String(m.ver || ''); PH_.model = String(m.model || ''); phState_('state'); }
+    else if (m.ev === 'refused') showToast(m.why === 'busy' ? 'توجد مهمة بنك تعمل على هذا الموبايل الآن — انتظر حتى تنتهي.' : 'تعذّر بدء المهمة على الموبايل (' + String(m.why || '').slice(0, 30) + ')', true);
+    else if (m.ev === 'done') { try { BMX.stDone = ''; if (typeof bmxSyncPoll_ === 'function') bmxSyncPoll_(); } catch (e2) {} if (m.ok === false && m.kind !== 'balance') showToast('توقفت مهمة البنك على الموبايل — راجع حالة الطلب قبل أي إعادة.', true); }
+  };
+  try { o.postMessage(JSON.stringify({ a: 'hello' })); } catch (e) { PH_.o = null; return; }
+  try {   // أسماء الملفات المنزّلة من جوه الصفحة (blob) للتطبيق
+    window.__smpDl = {}; var ck = HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click = function () { try { if (this.download && /^blob:/.test(this.href)) window.__smpDl[this.href] = this.download; } catch (e3) {} return ck.apply(this, arguments); };
+  } catch (e4) {}
+}
+function phState_(act) {
+  if (!PH_.w || PH_.q) return; PH_.q = true;
+  vzMasarRpc_('ops_phone_dev', { p_worker: PH_.w, p_name: PH_.model || 'موبايل', p_act: act }, function (x, why) {
+    if (x && x.why === 'submitting') { PH_.q = false; PH_.why = ''; showToast('يوجد تحويل وصل إلى البنك من هذا الموبايل — انتظر حتى تُسجَّل نتيجته ثم ألغِ.', true); phPaint_(); return; }
+    PH_.q = false; PH_.reg = !!(x && x.ok && x.mine); PH_.why = x ? (x.why || '') : (/42501|المدير/.test(why || '') ? 'admin' : 'db');
+    try { if (act === 'on' && PH_.reg) localStorage.setItem('ph_bank', '1'); if (act === 'off') localStorage.removeItem('ph_bank'); } catch (e) {}
+    if (act !== 'state') showToast(act === 'on' ? (PH_.reg ? 'تم ✓ — طلبات البنك من هذا الموبايل ستُنفَّذ منه مباشرة' : PH_.why === 'full' ? 'يوجد 3 موبايلات مسجّلة — ألغِ واحداً أولاً' : 'تعذّر التفعيل') : 'تم الإلغاء — الطلبات ستُنفَّذ من جهاز المكتب', act === 'on' && !PH_.reg);
+    phPaint_();
+  });
+}
+function phPaint_() {
+  var h = document.getElementById('bmPhBar'); if (!h) return; if (!phObj_()) { phList_(h); return; }
+  if (!PH_.o) phInit_();
+  if (PH_.reg === null) { h.innerHTML = ''; return; }
+  if (PH_.why === 'off' || PH_.why === 'admin' || PH_.why === 'db') { h.innerHTML = PH_.why === 'off' ? '<div class="small text-muted">📱 مزامنة البنك من الموبايل غير مفعّلة في البرنامج بعد.</div>' : ''; return; }
+  h.innerHTML = '<label class="d-inline-flex align-items-center gap-2 small mb-1" style="cursor:pointer"><input type="checkbox" class="form-check-input m-0" ' + (phOn_() ? 'checked' : '') + ' onchange="phState_(this.checked ? \'on\' : \'off\')"> 📱 تنفيذ طلبات البنك من هذا الموبايل <span class="text-muted">' + (phOn_() ? '(مفعّل)' : '(الآن: جهاز المكتب)') + '</span></label>';
+}
+// من أي متصفح (المدير): الموبايلات المسجّلة + إلغاء موبايل ضايع. من غير موبايلات ⇒ ولا أثر
+function phList_(h) {
+  h.innerHTML = ''; if (typeof currentUser === 'object' && currentUser && !/admin|all/.test(String(currentUser.permissions || 'admin'))) return;
+  vzMasarRpc_('ops_phone_dev', { p_worker: 'ph:0000000000000000', p_act: 'list' }, function (x) {
+    var l = (x && x.ok && x.list) || {}, k = Object.keys(l).filter(function (w) { return /^ph:[a-f0-9]{16}$/.test(w); }); if (!k.length) return;
+    h.innerHTML = '<div class="small mb-1">📱 موبايلات تنفّذ طلبات البنك: ' + k.map(function (w) { return '<span class="badge bg-light text-dark border">' + vzEsc(l[w].nm || 'موبايل') + ' · ' + vzEsc(l[w].by || '') + ' <a href="javascript:void(0)" class="text-danger" onclick="phKill_(\'' + w + '\')">إلغاء</a></span>'; }).join(' ') + '</div>';
+  });
+}
+function phKill_(w) {
+  if (!confirm('إلغاء هذا الموبايل؟\nسيتوقف فوراً عن تنفيذ طلبات البنك. إذا كان يقدّم تحويلاً الآن فراجع نتيجته على موقع البنك.')) return;
+  vzMasarRpc_('ops_phone_dev', { p_worker: w, p_act: 'kill' }, function (x) { showToast(x && x.ok ? 'تم الإلغاء ✓' : 'تعذّر الإلغاء', !(x && x.ok)); phPaint_(); });
+}
+setTimeout(phInit_, 1500);
 function vzMasarRpc_(name, body, cb) {
   /* (V4.763) نداء مباشر لـ PostgREST بتوكن الجلسة — glRpc يشترط رداً {success:true} وردود masar_* بشكل {ok:true} */
   var c = (window.__hbSupaCfg && window.__hbSupaCfg()) || null;
@@ -65821,6 +65876,7 @@ var BM_PAGES_ = [['acct_details', 'تفاصيل الحساب'], ['cards', 'ال�
 var BM_ST_ = { queued: ['في الطابور', 'secondary'], dispatched: ['أُرسل إلى GitHub', 'info'], running: ['قيد التشغيل…', 'primary'], ok: ['تم ✓', 'success'], stopped: ['متوقف', 'warning'], failed: ['فشل', 'danger'], cancelled: ['أُلغي', 'secondary'] };
 var BM_WHY_ = { captcha: 'ظهر reCAPTCHA', otp: 'البنك طلب رمز OTP', login_failed: 'رُفض الدخول', unexpected: 'صفحة غير متوقعة', timeout: 'انتهت المهلة', error: 'خطأ في السكربت', crash: 'توقف الـworkflow',
   logout_unverified: 'لم يتأكد الخروج', 'no-cred': 'بيانات الدخول غير متاحة', 'bad-base': 'رابط صفحة الدخول', stale: 'توقفت المهمة عن الاستجابة (أُغلقت تلقائياً)', cancelled: 'أُلغيت', 'no-token': 'لم تتم إضافة توكن GitHub', 'leak-guard': 'احتوى التقرير على قيمة سرية فأُزيلت', 'too-big': 'التقرير أكبر من الحد (~200KB)', 'report-too-big': 'التقرير أكبر من الحد (~200KB)' };
+var PH_ERR_ = { 'phone-off': 'هذا الموبايل غير مفعّل لمزامنة البنك — فعّله من شاشة البنوك', 'phone-bad': 'هذا الموبايل غير مفعّل لمزامنة البنك — فعّله من شاشة البنوك', 'phone-busy': 'توجد مهمة بنك تعمل على هذا الموبايل الآن — انتظر حتى تنتهي', 'pc-busy': 'جهاز المكتب ينفّذ مهمة بنك الآن — انتظر حتى تنتهي ثم أعد المحاولة', 'phone-app': 'تعذّر تسليم المهمة للتطبيق — أغلق التطبيق وافتحه ثم أعد المحاولة', 'phone-db': 'تعذّر تسجيل المهمة على الموبايل — أعد المحاولة' };
 var BM_ERR_ = { 'pc-off': 'جهاز المكتب غير متصل الآن — شغّل البرنامج عليه ثم أعد المحاولة', off: 'التشغيل موقوف من مفتاح الإيقاف (bm_probe)', 'no-cfg': 'أكمل الإعدادات أولاً: رابط صفحة الدخول + اسم المستخدم + كلمة المرور', 'not-inquiry': 'المرحلة الأولى بمستخدم استعلام فقط', busy: 'توجد مهمة قيد التشغيل — انتظر حتى تنتهي',
   'daily-cap': 'وصلت للحد اليومي (12 تشغيل في 24 ساعة)', 'no-token': 'السر BM_GH_TOKEN غير مضاف في Supabase (Edge Functions ← Secrets) — أُغلقت المهمة', admin: 'للمدير فقط', 'no-611': 'ملف القاعدة 611 غير مطبَّق بعد',
   'gh-401': 'GitHub رفض التوكن (401) — راجع BM_GH_TOKEN', 'gh-403': 'صلاحية التوكن ناقصة (403) — يتطلب Actions: Read and write', 'gh-404': 'GitHub: الريبو أو ملف bank-probe.yml غير موجود (404)', 'gh-422': 'GitHub رفض الطلب (422) — الفرع أو المدخلات', db: 'خطأ في القاعدة' };
@@ -66054,8 +66110,8 @@ function bmBalSyncNow_(scope) {
   var say = function (h) { if (msg) msg.innerHTML = h; };
   if (btn) { if (btn.dataset.busy === '1') return; btn.dataset.busy = '1'; btn.disabled = true; }
   say('<span class="text-muted">⏳ جارٍ طلب المزامنة من البنك…</span>');
-  fetch(c.url + '/functions/v1/bm', { method: 'POST', headers: { apikey: c.anon, Authorization: 'Bearer ' + c.token, 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ action: 'run', kind: 'balance', login: String(BMB.co) === '*' ? null : Number(BMB.co) }, scope ? { scope: scope } : {})) })
-    .then(function (r) { return r.json().catch(function () { return { ok: false, err: 'HTTP ' + r.status }; }); })
+  fetch(c.url + '/functions/v1/bm', { method: 'POST', headers: { apikey: c.anon, Authorization: 'Bearer ' + c.token, 'Content-Type': 'application/json' }, body: JSON.stringify(phBody_(Object.assign({ action: 'run', kind: 'balance', login: String(BMB.co) === '*' ? null : Number(BMB.co) }, scope ? { scope: scope } : {}))) })
+    .then(function (r) { return r.json().catch(function () { return { ok: false, err: 'HTTP ' + r.status }; }); }).then(phGot_)
     .then(function (j) {
       if (j && j.ok) { var nn = +j.n || 1; try { BMX.syncAt = Date.now(); BMX.stDone = ''; setTimeout(bmxSyncPoll_, bmT5On_() ? 1200 : 4000); } catch (eSp) {} var par = bm878On_('par'); if (bmT5On_()) say('<span class="text-success" data-tmp5="1">✓ تم إرسال الطلب' + (j.all && nn > 1 ? ' لـ ' + nn + ' شركات' : '') + '…</span>'); else say('<span class="text-success">✓ ' + (scope === 'cards' ? 'مزامنة البطاقات والكشوف بدأت' : scope === 'quick' ? '⚡ التحديث السريع بدأ' : 'المزامنة بدأت') + ' — ' + (j.all ? ('كل الشركات (' + nn + ') ' + (par && nn > 1 ? 'معاً (حتى 4 في الوقت نفسه)' : 'واحدة تلو الأخرى')) : 'الشركة المختارة فقط') + '. حوالي ' + (scope === 'quick' ? (par && nn > 1 ? Math.ceil(nn / 4) : nn) + ' دقيقة' : bmSyncMins_(nn, par) + ' دقيقة') + '؛ يُحدَّث العرض تلقائياً، أو اضغط «تحديث العرض».</span>'); (scope === 'quick' ? [40, 70, 110, 170] : [90, 210, 330, 450, 570, 690]).slice(0, Math.min(6, nn + 1)).forEach(function (s) { setTimeout(function () { try { bmBalLoad_(); } catch (e) { } }, s * 1000); }); }
       else if (j && j.skip === 'off-hours') say('<span class="text-warning">المزامنة متاحة من 10 الصبح لـ 12 بالليل.</span>');
@@ -66065,6 +66121,7 @@ function bmBalSyncNow_(scope) {
       else if (j && j.skip === 'busy') say('<span class="text-warning">توجد مهمة بنك جارية حالياً — انتظر حتى تنتهي ثم أعد المحاولة.</span>');
       else if (j && (j.skip === 'off' || j.skip === 'probe-off')) say('<span class="text-warning">المزامنة موقوفة من مفتاح الإيقاف (bm_bal).</span>');
       else if (j && j.err === 'admin') say('<span class="text-danger">لا تملك صلاحية مزامنة البنك.</span>');   // (V4.877) دالة bm بترجع err:'admin' لأي رفض 42501
+      else if (j && PH_ERR_[j.err]) say('<span class="text-warning">📱 ' + PH_ERR_[j.err] + '.</span>');
       else if (j && j.err === 'pc-off') say('<span class="text-warning">🖥️ جهاز المكتب غير متصل الآن. الطلب محفوظ لمدة ساعتين وسيُنفَّذ تلقائياً عند تشغيل البرنامج على الجهاز.</span>');   // (V5.001 · 922)
       else if (j && j.err === 'no-token') say('<span class="text-danger">توكن GitHub (BM_GH_TOKEN) غير مسجّل في Supabase — المزامنة اليدوية تتطلبه.</span>');
       else if (j && j.err === 'no-621') say('<span class="text-danger">ملف القاعدة 621 غير مطبَّق بعد.</span>');
@@ -66373,12 +66430,12 @@ function bmxInit_() {
       + (bmCan_('sync') ? '<button class="btn btn-sm btn-warning fw-bold" id="bmBalSyncBtn" onclick="bmBalSyncNow_()">🔄 مزامنة الآن</button>' + (bmCardsSyncOn_() ? '<button class="btn btn-sm btn-outline-light" id="bmCardsSyncBtn" onclick="bmBalSyncNow_(\'cards\')" title="مزامنة يدوية منفصلة: الأرصدة + حركات البطاقات + طلب/تنزيل كشوف الحساب (قراءة فقط، 3–4 دقائق لكل شركة)">💳📑 البطاقات والكشوف</button>' : '') + (bmQuickOn_() ? BMQ_BTN_ : '') : '')
       + '<button class="btn btn-sm btn-outline-light" onclick="bmxLoad_()" title="تحديث العرض">↻</button></div></div>'
       + '<div class="bx-tabs" id="bmxTabs"></div></div>'
-      + '<div class="bx-bd"><div id="bmxHold"></div><div id="bmxSyncSt" class="mb-1" style="display:none"></div><div id="bmBalSyncMsg" class="small mb-1"></div><div id="bmxBody"><div class="text-muted p-3">⏳ جارٍ التحميل…</div></div></div></div><div id="bmxMd"></div></div>';
+      + '<div class="bx-bd"><div id="bmxHold"></div><div id="bmPhBar"></div><div id="bmxSyncSt" class="mb-1" style="display:none"></div><div id="bmBalSyncMsg" class="small mb-1"></div><div id="bmxBody"><div class="text-muted p-3">⏳ جارٍ التحميل…</div></div></div></div><div id="bmxMd"></div></div>';
     var ov = document.getElementById('bmxOv');
     ov.addEventListener('click', function (e) { if (e.target && e.target.classList && e.target.classList.contains('bx-md')) bmxMdClose_(); });
   }
   if (!BMX._esc) { BMX._esc = 1; document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && document.querySelector('#bmxOv .bx-md')) bmxMdClose_(); }); }
-  bmxLoad_(); bmxSyncPoll_();
+  bmxLoad_(); bmxSyncPoll_(); phPaint_(); if (PH_.w) phState_('state');
 }
 // 🔄 (V4.867 · 629) مؤشر حالة المزامنة: شغّالة دلوقتي (أي شركة — يدوي أو مجدول) / مستنية دورها / خلصت (بنتيجة كل شركة)
 /* ⏳ (V4.938 · طلب المالك 23/12) شريط المزامنة: «مستنية: <الشركة> · متوقع HH:MM» بدل «هتبدأ حالاً» (الطلب ممكن يستنى الفاصل بين الدخولات أو مهمة تحويل) ·
@@ -66671,7 +66728,7 @@ var BMTF_ERR_ = { off: 'زر التحويل موقوف (bm_tf)', 'dry-off': 'ا�
   'benef-new-acct-rejected': 'رفض البنك رقم الحساب — لم يُقدَّم الطلب', 'benef-new-name-rejected': 'رفض البنك اسم المستفيد — لم يُقدَّم الطلب', 'benef-new-acct-field': 'رقم الحساب في شاشة البنك مختلف عن المكتوب — تم التوقف دون تقديم', 'benef-new-name-diff': 'الاسم الذي يعرضه البنك لصاحب الحساب لا يطابق الاسم المكتوب — توقف البرنامج ولم يُحوَّل شيء. راجع رقم الحساب، واكتب الاسم كاملاً كما هو في البنك.', 'benef-new-name-field': 'الاسم في شاشة البنك مختلف عن المكتوب — تم التوقف دون تقديم',
   'benef-new-acct-check-blocked': 'طلب البنك التحقق من الحساب بخطوة غير مسجّلة بعد — تم التوقف دون تقديم', 'benef-new': 'تعذّر ملء بيانات المستفيد الجديد في البنك — لم يُقدَّم الطلب',
   'no-final-request': 'لم ترسل ضغطة التأكيد الأخيرة أي طلب — لم يُقدَّم الطلب', 'continue-not-found': 'زر «استمر» غير موجود', 'continue-disabled': 'زر «استمر» معطّل (بيانات ناقصة)', 'no-form': 'لم يُعثر على شاشة التحويل في البنك', perm: 'لا تملك صلاحية التحويل', 'pc-off': 'جهاز المكتب غير متصل الآن — لم يُرسل شيء إلى البنك. شغّل البرنامج على الجهاز ثم أعد المحاولة', 'no-token': 'توكن GitHub غير مسجّل في دالة bm', 'bad-tx': 'رقم الطلب غير صحيح', 'no-733': 'ملف القاعدة 733 غير مطبَّق بعد', db: 'خطأ في القاعدة' };
-function bmtfErr_(e) { e = String(e || '').replace(/^((?:stop:|job:)?)dry-(benef-new|benef-linked|ach-|newbene|account-changed|fee-by|mode-|instant-|review-|continue-|form-not-ready)/, '$1$2'); var k = e.replace(/^(stop:|job:)/, '').split(':')[0]; if (/^benef-new-/.test(k) && !BMTF_ERR_[k]) k = 'benef-new';
+function bmtfErr_(e) { if (PH_ERR_[String(e || '').replace(/^(stop:|job:)/, '')]) return PH_ERR_[String(e).replace(/^(stop:|job:)/, '')]; e = String(e || '').replace(/^((?:stop:|job:)?)dry-(benef-new|benef-linked|ach-|newbene|account-changed|fee-by|mode-|instant-|review-|continue-|form-not-ready)/, '$1$2'); var k = e.replace(/^(stop:|job:)/, '').split(':')[0]; if (/^benef-new-/.test(k) && !BMTF_ERR_[k]) k = 'benef-new';
   var bn = /^(?:stop:|job:(?:\w+:)?)?benef-name:(diff|none)(?::([\s\S]*))?$/.exec(e);   // (943) اسم صاحب الحساب في شاشة مراجعة البنك (من غير رقم حساب)
   if (bn) return bn[1] === 'none' ? 'لم تعرض شاشة المراجعة في البنك اسم صاحب الحساب، لذلك لا يمكن التأكد من أن الحساب يخص هذا المستفيد — تم الرجوع دون تأكيد ولم يتم تحويل أي مبلغ.'
     : (bn[2] ? 'البنك كاتب إن صاحب الحساب اسمه «' + bn[2].replace(/\d{4,}/g, '#') + '»، وهو مختلف عن الاسم المسجّل في البرنامج' : 'اسم صاحب الحساب في البنك مختلف عن الاسم المسجّل في البرنامج') + ' — لم يتم تحويل أي مبلغ. راجع رقم الحساب مع المستفيد؛ وإذا كان صحيحاً فعدّل الاسم في «📒 مستفيدين مسجلين على البرنامج فقط» ووافق عليه.';
@@ -67019,8 +67076,8 @@ function bmtfMkSave_(id) {
 function bmtfEdge_(body, cb) {
   var c = (window.__hbSupaCfg && window.__hbSupaCfg()) || null;
   if (!c || !c.url || !c.token) { cb({ ok: false, err: 'الاتصال بقاعدة البيانات غير متاح الآن' }); return; }
-  fetch(c.url + '/functions/v1/bm', { method: 'POST', headers: { apikey: c.anon, Authorization: 'Bearer ' + c.token, 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ action: 'run', kind: 'transfer' }, body)) })
-    .then(function (r) { return r.json().catch(function () { return { ok: false, err: 'HTTP ' + r.status }; }); })
+  fetch(c.url + '/functions/v1/bm', { method: 'POST', headers: { apikey: c.anon, Authorization: 'Bearer ' + c.token, 'Content-Type': 'application/json' }, body: JSON.stringify(phBody_(Object.assign({ action: 'run', kind: 'transfer' }, body))) })
+    .then(function (r) { return r.json().catch(function () { return { ok: false, err: 'HTTP ' + r.status }; }); }).then(phGot_)
     .then(cb, function () { cb({ ok: false, err: 'تعذّر الاتصال بدالة bm' }); });
 }
 function bmtfSync_() {
@@ -70144,8 +70201,8 @@ function bmst9Go_(acct, id) {
 function bmst9Run_(acct, g) {
   var c = (window.__hbSupaCfg && window.__hbSupaCfg()) || null; if (!c || !c.url || !c.token) { bmst9Err_(acct, 'الاتصال بقاعدة البيانات غير متاح الآن.'); return; }
   g.n++;
-  fetch(c.url + '/functions/v1/bm', { method: 'POST', headers: { apikey: c.anon, Authorization: 'Bearer ' + c.token, 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'run', kind: 'balance', login: Number(g.login) }) })
-    .then(function (r) { return r.json().catch(function () { return { ok: false, err: 'HTTP ' + r.status }; }); }, function () { return { ok: false, err: 'net' }; })
+  fetch(c.url + '/functions/v1/bm', { method: 'POST', headers: { apikey: c.anon, Authorization: 'Bearer ' + c.token, 'Content-Type': 'application/json' }, body: JSON.stringify(phBody_({ action: 'run', kind: 'balance', login: Number(g.login) })) })
+    .then(function (r) { return r.json().catch(function () { return { ok: false, err: 'HTTP ' + r.status }; }); }, function () { return { ok: false, err: 'net' }; }).then(phGot_)
     .then(function (j) {
       if (BMSU.go[acct] !== g || g.ph === 'run') return; j = j || {};
       if (j.ok) { g.ph = 'run'; g.t = Date.now(); BMX.syncAt = Date.now(); }
@@ -96402,6 +96459,7 @@ var KSW_GRP_ = [['payroll', '💼 المرتبات'], ['msg', '✉️ الرسا
   ['hotels', '🏨 الحجوزات والفنادق'], ['google', '☁️ الهجرة من جوجل (Apps Script)'], ['perf', '⚡ الأداء والحمل'], ['perm', '🔐 الجلسة والصلاحيات'], ['other', '🧩 أخرى']];
 var KSW_DB_ = [
   ['bm_pc_only', 'other', '922', 'تنفيذ كل مهام البنوك من جهاز المكتب فقط', 'موقوف ⇒ إذا كان الجهاز غير متصل تُرسل المهام إلى السحابة، والبنك يرفض الاتصال منها حالياً'],
+  ['ops_phone', 'other', '924', 'تنفيذ طلبات البنك من تطبيق الموبايل', 'موقوف ⇒ كل طلبات البنك من جهاز المكتب فقط'],
   ['bm_done_tg', 'other', '923', 'رسالة تليجرام عند نجاح مزامنة بنك طلبها مستخدم', 'موقوف ⇒ يصل تليجرام عند الفشل أو تغيّر الرصيد فقط'],
   ['bm_stmt_fast', 'other', '923', 'فحص كشف الحساب المطلوب تلقائياً بعد 6 دقائق ثم تنزيله', 'موقوف ⇒ المتابعة القديمة (بعد 8 دقائق ثم 45 دقيقة)'],
   ['no_peak', 'perf', '922', 'إلغاء قاعدة وقت الذروة (1–5 عصراً)', 'موقوف ⇒ تعود المهام الثقيلة التلقائية إلى الانتظار حتى الخامسة عصراً'],
