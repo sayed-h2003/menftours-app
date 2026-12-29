@@ -23,9 +23,13 @@ jobs:
       - run: bash tools/phone/pack.sh
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.10.2' }
-      - run: cd android && gradle --no-daemon -q assembleDebug -Pabis=x86_64 && cp app/build/outputs/apk/debug/app-debug.apk ../test-x86_64.apk && gradle --no-daemon -q assembleRelease && ls -la app/build/outputs/apk/release
+      - name: مفتاح توقيع مؤقت (نسخة تجربة ⇒ التحديث بمسح التطبيق وتثبيته؛ المفتاح الثابت قبل النسخة النهائية)
+        run: openssl rand -hex 24 > /tmp/p.pw && keytool -genkeypair -keystore /tmp/p.jks -storepass "$(cat /tmp/p.pw)" -keypass "$(cat /tmp/p.pw)" -alias phone -keyalg RSA -keysize 3072 -validity 9000 -dname "CN=Smart Manager" 2>/dev/null
+      - run: cd android && gradle --no-daemon -q assembleDebug -Pabis=x86_64 && cp app/build/outputs/apk/debug/app-debug.apk ../test-x86_64.apk && PHONE_KS=/tmp/p.jks PHONE_KS_PASS=$(cat /tmp/p.pw) gradle --no-daemon -q assembleRelease && cp app/build/outputs/apk/release/app-release.apk ../SmartManager.apk && ls -la app/build/outputs/apk/release
       - uses: actions/upload-artifact@v4
         with: { name: apks, path: 'test-x86_64.apk', retention-days: 3 }
+      - uses: actions/upload-artifact@v4
+        with: { name: phone-release, path: SmartManager.apk, retention-days: 3 }
   device:
     needs: build
     runs-on: ubuntu-latest
@@ -43,3 +47,21 @@ jobs:
       - uses: reactivecircus/android-emulator-runner@v2
         env: { PART: '${{ matrix.part }}' }
         with: { api-level: 34, target: google_apis, arch: x86_64, cores: 4, ram-size: 4096M, disable-animations: true, emulator-options: '-no-window -no-audio -no-boot-anim -gpu swiftshader_indirect', script: bash tools/phone/device_test.sh }
+  # ملف التثبيت بيطلع بس لو اختبارات الجهاز كلها نجحت، وandroid/PUBLISH = رقم الإصدار (بعد موافقة المالك)
+  release:
+    needs: [build, device]
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        run: |
+          V=$(sed -n "s/.*versionName '\([^']*\)'.*/\1/p" android/app/build.gradle); [ -n "$V" ] && [ "$(cat android/PUBLISH 2>/dev/null)" = "$V" ] && echo "go=1" >> "$GITHUB_OUTPUT" || echo "مش للنشر"
+      - if: steps.v.outputs.go == '1'
+        uses: actions/download-artifact@v4
+        with: { name: phone-release }
+      - if: steps.v.outputs.go == '1'
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          gh release view phone-latest >/dev/null 2>&1 || gh release create phone-latest --target "$GITHUB_SHA" --latest=false --title "Smart Manager for Android" --notes "ملف تثبيت تطبيق الأندرويد"
+          gh release upload phone-latest SmartManager.apk --clobber
