@@ -56,7 +56,7 @@ async function tryDevice(kind: string, ref: number | null, args: Record<string, 
     const r = await rpc('ops_enqueue', { p_kind: kind, p_ref: ref, p_args: args });
     if (r.ok && r.data && r.data.offline === true) return { ok: false, offline: true };
     if (!r.ok || !r.data || typeof r.data !== 'object' || r.data.id === undefined || r.data.id === null) return null;
-    return { ok: true, ref: 'pc:' + String(r.data.worker || 'device').slice(3, 40) };
+    const wk = String(r.data.worker || 'pc:device'); return { ok: true, ref: /^ph:[a-f0-9]{16}$/.test(wk) ? wk : 'pc:' + wk.slice(3, 40) };   // (928) ph: = الموبايل الاحتياطي
   } catch { return null; }
 }
 // (858) GitHub أو الجهاز — نفس شكل الرد {ok, err?}
@@ -129,9 +129,17 @@ async function phoneNote(req: Request, what: string): Promise<Response> {
   return r?.ok ? json({ ok: r.data === true || r.data?.ok === true }) : json({ ok: false }, 503);
 }
 
+// (928) تطبيق الموبايل في الخلفية بمفتاح الجهاز الدائم: تنبيهات صاحبه + مهمة بنك لو هو الاحتياطي (كل القواعد جوه ph_agent_tick)
+async function phoneAgent(req: Request): Promise<Response> {
+  const key = (req.headers.get('authorization') || '').replace(/^Bearer /, ''); if (!/^[a-f0-9]{64}$/.test(key)) return json({ ok: false }, 401);
+  const b: any = await req.json().catch(() => ({})), r = await rpc('ph_agent_tick', { p_key: key, p_ready: b?.ready === true, p_ack: b?.ack && typeof b.ack === 'object' ? { o: String(b.ack.o ?? ''), m: String(b.ack.m ?? '') } : null }).catch(() => null);
+  if (!r?.ok || !r.data) return json({ ok: false }, 503);
+  return json(r.data, r.data.why === 'key' ? 401 : 200);
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: cors });
-  { const u = new URL(req.url), pd = /\/ops\/(done|beat)$/.exec(u.pathname), m = /\/ops\/(rest|storage)\/v1\/(.+)$/.exec(u.pathname); if (pd && req.method === 'POST') return await phoneNote(req, pd[1]); if (m) { try { return await opsRelay(req, m[1], m[2], u.searchParams); } catch { return json({ code: 'OPS', message: 'relay' }, 503); } } }   // (917)
+  { const u = new URL(req.url), pd = /\/ops\/(done|beat)$/.exec(u.pathname), m = /\/ops\/(rest|storage)\/v1\/(.+)$/.exec(u.pathname); if (pd && req.method === 'POST') return await phoneNote(req, pd[1]); if (/\/ops\/agent$/.test(u.pathname) && req.method === 'POST') return await phoneAgent(req); if (m) { try { return await opsRelay(req, m[1], m[2], u.searchParams); } catch { return json({ code: 'OPS', message: 'relay' }, 503); } } }   // (917)
   if (req.method !== 'POST') return json({ error: 'method' }, 405);
   let b: any = {}; try { b = await req.json(); } catch { /* */ }
   // (653) المزامنة التلقائية من القاعدة: pg_cron «bm-auto» ⇒ bm_auto_fire ⇒ هنا بسر داخلي (BM_AUTO_SEC) ⇒ نفس بوابة bm_balance_due ⇒ bank-balance.yml.
