@@ -65,8 +65,58 @@ async function dispatchOrDevice(wf: string, inputs: Record<string, string>, kind
   return { ok: d.ok, err: d.err, ref: d.ok ? 'gh:' + GH_REF : '' };
 }
 
+// (917) «الإذن المحدود» لجهاز المكتب: سكربتات البنوك على الجهاز بتنادي هنا (/bm/ops/rest|storage/v1/…) بمفتاح مؤقت من ops_take بدل مفتاح الخدمة.
+//  المسموح: دوال البنوك دي بالاسم وللنوع بتاعها بس، ورقم مهمة البنك في الطلب لازم يكون بتاع نفس المهمة (ops_key_ok). أي حاجة تانية 403 من غير تنفيذ. الإقرار الضريبي برّه.
+const OPS_BAL = ['bm_balance_job_start', 'bm_balance_store', 'bm_bell_store', 'bm_card_store', 'bm_rcpt_put', 'bm_rcpt_want', 'bm_stmt_force_state', 'bm_stmt_post_log', 'bm_stmt_post_reserve', 'bm_stmt_req_put', 'bm_stmt_rules_put', 'bm_stmt_store', 'bm_tx_store', 'bm_job_alive', 'bm_job_finish'];
+const OPS_TF = ['bm_tx_out_claim', 'bm_tx_dry_claim', 'bm_aux_claim', 'bm_tx_out_state', 'bm_banks_store', 'bm_benef_store', 'bm_ben_add_state', 'bm_ben_add_otp_take', 'bm_otp_take', 'bm_own_go', 'bm_own_need_otp', 'bm_job_alive', 'bm_job_finish'];
+const OPS_PR = ['bm_job_claim', 'bm_cred', 'bm_job_alive', 'bm_job_finish'];
+const OPS_FN: Record<string, string[]> = { balance: OPS_BAL, transfer: OPS_TF, probe: OPS_PR, explore: OPS_PR };
+const OPS_FREE = ['bm_balance_due', 'bm_stmt_auto_state', 'bm_balance_job_start'];   // من غير رقم مهمة — لمزامنة الأرصدة بس
+async function opsRelay(req: Request, kind: string, rest: string, q: URLSearchParams): Promise<Response> {
+  const no = (why: string, st = 403) => json({ code: 'OPS', message: why }, st);
+  const key = (req.headers.get('authorization') || '').replace(/^Bearer /, ''); if (!/^[a-f0-9]{64}$/.test(key)) return no('key', 401);
+  const chk = async (job: number | null) => { const r = await rpc('ops_key_ok', { p_key: key, p_job: job }); if (!r.ok) throw new Error('chk'); return r.data?.ok === true ? r.data : null; };   // عطل مؤقت ⇒ 503 (السكربت بيعيد) مش 401
+  const H = { apikey: KEY, Authorization: `Bearer ${KEY}` };
+  const pass = async (r: Response) => new Response(await r.arrayBuffer(), { status: r.status, headers: { 'Content-Type': r.headers.get('content-type') || 'application/json', 'Cache-Control': 'no-store' } });
+  const m = /^rpc\/([a-z_0-9]{3,40})$/.exec(rest);
+  if (kind === 'rest' && m && req.method === 'POST') {
+    const fn = m[1]; let b: any = null; try { b = await req.json(); } catch { /* */ } if (!b || typeof b !== 'object' || Array.isArray(b)) return no('body', 400);
+    const ids = ['p_id', 'p_job'].filter((k) => k in b && !(fn === 'bm_rcpt_put' && k === 'p_id') && !(fn === 'bm_stmt_post_log' && k === 'p_id')), jb = ids.length === 1 ? Number(b[ids[0]]) : NaN, free = OPS_FREE.includes(fn);
+    if (!free && !(Number.isInteger(jb) && jb > 0)) return no('job', 400);
+    const j = await chk(free ? null : jb); if (!j) return no('key', 401);
+    if (free ? j.kind !== 'balance' : !(OPS_FN[j.kind] || []).includes(fn)) return no('fn');
+    if (j.kind === 'transfer' && ((j.dry && fn === 'bm_tx_out_claim') || (fn === 'bm_aux_claim' && j.dry && b.p_dry !== true))) return no('dry');   // المهمة الجافة ما تتحوّلش حقيقية
+    const r = await fetch(`${URL_}/rest/v1/rpc/${fn}`, { method: 'POST', headers: { ...H, 'Content-Type': 'application/json' }, body: JSON.stringify(b) });
+    if (fn !== 'bm_balance_job_start' || !r.ok) return pass(r);
+    const t = await r.text(); let d: any = null; try { d = JSON.parse(t); } catch { /* */ }
+    if (d?.ok === true && Number(d.id) > 0) { const a = await rpc('ops_key_add', { p_key: key, p_job: Number(d.id) }); if (!a.ok || a.data !== true) { await rpc('bm_job_finish', { p_id: Number(d.id), p_st: 'failed', p_stop: 'crash', p_sum: 'تعذّر ربط المهمة بجهاز المكتب', p_report: null }); return no('bind', 409); } }
+    return new Response(t, { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+  }
+  const j = await chk(null); if (!j) return no('key', 401);
+  if (kind === 'rest' && rest === 'bm_jobs' && req.method === 'GET' && j.kind === 'transfer') {   // «فيه جلسة تانية شغالة لنفس الدخول؟» — id,kind بس
+    const p = new URLSearchParams({ select: 'id,kind', status: 'eq.running', limit: '5' }), rx: Record<string, RegExp> = { login_id: /^eq\.\d{1,12}$/, id: /^neq\.\d{1,12}$/, started_at: /^gte\.[0-9T:.+Z-]{10,40}$/ };
+    for (const k of Object.keys(rx)) { const v = q.get(k) || ''; if (!rx[k].test(v)) return no('query', 400); p.set(k, v); }
+    return pass(await fetch(`${URL_}/rest/v1/bm_jobs?${p}`, { headers: H }));
+  }
+  if (kind === 'storage') {
+    const up = /^object\/(bm-rcpt\/l\d{1,12}\/[a-z_]{1,20}\/[\w.-]{1,120}\.pdf|bm-dry\/dry\/j(\d{1,12})\/[\w.-]{1,80}\.jpg)$/.exec(rest), pdf = !!up && !up[2];
+    if (up && req.method === 'POST') {
+      if (pdf ? j.kind !== 'balance' : j.kind !== 'transfer' || Number(up[2]) !== Number(j.ref)) return no('path');
+      const buf = await req.arrayBuffer(); if (buf.byteLength > 3e6) return no('big', 413);
+      return pass(await fetch(`${URL_}/storage/v1/${rest}`, { method: 'POST', headers: { ...H, 'Content-Type': pdf ? 'application/pdf' : 'image/jpeg', 'x-upsert': 'true' }, body: buf }));
+    }
+    if (j.kind === 'transfer' && ((rest === 'object/list/bm-dry' && req.method === 'POST') || (rest === 'object/bm-dry' && req.method === 'DELETE'))) {
+      const b: any = await req.json().catch(() => null), del = req.method === 'DELETE';
+      if (del ? !Array.isArray(b?.prefixes) || b.prefixes.length > 200 || !b.prefixes.every((x: unknown) => /^dry\/j\d{1,12}\/[\w.-]{1,80}$/.test(String(x)) && !String(x).startsWith(`dry/j${j.ref}/`)) : !/^dry\/(j\d{1,12}\/)?$/.test(String(b?.prefix))) return no('path');
+      return pass(await fetch(`${URL_}/storage/v1/${rest}`, { method: req.method, headers: { ...H, 'Content-Type': 'application/json' }, body: JSON.stringify(del ? { prefixes: b.prefixes } : { prefix: b.prefix, limit: 100, offset: 0 }) }));
+    }
+  }
+  return no('path');
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: cors });
+  { const u = new URL(req.url), m = /\/ops\/(rest|storage)\/v1\/(.+)$/.exec(u.pathname); if (m) { try { return await opsRelay(req, m[1], m[2], u.searchParams); } catch { return json({ code: 'OPS', message: 'relay' }, 503); } } }   // (917)
   if (req.method !== 'POST') return json({ error: 'method' }, 405);
   let b: any = {}; try { b = await req.json(); } catch { /* */ }
   // (653) المزامنة التلقائية من القاعدة: pg_cron «bm-auto» ⇒ bm_auto_fire ⇒ هنا بسر داخلي (BM_AUTO_SEC) ⇒ نفس بوابة bm_balance_due ⇒ bank-balance.yml.
