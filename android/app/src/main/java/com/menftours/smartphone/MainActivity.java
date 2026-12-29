@@ -7,7 +7,7 @@ import org.json.*; import java.io.*; import java.util.*;
 
 /** البرنامج نفسه جوه التطبيق + جسر «SMPhone» (لموقع البرنامج بس) بيشغّل مهام البنك على الموبايل. */
 public class MainActivity extends Activity {
-  WebView w; ValueCallback<Uri[]> pick; JavaScriptReplyProxy page; String nid = "";
+  WebView w; ValueCallback<Uri[]> pick; JavaScriptReplyProxy page; String nid = ""; final ArrayList<WebView> pops = new ArrayList<>(); boolean view;
   static String origin() { Uri u = Uri.parse(BuildConfig.HOME); return u.getScheme() + "://" + u.getAuthority(); }
 
   @Override protected void onCreate(Bundle b) {
@@ -18,6 +18,7 @@ public class MainActivity extends Activity {
     s.setUserAgentString(s.getUserAgentString() + " SmartManagerPhone/" + BuildConfig.VERSION_NAME);
     if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER))
       WebViewCompat.addWebMessageListener(w, "SMPhone", Collections.singleton(origin()), (v, m, src, main, rp) -> { if (origin().equals(src.getScheme() + "://" + src.getAuthority())) onMsg(m.getData(), rp); });
+    if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) try { WebViewCompat.addDocumentStartJavaScript(w, asset("webshim.js"), Collections.singleton(origin())); } catch (Exception e) { android.util.Log.w("SMPhone", "shim " + e); }   // طباعة + مشاركة
     w.setWebViewClient(new WebViewClient() {
       @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return outside(r.getUrl(), r.isForMainFrame()); }
       @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) { recreate(); return true; }
@@ -35,7 +36,8 @@ public class MainActivity extends Activity {
         android.app.Dialog d = new android.app.Dialog(MainActivity.this, android.R.style.Theme_Material_Light_NoActionBar); d.setContentView(n, new ViewGroup.LayoutParams(-1, -1));
         n.setWebViewClient(new WebViewClient() { @Override public boolean shouldOverrideUrlLoading(WebView x, WebResourceRequest r) { boolean o = outside(r.getUrl(), r.isForMainFrame()); if (o && x.getUrl() == null) d.dismiss(); return o; } });
         n.setWebChromeClient(new WebChromeClient() { @Override public void onCloseWindow(WebView x) { d.dismiss(); } });
-        n.setDownloadListener(MainActivity.this::download); d.setOnDismissListener(z -> n.destroy()); d.show();
+        n.setDownloadListener((u, ua, cd, mt, len) -> { view = u.startsWith("blob:") && (String.valueOf(mt).contains("pdf") || String.valueOf(mt).startsWith("image/")); download(u, ua, cd, mt, len); d.dismiss(); });   // ملف في نافذة ⇒ يتحفظ ويتفتح
+        pops.add(n); d.setOnDismissListener(z -> { pops.remove(n); n.destroy(); }); d.show();
         ((WebView.WebViewTransport) msg.obj).setWebView(n); msg.sendToTarget(); return true;
       }
       @Override public void onPermissionRequest(PermissionRequest r) { r.deny(); }
@@ -52,7 +54,7 @@ public class MainActivity extends Activity {
   void agent(JavaScriptReplyProxy rp) throws JSONException { rp.postMessage(new JSONObject().put("ev", "agent").put("st", Agent.state(this)).toString()); }
   @Override protected void onResume() { super.onResume(); Update.check(this); }
   @Override protected void onSaveInstanceState(Bundle b) { super.onSaveInstanceState(b); w.saveState(b); }
-  @Override protected void onDestroy() { w.destroy(); super.onDestroy(); }
+  @Override protected void onDestroy() { for (WebView x : new ArrayList<>(pops)) x.destroy(); pops.clear(); w.destroy(); super.onDestroy(); }
   @Override public void onBackPressed() { if (w.canGoBack()) w.goBack(); else moveTaskToBack(true); }
 
   boolean outside(Uri u, boolean main) {
@@ -62,7 +64,7 @@ public class MainActivity extends Activity {
   }
   void download(String url, String ua, String cd, String mime, long len) {
     if (url.startsWith("blob:") || url.startsWith("data:")) {   // الملف جوه الصفحة ⇒ الصفحة بتبعته على الجسر
-      w.evaluateJavascript("(async()=>{try{const u=" + JSONObject.quote(url) + ",r=await fetch(u),b=await r.blob(),f=new FileReader();f.onload=()=>SMPhone.postMessage(JSON.stringify({a:'save',name:(window.__smpDl||{})[u]||'',mime:b.type,data:String(f.result).split(',')[1]}));f.readAsDataURL(b)}catch(e){SMPhone.postMessage(JSON.stringify({a:'savefail'}))}})()", null); return;
+      w.evaluateJavascript("(async()=>{try{const u=" + JSONObject.quote(url) + ",r=await fetch(u),b=await r.blob(),f=new FileReader();f.onload=()=>SMPhone.postMessage(JSON.stringify({a:'save',name:'',mime:b.type,data:String(f.result).split(',')[1]}));f.readAsDataURL(b)}catch(e){SMPhone.postMessage(JSON.stringify({a:'savefail'}))}})()", null); return;
     }
     if (!url.startsWith("https:")) return;
     try { DownloadManager.Request r = new DownloadManager.Request(Uri.parse(url)); r.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED); r.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, URLUtil.guessFileName(url, cd, mime)); ((DownloadManager) getSystemService(DOWNLOAD_SERVICE)).enqueue(r); toast("بينزّل…"); }
@@ -75,7 +77,7 @@ public class MainActivity extends Activity {
       ContentValues c = new ContentValues(); c.put(MediaStore.Downloads.DISPLAY_NAME, n); c.put(MediaStore.Downloads.MIME_TYPE, m);
       Uri u = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, c);
       try (OutputStream o = getContentResolver().openOutputStream(u)) { o.write(Base64.decode(b64, Base64.DEFAULT)); }
-      toast("اتحفظ في التنزيلات: " + n);
+      toast("اتحفظ في التنزيلات: " + n); if (view) try { startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(u, m).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)); } catch (ActivityNotFoundException e) { /* مفيش برنامج يفتحه */ } view = false;
     } catch (Exception e) { toast("تعذّر حفظ الملف"); }
   }
   void toast(String t) { Toast.makeText(this, t, Toast.LENGTH_LONG).show(); }
@@ -97,9 +99,20 @@ public class MainActivity extends Activity {
       else if (a.equals("notify")) Agent.show(this, m.optString("id"), m.optString("k"), m.optString("t"));
       else if (a.equals("batt")) { if (!Agent.free(this)) startActivity(new Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName()))); }
       else if (a.equals("ntfset")) startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName()));
+      else if (a.equals("share")) { String id = m.optString("id"); boolean ok = true; try { Out.share(this, m); } catch (Exception e) { ok = false; toast("تعذّرت المشاركة"); } rp.postMessage(new JSONObject().put("ev", "shim").put("id", id).put("ok", ok).toString()); }
+      else if (a.equals("print")) print(m, rp);
       else if (a.equals("savefail")) toast("تعذّر حفظ الملف");
     } catch (Exception e) { try { rp.postMessage("{\"ev\":\"refused\",\"why\":\"bad\"}"); } catch (Exception x) { /* */ } }
   }
+  static String shimDone(String id) { return "{\"ev\":\"shim\",\"ok\":true,\"id\":" + JSONObject.quote(id) + "}"; }
+  void print(JSONObject m, JavaScriptReplyProxy rp) {
+    String k = m.optString("kind"), t = m.optString("title"); boolean l = m.optBoolean("land"); Runnable end = () -> runOnUiThread(() -> { try { rp.postMessage(shimDone(m.optString("id"))); } catch (Exception e) { /* الصفحة اتقفلت */ } });
+    try {
+      if (k.equals("html")) Out.html(this, m.getString("html"), m.optString("base"), t, l, end); else if (k.equals("pdf")) Out.pdf(this, Base64.decode(m.getString("data"), Base64.DEFAULT), t, end);
+      else if (k.equals("top")) Out.print(this, w, t, l, end); else if (k.equals("pop") && !pops.isEmpty()) Out.print(this, pops.get(pops.size() - 1), t, l, end); else throw new Exception("kind");
+    } catch (Exception e) { android.util.Log.w("SMPhone", "print " + e); toast("تعذّرت الطباعة"); end.run(); }
+  }
+  String asset(String n) throws IOException { try (InputStream i = getAssets().open(n)) { ByteArrayOutputStream o = new ByteArrayOutputStream(); byte[] b = new byte[8192]; for (int x; (x = i.read(b)) > 0; ) o.write(b, 0, x); return o.toString("UTF-8"); } }
   final ResultReceiver recv = new ResultReceiver(new Handler(Looper.getMainLooper())) {
     @Override protected void onReceiveResult(int c, Bundle b) { String s = b == null ? null : b.getString("m"); if (s != null && page != null) try { page.postMessage(s); } catch (Exception e) { /* الصفحة اتقفلت */ } }
   };

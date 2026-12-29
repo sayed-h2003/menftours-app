@@ -1,0 +1,61 @@
+package com.menftours.smartphone;
+
+import android.app.Activity; import android.content.*; import android.database.*; import android.net.Uri; import android.os.*; import android.print.*; import android.provider.OpenableColumns; import android.util.Base64; import android.webkit.*;
+import org.json.*; import java.io.*; import java.util.*;
+
+/** الطباعة والمشاركة (webshim.js ⇒ هنا). ملفات المشاركة في cache وبتتقري بإذن مؤقت للتطبيق اللي المستخدم اختاره بس. */
+public class Out extends ContentProvider {
+  static final String AUTH = "com.menftours.smartphone.out";
+  static File dir(Context c) { return new File(c.getCacheDir(), "share"); }
+  static String safe(String n, String def) { String s = String.valueOf(n).replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_").trim(); while (s.startsWith(".")) s = s.substring(1); return s.isEmpty() ? def : s.length() > 120 ? s.substring(s.length() - 120) : s; }
+
+  // ── المشاركة ──
+  static void share(Activity a, JSONObject m) throws Exception {
+    JSONArray f = m.optJSONArray("files"); ArrayList<Uri> u = new ArrayList<>(); String mime = null; File d = dir(a); BankService.wipe(d);
+    for (int i = 0; f != null && i < f.length() && i < 30; i++) {
+      JSONObject x = f.getJSONObject(i); String n = safe(x.optString("name"), "file" + i), t = x.optString("mime", "application/octet-stream").split(";")[0]; File p = new File(d, String.valueOf(i)); p.mkdirs();
+      try (OutputStream o = new FileOutputStream(new File(p, n))) { o.write(Base64.decode(x.getString("data"), Base64.DEFAULT)); }
+      u.add(new Uri.Builder().scheme("content").authority(AUTH).appendPath(String.valueOf(i)).appendPath(n).build()); mime = mime == null || mime.equals(t) ? t : mime.split("/")[0].equals(t.split("/")[0]) ? t.split("/")[0] + "/*" : "*/*";
+    }
+    Intent s = new Intent(u.size() > 1 ? Intent.ACTION_SEND_MULTIPLE : Intent.ACTION_SEND).setType(mime == null ? "text/plain" : mime); String t = m.optString("text"), ti = m.optString("title");
+    if (!t.isEmpty()) s.putExtra(Intent.EXTRA_TEXT, t); if (!ti.isEmpty()) s.putExtra(Intent.EXTRA_SUBJECT, ti);
+    if (u.size() == 1) s.putExtra(Intent.EXTRA_STREAM, u.get(0)); else if (u.size() > 1) s.putParcelableArrayListExtra(Intent.EXTRA_STREAM, u);
+    if (!u.isEmpty()) { ClipData c = ClipData.newRawUri("", u.get(0)); for (int i = 1; i < u.size(); i++) c.addItem(new ClipData.Item(u.get(i))); s.setClipData(c); s.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION); }
+    a.startActivity(Intent.createChooser(s, ti.isEmpty() ? "مشاركة" : ti));
+  }
+  @Override public boolean onCreate() { return true; }
+  File file(Uri u) throws FileNotFoundException {
+    List<String> s = u.getPathSegments(); if (s.size() != 2 || !s.get(0).matches("\\d{1,2}") || !s.get(1).equals(safe(s.get(1), ""))) throw new FileNotFoundException(); File f = new File(new File(dir(getContext()), s.get(0)), s.get(1)); if (!f.isFile()) throw new FileNotFoundException(); return f;
+  }
+  @Override public ParcelFileDescriptor openFile(Uri u, String mode) throws FileNotFoundException { if (!"r".equals(mode)) throw new FileNotFoundException(); return ParcelFileDescriptor.open(file(u), ParcelFileDescriptor.MODE_READ_ONLY); }
+  @Override public Cursor query(Uri u, String[] p, String s, String[] a, String o) {
+    try { File f = file(u); String[] c = p == null ? new String[]{OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE} : p; MatrixCursor m = new MatrixCursor(c); Object[] r = new Object[c.length]; for (int i = 0; i < c.length; i++) r[i] = OpenableColumns.DISPLAY_NAME.equals(c[i]) ? f.getName() : OpenableColumns.SIZE.equals(c[i]) ? (Object) f.length() : null; m.addRow(r); return m; } catch (FileNotFoundException e) { return null; }
+  }
+  @Override public String getType(Uri u) { String n = String.valueOf(u.getLastPathSegment()), t = MimeTypeMap.getSingleton().getMimeTypeFromExtension(n.substring(n.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT)); return t == null ? "application/octet-stream" : t; }
+  @Override public Uri insert(Uri u, ContentValues v) { return null; } @Override public int delete(Uri u, String s, String[] a) { return 0; } @Override public int update(Uri u, ContentValues v, String s, String[] a) { return 0; }
+
+  // ── الطباعة ──
+  static WebView temp;   // مرجع ثابت لحد ما الطباعة تخلص
+  static void print(Activity a, WebView v, String title, boolean land, Runnable end) {
+    PrintDocumentAdapter in = v.createPrintDocumentAdapter(safe(title, "Smart Manager"));
+    job(a, title, land, new PrintDocumentAdapter() {
+      @Override public void onStart() { in.onStart(); } @Override public void onLayout(PrintAttributes o, PrintAttributes n, CancellationSignal c, LayoutResultCallback r, Bundle b) { in.onLayout(o, n, c, r, b); }
+      @Override public void onWrite(PageRange[] p, ParcelFileDescriptor d, CancellationSignal c, WriteResultCallback r) { in.onWrite(p, d, c, r); } @Override public void onFinish() { in.onFinish(); end.run(); }
+    });
+  }
+  static void html(Activity a, String html, String base, String title, boolean land, Runnable end) {
+    WebView v = new WebView(a); temp = v; v.getSettings().setJavaScriptEnabled(false); boolean[] once = {false};
+    v.setWebViewClient(new WebViewClient() { @Override public void onPageFinished(WebView x, String u) { if (once[0]) return; once[0] = true; x.postDelayed(() -> { if (!a.isFinishing()) print(a, x, title, land, () -> { end.run(); temp = null; x.postDelayed(x::destroy, 1000); }); }, 700); } @Override public boolean shouldOverrideUrlLoading(WebView x, WebResourceRequest r) { return true; } });
+    v.loadDataWithBaseURL(base.startsWith("https://") ? base : MainActivity.origin(), html, "text/html", "UTF-8", null);
+  }
+  static void pdf(Activity a, byte[] b, String title, Runnable end) {
+    job(a, title, false, new PrintDocumentAdapter() {
+      @Override public void onLayout(PrintAttributes o, PrintAttributes n, CancellationSignal c, LayoutResultCallback r, Bundle x) { if (c.isCanceled()) r.onLayoutCancelled(); else r.onLayoutFinished(new PrintDocumentInfo.Builder(safe(title, "file") + ".pdf").setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT).build(), !n.equals(o)); }
+      @Override public void onWrite(PageRange[] p, ParcelFileDescriptor d, CancellationSignal c, WriteResultCallback r) { try (OutputStream o = new FileOutputStream(d.getFileDescriptor())) { o.write(b); r.onWriteFinished(new PageRange[]{PageRange.ALL_PAGES}); } catch (IOException e) { r.onWriteFailed("pdf"); } }
+      @Override public void onFinish() { end.run(); }
+    });
+  }
+  static void job(Activity a, String title, boolean land, PrintDocumentAdapter d) {
+    PrintAttributes.MediaSize s = PrintAttributes.MediaSize.ISO_A4; a.getSystemService(PrintManager.class).print(safe(title, "Smart Manager"), d, new PrintAttributes.Builder().setMediaSize(land ? s.asLandscape() : s).build());
+  }
+}

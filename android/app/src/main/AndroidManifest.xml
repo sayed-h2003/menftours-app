@@ -21,6 +21,7 @@
     <receiver android:name=".Update$Result" android:exported="false"/>
     <service android:name=".Update" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE"/>
     <service android:name=".BankService" android:exported="false" android:process=":bank" android:foregroundServiceType="dataSync"/>
+    <provider android:name=".Out" android:authorities="com.menftours.smartphone.out" android:exported="false" android:grantUriPermissions="true"/>
     <service android:name=".Agent" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE"/>
     <service android:name=".Spare" android:exported="false" android:foregroundServiceType="dataSync"/>
     <receiver android:name=".Spare$Wake" android:exported="false">
