@@ -43,7 +43,10 @@ public class MainActivity extends Activity {
     w.setDownloadListener(this::download);
     if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
     if (b == null || w.restoreState(b) == null) w.loadUrl(BuildConfig.HOME);
+    Update.schedule(this);
   }
+  @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); if (i.getBooleanExtra("upd", false)) Update.asked = 0; }
+  @Override protected void onResume() { super.onResume(); Update.check(this); }
   @Override protected void onSaveInstanceState(Bundle b) { super.onSaveInstanceState(b); w.saveState(b); }
   @Override protected void onDestroy() { w.destroy(); super.onDestroy(); }
   @Override public void onBackPressed() { if (w.canGoBack()) w.goBack(); else moveTaskToBack(true); }

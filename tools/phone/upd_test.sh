@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# تحديث التطبيق من جواه: نسخة 1 متثبّتة ⇒ manifest بنسخة 2 ⇒ إشعار + شاشة ⇒ تنزيل ⇒ مثبّت أندرويد ⇒ النسخة بقت 2 والبيانات زي ما هي
+P=com.menftours.smartphone; bad=0; ok() { if eval "$2"; then echo "  ✔ $1"; else echo "  ✖ $1"; bad=1; fi; }
+code() { adb shell dumpsys package $P | grep -o "versionCode=[0-9]*" | head -1 | tr -dc 0-9; }
+ui() { adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; adb shell cat /sdcard/u.xml; }
+tap() { for i in $(seq 1 25); do B=$(ui | tr '>' '\n' | grep -E "text=\"($1)\"" | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | tail -1 | tr -c '0-9\n' ' '); [ -n "$B" ] && { set -- $B; adb shell input tap $((($1+$3)/2)) $((($2+$4)/2)); return 0; }; sleep 2; done; echo "  (ما ظهرش: $1)"; return 1; }
+echo "▶ تحديث من داخل التطبيق"
+mkdir -p /tmp/srv; cp test-v2.apk /tmp/srv/SmartManager.apk; H=$(sha256sum test-v2.apk | cut -d' ' -f1)
+man() { echo "{\"code\":$1,\"ver\":\"0.2.0\",\"sha256\":\"$2\",\"size\":$(stat -c%s test-v2.apk),\"notes\":\"تجربة\",\"file\":\"SmartManager.apk\"}" > /tmp/srv/manifest.json; }
+(cd /tmp/srv && python3 -m http.server 8099 >/dev/null 2>&1 &) ; adb reverse tcp:8099 tcp:8099; adb shell appops set $P REQUEST_INSTALL_PACKAGES allow
+man 1 $H; adb shell am start -W -n $P/.MainActivity >/dev/null; sleep 6; ok "نفس النسخة ⇒ ولا إشعار" '[ -z "$(ui | grep "يوجد تحديث")" ] && ! adb shell dumpsys notification --noredact | grep -q "يوجد تحديث"'
+W1=$(adb shell run-as $P cat shared_prefs/dev.xml | grep -o "ph:[a-f0-9]*")
+adb shell am force-stop $P; man 2 $(printf 'a%.0s' $(seq 64)); adb shell am start -W -n $P/.MainActivity >/dev/null; tap "تحديث الآن|تحديث الآن" ; sleep 12; ok "ملف ببصمة غلط ⇒ ما بيتثبّتش" '[ "$(code)" = 1 ] && [ -z "$(ui | grep -iE "Do you want to update")" ]'
+adb shell am force-stop $P; man 2 $H; adb shell am start -W -n $P/.MainActivity >/dev/null; sleep 5; ok "إشعار بوجود تحديث" 'adb shell dumpsys notification --noredact | grep -q "يوجد تحديث"'
+adb exec-out screencap -p > upd1.png; tap "تحديث الآن"; sleep 6; tap "Update|UPDATE|Install|تحديث"; for i in $(seq 1 20); do [ "$(code)" = 2 ] && break; sleep 2; done; ok "اتثبّت فوق القديم (النسخة $(code))" '[ "$(code)" = 2 ]'
+W2=$(adb shell run-as $P cat shared_prefs/dev.xml | grep -o "ph:[a-f0-9]*"); ok "الموبايل فضل مسجّل بنفس الرقم" '[ -n "$W1" ] && [ "$W1" = "$W2" ]'
+adb shell am start -W -n $P/.MainActivity >/dev/null; sleep 6; ok "بعد التحديث التطبيق بيفتح ومن غير طلب تاني" 'adb shell pidof $P >/dev/null && [ -z "$(ui | grep "تحديث الآن")" ]'
+exit $bad

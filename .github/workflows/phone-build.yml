@@ -23,18 +23,21 @@ jobs:
       - run: bash tools/phone/pack.sh
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.10.2' }
-      - name: مفتاح توقيع مؤقت (نسخة تجربة ⇒ التحديث بمسح التطبيق وتثبيته؛ المفتاح الثابت قبل النسخة النهائية)
-        run: openssl rand -hex 24 > /tmp/p.pw && keytool -genkeypair -keystore /tmp/p.jks -storepass "$(cat /tmp/p.pw)" -keypass "$(cat /tmp/p.pw)" -alias phone -keyalg RSA -keysize 3072 -validity 9000 -dname "CN=Smart Manager" 2>/dev/null
-      - run: cd android && gradle --no-daemon -q assembleDebug -Pabis=x86_64 && cp app/build/outputs/apk/debug/app-debug.apk ../test-x86_64.apk && PHONE_KS=/tmp/p.jks PHONE_KS_PASS=$(cat /tmp/p.pw) gradle --no-daemon -q assembleRelease && cp app/build/outputs/apk/release/app-release.apk ../SmartManager.apk && ls -la app/build/outputs/apk/release
+      - name: مفتاح التوقيع (ثابت من PHONE_SIGN؛ من غيره مؤقت ⇒ اختبار بس ومفيش نشر)
+        env: { PHONE_SIGN: '${{ secrets.PHONE_SIGN }}' }
+        run: |
+          openssl rand -hex 24 > /tmp/p.pw; [ -n "$PHONE_SIGN" ] && echo ok > fixed.txt || { PHONE_SIGN=$(openssl rand -hex 24); echo no > fixed.txt; }
+          pip install -q 'cryptography==46.0.3' && PHONE_SIGN="$PHONE_SIGN" PHONE_KS_PASS="$(cat /tmp/p.pw)" python3 tools/phone/signkey.py /tmp/p.p12
+      - run: cd android && gradle --no-daemon -q assembleDebug -Pabis=x86_64 && cp app/build/outputs/apk/debug/app-debug.apk ../test-x86_64.apk && gradle --no-daemon -q assembleDebug -Pabis=x86_64 -Pvc=2 && cp app/build/outputs/apk/debug/app-debug.apk ../test-v2.apk && PHONE_KS=/tmp/p.p12 PHONE_KS_PASS=$(cat /tmp/p.pw) gradle --no-daemon -q assembleRelease -Pvc=$GITHUB_RUN_NUMBER && cp app/build/outputs/apk/release/app-release.apk ../SmartManager.apk && ls -la app/build/outputs/apk/release
       - uses: actions/upload-artifact@v4
-        with: { name: apks, path: 'test-x86_64.apk', retention-days: 3 }
+        with: { name: apks, path: 'test-*.apk', retention-days: 3 }
       - uses: actions/upload-artifact@v4
-        with: { name: phone-release, path: SmartManager.apk, retention-days: 3 }
+        with: { name: phone-release, path: "SmartManager.apk\nfixed.txt", retention-days: 3 }
   device:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    strategy: { fail-fast: false, matrix: { part: [tf1, tf3, tf12, aux0, offbal1] } }
+    strategy: { fail-fast: false, matrix: { part: [upd, offbal1, offtf5, bal0, bal1, bal2, bal3, bal4, bal5, bal6, bal7, tf0, tf1, tf2, tf3, tf4, tf5, tf6, tf7, tf8, tf9, tf10, tf11, tf12, tf13, aux0] } }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -63,5 +66,7 @@ jobs:
       - if: steps.v.outputs.go == '1'
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
+          [ "$(cat fixed.txt)" = ok ] || { echo '::error::محتاج السر PHONE_SIGN قبل النشر'; exit 1; }
           gh release view phone-latest >/dev/null 2>&1 || gh release create phone-latest --target "$GITHUB_SHA" --latest=false --title "Smart Manager for Android" --notes "ملف تثبيت تطبيق الأندرويد"
-          gh release upload phone-latest SmartManager.apk --clobber
+          V=$(cat android/PUBLISH); jq -n --argjson code "$GITHUB_RUN_NUMBER" --arg ver "$V" --arg sha "$(sha256sum SmartManager.apk | cut -d' ' -f1)" --argjson size "$(stat -c%s SmartManager.apk)" --arg notes "$(cat android/NOTES 2>/dev/null)" '{code:$code,ver:$ver,sha256:$sha,size:$size,notes:$notes,file:"SmartManager.apk"}' > manifest.json
+          gh release upload phone-latest SmartManager.apk --clobber && gh release upload phone-latest manifest.json --clobber   # البيانات آخر حاجة
