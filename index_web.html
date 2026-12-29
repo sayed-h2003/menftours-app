@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V4.999  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V5.000  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -11722,7 +11722,7 @@ function _glKick_(d) { try { if (localStorage.getItem('v919_off_nokick') !== '1'
   /* 🛡️ (V4.528) «كتابة آمنة» عبر دالة gas لدوال الإعدادات والتنبيهات (بلا Apps Script): كل طلب يحمل rid، والخادم يكتب سجل إتمامه بالمعاملة نفسها (136).
      عند أي انقطاع يُسأل gas_done_get(rid): تمّ ⇒ يُعاد الناتج بلا إعادة تنفيذ · لم يتم ⇒ المسار الاحتياطي بأمان (لا تكرار). للإيقاف: localStorage.edge_w_off='1' */
   var EDGE_W_RX_ = /^(saveUiPref|saveBookingsSortDefault|saveRequiredFieldsConfig|saveSessionDurationConfig|saveAlertCenter|saveSystemSettings|deleteNotification|markAllNotificationsRead|linkTripNotification|saveTgAlertGroups|saveTgCateringConfig|saveTgNoticeConfig|glBotSave|glBotLinkSet|glBotLinkPend|glBotLinkPendDel|glBotLinkCode|saveCompanySetting|deleteCompanySetting|setAgentAccItemEntryNo|setAgentPaymentEntryNo|setTransportRowEntryNo|glCsApproveAll|glCustSheetApprove|glCsDupResolve|glCsAutoSuspSet)$/;
-  /* 🗑️ (V4.989) glAccountDelete ممنوع هنا: على edge بيثبّت علامات الحذف ثم يقف عند كتابة AuditLog ⇒ حذف جزئي. يفضل على Apps Script لحد ما يتعمل بمعاملة واحدة في القاعدة */
+  /* 🗑️ (V4.989) glAccountDelete ممنوع هنا: على edge بيثبّت علامات الحذف ثم يقف عند كتابة AuditLog ⇒ حذف جزئي. بقى بيتعمل من القاعدة بمعاملة واحدة (920 — GL_PGW_)، والمنع هنا بيفضل للمسار الاحتياطي */
   /* 🔒 (V4.677) عمليات لا تُعاد: كتابات دالة gas تُنفَّذ بمعاملة واحدة مع سجل الإتمام (كلها أو لا شيء)؛ إن تعذّر التأكد من الإتمام لا تُعاد على Apps Script بل يُطلب من المستخدم التحقق */
   var EDGE_STRICT_RX_ = /^(glImportCommit|glUndoBatch|glCloseYear|glReopenYear|glMergeAccounts|glAccountDelete|glHbSeasonClose|glEntrySnapRestore|glHbSetup|glSetupLink)$/;
   /* 🏋️ (V4.676) عمليات ثقيلة «آمنة الإعادة» (مزامنة/مطابقة/إعادة بناء): تُجرَّب على Supabase بمهلة أطول؛ تجاوز حد المعالج ⇒ Apps Script لهذه الدالة 30 دقيقة دون تعطيل بقية الكتابات */
@@ -16949,7 +16949,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "4.999";
+var CLIENT_APP_VERSION = "5.000";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -36487,20 +36487,24 @@ function audUndo_(idx, btn) {
   var un = x.undo, go = function () {
     btn.disabled = true; btn.textContent = '⏳';
     if (un.k === 'rows' && (un.sids || []).some(function (s) { return /^DB/.test(s); })) { audUndoRows899_(un.sids.slice(0, 50), btn); return; }   /* (899) نسخ محفوظة في القاعدة */
-    google.script.run.withSuccessHandler(function (res) {
+    var okU = function (res) {
       if (res && res.success === false) { btn.disabled = false; btn.textContent = '↩️ استعادة'; _showPopup(res.error || 'تعذّرت الاستعادة', 'error'); return; }
       if (res && res.conflicts && res.conflicts.length) { btn.disabled = false; btn.textContent = '↩️ استعادة'; _showPopup('تعذّرت الاستعادة:\n• ' + res.conflicts.join('\n• '), 'error'); return; }
       showToast('✅ تمت الاستعادة' + (res && res.code ? ' — الحساب ' + res.code : ''));
       try { if (un.k === 'acc' || un.k === 'entry') glAfterChange(); } catch (e0) {}
       audLoad_();
-    }).withFailureHandler(function (e) { btn.disabled = false; btn.textContent = '↩️ استعادة'; _showPopup((e && e.message) || e, 'error'); }).audUndo(window.authToken, un, false);
+    }, noU = function (e) { btn.disabled = false; btn.textContent = '↩️ استعادة'; _showPopup((e && e.message) || e, 'error'); };
+    if (un.k === 'acc' && ACCRES921_) { glRun('glAccountRestore', [un.id, false], okU, noU); return; }   /* (921) */
+    google.script.run.withSuccessHandler(okU).withFailureHandler(noU).audUndo(window.authToken, un, false);
   };
   if (un.k === 'acc') {
-    google.script.run.withSuccessHandler(function (P) {
+    var okP = function (P) {
       if (!P || !P.ok) { _showPopup('لا يمكن استعادة هذا الحساب:\n• ' + ((P && P.conflicts) || []).join('\n• '), 'error'); return; }
       askConfirm_('↩️ استعادة الحساب ' + P.code + ' — ' + P.name + ' بنفس كوده، و' + P.entries + ' قيداً (' + P.lines + ' سطراً) بنفس أرقامها' + (P.moved ? '، وإعادة ' + P.moved + ' سطراً افتتاحياً لحسابه' : '') +
-        (P.voidRules ? '، وإزالة ' + P.voidRules + ' قاعدة إلغاء أضافها الحذف' : '') + '؟\nتؤخذ نقطة استعادة قبلها.', go, { title: 'استعادة حساب محذوف', danger: false, yesLabel: 'نعم، استعِد' });
-    }).withFailureHandler(function (e) { _showPopup((e && e.message) || e, 'error'); }).audUndo(window.authToken, un, true);
+        (P.voidRules ? '، وإزالة ' + P.voidRules + ' قاعدة إلغاء أضافها الحذف' : '') + '؟' + (ACCRES921_ ? '' : '\nتؤخذ نقطة استعادة قبلها.'), go, { title: 'استعادة حساب محذوف', danger: false, yesLabel: 'نعم، استعِد' });
+    }, noP = function (e) { _showPopup((e && e.message) || e, 'error'); };
+    if (ACCRES921_) { glRun('glAccountRestore', [un.id, true], okP, noP); return; }   /* (921) */
+    google.script.run.withSuccessHandler(okP).withFailureHandler(noP).audUndo(window.authToken, un, true);
     return;
   }
   askConfirm_((un.label || 'استعادة') + ' — «' + x.action + '» على ' + x.recordId + ' (' + x.timestamp + ' — ' + x.username + ')؟\nالحالة الحالية تُحفظ كنسخة قبل الاستعادة، فيمكن التراجع عنها.', go, { title: '↩️ استعادة', danger: false, yesLabel: 'نعم، استعِد' });
@@ -36539,8 +36543,10 @@ function _snapOv_(id, title, z) {
     '<button class="btn btn-sm btn-outline-secondary ms-auto" onclick="document.getElementById(\'' + id + '\').remove()">✕ إغلاق</button></div><div class="_body"><div class="text-center text-muted py-4">⏳ جارٍ التحميل…</div></div></div></div>');
   return document.querySelector('#' + id + ' ._body');
 }
-function _snapRun_(fn, args, ok, box) {
-  var r = google.script.run.withSuccessHandler(ok).withFailureHandler(function (e) { var m = (e && e.message) || e; if (box) box.innerHTML = '<div class="text-danger p-3">❌ ' + escapeHtml_(m) + '</div>'; else _showPopup(m, 'error'); });
+function _snapRun_(fn, args, ok, box, bad) {
+  var no = function (e) { var m = (e && e.message) || e; if (bad) bad(); if (box) box.innerHTML = '<div class="text-danger p-3">❌ ' + escapeHtml_(m) + '</div>'; else _showPopup(m, 'error'); };
+  if (ACCRES921_ && (fn === 'glAccDeletedList' || fn === 'glAccountRestore')) { glRun(fn, args, ok, no); return; }   /* (921) */
+  var r = google.script.run.withSuccessHandler(ok).withFailureHandler(no);
   r[fn].apply(r, [window.authToken].concat(args));
 }
 function snapEntryDlg_(id) {
@@ -36763,13 +36769,15 @@ function snapAccRestore_(delId, btn) {
   _snapRun_('glAccountRestore', [delId, true], function (P) {
     if (!P.ok) { _showPopup('لا يمكن استعادة هذا الحساب:\n• ' + (P.conflicts || []).join('\n• '), 'error'); return; }
     askConfirm_('↩️ استعادة الحساب ' + P.code + ' — ' + P.name + ' بنفس كوده، و' + P.entries + ' قيداً (' + P.lines + ' سطراً) بنفس أرقامها' + (P.moved ? '، وإعادة ' + P.moved + ' سطراً افتتاحياً لحسابه' : '') +
-      (P.voidRules ? '، وإزالة ' + P.voidRules + ' قاعدة إلغاء أضافها الحذف' : '') + (P.movedMissing && P.movedMissing.length ? '\n⚠️ أسطر افتتاحية تغيّرت منذ الحذف ولن تُعاد: ' + P.movedMissing.join('، ') : '') + '؟\nتؤخذ نقطة استعادة قبلها.', function () {
+      (P.voidRules ? '، وإزالة ' + P.voidRules + ' قاعدة إلغاء أضافها الحذف' : '') + (P.movedMissing && P.movedMissing.length ? '\n⚠️ أسطر افتتاحية تغيّرت منذ الحذف ولن تُعاد: ' + P.movedMissing.join('، ') : '') + '؟' + (ACCRES921_ ? '' : '\nتؤخذ نقطة استعادة قبلها.'), function () {
       btn.disabled = true; btn.textContent = '⏳';
       _snapRun_('glAccountRestore', [delId, false], function (R) {
+        if (R && R.conflicts && R.conflicts.length) { btn.disabled = false; btn.textContent = '↩️ استعادة'; _showPopup('لا يمكن استعادة هذا الحساب:\n• ' + R.conflicts.join('\n• '), 'error'); return; }
+        if (!R || !R.code) { _showPopup('✅ استُعيد الحساب ' + P.code + ' — ' + P.name + ' من المحاولة السابقة', 'success'); try { glAfterChange(); } catch (e1) {} snapAccDelLoad_(); return; }
         _showPopup('✅ استُعيد الحساب ' + R.code + ' — ' + R.name + '\nالقيود: ' + R.entries + ' (' + R.lines + ' سطراً)' + (R.moved ? '\nأسطر افتتاحية أُعيدت: ' + R.moved : ''), 'success');
         try { glAfterChange(); } catch (e0) {}
         snapAccDelLoad_();
-      });
+      }, null, function () { btn.disabled = false; btn.textContent = '↩️ استعادة'; });
     }, { title: 'استعادة حساب محذوف', danger: false, yesLabel: 'نعم، استعِد' });
   });
 }
@@ -93029,6 +93037,18 @@ try { if (localStorage.getItem('v920_off_glrowdel') !== '1') GL_PGW_.glRowDelete
 /* 🔗 V4.920 · الدفعة أ2 (731): اعتماد/ربط أسماء الحجوزات (glHbApproveNew) بالقاعدة — rw2_glhbapprovenew (للمدير، نفس الحسابات الجديدة وصفوف الخريطة).
    0A000 (p2.hb_approve_pg موقوف / الدليل لسه بالشيت) ⇒ Apps Script. الإيقاف: localStorage v920_off_hbapprove = '1' */
 try { if (localStorage.getItem('v920_off_hbapprove') !== '1') GL_PGW_.glHbApproveNew = 1; } catch (eHa) { GL_PGW_.glHbApproveNew = 1; }
+/* 🗂️ (920) حذف حساب من الدليل مع قيوده بالقاعدة — rw2_glaccountdelete بمعاملة واحدة (يا كله يا ولا حاجة)، والمعاينة من نفس الخطة (rx2_glaccountdeletepreview) ⇒ البصمة بتتحسب في مكان واحد.
+   0A000 (p2.acc_del_pg موقوف / الملف مش متطبّق / جدول لسه بالشيت) ⇒ المسار القديم. الإيقاف: localStorage v1000_off_accdel = '1' */
+if (!(function () { try { return localStorage.getItem('v1000_off_accdel') === '1'; } catch (eAd) { return false; } })()) {
+  GL_PGW_.glAccountDelete = 1;
+  GL_SUPA_.glAccountDeletePreview = { rpc: 'rx_call2', aux: 0, body: function (a) { return { p_fn: 'glAccountDeletePreview', p_args: [null].concat(a || []) }; }, out: function (r) { return r && r.d; } };
+}
+/* ↩️ (921) استعادة حساب محذوف وقائمة المحذوف بالقاعدة — rw2_glaccountrestore بمعاملة واحدة، والمعاينة نفس النداء بـ dry (rx2_glaccdeletedlist للقائمة). 0A000 ⇒ المسار القديم. الإيقاف: localStorage v1000_off_accres = '1' */
+var ACCRES921_ = !(function () { try { return localStorage.getItem('v1000_off_accres') === '1'; } catch (eAr) { return false; } })();
+if (ACCRES921_) {
+  GL_PGW_.glAccountRestore = 1;
+  GL_SUPA_.glAccDeletedList = { rpc: 'rx_call2', aux: 0, body: function (a) { return { p_fn: 'glAccDeletedList', p_args: [null].concat(a || []) }; }, out: function (r) { return r && r.d; } };
+}
 /* 📗 (897) إعدادات شيتات جوجل وموصلاتها من القاعدة مباشرة (من غير مشروع Apps Script المركزي):
    rw2_glcustsheet* / rw2_glcs* عن طريق rw_call · الموصل: cs_conn_spec_u (وصف) ⇒ glCsConnRender (نص من غير أسرار، نفس كود Accounts.gs في المتصفح/edge) ⇒ cs_conn_keys_u (مفاتيح جديدة).
    المفتاح السري بيتركّب في النص هنا في المتصفح بس: ما بيتبعتش لأي مكان ولا بيتسجّل. 0A000 / الملف مش متطبّق ⇒ المسار القديم. أخطاء العمل بتتعرض زي ما هي.
@@ -96325,6 +96345,8 @@ var KSW_DB_ = [
   ['cs_gap', 'google', '899', 'تنبيه المدير إذا وُجد شيت تلقائي لا يزامنه محرك قاعدة البيانات', 'يُشغَّل مع إيقاف مشغّل glCustSheetCron · موقوف (الافتراضي) ⇒ بلا تنبيه'],
   ['rd_alertctr', 'google', '896', 'مركز التنبيهات من قاعدة البيانات', 'موقوف ⇒ يُقرأ من المسار السابق'],
   ['rd_hbprofiles', 'google', '896', 'بيانات حسابات الحجوزات من قاعدة البيانات', 'موقوف ⇒ تُقرأ من المسار السابق'],
+  ['acc_res_pg', 'google', '921', 'استعادة الحسابات المحذوفة وقائمتها من قاعدة البيانات', 'موقوف ⇒ تُنفَّذ الاستعادة من المسار القديم (Apps Script)'],
+  ['acc_del_pg', 'google', '920', 'حذف حساب من الدليل مع قيوده من قاعدة البيانات', 'موقوف ⇒ يُنفَّذ الحذف من المسار القديم (Apps Script)'],
   ['cs_set_pg', 'google', '897', 'إعدادات شيتات جوجل من قاعدة البيانات', 'موقوف ⇒ تُحفظ إعدادات الشيتات من المسار القديم (Apps Script)'],
   ['cs_conn_pg', 'google', '897', 'إنشاء موصلات الشيتات من قاعدة البيانات', 'موقوف ⇒ يُنشأ الموصل من المسار القديم (Apps Script)'],
   ['cs_conn_writer', 'google', '897', 'الموصل هو كاتب شيت الحجوزات (للأوراق المحوَّلة فقط)', 'موقوف ⇒ تعود الكتابة في كل الأوراق إلى Apps Script، وإعادة تشغيله لا تُرجع الموصل كاتباً إلا بتحويل جديد'],
@@ -96623,7 +96645,7 @@ var KSW_DEV_ = [
   ['v808_off_walcard', 'masar', '', 'بطاقات المحفظة'], ['v811_off_kv', 'masar', '', 'عمود حالة التأشيرة في الكشف'], ['v811_off_pplnf', 'masar', '', 'معتمرون غير موجودين في البرنامج'],
   ['v811_off_reg', 'masar', '', 'بيانات مسار في شاشة التسجيل'],
   ['cs_local_off', 'acc', 'V4.699', 'معاينة شيت العهدة بالمتصفح'], ['gl_idb_off', 'acc', 'V4.738', 'ذاكرة القيود على الجهاز (IndexedDB)'],
-  ['v738_off_coa_move_pg', 'acc', '', 'نقل حساب في الدليل (القاعدة)'], ['v748_off_cdmirror', 'acc', '', 'العهد: قسم المرآة (إخفاء فقط)'], ['v748_off_csfix_ui', 'acc', '', 'شاشة إصلاح الشيتات'],
+  ['v738_off_coa_move_pg', 'acc', '', 'نقل حساب في الدليل (القاعدة)'], ['v1000_off_accdel', 'acc', '', 'حذف حساب مع قيوده (القاعدة)'], ['v1000_off_accres', 'acc', '', 'استعادة حساب محذوف (القاعدة)'], ['v748_off_cdmirror', 'acc', '', 'العهد: قسم المرآة (إخفاء فقط)'], ['v748_off_csfix_ui', 'acc', '', 'شاشة إصلاح الشيتات'],
   ['v749_off_cdarr', 'acc', '', 'العهد: قسم الوصول (إخفاء فقط)'], ['v749_off_cdedit', 'acc', '', 'العهد: طلبات التعديل'], ['v749_off_cdpg', 'acc', '', 'العهد: مدة التعديل والمتواجدين'],
   ['v749_off_cdstmt', 'acc', '', 'العهد: كشف الطرف'], ['v750_off_cdattlink', 'acc', '', 'العهد: عدد المرفقات المشتركة'], ['v752_off_cdpa', 'acc', '', 'العهد: الطرف من الحسابات'],
   ['v753_off_csn', 'acc', '', 'توجيه شيتات العهد للمحرك الجديد (تشخيص)'], ['v756_off_cdone', 'acc', '', 'العهد: تجاوز مدة التعديل لأي مستخدم'], ['v757_off_cdsettings', 'acc', '', 'العهد: شاشة الإعدادات الجديدة'],
@@ -103828,10 +103850,11 @@ function glAccDelDraw_(P) {
 function glAccDelGo_(code, sig, n, btn) {
   var t = ((document.getElementById('glAdConf') || {}).value || '').trim();
   if (!t) { _showPopup('اكتب كود الحساب أو اسمه للتأكيد', 'warning'); return; }
-  askConfirm_('تأكيد أخير: حذف الحساب ' + glAccLabel(code) + (n ? ' و' + n + ' قيداً بكل أطرافها نهائياً' : '') + '؟\nتُحفظ نسخة كاملة من كل صف محذوف بشيت «GL_Deleted» للاستعادة اليدوية.', function () {
+  askConfirm_('تأكيد أخير: حذف الحساب ' + glAccLabel(code) + (n ? ' و' + n + ' قيداً بكل أطرافها نهائياً' : '') + '؟\nتُحفظ نسخة كاملة من كل صف محذوف بقائمة «الحسابات المحذوفة» للاستعادة.', function () {
     btn.disabled = true;
     glRun('glAccountDelete', [code, t, sig], function (res) {
       glDlgClose();
+      if (!res || !res.delId) { _showPopup('🗑️ حُذف الحساب ' + glAccLabel(code) + ' من المحاولة السابقة.\nرقم عملية الحذف وتفاصيلها (وزر الاستعادة) بقائمة: سجل التعديلات ← ⏪ التراجع الزمني ← 🗂️ الحسابات المحذوفة', 'success', 'حذف حساب'); glRefreshData(function () { glTab('coa'); }); return; }
       _showPopup('🗑️ حُذف الحساب ' + res.code + ' — ' + res.name + '\n↩️ للاستعادة: سجل التعديلات ← ⏪ التراجع الزمني ← 🗂️ الحسابات المحذوفة' + (res.deleted ? '\nقيود محذوفة: ' + res.deleted + ' (' + res.lines + ' سطراً)' : '') + (res.reassigned ? '\nقيود افتتاحية حُوِّل سطره فيها لـ34: ' + res.reassigned : '') + '\nرقم عملية الحذف (للاستعادة): ' + res.delId, 'success', 'حذف حساب');
       try { glApplyDelta_(res); } catch (e) {}
       glRefreshData(function () { glTab('coa'); });
