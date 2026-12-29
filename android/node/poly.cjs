@@ -25,3 +25,5 @@ if (need) {
   }
   globalThis.Intl = { DateTimeFormat };
 }
+// أندرويد مفيهوش /tmp، وnode بيتجاهل TMPDIR/HOME جوه عملية تطبيق (بيئة «آمنة») ⇒ المجلد المؤقت الخاص بالتطبيق
+{ const os = require('os'), t = process.env.TMPDIR, h = process.env.HOME; if (t) os.tmpdir = () => t; if (h) os.homedir = () => h; require('module').syncBuiltinESMExports(); }
