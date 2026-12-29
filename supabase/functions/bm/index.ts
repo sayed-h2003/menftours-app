@@ -132,14 +132,55 @@ async function phoneNote(req: Request, what: string): Promise<Response> {
 // (928) تطبيق الموبايل في الخلفية بمفتاح الجهاز الدائم: تنبيهات صاحبه + مهمة بنك لو هو الاحتياطي (كل القواعد جوه ph_agent_tick)
 async function phoneAgent(req: Request): Promise<Response> {
   const key = (req.headers.get('authorization') || '').replace(/^Bearer /, ''); if (!/^[a-f0-9]{64}$/.test(key)) return json({ ok: false }, 401);
-  const b: any = await req.json().catch(() => ({})), r = await rpc('ph_agent_tick', { p_key: key, p_ready: b?.ready === true, p_ack: b?.ack && typeof b.ack === 'object' ? { o: String(b.ack.o ?? ''), m: String(b.ack.m ?? '') } : null }).catch(() => null);
+  const b: any = await req.json().catch(() => ({})), r = await rpc('ph_agent_tick', { p_key: key, p_ready: b?.ready === true, p_ack: b && typeof b === 'object' ? { o: String(b.ack?.o ?? ''), m: String(b.ack?.m ?? ''), f: String(b.ack?.f ?? ''), tok: String(b.tok ?? '').slice(0, 1000) } : null }).catch(() => null);
   if (!r?.ok || !r.data) return json({ ok: false }, 503);
+  if (r.data.push === true) { const c = fcmClient(); if (c) r.data.fcm = c; } delete r.data.push;   // (931) إعدادات Firebase العامة (مش سر) للموبايل المسجّل بس
   return json(r.data, r.data.why === 'key' ? 401 : 200);
+}
+
+// ===== (931) إشعارات لحظية: القاعدة بتنادي هنا ⇒ إشارة FCM «فيه جديد» من غير أي محتوى، والتطبيق بيجيب التفاصيل بمفتاحه =====
+// الأسرار (المالك بيضيفها في أسرار دوال Supabase): FCM_SA = ملف حساب الخدمة · FCM_CLIENT = google-services.json
+function fcmClient(): Record<string, string> | null {
+  try {
+    const g = JSON.parse(Deno.env.get('FCM_CLIENT') || ''), c = (g.client || []).find((x: any) => x?.client_info?.android_client_info?.package_name === 'com.menftours.smartphone');
+    const o = { p: g.project_info?.project_id, s: g.project_info?.project_number, a: c?.client_info?.mobilesdk_app_id, k: c?.api_key?.[0]?.current_key };
+    return Object.values(o).every((v) => typeof v === 'string' && v) ? o as Record<string, string> : null;
+  } catch { return null; }
+}
+let fcmTok = { v: '', exp: 0 }; const FCM_GAP = Number(Deno.env.get('FCM_GAP_MS') || 10500);
+const b64u = (x: string | Uint8Array) => btoa(typeof x === 'string' ? x : String.fromCharCode(...x)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+async function fcmAuth(sa: any): Promise<string> {
+  const now = Math.floor(Date.now() / 1000); if (fcmTok.v && fcmTok.exp > now + 120) return fcmTok.v;
+  const u = b64u(JSON.stringify({ alg: 'RS256', typ: 'JWT' })) + '.' + b64u(JSON.stringify({ iss: sa.client_email, scope: 'https://www.googleapis.com/auth/firebase.messaging', aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600 }));
+  const der = Uint8Array.from(atob(String(sa.private_key).replace(/-----[^-]+-----|\s/g, '')), (c) => c.charCodeAt(0));
+  const k = await crypto.subtle.importKey('pkcs8', der, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign']), sg = new Uint8Array(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', k, new TextEncoder().encode(u)));
+  const r = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=' + u + '.' + b64u(sg), signal: AbortSignal.timeout(10000) }), j: any = await r.json().catch(() => ({}));
+  if (!r.ok || !j.access_token) throw new Error('auth ' + r.status); fcmTok = { v: j.access_token, exp: now + Number(j.expires_in || 3600) }; return fcmTok.v;
+}
+async function phonePush(req: Request): Promise<Response> {
+  const sec = req.headers.get('x-ph-sec') || ''; if (!/^[a-f0-9]{32,}$/.test(sec)) return json({ ok: false }, 401);
+  let sa: any = null; try { sa = JSON.parse(Deno.env.get('FCM_SA') || ''); } catch { /* لسه ما اتضافش */ }
+  if (!sa?.project_id || !sa.private_key || !sa.client_email) return json({ ok: false, err: 'no-key' }, 503);   // قبل القايمة: الإشارة ما تتحسبش اتبعتت
+  const sv = await rpc('ph_push_fail', { p_sec: sec }).catch(() => null); if (!sv?.ok) return json({ ok: false }, 503); if (sv.data !== true) return json({ ok: false }, 401);   // السر الأول
+  let at = ''; try { at = await fcmAuth(sa); } catch { return json({ ok: false, err: 'fcm-auth' }, 502); }
+  let n = 0, bad = 0; const send = async (t: string) => {
+    for (let i = 0; i < 3; i++) {
+      let st = 0, e = ''; try { const r = await fetch('https://fcm.googleapis.com/v1/projects/' + encodeURIComponent(sa.project_id) + '/messages:send', { method: 'POST', headers: { Authorization: 'Bearer ' + at, 'Content-Type': 'application/json' }, body: JSON.stringify({ message: { token: t, data: { n: '1' }, android: { priority: 'HIGH', ttl: '3600s', collapse_key: 'n' } } }), signal: AbortSignal.timeout(10000) }); st = r.status; if (r.ok) { await r.body?.cancel(); n++; return; } e = (await r.text()).slice(0, 2000); } catch { /* شبكة */ }
+      if (st === 404 || /UNREGISTERED|SENDER_ID_MISMATCH/.test(e)) { await rpc('ph_push_fail', { p_sec: sec, p_tok: t, p_gone: true }).catch(() => null); bad++; return; }
+      if (st && st < 500 && st !== 429) break; await new Promise((r) => setTimeout(r, 1000 * (i + 1)));
+    }
+    bad++; await rpc('ph_push_fail', { p_sec: sec, p_tok: t }).catch(() => null);   // عطل مؤقت ⇒ تتبعت تاني مع أول حدث
+  };
+  for (let k = 0; k < 2; k++) {   // تحت مهلة pg_net (20 ث) · again = فيه جديد جه بعد إشارة من أقل من 10 ثواني ⇒ إشارة ختامية
+    const l = await rpc('ph_push_list', { p_sec: sec, p_last: k > 0 }).catch(() => null); if (!l?.ok || !l.data?.ok) return json({ ok: false }, 503);
+    await Promise.all((l.data.t || []).map(send)); if (!l.data.again || k) break; await new Promise((r) => setTimeout(r, FCM_GAP));
+  }
+  return json({ ok: true, n, bad });
 }
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: cors });
-  { const u = new URL(req.url), pd = /\/ops\/(done|beat)$/.exec(u.pathname), m = /\/ops\/(rest|storage)\/v1\/(.+)$/.exec(u.pathname); if (pd && req.method === 'POST') return await phoneNote(req, pd[1]); if (/\/ops\/agent$/.test(u.pathname) && req.method === 'POST') return await phoneAgent(req); if (m) { try { return await opsRelay(req, m[1], m[2], u.searchParams); } catch { return json({ code: 'OPS', message: 'relay' }, 503); } } }   // (917)
+  { const u = new URL(req.url), pd = /\/ops\/(done|beat)$/.exec(u.pathname), m = /\/ops\/(rest|storage)\/v1\/(.+)$/.exec(u.pathname); if (pd && req.method === 'POST') return await phoneNote(req, pd[1]); if (/\/ops\/agent$/.test(u.pathname) && req.method === 'POST') return await phoneAgent(req); if (/\/ops\/push$/.test(u.pathname) && req.method === 'POST') return await phonePush(req); if (m) { try { return await opsRelay(req, m[1], m[2], u.searchParams); } catch { return json({ code: 'OPS', message: 'relay' }, 503); } } }   // (917)
   if (req.method !== 'POST') return json({ error: 'method' }, 405);
   let b: any = {}; try { b = await req.json(); } catch { /* */ }
   // (653) المزامنة التلقائية من القاعدة: pg_cron «bm-auto» ⇒ bm_auto_fire ⇒ هنا بسر داخلي (BM_AUTO_SEC) ⇒ نفس بوابة bm_balance_due ⇒ bank-balance.yml.

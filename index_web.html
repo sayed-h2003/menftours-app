@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V5.004  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V5.005  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -16951,7 +16951,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "5.004";
+var CLIENT_APP_VERSION = "5.005";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -63047,7 +63047,7 @@ function phInit_() {
     var m = null; try { m = JSON.parse(ev.data); } catch (e) { return; }
     if (m.ev === 'hello') { PH_.w = String(m.w || ''); PH_.ver = String(m.ver || ''); PH_.model = String(m.model || ''); PH_.ag = m.agent || null; phState_('state'); ntfHello_(m); }
     else if (m.ev === 'agent') { PH_.ag = m.st || PH_.ag; ntfPaint_(); }
-    else if (m.ev === 'open') ntfOpen_(m.id);
+    else if (m.ev === 'open') ntfOpen_(m.id, m);
     else if (m.ev === 'refused') showToast(m.why === 'busy' ? 'توجد مهمة بنك تعمل على هذا الموبايل الآن — انتظر حتى تنتهي.' : 'تعذّر بدء المهمة على الموبايل (' + String(m.why || '').slice(0, 30) + ')', true);
     else if (m.ev === 'done') { try { BMX.stDone = ''; if (typeof bmxSyncPoll_ === 'function') bmxSyncPoll_(); } catch (e2) {} if (m.ok === false && m.kind !== 'balance') showToast('توقفت مهمة البنك على الموبايل — راجع حالة الطلب قبل أي إعادة.', true); }
   };
@@ -63090,12 +63090,25 @@ setTimeout(phInit_, 1500);
 /* (928) 🔔 إعدادات التنبيهات: لكل نوع — «الشاشة» (بطاقة منبثقة جوه البرنامج) و/أو «الموبايل» (إشعار أندرويد حتى والتطبيق في الخلفية). الافتراضي: الجرس بس زي ما هو.
    الموبايل: القاعدة بتدّي الجهاز مفتاح بيقرا تنبيهات صاحبه بس (p2.ph_agent) · «الموبايل الاحتياطي» لمهام البنك (p2.ph_spare). الإيقاف: localStorage.v5004_off_ntf='1' */
 var NTF_ = { seen: null, st: null, wait: '' };
-var NTF_K_ = [['msg', '✉️ رسالة جديدة في مركز الرسائل', ''], ['bm_bal', '🏦 تغيّر في أرصدة البنوك', 'bm.notif'], ['bm_tx', '🔁 تحويلات البنك', 'bm.notif'], ['bm_settle', '⏳ تحت التسوية / التحصيل', 'bm.notif'], ['bm_benef', '🏦 مستفيد جديد يتطلب موافقتك', 'admin'], ['new_client', '👤 عميل جديد على رحلة', 'accounts.view'], ['acct_change', '⚠️ تغيّر تسكين / عدد / فندق', 'accounts.view'],
-  ['hb_new', '🆕 حجز جديد', 'hb_bookings.view'], ['hb_edit', '✏️ تعديل حجز', 'hb_bookings.view'], ['hb_cancel', '🚫 إلغاء حجز', 'hb_bookings.view'], ['hb_aci', '⚠️ حجز عُدّل بعد تاريخ الدخول', 'hb_bookings.view'], ['hb_room_mm', '⚠️ تعارض غرف/أسعار بالحجز', 'hb_bookings.view'], ['hb_new_party', '🔗 اسم جديد بالحجوزات غير مربوط', 'hotels.view'],
-  ['mf_new', '🏛️ تسجيل ملف مراجعة وزارة', 'ministry.view'], ['mf_reviewed', '✅ مراجعة ملف وزارة', 'ministry.view'], ['vz_saved', '🛂 مجموعة تأشيرات', 'visas.view'], ['visa_ovr', '🚨 تجاوز مدة التأشيرة', 'visas.view'], ['visa_l90', '⏰ تأشيرات تقترب من 90 يوماً', 'visas.view'], ['visa_out', '🛫 خروج معتمرين', 'visas.view'], ['visa_res', '🛂 نتائج التأشيرات', 'visas.view'], ['einv_in', '📥 فاتورة إلكترونية واردة', 'einv.view'], ['einv_out', '🧾 حالة فاتورة إلكترونية صادرة', 'einv.view']];
+// [النوع، الاسم، الصلاحية (أي واحدة من المفصولين بـ |)، 1 = للموبايل بس (مش من أنواع الجرس — من ph_feed، ملف 931)] · صف من عنصر واحد = عنوان مجموعة. أي نوع جديد في _nr_types لازم يتضاف هنا (tools/ntf1004_smoke بيفحص)
+var NTF_G_ = [['عام'], ['msg', '✉️ رسالة جديدة في مركز الرسائل', ''],
+  ['البنوك'], ['bm_bal', '🏦 تغيّر في أرصدة البنوك', 'bm.notif'], ['bm_tx', '🔁 تحويلات البنك', 'bm.notif'], ['bm_settle', '⏳ تحت التسوية / التحصيل', 'bm.notif'], ['bm_benef', '🏦 مستفيد جديد يتطلب موافقتك', 'admin'], ['bm_done', '✅ انتهاء مزامنة البنك', 'bm.notif', 1], ['bm_alert', '⚠️ توقف مزامنة أو تحويل بنكي', 'bm.notif', 1],
+  ['الرحلات والوزارة'], ['new_client', '👤 عميل جديد على رحلة', 'accounts.view'], ['acct_change', '⚠️ تغيّر تسكين / عدد / فندق', 'accounts.view'], ['mv_day', '🚌 التقارير اليومية (تحركات الغد / الوصول / النواقص)', 'bookings.view', 1], ['mf_new', '🏛️ تسجيل ملف مراجعة وزارة', 'ministry.view'], ['mf_reviewed', '✅ مراجعة ملف وزارة', 'ministry.view'],
+  ['التأشيرات'], ['vz_saved', '🛂 مجموعة تأشيرات', 'visas.view'], ['visa_ovr', '🚨 تجاوز مدة التأشيرة', 'visas.view'], ['visa_l90', '⏰ تأشيرات تقترب من 90 يوماً', 'visas.view'], ['visa_out', '🛫 خروج معتمرين', 'visas.view'], ['visa_res', '🛂 نتائج التأشيرات', 'visas.view'],
+  ['حجوزات الفنادق'], ['hb_new', '🆕 حجز جديد', 'hb_bookings.view|hotels.view'], ['hb_edit', '✏️ تعديل حجز', 'hb_bookings.view|hotels.view'], ['hb_cancel', '🚫 إلغاء حجز', 'hb_bookings.view|hotels.view'], ['hb_aci', '⚠️ حجز عُدّل بعد تاريخ الدخول', 'hb_bookings.view|hotels.view'], ['hb_room_mm', '⚠️ تعارض غرف/أسعار بالحجز', 'hb_bookings.view|hotels.view'], ['hb_new_party', '🔗 اسم جديد بالحجوزات غير مربوط', 'gl.view|hotels.view'],
+  ['الحسابات العامة والعهد'], ['vch_new', '🧾 سند أو قيد جديد', 'gl.view', 1], ['entry_edit', '✏️ تعديل قيد', 'gl.view', 1], ['entry_void', '🚫 إلغاء قيد', 'gl.view', 1], ['pending', '📥 تغييرات بانتظار الاعتماد', 'gl.approve', 1], ['cd_new', '💵 حركة عهدة جديدة', 'gl.view', 1], ['cd_rm_req', '📝 طلب تعديل من صفحة العهدة', 'accounts.view|gl.view'], ['cd_edit_req', '✏️ تعديل بعد الدخول من صفحة العهدة', 'accounts.view|gl.view'], ['cd_conflict', '⚠️ تعارض صفحة العهدة مع الشيت', 'gl.view'], ['gl', '📒 تنبيهات شيتات العهد', 'gl.view'], ['cs_fix_daily', '🧹 ملخص معالجة شيتات العهد', 'gl.view'], ['custody_err', '⚠️ صفوف عهدة ناقصة', 'gl.view', 1], ['cs_row', '🗑️ تعديل أو حذف في شيت الخزينة/البنك', 'gl.view', 1], ['cs_recon', '⚖️ فرق مطابقة شيت الخزينة/البنك', 'gl.view', 1], ['cs_orphan', '❓ قيود بلا صف في الشيت', 'gl.view', 1], ['stmt', '📄 إصدار كشف حساب', 'gl.view', 1],
+  ['الفاتورة والضرائب'], ['einv_in', '📥 فاتورة إلكترونية واردة', 'einv.view'], ['einv_out', '🧾 حالة فاتورة إلكترونية صادرة', 'einv.view'], ['einv_cert', '🪪 انتهاء شهادة التوقيع', 'einv.view'], ['tax_due', '🏛️ إقرارات ضريبية مطلوبة', 'einv.vat'], ['tax_arc', '🗄️ الأرشيف المحلي يحتاج مراجعة', 'einv.vat'],
+  ['بوابة العمرة'], ['eu_pkg', '🕋 تغيّر حالة رحلة', 'eu.view', 1], ['eu_req', '💳 طلب إضافة رصيد', 'eu.view', 1], ['eu_daily', '🌅 ملخص الصباح', 'eu.view', 1],
+  ['للمدير'], ['eta_dev', '🔑 جهاز جديد للدخول التلقائي للضرائب', 'admin'], ['as_held', '⏸️ مهام خلفية موقوفة', 'admin'], ['ob_old', '⚠️ عمليات خلفية قديمة', 'admin'], ['acc_stuck', '⚠️ تعذّر استكمال حسابات العملاء', 'admin'], ['cs_gap', '📄 شيتات لا تتم مزامنتها', 'admin']];
+var NTF_K_ = NTF_G_.filter(function (k) { return k.length > 1; });
+// أنواع ظهرت في الجرس ومش في القايمة ⇒ «أخرى» (عشان مفيش نوع يفضل من غير اختيار)
+function ntfRows_() {
+  var kn = {}, ex = {}; NTF_K_.forEach(function (k) { kn[k[0]] = 1; }); (window._notifCache || []).forEach(function (n) { if (/^[a-z0-9_]{2,30}$/.test(n.type || '') && !kn[n.type]) ex[n.type] = 1; });
+  var o = Object.keys(ex).map(function (t) { return [t, (NOTIF_KIND_[t] || ['🔔 ' + t])[0], '']; }); return o.length ? NTF_G_.concat([['أخرى']], o) : NTF_G_;
+}
 function ntfOn_() { try { return localStorage.getItem('v5004_off_ntf') !== '1'; } catch (e) { return true; } }
 function ntfModes_() { try { var o = JSON.parse(localStorage.getItem('ntf_modes') || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; } }
-function ntfHas_(p) { try { return !p || typeof hasPermission !== 'function' || hasPermission('admin') || hasPermission(p); } catch (e) { return true; } }
+function ntfHas_(p) { try { return !p || typeof hasPermission !== 'function' || hasPermission('admin') || p.split('|').some(function (x) { return hasPermission(x); }); } catch (e) { return true; } }
 function ntfTxt_(m) { return String(m || '').replace(/\s*(⟦[^⟧]*⟧|<[^<>@\s]+@[^<>\s]+>)/g, '').replace(/\s+/g, ' ').trim(); }
 function ntfApp_(o) { try { if (!PH_.o) return false; PH_.o.postMessage(JSON.stringify(o)); return true; } catch (e) { return false; } }
 // من كل تحديث للجرس: أول مرة = بصمة بس، وبعدها الجديد غير المقروء حسب الاختيار
@@ -63106,7 +63119,7 @@ function ntfTick_() {
   if (NTF_.wait) ntfOpen_(NTF_.wait);
   var md = ntfModes_(), sc = nw.filter(function (n) { return /s/.test(md[n.type] || ''); }), ph = PH_.ag && PH_.ag.key ? nw.filter(function (n) { return /p/.test(md[n.type] || ''); }) : [];
   ph.slice(0, 10).forEach(function (n) { ntfApp_({ a: 'notify', id: String(n.id), k: n.type, t: ntfTxt_(n.message).slice(0, 300) }); });
-  sc.slice(0, 4).forEach(function (n) { ntfCard_((NOTIF_KIND_[n.type] || [(NTF_K_.filter(function (k) { return k[0] === n.type; })[0] || [])[1] || '🔔 تنبيه'])[0], ntfTxt_(n.message), function () { _notifDetail_(n.id); }); });
+  sc.slice(0, 4).forEach(function (n) { ntfCard_((NOTIF_KIND_[n.type] || [(NTF_K_.filter(function (k) { return k[0] === n.type; })[0] || [])[1] || '🔔 تنبيه'])[0], ntfTxt_(n.message), function () { ntfOpen_(n.id); }); });
   if (sc.length > 4) ntfCard_('🔔 تنبيهات أخرى', 'يوجد ' + (sc.length - 4) + ' تنبيه آخر في الجرس', null);
 }
 function ntfMsg_(n) { if (ntfOn_() && /s/.test(ntfModes_().msg || '')) ntfCard_('✉️ رسالة جديدة', 'لديك ' + n + ' غير مقروءة في مركز الرسائل', function () { switchPage('msg'); }); }
@@ -63118,12 +63131,69 @@ function ntfCard_(t, b, go) {
   var off = function () { if (d.parentNode) d.parentNode.removeChild(d); }; d.querySelector('button').onclick = function (e) { e.stopPropagation(); off(); }; d.onclick = function () { off(); if (go) go(); };
   h.appendChild(d); while (h.children.length > 5) h.removeChild(h.firstChild); setTimeout(off, 15000);
 }
-function ntfOpen_(id) {   // ضغطة على إشعار الموبايل ⇒ تفاصيله (بعد ما الجرس يحمّل)
-  id = String(id || ''); if (!id) return; if (/^msg\d+$/.test(id)) { if (typeof switchPage === 'function' && window.authToken) { NTF_.wait = ''; try { switchPage('msg'); } catch (e) {} } else NTF_.wait = id; return; }
-  if ((window._notifCache || []).some(function (n) { return n.id === id; })) { NTF_.wait = ''; _notifDetail_(id); } else NTF_.wait = id;
+/* 👆 ضغطة على إشعار (الموبايل أو بطاقة الشاشة) ⇒ الشاشة الصحيحة بالفلتر المناسب أو نافذة الإجراء، وشريط فيه نص الإشعار وأزراره. فتح بس: أي إجراء بضغطة المستخدم وصلاحياته.
+   x = {nk النوع, nt النص, nr المرجع} من التطبيق. الإيقاف: localStorage.v5005_off_ntfgo='1' ⇒ نافذة تفاصيل الجرس زي الأول */
+function ntfGoOn_() { try { return localStorage.getItem('v5005_off_ntfgo') !== '1'; } catch (e) { return true; } }
+function ntfReady_() { var l = document.getElementById('loginContainer'); return !!(window.authToken && window.currentUser && typeof switchPage === 'function' && document.querySelector('.page-section.active') && !(l && l.offsetParent)); }
+function ntfOpen_(id, x) {
+  id = String(id || ''); if (!id) return; if (x && x.nk) NTF_.x = { id: id, type: String(x.nk), message: String(x.nt || ''), ref: String(x.nr || '') }; else if (NTF_.x && NTF_.x.id !== id) NTF_.x = null;
+  var c = (window._notifCache || []).filter(function (n) { return n.id === id; })[0], y = NTF_.x;
+  if (!ntfGoOn_()) { if (/^msg\d+$/.test(id) && ntfReady_()) { NTF_.wait = ''; switchPage('msg'); } else if (c) { NTF_.wait = ''; _notifDetail_(id); } else NTF_.wait = id; return; }
+  if (!ntfReady_()) { NTF_.wait = id; if (!NTF_.wt) NTF_.wt = setInterval(function () { if (!NTF_.wait || ntfReady_()) { clearInterval(NTF_.wt); NTF_.wt = 0; if (NTF_.wait) ntfOpen_(NTF_.wait); } }, 500); return; }   // قبل الدخول أو التحميل ⇒ بيستنى
+  if (/^msg\d+$/.test(id)) { NTF_.wait = ''; switchPage('msg'); return; }
+  var n = c ? Object.assign({ ref: y ? y.ref : '' }, c) : y; if (!n) { if (/^F\d+$/.test(id) || (NTF_.wn = (NTF_.wn || 0) + 1) > 3) { NTF_.wait = ''; NTF_.wn = 0; showToast('التنبيه غير موجود في الجرس حالياً'); } else NTF_.wait = id; return; }
+  NTF_.wait = ''; NTF_.wn = 0; NTF_.x = null; if (c && !c.read) _notifMarkRead_(id); ntfGo_(n);
+}
+function ntfWait_(ok, fn) { var t = NTF_.gt = (NTF_.gt || 0) + 1; caccWait_(function () { return NTF_.gt !== t || ok(); }, function () { if (NTF_.gt === t) fn(); }, 0, function () { if (NTF_.gt === t) showToast('لم تُحمَّل بيانات الشاشة بعد — أعد المحاولة', true); }); }
+function ntfGl_(fn) { switchPage('gl'); ntfWait_(function () { return caccSecOn_('gl') && typeof GL !== 'undefined' && GL.ready; }, fn); }
+function ntfAcc_(v) { v = String(v || '').trim(); if (!v) return ''; if (GL.map[v]) return v; var a = (GL.accounts || []).filter(function (a) { return !a.isGroup && (a.name === v || a.link === v); })[0]; return a ? a.code : ''; }
+function ntfEu_(tab, q) { if (typeof EUV === 'undefined') return switchPage('eu'); EUV.tab = tab; switchPage('eu'); ntfWait_(function () { return caccSecOn_('eu') && EUV.accs && EUV.accs.length && document.getElementById('euQ'); }, function () { euGo946_(tab, q || ''); }); }
+// النوع ⇒ [اسم زرار الشاشة، الدالة]
+function ntfRoute_(n) {
+  var k = String(n.type || ''), m = String(n.message || ''), r = String(n.ref || '').trim(), g = function (re) { return (m.match(re) || [])[1] || ''; };
+  if (k === 'bm_tx') return ['تحويلات البنك', function () { bmxOpen_('tx'); }];
+  if (k === 'bm_benef') return ['المستفيدين بانتظار الموافقة', function () { BMTF.view = hasPermission('admin') ? 'benef' : 'list'; bmxOpen_('tf'); ntfWait_(function () { return caccSecOn_('bmx'); }, function () { if (BMTF.view === 'benef') bmtfBenLoad_(); }); }];
+  if (k === 'bm_alert') return [r === 'transfer' || /تحويل/.test(m) ? 'طلبات التحويل' : 'أرصدة البنوك', function () { if (r === 'transfer' || /تحويل/.test(m)) { BMTF.view = 'list'; bmxOpen_('tf'); } else bmxOpen_('bal'); }];
+  if (/^bm_/.test(k)) return ['أرصدة البنوك', function () { bmxOpen_('bal'); }];
+  if (k === 'vch_new' || k === 'entry_edit' || k === 'entry_void') return ['القيد', function () { ntfGl_(function () { glTab('entries'); if (r) setTimeout(function () { glShowEntry(r); }, 300); }); }];
+  if (k === 'pending') return ['الاعتماد', function () { ntfGl_(function () { glPendingDlg(); }); }];
+  if (k === 'cd_rm_req' || k === 'cd_edit_req' || k === 'cd_conflict') return ['اعتماد صفوف صفحات العهد', function () { ntfGl_(function () { cdReviewOpen_(); }); }];
+  if (k === 'custody_err' || k === 'cs_fix_daily') return ['صفوف الشيتات الناقصة', function () { ntfGl_(function () { glCsPendDlg(); }); }];
+  if (k === 'cs_orphan') return ['قيود بلا صف', function () { ntfGl_(function () { csoOpen_(ntfAcc_(r)); }); }];
+  if (k === 'cd_new' || k === 'cs_row' || k === 'cs_recon') return ['الحساب', function () { ntfGl_(function () { var c = ntfAcc_(r); if (c) glBalOpen_(c); else glTab('treasury'); }); }];
+  if (k === 'stmt') return ['كشف الحساب', function () { if (hasPermission('gl.view')) ntfGl_(function () { var c = ntfAcc_(r); if (c) glOpenStatement(c); else glTab('stmt'); }); else _accOpenByName_(r); }];
+  if (k === 'hb_new_party') return ['ربط الحجوزات', function () { ntfGl_(function () { glTab('hotels'); }); }];
+  if (/^hb_/.test(k)) return ['الحجز', function () { notifGoHb_(k, g(/(?:^|[^A-Za-z0-9])([A-Z]{1,2}[0-9]{2,6})(?![A-Za-z0-9])/)); }];
+  if (/^mf_/.test(k)) return ['ملف الوزارة', function () { window.__lastNotif = n; notifGoSec_('ministry', n.id); }];
+  if (/^visa_/.test(k)) return ['تجاوزات المعتمرين', function () { switchPage('visas'); ntfWait_(function () { return caccSecOn_('visas'); }, function () { var o = Object.assign({}, n); if (r && !/⟦vst:/.test(m)) o.message = m + ' ⟦vst:' + r.replace(/\D/g, '') + '⟧'; if (!vstNotifDetail_(o)) vstOpen_(); }); }];
+  if (k === 'vz_saved') return ['التأشيرات', function () { window.__lastNotif = n; notifGoSec_('visas', n.id); }];
+  if (k === 'new_client') return ['الرحلة', function () { window.__lastNotif = n; if (n.trip) notifGoSec_('trips', n.id); else if (n.client) _accOpenByName_(n.client); else switchPage('trips'); }];
+  if (k === 'acct_change') return ['حساب العميل', function () { if (n.client) _accOpenByName_(n.client); else switchPage('accounts'); }];
+  if (k === 'mv_day') return [/نواقص/.test(m) ? 'الحجوزات' : 'تحركات الغد', function () { if (/نواقص/.test(m)) return notifGoHb_('hb_miss', ''); ntfWait_(function () { return Array.isArray(window.dashboardMovements); }, function () { filterDashboard('tomorrow'); }); }];
+  if (/^einv_(in|out)$/.test(k)) return ['الفاتورة', function () { var q = r || g(/رقم\s+([^\s·]{1,60})/); EIV.q = q; EIV.ty = ''; EIV.sf = ''; EIV.tab = k === 'einv_in' ? 'rec' : 'iss'; switchPage('einv'); ntfWait_(function () { return caccSecOn_('einv') && EIV.ov && document.getElementById('einvQ'); }, function () { document.getElementById('einvQ').value = q; einvTab_(EIV.tab); }); }];
+  if (k === 'einv_cert') return ['شهادة التوقيع', function () { switchPage('einv'); ntfWait_(function () { return caccSecOn_('einv') && EIV.ov; }, function () { einvCertDlg_(); }); }];
+  if (k === 'tax_due') return ['الإقرارات', function () { var pay = /مرتبات/.test(m) && !/ق\.م|القيمة المضافة|نموذج 10/.test(m); TXP.ym = g(/(\d{4}-(?:0[1-9]|1[0-2]))/) || TXP.ym; txpOpen_(pay ? 'pay' : 'ret'); }];
+  if (k === 'eu_pkg') return ['رحلة البوابة', function () { ntfEu_('pkg', ''); if (r) ntfWait_(function () { return caccSecOn_('eu') && typeof EUV !== 'undefined' && EUV.c && EUV.c.pkg; }, function () { euPkgOpen_(r); }); }];
+  if (k === 'eu_req') return ['طلبات الإضافة', function () { ntfEu_('req', r); }];
+  if (k === 'eu_daily') return ['بوابة العمرة', function () { ntfEu_('pkg', ''); }];
+  var K = NOTIF_KIND_[k]; return K && K[1] && K[1] !== 'bmx' ? [K[2] || 'الشاشة', function () { window.__lastNotif = n; notifGoSec_(K[1], n.id); }] : null;
+}
+function ntfGo_(n) {
+  var R = null; try { R = ntfRoute_(n); if (R) { try { if (typeof glDlgCloseAll === 'function' && document.getElementById('glDlgOv')) glDlgCloseAll(); } catch (e0) {} R[1](); } } catch (e) { console.error('ntfGo', e); R = null; }
+  var inB = (window._notifCache || []).some(function (x) { return x.id === n.id; }); if (!R && inB) return _notifDetail_(n.id); ntfBar_(n, R, inB);
+}
+function ntfBar_(n, R, inB) {   // شريط الإشعار المفتوح: النص + التفاصيل/الإجراءات (نافذة الجرس) + فتح تاني + تم
+  var o = document.getElementById('ntfBar'); if (o) o.remove(); var k = n.type, t = (NOTIF_KIND_[k] || [(NTF_K_.filter(function (x) { return x[0] === k; })[0] || [])[1] || '🔔 تنبيه'])[0], tx = ntfTxt_(n.message);
+  o = document.createElement('div'); o.id = 'ntfBar'; o.dir = 'rtl'; o.setAttribute('role', 'status'); var bn = document.getElementById('mobBnav'), bh = bn ? bn.getBoundingClientRect().height : 0;
+  o.style.cssText = 'position:fixed;inset-inline:10px;margin:auto;max-width:560px;bottom:' + (10 + bh) + 'px;z-index:1000001;background:#fff;color:#0f172a;border:1px solid #cbd5e1;border-inline-start:4px solid #0d6efd;border-radius:10px;box-shadow:0 8px 24px rgba(15,23,42,.18);padding:10px 12px;font-size:13px';
+  o.innerHTML = '<div class="d-flex justify-content-between gap-2"><b>' + escapeHtml_(t) + '</b><button type="button" class="btn-close" data-b="x" style="font-size:10px" aria-label="إغلاق"></button></div><div style="margin:4px 0 8px;line-height:1.6;max-height:6.4em;overflow:auto">' + escapeHtml_(tx) + '</div><div class="d-flex gap-2 flex-wrap">' +
+    (inB ? '<button type="button" class="btn btn-sm btn-primary" data-b="d">التفاصيل والإجراءات</button>' : '') + (R ? '<button type="button" class="btn btn-sm btn-outline-primary" data-b="g">فتح ' + escapeHtml_(R[0]) + '</button>' : '') + '<button type="button" class="btn btn-sm btn-outline-secondary" data-b="x">تم</button></div>';
+  o.onclick = function (e) { var b = e.target.getAttribute('data-b'); if (!b) return; o.remove(); if (b === 'd') _notifDetail_(n.id); else if (b === 'g') { R[1](); ntfBar_(n, R, inB); } };
+  document.body.appendChild(o);
+  var iv = setInterval(function () { if (!o.isConnected) return clearInterval(iv); o.style.visibility = document.getElementById('glDlgOv') || document.querySelector('.modal.show, .vz-dlg-ov, .bx-md, #_smartPopupOverlay') ? 'hidden' : ''; }, 250);   // نافذة مفتوحة ⇒ الشريط بيستخبى وما يغطيش أزرارها، ويرجع لما تتقفل
 }
 function ntfHello_(m) {
-  if (m.open) ntfOpen_(m.open);
+  if (m.open) ntfOpen_(m.open, m);
   if (PH_.ag && PH_.ag.key) ntfRpc_('state', {}, function (x) { if (x && x.ok && x.mine !== true) ntfApp_({ a: 'agent', on: false }); });   // حساب تاني فتح على نفس الموبايل ⇒ إذن الأول بيتشال من الجهاز
 }
 function ntfRpc_(act, cfg, cb) { vzMasarRpc_('ph_agent_dev', { p_worker: PH_.w || 'ph:0000000000000000', p_name: PH_.model || 'موبايل', p_act: act, p_cfg: cfg || {} }, cb); }
@@ -63135,22 +63205,27 @@ function ntfSet_() {
 function ntfPaint_() {
   var h = document.getElementById('ntfBox'); if (!h || !NTF_.st || h.getAttribute('data-r') === '1' && h.querySelector(':focus')) return; var st = NTF_.st, app = !!(phObj_() && PH_.ag), ph = app && !st.no, md = ntfModes_(), a = PH_.ag || {}; h.setAttribute('data-r', '1'); h.className = 'small';
   var ck = function (id, v, dis) { return '<input type="checkbox" class="form-check-input m-0" id="' + id + '"' + (v ? ' checked' : '') + (dis ? ' disabled' : '') + '>'; };
-  h.innerHTML = '<div class="text-muted mb-2">كل التنبيهات تصل إلى الجرس دائماً. اختر ما تريد أن يظهر لك فوراً أيضاً على هذا الجهاز.</div>' +
-    '<div style="max-height:46vh;overflow:auto"><table class="table table-sm align-middle mb-2"><thead style="position:sticky;top:0;background:#f8fafc"><tr><th>التنبيه</th><th class="text-center">الشاشة</th>' + (ph ? '<th class="text-center">الموبايل</th>' : '') + '</tr></thead><tbody>' +
-    NTF_K_.filter(function (k) { return ntfHas_(k[2]); }).map(function (k) { var v = md[k[0]] || ''; return '<tr><td>' + k[1] + '</td><td class="text-center">' + ck('ntfS_' + k[0], /s/.test(v)) + '</td>' + (ph ? '<td class="text-center">' + ck('ntfP_' + k[0], /p/.test(v) && a.key) + '</td>' : '') + '</tr>'; }).join('') + '</tbody></table></div>' +
+  var all = function (c) { return '<a href="javascript:void(0)" class="small fw-normal" onclick="ntfAll_(\'' + c + '\')">الكل</a>'; };
+  h.innerHTML = '<div class="text-muted mb-2">كل التنبيهات تصل إلى الجرس دائماً. اختر ما تريد أن يظهر لك فوراً أيضاً على هذا الجهاز.' + (ph ? ' الأنواع التي أمامها «—» للموبايل فقط.' : '') + '</div>' +
+    (ph && a.key && st.push ? '<div class="mb-2 ' + (st.push === 'on' ? 'text-success">⚡ الإشعارات اللحظية تعمل على هذا الموبايل.' : 'text-warning">الإشعارات اللحظية لم تُجهَّز بعد على هذا الموبايل — تأكد من آخر إصدار للتطبيق ثم اضغط حفظ.') + '</div>' : '') +
+    '<div style="max-height:46vh;overflow:auto"><table class="table table-sm align-middle mb-2"><thead style="position:sticky;top:0;background:#f8fafc"><tr><th>التنبيه</th><th class="text-center">الشاشة<br>' + all('S') + '</th>' + (ph ? '<th class="text-center">الموبايل<br>' + all('P') + '</th>' : '') + '</tr></thead><tbody>' +
+    ntfRows_().filter(function (k) { return k.length === 1 || (ph || !k[3]) && ntfHas_(k[2]); }).filter(function (k, i, l) { return k.length > 1 || l[i + 1] && l[i + 1].length > 1; }).map(function (k) {
+      if (k.length === 1) return '<tr><td colspan="' + (ph ? 3 : 2) + '" class="fw-bold" style="background:#f1f5f9;color:#475569;font-size:12px">' + k[0] + '</td></tr>'; var v = md[k[0]] || '';
+      return '<tr><td>' + escapeHtml_(k[1]) + '</td><td class="text-center">' + (k[3] ? '<span class="text-muted" title="للموبايل فقط">—</span>' : ck('ntfS_' + k[0], /s/.test(v))) + '</td>' + (ph ? '<td class="text-center">' + ck('ntfP_' + k[0], /p/.test(v) && a.key) + '</td>' : '') + '</tr>'; }).join('') + '</tbody></table></div>' +
     (ph ? '<label class="d-flex align-items-center gap-2 mb-2">' + ck('ntfHide', a.hide !== false) + ' إخفاء محتوى التنبيه (المبالغ والأسماء) والموبايل مقفول</label>' + (a.ntf === false ? '<div class="alert alert-warning py-1 px-2 mb-2">إشعارات التطبيق مغلقة من إعدادات الموبايل. <a href="javascript:void(0)" onclick="ntfApp_({a:\'ntfset\'})">فتح الإعدادات</a></div>' : '') : app || !/Android/i.test(navigator.userAgent) ? '' : '<div class="text-muted mb-2">إشعارات الموبايل متاحة من تطبيق أندرويد.</div>') +
     (ph && st.spare_on ? '<div class="border rounded p-2 mb-2"><label class="d-flex align-items-center gap-2 fw-bold">' + ck('ntfSpare', a.spare, !PH_.reg) + ' 📱 موبايل احتياطي لمهام البنك</label><div class="text-muted">عند إغلاق جهاز المكتب ينفّذ هذا الموبايل المزامنة والتحويلات المطلوبة من البرنامج. رمز البنك يُطلب منك كالمعتاد. يظهر إشعار ثابت ويزيد استهلاك البطارية.</div>' +
       (PH_.reg ? '' : '<div class="text-warning">فعّل أولاً «تنفيذ طلبات البنك من هذا الموبايل» من شاشة البنوك.</div>') + (a.spare && a.batt === false ? '<div class="text-warning">الموبايل لن يستقبل المهام قبل السماح بالعمل في الخلفية. <a href="javascript:void(0)" onclick="ntfApp_({a:\'batt\'})">السماح الآن</a></div>' : '') + '</div>' : '') +
     ((st.list || []).length ? '<div class="mb-2"><b>الموبايلات المسجّلة</b>' + st.list.map(function (d) { var w = /^ph:[a-f0-9]{16}$/.test(d.w) ? d.w : ''; return '<div class="d-flex justify-content-between gap-2 py-1"><span>' + escapeHtml_(d.nm || 'موبايل') + ' · ' + escapeHtml_(d.by || '') + (d.spare ? ' · احتياطي' : '') + (d.w === PH_.w ? ' (هذا الموبايل)' : '') + '</span><a href="javascript:void(0)" class="text-danger" onclick="ntfKill_(\'' + w + '\')">إلغاء</a></div>'; }).join('') + '</div>' : '') +
     '<div class="d-flex gap-2"><button class="btn btn-primary btn-sm" id="ntfSaveBtn" onclick="ntfSave_()">حفظ</button><button class="btn btn-outline-secondary btn-sm" onclick="glDlgClose()">إغلاق</button></div>';
 }
+function ntfAll_(c) { var l = [].slice.call(document.querySelectorAll('#ntfBox input[id^="ntf' + c + '_"]')), on = l.some(function (e) { return !e.checked; }); l.forEach(function (e) { e.checked = on; }); }
 function ntfKill_(w) {   // موبايل ضايع أو قديم — من أي جهاز
   if (!w || !confirm('إلغاء هذا الموبايل؟\nسيتوقف عن استقبال التنبيهات ومهام البنك في الخلفية.')) return;
   vzMasarRpc_('ph_agent_dev', { p_worker: w, p_name: '', p_act: 'off', p_cfg: {} }, function (x) { showToast(x && x.ok ? 'تم الإلغاء ✓' : 'تعذّر الإلغاء', !(x && x.ok)); if (x && x.ok && w === PH_.w) ntfApp_({ a: 'agent', on: false }); ntfSet_(); });
 }
 function ntfSave_() {
   var g = function (id) { var e = document.getElementById(id); return !!(e && e.checked); }, md = {}, n = {}, ph = !!document.getElementById('ntfHide'), old = ntfModes_(), sp = g('ntfSpare'), hide = g('ntfHide'), btn = document.getElementById('ntfSaveBtn');
-  NTF_K_.forEach(function (k) { var s = g('ntfS_' + k[0]), p = ph ? g('ntfP_' + k[0]) : /p/.test(old[k[0]] || ''); if (s || p) md[k[0]] = (s ? 's' : '') + (p ? 'p' : ''); if (ph && p) n[k[0]] = 1; });
+  ntfRows_().forEach(function (k) { if (k.length === 1) return; if (!document.getElementById('ntfS_' + k[0]) && !document.getElementById('ntfP_' + k[0])) { if (!ph && old[k[0]]) md[k[0]] = old[k[0]]; return; } var s = g('ntfS_' + k[0]), p = ph ? g('ntfP_' + k[0]) : /p/.test(old[k[0]] || ''); if (s || p) md[k[0]] = (s ? 's' : '') + (p ? 'p' : ''); if (ph && p) n[k[0]] = 1; });
   var fin = function () { try { localStorage.setItem('ntf_modes', JSON.stringify(md)); } catch (e) {} showToast('تم حفظ إعدادات التنبيهات ✓'); };
   if (!ph) { fin(); glDlgClose(); return; }
   if (!Object.keys(n).length && !sp) { if (!(PH_.ag && PH_.ag.key)) { fin(); glDlgClose(); return; } ntfRpc_('off', {}, function (x) { if (!(x && x.ok)) { showToast('تعذّر الحفظ — أعد المحاولة', true); return; } ntfApp_({ a: 'agent', on: false }); fin(); glDlgClose(); }); return; }
