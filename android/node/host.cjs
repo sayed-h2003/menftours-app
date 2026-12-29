@@ -24,7 +24,7 @@ async function run(j) {
     rel = await relay.start({ pw: PW, key, upstream: { socketPath: E.SMP_DEV }, trace: E.SMP_DEBUG === '1', log: (s) => say({ ev: 'log', line: 'relay ' + s }) });
     const env = { HOME: E.HOME, TMPDIR: E.TMPDIR, PATH: E.PATH || '', PLAYWRIGHT_BROWSERS_PATH: E.PLAYWRIGHT_BROWSERS_PATH, SMP_PW: PW, SMP_CDP: rel.url, SMP_CDP_KEY: key, PW_MODULE: path.join(HERE, 'pw_webview.cjs'), XLSX_MODULE: path.join(HERE, 'node_modules/xlsx'), SMP_PHONE: '1', SMP_CAI_OFF: String(j.tz ?? E.SMP_CAI_OFF ?? ''), SMP_POLY: E.SMP_POLY || '', OPSW_THREADS: '1' };
     if (E.SMP_DEBUG === '1' && j.test) {   // نسخة الاختبار بس: سكربت واحد ببيئة الاختبار
-      const x = await thread(path.join(HERE, 'tools/bm', path.basename(j.test.script)), [], { ...j.test.env, ...env }, (l) => say({ ev: 'out', line: l })); r = { ok: x.rc === 0, rc: x.rc, ms: x.ms, err: x.err };
+      const x = await thread(path.join(HERE, 'tools/bm', path.basename(j.test.script)), [], { ...j.test.env, ...env, ...(j.test.env.BM_PWDBG ? { DEBUG: 'pw:api' } : {}) }, (l) => say({ ev: 'out', line: l })); r = { ok: x.rc === 0, rc: x.rc, ms: x.ms, err: x.err };
     } else {
       for (const [k, v] of Object.entries(j.vars || {})) if (/^BM_[A-Z0-9_]{1,40}$/.test(k) && typeof v === 'string' && v.length <= 200) env[k] = v;
       Object.assign(env, { SB_URL: j.url, SB_KEY: j.key, OPSW_ALLOW_TRANSFER: '1', OPSW_BUDGET_MS: String((j.kind === 'transfer' ? 15 : 20) * 60e3) });

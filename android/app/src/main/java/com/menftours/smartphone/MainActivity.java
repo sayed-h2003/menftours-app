@@ -43,7 +43,7 @@ public class MainActivity extends Activity {
     w.setDownloadListener(this::download);
     if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
     if (b == null || w.restoreState(b) == null) w.loadUrl(BuildConfig.HOME);
-    Update.schedule(this);
+    try { Update.schedule(this); } catch (Exception e) { android.util.Log.w("SMPhone", "sched " + e); }   // الفحص في الخلفية ما يوقفش البرنامج
   }
   @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); if (i.getBooleanExtra("upd", false)) Update.asked = 0; }
   @Override protected void onResume() { super.onResume(); Update.check(this); }
