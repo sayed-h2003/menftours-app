@@ -39,6 +39,10 @@ const js = (p, x) => new Promise((res, rej) => { const w = new WebSocket(p.webSo
 const until = async (f, sec) => { for (let i = 0; i < sec; i++) { const p = await pg(); if (p && f(p)) return p; await sleep(1000); } return null; };
 const loginVisible = async (p, sec) => { let vis = false; for (let i = 0; p && i < sec && !vis; i++) { vis = await js(await pg() || p, "(()=>{const e=document.querySelector('#loginUsername');return !!e&&e.offsetParent!==null})()").catch(() => false); if (!vis) await sleep(1000); } return vis; };
 const smmProcs = () => ui.procs().filter(x => /^SmartManagerMirror/i.test(x));
+// (0.4.5) جهاز متجهّز: اللوحة من جوه نافذة البرنامج للمدير بس (بنقلّد دخول المدير في الصفحة) — من غيرها الفتح من غير وسائط بيوصل لشاشة الدخول
+async function openPanel(tag) { if (process.platform !== 'win32') return; const p = await until(() => true, 60); ok('شاشة الدخول جوه النافذة (' + tag + ')', await loginVisible(p, 60), p && p.url);
+  ok('الجلسة القديمة اتشالت (' + tag + ')', await js(await pg() || p, "localStorage.getItem('authToken')") == null); ok('اللوحة مش ظاهرة من غير دخول (' + tag + ')', !(await ui.has('سجل التشغيل', 3)));
+  await js(await pg() || p, "window.authToken='x';window.hasPermission=function(){return true};localStorage.setItem('authToken','zz');1"); ok('المدير ⇒ زر اللوحة (' + tag + ')', await ui.has('لوحة نسخة الويندوز', 20)); await ui.click('⚙ لوحة نسخة الويندوز'); ok('اللوحة اتفتحت (' + tag + ')', await ui.has('سجل التشغيل', 30)); await sleep(1000); }
 async function exitApp(tag) { await ui.click('خروج'); await sleep(1500); await ui.shot(tag); await ui.msg('yes'); const t = Date.now(); let left = ['?']; while (Date.now() - t < 60000) { left = ui.procs(); if (!left.length) break; await sleep(1000); } ok('خروج نضيف من غير عمليات فاضلة (' + tag + ')', !left.length, left.join(',') || Math.round((Date.now() - t) / 1000) + ' ث'); }
 
 (async () => {
@@ -103,6 +107,7 @@ async function exitApp(tag) { await ui.click('خروج'); await sleep(1500); awa
   stopFake();
   await exitApp('10-exit');
   n = readLog().length; ui.launch(); await waitLog(/البوابة شغالة/, 120, n); await sleep(4000); await ui.shot('11-reopened-offline'); ok('فتح تاني من غير نت: الواجهة والدخول شغالين', ...smoke('browser-offline')); ok('القفل ثابت أوفلاين', ...security()); ok('من غير إعادة تجهيز', !/initdb|التجهيز خلص|ملفات الترحيل/.test(readLog(n)));
+  if (!has('no-webview')) await openPanel('فتح تاني');
   await exitApp('12-exit2');
   if (!has('no-webview')) try {
     // (0.3.4) أيقونة «Smart Manager» (--app): مفيش لوحة حالة — «جارٍ التشغيل…» ثم نافذة البرنامج بشاشة الدخول (أوفلاين ⇒ المحلي)
@@ -111,6 +116,7 @@ async function exitApp(tag) { await ui.click('خروج'); await sleep(1500); awa
     const p3 = await until(p => p.url.startsWith(GW), 60); ok('--app: شاشة الدخول جوه النافذة', await loginVisible(p3, 60), p3 && p3.url); await sleep(1000); await ui.shot('14-app-mode');
     console.log('    لوحة الحالة ظاهرة؟ ' + (await ui.has('سجل التشغيل', 2)) + ' (المفروض False)');
     ui.launch(['--app']); await sleep(5000); const smm = smmProcs(); ok('--app مرتين ⇒ نفس النسخة (عملية واحدة)', smm.length === 1, smm.length + ' عملية');
+    ui.launch([]); await sleep(4000); ok('الملف من غير وسائط والبرنامج شغال ⇒ مش لوحة الحالة (محتاجة دخول المدير)', !(await ui.has('سجل التشغيل', 4)));
     // (0.4.0) زر اللوحة فوق نافذة البرنامج: مخفي لغير المدير، وبيظهر للمدير وبيفتح اللوحة (بنقلّد الدخول في الصفحة نفسها)
     if (process.platform === 'win32') {
       ok('زر اللوحة مخفي قبل دخول المدير', !(await ui.has('لوحة نسخة الويندوز', 5))); const p4 = await pg();
@@ -119,18 +125,18 @@ async function exitApp(tag) { await ui.click('خروج'); await sleep(1500); awa
       await ui.click('⚙ لوحة نسخة الويندوز'); ok('الزر بيفتح اللوحة من جوه البرنامج', await ui.has('سجل التشغيل', 30)); await sleep(1000); await ui.shot('14c-panel-from-app');
       await js(p4, "window.hasPermission=window.__hp;window.authToken='';1").catch(() => { });
     }
-    ui.launch([]); ok('الملف من غير وسائط والبرنامج شغال ⇒ لوحة الحالة', await ui.has('سجل التشغيل', 30)); await sleep(1000); await ui.shot('15-settings-over-app');
     await exitApp('16-exit-app');
     if (arg('update-src')) {   // (0.4.0) تحديث النسخة فعلاً على ويندوز: نفس البناء متقدّم كإصدار 9.9.9 من سيرفر على الجهاز ⇒ زر اللوحة ⇒ تنزيل/بصمة/تبديل ⇒ إعادة فتح لوحدها وبيانات الجهاز زي ما هي
       const zip = path.resolve(shots, '..', 'SmartManagerMirror-9.9.9.zip'); const z = spawnSync('tar', ['-a', '-cf', zip, '-C', path.resolve(arg('update-src')), '.'], { encoding: 'utf8' }); ok('ملف التحديث التجريبي', z.status === 0, (z.stderr || '').slice(0, 200));
       const hash = await new Promise((res, rej) => { const h = crypto.createHash('sha256'); fs.createReadStream(zip).on('data', d => h.update(d)).on('end', () => res(h.digest('hex'))).on('error', rej); }), size = fs.statSync(zip).size;
       const srv = require('node:http').createServer((q, r) => { if (q.url === '/manifest.json') return r.end(JSON.stringify({ ver: '9.9.9', file: path.basename(zip), size, sha256: hash, pg: 17 })); if (q.url === '/' + path.basename(zip)) { r.writeHead(200, { 'content-length': size }); return fs.createReadStream(zip).pipe(r); } r.writeHead(404).end(); }); await new Promise(r => srv.listen(19955, '127.0.0.1', r)); process.env.SMM_UPDATE_URL = 'http://127.0.0.1:19955/';
       const keep = ['mirror.json', 'secrets.dat', 'data/pg/PG_VERSION'].map(f => path.join(app, f)), sig = () => keep.map(f => crypto.createHash('md5').update(fs.readFileSync(f)).digest('hex')).join(), s0 = sig(); fs.writeFileSync(path.join(app, 'guide', 'old-marker.txt'), 'x');
-      n = readLog().length; ui.launch(); await waitLog(/البوابة شغالة/, 120, n); await sleep(3000); const n2 = readLog().length;
+      n = readLog().length; ui.launch(['--tray']); await waitLog(/البوابة شغالة/, 120, n); await sleep(6000); ok('التشغيل مع ويندوز (--tray): ولا شاشة ظهرت', !(await ui.has('Smart Manager Pro', 4)) && !(await ui.has('سجل التشغيل', 3))); await ui.shot('16b-tray-only');
+      ui.launch(); await openPanel('بعد الخلفية'); const n2 = readLog().length;
       await ui.click('تحديث النسخة'); ok('اللوحة لقت الإصدار الجديد', await ui.has('متاح إصدار 9.9.9', 40)); await ui.shot('17-update-ask'); await ui.msg('yes');
       await waitLog(/اتبدّلت ✓/, 300, n2).catch(async e => { try { console.log('الشاشة: ' + await ui.texts()); } catch { } throw e; }); const n3 = readLog().length; await waitLog(/البوابة شغالة/, 180, n3); ok('البرنامج رجع يشتغل لوحده بعد التبديل', smmProcs().length === 1, smmProcs().join(','));
       ok('الملفات اتبدّلت والسابقة محفوظة', !fs.existsSync(path.join(app, 'guide', 'old-marker.txt')) && fs.existsSync(path.join(app, 'update', 'old', 'guide', 'old-marker.txt')) && fs.existsSync(path.join(app, 'update', 'old', 'SmartManagerMirror.exe')));
-      ok('إعدادات وأسرار وبيانات الجهاز زي ما هي', sig() === s0); ok('الدخول شغال بعد التحديث', ...smoke('after-update')); await ui.shot('18-after-update'); srv.close(); delete process.env.SMM_UPDATE_URL; await exitApp('19-exit-updated');
+      ok('إعدادات وأسرار وبيانات الجهاز زي ما هي', sig() === s0); ok('الدخول شغال بعد التحديث', ...smoke('after-update')); await ui.shot('18-after-update'); srv.close(); delete process.env.SMM_UPDATE_URL; await openPanel('بعد التحديث'); await exitApp('19-exit-updated');
     }
   } catch (e) { wvErr = wvErr || e; console.error('✖ (وضع --app) ' + e.message); await ui.shot('99-app-mode').catch(() => { }); try { if (smmProcs().length) await exitApp('99-exit-app'); } catch { } }
   const secret = /eyJ[A-Za-z0-9_-]{10,}\.|mirror123/.exec(readLog()); ok('السجل من غير أسرار', !secret);
