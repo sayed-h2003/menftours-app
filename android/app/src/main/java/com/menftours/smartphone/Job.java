@@ -18,6 +18,15 @@ final class Job {
     if (!ok) return "url"; if (!KINDS.contains(j.optString("kind"))) return "kind";
     if (!BuildConfig.DEBUG && !j.optString("key").matches("[a-f0-9]{64}")) return "key"; return null;
   }
+  /** المهمة ما بدأتش أو وقعت برّه Node ⇒ بنقفلها في السحابة بنفس مفتاحها علشان ما تفضلش محجوزة */
+  static void fail(JSONObject j, String why) {
+    if (j == null || j.has("test")) return;
+    new Thread(() -> { for (int i = 0; i < 3; i++) try {
+      java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(j.getString("url") + "/done").openConnection(); c.setRequestMethod("POST"); c.setConnectTimeout(10000); c.setReadTimeout(15000); c.setDoOutput(true);
+      c.setRequestProperty("Authorization", "Bearer " + j.getString("key")); c.setRequestProperty("Content-Type", "application/json");
+      c.getOutputStream().write(new JSONObject().put("ok", false).put("rc", 1).put("err", "app " + why).toString().getBytes("UTF-8")); if (c.getResponseCode() < 500) return;
+    } catch (Exception e) { try { Thread.sleep(1500); } catch (InterruptedException x) { return; } } }).start();
+  }
   static void start(Context c, JSONObject j, ResultReceiver r) {
     Intent i = new Intent(c, BankService.class).setAction("run").putExtra("job", j.toString());
     if (r != null) { Parcel p = Parcel.obtain(); r.writeToParcel(p, 0); p.setDataPosition(0); i.putExtra("r", ResultReceiver.CREATOR.createFromParcel(p)); p.recycle(); }   // نسخة عامة تعدّي بين العمليتين

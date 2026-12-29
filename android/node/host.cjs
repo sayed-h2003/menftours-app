@@ -18,9 +18,10 @@ async function finish(j, r) {   // قفل المهمة في السحابة بن�
   for (let i = 0; i < 3; i++) { try { const x = await fetch(j.url + '/done', { method: 'POST', headers: { Authorization: 'Bearer ' + j.key, 'Content-Type': 'application/json' }, body: JSON.stringify({ ok: r.ok, rc: r.rc, ms: r.ms, err: r.err || '' }) }); if (x.status < 500) return; } catch { /* */ } await new Promise((z) => setTimeout(z, 1500 * (i + 1))); }
 }
 async function run(j) {
-  stopped = false; const hb = j.test ? 0 : setInterval(() => { fetch(j.url + '/beat', { method: 'POST', headers: { Authorization: 'Bearer ' + j.key, 'Content-Type': 'application/json' }, body: '{}' }).then((x) => x.body && x.body.cancel(), () => {}); }, 30e3); const key = crypto.randomBytes(24).toString('hex'); let rel, r = { ok: false, rc: 1, err: 'host' };
+  stopped = false; const beat = () => fetch(j.url + '/beat', { method: 'POST', headers: { Authorization: 'Bearer ' + j.key, 'Content-Type': 'application/json' }, body: '{}' }).then((x) => x.json()).then((d) => { if (d && d.ok === false && j.kind === 'balance' && wk) { say({ ev: 'log', line: 'key ended' }); stopped = true; wk.terminate(); } }, () => {});   // المفتاح اتلغى ⇒ المزامنة تقف (التحويل ما يتقطعش في نصه)
+  if (!j.test) beat(); const hb = j.test ? 0 : setInterval(beat, 30e3); const key = crypto.randomBytes(24).toString('hex'); let rel, r = { ok: false, rc: 1, err: 'host' };
   try {
-    rel = await relay.start({ pw: PW, key, upstream: { socketPath: E.SMP_DEV }, log: (s) => say({ ev: 'log', line: 'relay ' + s }) });
+    rel = await relay.start({ pw: PW, key, upstream: { socketPath: E.SMP_DEV }, trace: E.SMP_DEBUG === '1', log: (s) => say({ ev: 'log', line: 'relay ' + s }) });
     const env = { HOME: E.HOME, TMPDIR: E.TMPDIR, PATH: E.PATH || '', PLAYWRIGHT_BROWSERS_PATH: E.PLAYWRIGHT_BROWSERS_PATH, SMP_PW: PW, SMP_CDP: rel.url, SMP_CDP_KEY: key, PW_MODULE: path.join(HERE, 'pw_webview.cjs'), XLSX_MODULE: path.join(HERE, 'node_modules/xlsx'), SMP_PHONE: '1', SMP_CAI_OFF: String(j.tz ?? E.SMP_CAI_OFF ?? ''), SMP_POLY: E.SMP_POLY || '', OPSW_THREADS: '1' };
     if (E.SMP_DEBUG === '1' && j.test) {   // نسخة الاختبار بس: سكربت واحد ببيئة الاختبار
       const x = await thread(path.join(HERE, 'tools/bm', path.basename(j.test.script)), [], { ...j.test.env, ...env }, (l) => say({ ev: 'out', line: l })); r = { ok: x.rc === 0, rc: x.rc, ms: x.ms, err: x.err };

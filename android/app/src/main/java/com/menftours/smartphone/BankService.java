@@ -29,7 +29,7 @@ public class BankService extends Service {
     if (!a.equals("run")) { if (cur == null) quit(); return START_NOT_STICKY; }
     try {
       JSONObject j = new JSONObject(i.getStringExtra("job")); ResultReceiver r = i.getParcelableExtra("r");
-      if (cur != null) { if (r != null) { Bundle b = new Bundle(); b.putString("m", "{\"ev\":\"refused\",\"why\":\"busy\"}"); r.send(1, b); } return START_NOT_STICKY; }
+      if (cur != null) { Job.fail(j, "busy"); if (r != null) { Bundle b = new Bundle(); b.putString("m", "{\"ev\":\"refused\",\"why\":\"busy\"}"); r.send(1, b); } return START_NOT_STICKY; }
       cur = j; recv = r; wl = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "smp:bank"); wl.acquire(30 * 60000L);
       browser(); if (!booted) { booted = true; new Thread(this::boot).start(); } else go();
     } catch (Exception e) { Log.e(TAG, "start " + e); done(false, "start"); }
@@ -74,13 +74,14 @@ public class BankService extends Service {
   }
   void done(boolean ok, String why) {
     if (cur == null) return; boolean tf = "transfer".equals(cur.optString("kind"));
-    if (why != null) try { tell(new JSONObject().put("ev", "done").put("ok", false).put("err", why)); } catch (JSONException e) { /* */ }
-    cur = null; getSystemService(NotificationManager.class).notify(NR, note(ok ? (tf ? "مهمة التحويل خلصت — راجع نتيجتها في البرنامج" : "مزامنة البنك خلصت ✓") : (tf ? "مهمة التحويل وقفت — راجع حالتها في البرنامج قبل أي إعادة" : "مزامنة البنك ما كملتش — السبب في شاشة البنوك"), false)); quit();
+    if (why != null) Job.fail(cur, why); if (why != null) try { tell(new JSONObject().put("ev", "done").put("ok", false).put("err", why)); } catch (JSONException e) { /* */ }
+    why0 = why != null; cur = null; getSystemService(NotificationManager.class).notify(NR, note(ok ? (tf ? "مهمة التحويل خلصت — راجع نتيجتها في البرنامج" : "مزامنة البنك خلصت ✓") : (tf ? "مهمة التحويل وقفت — راجع حالتها في البرنامج قبل أي إعادة" : "مزامنة البنك ما كملتش — السبب في شاشة البنوك"), false)); quit();
   }
+  boolean why0;   // فشل برّه Node ⇒ نستنى قفل المهمة في السحابة قبل قفل العملية
   void quit() {
     if (wl != null && wl.isHeld()) wl.release();
     CookieManager.getInstance().removeAllCookies(null); WebStorage.getInstance().deleteAllData(); if (web != null) { web.clearCache(true); web.clearHistory(); }
-    stopForeground(STOP_FOREGROUND_REMOVE); ui.postDelayed(() -> { if (cur == null) { stopSelf(); if (pres != null) pres.dismiss(); if (web != null) web.destroy(); if (vd != null) vd.release(); android.os.Process.killProcess(android.os.Process.myPid()); } }, 1500);   // العملية بتتقفل بعد كل مهمة: مفيش جلسة بنك بتفضل في الذاكرة
+    stopForeground(STOP_FOREGROUND_REMOVE); ui.postDelayed(() -> { if (cur == null) { stopSelf(); if (pres != null) pres.dismiss(); if (web != null) web.destroy(); if (vd != null) vd.release(); android.os.Process.killProcess(android.os.Process.myPid()); } }, why0 ? 9000 : 1500);   // العملية بتتقفل بعد كل مهمة: مفيش جلسة بنك بتفضل في الذاكرة
   }
   static String read(File f) throws IOException { try (BufferedReader r = new BufferedReader(new FileReader(f))) { return String.valueOf(r.readLine()); } }
   static void wipe(File f) { File[] l = f.listFiles(); if (l != null) for (File x : l) wipe(x); f.delete(); }

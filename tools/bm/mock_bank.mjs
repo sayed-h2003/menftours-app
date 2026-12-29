@@ -297,7 +297,7 @@ export function startMock({ mode = 'ok', kind = 'explore', pages = [], forms } =
     if (u.pathname === '/api/corporate/statement/file') { const b = stmtXlsx(); res.writeHead(200, { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': 'attachment; filename="statement.xlsx"', 'Content-Length': b.length }); return res.end(b); }
     return send(404, { message: 'nf' });
   });
-  return new Promise((ok) => srv.listen(0, '127.0.0.1', () => ok({ port: srv.address().port, st, close: () => new Promise((c) => srv.close(c)) })));
+  return new Promise((ok) => srv.listen(0, '127.0.0.1', () => ok({ port: srv.address().port, st, close: () => new Promise((c) => { srv.close(c); setTimeout(() => srv.closeAllConnections && srv.closeAllConnections(), 300); }) })));
 }
 
 // ══ (V4.921 · 733) بنك + قاعدة وهميين لسكربت التحويل bank_transfer.mjs (transfer_dryrun.mjs) ══
@@ -846,5 +846,5 @@ export function startTransferMock(sc = {}) {
     }
     return send(404, { message: 'nf' });
   });
-  return new Promise((ok) => srv.listen(0, '127.0.0.1', () => ok({ port: srv.address().port, st, close: () => new Promise((c) => srv.close(c)) })));
+  return new Promise((ok) => srv.listen(0, '127.0.0.1', () => ok({ port: srv.address().port, st, close: () => new Promise((c) => { srv.close(c); setTimeout(() => srv.closeAllConnections && srv.closeAllConnections(), 300); }) })));
 }

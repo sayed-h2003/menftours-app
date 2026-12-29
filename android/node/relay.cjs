@@ -2,7 +2,7 @@
 //  وبترد بنفسها على أوامر «إدارة المتصفح» اللي الـWebView ما بيدعمهاش.
 'use strict';
 const http = require('http'), path = require('path'), crypto = require('crypto');
-function start({ pw, key, upstream, strict = false, log = () => {} }) {   // upstream: {socketPath} أو {port}
+function start({ pw, key, upstream, strict = false, trace = false, log = () => {} }) {   // upstream: {socketPath} أو {port}
   const { ws: WS, wsServer: WSS } = require(path.join(pw, 'lib/utilsBundle.js'));
   const same = (a) => { const x = Buffer.from(String(a || '')), y = Buffer.from(key); return x.length === y.length && crypto.timingSafeEqual(x, y); };
   const conn = () => (upstream.socketPath ? { createConnection: () => require('net').connect({ path: upstream.socketPath }) } : {});
@@ -19,15 +19,16 @@ function start({ pw, key, upstream, strict = false, log = () => {} }) {   // ups
     if (!same(q.headers['x-smp-key'])) return sock.destroy();
     let up; try { const v = await ver(); up = new WS(base + (new URL(v.webSocketDebuggerUrl || 'ws://x/devtools/browser').pathname), { perMessageDeflate: false, maxPayload: 256 << 20, ...conn() }); } catch (e) { log('up ' + e.message); return sock.destroy(); }
     wss.handleUpgrade(q, sock, head, (c) => {
-      const wait = []; let open = false;
+      const wait = [], names = new Map(); let open = false;
       c.on('message', (m) => {
         const s = m.toString(); let j; try { j = JSON.parse(s); } catch { return; }
         if (STUB[j.method]) return c.send(JSON.stringify({ id: j.id, sessionId: j.sessionId, result: STUB[j.method] }));
         if (DENY.has(j.method) || (strict && j.method === 'Page.printToPDF')) return c.send(JSON.stringify({ id: j.id, sessionId: j.sessionId, error: { code: -32000, message: 'Not supported' } }));
+        if (trace) { names.set(j.id, j.method); if (names.size < 40) log('> ' + j.method); }
         open ? up.send(s) : wait.push(s);
       });
       up.on('open', () => { open = true; wait.splice(0).forEach((s) => up.send(s)); });
-      up.on('message', (m) => { if (c.readyState === 1) c.send(m.toString()); });
+      up.on('message', (m) => { const s = m.toString(); if (trace && s.length < 4000 && /^\{"id":\d+,"error"|^\{"error"/.test(s)) log('cdp ' + (names.get(JSON.parse(s).id) || '?') + ' ' + s.slice(0, 160)); if (c.readyState === 1) c.send(s); });
       const end = () => { try { c.close(); } catch { /* */ } try { up.close(); } catch { /* */ } };
       up.on('close', end); up.on('error', (e) => { log('up ' + e.message); end(); }); c.on('close', end); c.on('error', end);
     });

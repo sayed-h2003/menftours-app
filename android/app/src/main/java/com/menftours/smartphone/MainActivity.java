@@ -83,7 +83,7 @@ public class MainActivity extends Activity {
     try {
       JSONObject m = new JSONObject(t); String a = m.optString("a");
       if (a.equals("hello")) { page = rp; rp.postMessage(new JSONObject().put("ev", "hello").put("w", Job.worker(this)).put("ver", BuildConfig.VERSION_NAME).put("model", Build.MODEL).toString()); }
-      else if (a.equals("run")) { page = rp; JSONObject j = m.getJSONObject("job"); String bad = Job.check(j); if (bad != null) { rp.postMessage(new JSONObject().put("ev", "refused").put("why", bad).toString()); return; } Job.start(this, j, recv); }
+      else if (a.equals("run")) { page = rp; JSONObject j = m.getJSONObject("job"); String bad = Job.check(j); if (bad != null) { if (!bad.equals("url")) Job.fail(j, bad); rp.postMessage(new JSONObject().put("ev", "refused").put("why", bad).toString()); return; } Job.start(this, j, recv); }
       else if (a.equals("stop")) startService(new Intent(this, BankService.class).setAction("stop"));
       else if (a.equals("save")) save(m.optString("name"), m.optString("mime"), m.getString("data"));
       else if (a.equals("savefail")) toast("تعذّر حفظ الملف");

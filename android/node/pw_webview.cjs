@@ -33,4 +33,6 @@ async function launch() {
   browser.close = async () => { await ctx.unrouteAll({ behavior: 'ignoreErrors' }).catch(() => {}); await wipe(ctx, first); await close0().catch(() => {}); };
   return browser;
 }
-module.exports = { chromium: { launch } };
+// أي عطل وقت التوصيل (قبل أي صفحة بنك) ⇒ سببه في السجل
+const launchL = async () => { try { return await launch(); } catch (e) { console.log('[wv] ' + String((e && e.message) || e).replace(/\s+/g, ' ').slice(0, 280)); throw e; } };
+module.exports = { chromium: { launch: launchL } };
