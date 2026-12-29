@@ -150,6 +150,7 @@ public sealed class CloudSync
     async Task<Check?> VerifyAsync(CloudDeltaSource src, DeltaSync ds, CancellationToken ct)
     {
         if (await LiveCheckAsync(src, ds, ct) is Check lv) return lv;
+        if (await LiveUsedAsync(ct) && await LiveOnAsync(src, ct)) return null;   // (0.4.6) الجهاز ماشي مع السحابة دقيقة بدقيقة ⇒ مقارنته بأعداد نسخة الليل بتطلّع فروق وهمية — نقول «جرّب بعد شوية» أحسن
         if (src.AsOf is not DateOnly asOf || src.Counts.Count == 0) return null;
         var want = src.Counts.Where(x => !_cfg.ExcludeTables.Contains(x.Key)).OrderBy(x => x.Key, StringComparer.Ordinal).ToList();
         var have = await ds.LocalCountsAsync(want.Select(x => x.Key), ct);
@@ -222,6 +223,7 @@ public sealed class CloudSync
         var n = await Try("شيتات العهد", () => ls.CsAsync(Rpc, ct), () => ls.CsDone); if (n < 0) return 0;
         return tabs ? n + Math.Max(0, await Try("جداول الشاشات", async () => (await ls.RunAsync(Rpc, ct, only: LiveSync.Extra)).Tables, () => 0)) : n;
     }
+    async Task<bool> LiveUsedAsync(CancellationToken ct) { if (!_cfg.LiveRefresh) return false; await using var c = new NpgsqlConnection(_conn); await c.OpenAsync(ct); await using var q = new NpgsqlCommand("select exists (select 1 from mirror.state where k like 'live:%')", c); return await q.ExecuteScalarAsync(ct) is true; }
     async Task<bool> LiveOnAsync(CloudDeltaSource src, CancellationToken ct) => _cfg.LiveRefresh && await CountsAsync(src, Array.Empty<string>(), ct) != null;
     static async Task<Dictionary<string, long>?> CountsAsync(CloudDeltaSource src, string[]? only, CancellationToken ct)
     {

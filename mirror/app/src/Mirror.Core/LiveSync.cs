@@ -24,8 +24,6 @@ public sealed class LiveSync
     public static IReadOnlyCollection<string> Deferred => _defer.Where(d => d.Value.until > DateTime.UtcNow).Select(d => d.Key).ToList();
     public static void ClearDeferred() => _defer.Clear();
     static bool Slow(CloudApiException e) => e.Code is "57014" or "55P03";
-    /// <summary>أول دورة كاملة بعد الليلي بتقرا كل الجداول ⇒ ممنوعة وقت الذروة (1–5 العصر).</summary>
-    public static bool Peak(DateTime cairo) => cairo.Hour is >= 13 and < 17;
     static int _size = 1000;   // حجم الصفحة بيعيش بين الدورات (بيصغر عند 57014)
     public static int PageSize => _size;
 
@@ -39,7 +37,6 @@ public sealed class LiveSync
         await using (var cmd = new NpgsqlCommand("select substr(k, 6), v ->> 'c', v ->> 'x' from mirror.state where k like 'live:%'", c))
         await using (var r = await cmd.ExecuteReaderAsync(ct)) while (await r.ReadAsync(ct)) known[r.GetString(0)] = new { c = r.GetString(1), x = r.GetString(2) };
         bool first; await using (var cmd = new NpgsqlCommand("select v ->> 'day' from mirror.state where k = 'livefull'", c)) first = known.Count == 0 || await cmd.ExecuteScalarAsync(ct) as string != day;
-        if (first && only == null && Peak(nowCairo ?? Scheduler.NowCairo())) return new("wait", 0, 0, 0, 0);
         async Task FullAsync() { if (!first || only != null) return; await using var q = new NpgsqlCommand("insert into mirror.state (k, v, at) values ('livefull', jsonb_build_object('day', $1::text), now()) on conflict (k) do update set v = excluded.v, at = now()", c); q.Parameters.AddWithValue(day); await q.ExecuteNonQueryAsync(ct); }
         foreach (var d in _defer.Where(d => d.Value.until > DateTime.UtcNow)) known[d.Key] = new { c = d.Value.c, x = d.Value.x };
         // جدول عليه أوراق مستنية الرفع: ما بيتكتبش، ومؤشره الحقيقي (live:) ما بيتقدّمش — 'livehold:' آخر حالة اتشافت بس، علشان السحابة ما تبعتش نفس الصفوف كل دقيقة

@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V5.000  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V5.001  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -16949,7 +16949,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "5.000";
+var CLIENT_APP_VERSION = "5.001";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -65821,7 +65821,7 @@ var BM_PAGES_ = [['acct_details', 'تفاصيل الحساب'], ['cards', 'ال�
 var BM_ST_ = { queued: ['في الطابور', 'secondary'], dispatched: ['أُرسل إلى GitHub', 'info'], running: ['قيد التشغيل…', 'primary'], ok: ['تم ✓', 'success'], stopped: ['متوقف', 'warning'], failed: ['فشل', 'danger'], cancelled: ['أُلغي', 'secondary'] };
 var BM_WHY_ = { captcha: 'ظهر reCAPTCHA', otp: 'البنك طلب رمز OTP', login_failed: 'رُفض الدخول', unexpected: 'صفحة غير متوقعة', timeout: 'انتهت المهلة', error: 'خطأ في السكربت', crash: 'توقف الـworkflow',
   logout_unverified: 'لم يتأكد الخروج', 'no-cred': 'بيانات الدخول غير متاحة', 'bad-base': 'رابط صفحة الدخول', stale: 'توقفت المهمة عن الاستجابة (أُغلقت تلقائياً)', cancelled: 'أُلغيت', 'no-token': 'لم تتم إضافة توكن GitHub', 'leak-guard': 'احتوى التقرير على قيمة سرية فأُزيلت', 'too-big': 'التقرير أكبر من الحد (~200KB)', 'report-too-big': 'التقرير أكبر من الحد (~200KB)' };
-var BM_ERR_ = { off: 'التشغيل موقوف من مفتاح الإيقاف (bm_probe)', 'no-cfg': 'أكمل الإعدادات أولاً: رابط صفحة الدخول + اسم المستخدم + كلمة المرور', 'not-inquiry': 'المرحلة الأولى بمستخدم استعلام فقط', busy: 'توجد مهمة قيد التشغيل — انتظر حتى تنتهي',
+var BM_ERR_ = { 'pc-off': 'جهاز المكتب غير متصل الآن — شغّل البرنامج عليه ثم أعد المحاولة', off: 'التشغيل موقوف من مفتاح الإيقاف (bm_probe)', 'no-cfg': 'أكمل الإعدادات أولاً: رابط صفحة الدخول + اسم المستخدم + كلمة المرور', 'not-inquiry': 'المرحلة الأولى بمستخدم استعلام فقط', busy: 'توجد مهمة قيد التشغيل — انتظر حتى تنتهي',
   'daily-cap': 'وصلت للحد اليومي (12 تشغيل في 24 ساعة)', 'no-token': 'السر BM_GH_TOKEN غير مضاف في Supabase (Edge Functions ← Secrets) — أُغلقت المهمة', admin: 'للمدير فقط', 'no-611': 'ملف القاعدة 611 غير مطبَّق بعد',
   'gh-401': 'GitHub رفض التوكن (401) — راجع BM_GH_TOKEN', 'gh-403': 'صلاحية التوكن ناقصة (403) — يتطلب Actions: Read and write', 'gh-404': 'GitHub: الريبو أو ملف bank-probe.yml غير موجود (404)', 'gh-422': 'GitHub رفض الطلب (422) — الفرع أو المدخلات', db: 'خطأ في القاعدة' };
 function bmOn_() { try { return localStorage.getItem('v856_off_bm') !== '1'; } catch (e) { return true; } }
@@ -66057,7 +66057,7 @@ function bmBalSyncNow_(scope) {
   fetch(c.url + '/functions/v1/bm', { method: 'POST', headers: { apikey: c.anon, Authorization: 'Bearer ' + c.token, 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ action: 'run', kind: 'balance', login: String(BMB.co) === '*' ? null : Number(BMB.co) }, scope ? { scope: scope } : {})) })
     .then(function (r) { return r.json().catch(function () { return { ok: false, err: 'HTTP ' + r.status }; }); })
     .then(function (j) {
-      if (j && j.ok) { var nn = +j.n || 1; try { BMX.syncAt = Date.now(); BMX.stDone = ''; setTimeout(bmxSyncPoll_, 4000); } catch (eSp) {} var par = bm878On_('par'); say('<span class="text-success">✓ ' + (scope === 'cards' ? 'مزامنة البطاقات والكشوف بدأت' : scope === 'quick' ? '⚡ التحديث السريع بدأ' : 'المزامنة بدأت') + ' — ' + (j.all ? ('كل الشركات (' + nn + ') ' + (par && nn > 1 ? 'معاً (حتى 4 في الوقت نفسه)' : 'واحدة تلو الأخرى')) : 'الشركة المختارة فقط') + '. حوالي ' + (scope === 'quick' ? (par && nn > 1 ? Math.ceil(nn / 4) : nn) + ' دقيقة' : bmSyncMins_(nn, par) + ' دقيقة') + '؛ يُحدَّث العرض تلقائياً، أو اضغط «تحديث العرض».</span>'); (scope === 'quick' ? [40, 70, 110, 170] : [90, 210, 330, 450, 570, 690]).slice(0, Math.min(6, nn + 1)).forEach(function (s) { setTimeout(function () { try { bmBalLoad_(); } catch (e) { } }, s * 1000); }); }
+      if (j && j.ok) { var nn = +j.n || 1; try { BMX.syncAt = Date.now(); BMX.stDone = ''; setTimeout(bmxSyncPoll_, bmT5On_() ? 1200 : 4000); } catch (eSp) {} var par = bm878On_('par'); if (bmT5On_()) say('<span class="text-success" data-tmp5="1">✓ تم إرسال الطلب' + (j.all && nn > 1 ? ' لـ ' + nn + ' شركات' : '') + '…</span>'); else say('<span class="text-success">✓ ' + (scope === 'cards' ? 'مزامنة البطاقات والكشوف بدأت' : scope === 'quick' ? '⚡ التحديث السريع بدأ' : 'المزامنة بدأت') + ' — ' + (j.all ? ('كل الشركات (' + nn + ') ' + (par && nn > 1 ? 'معاً (حتى 4 في الوقت نفسه)' : 'واحدة تلو الأخرى')) : 'الشركة المختارة فقط') + '. حوالي ' + (scope === 'quick' ? (par && nn > 1 ? Math.ceil(nn / 4) : nn) + ' دقيقة' : bmSyncMins_(nn, par) + ' دقيقة') + '؛ يُحدَّث العرض تلقائياً، أو اضغط «تحديث العرض».</span>'); (scope === 'quick' ? [40, 70, 110, 170] : [90, 210, 330, 450, 570, 690]).slice(0, Math.min(6, nn + 1)).forEach(function (s) { setTimeout(function () { try { bmBalLoad_(); } catch (e) { } }, s * 1000); }); }
       else if (j && j.skip === 'off-hours') say('<span class="text-warning">المزامنة متاحة من 10 الصبح لـ 12 بالليل.</span>');
       else if (j && j.skip === 'bad-login') say('<span class="text-warning">هذه الشركة غير جاهزة للمزامنة (معطّلة أو بياناتها ناقصة) — راجعها في «إدارة الشركات».</span>');
       else if (j && j.skip === 'cooldown') say('<span class="text-warning">⏱️ يجب مرور 5 دقائق بين كل مزامنة وأخرى للشركة نفسها (لتجنّب قفل الدخول من البنك) — أعد المحاولة بعد ' + (+j.wait > 60 ? Math.ceil(+j.wait / 60) + ' دقيقة' : (+j.wait || 60) + ' ثانية') + '.</span>');
@@ -66065,6 +66065,7 @@ function bmBalSyncNow_(scope) {
       else if (j && j.skip === 'busy') say('<span class="text-warning">توجد مهمة بنك جارية حالياً — انتظر حتى تنتهي ثم أعد المحاولة.</span>');
       else if (j && (j.skip === 'off' || j.skip === 'probe-off')) say('<span class="text-warning">المزامنة موقوفة من مفتاح الإيقاف (bm_bal).</span>');
       else if (j && j.err === 'admin') say('<span class="text-danger">لا تملك صلاحية مزامنة البنك.</span>');   // (V4.877) دالة bm بترجع err:'admin' لأي رفض 42501
+      else if (j && j.err === 'pc-off') say('<span class="text-warning">🖥️ جهاز المكتب غير متصل الآن. الطلب محفوظ لمدة ساعتين وسيُنفَّذ تلقائياً عند تشغيل البرنامج على الجهاز.</span>');   // (V5.001 · 922)
       else if (j && j.err === 'no-token') say('<span class="text-danger">توكن GitHub (BM_GH_TOKEN) غير مسجّل في Supabase — المزامنة اليدوية تتطلبه.</span>');
       else if (j && j.err === 'no-621') say('<span class="text-danger">ملف القاعدة 621 غير مطبَّق بعد.</span>');
       else say('<span class="text-danger">تعذّر بدء المزامنة' + (j && (j.err || j.skip) ? ' (' + vzEsc(String(j.err || j.skip)) + ')' : '') + '.</span>');
@@ -66434,8 +66435,56 @@ function bm938GoStmt_() {
   var bal0 = bmcBalHtml_;
   bmcBalHtml_ = function (f) { var h = bal0.apply(this, arguments); try { var x = bm938StmtHint_(); if (x) h = x + h; } catch (e) {} return h; };
 })();
+/* ═══ (V5.001 · طلب المالك 29/12) 🛤 مسار المزامنة: الحالة الحقيقية من القاعدة بس (انتظار الدور ⇒ دخول ⇒ أرصدة ⇒ تحويلات ⇒ بطاقات ⇒ كشوف ⇒ خروج) في سطر صغير بعدّاد حي،
+   في شاشة البنوك وفي شريط العمليات لو اتنقل لشاشة تانية. الإيقاف: localStorage.v1001_off_bmtrk='1' ⇒ الشريط القديم ═══ */
+var BMT5_ = { mx: {}, off: 0, S: [['login', 'الدخول', ['start', 'browser', 'login']], ['read', 'الأرصدة', ['dash', 'bell', 'read']], ['tx', 'التحويلات', ['tx', 'txnav']], ['cards', 'البطاقات', ['cards']], ['stmt', 'الكشوف', ['stmt']], ['end', 'الحفظ والخروج', ['store', 'rcpt', 'logout']]] };
+function bmT5On_() { try { return localStorage.getItem('v1001_off_bmtrk') !== '1'; } catch (e) { return true; } }
+function bmT5Css_() {
+  if (document.getElementById('bmT5Css')) return; var s = document.createElement('style'); s.id = 'bmT5Css';
+  s.textContent = '.t5{direction:rtl;font-size:12.5px;line-height:1.5;color:#0f172a;background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:7px 10px;margin-bottom:6px}.t5 .th{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.t5 .th b{flex:1;min-width:120px}.t5 .tt{font-variant-numeric:tabular-nums;color:#475569;white-space:nowrap}.t5.w{background:#fffbeb;border-color:#fcd34d}.t5.o{background:#ecfdf5;border-color:#a7f3d0}.t5.f{background:#fef2f2;border-color:#fecaca}'
+    + '.t5s{display:flex;gap:3px;margin-top:5px}.t5s span{flex:1;min-width:0;text-align:center;font-size:10.5px;color:#64748b;border-top:4px solid #e2e8f0;padding-top:2px;overflow-wrap:anywhere;line-height:1.25}.t5s .d{border-color:#0f766e;color:#0f766e}.t5s .c{border-color:#d97706;color:#92400e;font-weight:700;animation:t5p 1.2s infinite alternate}@keyframes t5p{to{border-color:#fde68a}}@media (prefers-reduced-motion:reduce){.t5s .c{animation:none}}';
+  document.head.appendChild(s);
+}
+function bmT5Fmt_(s) { s = Math.max(0, Math.round(s)); return s < 60 ? s + ' ث' : Math.floor(s / 60) + ':' + ('0' + s % 60).slice(-2) + ' د'; }
+function bmT5Now_() { return Date.now() + BMT5_.off; }
+function bmT5Txt_(e) {   // عدّاد حي: الوقت المنقضي + الباقي التقديري · أو العد التنازلي لبداية الدور
+  var t = +e.dataset.t5, n = bmT5Now_(), av = +e.dataset.av || 0; if (e.dataset.m === 'w') return t - n > 1500 ? 'تبدأ خلال ' + bmT5Fmt_((t - n) / 1000) : 'تبدأ الآن…';
+  var el = (n - t) / 1000, lf = av - el; return bmT5Fmt_(el) + (av ? (lf > 5 ? ' · باقٍ نحو ' + bmT5Fmt_(Math.ceil(lf / 5) * 5) : ' · أوشكت على الانتهاء') : '');
+}
+function bmT5Tick_() { var L = document.querySelectorAll('[data-t5]'); for (var i = 0; i < L.length; i++) { var x = bmT5Txt_(L[i]); if (L[i].textContent !== x) L[i].textContent = x; } }
+setInterval(bmT5Tick_, 1000);
+function bmT5Clk_(res) { var n = res && res.now ? new Date(res.now).getTime() : 0; if (n) BMT5_.off = n - Date.now(); }   // ساعة الموبايل ممكن تفرق عن القاعدة
+function bmT5Steps_(r) {   // الخطوة ما بترجعش لورا (الحفظ بيتكرر في النص)
+  var i = -1; BMT5_.S.forEach(function (s, k) { if (s[2].indexOf(r.step) >= 0) i = k; }); if (r.step === 'store' && !((BMT5_.mx[r.id] || 0) >= 4)) i = -1;
+  i = BMT5_.mx[r.id] = Math.max(i, BMT5_.mx[r.id] || 0);
+  return '<div class="t5s" role="img" aria-label="' + vzEsc('الخطوة ' + (i + 1) + ' من ' + BMT5_.S.length + ': ' + BMT5_.S[i][1]) + '">' + BMT5_.S.map(function (s, k) { return '<span class="' + (k < i ? 'd' : k === i ? 'c' : '') + '">' + (k < i ? '✓ ' : '') + s[1] + '</span>'; }).join('') + '</div>';
+}
+function bmT5Av_(res, r) { return Math.max(30, +(r && r.avg) || +(res && res.avg_run) || 90); }
+function bmT5Run_(res, r, mini) {
+  var st = new Date(r.start).getTime(); return (mini ? '' : '<div class="t5"><div class="th"><b>🔄 ' + vzEsc(r.label || '') + (r.by === 'cron' ? ' <span class="tt">(مجدولة)</span>' : '') + '</b>') + '<span class="tt" data-t5="' + st + '" data-av="' + bmT5Av_(res, r) + '">' + bmT5Txt_({ dataset: { t5: st, av: bmT5Av_(res, r) } }) + '</span>' + (mini ? '' : '</div>') + bmT5Steps_(r) + (mini ? '' : '</div>');
+}
+function bmT5Q_(res, x, i, mini) {   // الانتظار بسببه الحقيقي
+  var runs = res.runs || [], n = bmT5Now_(), t = 0, why, pc = res.pc || null, w = +x.wait || 0;
+  if (pc && pc.on === false) why = '🖥️ جهاز المكتب غير متصل' + (+pc.seen > 0 ? ' منذ ' + (pc.seen < 3600 ? Math.max(1, Math.round(pc.seen / 60)) + ' د' : Math.floor(pc.seen / 3600) + ' س') : '') + ' — الطلب محفوظ ساعتين ويبدأ عند تشغيل البرنامج عليه';
+  else if (res.busy_tf) why = 'تنتظر انتهاء مهمة تحويل في البنك';
+  else {
+    var rl = 0; runs.forEach(function (r) { rl = Math.max(rl, new Date(r.start).getTime() + bmT5Av_(res, r) * 1000); }); t = Math.max(rl ? Math.max(rl, n) + 15000 : 0, w > 0 ? Math.round(((res.now ? new Date(res.now).getTime() : n) + w * 1000) / 1000) * 1000 : 0) + i * bmT5Av_(res) * 1000;
+    why = runs.length || i ? 'في الدور' + (runs.length ? ' بعد ' + vzEsc(runs[0].label || '') : '') : w > 0 ? 'فاصل أمان بين كل دخولين للشركة نفسها' : 'يستلمها جهاز المكتب الآن';
+  }
+  var ck = t > n ? '<span class="tt" data-m="w" data-t5="' + t + '">' + bmT5Txt_({ dataset: { m: 'w', t5: t } }) + '</span>' : '';
+  return mini ? { m: why, ck: ck } : '<div class="t5 w"><div class="th"><b>⏳ ' + vzEsc(x.label || '') + '</b>' + ck + '</div><div class="tt" style="white-space:normal">' + why + '</div></div>';
+}
+function bmT5Done_(j) {
+  var ok = j.st === 'ok', d = +j.dur || 0, c = j.chg; return '<div class="t5 ' + (ok ? 'o' : 'f') + '"><div class="th"><b>' + (ok ? '✅ ' : '⚠️ ') + vzEsc(j.label || '') + (ok ? ' — تمت' : ' — لم تكتمل') + '</b><span class="tt">' + bm938Hm_(new Date(j.end).getTime()) + (d ? ' · ' + bmT5Fmt_(d) : '') + '</span></div>'
+    + (ok ? (c == null ? '' : '<div class="tt" style="white-space:normal">' + (c > 0 ? 'تغيّر رصيد ' + (c === 1 ? 'حساب واحد' : c === 2 ? 'حسابين' : c + ' حسابات') : 'لم يتغيّر أي رصيد') + '</div>') : '<div class="small text-danger">' + vzEsc(bmFailWhy_(j.stop, j)) + '</div>') + '</div>';
+}
+function bmT5Box_(res, stopBtn, stopping) {   // الشغّال + المنتظر + (اللي خلص بيتضاف في مكانه)
+  bmT5Css_(); var q = res.queue || [], runs = (res.runs && res.runs.length) ? res.runs : [];
+  return runs.map(function (r) { return bmT5Run_(res, r); }).join('') + q.map(function (x, i) { return bmT5Q_(res, x, i); }).join('') + (stopping ? '<div class="small text-muted mb-1">⏹ جارٍ الإيقاف… (يتم الخروج من البنك بأمان)</div>' : stopBtn ? '<div class="d-flex mb-1">' + stopBtn + '</div>' : '');
+}
 function bmDone994_(done, part) {   // (V4.994) سطر نتيجة الشركات اللي خلصت (part = والباقي لسه)
   var E = vzEsc, bad = done.filter(function (j) { return j.st !== 'ok'; }).length, nr = done.some(function (j) { return j.nr && j.by !== 'cron'; });
+  if (bmT5On_() && done.every(function (j) { return j.end && j.login != null; })) { bmT5Css_(); return done.slice().reverse().map(bmT5Done_).join('') + (nr ? '<div class="small mb-1">موقع البنك لم يفتح أصلاً، لذلك أُلغيت مزامنة باقي الشركات المنتظرة. أعد المحاولة بعد 5 دقائق.</div>' : ''); }
   var hm = function (t) { try { return new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; } };
   return '<div class="alert ' + (bad ? 'alert-warning' : 'alert-success') + ' py-2 px-3 ' + (part ? 'mt-1 ' : '') + 'mb-0"><b>' + (part ? (bad ? '⚠ نتيجة ما انتهى' : '✅ انتهت') : bad === done.length ? '⚠ فشلت المزامنة' : bad ? '⚠ انتهت المزامنة ولم تكتمل لبعض الشركات' : '✅ انتهت المزامنة') + '</b> ' + hm(done[0].end) + ' — '
     + done.slice().reverse().map(function (j) { return E(j.label || '') + (j.st === 'ok' ? ' ✓' : ' ✖' + (j.stop ? ' <span class="small">(' + E(j.end && j.login != null ? bmFailWhy_(j.stop, j) : j.stop) + ')</span>' : '')); }).join(' · ')
@@ -66458,7 +66507,8 @@ function bmxSyncPoll_() {
       if (BMX.syncAt || BMX.act994) { box.innerHTML = '<div class="alert alert-secondary py-2 px-3 mb-0">تعذّر الاتصال بالبرنامج لمعرفة حالة المزامنة — نعيد المحاولة تلقائياً</div>'; box.style.display = ''; BMX._sp = setTimeout(bmxSyncPoll_, 10000); return; }
       box.style.display = 'none'; if (!/PGRST202|Could not find|bm_sync_status/.test(why || '')) BMX._sp = setTimeout(bmxSyncPoll_, 90000); return; }
     var E = vzEsc, hm = function (t) { try { return new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; } };
-    var q = res.queue || [], r = res.run, h = '', active = !!(r || q.length), since = BMX.syncAt || 0;
+    bmT5Clk_(res);
+    var q = res.queue || [], r = res.run, h = '', active = !!(r || q.length), since = BMX.syncAt ? BMX.syncAt + BMT5_.off : 0;   // (V5.001) بساعة القاعدة
     // (V4.878 · 639) كل الشركات الشغّالة (runs) + زرار «⏹ إيقاف المزامنة» + «جاري الإيقاف…»
     var runs = (bm878On_('par') && Array.isArray(res.runs) && res.runs.length) ? res.runs : (r ? [r] : []);
     /* (V4.922 · bmui2) مهام التحويل (تحديث المستفيدين/تقديم تحويل) بتتسمّى باسمها في الشريط · مهمة شغّالة من أكتر من 8 د من غير نتيجة ⇒ «حالة غير مؤكدة — بتتفحص» بدل الدوّارة
@@ -66471,6 +66521,7 @@ function bmxSyncPoll_() {
       ? '<button class="btn btn-sm btn-outline-danger py-0 ms-auto" id="bmxStopBtn" onclick="bmxSyncStop_()" title="يوقف المزامنة: تخرج الشركة قيد القراءة من البنك بأمان ويُلغى الباقي">⏹ إيقاف المزامنة</button>' : '';
     var lbls = function (a) { return a.map(function (x) { return E(ui2 ? kindLbl(x) : (x.label || '')); }).join('، '); };
     if (runs.length && old8.length === runs.length && !stopping) h = '<div class="alert alert-warning py-2 px-3 mb-0 d-flex align-items-center gap-2 flex-wrap">⌛ <b>حالة غير مؤكدة — جارٍ التحقق</b> <span class="small">(' + lbls(runs) + ' — بدأت ' + hm(runs[0].start) + ' ومرّت 8 دقائق بدون نتيجة؛ إذا لم تستجب فستُغلق تلقائياً)</span>' + stopBtn + '</div>';
+    else if (bmT5On_() && (runs.length || q.length) && !bmStuck995_(res) && runs.every(function (x) { return x.kind !== 'transfer'; })) h = bmT5Box_(res, stopBtn, stopping);   // (V5.001)
     else if (runs.length) h = '<div class="alert ' + (stopping ? 'alert-secondary' : 'alert-info') + ' py-2 px-3 mb-0 d-flex align-items-center gap-2 flex-wrap"><span class="spinner-border spinner-border-sm"></span>'
       + (stopping ? '<b>⏹ جارٍ الإيقاف… (يتم الخروج من البنك بأمان)</b> — ' + lbls(runs)
          : '<b>' + (ui2 && runs.every(function (x) { return x.kind === 'transfer'; }) ? 'مهمة البنك جارية الآن' : 'المزامنة جارية الآن') + (runs.length > 1 ? ' (' + runs.length + ' شركات معاً)' : '') + '</b> — ' + runs.map(function (x) { return E(ui2 ? kindLbl(x) : (x.label || '')) + ' <span class="small text-muted">(بدأت ' + hm(x.start) + (x.by === 'cron' ? ' · مجدولة' : '') + ')</span>' + bmStepHtml_(x.step); }).join(' · ')
@@ -66484,7 +66535,7 @@ function bmxSyncPoll_() {
       if (done.length) {
         h = bmDone994_(done);
         BMX.syncAt = 0; BMX.stDone = h; bmxLoad_(); if (BMX.tab === 'tx') { BMX.txd = null; }
-      } else if (Date.now() - since < 6 * 60000) { h = '<div class="alert alert-warning py-2 px-3 mb-0 d-flex align-items-center gap-2"><span class="spinner-grow spinner-grow-sm"></span><b>طُلبت المزامنة ويجري تجهيزها…</b> <span class="small">(يستغرق تشغيل المتصفح حوالي دقيقة)</span></div>'; active = true; }
+      } else if (bmT5Now_() - since < 6 * 60000) { h = '<div class="alert alert-warning py-2 px-3 mb-0 d-flex align-items-center gap-2"><span class="spinner-grow spinner-grow-sm"></span><b>طُلبت المزامنة ويجري تجهيزها…</b> <span class="small">(يستغرق تشغيل المتصفح حوالي دقيقة)</span></div>'; active = true; }
       else { BMX.syncAt = 0; h = BMX.stDone = '<div class="alert alert-warning py-2 px-3 mb-0"><b>⚠ لم تبدأ المزامنة</b> — مرّت 6 دقائق ولم يبدأ التشغيل. أعد المحاولة.</div>'; }
     } else if (BMX.stDone) h = BMX.stDone;
     else {   /* (V4.994) الشاشة اتفتحت بعد ما المزامنة خلصت ⇒ آخر نتيجة فاشلة لكل شركة (آخر 3 ساعات) من القاعدة مش من ذاكرة الشاشة */
@@ -66498,6 +66549,7 @@ function bmxSyncPoll_() {
       if (pd9.length) { h += bmDone994_(pd9, 1); if (BMX.pd994 !== pd9[0].id) { BMX.pd994 = pd9[0].id; bmxLoad_(); } }
     }
     BMX.act994 = active;
+    var tm5 = document.querySelector('#bmBalSyncMsg [data-tmp5]'); if (tm5 && (runs.length || q.length || BMX.stDone)) tm5.remove();   // (V5.001) «تم إرسال الطلب» بتختفي أول ما الحالة الحقيقية تظهر
     box.innerHTML = h; box.style.display = h ? '' : 'none';
     // (V4.994) الأرصدة بتتحفظ أول ما تتقري ⇒ نعرضها فوراً من غير انتظار الحركات والخروج (مرة لكل تشغيلة)
     runs.forEach(function (x) { if (x.id && BMX.er994 !== x.id && BMBS_ORDER_.indexOf(x.step) >= BMBS_ORDER_.indexOf('tx')) { BMX.er994 = x.id; bmxLoad_(); } });
@@ -66618,7 +66670,7 @@ var BMTF_ERR_ = { off: 'زر التحويل موقوف (bm_tf)', 'dry-off': 'ا�
   'benef-new-bank-not-listed': 'البنك المختار غير موجود في قائمة البنوك داخل شاشة التحويل — تم التوقف دون تقديم', 'benef-new-bank-many': 'ظهر أكثر من اختيار مطابق للبنك في شاشة التحويل — تم التوقف دون تقديم', 'benef-new-bank-field': 'لم يثبت اختيار البنك في شاشة التحويل — تم التوقف دون تقديم', 'benef-new-no-bank': 'لم تظهر قائمة البنوك في شاشة «مستفيد جديد»، ورقم الحساب وحده لا يحدد البنك — تم التوقف دون تقديم', 'benef-new-no-field': 'خانات «مستفيد جديد» في شاشة البنك غير معروفة للبرنامج بعد — سُجّل شكلها (بدون بيانات) وتم التوقف دون تقديم', 'benef-new-bad-bank': 'بنك المستفيد غير محدد من القائمة أو لا يطابق الآيبان — راجع بيانات المستفيد', 'benef-new-bad-iban': 'رقم الآيبان غير صحيح — راجع بيانات المستفيد', 'benef-new-bad-acct': 'رقم الحساب غير صحيح — راجع بيانات المستفيد', 'ach-off-env': 'التحويل إلى بنك محلي (غير بنك مصر) موقوف حالياً (BM_TF_ACH)', 'ach-local-off': 'التقديم الفعلي لمستفيد غير مسجّل في بنك محلي مقفول حالياً (bm_tf_ach_new) — المتاح «🧪 تجربة جافة» حتى شاشة المراجعة، أو أضف المستفيد من موقع بنك مصر ثم حدّث القائمة', 'fee-by-not-found': 'لم يظهر اختيار «المستفيد سيدفع العمولة» في شاشة البنك — تم التوقف ولم يتم تحويل أي مبلغ', 'fee-by-not-set': 'تعذّر اختيار من يدفع العمولة في شاشة البنك — تم التوقف ولم يتم تحويل أي مبلغ', 'fee-by-unread': 'تعذّر التأكد ممن يدفع العمولة في شاشة البنك — تم التوقف ولم يتم تحويل أي مبلغ', 'fee-by-changed': 'تغيّر اختيار من يدفع العمولة في شاشة البنك قبل «استمر» — تم التوقف ولم يتم تحويل أي مبلغ', 'fee-by-off': 'تغيير من يدفع العمولة موقوف حالياً (BM_TF_FEEBY)', 'ach-instant': 'شاشة البنك فتحت على «تحويل لحظي» بدلاً من «تحويل عادي» — لم يُقدَّم التحويل', 'newbene-off-env': 'التحويل لمستفيد غير مسجّل موقوف (BM_TF_NEWBENE)',
   'benef-new-acct-rejected': 'رفض البنك رقم الحساب — لم يُقدَّم الطلب', 'benef-new-name-rejected': 'رفض البنك اسم المستفيد — لم يُقدَّم الطلب', 'benef-new-acct-field': 'رقم الحساب في شاشة البنك مختلف عن المكتوب — تم التوقف دون تقديم', 'benef-new-name-diff': 'الاسم الذي يعرضه البنك لصاحب الحساب لا يطابق الاسم المكتوب — توقف البرنامج ولم يُحوَّل شيء. راجع رقم الحساب، واكتب الاسم كاملاً كما هو في البنك.', 'benef-new-name-field': 'الاسم في شاشة البنك مختلف عن المكتوب — تم التوقف دون تقديم',
   'benef-new-acct-check-blocked': 'طلب البنك التحقق من الحساب بخطوة غير مسجّلة بعد — تم التوقف دون تقديم', 'benef-new': 'تعذّر ملء بيانات المستفيد الجديد في البنك — لم يُقدَّم الطلب',
-  'no-final-request': 'لم ترسل ضغطة التأكيد الأخيرة أي طلب — لم يُقدَّم الطلب', 'continue-not-found': 'زر «استمر» غير موجود', 'continue-disabled': 'زر «استمر» معطّل (بيانات ناقصة)', 'no-form': 'لم يُعثر على شاشة التحويل في البنك', perm: 'لا تملك صلاحية التحويل', 'no-token': 'توكن GitHub غير مسجّل في دالة bm', 'bad-tx': 'رقم الطلب غير صحيح', 'no-733': 'ملف القاعدة 733 غير مطبَّق بعد', db: 'خطأ في القاعدة' };
+  'no-final-request': 'لم ترسل ضغطة التأكيد الأخيرة أي طلب — لم يُقدَّم الطلب', 'continue-not-found': 'زر «استمر» غير موجود', 'continue-disabled': 'زر «استمر» معطّل (بيانات ناقصة)', 'no-form': 'لم يُعثر على شاشة التحويل في البنك', perm: 'لا تملك صلاحية التحويل', 'pc-off': 'جهاز المكتب غير متصل الآن — لم يُرسل شيء إلى البنك. شغّل البرنامج على الجهاز ثم أعد المحاولة', 'no-token': 'توكن GitHub غير مسجّل في دالة bm', 'bad-tx': 'رقم الطلب غير صحيح', 'no-733': 'ملف القاعدة 733 غير مطبَّق بعد', db: 'خطأ في القاعدة' };
 function bmtfErr_(e) { e = String(e || '').replace(/^((?:stop:|job:)?)dry-(benef-new|benef-linked|ach-|newbene|account-changed|fee-by|mode-|instant-|review-|continue-|form-not-ready)/, '$1$2'); var k = e.replace(/^(stop:|job:)/, '').split(':')[0]; if (/^benef-new-/.test(k) && !BMTF_ERR_[k]) k = 'benef-new';
   var bn = /^(?:stop:|job:(?:\w+:)?)?benef-name:(diff|none)(?::([\s\S]*))?$/.exec(e);   // (943) اسم صاحب الحساب في شاشة مراجعة البنك (من غير رقم حساب)
   if (bn) return bn[1] === 'none' ? 'لم تعرض شاشة المراجعة في البنك اسم صاحب الحساب، لذلك لا يمكن التأكد من أن الحساب يخص هذا المستفيد — تم الرجوع دون تأكيد ولم يتم تحويل أي مبلغ.'
@@ -70101,7 +70153,7 @@ function bmst9Run_(acct, g) {
         var s = j.skip === 'busy' ? 60 : Math.max(5, +j.wait || 60) + 5; g.ph = 'wait'; g.at = j.skip === 'busy' ? 0 : Date.now() + s * 1000;
         if (g.n < 8) { clearTimeout(g.tm); g.tm = setTimeout(function () { if (BMSU.go[acct] === g && g.ph === 'wait') bmst9Run_(acct, g); }, s * 1000); }   // القاعدة (803) كمان ماسكة الدور لو الشاشة اتقفلت
         else if (!g.srv) { bmst9Err_(acct, 'البنك مشغول بمهمة أخرى — أعد المحاولة بعد قليل.'); return; }
-      } else { bmst9Err_(acct, j.skip === 'off-hours' ? 'الاتصال بالبنك متاح من 10 صباحاً إلى 12 ليلاً — الطلب محفوظ وسيُنفَّذ مع أول مزامنة.' : j.skip === 'bad-login' ? 'هذه الشركة غير جاهزة للمزامنة — راجع إعدادات البنوك.' : j.skip === 'off' || j.skip === 'probe-off' ? 'مزامنة البنك موقوفة من مفتاح الإيقاف.' : j.err === 'admin' ? 'لا تملك صلاحية بدء مزامنة البنك.' : 'تعذّر بدء الاتصال بالبنك' + (j.err || j.skip ? ' (' + (j.err || j.skip) + ')' : '') + '.'); return; }
+      } else { bmst9Err_(acct, j.skip === 'off-hours' ? 'الاتصال بالبنك متاح من 10 صباحاً إلى 12 ليلاً — الطلب محفوظ وسيُنفَّذ مع أول مزامنة.' : j.skip === 'bad-login' ? 'هذه الشركة غير جاهزة للمزامنة — راجع إعدادات البنوك.' : j.skip === 'off' || j.skip === 'probe-off' ? 'مزامنة البنك موقوفة من مفتاح الإيقاف.' : j.err === 'pc-off' ? 'جهاز المكتب غير متصل الآن — الطلب محفوظ وسيُنفَّذ عند تشغيل البرنامج على الجهاز.' : j.err === 'admin' ? 'لا تملك صلاحية بدء مزامنة البنك.' : 'تعذّر بدء الاتصال بالبنك' + (j.err || j.skip ? ' (' + (j.err || j.skip) + ')' : '') + '.'); return; }
       bmsuPaint_(); bmst9Poll_(6000);
     });
 }
@@ -70265,6 +70317,10 @@ function bmrStuck_(login) {
   if (m > 1 && Object.keys(co).length > 1) return '. لم يُرسَل بعد: فشلت آخر ' + m + ' محاولات لكل الشركات، آخرها ' + bm938At_(A[0].end) + '. السبب: ' + bmFailWhy_(A[0].stop, A[0]) + '. الطلب محفوظ وسيُنفَّذ تلقائياً ' + when + '، ويُغلق إذا مرّ يومان دون تنفيذ.';
   return '. لم يُرسَل بعد: ' + (n > 1 ? 'فشلت آخر ' + n + ' محاولات اتصال بالبنك' : 'فشلت آخر محاولة اتصال بالبنك') + ' (' + bmFailWhy_(L[0].stop, L[0]) + ')، آخرها ' + bm938At_(L[0].end) + '. الطلب محفوظ وسيُنفَّذ تلقائياً ' + when + '.';
 }
+function bmFu5_(r) {   // (V5.001 · 923) الفحص التلقائي بعد 6 دقائق وبعده التنزيل لوحده
+  var m = +((BMST.sy || {}).fu_min) || 0, t = new Date(r.chk || r.upd || r.at).getTime() + m * 60000; if (!m || r.src && r.src !== 'manual') return '';
+  return t > Date.now() + 30000 ? ' يُفحص تلقائياً نحو ' + bm938Hm_(t) + '، ويُنزَّل فور جاهزيته.' : ' يُفحص تلقائياً، ويُنزَّل فور جاهزيته.';
+}
 function bmrState_(d, x) {
   var now = Date.now(), H = 3600e3, S = bmsuState_(d, x), R = S.reqs, L = bmst9Live_(x.login_id), go = BMSU.go[x.acct] || null, q = S.m;
   var age = function (r) { return now - new Date(r.at).getTime(); }, tm = function (r) { var t = new Date(r.dl || r.upd || r.at).getTime(); return isNaN(t) ? 0 : t; };
@@ -70275,7 +70331,7 @@ function bmrState_(d, x) {
   var o = { S: S, k: ready ? 'ready' : pend ? 'pending' : q ? 'queued' : 'none', r: ready || pend || q || null, msg: '', cls: 'w', busy: ask || run || wait, sync: !ask && !run && !wait && !!(L.run || L.q) };
   var w = wait ? ' في انتظار الدور' + (go && go.at ? '، ويبدأ نحو ' + bm938Hm_(go.at) : '') + '.' : '';
   if (o.k === 'ready') { o.msg = run ? 'جارٍ تنزيل الكشف من البنك' + per(ready) + '، ويستغرق نحو 3 دقائق.' : wait ? 'تنزيل الكشف' + per(ready) + w : 'الكشف جاهز للتنزيل' + per(ready) + '.' + (+ready.try > 0 ? ' ' + bmrWhy_(ready.note) : ''); if (!o.busy && !(+ready.try > 0)) o.cls = 'ok'; }
-  else if (o.k === 'pending') o.msg = run ? 'جارٍ فحص الطلب في البنك' + per(pend) + '.' : wait ? 'فحص الطلب' + per(pend) + w : 'استلم البنك الطلب ويجهّز الكشف' + per(pend) + (pend.chk ? '، آخر فحص ' + bm938At_(pend.chk) : '') + '.';
+  else if (o.k === 'pending') o.msg = run ? 'جارٍ فحص الطلب في البنك' + per(pend) + '.' : wait ? 'فحص الطلب' + per(pend) + w : 'استلم البنك الطلب ويجهّز الكشف' + per(pend) + (pend.chk ? '، آخر فحص ' + bm938At_(pend.chk) : '') + '.' + bmFu5_(pend);
   else if (o.k === 'queued') o.msg = run ? 'جارٍ إرسال الطلب إلى البنك' + per(q) + '، ويستغرق نحو 3 دقائق.' : wait ? 'الطلب' + per(q) + w : 'الطلب مسجَّل' + per(q) + bmrStuck_(x.login_id);
   else {
     var last = R.filter(function (r) { return r.st !== 'cancelled' && r.st !== 'other' && !(r.st === 'expired' && !/no-answer|not-run/.test(String(r.note || ''))); }).sort(function (p, r) { return tm(r) - tm(p); })[0], a = last ? now - tm(last) : 0;
@@ -75931,7 +75987,7 @@ function actDraw_() {
     '#actBar .ai button{background:#e2e8f0;color:#0f172a}#actBar .ap{height:4px;background:#e2e8f0;border-radius:4px;margin-top:3px;overflow:hidden}#actBar .ap i{display:block;height:100%;background:#0f766e}#actBar .ap.in i{width:35%;animation:actMv 1.4s infinite ease-in-out}@keyframes actMv{0%{transform:translateX(280%)}100%{transform:translateX(-280%)}}@media (prefers-reduced-motion:reduce){#actBar .ap.in i{animation:none}}@media print{#actBar{display:none}}'; document.head.appendChild(st); }
   var run = K.filter(function (k) { return I[k].s === 'run'; }).length, bad = K.filter(function (k) { return I[k].s === 'bad'; }).length;
   var h = '<div class="ah"><span>' + (run ? '⏳ ' + (run > 1 ? 'عمليات جارية: ' + run : 'عملية جارية') : bad ? '⚠️ انتهت العمليات' : '✅ انتهت العمليات') + (run && K.length > run ? ' · انتهى: ' + (K.length - run) : '') + '</span><button type="button" onclick="actMin_(' + !ACT_.min + ')" aria-expanded="' + !ACT_.min + '">' + (ACT_.min ? '▲ عرض' : '▁ تصغير') + '</button></div>' +
-    (ACT_.min ? '' : '<div class="al" role="status">' + K.map(function (k) { var x = I[k]; return '<div class="ai ' + x.s + '" data-act="' + E(k) + '"><div class="ax"><b>' + (x.s === 'run' ? '⏳' : x.s === 'ok' ? '✅' : '⚠️') + ' ' + E(x.t) + '</b><small>' + E(x.m || (x.s === 'run' ? 'جارٍ العمل…' : '')) + (x.s === 'run' ? ' · منذ ' + actEl_(x.at) : '') + '</small>' + (x.s === 'run' ? '<div class="ap' + (x.p == null ? ' in' : '') + '"><i' + (x.p == null ? '' : ' style="width:' + Math.round(x.p * 100) + '%"') + '></i></div>' : '') + '</div><button type="button" data-k="' + E(k) + '" onclick="actGo_(this.dataset.k)">فتح</button>' + (x.s === 'run' ? '' : '<button type="button" aria-label="إخفاء" data-k="' + E(k) + '" onclick="actDrop_(this.dataset.k)">✕</button>') + '</div>'; }).join('') + '</div>');
+    (ACT_.min ? '' : '<div class="al" role="status">' + K.map(function (k) { var x = I[k]; return '<div class="ai ' + x.s + '" data-act="' + E(k) + '"><div class="ax"><b>' + (x.s === 'run' ? '⏳' : x.s === 'ok' ? '✅' : '⚠️') + ' ' + E(x.t) + '</b><small>' + E(x.m || (x.s === 'run' ? 'جارٍ العمل…' : '')) + (x.s === 'run' && !x.hx ? ' · منذ ' + actEl_(x.at) : '') + '</small>' + (x.s === 'run' && x.hx ? x.hx : x.s === 'run' ? '<div class="ap' + (x.p == null ? ' in' : '') + '"><i' + (x.p == null ? '' : ' style="width:' + Math.round(x.p * 100) + '%"') + '></i></div>' : '') + '</div><button type="button" data-k="' + E(k) + '" onclick="actGo_(this.dataset.k)">فتح</button>' + (x.s === 'run' ? '' : '<button type="button" aria-label="إخفاء" data-k="' + E(k) + '" onclick="actDrop_(this.dataset.k)">✕</button>') + '</div>'; }).join('') + '</div>');
   if (!d) { d = document.createElement('div'); d.id = 'actBar'; document.body.appendChild(d); }
   if (d.__h !== h) { d.__h = h; var sc = (d.querySelector('.al') || {}).scrollTop || 0; d.innerHTML = h; if (sc && d.querySelector('.al')) d.querySelector('.al').scrollTop = sc; }
   var bt = 12, me = d.getBoundingClientRect(); ['einvBgDock', 'vzMasarPill', 'tx8Pill', 'mobBnav', 'extractionMiniIcon', 'euWzBar', 'offBadge', 'appBrandFooter'].forEach(function (id) { var e = document.getElementById(id); if (!e || e.classList.contains('d-none')) return; var q = e.getBoundingClientRect(); if (q.height && q.height < innerHeight / 2 && q.left < me.right && q.right > me.left && q.bottom > innerHeight - 200) bt = Math.max(bt, innerHeight - q.top + 8); });
@@ -75946,23 +76002,30 @@ function actSrc_() {   // حالة الشاشات اللي ليها شريط/ط�
   });
   Object.keys(TXP.exBusy).forEach(function (b) { if (b.slice(0, 3) !== 'run' || syaRun_('tx')) return; var rin = b.slice(3), c = txpCoList_().filter(function (x) { return String(x.rin) === rin; })[0] || {}; actSet_('tx_' + rin, { t: 'تحديث مواقع الضرائب — ' + (c.nm || '…' + rin.slice(-3)), s: 'run', scr: 'txp', m: String(TXP.exBusy[b]) }); });
   Object.keys(BMSU.go).forEach(function (a) { var g = BMSU.go[a], k = 'st_' + a; if (ACT_.seen[k] === g.t + g.ph) return; if (g.ph === 'err') { ACT_.seen[k] = g.t + g.ph; if (ACT_.it[k]) actSet_(k, { s: 'bad', m: g.msg }); return; }
-    ACT_.bk = BMX.syncAt || ACT_.bk; actSet_(k, { t: 'كشف حساب البنك …' + a.slice(-4), s: 'run', scr: 'bmx', tab: 'stmt', m: g.ph === 'run' ? 'جارٍ التنفيذ في البنك' : g.ph === 'wait' ? 'في انتظار الدور' + (g.at ? '، يبدأ نحو ' + bm938Hm_(g.at) : '') : 'يجري بدء الاتصال بالبنك' }); });
+    ACT_.bk = BMX.syncAt || ACT_.bk; actSet_(k, { t: 'كشف حساب البنك …' + a.slice(-4), s: 'run', scr: 'bmx', tab: 'stmt', hx: g.ph === 'run' && bmT5On_() && g.login != null ? actStp5_(g.login) : '', m: g.ph === 'run' ? 'جارٍ التنفيذ في البنك' : g.ph === 'wait' ? 'في انتظار الدور' + (g.at ? '، يبدأ نحو ' + bm938Hm_(g.at) : '') : 'يجري بدء الاتصال بالبنك' }); });
   Object.keys(ACT_.it).forEach(function (k) { if (k.slice(0, 3) === 'st_' && ACT_.it[k].s === 'run' && !BMSU.go[k.slice(3)]) actSet_(k, { s: 'ok', m: 'انتهى الاتصال بالبنك — افتح الشاشة لمعرفة حالة الكشف' }); });
   if (VZALB_.st === 'apply') { var L = VZALB_.rows.filter(function (x) { return x.res; }), dn = L.filter(function (x) { return x.res !== '⏳'; }).length; actSet_('alb', { t: 'ربط مجموعات التأشيرات', s: 'run', scr: 'visas', p: L.length ? dn / L.length : 0, m: dn + ' من ' + L.length }); }
   else if ((ACT_.it.alb || {}).s === 'run') { var W = VZALB_.rows.filter(function (x) { return x.wr; }).length, B = VZALB_.rows.filter(function (x) { return x.bad; }).length; actSet_('alb', { s: B ? 'bad' : 'ok', quiet: 1, m: 'أُعيد ربط ' + W + ' مجموعة' + (B ? ' · تعذّر ' + B : '') }); }
 }
+function actStp5_(login) {   // (V5.001) كشف حساب شغّال والشاشة مقفولة ⇒ خطواته من نفس السؤال (كل 8 ث وقت الشغل بس)
+  if (Date.now() - (ACT_.syAt || 0) > (ACT_.ms || 8000)) { ACT_.syAt = Date.now(); vzMasarRpc_('bm_sync_status', {}, function (r) { if (r && r.ok === true) { bmT5Clk_(r); bmT5Css_(); ACT_.sy = r; } }); }
+  var r = ACT_.sy, x = r && (r.runs || []).filter(function (j) { return String(j.login) === String(login); })[0]; return x ? bmT5Run_(r, x, 1) : '';
+}
 function actBank_() {   // مزامنة البنك: الشاشة المقفولة بتوقف سؤالها ⇒ الشريط يسأل بدالها
-  if (BMX.syncAt && BMX.syncAt !== ACT_.bk) { ACT_.bk = BMX.syncAt; ACT_.bkNo = 0; actSet_('bank', { t: 'مزامنة البنك', s: 'run', scr: 'bmx', m: 'يجري تجهيز المزامنة' }); ACT_.it.bank.since = ACT_.bk; ACT_.bkAt = Date.now(); }
-  var x = ACT_.it.bank; if (!x || x.s !== 'run' || Date.now() - ACT_.bkAt < (ACT_.ms || 12000)) return; ACT_.bkAt = Date.now();
+  if (!ACT_.rs) { ACT_.rs = 1; try { var s5 = +sessionStorage.getItem('bmx5_at') || 0; if (bmT5On_() && s5 && !BMX.syncAt && Date.now() - s5 < 25 * 60000) BMX.syncAt = s5; } catch (e) {} }   // (V5.001) تحديث الصفحة ما يضيّعش المتابعة
+  if (BMX.syncAt && BMX.syncAt !== ACT_.bk) { try { sessionStorage.setItem('bmx5_at', String(BMX.syncAt)); } catch (e) {} ACT_.bk = BMX.syncAt; ACT_.bkNo = 0; actSet_('bank', { t: 'مزامنة البنك', s: 'run', scr: 'bmx', m: 'يجري تجهيز المزامنة' }); ACT_.it.bank.since = ACT_.bk; ACT_.bkAt = Date.now(); }
+  var x = ACT_.it.bank; if (!x || x.s !== 'run' || Date.now() - ACT_.bkAt < (ACT_.ms || (bmT5On_() ? 8000 : 12000))) return; ACT_.bkAt = Date.now(); var fin5 = function () { try { sessionStorage.removeItem('bmx5_at'); } catch (e) {} };
   vzMasarRpc_('bm_sync_status', {}, function (r) {
     if (ACT_.it.bank !== x || x.s !== 'run') return; var late = Date.now() - x.since;
     if (!r || r.ok !== true) { if (late > 30 * 60000) actSet_('bank', { s: 'bad', m: 'تعذّرت متابعة النتيجة — افتح شاشة البنوك' }); return; }
-    var run = r.runs || [], q = r.queue || [], dn = (r.last || []).filter(function (j) { return j.end && new Date(j.end).getTime() >= x.since - 5000; });
+    bmT5Clk_(r); bmT5Css_();
+    var run = r.runs || [], q = r.queue || [], dn = (r.last || []).filter(function (j) { return j.end && new Date(j.end).getTime() >= x.since + BMT5_.off - 5000; });
     var pf = dn.filter(function (j) { return j.st !== 'ok'; }).map(function (j) { return '✖ ' + (j.label || '') + ' (' + bmFailWhy_(j.stop, j) + ')'; }).join('، '); pf = pf ? ' · ' + pf : '';   // نتيجة اللي خلص تظهر والباقي لسه
-    if (run.length) { actSet_('bank', { m: run.map(function (j) { return (j.label || '') + (BMBS_STEPS_[j.step] ? ': ' + BMBS_STEPS_[j.step] : ''); }).join(' · ') + (q.length ? ' · في الانتظار ' + q.length : '') + pf }); return; }
+    if (run.length) { actSet_('bank', { m: run.map(function (j) { return (j.label || '') + (BMBS_STEPS_[j.step] ? ': ' + BMBS_STEPS_[j.step] : ''); }).join(' · ') + (q.length ? ' · في الانتظار ' + q.length : '') + pf, hx: bmT5On_() ? bmT5Run_(r, run[0], 1) : '' }); return; }
+    if (q.length && bmT5On_()) { var q5 = bmT5Q_(r, q[0], 0, 1); actSet_('bank', { m: q.map(function (j) { return j.label || ''; }).join('، ') + ' — ' + q5.m + pf, hx: q5.ck }); return; }
     if (q.length) { actSet_('bank', { m: 'في انتظار الدور: ' + q.map(function (j) { return j.label || ''; }).join('، ') + pf }); return; }
-    if (dn.length) { var bad = dn.filter(function (j) { return j.st !== 'ok'; }); actSet_('bank', { s: bad.length ? 'bad' : 'ok', m: bad.length ? 'لم تكتمل: ' + bad.map(function (j) { return (j.label || '') + ' (' + bmFailWhy_(j.stop, j) + ')'; }).join('، ') : 'تم تحديث ' + dn.map(function (j) { return j.label || ''; }).join('، ') }); return; }
-    if (late > 6 * 60000) actSet_('bank', { s: 'bad', m: 'لم تبدأ المزامنة — أعد المحاولة من شاشة البنوك' });
+    if (dn.length) { fin5(); var bad = dn.filter(function (j) { return j.st !== 'ok'; }); actSet_('bank', { hx: '', s: bad.length ? 'bad' : 'ok', m: bad.length ? 'لم تكتمل: ' + bad.map(function (j) { return (j.label || '') + ' (' + bmFailWhy_(j.stop, j) + ')'; }).join('، ') : 'تم تحديث ' + dn.map(function (j) { return (j.label || '') + (bmT5On_() && +j.dur ? ' (' + bmT5Fmt_(+j.dur) + (j.chg > 0 ? '، تغيّر الرصيد' : '') + ')' : ''); }).join('، ') }); return; }
+    if (late > 6 * 60000) fin5(), actSet_('bank', { hx: '', s: 'bad', m: 'لم تبدأ المزامنة — أعد المحاولة من شاشة البنوك' });
   });
 }
 function bmFailWhy_(s, j) {   // (V4.994) السبب بالظبط: j = صف bm_sync_status.last (913: code/pg/net) — من غيره النص العام
@@ -96338,6 +96401,10 @@ function glSbRpc_(fn, body) {
 var KSW_GRP_ = [['payroll', '💼 المرتبات'], ['msg', '✉️ الرسائل'], ['masar', '🛰️ مسار والمعتمرين والتأشيرات'], ['acc', '🧾 الحسابات والعهد والشيتات'],
   ['hotels', '🏨 الحجوزات والفنادق'], ['google', '☁️ الهجرة من جوجل (Apps Script)'], ['perf', '⚡ الأداء والحمل'], ['perm', '🔐 الجلسة والصلاحيات'], ['other', '🧩 أخرى']];
 var KSW_DB_ = [
+  ['bm_pc_only', 'other', '922', 'تنفيذ كل مهام البنوك من جهاز المكتب فقط', 'موقوف ⇒ إذا كان الجهاز غير متصل تُرسل المهام إلى السحابة، والبنك يرفض الاتصال منها حالياً'],
+  ['bm_done_tg', 'other', '923', 'رسالة تليجرام عند نجاح مزامنة بنك طلبها مستخدم', 'موقوف ⇒ يصل تليجرام عند الفشل أو تغيّر الرصيد فقط'],
+  ['bm_stmt_fast', 'other', '923', 'فحص كشف الحساب المطلوب تلقائياً بعد 6 دقائق ثم تنزيله', 'موقوف ⇒ المتابعة القديمة (بعد 8 دقائق ثم 45 دقيقة)'],
+  ['no_peak', 'perf', '922', 'إلغاء قاعدة وقت الذروة (1–5 عصراً)', 'موقوف ⇒ تعود المهام الثقيلة التلقائية إلى الانتظار حتى الخامسة عصراً'],
   ['kv_drop2', 'google', '899', 'عدم إيقاظ Apps Script من أجل خصائص داخلية لا يستخدمها', 'موقوف ⇒ تُرسل بصمة البيانات المساعدة وآخر محادثة تليجرام إلى Apps Script كما كان'],
   ['snaprow_pg', 'google', '899', 'نسخ الدفعات قبل التعديل والحذف في قاعدة البيانات', 'موقوف ⇒ تُحفظ النسخ وتُقرأ من ملف جوجل الرئيسي القديم'],
   ['glcat_pg', 'google', '899', 'قيد الإعاشة التلقائي من محرك قاعدة البيانات وحده', 'موقوف ⇒ يُطلب من Apps Script أيضاً بعد كل حفظ اتفاقية'],

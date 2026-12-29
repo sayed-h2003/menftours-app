@@ -123,10 +123,11 @@ public sealed class FilesTests : IDisposable
         _c.F.Clear(); await f.RunAsync(false); Assert.Equal(FileMirror.Found.File, f.Find("gl-att", "b").st);   // قايمة فاضية = عطل، ما نمسحش
     }
     [Fact]
-    public async Task CapSpacePeakAndCircuit()
+    public async Task CapSpaceAndCircuit()
     {
         for (int i = 0; i < 14; i++) _c.Put("gl-att/" + i.ToString("00"), Pdf(1 << 20, (byte)i)); _cfg.FilesMaxMb = 2; using var f = New(); Assert.Equal("cap", await f.RunAsync(true)); Assert.Equal(2, _c.Gets.Count);
-        _cfg.FilesMaxMb = 4096; Assert.Equal("peak", await f.RunAsync(false, default, new DateTime(2026, 12, 28, 14, 0, 0))); Assert.Equal(12, _c.Gets.Count); Assert.Equal("", await f.RunAsync(false, default, new DateTime(2026, 12, 28, 20, 0, 0))); Assert.Equal(14, J(f.Status()).GetProperty("have").GetInt32());
+        _cfg.FilesMaxMb = 4096; Assert.Equal("", await f.RunAsync(false, default, new DateTime(2026, 12, 28, 14, 0, 0)));   // (0.4.6) من غير حد وقت الذروة
+         Assert.Equal(14, J(f.Status()).GetProperty("have").GetInt32());
         _c.Put("gl-att/z", Pdf(100)); f.FreeBytes = () => 10; Assert.Equal("space", await f.RunAsync(true)); Assert.Equal(14, _c.Gets.Count); f.FreeBytes = null;
         for (int i = 0; i < 40; i++) _c.Put("bk-att/" + i, Pdf(100)); _c.Mf = _ => new HttpResponseMessage(HttpStatusCode.BadGateway) { Content = new StringContent("x") }; Assert.Equal("net", await f.RunAsync(true)); Assert.InRange(_c.Gets.Count - 14, FileMirror.MaxStreak, FileMirror.MaxStreak + FileMirror.Parallel);
     }

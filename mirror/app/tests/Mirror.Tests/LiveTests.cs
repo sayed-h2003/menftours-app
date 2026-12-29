@@ -83,10 +83,10 @@ public class LiveTests
         Assert.Equal("ok", rd.St); Assert.Equal(new[] { "lv_a" }, LiveSync.Deferred); Assert.Equal("ok", await S(Local!, "select v from lv_page where id = 70000")); Assert.Equal("0", await S(Local!, "select count(*) from lv_a where id = 9201"));
         _slowT = ""; LiveSync.ClearDeferred(); await Sync().LiveAsync(() => { }); Assert.True(await Same(), string.Join("\n", _log));
 
-        // (I2) أول دورة بعد الليلي ما تشتغلش 1–5 العصر، وبعد ما تكمل مرة اللي بعدها عادي
+        // (0.4.6) قاعدة الذروة اتلغت (المالك 29/12): أول دورة بعد الليلي بتشتغل في أي وقت · وفحص التطابق ما يرجعش لنسخة الليل طول ما التحديث المستمر شغال
         var ls = new LiveSync(Local!, new MirrorConfig().ExcludeTables, _log.Add); Task<JsonDocument> Call(string fn, object x) { using var d = JsonDocument.Parse(JsonSerializer.Serialize(x)); return Task.FromResult(JsonDocument.Parse(Rpc(fn, d.RootElement))); } var pk = new DateTime(2026, 12, 24, 14, 0, 0);
         Assert.NotEqual("wait", (await ls.RunAsync(Call, nowCairo: pk)).St); await X(Local!, "create table if not exists lv_keep as select * from mirror.state; delete from mirror.state where k like 'live:%'");
-        Assert.Equal("wait", (await ls.RunAsync(Call, nowCairo: pk)).St); Assert.NotEqual("wait", (await ls.RunAsync(Call, nowCairo: pk.AddHours(3))).St); Assert.NotEqual("wait", (await ls.RunAsync(Call, nowCairo: pk)).St); await X(Local!, "drop table lv_keep");
+        Assert.NotEqual("wait", (await ls.RunAsync(Call, nowCairo: pk)).St); await X(Local!, "drop table lv_keep");
 
         // (I4) عدّاد السقف محفوظ
         var pa = new LivePace(new MirrorConfig { LiveRefresh = true, LiveDailyMb = 1 }); pa.Due(pk); pa.Done(pk, true, 2_000_000); await pa.SaveAsync(Local!); var pb = new LivePace(new MirrorConfig { LiveRefresh = true, LiveDailyMb = 1 }); await pb.LoadAsync(Local!); Assert.True(pb.Due(pk.AddMinutes(1))); Assert.True(pb.Capped); Assert.Equal(2_000_000, pb.BytesToday); pb.Due(pk.AddDays(1)); Assert.False(pb.Capped);

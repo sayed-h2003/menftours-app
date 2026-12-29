@@ -3,7 +3,7 @@
 //   التخزين: <base>\data\files\<مخزن>\<xx>\<md5(مخزن/مسار)>-<md5(البصمة)[8]>.bin — الاسم الأصلي ما بيدخلش في مسار الملف أبداً (حروف ممنوعة/أسماء طويلة/.. ⇒ مستحيلة)، والملف ما بيتعدّلش بعد كتابته
 //     (نسخة جديدة = اسم جديد) ⇒ الاستئناف مجاني (الموجود بحجمه الصح بيتعدّى) والنسخة الاحتياطية بتنسخ الجديد بس. كتابة ذرّية: .part ثم تبديل الاسم بعد مطابقة الحجم والبصمة.
 //   الفهرس: data\files\index.json (المسارات والأحجام وشرط قراءة المخزن) — لو ضاع بيتجاب تاني من غير تنزيل الملفات من جديد. اللي اختفى من السحابة: ما بيتفتحش، وبيتمسح من الجهاز بعد 30 يوم.
-//   الإيقاع: بعد كل مزامنة + كل ساعة ({same} غالباً) + زر المدير · 3 ملفات مع بعض · وقت الذروة (1–5 العصر) 10 ميجا بالكتير للتلقائي · سقف مساحة + حد أدنى فاضي على القرص
+//   الإيقاع: بعد كل مزامنة + كل ساعة ({same} غالباً) + زر المدير · 3 ملفات مع بعض · سقف مساحة + حد أدنى فاضي على القرص
 //   الصلاحية محلياً (FileAccess): شرط storage.objects الحي نفسه (جاي مع القايمة) بيتقيّم على القاعدة المحلية بدور authenticated ورمز المستخدم · msg_att_get_ok / bm_rcpt_get_ok / einv_att_ok عبر PostgREST المحلي
 //     — أي خطأ أو شك ⇒ رفض. السحابة قبل 895 أو من غير mf (404/PGRST202) ⇒ سطر واحد في السجل والبوابة زي ما كانت بالظبط. الإيقاف: الإعداد «المرفقات» أو p2.mirror_files (بيوقف التنزيل بس).
 using System.Net;
@@ -19,7 +19,7 @@ namespace Mirror;
 public sealed class FileMirror : IDisposable
 {
     public static readonly string[] Buckets = { "bk-att", "gl-att", "bm-rcpt", "msg-att", "einv-att", "logos" };   // = 895
-    public const int Parallel = 3, KeepGoneDays = 30, MaxStreak = 5, MaxMoved = 3, PeakMb = 10; public const long MaxFile = 64L << 20;
+    public const int Parallel = 3, KeepGoneDays = 30, MaxStreak = 5, MaxMoved = 3; public const long MaxFile = 64L << 20;
     public static readonly TimeSpan Every = TimeSpan.FromMinutes(60), Retry = TimeSpan.FromMinutes(10), AbsentWait = TimeSpan.FromHours(6), OffWait = TimeSpan.FromMinutes(30);
     public sealed class Entry { public string B { get; set; } = ""; public string P { get; set; } = ""; public long N { get; set; } public string V { get; set; } = ""; public long T { get; set; } public DateTime? Gone { get; set; } }
     public sealed class Index { public string H { get; set; } = ""; public string Pol { get; set; } = ""; public string[] Pub { get; set; } = Array.Empty<string>(); public string[] Bk { get; set; } = Array.Empty<string>(); public DateTime At { get; set; } public bool? Md5 { get; set; } public List<Entry> F { get; set; } = new(); }
@@ -72,7 +72,7 @@ public sealed class FileMirror : IDisposable
         return S("have") + " من " + S("total") + " · " + S("mb") + " م.ب" + (r.GetProperty("missing").GetInt32() > 0 ? " · الناقص " + S("missing") : "") + (S("at").Length > 0 ? " · آخر تحديث " + S("at") : "") + (S("whyText").Length > 0 ? " · " + S("whyText") : "") + (r.GetProperty("limited").GetBoolean() ? " · " + LimitedMsg : "");
     }
     public const string LimitedMsg = "إيصالات البنك ومرفقات الرسائل تتطلب أن يكون مستخدم المزامنة مديراً";
-    static string WhyText(string w) => w switch { "" => "", "absent" => "ميزة المرفقات غير متاحة على السحابة بعد", "switch-off" => "موقوفة من مفاتيح السحابة", "auth" => "تعذّر دخول مستخدم المزامنة", "space" => "المساحة الخالية على القرص غير كافية", "cap" => "بلغت المرفقات الحد الأقصى للمساحة", "peak" => "يُستكمل التنزيل بعد وقت الذروة", "net" => "تعذّر الاتصال — تُعاد المحاولة تلقائياً", "moved" => "كانت المرفقات تتغيّر أثناء القراءة — تُعاد المحاولة في الدورة التالية", "partial" => "تعذّر تنزيل بعض الملفات — تُعاد المحاولة تلقائياً", _ => w };
+    static string WhyText(string w) => w switch { "" => "", "absent" => "ميزة المرفقات غير متاحة على السحابة بعد", "switch-off" => "موقوفة من مفاتيح السحابة", "auth" => "تعذّر دخول مستخدم المزامنة", "space" => "المساحة الخالية على القرص غير كافية", "cap" => "بلغت المرفقات الحد الأقصى للمساحة", "net" => "تعذّر الاتصال — تُعاد المحاولة تلقائياً", "moved" => "كانت المرفقات تتغيّر أثناء القراءة — تُعاد المحاولة في الدورة التالية", "partial" => "تعذّر تنزيل بعض الملفات — تُعاد المحاولة تلقائياً", _ => w };
 
     // ── الجدولة ──
     public void Start() { _loop ??= Task.Run(LoopAsync); }
@@ -91,7 +91,7 @@ public sealed class FileMirror : IDisposable
         if (!Ready(out _)) return false; var s = _st().LastSync; if (s != _seenSync && _why is not ("absent" or "switch-off" or "auth")) return true;   // خلصت مزامنة جديدة
         return utc >= _next;
     }
-    /// <summary>زر المدير: يبدأ في الخلفية (بيتخطى الانتظار وحد الذروة).</summary>
+    /// <summary>زر المدير: يبدأ في الخلفية (بيتخطى الانتظار).</summary>
     public (bool ok, string msg) Kick()
     {
         if (!_cfg.FilesSync) return (false, "تنزيل المرفقات موقوف — فعّله من الإعدادات أولاً."); if (_running) return (true, "تنزيل المرفقات جارٍ بالفعل.");
@@ -131,8 +131,8 @@ public sealed class FileMirror : IDisposable
 
             List<Entry> todo; long have; lock (_lk) { foreach (var e in _ix.F) if (e.Gone == null && Ok(PathOf(e), e.N)) _have.Add(Key(e.B, e.P)); else _have.Remove(Key(e.B, e.P));   // اللي رجع من نسخة / اتمسح بإيد حد
                 todo = _ix.F.Where(e => e.Gone == null && !_have.Contains(Key(e.B, e.P))).OrderByDescending(e => e.T).ToList(); have = _ix.F.Where(e => _have.Contains(Key(e.B, e.P))).Sum(e => e.N); }
-            var why = ""; long cap = _cfg.FilesMaxMb * 1048576L, peak = !manual && LiveSync.Peak(nowCairo ?? Scheduler.NowCairo()) ? PeakMb * 1048576L : long.MaxValue; var pick = new List<Entry>(); long sum = 0;
-            foreach (var e in todo) { if (e.N > MaxFile || !manual && Tried(e, false) >= MaxTries) { _failed++; continue; } if (have + sum + e.N > cap) { why = "cap"; continue; } if (sum + e.N > peak) { why = "peak"; break; } sum += e.N; pick.Add(e); }
+            var why = ""; long cap = _cfg.FilesMaxMb * 1048576L; var pick = new List<Entry>(); long sum = 0;
+            foreach (var e in todo) { if (e.N > MaxFile || !manual && Tried(e, false) >= MaxTries) { _failed++; continue; } if (have + sum + e.N > cap) { why = "cap"; continue; } sum += e.N; pick.Add(e); }
             _todoRun = pick.Count; int streak = 0; string stop = "";
             using (var inner = CancellationTokenSource.CreateLinkedTokenSource(ct))
                 try
@@ -154,7 +154,7 @@ public sealed class FileMirror : IDisposable
             if (stop == "absent") return Absent("دالة msgf على السحابة من غير عملية المرفقات (mf)");
             if (stop.Length > 0) return Stop(stop, stop == "space" ? Every : Retry, stop == "space" ? "المساحة الفاضية على القرص أقل من الحد (" + _cfg.FilesMinFreeMb + " ميجا)" : null);
             if (why.Length == 0 && _failed > 0) why = "partial";
-            return Stop(why, why is "partial" or "peak" ? Retry * 3 : Every, null);
+            return Stop(why, why is "partial" ? Retry * 3 : Every, null);
         }
         finally { _running = false; _run.Release(); }
     }
