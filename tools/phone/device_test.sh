@@ -12,6 +12,7 @@ export PW_NO_LOCAL=1 XLSX_MODULE=/tmp/x/node_modules/xlsx PW_MODULE=/tmp/x/node_
 [ "$PART" = msg ] && { NODE_OPTIONS= node tools/phone/msg_test.mjs; rc=$?; echo "rc=$rc"; exit $rc; }
 [ "$PART" = recv ] && { NODE_OPTIONS= node tools/phone/recv_test.mjs; rc=$?; echo "rc=$rc"; [ $rc = 0 ] || adb logcat -d -s SMPhone:* AndroidRuntime:E | tail -30 | cut -c1-250; exit $rc; }
 [ "$PART" = bank ] && { NODE_OPTIONS= node tools/phone/bank_test.mjs; rc=$?; echo "rc=$rc"; [ $rc = 0 ] || adb logcat -d -s SMPhone:* AndroidRuntime:E AutofillManagerService:* | tail -40 | cut -c1-250; exit $rc; }
+[ "$PART" = read ] && { NODE_OPTIONS= node tools/phone/read_test.mjs; rc=$?; echo "rc=$rc"; [ $rc = 0 ] || adb logcat -d -s SMPhone:* AndroidRuntime:E AccessibilityManagerService:* | tail -40 | cut -c1-250; exit $rc; }
 [ "$PART" = nav ] && { NODE_OPTIONS= node tools/phone/nav_test.mjs; rc=$?; echo "rc=$rc"; [ $rc = 0 ] || adb logcat -d -s SMPhone:* AndroidRuntime:E | tail -30 | cut -c1-250; exit $rc; }
 [ "$PART" = dbg ] && { export BM_PWDBG=1; TF_ONLY='مالقاش الحساب|تجربة جافة — داخل بنك مصر \(IBM\)' timeout 900 node tools/bm/transfer_dryrun.mjs | grep -E "^▶ 🧪|✖" | cut -c1-300; adb logcat -d -v time -s SMPHOST:* | grep -v "relay >" | grep '"ev":"out"' | cut -c1-14,40-330 | sed -n '/dry open/,$p' | head -400; exit 1; }
 case "$PART" in off*) adb shell input keyevent 223; adb shell dumpsys power | grep -m1 mWakefulness=; PART=${PART#off} ;; esac   # الشاشة مقفولة طول الاختبار
