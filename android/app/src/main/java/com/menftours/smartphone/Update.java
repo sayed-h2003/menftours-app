@@ -32,10 +32,10 @@ public class Update extends JobService {
   }
   /** التثبيت لو الوقت مناسب (على الخيط الرئيسي) */
   static void put(Context c) {
-    JSONObject m = avail; if (!ready || busy || m == null || !can(c, m) || Job.running() || MzKeep.up) return;
+    JSONObject m = avail; Log.i("SMPhone", "upd put r=" + ready + " b=" + busy + " f=" + front + " t=" + touched); if (!ready || busy || m == null || !can(c, m) || Job.running() || MzKeep.up) return;
     if (front > 0 && touched) { if (!told) { told = true; toast(c, "نزل تحديث التطبيق وسيُثبَّت تلقائياً بعد أن تنتهي وتخرج"); } return; }
     if (front > 0) toast(c, "جارٍ تثبيت تحديث التطبيق — افتحه من جديد بعد لحظات"); busy = true; tried(c, m); dev(c).edit().putBoolean("autodone", true).commit(); Context x = c.getApplicationContext();
-    new Thread(() -> { try { install(x, true); } catch (Exception e) { Log.w("SMPhone", "upd " + e); } UI.post(() -> busy = false); }).start();
+    new Thread(() -> { try { install(x, true); UI.postDelayed(() -> busy = false, 120_000L); } catch (Exception e) { Log.w("SMPhone", "upd " + e); busy = false; } }).start();   // التثبيت شغال ⇒ محاولة تانية ما تلغيهوش
   }
   static boolean told;
   static void seen(boolean in, Context c) {
@@ -108,7 +108,7 @@ public class Update extends JobService {
   /** رد مثبّت أندرويد: محتاج ضغطة «تثبيت» من المستخدم، أو فشل بسببه */
   public static class Result extends BroadcastReceiver { @Override public void onReceive(Context c, Intent i) { status(c, i); } }   // مش مفتوح لأي تطبيق تاني (exported=false)
   static void status(Context a, Intent i) {
-    int s = i.getIntExtra(PackageInstaller.EXTRA_STATUS, -99);
+    int s = i.getIntExtra(PackageInstaller.EXTRA_STATUS, -99); busy = false; Log.i("SMPhone", "upd st " + s);
     if (s == PackageInstaller.STATUS_PENDING_USER_ACTION) { Intent k = i.getParcelableExtra(Intent.EXTRA_INTENT); if (k != null && front > 0) a.startActivity(k.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); else if (avail != null) note(a, avail); }   // موبايل قديم أو أندرويد طلب موافقة والتطبيق مقفول ⇒ إشعار
     else if (s != PackageInstaller.STATUS_SUCCESS) { asked = 0; if (s != PackageInstaller.STATUS_FAILURE_ABORTED && s != -99) toast(a, s == PackageInstaller.STATUS_FAILURE_CONFLICT || s == PackageInstaller.STATUS_FAILURE_INCOMPATIBLE ? "النسخة الجديدة بتوقيع مختلف — احذف التطبيق وثبّته من صفحة التحميل" : "لم يكتمل تثبيت التحديث (" + s + ")"); }
   }

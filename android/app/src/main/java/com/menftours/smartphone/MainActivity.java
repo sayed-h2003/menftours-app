@@ -47,7 +47,7 @@ public class MainActivity extends Activity {
       // مهلة ثانية ونص: ملف بيتطبع على طول ⇒ نافذة الطباعة بس، من غير القارئ
       new Handler(Looper.getMainLooper()).postDelayed(() -> { if (isDestroyed()) return; w.evaluateJavascript("window.__smpPdfAt?window.__smpPdfAt(" + JSONObject.quote(u) + "):'n'", r -> { if ("\"h\"".equals(r)) return; pdfView = "\"v\"".equals(r); download(u, ua, cd, mt, len); }); }, 1500);   // إطار طباعة مخفي ⇒ ولا حاجة · معاينة ظاهرة ⇒ قارئ PDF
     });
-    if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
+    if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED) requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
     if (b == null || w.restoreState(b) == null) w.loadUrl(BuildConfig.HOME);
     try { Update.schedule(this); } catch (Exception e) { android.util.Log.w("SMPhone", "sched " + e); }
     try { Agent.plan(this); } catch (Exception e) { android.util.Log.w("SMPhone", "agent " + e); } if (b == null) opened(getIntent());   // الفحص في الخلفية ما يوقفش البرنامج
@@ -61,7 +61,9 @@ public class MainActivity extends Activity {
   JSONObject open(JSONObject o) throws JSONException { if (nx != null) for (String x : new String[]{"nk", "nt", "nr"}) { String v = nx.getStringExtra(x); if (v != null && !v.isEmpty()) o.put(x, v.length() > 400 ? v.substring(0, 400) : v); } return o; }
   void agent(JavaScriptReplyProxy rp) throws JSONException { rp.postMessage(new JSONObject().put("ev", "agent").put("st", Agent.state(this)).toString()); }
   @Override protected void onResume() { super.onResume(); Update.check(this); }
-  @Override public void onUserInteraction() { super.onUserInteraction(); Update.touched = true; }
+  /** لمسة أو زرار حقيقي بس = المستخدم بيشتغل (onUserInteraction بيتنادى كمان مع طلب الأذونات عند الفتح) */
+  @Override public boolean dispatchTouchEvent(android.view.MotionEvent e) { Update.touched = true; return super.dispatchTouchEvent(e); }
+  @Override public boolean dispatchKeyEvent(android.view.KeyEvent e) { if (e.getKeyCode() != android.view.KeyEvent.KEYCODE_BACK) Update.touched = true; return super.dispatchKeyEvent(e); }
   @Override protected void onSaveInstanceState(Bundle b) { super.onSaveInstanceState(b); w.saveState(b); }
   @Override protected void onDestroy() { for (WebView x : new ArrayList<>(pops)) x.destroy(); pops.clear(); w.destroy(); super.onDestroy(); }
   @Override public void onBackPressed() { if (w.canGoBack()) w.goBack(); else moveTaskToBack(true); }
