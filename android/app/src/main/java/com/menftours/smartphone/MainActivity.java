@@ -63,6 +63,7 @@ public class MainActivity extends Activity {
 
   boolean outside(Uri u, boolean main) {
     String s = u.getScheme(); if (!main || u.toString().startsWith(origin() + "/") || "about".equals(s) || "blob".equals(s) || "data".equals(s)) return false;
+    if (Masar.mine(u) && Masar.has(this)) { Masar.open(this, u.toString()); return true; }   // طباعة التأشيرات من البرنامج ⇒ شاشة مسار جوه التطبيق
     try { if ("https".equals(s) || "http".equals(s) || "tel".equals(s) || "mailto".equals(s) || "whatsapp".equals(s)) startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (Exception e) { toast("مفيش تطبيق يفتح الرابط ده"); }
     return true;
   }
@@ -74,16 +75,18 @@ public class MainActivity extends Activity {
     try { DownloadManager.Request r = new DownloadManager.Request(Uri.parse(url)); r.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED); r.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, URLUtil.guessFileName(url, cd, mime)); ((DownloadManager) getSystemService(DOWNLOAD_SERVICE)).enqueue(r); toast("بينزّل…"); }
     catch (Exception e) { outside(Uri.parse(url), true); }
   }
-  void save(String name, String mime, String b64) {
+  void save(String name, String mime, String b64) { store(this, name, mime, b64, view); view = false; }
+  static void store(Activity a, String name, String mime, String b64, boolean view) {
     try {
-      if (Build.VERSION.SDK_INT < 29) { toast("التنزيل محتاج أندرويد 10 أو أحدث"); return; }
+      if (Build.VERSION.SDK_INT < 29) { toast(a, "التنزيل محتاج أندرويد 10 أو أحدث"); return; }
       String m = mime == null || mime.isEmpty() ? "application/octet-stream" : mime.split(";")[0], n = name.replaceAll("[\\\\/:*?\"<>|]", "_"); if (n.isEmpty()) { String x = MimeTypeMap.getSingleton().getExtensionFromMimeType(m); n = "SmartManager_" + System.currentTimeMillis() + (x == null ? "" : "." + x); }
       ContentValues c = new ContentValues(); c.put(MediaStore.Downloads.DISPLAY_NAME, n); c.put(MediaStore.Downloads.MIME_TYPE, m);
-      Uri u = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, c);
-      try (OutputStream o = getContentResolver().openOutputStream(u)) { o.write(Base64.decode(b64, Base64.DEFAULT)); }
-      toast("اتحفظ في التنزيلات: " + n); if (view) try { startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(u, m).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)); } catch (ActivityNotFoundException e) { /* مفيش برنامج يفتحه */ } view = false;
-    } catch (Exception e) { toast("تعذّر حفظ الملف"); }
+      Uri u = a.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, c);
+      try (OutputStream o = a.getContentResolver().openOutputStream(u)) { o.write(Base64.decode(b64, Base64.DEFAULT)); }
+      toast(a, "تم الحفظ في التنزيلات: " + n); if (view) try { a.startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(u, m).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)); } catch (ActivityNotFoundException e) { /* مفيش برنامج يفتحه */ }
+    } catch (Exception e) { toast(a, "تعذّر حفظ الملف"); }
   }
+  static void toast(Activity a, String t) { Toast.makeText(a, t, Toast.LENGTH_LONG).show(); }
   void toast(String t) { Toast.makeText(this, t, Toast.LENGTH_LONG).show(); }
   @Override protected void onActivityResult(int q, int r, Intent d) {
     if (q != 7 || pick == null) return; Uri[] o = null;
@@ -95,11 +98,15 @@ public class MainActivity extends Activity {
   void onMsg(String t, JavaScriptReplyProxy rp) {
     try {
       JSONObject m = new JSONObject(t); String a = m.optString("a");
-      if (a.equals("hello")) { page = rp; rp.postMessage(open(new JSONObject().put("ev", "hello").put("w", Job.worker(this)).put("ver", BuildConfig.VERSION_NAME).put("model", Build.MODEL).put("agent", Agent.state(this)).put("open", nid)).toString()); if (BuildConfig.DEBUG && !nid.isEmpty()) android.util.Log.i("SMPhone", "open via hello " + nid); nid = ""; }
+      if (a.equals("hello")) { page = rp; rp.postMessage(open(new JSONObject().put("ev", "hello").put("w", Job.worker(this)).put("ver", BuildConfig.VERSION_NAME).put("model", Build.MODEL).put("agent", Agent.state(this)).put("masar", Masar.has(this)).put("open", nid)).toString()); if (BuildConfig.DEBUG && !nid.isEmpty()) android.util.Log.i("SMPhone", "open via hello " + nid); nid = ""; }
       else if (a.equals("run")) { page = rp; JSONObject j = m.getJSONObject("job"); String bad = Job.check(j); if (bad != null) { if (!bad.equals("url")) Job.fail(j, bad); rp.postMessage(new JSONObject().put("ev", "refused").put("why", bad).toString()); return; } Job.start(this, j, recv); }
       else if (a.equals("stop")) startService(new Intent(this, BankService.class).setAction("stop"));
       else if (a.equals("save")) save(m.optString("name"), m.optString("mime"), m.getString("data"));
       else if (a.equals("agent")) { page = rp; if (m.has("on")) Agent.set(this, m); agent(rp); }   // إعدادات الإشعارات/الاحتياطي (المفتاح بيتكتب هنا وما بيرجعش للصفحة أبداً)
+      else if (a.equals("masar")) {   // {core, sb, key?, go:رابط} تجهيز وفتح · {off:true} مسح
+        if (m.optBoolean("off")) { Masar.clear(this); rp.postMessage("{\"ev\":\"masar\",\"ok\":true,\"has\":false}"); return; }
+        boolean ok = Masar.set(this, m); if (ok) Masar.open(this, m.optString("go")); rp.postMessage(new JSONObject().put("ev", "masar").put("ok", ok).put("has", Masar.has(this)).toString());
+      }
       else if (a.equals("notify")) Agent.show(this, m.optString("id"), m.optString("k"), m.optString("t"));
       else if (a.equals("batt")) { if (!Agent.free(this)) startActivity(new Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName()))); }
       else if (a.equals("ntfset")) startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName()));

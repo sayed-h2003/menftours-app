@@ -18,6 +18,7 @@
     <activity android:name=".About" android:label="@string/about" android:exported="true">
       <intent-filter><action android:name="android.intent.action.APPLICATION_PREFERENCES"/><category android:name="android.intent.category.DEFAULT"/></intent-filter>
     </activity>
+    <activity android:name=".Masar" android:label="@string/masar" android:exported="false" android:launchMode="singleTask" android:taskAffinity="com.menftours.smartphone.masar" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode|density|fontScale"/>
     <receiver android:name=".Update$Result" android:exported="false"/>
     <service android:name=".Update" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE"/>
     <service android:name=".BankService" android:exported="false" android:process=":bank" android:foregroundServiceType="dataSync"/>

@@ -1,0 +1,106 @@
+package com.menftours.smartphone;
+
+import android.app.Activity; import android.app.DownloadManager; import android.content.*; import android.net.Uri; import android.os.*; import android.util.Log; import android.view.*; import android.webkit.*; import android.widget.*;
+import androidx.webkit.*;
+import org.json.*; import java.io.*; import java.net.*; import java.util.*; import java.util.concurrent.*;
+
+/** شاشة مسار ومنصة التأشيرات جوه التطبيق (0.1.5): نفس «سكربت الموظفين» من غير متصفح ولا Tampermonkey. المستخدم بيدخل بنفسه، والمزامنة شغالة والشاشة مفتوحة بس.
+ *  السكربت جاي من البرنامج (موقعه بس)، والمفتاح بيتخزّن هنا وما بيوصلش لصفحة مسار: بيتبدّل وقت الطلب، ولدوال مسار/التأشيرات بس. */
+public class Masar extends Activity {
+  static final String MZ = "masar.nusuk.sa", VS = "visa.mofa.gov.sa"; static final Set<String> ORG = new HashSet<>(Arrays.asList("https://" + MZ, "https://" + VS));
+  static final ExecutorService EX = Executors.newFixedThreadPool(4); static final Object LK = new Object();
+  WebView w; TextView t; ValueCallback<Uri[]> pick;
+
+  static SharedPreferences p(Context c) { return c.getSharedPreferences("masar", 0); }
+  static boolean has(Context c) { return p(c).getString("key", "").matches("[a-f0-9]{64}") && core(c).exists(); }
+  static File core(Context c) { return new File(c.getFilesDir(), "mz_core.js"); }
+  static File gm(Context c) { File d = new File(c.getFilesDir(), "mz_gm"); d.mkdirs(); return d; }
+  static boolean sbOk(String u) { return u.matches("https://[a-z0-9]{8,40}\\.supabase\\.co") || BuildConfig.DEBUG && u.startsWith("http://127.0.0.1:"); }
+  /** من البرنامج بس: {core, sb, key?} */
+  static boolean set(Context c, JSONObject m) throws Exception {
+    String s = m.optString("core"), sb = m.optString("sb"), k = m.optString("key"); if (!sbOk(sb) || s.length() < 20000 || s.length() > 900000 || !s.contains("// @namespace    smart-manager-masar")) return false;
+    synchronized (LK) { write(core(c), s); } SharedPreferences.Editor e = p(c).edit().putString("sb", sb); if (k.matches("[a-f0-9]{64}")) e.putString("key", k); e.apply(); return has(c);
+  }
+  static void clear(Context c) { synchronized (LK) { p(c).edit().clear().apply(); core(c).delete(); File[] f = gm(c).listFiles(); if (f != null) for (File x : f) x.delete(); } }
+  static boolean mine(Uri u) { return "https".equals(u.getScheme()) && (MZ.equals(u.getHost()) || VS.equals(u.getHost())); }
+  static void open(Context c, String url) { c.startActivity(new Intent(c, Masar.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).setData(Uri.parse(url))); }
+
+  @Override protected void onCreate(Bundle b) {
+    super.onCreate(b); getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); float d = getResources().getDisplayMetrics().density;
+    LinearLayout l = new LinearLayout(this), h = new LinearLayout(this); l.setOrientation(LinearLayout.VERTICAL); h.setLayoutDirection(View.LAYOUT_DIRECTION_RTL); h.setBackgroundColor(0xff0f3d3e); h.setGravity(Gravity.CENTER_VERTICAL);
+    btn(h, "مسار", v -> w.loadUrl("https://" + MZ + "/")); btn(h, "التأشيرات", v -> w.loadUrl("https://" + VS + "/visaservices/searchvisa")); btn(h, "تحديث", v -> w.reload()); btn(h, "العرض", v -> { p(this).edit().putBoolean("wide", !wide()).apply(); w.reload(); });
+    t = new TextView(this); t.setTextColor(0xffcbd5e1); t.setTextSize(11); t.setSingleLine(true); t.setGravity(Gravity.CENTER); h.addView(t, new LinearLayout.LayoutParams(0, -2, 1)); btn(h, "البرنامج", v -> startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)));
+    l.addView(h, new LinearLayout.LayoutParams(-1, (int) (44 * d))); w = new WebView(this); l.addView(w, new LinearLayout.LayoutParams(-1, 0, 1)); setContentView(l);
+    WebSettings s = w.getSettings(); s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true); s.setUseWideViewPort(true); s.setLoadWithOverviewMode(true); s.setBuiltInZoomControls(true); s.setDisplayZoomControls(false); s.setAllowFileAccess(false); s.setAllowContentAccess(false);
+    if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) { toast("حدّث «Android System WebView» من متجر جوجل ثم أعد المحاولة"); finish(); return; }
+    WebViewCompat.addWebMessageListener(w, "SMMasar", ORG, (v, m, src, main, rp) -> { if (main && ORG.contains(src.getScheme() + "://" + src.getAuthority())) onMsg(m.getData(), rp); });
+    w.setWebViewClient(new WebViewClient() {
+      @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+        Uri u = r.getUrl(); String z = u.getScheme(), o = String.valueOf(u.getHost()); if (!r.isForMainFrame() || "about".equals(z) || "blob".equals(z) || "https".equals(z) && o.endsWith(".sa")) return false;
+        try { if ("https".equals(z) || "http".equals(z) || "tel".equals(z) || "mailto".equals(z)) startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (Exception e) { /* مفيش تطبيق */ } return true;
+      }
+      @Override public void onPageFinished(WebView v, String u) { t.setText(String.valueOf(Uri.parse(u).getHost())); if (mine(Uri.parse(u))) inject(Uri.parse(u).getHost()); }
+      @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) { return BuildConfig.DEBUG ? fake(r) : null; }
+      @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail g) { recreate(); return true; }
+    });
+    w.setWebChromeClient(new WebChromeClient() {
+      @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams q) { if (pick != null) pick.onReceiveValue(null); pick = cb; try { Intent i = q.createIntent(); if (q.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true); startActivityForResult(i, 7); } catch (Exception e) { pick = null; return false; } return true; }
+      @Override public void onPermissionRequest(PermissionRequest r) { r.deny(); }
+    });
+    w.setDownloadListener((u, ua, cd, mt, len) -> { if (!u.startsWith("https:")) return; try { DownloadManager.Request r = new DownloadManager.Request(Uri.parse(u)); String k = android.webkit.CookieManager.getInstance().getCookie(u); if (k != null) r.addRequestHeader("Cookie", k); r.addRequestHeader("User-Agent", ua); r.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED); r.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, URLUtil.guessFileName(u, cd, mt)); ((DownloadManager) getSystemService(DOWNLOAD_SERVICE)).enqueue(r); toast("جارٍ التنزيل…"); } catch (Exception e) { toast("تعذّر التنزيل"); } });
+    if (b == null || w.restoreState(b) == null) go(getIntent());
+  }
+  void btn(LinearLayout h, String s, View.OnClickListener c) { TextView v = new TextView(this); float d = getResources().getDisplayMetrics().density; v.setText(s); v.setContentDescription(s); v.setTextColor(0xffffffff); v.setTextSize(13); v.setGravity(Gravity.CENTER); v.setPadding((int) (10 * d), 0, (int) (10 * d), 0); v.setOnClickListener(c); h.addView(v, new LinearLayout.LayoutParams(-2, -1)); }
+  void go(Intent i) { Uri u = i == null ? null : i.getData(); if (u != null && mine(u)) { if (w.getUrl() != null && MZ.equals(u.getHost()) && MZ.equals(Uri.parse(w.getUrl()).getHost()) && u.getPath() != null && u.getPath().length() < 2) return; w.loadUrl(u.toString()); if (w.getUrl() != null && u.getFragment() != null) w.postDelayed(() -> w.reload(), 300); } else w.loadUrl("https://" + MZ + "/"); }   // نفس الصفحة ورابط مهمة جديد (#smp) ⇒ لازم إعادة تحميل
+  @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); setIntent(i); go(i); }
+  @Override protected void onSaveInstanceState(Bundle b) { super.onSaveInstanceState(b); w.saveState(b); }
+  @Override protected void onDestroy() { w.destroy(); super.onDestroy(); }
+  @Override public void onBackPressed() { if (w.canGoBack()) w.goBack(); else moveTaskToBack(true); }
+  @Override protected void onActivityResult(int q, int r, Intent d) {
+    if (q != 7 || pick == null) return; Uri[] o = null; if (r == RESULT_OK && d != null) { if (d.getClipData() != null) { o = new Uri[d.getClipData().getItemCount()]; for (int i = 0; i < o.length; i++) o[i] = d.getClipData().getItemAt(i).getUri(); } else if (d.getData() != null) o = new Uri[]{d.getData()}; } pick.onReceiveValue(o); pick = null;
+  }
+  boolean wide() { return p(this).getBoolean("wide", true); }
+  void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); }
+
+  void inject(String host) {
+    if (wide()) w.evaluateJavascript("(function(){var m=document.querySelector('meta[name=viewport]');if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m)}m.content='width=1200'})()", null);
+    if (!has(this)) { t.setText("افتح «مسار» من البرنامج مرة واحدة لتشغيل المزامنة"); return; }
+    try {
+      StringBuilder j = new StringBuilder("(function(){if(window.__smMz||!window.SMMasar)return;Object.defineProperty(window,'__smMz',{value:1});(function(__ST,__SB){").append(read(getAssets().open("masarshim.js"))).append("\n");
+      if (VS.equals(host)) j.append(read(getAssets().open("html2canvas.min.js"))).append("\n;").append(read(getAssets().open("jspdf.umd.min.js"))).append("\n;");
+      synchronized (LK) { j.append(read(new FileInputStream(core(this)))).append("\n})(").append(store()).append(",").append(JSONObject.quote(p(this).getString("sb", ""))).append(")})()"); }
+      w.evaluateJavascript(j.toString(), null);
+    } catch (Exception e) { Log.w("SMPhone", "masar inject " + e.getClass().getSimpleName()); toast("تعذّر تشغيل المزامنة"); }
+  }
+  /** قيم GM_setValue: ملف لكل مفتاح (صفحات التأشيرات بتبقى كبيرة) */
+  String store() throws Exception { StringBuilder o = new StringBuilder("{"); File[] f = gm(this).listFiles(); if (f != null) for (File x : f) { if (o.length() > 1) o.append(","); o.append(JSONObject.quote(new String(android.util.Base64.decode(x.getName(), 11), "UTF-8"))).append(":").append(read(new FileInputStream(x)).replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")); } return o.append("}").toString(); }
+
+  void onMsg(String s, JavaScriptReplyProxy rp) {
+    try {
+      JSONObject m = new JSONObject(s); String a = m.optString("a");
+      if (a.equals("set")) { String k = m.getString("k"), v = m.getString("v"); if (k.length() > 60 || v.length() > 40_000_000 || !k.matches("smp?m?_?[A-Za-z0-9_.-]+")) return; new JSONTokener(v).nextValue(); File f = new File(gm(this), android.util.Base64.encodeToString(k.getBytes("UTF-8"), 11)); synchronized (LK) { if (v.equals("null") || v.equals("\"null\"")) f.delete(); else write(f, v); } }
+      else if (a.equals("save")) { MainActivity.store(this, m.optString("name"), m.optString("mime"), m.getString("data"), false); }
+      else if (a.equals("savefail")) toast("تعذّر حفظ الملف");
+      else if (a.equals("req")) { String key = p(this).getString("key", ""), sb = p(this).getString("sb", ""), u = m.getString("u"), id = m.getString("id"); boolean get = m.optString("m").equals("GET");
+        if (sb.isEmpty() || !u.startsWith(sb + "/") || !u.substring(sb.length()).matches(get ? "/functions/v1/mscript/[A-Za-z0-9._/-]+" : "/rest/v1/rpc/(masar|visa)_[a-z0-9_]+") || u.contains("..")) { rp.postMessage(new JSONObject().put("id", id).put("st", 403).put("t", "blocked").toString()); return; }
+        EX.execute(() -> { JSONObject o = req(u, get, m, key); try { o.put("id", id); } catch (JSONException e) { /* */ } boolean bad = o.optInt("st") >= 400 && o.optString("t").contains("42501") && o.optString("t").contains("مفتاح"); runOnUiThread(() -> { if (bad) t.setText("انتهى إذن المزامنة — افتح «مسار» من البرنامج"); try { rp.postMessage(o.toString()); } catch (Exception e) { /* الصفحة اتغيّرت */ } }); }); }
+    } catch (Exception e) { Log.w("SMPhone", "masar msg " + e.getClass().getSimpleName()); }
+  }
+  static JSONObject req(String u, boolean get, JSONObject m, String key) {
+    JSONObject o = new JSONObject();
+    try {
+      HttpURLConnection c = (HttpURLConnection) new URL(u).openConnection(); c.setInstanceFollowRedirects(false); c.setUseCaches(false); int to = Math.max(5000, Math.min(120000, m.optInt("to", 60000))); c.setConnectTimeout(20000); c.setReadTimeout(to);
+      JSONObject h = m.optJSONObject("h"); if (h != null) for (Iterator<String> i = h.keys(); i.hasNext(); ) { String k = i.next(); if (k.matches("(?i)content-type|apikey|authorization")) c.setRequestProperty(k, h.getString(k)); }
+      if (!get) { c.setRequestMethod("POST"); c.setDoOutput(true); try (OutputStream x = c.getOutputStream()) { x.write(m.optString("d").replace("\"st:PHONEKEY\"", "\"st:" + key + "\"").getBytes("UTF-8")); } }
+      int st = c.getResponseCode(); InputStream i = st < 400 ? c.getInputStream() : c.getErrorStream(); o.put("st", st).put("t", i == null ? "" : read(i).replace(key.isEmpty() ? "\0" : key, "PHONEKEY"));
+    } catch (Exception e) { try { o.put("st", 0).put("to", e instanceof SocketTimeoutException); } catch (JSONException x) { /* */ } }
+    return o;
+  }
+  static String read(InputStream i) throws IOException { try (InputStream z = i) { ByteArrayOutputStream o = new ByteArrayOutputStream(); byte[] b = new byte[16384]; for (int x; (x = z.read(b)) > 0; ) { o.write(b, 0, x); if (o.size() > 60_000_000) throw new IOException("size"); } return o.toString("UTF-8"); } }
+  static void write(File f, String s) throws IOException { File n = File.createTempFile("mz", ".tmp", f.getParentFile().getName().equals("mz_gm") ? f.getParentFile().getParentFile() : f.getParentFile()); try (OutputStream o = new FileOutputStream(n)) { o.write(s.getBytes("UTF-8")); } if (!n.renameTo(f)) throw new IOException("ren"); }
+  /** نسخة الاختبار بس: مسار وهمي من جهاز البناء */
+  static WebResourceResponse fake(WebResourceRequest r) {
+    Uri u = r.getUrl(); if (!mine(u)) return null;
+    try { HttpURLConnection c = (HttpURLConnection) new URL("http://127.0.0.1:8098/" + u.getHost() + u.getEncodedPath() + (u.getEncodedQuery() == null ? "" : "?" + u.getEncodedQuery())).openConnection(); return new WebResourceResponse(String.valueOf(c.getContentType()).split(";")[0], "utf-8", c.getInputStream()); } catch (Exception e) { return new WebResourceResponse("text/plain", "utf-8", 404, "nf", new HashMap<>(), new ByteArrayInputStream(new byte[0])); }
+  }
+}
