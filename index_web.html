@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V5.007  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V5.008  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -16958,7 +16958,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "5.007";
+var CLIENT_APP_VERSION = "5.008";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -63038,6 +63038,60 @@ function vzMasarVerBadge_(a) {   // (V4.776) نسخة السكربت عند كل
   var v = String(a.ver || ''), cur = v && parseFloat(v) >= parseFloat(VZ_MASAR_VER_);
   return cur ? '<span class="badge bg-light text-dark border" title="نسخة السكربت المثبّتة عند هذا الموصل">📜 v' + vzEsc(v) + ' ✓</span>' : '<span class="badge bg-warning text-dark" title="' + (v ? 'نسخة قديمة — نزّل السكربت الجديد' : 'لم تصل نسخة (سكربت أقدم من 1.6 أو لم يزامن بعد) — نزّل السكربت الجديد') + '">⚠ سكربت ' + (v ? 'v' + vzEsc(v) : 'قديم') + '</span>';
 }
+/* 📋 (V5.008) قوايم الاقتراحات (datalist) جوه تطبيق أندرويد: قايمة المتصفح هناك بتظهر شفافة ومتداخلة مع الشاشة ⇒ قايمة من البرنامج بخلفية ثابتة. نفس الخيارات ونفس أحداث الاختيار، في التطبيق بس.
+   الإيقاف: localStorage.v5008_off_dl='1' */
+(function () {
+  var S = null, busy = false;
+  function on() { try { return localStorage.getItem('v5008_off_dl') !== '1' && !!phObj_(); } catch (e) { return false; } }
+  function nz(x) { return String(x == null ? '' : x).replace(/[\u064B-\u065F\u0670\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/[٠-٩]/g, function (d) { return d.charCodeAt(0) - 1632; }).replace(/\s+/g, ' ').trim().toLowerCase(); }
+  function own(el) {   // القايمة الأصلية بتتقفل، وأي كود بيسأل عن اسم القايمة بياخده زي الأول
+    var id = el.getAttribute('list'); if (!id || id === 'knownClientsList') return el.__dl || '';
+    var L = Object.getPrototypeOf(el).getAttribute; el.__dl = id; el.removeAttribute('list'); el.setAttribute('autocomplete', 'off');
+    el.getAttribute = function (n) { return String(n).toLowerCase() === 'list' && !el.hasAttribute('list') ? el.__dl : L.call(el, n); }; return id;
+  }
+  function src(el) { return document.getElementById(el.__dl) || (el.getRootNode().getElementById && el.getRootNode().getElementById(el.__dl)); }
+  function hide() { if (!S) return; if (S.mo) S.mo.disconnect(); S.box.remove(); S = null; }
+  function hits(el) {
+    var d = src(el), q = nz(el.value), a = [], seen = {}; if (!d) return a;
+    [].forEach.call(d.options || d.querySelectorAll('option'), function (o) { var v = o.value, l = (o.label && o.label !== v ? o.label : o.textContent.trim() !== v ? o.textContent.trim() : ''), k = v + '\u0001' + l; if (!v || o.disabled || seen[k]) return; seen[k] = 1; a.push({ v: v, l: l, z: nz(v + ' ' + l) }); });
+    if (!q || (S && S.all && a.some(function (x) { return nz(x.v) === q; }))) return a;   // فتح خانة فيها اختيار ⇒ كل القايمة
+    var w = q.split(' '), h = a.filter(function (x) { return w.every(function (y) { return x.z.indexOf(y) >= 0; }); }); return h.length === 1 && h[0].v === el.value ? [] : h;
+  }
+  function draw() {
+    if (!S) return; var L = hits(S.el), b = S.box; b.textContent = ''; S.i = -1; S.L = L.slice(0, 80); if (!L.length) { b.style.display = 'none'; return; } b.style.display = '';
+    S.L.forEach(function (x, i) { var d = document.createElement('div'); d.className = 'dl5-op'; d.id = 'dl5o' + i; d.setAttribute('role', 'option'); var t = document.createElement('span'); t.textContent = x.v; d.appendChild(t); if (x.l) { var m = document.createElement('small'); m.textContent = x.l; d.appendChild(m); } d.onclick = function () { pick(i); }; b.appendChild(d); });
+    if (L.length > 80) { var n = document.createElement('div'); n.className = 'dl5-more'; n.textContent = 'و' + (L.length - 80) + ' أخرى — اكتب للبحث'; b.appendChild(n); } place();
+  }
+  function place() {
+    if (!S) return; if (!S.el.isConnected || !S.el.getClientRects().length) return hide(); var r = S.el.getBoundingClientRect(), H = window.innerHeight, up = r.top - 8, dn = H - r.bottom - 8, below = dn >= Math.min(200, S.L.length * 42) || dn >= up, w = Math.min(Math.max(r.width, 240), window.innerWidth - 12), st = S.box.style;
+    st.width = w + 'px'; st.left = Math.max(6, Math.min(r.right - w, window.innerWidth - w - 6)) + 'px'; st.maxHeight = Math.max(90, Math.min(300, below ? dn : up)) + 'px'; if (below) { st.top = r.bottom + 4 + 'px'; st.bottom = 'auto'; } else { st.top = 'auto'; st.bottom = H - r.top + 4 + 'px'; }
+  }
+  function pick(i) {
+    var x = S && S.L[i], el = S && S.el; if (!x) return; hide(); busy = true;
+    try { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, x.v); el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertReplacementText', data: x.v })); el.dispatchEvent(new Event('change', { bubbles: true })); } finally { busy = false; }
+  }
+  function show(el, all) {
+    if (!own(el) || el.readOnly || el.disabled) return; if (S && S.el !== el) hide();
+    if (!S) {
+      if (!document.getElementById('dl5Css')) { var c = document.createElement('style'); c.id = 'dl5Css'; c.textContent = '#dl5Box{position:fixed;z-index:2147483647;background:#fff;color:#0f172a;border:1px solid #94a3b8;border-radius:10px;box-shadow:0 12px 32px rgba(15,23,42,.35);overflow:auto;overscroll-behavior:contain;font-size:14px}#dl5Box .dl5-op{padding:10px 12px;border-bottom:1px solid #f1f5f9;line-height:1.5;font-weight:600;overflow-wrap:anywhere;cursor:pointer}#dl5Box .dl5-op small{display:block;color:#64748b;font-weight:500}#dl5Box .dl5-op.on,#dl5Box .dl5-op:active{background:#e0f2fe}#dl5Box .dl5-more{padding:8px 12px;color:#64748b;font-size:12px}'; document.head.appendChild(c); }
+      var b = document.createElement('div'); b.id = 'dl5Box'; b.dir = getComputedStyle(el).direction; b.setAttribute('role', 'listbox'); ['pointerdown', 'mousedown', 'touchstart', 'click', 'focusin'].forEach(function (t) { b.addEventListener(t, function (e) { e.stopPropagation(); if (t === 'mousedown') e.preventDefault(); }, t === 'touchstart' ? { passive: true } : false); });
+      (el.closest('dialog[open]') || document.body).appendChild(b); S = { el: el, box: b, L: [], i: -1, h: window.innerHeight }; var d = src(el); if (d) { S.mo = new MutationObserver(function () { draw(); }); S.mo.observe(d, { childList: true, subtree: true, attributes: true }); }
+    }
+    S.all = !!all; draw();
+  }
+  function ok(el) { return el && el.tagName === 'INPUT' && (el.__dl || (el.hasAttribute('list') && el.getAttribute('list') !== 'knownClientsList')); }
+  document.addEventListener('focusin', function (e) { if (ok(e.target) && on()) show(e.target, true); }, true);
+  document.addEventListener('click', function (e) { if (!S && ok(e.target) && on() && document.activeElement === e.target) show(e.target, true); }, true);
+  document.addEventListener('input', function (e) { if (!busy && ok(e.target) && on() && document.activeElement === e.target) show(e.target, false); }, true);
+  document.addEventListener('focusout', function (e) { if (S && e.target === S.el) setTimeout(function () { if (S && document.activeElement !== S.el) hide(); }, 120); }, true);
+  document.addEventListener('keydown', function (e) {
+    if (!S || e.target !== S.el || !S.L.length) return; var n = S.L.length, k = e.key;
+    if (k === 'ArrowDown') S.i = (S.i + 1) % n; else if (k === 'ArrowUp') S.i = (S.i - 1 + n) % n; else if (k === 'Enter' && S.i >= 0) { e.preventDefault(); e.stopPropagation(); pick(S.i); return; } else if (k === 'Escape') { e.stopPropagation(); hide(); return; } else return;
+    e.preventDefault(); [].forEach.call(S.box.children, function (d, i) { d.classList.toggle('on', i === S.i); if (i === S.i) d.scrollIntoView({ block: 'nearest' }); });
+  }, true);
+  document.addEventListener('scroll', function (e) { if (S && !S.box.contains(e.target)) place(); }, true);
+  window.addEventListener('resize', function () { if (!S) return; if (window.innerHeight > S.h + 120) hide(); else { S.h = Math.min(S.h, window.innerHeight); place(); } });   // لوحة المفاتيح اتقفلت ⇒ القايمة تتقفل
+})();
 /* (924) 📱 تطبيق أندرويد: البرنامج مفتوح جوه التطبيق (window.SMPhone) والمدير فعّل «مزامنة البنك من هذا الموبايل» ⇒ طلبات البنك بتتنفّذ من الموبايل نفسه:
    الطلب بيروح لدالة bm زي العادي + رقم الموبايل ⇒ القاعدة بترجّع مهمة بمفتاح مؤقت ⇒ بنسلّمها للتطبيق. النتيجة بتتكتب في السحابة، فالمتابعة والشاشات زي ما هي. القاعدة: p2.ops_phone. */
 var PH_ = { o: null, w: '', ver: '', reg: null, why: '', q: false };
@@ -63145,7 +63199,12 @@ function ntfTick_() {
   if (sc.length > 4) ntfCard_('🔔 تنبيهات أخرى', 'يوجد ' + (sc.length - 4) + ' تنبيه آخر في الجرس', null);
 }
 function ntfMsg_(n) { if (ntfOn_() && /s/.test(ntfModes_().msg || '')) ntfCard_('✉️ رسالة جديدة', 'لديك ' + n + ' غير مقروءة في مركز الرسائل', function () { switchPage('msg'); }); }
+/* (V5.008) تنبيهات سندات قديمة نصها فيه {"recv": "المستلم", "payer": "الدافع"} ⇒ «من الدافع إلى المستلم» (المصدر اتصلّح في 938) */
+function ntfVch_(b) {
+  return String(b == null ? '' : b).replace(/\{\s*"(?:recv|payer)"[^{}]*\}/g, function (m) { try { var o = JSON.parse(m); return [o.payer ? 'من ' + o.payer : '', o.recv ? 'إلى ' + o.recv : ''].filter(Boolean).join(' '); } catch (e) { return m; } });
+}
 function ntfCard_(t, b, go, id) {
+  b = ntfVch_(b);
   var h = document.getElementById('ntfStack'); if (!h) { h = document.createElement('div'); h.id = 'ntfStack'; h.dir = 'rtl'; h.style.cssText = 'position:fixed;left:12px;bottom:12px;z-index:2147483000;display:flex;flex-direction:column;gap:8px;width:min(340px,calc(100vw - 24px))'; document.body.appendChild(h); }
   var bn = document.getElementById('mobBnav'), bh = bn ? bn.getBoundingClientRect().height : 0; h.style.bottom = (12 + bh) + 'px';   // فوق شريط الموبايل
   var d = document.createElement('div'); d.className = 'ntf-card'; d.setAttribute('role', 'status'); d.style.cssText = 'background:#fff;color:#0f172a;border:1px solid #cbd5e1;border-inline-start:4px solid #0d6efd;border-radius:10px;box-shadow:0 8px 24px rgba(15,23,42,.18);padding:10px 12px;font-size:13px;cursor:pointer';
@@ -63158,7 +63217,7 @@ function ntfCard_(t, b, go, id) {
 function ntfGoOn_() { try { return localStorage.getItem('v5005_off_ntfgo') !== '1'; } catch (e) { return true; } }
 function ntfReady_() { var l = document.getElementById('loginContainer'); return !!(window.authToken && window.currentUser && typeof switchPage === 'function' && document.querySelector('.page-section.active') && !(l && l.offsetParent)); }
 function ntfOpen_(id, x) {
-  id = String(id || ''); if (!id) return; if (x && x.nk) NTF_.x = { id: id, type: String(x.nk), message: String(x.nt || ''), ref: String(x.nr || '') }; else if (NTF_.x && NTF_.x.id !== id) NTF_.x = null;
+  id = String(id || ''); if (!id) return; if (x && x.nk) NTF_.x = { id: id, type: String(x.nk), message: ntfVch_(x.nt || ''), ref: String(x.nr || '') }; else if (NTF_.x && NTF_.x.id !== id) NTF_.x = null;
   var c = (window._notifCache || []).filter(function (n) { return n.id === id; })[0], y = NTF_.x;
   if (!ntfGoOn_()) { if (/^msg\d+$/.test(id) && ntfReady_()) { NTF_.wait = ''; switchPage('msg'); } else if (c) { NTF_.wait = ''; _notifDetail_(id); } else NTF_.wait = id; return; }
   if (!ntfReady_()) { NTF_.wait = id; if (!NTF_.wt) NTF_.wt = setInterval(function () { if (!NTF_.wait || ntfReady_()) { clearInterval(NTF_.wt); NTF_.wt = 0; if (NTF_.wait) ntfOpen_(NTF_.wait); } }, 500); return; }   // قبل الدخول أو التحميل ⇒ بيستنى
