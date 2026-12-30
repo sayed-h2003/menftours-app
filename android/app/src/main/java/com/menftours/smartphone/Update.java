@@ -69,8 +69,7 @@ public class Update extends JobService {
   }
   static void ask(Activity a) {
     if (a.isFinishing() || busy || avail == null || System.currentTimeMillis() - asked < 6 * 3600_000L) return; asked = System.currentTimeMillis(); String nt = avail.optString("notes");
-    new AlertDialog.Builder(a).setTitle("يوجد تحديث للتطبيق").setMessage("الإصدار " + avail.optString("ver") + " (الحالي " + BuildConfig.VERSION_NAME + ")" + (nt.isEmpty() ? "" : "\n\n" + nt))
-      .setPositiveButton("تحديث الآن", (d, w) -> go(a)).setNegativeButton("لاحقاً", null).show();
+    Msg.show(a, "يوجد تحديث للتطبيق", "الإصدار " + avail.optString("ver") + " (الحالي " + BuildConfig.VERSION_NAME + ")" + (nt.isEmpty() ? "" : "\n\n" + nt), null, "تحديث الآن", "لاحقاً", false, (y, x) -> { if (y) go(a); });
   }
 
   // ── التنزيل والتثبيت ──
@@ -78,21 +77,21 @@ public class Update extends JobService {
     if (Job.running()) { toast(a, "توجد مهمة بنك تعمل الآن — حدّث التطبيق بعد انتهائها"); asked = 0; return; }
     if (!a.getPackageManager().canRequestPackageInstalls()) { asked = 0; toast(a, "فعّل «السماح من هذا المصدر» ثم ارجع واضغط تحديث"); a.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + a.getPackageName()))); return; }
     if (busy) { toast(a, "التحديث قيد التنزيل بالفعل"); return; } JSONObject m = avail; Context c = a.getApplicationContext();
-    ProgressDialog d = new ProgressDialog(a); d.setMessage("جارٍ تنزيل التحديث…"); d.setProgressStyle(ProgressDialog.STYLE_HORIZONTAL); d.setMax(100); d.setCancelable(false); d.show();
+    Msg.Bar d = Msg.bar(a, "جارٍ تنزيل التحديث…");
     new Thread(() -> {
       String err = null; try { if (!pull(c, m, d)) err = "sha".equals(why) ? "ملف التحديث غير سليم — أعد المحاولة" : "تعذّر تنزيل التحديث — تأكد من الإنترنت وأعد المحاولة"; else install(c, false); } catch (Exception e) { Log.w("SMPhone", "upd " + e); err = "تعذّر تثبيت التحديث — أعد المحاولة"; }
-      String e1 = err; UI.post(() -> { try { d.dismiss(); } catch (Exception e) { /* */ } if (e1 != null) { asked = 0; toast(c, e1); } });
+      String e1 = err; UI.post(() -> { d.close(); if (e1 != null) { asked = 0; toast(c, e1); } });
     }).start();
   }
   static volatile String why = "";
   static String sha(File f) throws Exception { MessageDigest h = MessageDigest.getInstance("SHA-256"); byte[] b = new byte[131072]; try (InputStream i = new FileInputStream(f)) { for (int n; (n = i.read(b)) > 0; ) h.update(b, 0, n); } StringBuilder x = new StringBuilder(); for (byte y : h.digest()) x.append(String.format(java.util.Locale.ROOT, "%02x", y)); return x.toString(); }
   /** تنزيل ببصمة. الملف بيفضل محفوظ: لو التثبيت اتأجل ما بيتنزّلش تاني */
-  static synchronized boolean pull(Context c, JSONObject m, ProgressDialog d) {
+  static synchronized boolean pull(Context c, JSONObject m, Msg.Bar d) {
     File f = file(c), t = new File(c.getCacheDir(), "update.part"); why = "";
     try {
       String want = m.getString("sha256"); if (f.exists() && sha(f).equals(want)) return ready = true; ready = false; f.delete(); long size = m.optLong("size"), got = 0; byte[] b = new byte[131072];
       try (InputStream i = open(BuildConfig.UPD.substring(0, BuildConfig.UPD.lastIndexOf('/') + 1) + m.getString("file")); OutputStream o = new FileOutputStream(t)) {
-        for (int n; (n = i.read(b)) > 0; ) { o.write(b, 0, n); got += n; if (got > 300L << 20) throw new IOException("size"); int pc = size > 0 ? (int) (got * 100 / size) : 0; if (d != null) UI.post(() -> d.setProgress(pc)); }
+        for (int n; (n = i.read(b)) > 0; ) { o.write(b, 0, n); got += n; if (got > 300L << 20) throw new IOException("size"); int pc = size > 0 ? (int) (got * 100 / size) : 0; if (d != null) UI.post(() -> d.set(pc)); }
       }
       if (!sha(t).equals(want)) { if (d == null) tried(c, m); throw new IOException("sha"); } if (!t.renameTo(f)) throw new IOException("ren"); return ready = true;
     } catch (Exception e) { why = String.valueOf(e.getMessage()); Log.w("SMPhone", "upd " + e); t.delete(); return false; }

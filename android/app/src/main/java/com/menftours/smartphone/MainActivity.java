@@ -23,7 +23,7 @@ public class MainActivity extends Activity {
       @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return outside(r.getUrl(), r.isForMainFrame()); }
       @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) { recreate(); return true; }
     });
-    w.setWebChromeClient(new WebChromeClient() {
+    w.setWebChromeClient(new Msg.Chrome(this, null) {
       @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
         if (pick != null) pick.onReceiveValue(null); pick = cb;
         try { Intent i = p.createIntent(); if (p.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true); startActivityForResult(i, 7); } catch (Exception e) { pick = null; return false; }
@@ -35,7 +35,7 @@ public class MainActivity extends Activity {
         WebView n = new WebView(MainActivity.this); n.getSettings().setJavaScriptEnabled(true); n.getSettings().setDomStorageEnabled(true); n.getSettings().setBuiltInZoomControls(true); n.getSettings().setDisplayZoomControls(false);
         android.app.Dialog d = new android.app.Dialog(MainActivity.this, android.R.style.Theme_Material_Light_NoActionBar); d.setContentView(n, new ViewGroup.LayoutParams(-1, -1));
         n.setWebViewClient(new WebViewClient() { @Override public boolean shouldOverrideUrlLoading(WebView x, WebResourceRequest r) { boolean o = outside(r.getUrl(), r.isForMainFrame()); if (o && x.getUrl() == null) d.dismiss(); return o; } });
-        n.setWebChromeClient(new WebChromeClient() { @Override public void onCloseWindow(WebView x) { d.dismiss(); } });
+        n.setWebChromeClient(new Msg.Chrome(MainActivity.this, null) { @Override public void onCloseWindow(WebView x) { d.dismiss(); } });
         n.setDownloadListener((u, ua, cd, mt, len) -> { view = u.startsWith("blob:") && (String.valueOf(mt).contains("pdf") || String.valueOf(mt).startsWith("image/")); download(u, ua, cd, mt, len); d.dismiss(); });   // ملف في نافذة ⇒ يتحفظ ويتفتح
         pops.add(n); d.setOnDismissListener(z -> { pops.remove(n); n.destroy(); w.requestFocus(); }); d.show();
         ((WebView.WebViewTransport) msg.obj).setWebView(n); msg.sendToTarget(); return true;

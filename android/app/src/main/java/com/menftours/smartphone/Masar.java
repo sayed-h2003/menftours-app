@@ -44,7 +44,7 @@ public class Masar extends Activity {
       @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) { return BuildConfig.DEBUG ? fake(r) : null; }
       @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail g) { recreate(); return true; }
     });
-    w.setWebChromeClient(new WebChromeClient() {
+    w.setWebChromeClient(new Msg.Chrome(this, "موقع مسار") {
       @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams q) { if (pick != null) pick.onReceiveValue(null); pick = cb; try { Intent i = q.createIntent(); if (q.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true); startActivityForResult(i, 7); } catch (Exception e) { pick = null; return false; } return true; }
       @Override public void onPermissionRequest(PermissionRequest r) { r.deny(); }
     });
@@ -67,7 +67,7 @@ public class Masar extends Activity {
   /** أول اتصال ناجح بعد الدخول: الخلفية تبدأ، والبيانات الجديدة يتعرض حفظها */
   void live() {
     synced = SystemClock.elapsedRealtime(); MzKeep.ok(this); if (MzKeep.on(this) && !Agent.free(this) && !p(this).getBoolean("bat", false) && hasWindowFocus()) { p(this).edit().putBoolean("bat", true).apply(); try { startActivity(new Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName()))); } catch (Exception e) { /* */ } }   /* مرة واحدة: من غيره أندرويد بينيّم المزامنة */ if (cu.isEmpty()) return; if (BuildConfig.DEBUG) Log.i("SMPhone", "cred offer " + isFinishing() + isDestroyed() + Cred.has(this)); String u = cu, k = cp; cu = cp = ""; if (isFinishing() || isDestroyed() || Cred.same(this, u, k)) return;
-    new android.app.AlertDialog.Builder(this).setTitle("حفظ بيانات الدخول؟").setMessage("تُحفظ مشفّرة على هذا الموبايل فقط، وتُكتب تلقائياً في المرة القادمة لتكتب الكابتشا فقط.").setPositiveButton("حفظ", (d, x) -> toast(Cred.put(this, u, k) ? "تم الحفظ على الموبايل" : "تعذّر الحفظ")).setNegativeButton("لا", null).show();
+    Msg.show(this, "حفظ بيانات الدخول؟", "تُحفظ مشفّرة على هذا الموبايل فقط، وتُكتب تلقائياً في المرة القادمة لتكتب الكابتشا فقط.", null, "حفظ", "لا", false, (y, x) -> { if (y) toast(Cred.put(this, u, k) ? "تم الحفظ على الموبايل" : "تعذّر الحفظ"); });
   }
   @Override protected void onDestroy() { MzKeep.stop(this); w.destroy(); super.onDestroy(); }
   @Override public void onBackPressed() { if (w.canGoBack()) w.goBack(); else moveTaskToBack(true); }
