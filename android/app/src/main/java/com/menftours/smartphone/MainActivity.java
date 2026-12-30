@@ -108,6 +108,7 @@ public class MainActivity extends Activity {
         boolean ok = Masar.set(this, m); if (ok) Masar.open(this, m.optString("go")); rp.postMessage(new JSONObject().put("ev", "masar").put("ok", ok).put("has", Masar.has(this)).toString());
       }
       else if (a.equals("notify")) Agent.show(this, m.optString("id"), m.optString("k"), m.optString("t"));
+      else if (a.equals("seen")) Agent.seen(this, m.optJSONArray("ids"));
       else if (a.equals("batt")) { if (!Agent.free(this)) startActivity(new Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName()))); }
       else if (a.equals("ntfset")) startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName()));
       else if (a.equals("share")) { String id = m.optString("id"); boolean ok = true; try { Out.share(this, m); } catch (Exception e) { ok = false; toast("تعذّرت المشاركة"); } rp.postMessage(new JSONObject().put("ev", "shim").put("id", id).put("ok", ok).toString()); }

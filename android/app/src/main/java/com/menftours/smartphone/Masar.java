@@ -97,7 +97,7 @@ public class Masar extends Activity {
     return o;
   }
   static String read(InputStream i) throws IOException { try (InputStream z = i) { ByteArrayOutputStream o = new ByteArrayOutputStream(); byte[] b = new byte[16384]; for (int x; (x = z.read(b)) > 0; ) { o.write(b, 0, x); if (o.size() > 60_000_000) throw new IOException("size"); } return o.toString("UTF-8"); } }
-  static void write(File f, String s) throws IOException { File n = File.createTempFile("mz", ".tmp", f.getParentFile().getName().equals("mz_gm") ? f.getParentFile().getParentFile() : f.getParentFile()); try (OutputStream o = new FileOutputStream(n)) { o.write(s.getBytes("UTF-8")); } if (!n.renameTo(f)) throw new IOException("ren"); }
+  static void write(File f, String s) throws IOException { File n = File.createTempFile("mzw", ".tmp", f.getParentFile().getName().equals("mz_gm") ? f.getParentFile().getParentFile() : f.getParentFile()); try (OutputStream o = new FileOutputStream(n)) { o.write(s.getBytes("UTF-8")); } if (!n.renameTo(f)) throw new IOException("ren"); }
   /** نسخة الاختبار بس: مسار وهمي من جهاز البناء */
   static WebResourceResponse fake(WebResourceRequest r) {
     Uri u = r.getUrl(); if (!mine(u)) return null;
