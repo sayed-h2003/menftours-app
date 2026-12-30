@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V5.008  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V5.009  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -16788,6 +16788,18 @@ function askConfirm_(message, onYes, opts) {
     yesLabel: opts.yesLabel || (danger ? 'نعم، تأكيد' : 'نعم، متابعة'), noLabel: opts.noLabel || 'إلغاء',
     onYes: function () { if (onYes) onYes(); }, onNo: opts.onNo });
 }
+/* 🏢 (V5.009) اختيار من قائمة بضغطة بدل كتابة رقم. items = [{v, t العنوان, s سطر تحته, on آخر اختيار}] · onPick(v) */
+function askPick_(title, items, onPick, opts) {
+  opts = opts || {}; var prev = document.getElementById('askPickOv'); if (prev) prev.remove(); var back = document.activeElement, E = escapeHtml_, many = items.length > 7;
+  if (!document.getElementById('askPickCss')) { var c = document.createElement('style'); c.id = 'askPickCss'; c.textContent = '#askPickOv{position:fixed;inset:0;z-index:2147483200;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:16px}#askPickOv .pk-b{background:#fff;color:#0f172a;border-radius:16px;width:100%;max-width:440px;max-height:85vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.35)}#askPickOv .pk-h{padding:16px 18px 12px;border-bottom:1px solid #e2e8f0}#askPickOv .pk-h b{font-size:16px;color:#1e3d59}#askPickOv .pk-h div{font-size:13px;color:#64748b;margin-top:4px}#askPickOv .pk-l{overflow:auto;padding:10px 12px;display:flex;flex-direction:column;gap:8px}#askPickOv .pk-i{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;text-align:start;background:#fff;border:1px solid #cbd5e1;border-radius:12px;padding:10px 12px;color:inherit}#askPickOv .pk-i:hover,#askPickOv .pk-i:focus-visible{border-color:#1e3d59;background:#eff6ff;outline:none}#askPickOv .pk-i.on{border-color:#1e3d59}#askPickOv .pk-i i{flex:none;width:36px;height:36px;border-radius:10px;background:#e0ecf7;display:flex;align-items:center;justify-content:center;font-style:normal}#askPickOv .pk-i span{flex:1;min-width:0;overflow-wrap:anywhere;font-weight:700;font-size:15px}#askPickOv .pk-i small{display:block;font-weight:500;color:#64748b;font-size:12.5px;margin-top:2px}#askPickOv .pk-i em{flex:none;font-style:normal;font-size:12px;color:#1e3d59}#askPickOv .pk-f{padding:10px 12px 14px;border-top:1px solid #e2e8f0}#askPickOv .pk-f button{width:100%;min-height:44px}'; document.head.appendChild(c); }
+  var ov = document.createElement('div'); ov.id = 'askPickOv'; ov.dir = 'rtl';
+  ov.innerHTML = '<div class="pk-b" role="dialog" aria-modal="true" aria-label="' + E(title) + '"><div class="pk-h"><b>' + E(title) + '</b>' + (opts.sub ? '<div>' + E(opts.sub) + '</div>' : '') + (many ? '<input type="text" class="form-control mt-2" placeholder="🔎 بحث بالاسم" autocomplete="off">' : '') + '</div><div class="pk-l">' + items.map(function (x, i) { return '<button type="button" class="pk-i' + (x.on ? ' on' : '') + '" data-i="' + i + '"><i>' + E(opts.icon || '🏢') + '</i><span>' + E(x.t) + (x.s ? '<small>' + E(x.s) + '</small>' : '') + '</span>' + (x.on ? '<em>آخر اختيار</em>' : '') + '</button>'; }).join('') + '</div><div class="pk-f"><button type="button" class="btn btn-light border">إلغاء</button></div></div>';
+  var off = function () { document.removeEventListener('keydown', key, true); ov.remove(); try { if (back && back.isConnected) back.focus({ preventScroll: true }); } catch (e) {} };
+  var key = function (e) { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); off(); return; } if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return; var B = [].filter.call(ov.querySelectorAll('.pk-i'), function (b) { return !b.hidden; }), n = B.indexOf(document.activeElement); if (!B.length) return; e.preventDefault(); B[(n + (e.key === 'ArrowDown' ? 1 : -1) + B.length) % B.length].focus(); };
+  ov.onclick = function (e) { var b = e.target.closest('.pk-i'); if (b) { var x = items[+b.getAttribute('data-i')]; off(); onPick(x.v); } else if (e.target === ov || e.target.closest('.pk-f button')) off(); };
+  var q = ov.querySelector('.pk-h input'); if (q) q.oninput = function () { var w = _normalizeArabic_(q.value).trim(); [].forEach.call(ov.querySelectorAll('.pk-i'), function (b) { var h = !!w && _normalizeArabic_(b.textContent).indexOf(w) < 0; b.hidden = h; b.style.display = h ? 'none' : ''; }); };
+  document.addEventListener('keydown', key, true); document.body.appendChild(ov); (ov.querySelector('.pk-i.on') || ov.querySelector('.pk-i') || ov.querySelector('.pk-f button')).focus({ preventScroll: true });
+}
 function askPrompt_(message, defVal, onOk, opts) {
   opts = opts || {};
   _askDlg_({ message: message, input: true, defVal: defVal == null ? '' : defVal, inputType: opts.inputType, placeholder: opts.placeholder,
@@ -16958,7 +16970,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "5.008";
+var CLIENT_APP_VERSION = "5.009";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -67319,9 +67331,12 @@ function bmtfEdge_(body, cb) {
     .then(cb, function () { cb({ ok: false, err: 'تعذّر الاتصال بدالة bm' }); });
 }
 function bmtfSync_() {
-  var logins = (BMB.d && BMB.d.logins) || [], l = 0;
-  if (logins.length > 1) { var s = prompt('رقم الشركة المطلوب تحديث مستفيديها:\n' + logins.map(function (x) { return x.id + ' = ' + (x.label || ''); }).join('\n'), String(logins[0].id)); if (s == null) return; l = Number(s); }
-  else if (logins.length) l = Number(logins[0].id);
+  var logins = (BMB.d && BMB.d.logins) || [], acc = (BMB.d && BMB.d.accounts) || [], last = ''; if (logins.length < 2) return bmtfSyncGo_(logins.length ? Number(logins[0].id) : 0);
+  try { last = localStorage.getItem('bmtf_ben_l') || ''; } catch (e) {}
+  askPick_('تحديث المستفيدين من البنك', logins.map(function (x) { var a = acc.filter(function (y) { return Number(y.login_id) === Number(x.id) && y.tail; }).map(function (y) { return '\u2066' + y.tail + (y.cur ? ' ' + y.cur : '') + '\u2069'; }); return { v: Number(x.id), t: x.label || ('شركة ' + x.id), s: a.length ? 'الحسابات: ' + a.slice(0, 4).join('، ') + (a.length > 4 ? ' و' + (a.length - 4) + ' أخرى' : '') : '', on: String(x.id) === last }; }),
+    function (l) { try { localStorage.setItem('bmtf_ben_l', String(l)); } catch (e) {} bmtfSyncGo_(l); }, { sub: 'اختر الشركة المطلوب تحديث قائمة مستفيديها' });
+}
+function bmtfSyncGo_(l) {
   var m = document.getElementById('bmtfMsg'); if (m) m.innerHTML = '<span class="text-muted">⏳ جارٍ طلب التشغيل…</span>';
   bmtfEdge_({ benef: true, login: l }, function (j) {
     if (m) m.innerHTML = j && j.ok ? '<span class="text-success">✓ المهمة #' + vzEsc(String(j.id)) + ' أُرسلت — سيُحدَّث المستفيدون خلال دقيقتين، ويصل تنبيه بالجديد إلى المدير.</span>' : '<span class="text-danger">' + vzEsc(bmtfErr_(j && (j.err || j.error))) + '</span>';
