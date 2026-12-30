@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V5.013  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V5.014  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -7963,7 +7963,7 @@ function mcForward_() {
         <button class="btn btn-sm btn-light text-start" onclick="glNewMenu_();glNew('payment')">💸 سند صرف</button>
         <button class="btn btn-sm btn-light text-start" onclick="glNewMenu_();glNew('transfer')">🔁 تحويل نقدية</button>
         <button class="btn btn-sm btn-light text-start" onclick="glNewMenu_();glNew('fx')">💱 تحويل عملة</button>
-        <button class="btn btn-sm btn-light text-start" onclick="glNewMenu_();glNew('ptransfer')" title="تحويل مباشر بين أي حسابين (مثل عميل يحوّل لمورد) بمبلغ واحد">⇄ تحويل بين طرفين</button>
+        <button class="btn btn-sm btn-light text-start" onclick="glNewMenu_();glNew('ptransfer')" title="تحويل مباشر بين أي حسابين (مثل عميل يحوّل لمورد)، بعملة واحدة أو بعملتين">⇄ تحويل بين طرفين</button>
         <button class="btn btn-sm btn-light text-start" onclick="glNewMenu_();glNew('custOut')">👜 صرف عهدة</button>
         <button class="btn btn-sm btn-light text-start" onclick="glNewMenu_();glNew('custSettle')">🧮 تسوية عهدة</button>
         <button class="btn btn-sm btn-light text-start fw-bold" onclick="glNewMenu_();glNew('journal')">🧾 قيد يومية</button>
@@ -16974,7 +16974,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "5.013";
+var CLIENT_APP_VERSION = "5.014";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -95992,9 +95992,10 @@ function glEntryDlg(kind, entry) {
         '<button type="button" class="btn btn-outline-primary btn-sm py-0 mt-1" onclick="glPtAddRow(\'from\')">➕ طرف دائن آخر</button></div>' +
       '<div class="col-md-6 gl-box"><div class="gl-lbl">إلى حساب (المستلم — مدين)</div><div id="glPtToBox">' + glPtRowHtml_('to') + '</div>' +
         '<button type="button" class="btn btn-outline-primary btn-sm py-0 mt-1" onclick="glPtAddRow(\'to\')">➕ طرف مدين آخر</button></div>' +
-      '<div class="col-md-4"><label class="gl-lbl">إجمالي المبلغ</label><input id="glPtAmt" class="form-control form-control-sm gl-latin" oninput="glPtCalc()"></div>' +
+      '<div class="col-md-4"><label class="gl-lbl" id="glPtAmtL">إجمالي المبلغ</label><input id="glPtAmt" class="form-control form-control-sm gl-latin" oninput="glPtCalc()"></div>' +
       '<div class="col-md-2"><label class="gl-lbl">العملة</label>' + glCurSelect('glPtCur', 'SAR') + '</div>' +
       '<div class="col-md-2"><label class="gl-lbl">سعر الريال/الدولار</label><input id="glPtRate" class="form-control form-control-sm gl-latin" placeholder="سعر اليوم" oninput="this.dataset.manual=this.value?1:\'\';glPtCalc()"></div>' +
+      glPtFxHtml_() +
       '<div class="col-md-12"><div class="small text-muted">تحويل متعدد الأطراف: أضف أكثر من طرف مدين و/أو دائن؛ عند تعدد أطراف جانب يظهر مبلغ كل طرف (اترك مبلغاً واحداً فارغاً ليُحسب الباقي تلقائياً) ويجب أن يساوي مجموع كل جانب الإجمالي. ' +
         'البيان يُكتب تلقائياً: «تحويل من …» على المستلم و«تحويل إلى …» على المحوِّل — وما تكتبه في خانة البيان أعلاه يُضاف كملاحظة. ' +
         'إذا اختلفت عملة الحسابين يُحسب المبلغ المقابل بالسعر ويُسجَّل عبر «وسيط تحويل العملات».</div><div id="glPtPrev" class="gl-note mt-1"></div></div></div>';
@@ -96069,11 +96070,12 @@ function glEntryDlg(kind, entry) {
   if (kind === 'ptransfer') {
     (function () { var dl = document.getElementById('glDlgBody'); if (dl && !dl._ptWired) { dl._ptWired = 1; dl.addEventListener('change', function (ev) { if (ev.target && ev.target.classList && ev.target.classList.contains('gl-acc') && ev.target.closest('.glPtRow')) glPtCalc(); }); } })();
     var pc = document.querySelector('#glDlgBody .glPtCur'); if (pc) pc.addEventListener('change', glPtCalc);
-    var pf = e.id ? glEntryVoucherFit_(e) : null;
+    glPtFxWire_(!!(e.id || e._fromDraft));
+    var pf = e.id || (e._fromDraft && glPtFxOn_()) ? glEntryVoucherFit_(e) : null, pfx = pf && pf.kind === 'ptransfer' ? glPtFxFit_(pf) : null;
     if (pf && pf.kind === 'ptransfer') {
       /* (V4.409) صفوف متعددة: مبلغ كل صف بعملة التحويل (= عملة أول طرف دائن) — يُحوَّل من عملة حسابه بالأسعار المحفوظة بالسطر */
       var pCur = pf.from.currency, pRate = pCur === 'EGP' ? 1 : (+pf.from.rate || 1);
-      var toCur = function (l) { var v = (+l.credit || +l.debit || 0); if (l.currency === pCur) return v; var r = l.currency === 'EGP' ? 1 : (+l.rate || 1); return Math.round(v * r / pRate * 100) / 100; };
+      var toCur = function (l) { var v = (+l.credit || +l.debit || 0); if (l.currency === pCur || pfx) return v; var r = l.currency === 'EGP' ? 1 : (+l.rate || 1); return Math.round(v * r / pRate * 100) / 100; };
       var fillRows = function (side, arr) {
         var box = document.getElementById(side === 'from' ? 'glPtFromBox' : 'glPtToBox'); box.innerHTML = '';
         arr.forEach(function (l) { var w = document.createElement('div'); w.innerHTML = glPtRowHtml_(side, l.account, arr.length > 1 ? String(toCur(l)) : ''); box.appendChild(w.firstChild); });
@@ -96081,6 +96083,7 @@ function glEntryDlg(kind, entry) {
       fillRows('from', pf.froms); fillRows('to', pf.tos);
       document.getElementById('glPtAmt').value = pf.froms.reduce(function (t, l) { return t + toCur(l); }, 0).toFixed(2).replace(/\.?0+$/, ''); if (pc) pc.value = pCur;
       if (pCur !== 'EGP') { var rr = document.getElementById('glPtRate'); rr.value = glR2Rate(pf.from.rate); rr.dataset.manual = 1; }
+      if (pfx) glPtFxLoad_(pf, pfx);   // (V5.014) المبلغين زي ما اتسجلوا بالظبط
       try { glQaDecorate_(); } catch (eQ) {}
       var dd = document.getElementById('glEDesc'); if (dd && /^تحويل من /.test(dd.value)) dd.value = '';
     } else if (GL._ptPreset) {
@@ -96314,7 +96317,7 @@ function glPtLines_(note) {
   var rr = function (c) { return c === 'EGP' ? 1 : (c === cur ? rCur : glRateAt(c, d)); };
   var conv = function (c, a) { return c === cur ? a : Math.round(a * rr(cur) / rr(c) * 100) / 100; };
   var nm = function (a, c) { return a ? (a.link || a.name) : (c || '…'); };
-  var froms = glPtSideRows_('from', amt), tos = glPtSideRows_('to', amt);
+  var X = glPtFx_(cur, amt, d, rIn), froms = glPtSideRows_('from', amt), tos = glPtSideRows_('to', X ? X.amt : amt);   // (V5.014) X = المستلم بعملة تانية
   note = String(note || '').trim(); if (/^تحويل من /.test(note)) note = '';
   var o = { from: froms[0] ? froms[0].acc : '', to: tos[0] ? tos[0].acc : '', amt: amt, froms: froms, tos: tos, lines: [], err: '' };
   var names = function (rows) { return rows.map(function (x) { return nm(GL.map[x.acc], x.acc); }).join('، '); };
@@ -96323,6 +96326,7 @@ function glPtLines_(note) {
   var vIn = (!many && froms[0] && froms[0].acc && glSideVerb_(froms[0].acc, false)) || 'تحويل من ' + names(froms),
       vOut = (!many && tos[0] && tos[0].acc && glSideVerb_(tos[0].acc, true)) || 'تحويل إلى ' + names(tos);
   if (!/^تحويل/.test(vIn)) vIn = 'تحويل ' + vIn; if (!/^تحويل/.test(vOut)) vOut = 'تحويل ' + vOut;
+  if (X) return glPtFxLines_(o, X, cur, note, vIn, vOut);
   var curs = {}, sumF = 0, sumT = 0;
   tos.forEach(function (x) { var a = GL.map[x.acc], c = (a && a.currency) || cur; curs[c] = 1; sumT += x.amt || 0;
     o.lines.push({ account: x.acc, debit: conv(c, x.amt), currency: c, rate: rr(c), desc: glJoinDesc_(note, vIn) }); });
@@ -96339,7 +96343,8 @@ function glPtCheck_(o) {   // رسالة خطأ للتحقق (أو '')
   if (o.froms.length === 1 && o.tos.length === 1 && o.from === o.to) return 'الحسابان متطابقان';
   if (!o.amt) return 'أدخل المبلغ';
   if (Math.abs(o.sumF - o.amt) > 0.009) return 'مجموع الأطراف الدائنة (' + glFmt(o.sumF) + ') لا يساوي الإجمالي (' + glFmt(o.amt) + ')';
-  if (Math.abs(o.sumT - o.amt) > 0.009) return 'مجموع الأطراف المدينة (' + glFmt(o.sumT) + ') لا يساوي الإجمالي (' + glFmt(o.amt) + ')';
+  if (o.err) return o.err;
+  var amT = o.X ? o.X.amt : o.amt; if (Math.abs(o.sumT - amT) > 0.009) return 'مجموع الأطراف المدينة (' + glFmt(o.sumT) + ') لا يساوي الإجمالي (' + glFmt(amT) + ')';
   return '';
 }
 function glPtCalc() {
@@ -96351,7 +96356,70 @@ function glPtCalc() {
   el.innerHTML = (err ? '<div class="text-danger small mb-1">⚠️ ' + glEsc(err) + '</div>' : '') +
     '<table class="gl-tbl"><thead><tr><th>الحساب</th><th>مدين</th><th>دائن</th><th>البيان</th></tr></thead><tbody>' + o.lines.map(function (l) {
     return '<tr><td style="text-align:right;">' + glEsc(l.account ? glAccLabel(l.account) : '—') + '</td><td class="gl-latin">' + (l.debit ? glFmt(l.debit) + ' ' + GL_CUR_LBL_[l.currency] : '') + '</td><td class="gl-latin">' + (l.credit ? glFmt(l.credit) + ' ' + GL_CUR_LBL_[l.currency] : '') + '</td><td style="text-align:right;">' + glEsc(l.desc || '') + '</td></tr>';
-  }).join('') + '</tbody></table>' + (o.multiCur ? '<small>💱 أكثر من عملة — يُضاف سطرا «وسيط تحويل العملات» تلقائياً عند الحفظ</small>' : '');
+  }).join('') + '</tbody></table>' + (o.X ? glPtFxNote_(o) : o.multiCur ? '<small>💱 أكثر من عملة — يُضاف سطرا «وسيط تحويل العملات» تلقائياً عند الحفظ</small>' : '');
+}
+/* 💱 (V5.014) «تحويل بين طرفين» بعملتين: المحوِّل بمبلغه وعملته، والمستلم بمبلغه وعملته (محسوب من السعر أو مكتوب بالاتفاق).
+   السيرفر بيضيف سطرين «وسيط تحويل العملات» عند الحفظ (189) فكل عملة بتتوازن لوحدها. إيقاف: v5014_off_ptfx */
+function glPtFxOn_() { try { return localStorage.getItem('v5014_off_ptfx') !== '1'; } catch (e) { return true; } }
+function glPtFxHtml_() {
+  if (!glPtFxOn_()) return '';
+  return '<div class="col-md-4"><label class="gl-lbl">عملة المستلم</label><select id="glPtCur2" class="form-select form-select-sm"><option value="">نفس العملة</option>' + ['EGP', 'SAR', 'USD'].map(function (c) { return '<option value="' + c + '">' + GL_CUR_LBL_[c] + '</option>'; }).join('') + '</select></div>' +
+    '<div class="col-md-12" id="glPtFxBox" style="display:none;"><label class="gl-lbl" id="glPtAmt2L">المبلغ الذي يستلمه الطرف الآخر</label><div class="d-flex gap-2 align-items-center flex-wrap"><input id="glPtAmt2" class="form-control form-control-sm gl-latin" style="max-width:190px;" placeholder="يُحسب من السعر" oninput="this.dataset.manual=this.value?1:\'\';glPtCalc()">' +
+    '<button type="button" class="btn btn-outline-secondary btn-sm" onclick="glPtFxAuto_()">↺ حساب من السعر</button></div></div>';
+}
+function glPtFxAuto_() { var a = document.getElementById('glPtAmt2'), r = document.getElementById('glPtRate'); if (a) delete a.dataset.manual; if (r && !r.value) delete r.dataset.manual; glPtCalc(); }
+function glPtFxWire_(loaded) {
+  var c2 = document.getElementById('glPtCur2'), dl = document.getElementById('glDlgBody'); if (!c2 || !dl) return;
+  if (loaded) c2.dataset.touched = 1;   // قيد محفوظ ⇒ عملاته ما بتتغيرش لوحدها
+  c2.addEventListener('change', function () { c2.dataset.touched = 1; var a = document.getElementById('glPtAmt2'); if (a) { delete a.dataset.manual; a.value = ''; } glPtCalc(); });
+  var c1 = document.querySelector('#glDlgBody .glPtCur'), rt = document.getElementById('glPtRate'); if (c1) c1.addEventListener('change', function () { if (rt) { rt.value = ''; delete rt.dataset.manual; } var a = document.getElementById('glPtAmt2'); if (a) { delete a.dataset.manual; a.value = ''; } glPtCalc(); });
+  if (dl._ptFxWired) return; dl._ptFxWired = 1;
+  // حساب بعملة ثابتة ⇒ العملة بتتختار لوحدها (المحوِّل: بس لو المبلغ لسه ما اتكتبش · المستلم: بس لو المستخدم ما اختارش)
+  dl.addEventListener('change', function (ev) {
+    var t = ev.target; if (!t || !t.classList || !t.classList.contains('gl-acc') || !t.closest('.glPtRow')) return;
+    var s2 = document.getElementById('glPtCur2'), s1 = document.querySelector('#glDlgBody .glPtCur'), am = document.getElementById('glPtAmt'); if (!s2 || !s1) return;
+    var one = function (sd) { var c = {}, n = 0; Array.prototype.forEach.call(document.querySelectorAll('#glDlgBody .glPtRow[data-side="' + sd + '"] .gl-acc'), function (i) { var a = GL.map[glAccVal(i)]; if (a) { n++; c[a.currency || ''] = 1; } }); var k = Object.keys(c); return n && k.length === 1 ? k[0] : ''; };
+    var f = one('from'), to = one('to'); if (f && f !== s1.value && !(am && am.value)) s1.value = f;
+    if (!s2.dataset.touched) s2.value = to && to !== s1.value && (!f || f === s1.value) ? to : '';
+    glPtCalc();
+  });
+}
+// سعر كل عملة بالجنيه: خانة السعر بتخص العملة الأجنبية (عملة المحوِّل، أو عملة المستلم لو المحوِّل بالجنيه)
+function glPtFx_(cur, amt, d, rIn) {
+  var s2 = document.getElementById('glPtCur2'), bx = document.getElementById('glPtFxBox'), lb = document.getElementById('glPtAmtL'), c2 = s2 ? s2.value : '', on = !!(c2 && c2 !== cur);
+  if (bx) bx.style.display = on ? '' : 'none'; if (lb) lb.textContent = on ? 'المبلغ الذي يدفعه المحوِّل' : 'إجمالي المبلغ'; if (!on) return null;
+  var F = cur !== 'EGP' ? cur : c2, typed = glNum(rIn && rIn.value), rt = function (c) { return c === 'EGP' ? 1 : (c === F && typed ? glR2Rate(typed) : glR2Rate(glRateAt(c, d))); };
+  if (rIn) rIn.placeholder = String(glRateAt(F, d) || 'سعر اليوم');
+  var a2 = document.getElementById('glPtAmt2'), r1 = rt(cur), r2 = rt(c2); if (!a2.dataset.manual) a2.value = amt && r1 && r2 ? String(Math.round(amt * r1 / r2 * 100) / 100) : '';
+  document.getElementById('glPtAmt2L').textContent = 'المبلغ الذي يستلمه الطرف الآخر (' + GL_CUR_LBL_[c2] + ')';
+  return { cur: c2, amt: glNum(a2.value), r1: r1, r2: r2, manual: !!a2.dataset.manual, day: function (c) { return c === 'EGP' ? 1 : glRateAt(c, d); } };
+}
+function glPtFxLines_(o, X, cur, note, vIn, vOut) {
+  var A = o.amt, B = X.amt, lF, lT, bad = '';
+  if (!A || !B) { lF = X.r1; lT = X.r2; } else if (X.cur === 'EGP') { lF = glR2Rate(B / A); lT = 1; } else { lF = X.r1; lT = glR2Rate(A * X.r1 / B); }   // نفس آلية «تحويل عملة»
+  var deal = !A || !B ? 0 : cur === 'EGP' ? A / B : B / A, tx = ' (تحويل عملة: ' + glFmt(A) + ' ' + GL_CUR_LBL_[cur] + ' = ' + glFmt(B) + ' ' + GL_CUR_LBL_[X.cur] + ')', both = cur !== 'EGP' && X.cur !== 'EGP';
+  var sF = 0, sT = 0, chk = function (x, c) { var a = GL.map[x.acc]; if (a && a.currency && a.currency !== c && !bad) bad = 'حساب «' + (a.link || a.name) + '» عملته ' + GL_CUR_LBL_[a.currency] + ' وليست ' + GL_CUR_LBL_[c]; };
+  o.tos.forEach(function (x) { chk(x, X.cur); sT += x.amt || 0; o.lines.push({ account: x.acc, debit: x.amt, currency: X.cur, rate: lT, desc: glJoinDesc_(note, vIn) + (both ? tx : '') }); });
+  o.froms.forEach(function (x) { chk(x, cur); sF += x.amt || 0; o.lines.push({ account: x.acc, credit: x.amt, currency: cur, rate: lF, desc: glJoinDesc_(note, vOut) + (both ? tx : '') }); });
+  o.sumF = Math.round(sF * 100) / 100; o.sumT = Math.round(sT * 100) / 100; o.multiCur = true; o.fc = cur; o.tc = X.cur; o.X = X; o.deal = deal;
+  o.off = A && B ? Math.abs((B * X.day(X.cur)) / (A * X.day(cur)) - 1) : 0;
+  var br = glFxBridgeOn_() ? glFxBridgeCode_() : '';
+  o.err = !br ? 'لا يوجد حساب «وسيط تحويل العملات» مفعّل في إعدادات الحسابات' : o.froms.concat(o.tos).some(function (x) { return x.acc === br; }) ? 'لا يمكن أن يكون «وسيط تحويل العملات» طرفاً في التحويل' : !(B > 0) ? 'أدخل المبلغ الذي يستلمه الطرف الآخر' : !(lF > 0 && lT > 0) ? 'السعر الناتج غير صالح — راجع المبلغين' : bad;
+  if (!both) glFxSmartDesc_(o.lines, '');
+  return o;
+}
+function glPtFxNote_(o) {
+  var X = o.X, f = o.fc === 'EGP' ? X.cur : o.fc, both = o.fc !== 'EGP' && X.cur !== 'EGP', bl = glEsc(glAccLabel(glFxBridgeCode_())), row = function (d, c, k) { return '<div class="small">↳ ' + bl + ' — ' + (d ? 'مدين' : 'دائن') + ' <b class="gl-latin">' + glFmt(c) + '</b> ' + GL_CUR_LBL_[k] + '</div>'; };
+  return '<div class="mt-1" id="glPtFxNote">💱 سعر التحويل: <b class="gl-latin">' + (both ? Math.round(o.deal * 10000) / 10000 : glR2Rate(o.deal)) + '</b> ' + (both ? GL_CUR_LBL_[X.cur] + ' لكل ' + GL_CUR_LBL_[o.fc] : 'جنيه لكل ' + GL_CUR_LBL_[f]) + (X.manual ? ' (حسب المبلغين)' : '') +
+    (o.off > 0.3 ? '<div class="text-danger fw-bold">⚠️ السعر بعيد عن سعر اليوم — راجع المبلغين</div>' : '') + row(1, o.amt, o.fc) + row(0, X.amt, X.cur) + '<div class="small text-muted">سطرا الوسيط يُضافان تلقائياً عند الحفظ.</div></div>';
+}
+// تحميل قيد محفوظ: كل جانب بعملة واحدة والجانبين مختلفين ⇒ {cur2}
+function glPtFxFit_(pf) {
+  if (!glPtFxOn_()) return null; var a = pf.froms[0].currency, b = pf.tos[0].currency; if (a === b || pf.froms.some(function (l) { return l.currency !== a; }) || pf.tos.some(function (l) { return l.currency !== b; })) return null; return { cur2: b };
+}
+function glPtFxLoad_(pf, x) {
+  var a2 = document.getElementById('glPtAmt2'), rr = document.getElementById('glPtRate'); document.getElementById('glPtCur2').value = x.cur2; a2.value = String(Math.round(pf.tos.reduce(function (t, l) { return t + (+l.debit || 0); }, 0) * 100) / 100); a2.dataset.manual = 1;
+  if (pf.from.currency === 'EGP' && +pf.to.rate) { rr.value = glR2Rate(pf.to.rate); rr.dataset.manual = 1; }
 }
 // 💱 (V4.247) بيان ذكي لقيد بعملتين (جنيه + عملة أجنبية): يُلحق بكل سطر «قيمة <مبلغ العملة الأخرى> / <السعر>» مثل بيان الوسيط
 // (مثال: «دفعة ت ح/ سكن قيمة 100,000 جنيه / 13.98») — لا يُكرَّر لو موجود، ولا يمس سطور الوسيط

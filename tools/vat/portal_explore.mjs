@@ -149,6 +149,20 @@ async function wsMorePages() {
     const nw = (it || []).filter((x) => claimNo(x) && !have.has(claimNo(x))); if (!nw.length) break; for (const x of nw) { have.add(claimNo(x)); G0.it.push(x); } O.pages++; }
   await wsAllTypes(O, G0, have).catch((e) => { O.err = safeErr(e); }); O.n = G0.it.length; return O;
 }
+// (V5.015 · طلب المالك 30/12) مين سدّد على الإقرار؟ قايمتين المنصة نفسها «إخطارات السداد» و«طلبات السداد» — GET للقايمة بس (نفس هيدر الدخول) · رقم الممول: self لو الشركة نفسها، غير كده آخر 4 والاسم
+export function wsPayRow(x, rin) {
+  const q = (x && x.payment_request) || x || {}, c = q.company || {}, tx = String(c.tax_id || '').replace(/\D/g, ''), n = (v) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v)), d = (v) => String(v || '').slice(0, 10);
+  const o = { who: !tx ? 'na' : tx === rin ? 'self' : 'other', no: t4(x.receipt_number || ''), req: t4(q.request_number), cn: t4(q.payment_claim_number), at: d(x.create_at || x.created_at), amt: n(q.payment_claim_amount), tot: n(x.pg_payment_total_amount), type: mask(q.payment_tax_type).slice(0, 30), item: mask(q.payment_item).slice(0, 60), via: mask(q.payment_type).slice(0, 40), st: mask(q.request_state).slice(0, 30), pf: d(q.payment_tax_period_from), pt: d(q.payment_tax_period_to) };
+  if (o.who === 'other') { o.t4 = t4(tx); o.nm = mask(c.taxpayer_name || c.name).slice(0, 60); } return o;
+}
+async function wsPays() {
+  if (!WSPG) return null; const O = {}, base = new URL(WSPG.url); if (hostKind(page.url()) !== 'ws' || !(DRY ? /\/(payment|claims)\/?$/ : /\/payment\/?$/).test(base.pathname)) return { why: 'no-base' };
+  for (const k of ['payment-receipt', 'payment-request']) { const L = [], z = O[k] = { n: 0 };
+    for (let n = 1; n <= 10 && !timedOut && Date.now() - T0 < LIMIT - 45e3; n++) { const u = base.origin + base.pathname.replace(/\/(payment|claims)\/?$/, '/' + k) + '?page=' + n, r = await wsGetJ(u, WSPG.h); z.st = r.st; let j = null; try { j = JSON.parse(r.t); } catch { /* */ } const it = r.st === 200 && j ? wsItems(j) || [] : [];
+      if (n === 1 && it[0]) { z.keys = Object.keys(it[0]).slice(0, 40); const q = it[0].payment_request; if (q) z.rkeys = Object.keys(q).slice(0, 40); } L.push(...it); const lp = Number(j && j.meta && j.meta.last_page) || 1; if (n === 1) z.pages = lp; if (!it.length || n >= lp) break; }
+    z.n = L.length; z.list = L.slice(0, 200).map((x) => wsPayRow(x, WS_RIN)); }
+  return O;
+}
 async function onResponse(resp) {
   try {
     const rq = resp.request(), u = new URL(rq.url()), kind = hostKind(rq.url()); if (kind === 'other') return;
@@ -797,13 +811,13 @@ async function exploreWs(cred) {
         if (!tx || tx.length > 45 || done.has(tx) || !/المطالبات|الالتزامات|رصيد|المدفوعات|حالة السداد|الاشتراكات|الإشعارات/.test(tx) || /^سداد|ادفع|سدد|إنشاء|انشاء|حذف|إلغاء|الغاء|إضافة|اضافة|تحت الحساب/.test(tx)) continue;
         done.add(tx); const b4 = page.url(); await el.click({ timeout: 4000 }).catch(() => {}); await sleep(500 * MS); await wsSettle(6000); P.pages.push(wsPageRec('co-tab', mask(tx), await pageMap()));
         if (hostKind(page.url()) !== 'ws') await page.goto(b4, { waitUntil: 'domcontentloaded', timeout: 45000 }).catch(() => {}); }
-      W.company_tabs = [...done].map(mask); W.claims_pages = await wsMorePages();
+      W.company_tabs = [...done].map(mask); W.claims_pages = await wsMorePages(); W.pays = await wsPays().catch((e) => ({ err: safeErr(e) }));
       if (company.href && page.url() !== company.href) { await page.goto(company.href, { waitUntil: 'domcontentloaded', timeout: 45000 }).catch(() => {}); await wsSettle(); }
       await tryHandoff('company'); await crawl(readable(M2.list), 'co-menu'); }
     catch (e) { W.company = { err: safeErr(e) }; }
   } else W.company = { none: true };
   if (!timedOut && HO.length < 3) { await page.goto(WS_URL, { waitUntil: 'domcontentloaded', timeout: 45000 }).catch(() => {}); await wsSettle(); await wsNotice(); await tryHandoff('dashboard'); }
-  lap('handoff'); if (!W.claims_pages && WSPG) W.claims_pages = await wsMorePages();
+  lap('handoff'); if (!W.claims_pages && WSPG) W.claims_pages = await wsMorePages(); if (!W.pays && WSPG) W.pays = await wsPays().catch((e) => ({ err: safeErr(e) }));
   const A = wsAgg([...WSJ.entries()]), A0 = wsAgg(pre); W.api = A.api.concat(A0.api.map((a) => ({ ...a, pre: true }))).slice(0, 60);
   W.agg = { ...A0.agg, ...A.agg }; if (coHow) for (const k of ['claims', 'payments', 'balance']) if (!A.agg[k] && coHow !== 'href') delete W.agg[k];   // (975) أرقام الشركة بس
   W.net = [...WSN.entries()].slice(0, 60).map(([k, n]) => k + (n > 1 ? ' ×' + n : '')); W.write_paths = [...new Set(R.blocked_writes.filter((b) => b.host === 'ws').map((b) => b.m + ' ' + b.p))].slice(0, 20);
@@ -853,6 +867,8 @@ async function deepRead(P, key, url) {
   if (ACC) specs.push(['obl_open', ACC + "FilingObligations?$expand=Period&$filter=FormBundleSubmitted%20eq%20''%20and%20ClearingReason%20eq%20''"], ['obl_all', ACC + 'FilingObligations?$expand=Period'],
     ['forms', ACC + 'FormBundles?$select=FormBundleID,FormBundleTypeID,PeriodID,StatusID,StatusText,ReceiptDate'], ['alerts', ACC + 'AccountAlerts'], ['balances', ACC + 'ContractAccounts?$expand=ContractAccountBalance'],
     ['acct_balance', ACC + 'AccountBalance'], ['payments', ACC + 'PaymentDocuments?$top=100'], ['corresp', ACC + 'Correspondences?$top=200']);
+  if (ACC && key === 'site') { specs.push(['invoices', ACC + 'Invoices?$top=50'], ['pay_items', ACC + 'PaymentDocuments?$top=20&$expand=PaymentDocumentItems']);   // (V5.015) هل تفاصيل السداد متاحة تحت مفتاح الحساب؟
+    try { const md = await pageGet(ERP + '$metadata', 'application/xml'); const m = /<EntityType[^>]*Name="Account"[\s\S]*?<\/EntityType>/.exec(md.t || ''); if (m) D.nav = [...m[0].matchAll(/NavigationProperty[^>]*?Name="([A-Za-z]+)"/g)].map((x) => x[1]).slice(0, 60); D.ents = [...String(md.t || '').matchAll(/<EntityType[^>]*Name="([A-Za-z_]*(?:Pay|Invoice|Clear|Item|Fact|Balance|Transact)[A-Za-z_]*)"[\s\S]*?<\/EntityType>/g)].slice(0, 20).map((x) => [x[1], [...x[0].matchAll(/<Property[^>]*?Name="([A-Za-z0-9_]+)"/g)].map((y) => y[1]).slice(0, 40)]); } catch { /* */ } }
   if (key === 'site') specs.push(['trm', OD + 'ZGW_SEARCHHELPS_MCF_SRV/TRMNotificationSet?$top=200'], ['decl', OD + 'ZGW_SUBSCRIPTION_SPRINT3_SRV/ZAPI_GetDeclarationsSet?$top=50']);
   // نداءات الواجهة نفسها (بالفلاتر/المفاتيح اللي بعتتها) — من غير الـFunction Imports — مؤشرات المرتبات (ZPYC_TAXPAYER_KPI_SRV) من هنا لو الرئيسية طلبتها
   const ent = (u) => { try { return decodeURIComponent(new URL(u).pathname).replace(/^.*\/sap\/opu\/odata\/[^/]+\/[^/]+\//i, '').replace(/\('[^']*'\)|\([^)]*\)/g, '').replace(/\/\$count$/, ''); } catch { return ''; } };
