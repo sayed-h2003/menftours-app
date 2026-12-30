@@ -38,9 +38,10 @@ public class Out extends ContentProvider {
   }
   @Override public boolean onCreate() { return true; }
   File file(Uri u) throws FileNotFoundException {
-    List<String> s = u.getPathSegments(); if (s.size() != 2 || !s.get(0).matches("\\d{1,2}|clip|view") || !s.get(1).equals(safe(s.get(1), ""))) throw new FileNotFoundException(); File f = new File(s.get(0).matches("\\d+") ? new File(dir(getContext()), s.get(0)) : new File(getContext().getCacheDir(), s.get(0)), s.get(1)); if (!f.isFile()) throw new FileNotFoundException(); return f;
+    List<String> s = u.getPathSegments(); if (s.size() != 2 || !s.get(0).matches("\\d{1,2}|clip|view|cam") || !s.get(1).equals(safe(s.get(1), ""))) throw new FileNotFoundException(); File f = new File(s.get(0).matches("\\d+") ? new File(dir(getContext()), s.get(0)) : new File(getContext().getCacheDir(), s.get(0)), s.get(1)); if (!f.isFile()) throw new FileNotFoundException(); return f;
   }
-  @Override public ParcelFileDescriptor openFile(Uri u, String mode) throws FileNotFoundException { if (!"r".equals(mode)) throw new FileNotFoundException(); return ParcelFileDescriptor.open(file(u), ParcelFileDescriptor.MODE_READ_ONLY); }
+  @Override public ParcelFileDescriptor openFile(Uri u, String mode) throws FileNotFoundException { if (mode.startsWith("w")) { List<String> s = u.getPathSegments(); if (s.size() != 2 || !s.get(0).equals("cam") || !s.get(1).equals(safe(s.get(1), "")) || !s.get(1).endsWith(".jpg")) throw new FileNotFoundException(); File d = new File(getContext().getCacheDir(), "cam"); d.mkdirs(); return ParcelFileDescriptor.open(new File(d, s.get(1)), ParcelFileDescriptor.parseMode(mode)); }   // تطبيق الكاميرا بيكتب الصورة بإذن مؤقت
+    if (!"r".equals(mode)) throw new FileNotFoundException(); return ParcelFileDescriptor.open(file(u), ParcelFileDescriptor.MODE_READ_ONLY); }
   @Override public Cursor query(Uri u, String[] p, String s, String[] a, String o) {
     try { File f = file(u); String[] c = p == null ? new String[]{OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE} : p; MatrixCursor m = new MatrixCursor(c); Object[] r = new Object[c.length]; for (int i = 0; i < c.length; i++) r[i] = OpenableColumns.DISPLAY_NAME.equals(c[i]) ? f.getName() : OpenableColumns.SIZE.equals(c[i]) ? (Object) f.length() : null; m.addRow(r); return m; } catch (FileNotFoundException e) { return null; }
   }

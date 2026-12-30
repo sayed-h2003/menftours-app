@@ -1,0 +1,31 @@
+// (0.1.8) «مشاركة» لبرنامجنا على أندرويد حقيقي: صورة/PDF/نص ⇒ بتوصل للصفحة بنفس البايتات، والممنوع مرفوض
+import { execSync } from 'node:child_process';
+const P = 'com.menftours.smartphone', x = (c) => { try { return execSync(c, { encoding: 'utf8', maxBuffer: 5e7 }); } catch (e) { return String(e.stdout || ''); } }, sh = (c) => x('adb shell ' + JSON.stringify(c)), zz = (ms) => new Promise((r) => setTimeout(r, ms));
+let bad = 0; const ok = (n, p, i) => { console.log((p ? '  ✔ ' : '  ✖ ') + n + (p ? '' : ' ' + JSON.stringify(i === undefined ? '' : i).slice(0, 900))); if (!p) bad++; };
+const until = async (f, s = 30) => { for (let i = 0; i < s * 2; i++) { const r = await f(); if (r) return r; await zz(500); } return null; }, ui = () => { sh('uiautomator dump /sdcard/u.xml'); return sh('cat /sdcard/u.xml'); };
+const see = (t) => until(() => { const u = ui(); return u.includes(t) && u; }, 15), tap = (t) => until(() => { const m = ui().match(new RegExp('<node[^>]*text="' + t + '"[^>]*bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"')); if (!m) return null; sh(`input tap ${(+m[1] + +m[3]) >> 1} ${(+m[2] + +m[4]) >> 1}`); return true; }, 15), shot = (n) => x(`adb exec-out screencap -p > msg_${n}.png`);
+console.log('▶ مشاركة إيصال للبرنامج');
+import { createHash } from 'node:crypto'; import { writeFileSync } from 'node:fs';
+const sha = (b) => createHash('sha256').update(b).digest('hex'), rnd = Buffer.from(Array.from({ length: 300000 }, (_, i) => (i * 7919 + (i >> 5)) & 255)), png = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), rnd]), pdf = Buffer.concat([Buffer.from('%PDF-1.4\n'), rnd]);
+writeFileSync('/tmp/rc1.png', png); writeFileSync('/tmp/rc2.pdf', pdf); sh('mkdir -p /sdcard/Pictures /sdcard/Download'); x('adb push /tmp/rc1.png /sdcard/Pictures/rc1.png'); x('adb push /tmp/rc2.pdf /sdcard/Download/rc2.pdf');
+const uri = (f) => { sh(`content call --method scan_file --uri content://media --arg ${f}`); const m = sh('content query --uri content://media/external/file --projection _id:_data').split('\n').find((l) => l.includes(f)); return m && 'content://media/external/file/' + m.match(/_id=(\d+)/)[1]; };
+const u1 = uri('/sdcard/Pictures/rc1.png') || uri('/storage/emulated/0/Pictures/rc1.png'), u2 = uri('/sdcard/Download/rc2.pdf') || uri('/storage/emulated/0/Download/rc2.pdf'); ok('ملفات التجربة جاهزة', !!u1 && !!u2, [u1, u2]);
+const send = (t, u, ex = '') => sh(`am start -W -a android.intent.action.SEND -t ${t} ${u ? `--eu android.intent.extra.STREAM ${u}` : ''} ${ex} --grant-read-uri-permission -n ${P}/.MainActivity`);
+ok('ظاهر في قائمة المشاركة (صورة/PDF/نص)', ['image/png', 'application/pdf', 'text/plain'].every((t) => sh(`cmd package query-activities -a android.intent.action.SEND -t ${t}`).includes(P))); ok('مش ظاهر للفيديو', !sh('cmd package query-activities -a android.intent.action.SEND -t video/mp4').includes(P));
+sh(`am force-stop ${P}`); send('image/png', u1);   // التطبيق كان مقفول
+const pid = sh(`pidof ${P}`).trim().split(' ')[0]; x(`adb forward tcp:9333 localabstract:webview_devtools_remote_${pid}`);
+let ws, id = 0; const wait = {}, ev = (e) => new Promise((r) => { const i = ++id; wait[i] = (m) => r(m.result?.exceptionDetails ? 'ERR ' + JSON.stringify(m.result.exceptionDetails).slice(0, 300) : m.result?.result?.value); ws.send(JSON.stringify({ id: i, method: 'Runtime.evaluate', params: { expression: e, returnByValue: true, awaitPromise: true, userGesture: true } })); });
+try {
+  const t = await until(async () => { try { return (await (await fetch('http://127.0.0.1:9333/json')).json()).find((z) => /umrah-menftours/.test(z.url)); } catch { return null; } }, 90); ws = new WebSocket(t.webSocketDebuggerUrl.replace(/\/\/[^/]+/, '//127.0.0.1:9333')); await new Promise((r) => { ws.onopen = r; }); ws.onmessage = (m) => { const o = JSON.parse(m.data); if (wait[o.id]) { wait[o.id](o); delete wait[o.id]; } };
+  await until(() => ev('document.readyState === "complete"'), 60); await zz(6000);
+  await ev(`(() => { window.__sh = []; SMPhone.addEventListener('message', (e) => { const m = JSON.parse(e.data); if (m.ev === 'share') __sh.push(m); }); SMPhone.postMessage(JSON.stringify({ a: 'hello' })); })()`);
+  const got = async (n) => { await until(() => ev(`__sh.length >= ${n}`), 15); return JSON.parse(await ev(`(async () => { const m = __sh[__sh.length - 1]; if (!m) return 'null'; const F = []; for (const f of m.files) { const b = await (await fetch('data:x/x;base64,' + f.data)).arrayBuffer(); F.push([f.name, f.mime, [...new Uint8Array(await crypto.subtle.digest('SHA-256', b))].map((z) => z.toString(16).padStart(2, '0')).join('')]); } return JSON.stringify({ n: __sh.length, id: m.id, t: m.text, F }); })()`)); };
+  const again = () => ev(`SMPhone.postMessage(JSON.stringify({ a: 'hello' }))`), ack = (i) => ev(`SMPhone.postMessage(JSON.stringify({ a: 'sharegot', id: '${i}' }))`);
+  let g = await got(1); ok('التطبيق كان مقفول ⇒ الصورة وصلت كاملة بعد الفتح', g && g.F.length === 1 && g.F[0][0] === 'rc1.png' && g.F[0][1] === 'image/png' && g.F[0][2] === sha(png), g);
+  await again(); let g2 = await got(2); ok('من غير تأكيد ⇒ بتتبعت تاني بنفس الرقم', g2 && g2.id === g.id && g2.n === 2, g2); await ack(g.id); await zz(800); await again(); await zz(2500); ok('بعد التأكيد ⇒ ما بتتكررش', (await ev('__sh.length')) === 2);
+  send('application/pdf', u2); g = await got(3); ok('التطبيق مفتوح ⇒ PDF وصل فوراً', g && g.n === 3 && g.F[0][1] === 'application/pdf' && g.F[0][2] === sha(pdf), g); await ack(g.id);
+  send('text/plain', '', `--es android.intent.extra.TEXT "amount-750-EGP"`); g = await got(4); ok('رسالة نصية', g && g.n === 4 && g.t === 'amount-750-EGP' && !g.F.length, g); await ack(g.id);
+  send('image/png', 'file:///sdcard/Pictures/rc1.png'); send('image/png', `content://${P}.out/x`); send('image/png', `content://0@${P}.out/x`); await zz(4000); ok('ملفات داخلية أو file:// ⇒ مرفوضة', (await ev('__sh.length')) === 4, await ev('JSON.stringify(__sh.slice(4).map((m) => m.files.length))'));
+  sh('input keyevent 3'); sh(`am start -W -n ${P}/.MainActivity`); await zz(2500); ok('فتح عادي بعدها ⇒ مفيش إيصال', (await ev('__sh.length')) === 4); ok('التطبيق شغال', !!sh(`pidof ${P}`).trim());
+} catch (e) { ok('الاختبار كمل', false, String(e.stack || e)); }
+process.exit(bad ? 1 : 0);

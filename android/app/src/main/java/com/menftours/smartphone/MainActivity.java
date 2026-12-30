@@ -14,7 +14,7 @@ public class MainActivity extends Activity {
     super.onCreate(b);
     w = new WebView(this); setContentView(w, new ViewGroup.LayoutParams(-1, -1));
     WebSettings s = w.getSettings(); s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true); s.setSupportMultipleWindows(true); s.setJavaScriptCanOpenWindowsAutomatically(true); s.setMediaPlaybackRequiresUserGesture(false);
-    s.setAllowFileAccess(false); s.setAllowContentAccess(false);
+    s.setAllowFileAccess(false); s.setAllowContentAccess(false); s.setSupportZoom(true); s.setBuiltInZoomControls(true); s.setDisplayZoomControls(false);   // تكبير وتصغير بإصبعين
     s.setUserAgentString(s.getUserAgentString() + " SmartManagerPhone/" + BuildConfig.VERSION_NAME);
     if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER))
       WebViewCompat.addWebMessageListener(w, "SMPhone", Collections.singleton(origin()), (v, m, src, main, rp) -> { if (origin().equals(src.getScheme() + "://" + src.getAuthority())) onMsg(m.getData(), rp); });
@@ -26,7 +26,7 @@ public class MainActivity extends Activity {
     w.setWebChromeClient(new Msg.Chrome(this, null) {
       @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
         if (pick != null) pick.onReceiveValue(null); pick = cb;
-        try { Intent i = p.createIntent(); if (p.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true); startActivityForResult(i, 7); } catch (Exception e) { pick = null; return false; }
+        try { startActivityForResult(chooser(p), 7); } catch (Exception e) { pick = null; return false; }
         return true;
       }
       // نافذة جديدة (طباعة/كشف) ⇒ شاشة فوق البرنامج، والروابط الخارجية ⇒ المتصفح
@@ -50,11 +50,13 @@ public class MainActivity extends Activity {
     if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED) requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
     if (b == null || w.restoreState(b) == null) w.loadUrl(BuildConfig.HOME);
     try { Update.schedule(this); } catch (Exception e) { android.util.Log.w("SMPhone", "sched " + e); }
-    try { Agent.plan(this); } catch (Exception e) { android.util.Log.w("SMPhone", "agent " + e); } if (b == null) opened(getIntent());   // الفحص في الخلفية ما يوقفش البرنامج
+    try { Agent.plan(this); } catch (Exception e) { android.util.Log.w("SMPhone", "agent " + e); } if (b == null) { opened(getIntent()); if (Recv.is(getIntent())) Recv.take(this, getIntent()); }   // الفحص في الخلفية ما يوقفش البرنامج
   }
   /** بعد الطباعة أو المشاركة أو نافذة: التركيز بيرجع للبرنامج (من غيره النسخ للحافظة بيترفض) */
   @Override public void onWindowFocusChanged(boolean f) { super.onWindowFocusChanged(f); if (f && w != null && !w.hasFocus()) w.requestFocus(); }
-  @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); if (i.getBooleanExtra("upd", false)) Update.asked = 0; opened(i); }
+  @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); if (i.getBooleanExtra("upd", false)) Update.asked = 0; opened(i); if (Recv.is(i)) Recv.take(this, i); }
+  /** المشاركة للصفحة: لو لسه بتحمّل ⇒ مع hello. بتتمسح لما الصفحة تأكد أو بعد نص ساعة */
+  void pushShare() { if (Recv.last == null || page == null) return; if (SystemClock.elapsedRealtime() - Recv.at > 1800_000L) { Recv.last = null; return; } Update.touched = true; try { page.postMessage(Recv.last.toString()); } catch (Exception e) { page = null; } }
   /** ضغطة على تنبيه ⇒ البرنامج بيفتح تفاصيله (لو لسه بيحمّل بتستنى hello) */
   void opened(Intent i) { String n = i == null ? null : i.getStringExtra("nid"); if (n == null || !n.matches("[A-Za-z0-9_.:-]{1,80}")) return; nid = n; nx = i; Update.touched = true; if (page != null) try { page.postMessage(open(new JSONObject().put("ev", "open").put("id", nid)).toString()); nid = ""; } catch (Exception e) { page = null; } }
   /** النوع والنص والمرجع مع الضغطة: البرنامج بيفتح الشاشة والفلتر المناسب من غير ما يستنى الجرس */
@@ -66,7 +68,30 @@ public class MainActivity extends Activity {
   @Override public boolean dispatchKeyEvent(android.view.KeyEvent e) { if (e.getKeyCode() != android.view.KeyEvent.KEYCODE_BACK) Update.touched = true; return super.dispatchKeyEvent(e); }
   @Override protected void onSaveInstanceState(Bundle b) { super.onSaveInstanceState(b); w.saveState(b); }
   @Override protected void onDestroy() { for (WebView x : new ArrayList<>(pops)) x.destroy(); pops.clear(); w.destroy(); super.onDestroy(); }
-  @Override public void onBackPressed() { if (w.canGoBack()) w.goBack(); else moveTaskToBack(true); }
+  /** الرجوع: البرنامج بيقفل النافذة المفتوحة أو يرجع للشاشة اللي قبلها ({ev:'back'} ⇄ {a:'back', ok}). مفيش حاجة يرجع لها ⇒ التطبيق يروح للخلفية */
+  int bk, bkOk; boolean bkSup;
+  @Override public void onBackPressed() {
+    if (page == null) { backOld(); return; } int id = ++bk; try { page.postMessage("{\"ev\":\"back\",\"id\":" + id + "}"); } catch (Exception e) { page = null; backOld(); return; }
+    new Handler(Looper.getMainLooper()).postDelayed(() -> { if (bkOk < id && bk == id && !isDestroyed()) backOld(); }, bkSup ? 2500 : 700);
+  }
+  void backOld() { if (!bkSup && w.canGoBack()) w.goBack(); else moveTaskToBack(true); }
+  /** اختيار ملف: كل الأنواع اللي الشاشة بتقبلها (أندرويد كان بياخد أول نوع بس) + «الكاميرا» لو الصور مقبولة */
+  File cam;
+  Intent chooser(WebChromeClient.FileChooserParams p) {
+    LinkedHashSet<String> t = new LinkedHashSet<>(); boolean any = false;
+    for (String a : p.getAcceptTypes()) for (String x : a.split(",")) { x = x.trim().toLowerCase(Locale.ROOT); if (x.isEmpty()) continue; if (x.startsWith(".")) { String m = MimeTypeMap.getSingleton().getMimeTypeFromExtension(x.substring(1)); if (m == null) any = true; else t.add(m); } else t.add(x); }
+    if (t.contains("text/csv")) t.addAll(Arrays.asList("text/comma-separated-values", "application/csv", "text/plain")); if (t.contains("application/zip")) t.add("application/x-zip-compressed"); if (any || t.contains("*/*")) t.clear();
+    Intent i = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType(t.size() == 1 ? t.iterator().next() : "*/*"); if (t.size() > 1) i.putExtra(Intent.EXTRA_MIME_TYPES, t.toArray(new String[0]));
+    if (p.getMode() == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE) i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+    boolean img = false; for (String x : t) if (x.startsWith("image/")) img = true; cam = null; Intent c = Intent.createChooser(i, p.getTitle());
+    if (img) try {
+      File d = new File(getCacheDir(), "cam"); d.mkdirs(); File[] l = d.listFiles(); if (l != null) for (File f : l) if (System.currentTimeMillis() - f.lastModified() > 3600_000L) f.delete();
+      cam = new File(d, "صورة " + new java.text.SimpleDateFormat("yyyy-MM-dd HH-mm-ss", Locale.ROOT).format(new Date()) + ".jpg"); Uri u = camUri(); Intent k = new Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, u).addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION); k.setClipData(ClipData.newRawUri("", u));
+      c.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[]{k});
+    } catch (Exception e) { cam = null; }
+    return c;
+  }
+  Uri camUri() { return new Uri.Builder().scheme("content").authority(Out.AUTH).appendPath("cam").appendPath(cam.getName()).build(); }
 
   boolean outside(Uri u, boolean main) {
     String s = u.getScheme(); if (!main || u.toString().startsWith(origin() + "/") || "about".equals(s) || "blob".equals(s) || "data".equals(s)) return false;
@@ -98,6 +123,7 @@ public class MainActivity extends Activity {
   @Override protected void onActivityResult(int q, int r, Intent d) {
     if (q != 7 || pick == null) return; Uri[] o = null;
     if (r == RESULT_OK && d != null) { if (d.getClipData() != null) { o = new Uri[d.getClipData().getItemCount()]; for (int i = 0; i < o.length; i++) o[i] = d.getClipData().getItemAt(i).getUri(); } else if (d.getData() != null) o = new Uri[]{d.getData()}; }
+    if (o == null && r == RESULT_OK && cam != null && cam.length() > 0) o = new Uri[]{camUri()}; cam = null;   // صورة من الكاميرا (بتفضل جوه التطبيق وتتمسح بعد ساعة)
     pick.onReceiveValue(o); pick = null;
   }
 
@@ -106,7 +132,9 @@ public class MainActivity extends Activity {
   void onMsg(String t, JavaScriptReplyProxy rp) {
     try {
       JSONObject m = new JSONObject(t); String a = m.optString("a");
-      if (a.equals("hello")) { page = rp; rp.postMessage(open(new JSONObject().put("ev", "hello").put("w", Job.worker(this)).put("ver", BuildConfig.VERSION_NAME).put("model", Build.MODEL).put("agent", Agent.state(this)).put("masar", Masar.has(this)).put("open", nid)).toString()); if (BuildConfig.DEBUG && !nid.isEmpty()) android.util.Log.i("SMPhone", "open via hello " + nid); nid = ""; }
+      if (a.equals("hello")) { page = rp; rp.postMessage(open(new JSONObject().put("ev", "hello").put("w", Job.worker(this)).put("ver", BuildConfig.VERSION_NAME).put("model", Build.MODEL).put("agent", Agent.state(this)).put("masar", Masar.has(this)).put("open", nid)).toString()); if (BuildConfig.DEBUG && !nid.isEmpty()) android.util.Log.i("SMPhone", "open via hello " + nid); nid = ""; pushShare(); }
+      else if (a.equals("sharegot")) { if (Recv.last != null && Recv.last.optString("id").equals(m.optString("id"))) { Recv.last = null; android.util.Log.i("SMPhone", "share ok"); } }
+      else if (a.equals("back")) { bkSup = true; int id = m.optInt("id"); if (id == bk && bkOk < id) { bkOk = id; if (!m.optBoolean("ok")) moveTaskToBack(true); if (BuildConfig.DEBUG) android.util.Log.i("SMPhone", "back " + m.optBoolean("ok")); } }
       else if (a.equals("run")) { page = rp; JSONObject j = m.getJSONObject("job"); String bad = Job.check(j); if (bad != null) { if (!bad.equals("url")) Job.fail(j, bad); rp.postMessage(new JSONObject().put("ev", "refused").put("why", bad).toString()); return; } Job.start(this, j, recv); }
       else if (a.equals("stop")) startService(new Intent(this, BankService.class).setAction("stop"));
       else if (a.equals("save")) save(m.optString("name"), m.optString("mime"), m.getString("data"));

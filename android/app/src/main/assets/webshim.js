@@ -28,6 +28,7 @@
       snap(w).then(function (h) { o.html = h; o.base = String(document.baseURI || location.href); call(o, after(w)); }, function () { call({ a: 'print', kind: 'fail' }, function () {}); });
     };
     try { links(w); } catch (e) {}
+    ['showSaveFilePicker', 'showDirectoryPicker', 'showOpenFilePicker'].forEach(function (k) { try { if (w[k]) w[k] = undefined; } catch (e) {} });   // «حفظ باسم» في WebView بتتلغي لوحدها ⇒ الصفحة تنزّل عادي
     try {   // WebView بيرفض النسخ للحافظة حتى بعد لمسة المستخدم ⇒ التطبيق بينسخ
       var cb = w.navigator.clipboard, wt = cb && cb.writeText; if (wt) cb.writeText = function (t) { t = String(t); return wt.call(cb, t).catch(function () { return nat({ a: 'copy', t: t }); }); };
       // نسخ صورة (إيصال/بيان/كارت…) أو نص منسّق: WebView ما بينفّذوش أصلاً ⇒ على التطبيق على طول. الصورة ممكن تكون وعد لسه بيتجهّز

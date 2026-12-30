@@ -10,6 +10,7 @@ export PW_NO_LOCAL=1 XLSX_MODULE=/tmp/x/node_modules/xlsx PW_MODULE=/tmp/x/node_
 [ "$PART" = masar ] && { NODE_OPTIONS= node tools/phone/masar_test.mjs; rc=$?; echo "rc=$rc"; exit $rc; }
 [ "$PART" = out ] && { NODE_OPTIONS= node tools/phone/out_test.mjs; rc=$?; echo "rc=$rc"; exit $rc; }
 [ "$PART" = msg ] && { NODE_OPTIONS= node tools/phone/msg_test.mjs; rc=$?; echo "rc=$rc"; exit $rc; }
+[ "$PART" = recv ] && { NODE_OPTIONS= node tools/phone/recv_test.mjs; rc=$?; echo "rc=$rc"; [ $rc = 0 ] || adb logcat -d -s SMPhone:* AndroidRuntime:E | tail -30 | cut -c1-250; exit $rc; }
 [ "$PART" = dbg ] && { export BM_PWDBG=1; TF_ONLY='مالقاش الحساب|تجربة جافة — داخل بنك مصر \(IBM\)' timeout 900 node tools/bm/transfer_dryrun.mjs | grep -E "^▶ 🧪|✖" | cut -c1-300; adb logcat -d -v time -s SMPHOST:* | grep -v "relay >" | grep '"ev":"out"' | cut -c1-14,40-330 | sed -n '/dry open/,$p' | head -400; exit 1; }
 case "$PART" in off*) adb shell input keyevent 223; adb shell dumpsys power | grep -m1 mWakefulness=; PART=${PART#off} ;; esac   # الشاشة مقفولة طول الاختبار
 case "$PART" in
