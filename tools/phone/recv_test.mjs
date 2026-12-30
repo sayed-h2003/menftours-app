@@ -10,7 +10,8 @@ const sha = (b) => createHash('sha256').update(b).digest('hex'), rnd = Buffer.fr
 writeFileSync('/tmp/rc1.png', png); writeFileSync('/tmp/rc2.pdf', pdf); sh('mkdir -p /sdcard/Pictures /sdcard/Download'); x('adb push /tmp/rc1.png /sdcard/Pictures/rc1.png'); x('adb push /tmp/rc2.pdf /sdcard/Download/rc2.pdf');
 const uri = (f) => { sh(`content call --method scan_file --uri content://media --arg ${f}`); const m = sh('content query --uri content://media/external/file --projection _id:_data').split('\n').find((l) => l.includes(f)); return m && 'content://media/external/file/' + m.match(/_id=(\d+)/)[1]; };
 const u1 = uri('/sdcard/Pictures/rc1.png') || uri('/storage/emulated/0/Pictures/rc1.png'), u2 = uri('/sdcard/Download/rc2.pdf') || uri('/storage/emulated/0/Download/rc2.pdf'); ok('ملفات التجربة جاهزة', !!u1 && !!u2, [u1, u2]);
-const send = (t, u, ex = '') => sh(`am start -W -a android.intent.action.SEND -t ${t} ${u ? `--eu android.intent.extra.STREAM ${u}` : ''} ${ex} --grant-read-uri-permission -n ${P}/.MainActivity`);
+// -d كمان: am ما بينقلش EXTRA_STREAM لـClipData زي أي تطبيق حقيقي ⇒ الإذن بيتمنح على data
+const send = (t, u, ex = '') => sh(`am start -W -a android.intent.action.SEND -t ${t} ${/^content:\/\/media/.test(u) ? `-d ${u}` : ''} ${u ? `--eu android.intent.extra.STREAM ${u}` : ''} ${ex} --grant-read-uri-permission -n ${P}/.MainActivity`);
 ok('ظاهر في قائمة المشاركة (صورة/PDF/نص)', ['image/png', 'application/pdf', 'text/plain'].every((t) => sh(`cmd package query-activities -a android.intent.action.SEND -t ${t}`).includes(P))); ok('مش ظاهر للفيديو', !sh('cmd package query-activities -a android.intent.action.SEND -t video/mp4').includes(P));
 sh(`am force-stop ${P}`); send('image/png', u1);   // التطبيق كان مقفول
 const pid = sh(`pidof ${P}`).trim().split(' ')[0]; x(`adb forward tcp:9333 localabstract:webview_devtools_remote_${pid}`);

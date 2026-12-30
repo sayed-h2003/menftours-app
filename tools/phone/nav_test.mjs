@@ -22,7 +22,10 @@ try {
   await ev(`__m = 'no'`); await back(1500); ok('مفيش شاشة قبلها ⇒ التطبيق للخلفية', !front(), top()); open(); await zz(1500); ok('ورجع زي ما كان', front() && (await ev('__b')) === 4);
   await ev(`__m = 'none'`); await back(4000); ok('الصفحة ما ردتش ⇒ ما بيعلقش', !front(), top()); open(); await zz(1500);
   const sc = () => ev('visualViewport.scale'), dpr = await ev('devicePixelRatio'); const s0 = await sc(); const z1 = await cmd('Input.synthesizePinchGesture', { x: 180, y: 300, scaleFactor: 2.5, relativeSpeed: 600, gestureSourceType: 'touch' }); await zz(800); const s1 = await sc(); ok('تكبير بإصبعين', s0 < 1.1 && s1 > 1.5, [s0, s1, dpr, z1.error]);
-  await cmd('Input.synthesizePinchGesture', { x: 180, y: 300, scaleFactor: 0.2, relativeSpeed: 600, gestureSourceType: 'touch' }); await zz(800); const s2 = await sc(); ok('تصغير', s2 < s1 && s2 < 1.2, s2);
+  // تصغير بلمس حقيقي (إصبعين بيقرّبوا من بعض) — synthesizePinchGesture بيبدأ بره الشاشة مع التصغير الكبير
+  const pts = (d) => [{ x: 180 - d / 2, y: 300, id: 0 }, { x: 180 + d / 2, y: 300, id: 1 }], T = (type, d) => cmd('Input.dispatchTouchEvent', { type, touchPoints: d ? pts(d) : [] }); let te = null;
+  for (let k = 0; k < 2; k++) { te = (await T('touchStart', 300)).error || te; for (let d = 290; d >= 50; d -= 10) { await T('touchMove', d); await zz(16); } await T('touchEnd', 0); await zz(700); }
+  const s2 = await sc(); ok('تصغير', s2 < s1 && s2 < 1.2, [s2, te]);
   const pick = async (el) => { await cmd('Runtime.evaluate', { expression: `document.getElementById('${el}').click()`, userGesture: true }); await until(() => /hooser|esolver|ocuments/i.test(top()), 12); await zz(1500); };
   for (const p of ['com.android.camera2', 'com.google.android.GoogleCamera']) for (const g of ['CAMERA', 'RECORD_AUDIO', 'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION']) sh(`pm grant ${p} android.permission.${g} 2>/dev/null`);
   await pick('f'); let u = ui(); const hasCam = /amera/.test(u); ok('الكاميرا ظاهرة مع اختيار الملفات', hasCam, u.match(/text="[^"]+"/g));
