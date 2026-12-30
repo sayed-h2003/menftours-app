@@ -6,7 +6,7 @@ import android.content.Intent;  import android.os.SystemClock; import android.te
 public class Keys extends InputMethodService {
   @Override public View onCreateInputView() { return view(getCurrentInputEditorInfo()); }
   @Override public void onStartInputView(EditorInfo i, boolean again) { super.onStartInputView(i, again); boolean ok = i != null && i.packageName != null && Bl.ours(this, i.packageName);
-    if (!ok) { armed = 0; if (switchToPreviousInputMethod()) return; }
+    if (!ok) { armed = 0; if (i != null && i.inputType != 0 && switchToPreviousInputMethod()) return; }   // من غير خانة كتابة (التنقل بين الشاشات) ⇒ ما يرجّعش بدري
     setInputView(view(i)); if (ok && pass(i) && SystemClock.elapsedRealtime() < armed && who != null && who == Bl.pick()) put(true);
   }
   private long armed; private Bl.One who;   // «املأ البيانات» كتب اسم المستخدم ⇒ كلمة المرور تتكتب أول ما خانتها تتفتح (دقيقة بالكتير)
