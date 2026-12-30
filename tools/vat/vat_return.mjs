@@ -559,11 +559,13 @@ async function attentionDialog() {
   // (947) ممكن تتأخر لحد ما النموذج يخلص تحميل: 8 ث على الأقل، ولحد 30 ث طول ما التبويبات لسه ما ظهرتش أو فيه مؤشر تحميل
   const t0 = Date.now(), ready = () => page.evaluate(() => { const v = (e) => !!(e.offsetWidth || e.offsetHeight);
     return [...document.querySelectorAll('[role="tab"], .sapMITBFilter')].some((e) => v(e) && /المبيعات|المشتريات/.test(e.innerText || '')) && ![...document.querySelectorAll('.sapUiLocalBusyIndicator, .sapMBusyIndicator, .sapMBusyDialog')].some(v); }).catch(() => false);
-  let d = await waitFor(lastDialog, 8000);
-  while (!d && Date.now() - t0 < 30000 * MS && !(await ready())) d = await waitFor(lastDialog, 1500);
-  if (!d) d = await lastDialog();
-  if (!d) { R.ui.attn = 'none'; return; }
-  const t = G.normText((await d.innerText({ timeout: 2000 }).catch(() => '')) || '');
+  // (5017) نافذة «جارٍ التحميل»/فاضية ممكن تظهر الأول، وبعدها رسالة المرفقات ⇒ نافذة من غير نص مش رد: نستنى نصها أو اختفاءها
+  const txt = async (x) => G.normText((await x.innerText({ timeout: 2000 }).catch(() => '')) || '').trim();
+  const withText = async () => { const x = await lastDialog(); return x && (await txt(x)) ? x : null; };
+  let d = await waitFor(withText, 8000);
+  while (!d && Date.now() - t0 < 30000 * MS && ((await lastDialog()) || !(await ready()))) d = await waitFor(withText, 1500);
+  if (!d) { R.ui.attn = (await lastDialog()) ? 'other:' : 'none'; return; }
+  const t = await txt(d);
   if (!/الانتباه|المرفقات|خاصيه المرفقات/.test(t)) { R.ui.attn = 'other:' + scrubText(t).slice(0, 60); return; }
   const no = await findText(/^(لا|No)$/i, { scope: d, danger: null });
   if (!no) throw new Stop('unexpected', 'attn-no-button');
@@ -774,6 +776,8 @@ async function compareSheets() {   // بعد الحفظ: اللي على الم�
 // ===== الرفع =====
 async function upload(k, alt) {   // k: 'p' (المشتريات) | 's' (المبيعات)
   curPage = 'upload-' + k; const U = R.upload[k] = {};
+  // (5017) رسالة المرفقات اتأخرت وظهرت بعد ما عدّينا خطوتها ⇒ «لا» قبل أي ضغط على التبويبات (بتغطي زرار «تحميل»)
+  { const x = await lastDialog(); if (x && /الانتباه|خاصيه المرفقات/.test(G.normText((await x.innerText({ timeout: 2000 }).catch(() => '')) || ''))) { await attentionDialog(); R.ui.attn_late = 1; } }
   const csv = alt || (k === 'p' ? JOBD.csv_p : JOBD.csv_s);
   U.rows = Math.max(0, String(csv || '').replace(/^\ufeff/, '').split(/\r?\n/).filter((x) => x.length).length - 2);
   U.tab = await clickText('tab_' + k, k === 'p' ? /^(?:\S+\s)?(المشتريات|Purchases?)(?:\s\S+)?$/i : /^(?:\S+\s)?(المبيعات|Sales)(?:\s\S+)?$/i, { sel: '[role="tab"], .sapMITBFilter, .sapMITBItem, button, a', wait: 15000 });

@@ -440,6 +440,10 @@ async function scenario(name, opts, check) {
     ok(!st.ev.some((e) => /^up_/.test(e)) && !st.writes.some((w) => w.ent === 'FormBundles' || w.rid === '01'), 'ولا رفع ولا تحقق ولا حفظ');
   });
 
+  await scenario('lateattn: empty dialog first ⇒ still answers «لا» and saves', { mode: 'lateattn' }, ({ st, rep, f }) => {
+    ok(f.p_st === 'done' && rep.ui.attn === 'لا' && st.ev.includes('attn_no') && !st.ev.includes('attn_yes'), 'نافذة فاضية الأول ⇒ استنى الرسالة وداس «لا» (' + f.p_st + ' ' + (f.p_stop || '') + ' ' + rep.ui.attn + ')');
+  });
+
   await scenario('draft: existing DRAFT ⇒ update same FormBundleID', { mode: 'draft' }, ({ st, rep, f }) => {
     ok(f.p_st === 'done', 'done (' + f.p_stop + ')');
     const w = st.writes.find((x) => x.ent === 'FormBundles');

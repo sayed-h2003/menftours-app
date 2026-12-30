@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V5.016  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V5.017  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -16974,7 +16974,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "5.016";
+var CLIENT_APP_VERSION = "5.017";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -73733,10 +73733,51 @@ function einvSgConfirm_(L, go) {   // تأكيد في المتصفح قبل ال
     '<div class="einv-tbl mt-2" style="max-height:40vh;overflow:auto"><table class="table table-sm mb-0"><thead><tr><th>' + T('الرقم الداخلي', 'Internal ID') + '</th><th>' + T('المستلم', 'Receiver') + '</th>' + (da ? '<th>' + T('تاريخ الإصدار', 'Issue date') + '</th>' : '') + '<th>' + T('الإجمالي', 'Total') + '</th></tr></thead><tbody>' +
     L.map(function (w) { return '<tr><td dir="ltr" class="text-start">' + E(w.iid || '') + '</td><td>' + E(w.rn || '') + '</td>' + (da ? einvDa942Cell_(w, 1) || '<td></td>' : '') + '<td dir="ltr">' + einvN_(w.tt) + '</td></tr>'; }).join('') + '</tbody></table></div>' +
     '<div style="display:flex;gap:8px;margin-top:10px"><button class="einv-btn pri" id="einvSgCfOk">✍️ ' + T('توقيع وإرسال', 'Sign & submit') + ' (' + L.length + ')</button><button class="einv-btn" id="einvSgCfNo">' + T('إلغاء', 'Cancel') + '</button></div></div></div>';
-  document.body.appendChild(ov);
+  document.body.appendChild(ov); if (typeof einvPre_ === 'function') einvPre_(L, ov);   // (V5.017)
   document.getElementById('einvSgCfNo').onclick = function () { ov.remove(); };
   document.getElementById('einvSgCfOk').onclick = function () { ov.remove(); go(); };
 }
+/* ───── (V5.017 · SQL 943) فحص قبل الإرسال: عنوان الفرد الناقص (زر يكمّله) + الوقت الفاضل من مهلة الـ30 يوم بالساعة · وإرجاع «غير الصالحة» مسودات بنفس الرقم. الإيقاف: localStorage.v5017_off_pre='1' ───── */
+function einvPreOn_() { try { return localStorage.getItem('v5017_off_pre') !== '1'; } catch (e) { return true; } }
+function einvPreBy_(L) { var by = {}; L.forEach(function (w) { var id = typeof einvLdLid_ === 'function' && einvLdOn_() ? einvLdLid_(w) : ''; if (id) (by[w.co] = by[w.co] || []).push(+id); }); return by; }
+function einvPre_(L, ov) {
+  var by = einvPreBy_(L), cos = Object.keys(by), T = einvT_, E = einvE_, ok = document.getElementById('einvSgCfOk'); if (!einvPreOn_() || !cos.length || !ok) return;
+  var box = document.createElement('div'); box.id = 'einvPre'; ok.parentNode.parentNode.insertBefore(box, ok.parentNode); ok.disabled = true; box.innerHTML = '<div class="einv-mut mt-2">⏳ ' + T('جارٍ فحص العناوين والمواعيد…', 'Checking addresses and deadlines…') + '</div>';
+  Promise.all(cos.map(function (co) { return einvRpc_('einv_ldraft_chk', { p: { rin: co, ids: by[co] } }).then(function (r) { return { co: co, r: r }; }, function () { return { co: co, r: null }; }); })).then(function (A) {
+    if (!document.body.contains(ov)) return; clearInterval(ov._t); var bad = [], nofix = 0, old = null, days = 30;
+    A.forEach(function (x) { var r = x.r; if (!r || !r.ok) return; (r.addr || []).forEach(function (a) { bad.push({ co: x.co, id: a.id, iid: a.iid, fix: a.fix }); if (!a.fix) nofix++; }); if (r.sw !== false && r.old && !r.cov) { var t = Date.parse(r.old); if (old === null || t < old.t) old = { t: t, iid: r.old_iid }; days = Number(r.days) || 30; } });
+    var h = '', iids = bad.map(function (b) { return b.iid; });
+    if (old) h += '<div id="einvPreT"></div>';
+    if (bad.length) h += '<div class="alert alert-danger py-2 small mt-2" id="einvPreA">📍 <b>' + bad.length + '</b> ' + T('فاتورة عنوان المستلم فيها ناقص، والبوابة ستعتبرها «غير صالحة»: ', 'invoices have an incomplete receiver address and will become «Invalid» on the portal: ') + '<span dir="ltr">' + E(iids.slice(0, 12).join(', ')) + (iids.length > 12 ? '…' : '') + '</span>' +
+      (bad.length > nofix ? '<div class="mt-1"><button class="einv-btn pri" id="einvPreFix">📍 ' + T('أكمل العنوان الناقص (المدينة = المحافظة، الشارع والمبنى = 0)', 'Complete it (city = governorate, street & building = 0)') + '</button></div>' : '') +
+      (nofix ? '<div class="mt-1">' + T('المحافظة نفسها غير مكتوبة في ', 'The governorate itself is missing in ') + nofix + T(' فاتورة — عدّلها من ✏️ أولاً.', ' invoices — edit them first (✏️).') + '</div>' : '') + '</div>';
+    box.innerHTML = h; ok.disabled = !!bad.length;
+    if (old) { var tick = function () { var el = document.getElementById('einvPreT'); if (!el || !document.body.contains(ov)) { clearInterval(ov._t); return; }
+        var m = Math.floor((old.t + days * 864e5 - Date.now()) / 60000), end = new Intl.DateTimeFormat(einvEn_() ? 'en-GB' : 'ar-EG-u-nu-latn', { timeZone: 'Africa/Cairo', weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(old.t + days * 864e5));
+        if (m > 72 * 60) { el.innerHTML = ''; return; }
+        el.innerHTML = '<div class="alert ' + (m < 180 ? 'alert-danger' : 'alert-warning') + ' py-2 small mt-2">⏰ ' + (m <= 0 ? T('انتهت مهلة البوابة لأقدم فاتورة', 'The portal deadline has passed for the oldest invoice') + ' (<span dir="ltr">' + E(old.iid) + '</span>) — ' + T('عدّل وقت الإصدار قبل الإرسال.', 'change the issue time before sending.') : T('آخر موعد لأقدم فاتورة', 'Deadline for the oldest invoice') + ' (<span dir="ltr">' + E(old.iid) + '</span>): <b>' + E(end) + '</b> — ' + T('باقٍ ', 'left ') + '<b>' + (m >= 60 ? Math.floor(m / 60) + T(' ساعة و', 'h ') : '') + (m % 60) + T(' دقيقة', 'm') + '</b>') + '</div>'; };
+      tick(); ov._t = setInterval(tick, 20000); }
+    var fx = document.getElementById('einvPreFix'); if (fx) fx.onclick = function () {
+      fx.disabled = true; var g = {}; bad.forEach(function (b) { if (b.fix) (g[b.co] = g[b.co] || []).push(b.id); });
+      Promise.all(Object.keys(g).map(function (co) { return einvRpc_('einv_ldraft_addr', { p: { rin: co, ids: g[co] } }); })).then(function () { if (typeof einvLdDirty_ === 'function') einvLdDirty_(); box.remove(); einvPre_(L, ov); }, function (e) { fx.disabled = false; showToast('❌ ' + (e && e.message || T('لم يكتمل التعديل', 'Not completed')), true); });
+    };
+  });
+}
+function einvLdBad_() {   // شريط في تبويب المسودات: اللي بعتناه وطلع «غير صالح» على البوابة ⇒ رجوع مسودة بنفس الرقم
+  if (!einvPreOn_() || EIV.tab !== 'draft' || !(typeof einvLdOn_ === 'function' && einvLdOn_()) || !einvHubPermW_()) return;
+  var cos = einvCos_().map(function (c) { return String(c.rin); }).filter(function (c) { return /^\d{9}$/.test(c); }); if (!cos.length) return;
+  var sel = einvCsL_(); if (sel.length) cos = cos.filter(function (c) { return sel.indexOf(c) >= 0; });
+  var put = function (rows) {
+    var o = document.getElementById('einvBadBar'); if (o) o.remove(); var alt = rows.filter(function (r) { return r.alt; }); rows = rows.filter(function (r) { return !r.alt; }); var tb = document.getElementById('einvDrTbl'); if (!rows.length || !tb || EIV.tab !== 'draft') return; var T = einvT_, E = einvE_;
+    tb.insertAdjacentHTML('beforebegin', '<div id="einvBadBar" class="alert alert-danger py-2 small">❌ <b>' + rows.length + '</b> ' + T('فاتورة أرسلناها وأصبحت «غير صالحة» على البوابة: ', 'invoices we sent became «Invalid» on the portal: ') + '<span dir="ltr">' + E(rows.slice(0, 12).map(function (r) { return r.iid; }).join(', ')) + (rows.length > 12 ? '…' : '') + '</span>' + (rows[0].why ? '<div>' + T('السبب: ', 'Reason: ') + E(rows[0].why) + '</div>' : '') + (alt.length ? '<div class="einv-mut">' + T('لن تُعاد لأن لها فاتورة صالحة أحدث لنفس العميل والمبلغ: ', 'Left out, a newer valid invoice exists for the same client and amount: ') + '<span dir="ltr">' + E(alt.map(function (r) { return r.iid + ' → ' + r.alt; }).slice(0, 8).join(', ')) + '</span></div>' : '') +
+      '<button class="einv-btn pri mt-1" id="einvBadGo">↩️ ' + T('أعدها مسودات بنفس الأرقام', 'Return them to drafts with the same numbers') + '</button></div>');
+    document.getElementById('einvBadGo').onclick = function () { var b = this, g = {}; b.disabled = true; rows.forEach(function (r) { (g[r.co] = g[r.co] || []).push(r.id); });
+      Promise.all(Object.keys(g).map(function (co) { return einvRpc_('einv_ldraft_back', { p: { rin: co, ids: g[co] } }); })).then(function (rs) { var n = 0; rs.forEach(function (r) { n += Number(r && r.n) || 0; }); var sk = []; rs.forEach(function (r) { sk = sk.concat(r && r.skip || []); }); showToast('↩️ ' + n + T(' فاتورة رجعت مسودات محلية بنفس أرقامها. صحّح السبب ثم أرسلها.', ' invoices are local drafts again. Fix the reason, then send.') + (sk.length ? T(' لم ترجع: ', ' Not returned: ') + sk.join(', ') : '')); EINVBAD_.at = 0; einvLdDirty_(); einvDrLoad_(true); }, function (e) { b.disabled = false; showToast('❌ ' + (e && e.message || ''), true); }); };
+  };
+  var k = cos.join(); if (EINVBAD_.k === k && Date.now() - EINVBAD_.at < 60000) return put(EINVBAD_.rows);
+  EINVBAD_.k = k; EINVBAD_.at = Date.now(); EINVBAD_.rows = []; einvRpc_('einv_ldraft_bad', { p_rins: cos }).then(function (r) { EINVBAD_.rows = r && r.ok && Array.isArray(r.rows) ? r.rows : []; put(EINVBAD_.rows); }, function () { });
+}
+var EINVBAD_ = { at: 0, k: '', rows: [] };
 function einvSgRun_(mode, L) {
   EISG.busy = true; einvSgPaint_();
   var R = [], groups = {}, order = [];
@@ -73776,7 +73817,7 @@ function einvSgRes_(mode, R, nb, done, stop, fin) {
   var ok = R.filter(function (x) { return x.ok; }).length, c0 = (R.filter(function (x) { return x.cert; })[0] || {}).cert;
   var stTxt = function (x) {
     if (mode !== 'submit') return x.ok ? '<span class="einv-pill ok">✅ ' + T('التوقيع سليم', 'Signature valid') + '</span>' + (x.cmp === 'diff' ? ' <span class="einv-pill wr" title="' + E(T('النص المعياري في البرنامج مختلف عن نص البوابة — تم توقيع نص البوابة', 'Our canonical text differed from the portal one — signed the portal text')) + '">≠</span>' : x.cmp === 'same' ? ' <span class="einv-pill in" title="' + E(T('مطابق لنص البوابة', 'Matches the portal text')) + '">=</span>' : '') : '<span class="einv-pill dg">❌</span> ' + E(x.msg);
-    if (x.st === 'accepted') return '<span class="einv-pill ok">✅ ' + T('مقبول', 'Accepted') + '</span> <span dir="ltr" class="einv-mut">' + E(x.uuid) + '</span>';
+    if (x.st === 'accepted') return '<span class="einv-pill ok">✅ ' + T('استلمتها البوابة', 'Received by the portal') + '</span> <span dir="ltr" class="einv-mut">' + E(x.uuid) + '</span>';
     if (x.st === 'rejected') return '<span class="einv-pill dg">❌ ' + T('مرفوض', 'Rejected') + '</span> ' + E(x.msg);
     if (x.st === 'unknown') return '<span class="einv-pill wr">⚠️ ' + T('غير واضح', 'Unknown') + '</span> ' + E(x.msg);
     return '<span class="einv-pill dg">❌</span> ' + E(x.msg);
@@ -73784,7 +73825,8 @@ function einvSgRes_(mode, R, nb, done, stop, fin) {
   ov.innerHTML = '<div class="einv-dlg"><div class="einv-hd"><b>✍️ ' + (mode === 'submit' ? T('نتيجة التوقيع والإرسال', 'Sign & submit result') : T('نتيجة اختبار التوقيع (بدون إرسال)', 'Test signing result (no submission)')) + '</b><span style="flex:1"></span>' + (fin ? '<button class="einv-btn sm" onclick="document.getElementById(\'einvSgRes\').remove()">✕</button>' : '') + '</div><div class="einv-bd" id="einvSgResBd">' +
     (fin ? '' : '<div class="einv-drb">⏳ ' + T('جارٍ التنفيذ… الدفعة ', 'Working… batch ') + Math.min(done + 1, nb) + '/' + nb + ' — ' + T('أكّد واكتب الرقم السري في نافذة برنامج التوقيع', 'confirm and enter the PIN in the signing app window') + '</div>') +
     (stop ? '<div class="alert alert-danger py-1 small">⛔ ' + E(stop) + '</div>' : '') +
-    '<div class="mb-2"><b>' + ok + '</b> / ' + R.length + ' ' + (mode === 'submit' ? T('مقبول', 'accepted') : T('توقيع سليم', 'valid signatures')) + (c0 ? ' · 🪪 ' + E(c0.cn || '') + ' <span class="einv-mut">(' + T('تنتهي ', 'expires ') + E(String(c0.na || '').slice(0, 10)) + ')</span>' : '') + '</div>' +
+    '<div class="mb-2"><b>' + ok + '</b> / ' + R.length + ' ' + (mode === 'submit' ? T('استلمتها البوابة', 'received by the portal') : T('توقيع سليم', 'valid signatures')) + (c0 ? ' · 🪪 ' + E(c0.cn || '') + ' <span class="einv-mut">(' + T('تنتهي ', 'expires ') + E(String(c0.na || '').slice(0, 10)) + ')</span>' : '') + '</div>' +
+    (fin && mode === 'submit' && ok && einvPreOn_() ? '<div class="alert alert-info py-2 small">🔎 ' + T('الاستلام ليس تأكيداً نهائياً: البوابة تراجع الفواتير ثم تجعلها «صالحة» أو «غير صالحة». ', 'Received is not final: the portal then marks each invoice «Valid» or «Invalid». ') + '<button class="einv-btn sm pri" onclick="document.getElementById(\'einvSgRes\').remove();EINVBAD_.at=0;einvSync_()">🔄 ' + T('مزامنة الآن للتأكد', 'Sync now to confirm') + '</button></div>' : '') +
     (R.length ? '<div class="einv-tbl"><table class="table table-sm mb-0"><thead><tr><th>' + T('الشركة', 'Company') + '</th><th>' + T('الرقم الداخلي', 'Internal ID') + '</th><th>' + T('النتيجة', 'Result') + '</th></tr></thead><tbody>' +
       R.map(function (x) { return '<tr data-st="' + E(x.st || (x.ok ? 'ok' : 'bad')) + '"><td>' + E(einvCoNm_(x.co).slice(0, 40)) + '</td><td dir="ltr" class="text-start">' + E(x.iid || x.id) + '</td><td>' + stTxt(x) + '</td></tr>'; }).join('') + '</tbody></table></div>' : '') +
     '</div></div>';
@@ -77042,7 +77084,7 @@ function einvEdge_(body, blob) {   // دالة الحافة einv برمز الج
 function einvRpc_(name, body) { return new Promise(function (ok) { if (!vzMasarRpc_(name, body || {}, function (j, err) { ok(j || { err: err || einvT_('خطأ', 'Error') }); })) ok({ err: einvT_('الاتصال بالقاعدة غير جاهز', 'The database connection is not ready') }); }); }
 // (V5.016) «openid-configuration 0» وأخواتها = موقع مصلحة الضرائب نفسه ما ردّش ⇒ جملة مفهومة
 // (V5.016 + 941) الحد بأيام التقويم بتوقيت القاهرة زي البوابة: 30/11 مسموح طول يوم 30/12
-function einvLateOld_(t, days) { var f = function (ms) { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms)); }; return f(t) < new Date(Date.parse(f(Date.now()) + 'T00:00:00Z') - days * 864e5).toISOString().slice(0, 10); }
+function einvLateOld_(t, days) { return t < Date.now() - days * 864e5; }   // (V5.017) بالساعة زي البوابة: 30×24 ساعة من وقت الإصدار
 function einvNetTxt_(j) {
   j = j || {}; var s = [j.msg, j.why, j.error, j.err].filter(Boolean).map(String); if (!s.some(function (t) { return /^net$|(openid-configuration|login page|token|lookups|iss|st) 0\b/.test(t.trim()); })) return '';
   return einvT_('موقع مصلحة الضرائب لا يرد الآن، والمشكلة ليست من البرنامج أو بيانات الدخول. أعد المحاولة بعد قليل.', 'The tax authority site is not responding right now — not a problem with the program or your login. Try again shortly.');
@@ -82911,7 +82953,7 @@ function einvHubDrBar_() {
     (W ? '<button class="einv-btn" id="einvHubNew" onclick="einvHubNew_()" title="' + einvE_(T('نافذة «إنشاء مسودات على البوابة» من ملفات العمرة المعتمدة أرقامها (نافذة تجهيز فواتير العمرة نفسها)', 'The «Create drafts on the portal» window from Umrah files with approved numbers (same window as the Umrah invoice prep screen)')) + '">➕ ' + T('من ملفات العمرة', 'From Umrah files') + '</button>' : '') + einvHubSignBtn_());
   var tb = document.getElementById('einvDrTbl');
   if (tb && !document.getElementById('einvHubBar')) tb.insertAdjacentHTML('beforebegin', '<div id="einvHubBar" class="einv-hubb"></div><div id="einvHubRes" class="einv-hubres"></div>');
-  einvHubBarPaint_(); einvHubResPaint_();
+  einvHubBarPaint_(); einvHubResPaint_(); if (typeof einvLdBad_ === 'function') einvLdBad_();   // (V5.017)
 }
 function einvHubRow_(co, id) { var x = EIVD.d[co]; return (x && (x.rows || []).filter(function (w) { return w.id === id; })[0]) || null; }
 function einvHubDrDeco_() {
@@ -83562,7 +83604,7 @@ function einvLdCaiDay_(ms) { var o = einvLdTzOff_(ms); return new Date(ms + o * 
 function einvLdLateChk_(iso) {
   var t = Date.parse(iso), L = EILD.late || {}, T = einvLdT_; if (!iso || isNaN(t)) return T('اختر تاريخاً ووقتاً صحيحين', 'Pick a valid date and time');
   if (t > Date.now() + 2 * 60000) return T('التاريخ في المستقبل — غير مسموح', 'The date is in the future — not allowed');
-  var days = Number(L.days) || 7; if (L.sw !== false && einvLateOld_(t, days)) return T('أقدم من ', 'Older than ') + days + T(' يوم من الآن — ترفضه البوابة (CF313)', ' days from now — the portal rejects it (CF313)');
+  var days = Number(L.days) || 7; if (L.sw !== false && einvLateOld_(t, days)) return T('أقدم من ', 'Older than ') + days + T(' يوم بالساعة (', ' days to the hour (') + days * 24 + T(' ساعة) — ترفضه البوابة (CF313)', ' hours) — the portal rejects it (CF313)');
   return '';
 }
 function einvLdLateHint_() { var L = EILD.late || {}, d = Number(L.days) || 7; return einvLdT_('مسموح من اليوم حتى ', 'Allowed from today back to ') + d + einvLdT_(' يوم سابق (بتوقيت القاهرة) — ويجب أن يتم التوقيع والإرسال قبل أن تتجاوز الفاتورة الـ', ' days (Cairo time) — sign & submit before the invoice passes ') + d + einvLdT_(' يوم.', ' days.'); }

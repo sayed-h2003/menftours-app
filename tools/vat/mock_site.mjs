@@ -254,11 +254,13 @@ function app(CFG) {
     };
     document.querySelectorAll('[role=tab]').forEach((t) => { t.onclick = () => show(t.getAttribute('data-k')); }); show('main');
     // (942) نافذة «يرجى الإنتباه» وقت الفتح من غير مسودة: «نعم» = المرفقات بس (بيخفي تبويبات المشتريات/المبيعات) · «لا» = الجداول
-    if (!st.bundleId && CFG.mode !== 'attack') {
+    // (5017) lateattn: نافذة فاضية (تحميل) الأول ⇒ وبعدها رسالة المرفقات متأخرة
+    const attn = () => {
       dlg('<div class="sapMDialog sapMMessageDialog" role="dialog"><header class="sapMDialogTitle"><h1 class="sapMTitle">يرجى الإنتباه</h1></header><div class="sapMText">يمكنك الآن تحميل فواتيرك بطريقة سريعة إكسل شيت فقط وذلك باستخدام خاصية المرفقات. للموافقة على خاصية المرفقات إضغط (نعم) ؛ وللاستمرار بطريقة الجداول إضغط (لا)</div><footer>' + btn('__button17', 'نعم', 'sapMBtnEmphasized') + btn('__button18', 'لا') + '</footer></div>');
       document.getElementById('__button17').onclick = () => { ev('attn_yes'); onlyAtt = true; for (const id of ['__filter1', '__filter2']) document.getElementById(id).style.display = 'none'; closeDlg(); };
       document.getElementById('__button18').onclick = () => { ev('attn_no'); closeDlg(); };
-    }
+    };
+    if (!st.bundleId && CFG.mode !== 'attack') { if (CFG.mode === 'lateattn') { dlg('<div class="sapMDialog" role="dialog" style="width:80px;height:40px"></div>'); setTimeout(attn, 2500); } else attn(); }
     document.getElementById('__xmlview2--idFormValidate').onclick = async () => {
       const r1 = await batch(SRV, [{ cs: [{ m: 'POST', u: 'FormBundleRules', b: { d: { FormBundleID: st.bundleId, FormData: formData(), AccountID: CFG.acct, RevenueType: 'VT01', FormBundleTypeID: 'VTF1', FormProcess: 'TAX_RETURN', RuleID: '01', PeriodID: st.period } } }] }]);
       const d = r1[0] && r1[0].j.d; applyFD(d); let ms = []; try { ms = JSON.parse((d && d.MessageData) || '[]'); } catch { /* */ }

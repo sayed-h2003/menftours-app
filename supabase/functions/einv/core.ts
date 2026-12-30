@@ -604,6 +604,7 @@ export async function syncAll(ctx: Ctx, E: any, cred: any, S: Session, only?: st
         const r = await S.get(kind === 'inv' ? '/api/v1.0/documents/search' : '/api/v1/receipts/search', q);
         if (r.st === -2) return { N, errs, more, ...(clamped ? { clamped } : {}), login: false };
         if (kind === 'rcpt' && (r.st === 404 || r.st === 403)) { na = true; break; }   // الشركة مش على منظومة الإيصال ⇒ مش خطأ
+        if (r.st !== 200 && kind === 'rcpt') { const c: any = N[key] = N[key] || { new: 0, upd: 0, same: 0, read: 0 }; c.skip = r.st; ok = false; break; }   // (943) الإيصالات ما ردّتش ⇒ الفواتير سليمة والمزامنة ناجحة (المؤشر واقف ⇒ المرة الجاية بتكمّل)
         if (r.st !== 200) { errs.push(key + ' ' + r.st); ok = false; break; }
         const rs = rowsOf(r.j); for (const d of rs) { const n: any = normDoc(d, kind, dir); if (byIssue && kind === 'inv' && keepJson) { const j = docJsonOf(d); if (j) n.doc_json = j; } if (byIssue && kind === 'inv') n.dir = dirOf(d, ownSet); if (n.uuid) rows.push(n); }
         if (!pages && !rs.length) (N[key] = N[key] || { new: 0, upd: 0, same: 0, read: 0 }).keys = keysOf(r.j);
@@ -1470,6 +1471,7 @@ export function cairoDay(ms: number): string {
   try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms)); } catch { return new Date(ms + 2 * 3600e3).toISOString().slice(0, 10); }
 }
 export const ISSUE_AR: Record<string, string> = {
+  addr: 'عنوان المستلم ناقص (المحافظة/المدينة/الشارع/رقم المبنى) — البوابة هتعتبر الفاتورة «غير صالحة». كمّل العنوان وجرّب تاني',
   future: 'تاريخ الإصدار في المستقبل — البوابة بترفضه (IssuedDateInFuture). صحّح التاريخ', late_max: 'تاريخ الإصدار أقدم من المسموح على البوابة', date: 'تاريخ الإصدار مش مفهوم',
   ldb: 'ملف القاعدة 692 (المسودات المحلية) لسه ما اتطبقش', loff: 'المسودات المحلية موقوفة من مفاتيح الإيقاف (einv_localdraft)', lgone: 'المسودة المحلية مش موجودة أو اتبعتت/اتمسحت — حدّث القائمة',
   dt_db: 'ما قدرناش نتأكد من تاريخ الإصدار (تلقائي ولا يدوي) من القاعدة — جرّب تاني بعد شوية',
@@ -1479,12 +1481,17 @@ export const ISSUE_AR: Record<string, string> = {
 export function issueCheck(doc: any, nowMs: number, cfg: LateCfg): string {
   const t = Date.parse(String(doc?.dateTimeIssued || '')); if (!isFinite(t)) return 'date';
   if (t > nowMs + ISSUE_FUTURE_MS) return 'future';
-  if (cfg.days != null && cairoDay(t) < new Date(Date.parse(cairoDay(nowMs) + 'T00:00:00Z') - cfg.days * 86400000).toISOString().slice(0, 10)) {   // (941) باليوم مش بالساعة
+  if (cfg.days != null && t < nowMs - cfg.days * 86400000) {   // (943) بالساعة زي البوابة (30×24 ساعة من وقت الإصدار لوقت الاستلام) — كانت باليوم في 941
     const rin = String(doc?.issuer?.id || ''), d = cairoDay(t);   // (707) طلب إرسال متأخر موافق عليه للشركة ويغطي يوم الإصدار
     if (cfg.reqs && cfg.reqs.some((q) => q.rin === rin && q.f <= d && d <= q.t)) return '';
     return 'late_max';
   }
   return '';
+}
+// (943) فرد (P) وفاتورته 25,000 فأكتر وعنوانه ناقص ⇒ البوابة بتستلمها وبعدين تطلع «غير صالحة» (NI302) — نفس قاعدة _einv_addr_bad في القاعدة
+export function addrBad(doc: any): boolean {
+  const r = doc?.receiver || {}, a = r.address || {};
+  return String(r.type || '') === 'P' && Number(doc?.totalAmount) >= 25000 && ['governate', 'regionCity', 'street', 'buildingNumber'].some((k) => !String(a[k] ?? '').trim());
 }
 // (777 · einvdate942) تاريخ الإصدار التلقائي = يوم الإرسال الفعلي (طلب المالك 24/12): المسودة اللي المستخدم ما حددش تاريخها بإيده بتاخد وقت دلوقتي
 //   في sign_prepare **قبل** النص المعياري والبصمة والـmac — بعد التوقيع التاريخ عمره ما بيتغيّر (تغييره بيبطّل التوقيع): لو اليوم اتغيّر بين التجهيز والإرسال ⇒ dt_day «وقّع تاني».
@@ -1572,6 +1579,7 @@ export async function runSignPrepare(ctx: Ctx, who: string, body: any): Promise<
     const bad = draftDocCheck(doc && typeof doc === 'object' && !Array.isArray(doc.signatures) ? { ...doc, signatures: [] } : doc, co);
     if (bad) { R.err = 'doc'; R.msg = bad; continue; }
     const ic = issueCheck(doc, ctx.now(), LC); if (ic) { R.err = ic; R.msg = issueMsg(ic, LC); continue; }   // (692)
+    if (addrBad(doc)) { R.err = 'addr'; R.msg = ISSUE_AR.addr; continue; }   // (943) قبل التوقيع
     const clean = signClean(doc), uns = canonSafe(clean); if (uns) { R.err = 'canon'; R.msg = uns; continue; }
     const canonical = canonOf(clean), sha = await sha256Hex(canonical), fp = await sha256Hex(JSON.stringify(clean)), exp = ctx.now() + SIGN_TTL;
     Object.assign(R, { iid: String(clean.internalID), doc: clean, canonical, sha256: sha, fp, exp, total: lineTot(clean), rcv: String(clean.receiver?.name || '').slice(0, 80), cmp: 'skip' });
