@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V5.005  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V5.006  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -14063,6 +14063,11 @@ function _sideGroupsSync_() {
     var st = document.createElement('style'); st.id = 'mob929BkCss'; var B = 'body.mob-beta ';
     st.textContent =
       B + '#hbnBody:has(> #mobBk) > :not(#mobBk){display:none!important}' + B + '.hbn:has(#mobBk) .hbn-sticky{display:none!important}' + B + '#glDlgOv{z-index:2147483100!important}' +
+      /* (V5.006) استكمال صفوف الشيتات على الموبايل: كل صف كارت (الحساب والبيان والرحلة ظاهرين من غير سحب بالعرض) */
+      B + '#glCsPBox .table-responsive:has(tr[data-row]){max-height:none!important}' + B + '#glCsPBox table:has(tr[data-row]),' + B + '#glCsPBox table:has(tr[data-row])>tbody,' + B + '#glCsPBox table:has(tr[data-row])>thead{display:block;width:100%}' +
+      B + '#glCsPBox table:has(tr[data-row])>thead>tr{display:flex}' + B + '#glCsPBox table:has(tr[data-row])>thead th:nth-child(n+2){display:none}' + B + '#glCsPBox table:has(tr[data-row])>thead th:first-child::after{content:" تحديد الكل"}' +
+      B + '#glCsPBox tr[data-row]{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;padding:8px 2px;border-bottom:2px solid #cbd5e1}' + B + '#glCsPBox tr[data-row]>td{border:0;padding:2px 4px;min-width:0;text-align:right!important}' +
+      B + '#glCsPBox tr[data-row]>td:nth-child(n+5){flex:1 0 100%;max-width:100%}' + B + '#glCsPBox tr[data-row]>td input.form-control{min-width:0!important}' +
       B + '#mobBk{padding:0 0 8px}' + B + '.mbk-top{position:sticky;top:var(--app-top-h,0px);z-index:20;background:#f4f6fb;padding:8px 0 4px;margin:0 -2px}' +
       B + '.mbk-kp{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}' +
       B + '.mbk-k{border:1px solid #e2e8f0;background:#fff;border-radius:14px;min-height:58px;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:4px 2px;font-family:inherit;color:#0f172a}' +
@@ -16951,7 +16956,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "5.005";
+var CLIENT_APP_VERSION = "5.006";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -38551,7 +38556,7 @@ function _notifRenderList_() {
 /* 🔎 (V4.566) الضغط على أي تنبيه يفتح تفاصيله: النص كاملاً، نوعه، وقته، العميل والرحلة، وأزرار الانتقال للشاشة المعنية — ويُعلَّم مقروءاً */
 var NOTIF_KIND_ = { new_client: ['👤 عميل جديد على رحلة', 'trips', 'الرحلات'], acct_change: ['⚠️ تغيّر تسكين / عدد / فندق', 'accounts', 'حسابات العملاء'], mf_new: ['🏛️ تسجيل ملف مراجعة وزارة', 'ministry', 'ملفات الوزارة'],
   mf_reviewed: ['✅ مراجعة ملف وزارة', 'ministry', 'ملفات الوزارة'], vz_saved: ['🛂 مجموعة تأشيرات', 'visas', 'التأشيرات'], hb_room_mm: ['⚠️ تعارض غرف/أسعار بالحجز', 'hbn', 'الحجوزات'], hb_new_party: ['🆕 اسم جديد بالحجوزات غير مربوط', 'hbn', 'الحجوزات والفنادق'], hb_new: ['🆕 حجز جديد', 'hbn', 'الحجوزات والفنادق'], hb_edit: ['✏️ تعديل حجز', 'hbn', 'الحجوزات والفنادق'], hb_cancel: ['🚫 إلغاء حجز', 'hbn', 'الحجوزات والفنادق'], hb_aci: ['⚠️ حجز عُدّل بعد تاريخ الدخول', 'hbn', 'الحجوزات والفنادق'], bm_bal: ['🏦 تغيّر في أرصدة البنوك', 'bmx', 'شاشة البنوك'],
-  bm_settle: ['⏳ تغيّر تحت التسوية / التحصيل', 'bmx', 'شاشة البنوك'], bm_tx: ['🔁 تحويلات البنك (جديد / تغيّر حالة)', 'bmx', 'شاشة البنوك'], bm_benef: ['🏦 مستفيد جديد يتطلب موافقتك', 'bmx', 'شاشة البنوك'] };   // (V4.896 · 668) — إشعارات جرس البوابة في شاشة البنوك بس (قرار المالك: مش في جرس البرنامج)
+  bm_settle: ['⏳ تغيّر تحت التسوية / التحصيل', 'bmx', 'شاشة البنوك'], bm_tx: ['🔁 تحويلات البنك (جديد / تغيّر حالة)', 'bmx', 'شاشة البنوك'], bm_benef: ['🏦 مستفيد جديد يتطلب موافقتك', 'bmx', 'شاشة البنوك'], bm_phone: ['📱 موبايل جديد / احتياطي لمهام البنك', 'bmx', 'شاشة البنوك'] };   // (V4.896 · 668) — إشعارات جرس البوابة في شاشة البنوك بس (قرار المالك: مش في جرس البرنامج)
 function _notifDetail_(id) {
   var n = (window._notifCache || []).find(function (x) { return x.id === id; }); if (!n) return;
   if (!n.read) _notifMarkRead_(id);
@@ -63092,7 +63097,7 @@ setTimeout(phInit_, 1500);
 var NTF_ = { seen: null, st: null, wait: '' };
 // [النوع، الاسم، الصلاحية (أي واحدة من المفصولين بـ |)، 1 = للموبايل بس (مش من أنواع الجرس — من ph_feed، ملف 931)] · صف من عنصر واحد = عنوان مجموعة. أي نوع جديد في _nr_types لازم يتضاف هنا (tools/ntf1004_smoke بيفحص)
 var NTF_G_ = [['عام'], ['msg', '✉️ رسالة جديدة في مركز الرسائل', ''],
-  ['البنوك'], ['bm_bal', '🏦 تغيّر في أرصدة البنوك', 'bm.notif'], ['bm_tx', '🔁 تحويلات البنك', 'bm.notif'], ['bm_settle', '⏳ تحت التسوية / التحصيل', 'bm.notif'], ['bm_benef', '🏦 مستفيد جديد يتطلب موافقتك', 'admin'], ['bm_done', '✅ انتهاء مزامنة البنك', 'bm.notif', 1], ['bm_alert', '⚠️ توقف مزامنة أو تحويل بنكي', 'bm.notif', 1],
+  ['البنوك'], ['bm_bal', '🏦 تغيّر في أرصدة البنوك', 'bm.notif'], ['bm_tx', '🔁 تحويلات البنك', 'bm.notif'], ['bm_settle', '⏳ تحت التسوية / التحصيل', 'bm.notif'], ['bm_benef', '🏦 مستفيد جديد يتطلب موافقتك', 'admin'], ['bm_phone', '📱 موبايل جديد / احتياطي لمهام البنك', 'admin'], ['bm_done', '✅ انتهاء مزامنة البنك', 'bm.notif', 1], ['bm_alert', '⚠️ توقف مزامنة أو تحويل بنكي', 'bm.notif', 1],
   ['الرحلات والوزارة'], ['new_client', '👤 عميل جديد على رحلة', 'accounts.view'], ['acct_change', '⚠️ تغيّر تسكين / عدد / فندق', 'accounts.view'], ['mv_day', '🚌 التقارير اليومية (تحركات الغد / الوصول / النواقص)', 'bookings.view', 1], ['mf_new', '🏛️ تسجيل ملف مراجعة وزارة', 'ministry.view'], ['mf_reviewed', '✅ مراجعة ملف وزارة', 'ministry.view'],
   ['التأشيرات'], ['vz_saved', '🛂 مجموعة تأشيرات', 'visas.view'], ['visa_ovr', '🚨 تجاوز مدة التأشيرة', 'visas.view'], ['visa_l90', '⏰ تأشيرات تقترب من 90 يوماً', 'visas.view'], ['visa_out', '🛫 خروج معتمرين', 'visas.view'], ['visa_res', '🛂 نتائج التأشيرات', 'visas.view'],
   ['حجوزات الفنادق'], ['hb_new', '🆕 حجز جديد', 'hb_bookings.view|hotels.view'], ['hb_edit', '✏️ تعديل حجز', 'hb_bookings.view|hotels.view'], ['hb_cancel', '🚫 إلغاء حجز', 'hb_bookings.view|hotels.view'], ['hb_aci', '⚠️ حجز عُدّل بعد تاريخ الدخول', 'hb_bookings.view|hotels.view'], ['hb_room_mm', '⚠️ تعارض غرف/أسعار بالحجز', 'hb_bookings.view|hotels.view'], ['hb_new_party', '🔗 اسم جديد بالحجوزات غير مربوط', 'gl.view|hotels.view'],
@@ -64319,7 +64324,7 @@ function nrRender_() {
   var p = document.getElementById('nrPanelBody'), d = NR_.d; if (!p || !d) return;
   var esc = vzEsc, R = d.routes || {}, chats = d.chats || [], users = d.users || [];
   var chOpt = function (t, cur) { var ok = t.bell ? ['both', 'bell', 'tg', 'off'] : ['tg', 'off']; return ok.map(function (c) { return '<option value="' + c + '"' + (c === cur ? ' selected' : '') + '>' + NR_CH_[c] + (c === t.def ? ' (الحالي)' : '') + '</option>'; }).join(''); };
-  var defChat = function (t) { return t.tg === 'visa' ? 'مجموعات الشركة (تلقائي)' : t.tg === 'gl' ? 'مجموعة بوت الحسابات' : 'المجموعة الافتراضية (الإعدادات العامة)'; };
+  var defChat = function (t) { return t.k === 'bm_phone' ? 'جروب الحسابات (تلقائي)' : t.tg === 'visa' ? 'مجموعات الشركة (تلقائي)' : t.tg === 'gl' ? 'مجموعة بوت الحسابات' : 'المجموعة الافتراضية (الإعدادات العامة)'; };
   var rows = (d.types || []).map(function (t) {
     var r = R[t.k] || {}, cur = r.ch || t.def, us = r.users || [], ro = !!t.ro;
     if (ro) return '<tr style="opacity:.6"><td style="padding:5px 7px">' + esc(t.n) + '</td><td>' + esc(NR_SEC_[t.s] || t.s) + '</td><td colspan="3" class="small text-muted">للعلم — ' + (t.ro === 'bank' ? 'داخل شاشة البنوك فقط (قرار المالك)' : t.ro === 'hb' ? 'من إعدادات بوت الحجوزات' : 'من «إدارة التنبيهات» أعلاه (Apps Script)') + ' · الحالي: ' + NR_CH_[t.def] + '</td></tr>';
@@ -105257,6 +105262,12 @@ function glCsFilter_() {
   if (ch) ch.innerHTML = chip('كل الصفوف', c.all) + chip('جاهز للاعتماد', c.ready, '#166534') + chip('بلا حساب', c.miss, c.miss ? '#b91c1c' : '#0f172a') + chip('ربط بقيد قائم', c.link, '#9a3412') + chip('مبالغ معلقة', c.susp, '#92400e') + chip('سيُعتمد الآن', c.sel, '#1d4ed8');
 }
 /* 👁️ (V4.531) نافذة معاينة عامة فوق أي شاشة: تعرض ما سيُنفَّذ ثم «تنفيذ» أو «رجوع» دون فقدان ما أدخلته */
+/* 🪟 (V5.006) أي نافذة بتتفتح والنافذة العامة (#glDlgOv) مفتوحة لازم تظهر فوقها: على الموبايل (طبقة 2147483100) أو فوق مودال (2147483010) كانت المعاينة والقوايم بتتفتح وراها فالزرار يبان مش شغال. الإيقاف: localStorage.v5006_off_ovtop='1' */
+function ovTopFix_(n) {
+  var d = document.getElementById('glDlgOv'); if (!d || n === d || !n || n.nodeType !== 1 || d.contains(n) || !(d.compareDocumentPosition(n) & 4)) return;
+  var c = getComputedStyle(n), z = +c.zIndex, dz = +getComputedStyle(d).zIndex; if (c.position === 'fixed' && z >= 2147482300 && z <= dz && !/^(ntfStack|actBar|mobSheet|mobScrim)$/.test(n.id)) n.style.setProperty('z-index', String(dz + 5), 'important');
+}
+try { if (localStorage.getItem('v5006_off_ovtop') !== '1' && window.MutationObserver) document.addEventListener('DOMContentLoaded', function () { new MutationObserver(function (l) { l.forEach(function (m) { [].forEach.call(m.addedNodes, ovTopFix_); }); }).observe(document.body, { childList: true }); }); } catch (eOv) {}
 function glPreview_(title, html, okLabel, onOk, danger) {
   var old = document.getElementById('glPvOv'); if (old) old.remove();
   var ov = document.createElement('div'); ov.id = 'glPvOv';
