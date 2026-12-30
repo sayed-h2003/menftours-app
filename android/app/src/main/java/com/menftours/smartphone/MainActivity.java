@@ -141,7 +141,7 @@ public class MainActivity extends Activity {
       else if (a.equals("agent")) { page = rp; if (m.has("on")) Agent.set(this, m); agent(rp); }   // إعدادات الإشعارات/الاحتياطي (المفتاح بيتكتب هنا وما بيرجعش للصفحة أبداً)
       else if (a.equals("masar")) {   // {core, sb, key?, go:رابط} تجهيز وفتح · {off:true} مسح
         if (m.optBoolean("off")) { Masar.clear(this); rp.postMessage("{\"ev\":\"masar\",\"ok\":true,\"has\":false}"); return; }
-        boolean ok = Masar.set(this, m); if (ok) Masar.open(this, m.optString("go")); rp.postMessage(new JSONObject().put("ev", "masar").put("ok", ok).put("has", Masar.has(this)).toString());
+        boolean ok = Masar.set(this, m); if (ok) { if (m.optBoolean("pick")) Masar.open(this, m.optString("go"), m.optString("ag")); else Masar.open(this, m.optString("go")); } rp.postMessage(new JSONObject().put("ev", "masar").put("ok", ok).put("has", Masar.has(this)).toString());
       }
       else if (a.equals("notify")) Agent.show(this, m.optString("id"), m.optString("k"), m.optString("t"));
       else if (a.equals("seen")) Agent.seen(this, m.optJSONArray("ids"));

@@ -19,8 +19,17 @@ public class Masar extends Activity {
   /** من البرنامج بس: {core, sb, key?} */
   static boolean set(Context c, JSONObject m) throws Exception {
     String s = m.optString("core"), sb = m.optString("sb"), k = m.optString("key"); if (!sbOk(sb) || s.length() < 20000 || s.length() > 900000 || !s.contains("// @namespace    smart-manager-masar")) return false;
-    synchronized (LK) { write(core(c), s); } SharedPreferences.Editor e = p(c).edit().putString("sb", sb); if (k.matches("[a-f0-9]{64}")) e.putString("key", k); e.apply(); return has(c);
+    synchronized (LK) { write(core(c), s); } SharedPreferences.Editor e = p(c).edit().putString("sb", sb); if (k.matches("[a-f0-9]{64}")) e.putString("key", k); JSONArray g = m.optJSONArray("ags"); if (g != null) e.putString("ags", ags(g).toString()); e.apply(); return has(c);
   }
+  /** (0.1.14) قايمة الوكلاء من البرنامج: [{c: كود، n: اسم، u: رابط الدخول}] */
+  static JSONArray ags(JSONArray g) throws JSONException {
+    JSONArray o = new JSONArray(); for (int i = 0; i < g.length() && o.length() < 40; i++) { JSONObject x = g.optJSONObject(i); if (x == null) continue; String k = x.optString("c"), n = x.optString("n"), u = x.optString("u");
+      if (!k.matches("[A-Za-z0-9_-]{1,40}") || n.trim().isEmpty() || n.length() > 120) continue; o.put(new JSONObject().put("c", k).put("n", n.trim()).put("u", u.startsWith("https://" + MZ + "/") && u.length() < 300 ? u : "https://" + MZ + "/pub/login")); } return o;
+  }
+  static JSONArray ags(Context c) { try { return new JSONArray(p(c).getString("ags", "[]")); } catch (JSONException e) { return new JSONArray(); } }
+  static JSONObject ag(Context c, String k) { JSONArray g = ags(c); for (int i = 0; i < g.length(); i++) if (g.optJSONObject(i).optString("c").equals(k)) return g.optJSONObject(i); return null; }
+  static String cur(Context c) { return p(c).getString("cur", ""); }
+  static void open(Context c, String url, String ag) { c.startActivity(new Intent(c, Masar.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).setData(Uri.parse(url)).putExtra("pick", true).putExtra("ag", ag)); }
   static void clear(Context c) { MzKeep.stop(c); Cred.clear(c); synchronized (LK) { p(c).edit().clear().apply(); core(c).delete(); File[] f = gm(c).listFiles(); if (f != null) for (File x : f) x.delete(); } }
   static boolean mine(Uri u) { return "https".equals(u.getScheme()) && (MZ.equals(u.getHost()) || VS.equals(u.getHost())); }
   static void open(Context c, String url) { c.startActivity(new Intent(c, Masar.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).setData(Uri.parse(url))); }
@@ -28,7 +37,7 @@ public class Masar extends Activity {
   @Override protected void onCreate(Bundle b) {
     super.onCreate(b); getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); float d = getResources().getDisplayMetrics().density;
     LinearLayout l = new LinearLayout(this), h = new LinearLayout(this); l.setOrientation(LinearLayout.VERTICAL); h.setLayoutDirection(View.LAYOUT_DIRECTION_RTL); h.setBackgroundColor(0xff0f3d3e); h.setGravity(Gravity.CENTER_VERTICAL);
-    btn(h, "مسار", v -> w.loadUrl("https://" + MZ + "/")); btn(h, "التأشيرات", v -> w.loadUrl("https://" + VS + "/visaservices/searchvisa")); btn(h, "تحديث", v -> w.reload()); btn(h, "⋮", v -> menu(v));
+    btn(h, "مسار", v -> w.loadUrl("https://" + MZ + "/")); btn(h, "التأشيرات", v -> w.loadUrl("https://" + VS + "/visaservices/searchvisa")); btn(h, "تحديث", v -> w.reload()); ab = btn(h, "الوكيل", v -> pick()); ab.setMaxLines(1); ab.setMaxWidth((int) (130 * d)); ab.setEllipsize(android.text.TextUtils.TruncateAt.END); btn(h, "⋮", v -> menu(v)); name();
     t = new TextView(this); t.setTextColor(0xffcbd5e1); t.setTextSize(11); t.setSingleLine(true); t.setGravity(Gravity.CENTER); h.addView(t, new LinearLayout.LayoutParams(0, -2, 1)); btn(h, "البرنامج", v -> startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)));
     l.addView(h, new LinearLayout.LayoutParams(-1, (int) (44 * d))); w = new Live(this); w.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false); l.addView(w, new LinearLayout.LayoutParams(-1, 0, 1)); setContentView(l);
     WebSettings s = w.getSettings(); s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true); s.setUseWideViewPort(true); s.setLoadWithOverviewMode(true); s.setBuiltInZoomControls(true); s.setDisplayZoomControls(false); s.setAllowFileAccess(false); s.setAllowContentAccess(false);
@@ -40,7 +49,7 @@ public class Masar extends Activity {
         try { if ("https".equals(z) || "http".equals(z) || "tel".equals(z) || "mailto".equals(z)) startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (Exception e) { /* مفيش تطبيق */ } return true;
       }
       @Override public void doUpdateVisitedHistory(WebView v, String u, boolean r) { if (u != null && mine(Uri.parse(u))) view(u); }
-      @Override public void onPageFinished(WebView v, String u) { t.setText(String.valueOf(Uri.parse(u).getHost())); if (mine(Uri.parse(u))) inject(Uri.parse(u).getHost()); }
+      @Override public void onPageFinished(WebView v, String u) { t.setText(String.valueOf(Uri.parse(u).getHost())); if (wipe && MZ.equals(Uri.parse(u).getHost())) { wipe(); return; } if (mine(Uri.parse(u))) inject(Uri.parse(u).getHost()); }
       @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) { return BuildConfig.DEBUG ? fake(r) : null; }
       @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail g) { recreate(); return true; }
     });
@@ -51,8 +60,33 @@ public class Masar extends Activity {
     w.setDownloadListener((u, ua, cd, mt, len) -> { if (!u.startsWith("https:")) return; try { DownloadManager.Request r = new DownloadManager.Request(Uri.parse(u)); String k = android.webkit.CookieManager.getInstance().getCookie(u); if (k != null) r.addRequestHeader("Cookie", k); r.addRequestHeader("User-Agent", ua); r.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED); r.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, URLUtil.guessFileName(u, cd, mt)); ((DownloadManager) getSystemService(DOWNLOAD_SERVICE)).enqueue(r); toast("جارٍ التنزيل…"); } catch (Exception e) { toast("تعذّر التنزيل"); } });
     if (b == null || w.restoreState(b) == null) go(getIntent());
   }
-  void btn(LinearLayout h, String s, View.OnClickListener c) { TextView v = new TextView(this); float d = getResources().getDisplayMetrics().density; v.setText(s); v.setContentDescription(s); v.setTextColor(0xffffffff); v.setTextSize(13); v.setGravity(Gravity.CENTER); v.setPadding((int) (10 * d), 0, (int) (10 * d), 0); v.setOnClickListener(c); h.addView(v, new LinearLayout.LayoutParams(-2, -1)); }
-  void go(Intent i) { Uri u = i == null ? null : i.getData(); if (u != null && mine(u)) { if (w.getUrl() != null && MZ.equals(u.getHost()) && MZ.equals(Uri.parse(w.getUrl()).getHost()) && u.getPath() != null && u.getPath().length() < 2) return; w.loadUrl(u.toString()); if (w.getUrl() != null && u.getFragment() != null) w.postDelayed(() -> w.reload(), 300); } else w.loadUrl("https://" + MZ + "/"); }   // نفس الصفحة ورابط مهمة جديد (#smp) ⇒ لازم إعادة تحميل
+  TextView btn(LinearLayout h, String s, View.OnClickListener c) { TextView v = new TextView(this); float d = getResources().getDisplayMetrics().density; v.setText(s); v.setContentDescription(s); v.setTextColor(0xffffffff); v.setTextSize(13); v.setGravity(Gravity.CENTER); v.setPadding((int) (10 * d), 0, (int) (10 * d), 0); v.setOnClickListener(c); h.addView(v, new LinearLayout.LayoutParams(-2, -1)); return v; }
+  // ── (0.1.14) اختيار الوكيل ⇒ صفحة الدخول ببياناته، والكابتشا والدخول على المستخدم ──
+  TextView ab; boolean wipe; String to = ""; android.app.AlertDialog ad;
+  void name() { JSONObject a = ag(this, cur(this)); if (ab == null) return; ab.setVisibility(ags(this).length() == 0 ? View.GONE : View.VISIBLE); ab.setText(a == null ? "الوكيل ▾" : a.optString("n") + " ▾"); ab.setContentDescription("الوكيل"); }
+  void pick() {
+    JSONArray g = ags(this); if (g.length() == 0 || isFinishing()) return; if (ad != null) ad.dismiss(); String in = p(this).getString("in", ""); String[] n = new String[g.length()];
+    for (int i = 0; i < n.length; i++) { JSONObject a = g.optJSONObject(i); String k = a.optString("c"); n[i] = a.optString("n") + (k.equals(in) ? "\nالحساب المفتوح الآن" : Cred.has(this, k) ? "\nبيانات الدخول محفوظة ✓" : "\nأول مرة: تكتب بيانات الدخول مرة واحدة"); }
+    ad = new android.app.AlertDialog.Builder(this).setTitle("اختر الوكيل للمزامنة").setItems(n, (x, i) -> use(g.optJSONObject(i).optString("c"))).setNegativeButton("إلغاء", null).create();
+    ad.setOnDismissListener(x -> { if (w.getUrl() == null && !wipe && !isDestroyed()) w.loadUrl("https://" + MZ + "/"); }); ad.show();
+  }
+  /** نفس الحساب المفتوح ⇒ يكمل زي ما هو · وكيل تاني ⇒ جلسة مسار على الموبايل تتقفل وتتفتح صفحة الدخول ببياناته */
+  void use(String k) {
+    JSONObject a = ag(this, k); if (a == null) { pick(); return; } boolean same = k.equals(p(this).getString("in", "")); p(this).edit().putString("cur", k).apply(); name(); cu = cp = ""; to = a.optString("u"); String h = w.getUrl(); boolean at = h != null && MZ.equals(Uri.parse(h).getHost());
+    if (same) { wipe = false; if (!at || h.matches("(?i)https://[^?#]*/(login|sign-?in)([/?#].*)?")) w.loadUrl(to); return; }
+    p(this).edit().remove("in").apply(); wipe = true; if (!Cred.has(this, k)) toast("اكتب بيانات دخول " + a.optString("n") + " مرة واحدة، ثم اختر «حفظ»"); if (at) wipe(); else { cookies(); w.loadUrl(to); }
+  }
+  void cookies() {
+    android.webkit.CookieManager m = android.webkit.CookieManager.getInstance(); String o = "https://" + MZ, c = null; for (String q : new String[]{"/", "/umrah/", "/pub/"}) { String z = m.getCookie(o + q); if (z != null) c = c == null ? z : c + ";" + z; } if (c == null) return;
+    for (String x : c.split(";")) { String n = x.split("=", 2)[0].trim(); if (n.isEmpty()) continue; for (String q : new String[]{"/", "/umrah", "/pub"}) for (String dm : new String[]{"", "; Domain=" + MZ, "; Domain=nusuk.sa"}) m.setCookie(o + q, n + "=; Max-Age=0; Path=" + q + dm + "; Secure"); } m.flush();
+  }
+  /** بيمسح جلسة مسار من صفحة مسار نفسها (ما عدا إعدادات سكربت المزامنة)، من غير ما يضغط أي زرار */
+  void wipe() {
+    w.evaluateJavascript("(function(){try{sessionStorage.clear();Object.keys(localStorage).forEach(function(k){if(!/^sm[mp]/.test(k))localStorage.removeItem(k)});return 1}catch(e){return 0}})()", r -> { if (!wipe || isDestroyed() || !"1".equals(r)) return; wipe = false; synced = 0; cookies(); w.loadUrl(to); });   // صفحة خطأ (مفيش نت) ⇒ يتعاد مع «تحديث»
+  }
+  void go(Intent i) {
+    if (i != null && i.getBooleanExtra("pick", false) && ags(this).length() > 0) { name(); String k = String.valueOf(i.getStringExtra("ag")); i.removeExtra("pick"); if (ag(this, k) != null) use(k); else pick(); return; }
+    Uri u = i == null ? null : i.getData(); if (u != null && mine(u)) { if (w.getUrl() != null && MZ.equals(u.getHost()) && MZ.equals(Uri.parse(w.getUrl()).getHost()) && u.getPath() != null && u.getPath().length() < 2) return; w.loadUrl(u.toString()); if (w.getUrl() != null && u.getFragment() != null) w.postDelayed(() -> w.reload(), 300); } else w.loadUrl("https://" + MZ + "/"); }   // نفس الصفحة ورابط مهمة جديد (#smp) ⇒ لازم إعادة تحميل
   @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); setIntent(i); go(i); }
   @Override protected void onSaveInstanceState(Bundle b) { super.onSaveInstanceState(b); w.saveState(b); }
   /** الصفحة بتفضل شغالة والشاشة مقفولة طالما المزامنة في الخلفية مفتوحة */
@@ -65,9 +99,12 @@ public class Masar extends Activity {
   }
   volatile long synced; String cu = "", cp = "";
   /** أول اتصال ناجح بعد الدخول: الخلفية تبدأ، والبيانات الجديدة يتعرض حفظها */
-  void live() {
-    synced = SystemClock.elapsedRealtime(); MzKeep.ok(this); if (MzKeep.on(this) && !Agent.free(this) && !p(this).getBoolean("bat", false) && hasWindowFocus()) { p(this).edit().putBoolean("bat", true).apply(); try { startActivity(new Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName()))); } catch (Exception e) { /* */ } }   /* مرة واحدة: من غيره أندرويد بينيّم المزامنة */ if (cu.isEmpty()) return; if (BuildConfig.DEBUG) Log.i("SMPhone", "cred offer " + isFinishing() + isDestroyed() + Cred.has(this)); String u = cu, k = cp; cu = cp = ""; if (isFinishing() || isDestroyed() || Cred.same(this, u, k)) return;
-    Msg.show(this, "حفظ بيانات الدخول؟", "تُحفظ مشفّرة على هذا الموبايل فقط، وتُكتب تلقائياً في المرة القادمة لتكتب الكابتشا فقط.", null, "حفظ", "لا", false, (y, x) -> { if (y) toast(Cred.put(this, u, k) ? "تم الحفظ على الموبايل" : "تعذّر الحفظ"); });
+  void live(String code, String nm) {
+    if (!code.isEmpty() && ags(this).length() > 0) {   // الحساب الحقيقي من رد الخادم (برقم العقد) — مش من الاختيار
+      String c0 = cur(this); if (!code.equals(p(this).getString("in", "")) || !code.equals(c0)) { p(this).edit().putString("in", code).putString("cur", ag(this, code) == null ? c0 : code).apply(); name(); if (!c0.isEmpty() && !c0.equals(code)) toast("الحساب المفتوح على مسار هو " + (nm.isEmpty() ? "لوكيل آخر" : "حساب " + nm)); } }
+    String sl = ag(this, code) != null ? code : cur(this);
+    synced = SystemClock.elapsedRealtime(); MzKeep.ok(this); if (MzKeep.on(this) && !Agent.free(this) && !p(this).getBoolean("bat", false) && hasWindowFocus()) { p(this).edit().putBoolean("bat", true).apply(); try { startActivity(new Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName()))); } catch (Exception e) { /* */ } }   /* مرة واحدة: من غيره أندرويد بينيّم المزامنة */ if (cu.isEmpty()) return; if (BuildConfig.DEBUG) Log.i("SMPhone", "cred offer " + isFinishing() + isDestroyed() + Cred.has(this, sl)); String u = cu, k = cp; cu = cp = ""; if (isFinishing() || isDestroyed() || Cred.same(this, sl, u, k)) return;
+    JSONObject sa = ag(this, sl); Msg.show(this, sa == null ? "حفظ بيانات الدخول؟" : "حفظ بيانات دخول " + sa.optString("n") + "؟", "تُحفظ مشفّرة على هذا الموبايل فقط، وتُكتب تلقائياً في المرة القادمة لتكتب الكابتشا فقط.", null, "حفظ", "لا", false, (y, x) -> { if (y) toast(Cred.put(this, sl, u, k) ? "تم الحفظ على الموبايل" : "تعذّر الحفظ"); });
   }
   @Override protected void onDestroy() { MzKeep.stop(this); w.destroy(); super.onDestroy(); }
   @Override public void onBackPressed() { if (w.canGoBack()) w.goBack(); else moveTaskToBack(true); }
@@ -102,11 +139,11 @@ public class Masar extends Activity {
       if (a.equals("set")) { String k = m.getString("k"), v = m.getString("v"); if (k.length() > 60 || v.length() > 40_000_000 || !k.matches("smp?m?_?[A-Za-z0-9_.-]+")) return; new JSONTokener(v).nextValue(); File f = new File(gm(this), android.util.Base64.encodeToString(k.getBytes("UTF-8"), 11)); synchronized (LK) { if (v.equals("null") || v.equals("\"null\"")) f.delete(); else write(f, v); } }
       else if (a.equals("save")) { MainActivity.store(this, m.optString("name"), m.optString("mime"), m.getString("data"), false); }
       else if (a.equals("savefail")) toast("تعذّر حفظ الملف");
-      else if (a.equals("cred")) { String[] c = mz ? Cred.get(this) : null; rp.postMessage(new JSONObject().put("ev", "cred").put("u", c == null ? "" : c[0]).put("p", c == null ? "" : c[1]).toString()); }
+      else if (a.equals("cred")) { String[] c = mz && !wipe ? Cred.get(this, cur(this)) : null; rp.postMessage(new JSONObject().put("ev", "cred").put("u", c == null ? "" : c[0]).put("p", c == null ? "" : c[1]).toString()); }
       else if (a.equals("credset")) { if (mz && m.optString("u").length() <= 200 && m.optString("p").length() <= 200) { cu = m.optString("u"); cp = m.optString("p"); if (BuildConfig.DEBUG) Log.i("SMPhone", "credset"); } }
       else if (a.equals("req")) { String key = p(this).getString("key", ""), sb = p(this).getString("sb", ""), u = m.getString("u"), id = m.getString("id"); boolean get = m.optString("m").equals("GET");
         if (sb.isEmpty() || !u.startsWith(sb + "/") || !u.substring(sb.length()).matches(get ? "/functions/v1/mscript/[A-Za-z0-9._/-]+" : "/rest/v1/rpc/(masar|visa)_[a-z0-9_]+") || u.contains("..")) { rp.postMessage(new JSONObject().put("id", id).put("st", 403).put("t", "blocked").toString()); return; }
-        EX.execute(() -> { JSONObject o = req(u, get, m, key); try { o.put("id", id); } catch (JSONException e) { /* */ } boolean live = o.optInt("st") == 200 && u.endsWith("/rpc/masar_station") && !m.optString("d").contains("\"release\":true"), bad = o.optInt("st") >= 400 && o.optString("t").contains("42501") && o.optString("t").contains("مفتاح"); runOnUiThread(() -> { if (live && !isDestroyed()) live(); if (bad) t.setText("انتهى إذن المزامنة — افتح «مسار» من البرنامج"); try { rp.postMessage(o.toString()); } catch (Exception e) { /* الصفحة اتغيّرت */ } }); }); }
+        EX.execute(() -> { JSONObject o = req(u, get, m, key); try { o.put("id", id); } catch (JSONException e) { /* */ } boolean live = o.optInt("st") == 200 && u.endsWith("/rpc/masar_station") && !m.optString("d").contains("\"release\":true"), bad = o.optInt("st") >= 400 && o.optString("t").contains("42501") && o.optString("t").contains("مفتاح"); runOnUiThread(() -> { if (live && !isDestroyed() && !wipe) { JSONObject g = null; try { g = new JSONObject(o.optString("t")).optJSONObject("agent"); } catch (JSONException e) { /* */ } if (g != null || ags(this).length() == 0) live(g == null ? "" : g.optString("code"), g == null ? "" : g.optString("name")); } if (bad) t.setText("انتهى إذن المزامنة — افتح «مسار» من البرنامج"); try { rp.postMessage(o.toString()); } catch (Exception e) { /* الصفحة اتغيّرت */ } }); }); }
     } catch (Exception e) { Log.w("SMPhone", "masar msg " + e.getClass().getSimpleName()); }
   }
   static JSONObject req(String u, boolean get, JSONObject m, String key) {
