@@ -163,6 +163,8 @@ async function wsPays() {
     z.n = L.length; z.list = L.slice(0, 200).map((x) => wsPayRow(x, WS_RIN)); }
   return O;
 }
+const WSF = new Map();   // (V5.015) طلبات بيانات المنصة اللي فشلت من غير رد: المسار + كود الشبكة بس
+function onReqFail(rq) { try { if (hostKind(rq.url()) !== 'ws' || !/^(xhr|fetch)$/.test(rq.resourceType())) return; const k = rq.method() + ' ' + wsPath(new URL(rq.url()).pathname) + ' ' + String((rq.failure() || {}).errorText || '').replace(/[^\w:.-]/g, '').slice(0, 40); if (WSF.has(k) || WSF.size < 30) WSF.set(k, (WSF.get(k) || 0) + 1); } catch { /* */ } }
 async function onResponse(resp) {
   try {
     const rq = resp.request(), u = new URL(rq.url()), kind = hostKind(rq.url()); if (kind === 'other') return;
@@ -768,6 +770,9 @@ async function exploreWs(cred) {
     await waitFor(onWs, 30000); lap('login');
   } else if (first === 'app') { P.sso = 'carried'; P.login.st = 'sso'; } else { P.login.st = 'unknown'; P.diag = await pageMap(); W.at = wsHostOf(page.url()); log('ws: neither login nor app'); return P; }
   await wsSettle(); P.login.ms = Date.now() - T0 - P.t0;
+  // (V5.015 · 30/12) الصفحة فتحت وسيرفر بياناتها ما ردّش على ولا طلب ⇒ إعادة تحميل مرتين بفاصل، وبعدها نسجّل السبب بدل قراءة فاضية
+  if (!WSN.size) { W.api_try = []; for (const ms of [15000, 30000]) { if (WSN.size || timedOut || Date.now() - T0r > LIMIT - 3 * 60e3) break; await sleep(ms * MS); await page.reload({ waitUntil: 'domcontentloaded', timeout: 60000 }).catch(() => {}); await wsSettle(); await waitFor(async () => WSN.size > 0, 15000); W.api_try.push(WSN.size); }
+    W.fail = [...WSF.entries()].slice(0, 12).map(([k, n]) => k + ' ×' + n); if (!WSN.size) { W.api_down = true; log('ws: data API did not answer'); } }
   W.title = mask(await page.title().catch(() => '')).slice(0, 100);
   W.brand = (await page.evaluate(() => { const vis = (e) => !!(e.offsetWidth || e.offsetHeight); const o = [];
     for (const e of document.querySelectorAll('header h1, header h2, .navbar-brand, [class*="brand"], [class*="logo"], h1')) if (vis(e)) o.push(String(e.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 80));
@@ -1082,14 +1087,14 @@ export async function runExplore({ chromium, user, pw, log: lg, opts = {} } = {}
   if (lg) log = lg; R = newR(); T0r = Date.now(); addSecret(user); addSecret(pw);
   TXSITE = {}; PAYROWS = new Map(); FILED_ROWS = opts.filedRows !== false; FILED_PDF = opts.filedPdf !== false; DO_PAY = opts.payroll !== false; PAY_LOGIN = opts.payrollLogin !== false; DO_ROWS = !!opts.rows; SHOTS = false; LIMIT = (Number(opts.minutes) || 8) * 60e3;
   DEEP = !!opts.deep; CATALOG = opts.catalog !== undefined ? !!opts.catalog : !DEEP; CAP = { site: new Map(), pay: new Map() };
-  DO_WS = opts.ws !== false && !!WS_URL; HOSTS.ws = wsHostsFor(opts.wsHosts); WSJ.clear(); WSN.clear(); WSPG = null; WSH = null; WS_RIN = String(opts.rin || '').replace(/\D/g, ''); if (WS_RIN.length >= 6) addSecret(WS_RIN); else WS_RIN = '';   // (964) بوابة الممول
+  DO_WS = opts.ws !== false && !!WS_URL; HOSTS.ws = wsHostsFor(opts.wsHosts); WSJ.clear(); WSN.clear(); WSF.clear(); WSPG = null; WSH = null; WS_RIN = String(opts.rin || '').replace(/\D/g, ''); if (WS_RIN.length >= 6) addSecret(WS_RIN); else WS_RIN = '';   // (964) بوابة الممول
   PF = parsePayform(opts.payform); PROBE = !!(PF && opts.payprobe); PFV = opts.payvalidate !== false; PFW.length = 0; for (const k of Object.keys(PFR)) delete PFR[k];
   timedOut = false; const wd = setTimeout(() => { timedOut = true; log('timeout'); }, LIMIT);
   try {
     ctx = await G.launchCtx(chromium, { dry: DRY, extraHosts: [...HOSTS.pay, ...HOSTS.ws] });
     ctx.setDefaultTimeout(30000);
     await G.hardenCtx(ctx, { onWs: () => bump(R.thirdparty, ':ws') });
-    await ctx.route('**/*', guardRoute); ctx.on('response', onResponse);
+    await ctx.route('**/*', guardRoute); ctx.on('response', onResponse); ctx.on('requestfailed', onReqFail);
     for (const p0 of ctx.pages()) await p0.close().catch(() => {});
     page = await ctx.newPage(); page.on('dialog', (d) => d.dismiss().catch(() => {}));
     const cred = { user, pw };
@@ -1176,14 +1181,14 @@ async function filedCsv(f, ERP) {
 }
 export async function runDocs({ chromium, user, pw, log: lg, opts = {} } = {}) {
   if (lg) log = lg; R = newR(); T0r = Date.now(); addSecret(user); addSecret(pw); SHOTS = false; DEEP = false; CATALOG = false; PF = null; LIMIT = (Number(opts.minutes) || 8) * 60e3; CAP = { site: new Map(), pay: new Map() };
-  HOSTS.ws = wsHostsFor(opts.wsHosts); WSJ.clear(); WSN.clear(); WSPG = null; WSH = null; WS_RIN = String(opts.rin || '').replace(/\D/g, ''); if (WS_RIN.length >= 6) addSecret(WS_RIN); else WS_RIN = '';
+  HOSTS.ws = wsHostsFor(opts.wsHosts); WSJ.clear(); WSN.clear(); WSF.clear(); WSPG = null; WSH = null; WS_RIN = String(opts.rin || '').replace(/\D/g, ''); if (WS_RIN.length >= 6) addSecret(WS_RIN); else WS_RIN = '';
   const claims = (opts.claims || []).map(String).filter((x) => /^[\w-]{4,40}$/.test(x)).slice(0, 12), filed = (opts.filed || []).slice(0, 12), out = { docs: [], login: {}, tm: {} };
   const push = async (d) => { out.docs.push(d); if (d.ok && opts.onDoc) await opts.onDoc(d).catch((e) => { d.ok = false; d.why = 'store'; d.code = safeErr(e).slice(0, 40); }); };   // (903) كل ملف بيتحفظ أول ما يجهز — مهلة/عطل بعده ما يضيّعوش
   let tq = Date.now(); const lap = (k) => { const n = Date.now(); out.tm[k] = n - tq; tq = n; };
   DOCS = { nos: claims, rew: null, page: '' }; timedOut = false; const wd = setTimeout(() => { timedOut = true; log('timeout'); }, LIMIT);
   try {
     ctx = await G.launchCtx(chromium, { dry: DRY, extraHosts: [...HOSTS.pay, ...HOSTS.ws] }); ctx.setDefaultTimeout(30000);
-    await G.hardenCtx(ctx, { onWs: () => bump(R.thirdparty, ':ws') }); await ctx.addInitScript(PDF_HOOK); await ctx.addInitScript(CSV_HOOK); await ctx.route('**/*', guardRoute); ctx.on('response', onResponse);
+    await G.hardenCtx(ctx, { onWs: () => bump(R.thirdparty, ':ws') }); await ctx.addInitScript(PDF_HOOK); await ctx.addInitScript(CSV_HOOK); await ctx.route('**/*', guardRoute); ctx.on('response', onResponse); ctx.on('requestfailed', onReqFail);
     for (const p0 of ctx.pages()) await p0.close().catch(() => {}); page = await ctx.newPage(); page.on('dialog', (d) => d.dismiss().catch(() => {}));
     const onApp0 = async (k) => hostKind(page.url()) === k && !/^\/sap\/saml2\//.test(new URL(page.url()).pathname) && !(await firstVisible(PW_SELS));
     await page.goto(SITE_URL, { waitUntil: 'domcontentloaded', timeout: 60000 }).catch(() => {});
@@ -1227,7 +1232,7 @@ async function main() {
     ctx = await G.launchCtx(chromium, { dry: DRY, extraHosts: [...HOSTS.pay, ...HOSTS.ws] });
     ctx.setDefaultTimeout(30000);
     await G.hardenCtx(ctx, { onWs: () => bump(R.thirdparty, ':ws') });
-    await ctx.route('**/*', guardRoute); ctx.on('response', onResponse);
+    await ctx.route('**/*', guardRoute); ctx.on('response', onResponse); ctx.on('requestfailed', onReqFail);
     for (const p0 of ctx.pages()) await p0.close().catch(() => {});
     page = await ctx.newPage(); page.on('dialog', (d) => d.dismiss().catch(() => {}));
     const cred = { user, pw };

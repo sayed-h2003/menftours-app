@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V5.014  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V5.015  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -16974,7 +16974,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "5.014";
+var CLIENT_APP_VERSION = "5.015";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -32189,7 +32189,7 @@ function _buildRoomsFromLists_(adults, dependents) {
 
   // 1) الغرف المغلقة: المجموعات المرتبطة صراحة (roomGroup)، أو رقم الغرفة المكتوب بالكشف —
   // احترام كامل لاختيار المستخدم اليدوي: نفس رقم الغرفة (بنفس طبيعة التسكين) = غرفة واحدة كما حدّدها
-  var groupedIds = {};
+  var groupedIds = [];   // (V5.015) المعتمر نفسه مش اسمه — اسمين متطابقين كان واحد منهم بيختفي
   var byGroup = {};
   var byRoomNoFallback = {}; // 🔗 مفاتيح ROOM: بلا roomGroup صريح — تُقبَل فقط لو 2+ فعلاً يتشاركونها
   adults.forEach(function(p) {
@@ -32230,7 +32230,7 @@ function _buildRoomsFromLists_(adults, dependents) {
     };
     if (members.length < cap) { room.shortage = true; room.shortageCount = cap - members.length; }
     roomsList.push(room);
-    members.forEach(function(p) { groupedIds[p.name] = true; });
+    members.forEach(function(p) { groupedIds.push(p); });
   });
 
   // 2) المتبقّون (رباعي/خماسي/سداسي/غير محدد): يُوزَّعون بخوارزمية تعبئة ذكية (bin-packing) —
@@ -32248,7 +32248,7 @@ function _buildRoomsFromLists_(adults, dependents) {
   //               فوراً كاملة؛ وبعد استنفاد كل التوليفات الكاملة، يبقى في الغالب باقٍ واحد فقط
   //               (لأن مجموع البواقي < عدد كبير من الغرف) فيُجمَع في غرفة ناقصة واحدة أخيرة
   ['ذكر', 'أنثى'].forEach(function(gender) {
-    var pool = adults.filter(function(p) { return !groupedIds[p.name] && p.type === gender; });
+    var pool = adults.filter(function(p) { return groupedIds.indexOf(p) === -1 && p.type === gender; });
     if (!pool.length) return;
 
     var pushRoom_ = function(members, bookedType, cap) {
@@ -34780,6 +34780,7 @@ function _mhConfirmPick_() {
 function _mhOpen_(tripNames, city, hotel) {
   window._mhMeta = { tripNames: tripNames, city: city, hotel: hotel, label: tripNames.join(' + ') + ' — 🏨 ' + hotel };
   window._mhTripDates = null;   // 📅 تواريخ الإقامة تُعاد بناؤها حسب مدينة هذا الدمج
+  window._mhSyncNote = null;
   // 📝 (V4.117) ملاحظات هذا التسكين المدموج (حسب توليفة الرحلات + المدينة)
   window._hnCache['merged'] = { note: '', by: '', at: '' };
   _hnLoad_('merged', function () { if ((window._mhRooms || []).length) _mhRenderCards_(); });
@@ -34792,6 +34793,7 @@ function _mhOpen_(tripNames, city, hotel) {
       if (saved && saved.success && saved.rooms && saved.rooms.rooms && saved.rooms.rooms.length) {
         window._mhRooms = saved.rooms.rooms; window._mhUnhoused = saved.rooms.unhoused || [];
         _mhRenderCards_();
+        _mhSync_(tripNames, city, hotel);
       } else {
         google.script.run
           .withSuccessHandler(function(pilgrims) { _mhBuildFromPilgrims_(pilgrims || [], city, hotel); _mhRenderCards_(); })
@@ -34807,8 +34809,8 @@ function _mhOpen_(tripNames, city, hotel) {
 // بالغين/تبعيات، استبعاد يدوي دائم لكل مدينة، ثم نفس محرك التوزيع _buildRoomsFromLists_) لكن من
 // بيانات السيرفر مباشرة بدل قراءة DOM. رقم الغرفة يُبَدَّأ باسم الرحلة كي لا يتصادم رقمان متطابقان
 // من رحلتين مختلفتين (كل رحلة تُرقِّم غرفها من 1 بشكل مستقل) فتُدمَج غرفتان مختلفتان فعليًا بالخطأ
-function _mhBuildFromPilgrims_(pilgrimsRaw, city, defaultHotel) {
-  var mapped = pilgrimsRaw.map(function(p) {
+function _mhMap_(pilgrimsRaw, city, defaultHotel) {
+  return pilgrimsRaw.map(function(p) {
     var cityRoomNo = _cityRoomOf_({
       roomNo: p.roomNo || '', roomNoMadinah: p.roomNoMadinah || '', roomNoMakkah: p.roomNoMakkah || '',
       hotelMadinah: p.hotelMadinah || '', hotelMakkah: p.hotelMakkah || ''
@@ -34828,6 +34830,89 @@ function _mhBuildFromPilgrims_(pilgrimsRaw, city, defaultHotel) {
       tripName: p.tripName
     };
   });
+}
+
+/* 🔄 (V5.015 · طلب المالك 30/12) الدمج المحفوظ لقطة قديمة: أي معتمر اتضاف لكشف رحلته بعد الحفظ ما كانش بيظهر، واللي اتشال كان بيفضل ظاهر.
+   بعد فتح المحفوظ نقارنه بالكشوف الحالية: الجديد يدخل سرير فاضي مع زملاء غرفته بتسكين رحلته، وإلا «غير مسكَّنين» · اللي خرج من الرحلات يتشال ·
+   نفس الشخص اتسجل من جديد باسم أكمل ⇒ ياخد مكانه. مفيش حفظ تلقائي — المستخدم يضغط «حفظ». إيقاف: v5015_off_mhsync */
+function _mhSync_(tripNames, city, hotel) {
+  try { if (localStorage.getItem('v5015_off_mhsync') === '1') return; } catch (e) { }
+  var meta = window._mhMeta;
+  google.script.run
+    .withSuccessHandler(function (raw) {
+      if (window._mhMeta !== meta || !Array.isArray(raw) || !raw.length) return;
+      window._mhSyncNote = _mhReconcile_(_mhMap_(raw, city, hotel));
+      if (window._mhSyncNote) _mhRenderCards_();
+    })
+    .withFailureHandler(function (err) {
+      if (_handleSessErr_(err) || window._mhMeta !== meta) return;
+      window._mhSyncNote = { fail: true }; _mhRenderCards_();
+    })
+    .getPilgrimsForMergedHousing(window.authToken, tripNames);
+}
+function _mhFixShortage_(room) {
+  var cap = HOUSING_CAPACITY_[room.bookedType] || 0, beds = room.members.filter(function (m) { return !m.noBed; }).length;
+  if (!cap) return;
+  room.shortage = beds > 0 && beds < cap; room.shortageCount = room.shortage ? cap - beds : 0;
+}
+function _mhReconcile_(cur) {
+  var rooms = window._mhRooms || [], un = window._mhUnhoused || [], byPid = {}, live = {}, seen = {}, gone = [], out = { add: [], gone: [], ren: [] };
+  var key = function (m) { return m.pid ? 'P' + m.pid : 'N' + m.tripName + '|' + _normalizeArabic_(String(m.name || '').trim()); };
+  cur.forEach(function (p) { byPid[key(p)] = p; live[p.tripName] = 1; });
+  var each = function (list, room) { list.forEach(function (m) {
+    var p = byPid[key(m)] || (m.pid ? byPid['N' + m.tripName + '|' + _normalizeArabic_(String(m.name || '').trim())] : null);
+    if (p) { seen[key(p)] = 1; m.pid = p.pid || m.pid; m.name = p.name; m.type = p.type || m.type; m.client = p.client; m.notes = p.notes; m.mahramPid = p.mahramPid; m.mahramName = p.mahramName; }
+    else if (live[m.tripName]) gone.push({ m: m, room: room });   // رحلة رجعت من غير أي معتمر ⇒ ما نشيلش منها حد
+  }); };
+  rooms.forEach(function (r) { each(r.members, r); }); each(un, null); rooms.forEach(_mhFixShortage_);
+  var fresh = cur.filter(function (p) { return p.name && !seen[key(p)]; });
+  var nrm = function (x) { return _normalizeArabic_(String(x || '').replace(/\s+/g, ' ').trim()); };
+  fresh = fresh.filter(function (p) {   // نفس الشخص باسم أكمل/أقصر في نفس الرحلة ⇒ نفس المكان (لو التطابق واحد بس)
+    var a = nrm(p.name), h = gone.filter(function (g) { var b = nrm(g.m.name); return g.m.tripName === p.tripName && g.m.type === p.type && b.split(' ').length > 1 && a.split(' ').length > 1 && ((a + ' ').indexOf(b + ' ') === 0 || (b + ' ').indexOf(a + ' ') === 0); });
+    if (h.length !== 1) return true;
+    var list = h[0].room ? h[0].room.members : un, i = list.indexOf(h[0].m);
+    out.ren.push({ from: h[0].m.name, to: p.name });
+    list[i] = Object.assign({}, h[0].m, p, { hotel: h[0].m.hotel }); if (h[0].m.noBed) list[i].noBed = true; if (h[0].m.excludedManually) list[i].excludedManually = true;
+    gone.splice(gone.indexOf(h[0]), 1); return false;
+  });
+  gone.forEach(function (g) { var list = g.room ? g.room.members : un, i = list.indexOf(g.m); if (i >= 0) list.splice(i, 1); if (g.room) _mhFixShortage_(g.room); out.gone.push(g.m.name); });
+  rooms = rooms.filter(function (r) { return r.members.length; });
+  var adult = function (p) { return p.type === 'ذكر' || p.type === 'أنثى'; };
+  fresh.sort(function (a, b) { return adult(b) - adult(a); }).forEach(function (p) {
+    var nb = !adult(p) && !String(p.accommodation || '').trim(), hit = null;
+    if (!p.housingExcluded && /^(ذكر|أنثى|طفل|رضيع)$/.test(p.type || '')) {
+      if (!adult(p) && p.mahramName) hit = rooms.filter(function (r) { return r.members.some(function (m) { return m.name === p.mahramName && m.tripName === p.tripName; }); });
+      else { var mates = {}; cur.forEach(function (q) { if (q !== p && q.tripName === p.tripName && ((p.roomGroup && q.roomGroup === p.roomGroup) || (!p.roomGroup && p.roomNo && q.roomNo === p.roomNo))) mates[key(q)] = 1; });
+        hit = rooms.filter(function (r) { return r.members.some(function (m) { return mates[key(m)]; }); }); }
+      hit = hit.length === 1 ? hit[0] : null;
+      var fam = hit && hit.members.some(function (m) { return String(m.accommodation || '').indexOf('أسرة') !== -1; });
+      if (hit && !nb && (!hit.shortage || !(hit.shortageCount > 0))) hit = null;
+      if (hit && adult(p) && !fam && hit.members.some(function (m) { return adult(m) && m.type !== p.type; })) hit = null;
+    }
+    if (hit) { hit.members.push(Object.assign({}, p, { hotel: hit.hotel || p.hotel, noBed: nb })); _mhFixShortage_(hit); out.add.push({ n: p.name, room: hit }); }
+    else { un.push(Object.assign({}, p, { noBed: nb, excludedManually: !!p.housingExcluded })); out.add.push({ n: p.name, ex: !!p.housingExcluded, p: p }); }
+  });
+  window._mhRooms = rooms; window._mhUnhoused = un;
+  return out.add.length || out.gone.length || out.ren.length ? out : null;
+}
+function _mhFreeHint_(p) {   // غرف نفس النوع والفندق اللي فيها سرير فاضي
+  var l = []; (window._mhRooms || []).forEach(function (r, i) { var ad = r.members.filter(function (m) { return m.type === 'ذكر' || m.type === 'أنثى'; });
+    if (r.shortage && (!p.hotel || r.hotel === p.hotel) && ad.length && ad.every(function (m) { return m.type === p.type; })) l.push(i + 1); });
+  return l.length ? ' — سرير فاضي في غرفة ' + l.slice(0, 5).join('، ') : '';
+}
+function _mhSyncNoteHtml_() {
+  var o = window._mhSyncNote; if (!o) return '';
+  if (o.fail) return '<div class="alert alert-warning py-2 px-3 mb-2" style="font-size:13px;">⚠️ لم تتم مقارنة الترتيب المحفوظ بكشوف الرحلات الحالية، فقد ينقصه من أُضيف بعد الحفظ. أغلق الشاشة وافتحها مرة أخرى.</div>';
+  var row = function (t, l) { return l.length ? '<div>' + t + ' ' + l.join('، ') + '</div>' : ''; };
+  return '<div class="alert alert-info py-2 px-3 mb-2" id="mhSyncNote" style="font-size:13px;"><b>🔄 تغيّرت كشوف الرحلات بعد آخر حفظ لهذا الدمج</b>' +
+    row('➕ أُضيف:', o.add.map(function (x) { var i = x.room ? (window._mhRooms || []).indexOf(x.room) : -1; return escapeHtml_(x.n) + (i >= 0 ? ' (غرفة ' + (i + 1) + ')' : x.ex ? ' (مستبعد من التسكين)' : ' (غير مسكَّن، اختر له غرفة' + _mhFreeHint_(x.p) + ')'); })) +
+    row('➖ خرج من الرحلات:', o.gone.map(escapeHtml_)) +
+    row('✏️ تعدّل الاسم:', o.ren.map(function (x) { return escapeHtml_(x.from) + ' ← ' + escapeHtml_(x.to); })) +
+    '<div class="mt-1">راجع الغرف ثم اضغط «حفظ» لتثبيت التعديل.</div></div>';
+}
+
+function _mhBuildFromPilgrims_(pilgrimsRaw, city, defaultHotel) {
+  var mapped = _mhMap_(pilgrimsRaw, city, defaultHotel);
   var allAdults = mapped.filter(function(p) { return p.type === 'ذكر' || p.type === 'أنثى'; });
   var allDependents = mapped.filter(function(p) { return p.type === 'طفل' || p.type === 'رضيع'; });
 
@@ -34861,6 +34946,8 @@ function _mhBuildFromPilgrims_(pilgrimsRaw, city, defaultHotel) {
     combinedRooms = combinedRooms.concat(rooms);
   });
   window._mhRooms = combinedRooms;
+  var shown_ = combinedRooms.reduce(function (l, x) { return l.concat(x.members); }, window._mhUnhoused).map(function (m) { return m.tripName + '|' + (m.pid || m.name); });   // (V5.015) نوع ناقص أو فندق ما بيطابقش ⇒ «غير مسكَّنين» بدل ما يختفي
+  mapped.forEach(function (p) { if (p.name && shown_.indexOf(p.tripName + '|' + (p.pid || p.name)) === -1) window._mhUnhoused.push(Object.assign({}, p, { noBed: (p.type === 'طفل' || p.type === 'رضيع') && !String(p.accommodation || '').trim() })); });
 }
 
 /* 📅 (V4.115) تواريخ إقامة الغرفة في التسكين المدموج — الرحلات مدموجة فقد تختلف تواريخها،
@@ -34925,11 +35012,12 @@ function _mhStayText_(room) {
 function _mhRenderCards_() {
   var area = document.getElementById('mhCardsArea');
   var rooms = window._mhRooms || [];
+  rooms.forEach(_mhFixShortage_);   // (V5.015) «ناقصة سرير» كانت بتفضل على رقمها القديم بعد النقل بين الغرف
   var unhoused = window._mhUnhoused || [];
   var roomLabels = rooms.map(function(room, i) { return 'غرفة ' + (i + 1); });
 
   // 📝 (V4.117) لوحة ملاحظات التسكين المدموج — تُطبَع مع الكشف
-  var summaryHtml = _hnPanelHtml_('merged');
+  var summaryHtml = _mhSyncNoteHtml_() + _hnPanelHtml_('merged');
   var shortageRoomsCount = rooms.filter(function(r) { return r.shortage; }).length;
   if (shortageRoomsCount > 0) {
     summaryHtml += '<div class="alert alert-warning py-2 px-3 mb-2" style="font-size:13px;">🔔 <b>' + shortageRoomsCount + '</b> غرفة ناقصة سرير</div>';
@@ -35160,7 +35248,7 @@ function _mhSave_(btn) {
   google.script.run
     .withSuccessHandler(function(res) {
       btn.disabled = false; btn.innerHTML = orig;
-      if (res && res.success) showToast('✅ تم حفظ ترتيب التسكين المدموج');
+      if (res && res.success) { showToast('✅ تم حفظ ترتيب التسكين المدموج'); if (window._mhSyncNote) { window._mhSyncNote = null; _mhRenderCards_(); } }
       else showToast('❌ ' + ((res && res.error) || 'فشل الحفظ'), true);
     })
     .withFailureHandler(function(err) { btn.disabled = false; btn.innerHTML = orig; if (_handleSessErr_(err)) return; showToast('❌ ' + (err.message || err), true); })
@@ -64974,6 +65062,7 @@ function vzMzEntryUrl_(codes) {   /* entry من masar_list (كل اللي بيش
   return codes.every(function (c) { return by[c] === 'umrah'; }) ? VZ_MASAR_UMRAH_ : VZ_MASAR_LOGIN_;
 }
 function vzMzOpenLogin_(names, codes) {
+  if (mzPhOn_()) { showToast('جارٍ فتح مسار على هذا الموبايل — سجّل الدخول بحساب ' + (names || 'الوكيل') + ' وتبدأ المزامنة تلقائياً'); mzPhone_(vzMzEntryUrl_(codes)); return; }   // (V5.015) تبويب جديد ما بيفتحش جوه التطبيق ⇒ شاشة مسار اللي في التطبيق
   var url = vzMzEntryUrl_(codes), w = null; try { w = window.open(url, '_blank'); } catch (e) {}
   _showPopup('لا يوجد متصفح نشط على مسار' + (names ? ' لـ ' + names : '') + ' — ' + (w ? 'فُتحت صفحة دخول مسار في تبويب جديد: سجّل الدخول بحساب الوكيل، والمزامنة تبدأ تلقائيًا خلال دقيقة (الطلب مسجّل).' : 'افتح مسار وسجّل الدخول: ' + url), w ? 'info' : 'error');
 }
@@ -66131,7 +66220,7 @@ function vzMasarRender2_() {
   var hact = (VZM.agents.length > 1 && !VZM.ag ? '<button class="vz-btn sm vzm2-wb" title="يطلب المزامنة الفورية من كل الموصلات (يجب أن يكون تبويب مسار مفتوحاً لكل وكيل)" onclick="vzMasarSyncAll()">⚡ مزامنة كل الوكلاء</button>' : '') +
     (clean ? (pm927Set_('masar') ? '<button class="vz-btn sm" title="الوكلاء والعقود ومدة المزامنة والسكربتات والتحديث التلقائي" onclick="mzSetOpen()">⚙️ إعدادات المزامنة</button>' : '') : '') +
     '<button class="vz-btn sm" title="إعادة تحميل القائمة" onclick="vzMasarLoad()">🔄 تحديث</button>';
-  var ha = document.getElementById('vzm2HdAct'); if (ha && ha.innerHTML !== hact) ha.innerHTML = hact;
+  var ha = document.getElementById('vzm2HdAct'); if (mzPhOn_()) hact = '<button type="button" class="vz-btn sm pri" id="vzm2Ph" onclick="mzPhone_()">📱 افتح مسار هنا</button>' + hact;   /* (V5.015) */ if (ha && ha.innerHTML !== hact) ha.innerHTML = hact;
   /* (ب) صحة المزامنة: سطر لكل وكيل */
   VZM.hOpen = VZM.hOpen || {};
   var health = VZM.agents.filter(function (a) { return !VZM.ag || a.code === VZM.ag; }).map(function (a) {
@@ -76748,16 +76837,53 @@ function actDraw_() {
   if (!actOn_() || !K.length || ov) { if (d) d.remove(); return; }
   if (!document.getElementById('actCss')) { var st = document.createElement('style'); st.id = 'actCss'; st.textContent = '#actBar{position:fixed;left:12px;bottom:12px;z-index:2147482500;width:min(360px,calc(100vw - 24px));background:#fff;border:1px solid #cbd5e1;border-radius:12px;box-shadow:0 10px 28px rgba(15,23,42,.28);direction:rtl;font-size:12.5px;overflow:hidden;color:#0f172a}' +
     '#actBar .ah{display:flex;align-items:center;gap:8px;background:#1e3d59;color:#fff;padding:6px 10px;font-weight:700}#actBar .ah span{flex:1}#actBar button{font:inherit;border:0;border-radius:7px;cursor:pointer;padding:3px 9px;min-height:26px}#actBar .ah button{background:rgba(255,255,255,.18);color:#fff}' +
-    '#actBar .al{max-height:40vh;overflow:auto}#actBar .ai{display:flex;gap:8px;align-items:center;padding:7px 10px;border-top:1px solid #e2e8f0}#actBar .ai.ok{background:#ecfdf5}#actBar .ai.bad{background:#fef2f2}#actBar .ax{flex:1;min-width:0;line-height:1.5}#actBar .ax small{display:block;color:#475569;overflow-wrap:anywhere}#actBar .ai.bad small{color:#b91c1c}#actBar .ai.ok small{color:#166534}' +
+    '#actBar.mn{width:auto;max-width:calc(100vw - 24px)}#actBar .al{max-height:40vh;overflow:auto}#actBar .ai{display:flex;gap:8px;align-items:center;padding:7px 10px;border-top:1px solid #e2e8f0}#actBar .ai.ok{background:#ecfdf5}#actBar .ai.bad{background:#fef2f2}#actBar .ax{flex:1;min-width:0;line-height:1.5}#actBar .ax small{display:block;color:#475569;overflow-wrap:anywhere}#actBar .ai.bad small{color:#b91c1c}#actBar .ai.ok small{color:#166534}' +
     '#actBar .ai button{background:#e2e8f0;color:#0f172a}#actBar .ap{height:4px;background:#e2e8f0;border-radius:4px;margin-top:3px;overflow:hidden}#actBar .ap i{display:block;height:100%;background:#0f766e}#actBar .ap.in i{width:35%;animation:actMv 1.4s infinite ease-in-out}@keyframes actMv{0%{transform:translateX(280%)}100%{transform:translateX(-280%)}}@media (prefers-reduced-motion:reduce){#actBar .ap.in i{animation:none}}@media print{#actBar{display:none}}'; document.head.appendChild(st); }
   var run = K.filter(function (k) { return I[k].s === 'run'; }).length, bad = K.filter(function (k) { return I[k].s === 'bad'; }).length;
   var h = '<div class="ah"><span>' + (run ? '⏳ ' + (run > 1 ? 'عمليات جارية: ' + run : 'عملية جارية') : bad ? '⚠️ انتهت العمليات' : '✅ انتهت العمليات') + (run && K.length > run ? ' · انتهى: ' + (K.length - run) : '') + '</span><button type="button" onclick="actMin_(' + !ACT_.min + ')" aria-expanded="' + !ACT_.min + '">' + (ACT_.min ? '▲ عرض' : '▁ تصغير') + '</button></div>' +
     (ACT_.min ? '' : '<div class="al" role="status">' + K.map(function (k) { var x = I[k]; return '<div class="ai ' + x.s + '" data-act="' + E(k) + '"><div class="ax"><b>' + (x.s === 'run' ? '⏳' : x.s === 'ok' ? '✅' : '⚠️') + ' ' + E(x.t) + '</b><small>' + E(x.m || (x.s === 'run' ? 'جارٍ العمل…' : '')) + (x.s === 'run' && !x.hx ? ' · منذ ' + actEl_(x.at) : '') + '</small>' + (x.s === 'run' && x.hx ? x.hx : x.s === 'run' ? '<div class="ap' + (x.p == null ? ' in' : '') + '"><i' + (x.p == null ? '' : ' style="width:' + Math.round(x.p * 100) + '%"') + '></i></div>' : '') + '</div><button type="button" data-k="' + E(k) + '" onclick="actGo_(this.dataset.k)">فتح</button>' + (x.s === 'run' ? '' : '<button type="button" aria-label="إخفاء" data-k="' + E(k) + '" onclick="actDrop_(this.dataset.k)">✕</button>') + '</div>'; }).join('') + '</div>');
   if (!d) { d = document.createElement('div'); d.id = 'actBar'; document.body.appendChild(d); }
   if (d.__h !== h) { d.__h = h; var sc = (d.querySelector('.al') || {}).scrollTop || 0; d.innerHTML = h; if (sc && d.querySelector('.al')) d.querySelector('.al').scrollTop = sc; }
+  d.classList.toggle('mn', ACT_.min); d.title = fabOn_() ? 'اسحب الشريط لتحريكه — ضغطتين يرجّعوه مكانه' : ''; if (fabOn_() && fabPos_().actBar) { d.style.bottom = '12px'; fabTick_(); return; }   // (V5.015) المستخدم حطّه في مكان ⇒ ما بيتحركش لوحده
   var bt = 12, me = d.getBoundingClientRect(); ['einvBgDock', 'vzMasarPill', 'tx8Pill', 'mobBnav', 'extractionMiniIcon', 'euWzBar', 'offBadge', 'appBrandFooter'].forEach(function (id) { var e = document.getElementById(id); if (!e || e.classList.contains('d-none')) return; var q = e.getBoundingClientRect(); if (q.height && q.height < innerHeight / 2 && q.left < me.right && q.right > me.left && q.bottom > innerHeight - 200) bt = Math.max(bt, innerHeight - q.top + 8); });
   d.style.bottom = bt + 'px';
 }
+/* ═══ (V5.015 · طلب المالك 30/12) ✋ تحريك الأيقونات العائمة (العمليات/المزامنات المصغّرة وأخواتها): سحب بالماوس أو الصباع، والمكان بيتحفظ على الجهاز (كمبيوتر/موبايل لوحده)،
+   وما تخرجش برّه الشاشة، ودبل كليك يرجّعها مكانها. الإزاحة بقاعدة CSS باسم العنصر ⇒ بتفضل بعد أي إعادة رسم. إيقاف: v5015_off_fabmv ═══ */
+var FAB_ = { ids: { actBar: ['#actBar', '.ah'], vzMasarPill: ['#vzMasarPill'], tx8Strip: ['#tx8Strip.min'], extractionMiniIcon: ['#extractionMiniIcon'], einvBgDock: ['#einvBgDock'], euWzBar: ['#euWzBar'], _tsBar: ['#_tsBar'], tasRetChip: ['#tasRetChip'], navBackPill: ['#navBackPill'] }, pos: null, d: null, clk: 0 };
+function fabOn_() { try { return localStorage.getItem('v5015_off_fabmv') !== '1'; } catch (e) { return true; } }
+function fabKey_() { return 'fab_pos_' + (innerWidth < 768 ? 'm' : 'd'); }
+function fabPos_() { var k = fabKey_(); if (!FAB_.pos || FAB_.pk !== k) { FAB_.pk = k; try { FAB_.pos = JSON.parse(localStorage.getItem(k) || '{}') || {}; } catch (e) { FAB_.pos = {}; } } return FAB_.pos; }
+function fabCss_() {
+  var st = document.getElementById('fabCss'); if (!st) { st = document.createElement('style'); st.id = 'fabCss'; document.head.appendChild(st); }
+  var P = fabPos_(), t = Object.keys(FAB_.ids).map(function (id) { var c = FAB_.ids[id], v = P[id]; return c[0] + (c[1] ? ' ' + c[1] : '') + '{cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}' + (v ? c[0] + '{translate:' + v[0] + 'px ' + v[1] + 'px}' : ''); }).join('');
+  if (st.__t !== t) { st.__t = t; st.textContent = t; }
+}
+function fabFit_(id, x, y) {   // الإزاحة بعد ضبطها جوه حدود الشاشة
+  var e = document.querySelector(FAB_.ids[id][0]); if (!e) return null; var q = e.getBoundingClientRect(); if (!q.width || !q.height) return null;
+  var v = fabPos_()[id] || [0, 0], l = q.left - v[0], t = q.top - v[1], m = 4, nv = document.getElementById('mobBnav'), nh = nv ? nv.getBoundingClientRect().height : 0, H = innerHeight - (nh < innerHeight / 3 ? nh : 0);
+  return [Math.round(Math.max(m - l, Math.min(innerWidth - m - q.width - l, x))), Math.round(Math.max(m - t, Math.min(H - m - q.height - t, y)))];
+}
+function fabTick_() {   // الشاشة صغرت أو الشريط اتفتح وبقى أطول ⇒ يفضل كله ظاهر (المكان المحفوظ زي ما هو)
+  if (!fabOn_() || FAB_.d) return; var S = FAB_.sv = FAB_.svk === fabKey_() ? FAB_.sv || {} : {}, P = fabPos_(), ch = false; FAB_.svk = fabKey_();
+  Object.keys(P).forEach(function (id) { if (!FAB_.ids[id]) return; var w = S[id] = S[id] || P[id].slice(), n = fabFit_(id, w[0], w[1]); if (n && (n[0] !== P[id][0] || n[1] !== P[id][1])) { P[id] = n; ch = true; } }); if (ch) fabCss_();
+}
+function fabSave_() { try { var P = fabPos_(); if (Object.keys(P).length) localStorage.setItem(fabKey_(), JSON.stringify(P)); else localStorage.removeItem(fabKey_()); } catch (e) {} }
+function fabInit_() {
+  if (!fabOn_()) return; fabCss_();
+  var hit = function (t) { if (!t || !t.closest) return null; return Object.keys(FAB_.ids).filter(function (id) { var c = FAB_.ids[id]; return t.closest(c[0] + (c[1] ? ' ' + c[1] : '')); })[0] || null; };
+  document.addEventListener('pointerdown', function (e) { if (e.button) return; var id = hit(e.target); if (!id) return; var v = fabPos_()[id] || [0, 0]; FAB_.d = { id: id, x: e.clientX, y: e.clientY, v: v.slice(), p: e.pointerId, on: false }; }, true);
+  document.addEventListener('pointermove', function (e) {
+    var d = FAB_.d; if (!d || e.pointerId !== d.p) return; if (e.pointerType === 'mouse' && !(e.buttons & 1)) { FAB_.d = null; if (d.on) fabSave_(); return; } var dx = e.clientX - d.x, dy = e.clientY - d.y; if (!d.on && Math.abs(dx) + Math.abs(dy) < 8) return;
+    d.on = true; e.preventDefault(); var n = fabFit_(d.id, d.v[0] + dx, d.v[1] + dy); if (!n) return; fabPos_()[d.id] = n; if (FAB_.sv) FAB_.sv[d.id] = n.slice(); fabCss_();
+  }, true);
+  var up = function (e) { var d = FAB_.d; if (!d || e.pointerId !== d.p) return; FAB_.d = null; if (!d.on) return; FAB_.clk = Date.now(); fabSave_(); };
+  document.addEventListener('pointerup', up, true); document.addEventListener('pointercancel', up, true);
+  document.addEventListener('click', function (e) { if (Date.now() - FAB_.clk < 350 && hit(e.target)) { FAB_.clk = 0; e.preventDefault(); e.stopPropagation(); } }, true);   // السحب مش ضغطة
+  document.addEventListener('dblclick', function (e) { var id = hit(e.target); if (!id || (e.target.closest('button') && id !== 'vzMasarPill') || !fabPos_()[id]) return; delete fabPos_()[id]; if (FAB_.sv) delete FAB_.sv[id]; fabSave_(); fabCss_(); }, true);
+  window.addEventListener('resize', function () { fabCss_(); fabTick_(); }); setInterval(fabTick_, 2000);
+}
+fabInit_();
 function actSrc_() {   // حالة الشاشات اللي ليها شريط/طابور في الذاكرة
   ['eu', 'tx'].forEach(function (q) {
     var S = SYA_[q], k = 'all_' + q; if (!S) { if ((ACT_.it[k] || {}).s) delete ACT_.it[k]; ACT_.seen[k] = null; return; } if (ACT_.seen[k] === S && S.done) return;
@@ -92254,7 +92380,8 @@ function txpWs2_() {
   var tile = function (cls, t, v) { return '<div class="t2-tile ' + cls + '"><small>' + t + '</small><b dir="ltr">' + v + '</b></div>'; };
   h += '<div class="t2-tiles">' + tile('', T('المطالبات', 'Claims'), A.claims ? txpN_(c.n || 0) : '—') + tile(!A.claims ? '' : c.unpaid ? 'red' : 'grn', T('غير مسدد', 'Unpaid'), A.claims ? txpN_(c.unpaid || 0) : '—') + tile('', T('إجمالي المطالبات', 'Claims total'), txpN_(c.sums && c.sums.amount)) + tile('', T('المسدد', 'Paid'), txpN_(c.sums && c.sums.paid)) +
     (bs ? tile('gold', T('رصيد الممول', 'Balance'), txpN_(bal.sums[bs])).replace('<div ', '<div id="txpBalT" ') : '') + tile(nt.unread ? 'amb' : '', T('إشعارات غير مقروءة', 'Unread notifications'), txpN_(nt.unread || 0)) + '</div>';
-  if (!A.claims) h += '<div class="vu-slim warn" id="txpClNr">' + T('⚠ المنصة فتحت لكن المطالبات لم تُقرأ في آخر تحديث — اضغط «🔍 تحديث من المواقع».', '⚠ The portal opened but claims were not read — refresh.') + '</div>';   // (V4.975) ما اتقرتش ≠ صفر
+  if (W.kept) h += '<div class="vu-slim warn" id="txpKept">' + T('⚠ المطالبات لم تُقرأ في آخر تحديث، فالمعروض من آخر قراءة ناجحة يوم ', '⚠ The portal did not respond last time — showing the last good reading of ') + '<span dir="ltr">' + E(einvDt_(W.kept.at, 1)) + '</span></div>';   // (V5.015 + 940)
+  if (!A.claims) h += '<div class="vu-slim warn" id="txpClNr">' + T(W.api_down ? '⚠ موقع المنصة لم يرد على طلب البيانات في آخر تحديث — جرّب «🔍 تحديث من المواقع» بعد فترة.' : '⚠ المنصة فتحت لكن المطالبات لم تُقرأ في آخر تحديث — اضغط «🔍 تحديث من المواقع».', '⚠ The portal opened but claims were not read — refresh.') + '</div>';   // (V4.975) ما اتقرتش ≠ صفر
   var L = c.list || [], unAmt = 0, cU = function (x) { return x.paid != null && x.amount != null ? x.paid < x.amount : /غير|لم|unpaid/i.test(x.status || ''); };
   // (V4.980) فلتر المطالبات: الكل · غير مسدد · حسب البند — والإجمالي للمعروض بس
   var its = []; L.forEach(function (x) { var t = String(x.item || x.type || '').trim(); if (t && its.indexOf(t) < 0) its.push(t); }); if (its.length < 2 || its.length > 8) its = [];

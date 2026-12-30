@@ -121,15 +121,16 @@ const sec3 = async () => {
   fs.rmSync(out4, { recursive: true, force: true });
 }
 };
-const sec4 = async () => {
+const sec4 = async (L5) => {
 // ── (975) شكل المنصة الحقيقي: البيانات من نطاق تاني (sp.workspace) + الشركات كروت من غير روابط (مهمة 90: «ممنوع الدخول») ──
-for (const open of [true, false, 'real']) {
-  console.log('▶ workspace sp ' + (open === 'real' ? 'الشكل الحقيقي' : open ? 'مسموح' : 'ممنوع'));
-  const m5 = await startMock({ mode: 'ok', paySso: true, wsSp: open === 'real' ? 'real' : true }), out5 = fs.mkdtempSync(path.join(os.tmpdir(), 'explore-sp-'));
+for (const open of L5) {
+  console.log('▶ workspace sp ' + (open === 'dead' ? 'ما بيردش' : open === 'late' ? 'رد بعد إعادة التحميل' : open === 'real' ? 'الشكل الحقيقي' : open ? 'مسموح' : 'ممنوع'));
+  const m5 = await startMock({ mode: 'ok', paySso: true, wsSp: open === 'real' ? 'real' : true, wsDead: open === 'dead' ? true : open === 'late' ? 1 : 0 }), out5 = fs.mkdtempSync(path.join(os.tmpdir(), 'explore-sp-'));
   const r5 = await new Promise((done) => { const p = spawn(process.execPath, [path.join(HERE, 'portal_explore.mjs')], { env: { ...process.env, VAT_DRY: '1', VAT_DRY_SITE: m5.site, VAT_DRY_PAYROLL: m5.pay, VAT_DRY_WS: m5.ws, VAT_DRY_WS_API: open ? '127.0.0.4' : '', EXPLORE_RIN: SECRET.rin, ETA_USER: SECRET.user, ETA_PASS: SECRET.pw, OUT_DIR: out5, EXPLORE_PAYROLL: '0', EXPLORE_CATALOG: '0', EXPLORE_MINUTES: '4' }, stdio: ['ignore', 'pipe', 'pipe'] }); let o = ''; p.stdout.on('data', (d) => (o += d)); p.stderr.on('data', (d) => (o += d)); p.on('exit', (code) => done({ code, out: o })); });
   await m5.close(); const tx = fs.readFileSync(path.join(out5, 'explore.json'), 'utf8'), W = ((JSON.parse(tx).portals.ws) || {}).ws || {}, A = W.agg || {};
   if (process.env.VAT_DEBUG) console.log(JSON.stringify(W, null, 1).slice(0, 5000));
-  if (open) {
+  if (open === 'dead') ok(W.api_down === true && !A.claims && (W.fail || []).length > 0 && r5.code === 0, 'سيرفر البيانات ما ردّش ⇒ السبب متسجّل ' + JSON.stringify([W.api_down, W.api_try, W.fail])); else if (open === 'late') ok(!W.api_down && W.api_try && W.api_try.length === 1 && A.claims && A.claims.n === 2, 'رد بعد إعادة التحميل ⇒ المطالبات اتقرت ' + JSON.stringify([W.api_try, A.claims && A.claims.n]));
+  else if (open) {
     ok(W.company_how === 'button' && /company\/:id/.test((W.company || {}).path || ''), 'الشركة اتختارت برقم التسجيل من الكارت ' + JSON.stringify([W.company_how, W.company_why, W.company && W.company.path]));
     if (open === 'real') { const pr = (W.pays || {})['payment-receipt'] || {}, L0 = pr.list || []; ok(pr.st === 200 && pr.n === 2 && L0[0] && L0[0].who === 'self' && L0[1] && L0[1].who === 'other' && L0[1].t4 === '…1222' && L0[1].tot === 3000 && L0[1].pf === '2026-11-01' && W.pays['payment-request'].n === 0 && !/555111222/.test(JSON.stringify(W.pays)), '(5015) إخطارات السداد: صفحتين + مين دفع (الشركة/غيرها) من غير الرقم الكامل ' + JSON.stringify(W.pays)); }
     if (open === 'real') { const c = A.claims || {}; const v3 = (c.list || []).find((x) => /مضاف/.test(x.type || '')) || {}; ok(v3.cn === '7700112233' && v3.pf === '2026-11-01' && v3.pt === '2026-11-30' && v3.pp === 1 && v3.amount === 9000.5 && v3.rt === 'القيمة المضافة', '(981) مطالبة القيمة المضافة ظهرت بخانات الطباعة ' + JSON.stringify([v3, W.claims_pages && W.claims_pages.var]));
@@ -138,11 +139,11 @@ for (const open of [true, false, 'real']) {
     ok((W.net || []).some((x) => /^GET .*claims 200/.test(x)) && (W.write_paths || []).some((x) => /track/.test(x)), 'نداءات المنصة متسجّلة ' + JSON.stringify([W.net, W.write_paths]));
   } else ok(!A.claims && (W.hosts_seen || W.brand) && r5.code === 0, 'النطاق ممنوع ⇒ المطالبات «ما اتقرتش» مش صفر');
   ok(!m5.st.atk.length, 'ولا كتابة/سداد/حذف وصل ' + JSON.stringify(m5.st.atk));
-  const lk = [SECRET.rin, ...(open ? [SECRET.company] : []), '00012399', 'CMPX77AB', '555111222', 'شركة تانية'].filter((v) => (r5.out + tx).includes(v)); ok(!lk.length, 'مفيش تسريب ' + lk.length + ' ' + lk.map((v) => v.slice(0, 3)));
+  const lk = [SECRET.rin, ...(open && open !== 'dead' ? [SECRET.company] : []), '00012399', 'CMPX77AB', '555111222', 'شركة تانية'].filter((v) => (r5.out + tx).includes(v)); ok(!lk.length, 'مفيش تسريب ' + lk.length + ' ' + lk.map((v) => v.slice(0, 3)));
   fs.rmSync(out5, { recursive: true, force: true });
 }
 };
-await Promise.all([sec0(), sec1(), sec2(), sec3(), sec4()]);
+await Promise.all([sec0(), sec1(), sec2(), sec3(), sec4([true, false, 'real']), sec4(['dead', 'late'])]);
 // (976 · مهمة 104) رقم التسجيل كقيمة رقمية في رد المنصة ⇒ التقرير يفضل JSON سليم والرقم متخفي، ومن غير ما يتجمع كمبلغ
 { const t = spawn(process.execPath, ['--input-type=module', '-e', "const X = await import(" + JSON.stringify(path.join(HERE, 'portal_explore.mjs')) + "); const g = X.aggGeneric([{ tax_id: 123456789, balance: 10 }]); const o = await X.runExplore({ chromium: { launch: async () => { throw new Error('no-browser'); }, launchPersistentContext: async () => { throw new Error('no-browser'); } }, user: 'uuuuuu', pw: 'pppppp', log: () => {}, opts: { rin: '123456789', ws: false } }); const d = X.scrubDeep({ a: 123456789, b: ['x123456789y', 5, null, true], c: { tax_id: 123456789 } }); process.stdout.write('RES' + JSON.stringify({ g, d, k: !!o.report }));"], { env: { ...process.env, VAT_DRY: '1' } }); let o = ''; t.stdout.on('data', (d) => (o += d)); t.stderr.on('data', (d) => (o += d)); await new Promise((r) => t.on('exit', r)); let j = null; try { j = JSON.parse(o.split('RES')[1]); } catch { /* */ }
   ok(j && j.k && j.d.a === '***' && j.d.b[0] === 'x***y' && j.d.b[1] === 5 && j.d.b[3] === true && j.d.c.tax_id === '***' && j.g.sums.balance === 10 && j.g.sums.tax_id === undefined, 'السر الرقمي بيتخفي من غير ما يكسر التقرير ' + (j ? JSON.stringify(j.d) : o.slice(0, 300))); }

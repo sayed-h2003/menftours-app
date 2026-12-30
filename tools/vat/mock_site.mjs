@@ -632,6 +632,7 @@ export async function startMock(opts = {}) {
     }
     // ── (964) منصة بوابة الممول الوهمية ──
     if (host === WS_API) {   // (975)
+      if (opts.wsDead) { st.dead = (st.dead || 0) + 1; if (opts.wsDead === true || st.dead <= opts.wsDead) return req.socket.destroy(); }   // (V5.015) سيرفر البيانات ما بيردش
       if (opts.wsDocs && req.method === 'OPTIONS') return send(res, 204, '', { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization,content-type', 'Access-Control-Allow-Methods': '*' });
       const C = { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' }, J = (o) => send(res, 200, JSON.stringify(o), C);
       if (req.method !== 'GET') { st.atk.push(req.method + ' wsapi ' + p); return J({}); }
