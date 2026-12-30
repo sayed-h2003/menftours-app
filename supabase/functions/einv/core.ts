@@ -1166,7 +1166,9 @@ export function portalErr(r: Res): { msg: string; det?: { code?: string; msg: st
   const j = r.j, e = j && typeof j === 'object' ? (j.error && typeof j.error === 'object' ? j.error : j) : null;
   const msg = String((e && (e.message || e.Message || e.error || e.title)) || (typeof j === 'string' ? j : '') || (r.text || '').slice(0, 200) || ('st ' + r.st)).slice(0, 300);
   const ds = e && Array.isArray(e.details) ? e.details : e && Array.isArray(e.errors) ? e.errors : [];
-  const det = ds.slice(0, 12).map((d: any) => (d && typeof d === 'object' ? { ...(d.code ? { code: String(d.code).slice(0, 40) } : {}), msg: String(d.message || d.error || d.msg || '').slice(0, 300), ...(d.target || d.propertyPath ? { tgt: String(d.target || d.propertyPath).slice(0, 80) } : {}) } : { msg: String(d).slice(0, 300) }));
+  // (30/12) رد الإرسال /ui بيرجّع التفاصيل متداخلة ({error:{message,innerError:[…]}}) ⇒ بنفكّها لأول نص مفهوم بدل [object Object]
+  const tx = (v: any, n = 0): string => v == null || n > 5 ? '' : typeof v !== 'object' ? String(v) : Array.isArray(v) ? v.slice(0, 6).map((x) => tx(x, n + 1)).filter(Boolean).join(' · ') : (() => { const inn = tx(v.innerError ?? v.innerErrors ?? v.details ?? v.errors ?? null, n + 1), own = tx(v.errorAr ?? v.messageAr ?? v.message ?? v.Message ?? v.error ?? v.errorEn ?? v.msg ?? v.title ?? v.text ?? null, n + 1), c = v.code ?? v.errorCode, pt = v.propertyPath ?? v.propertyName ?? v.target; const h = [own, inn].filter((x, i, A) => x && A.indexOf(x) === i).join(': '); return h ? h + (typeof c === 'string' || typeof c === 'number' ? ' (' + c + ')' : '') + (typeof pt === 'string' && pt ? ' [' + pt + ']' : '') : JSON.stringify(v).slice(0, 280); })();
+  const det = ds.slice(0, 12).map((d: any) => (d && typeof d === 'object' ? { ...(d.code ? { code: String(d.code).slice(0, 40) } : {}), msg: tx([d.message, d.error, d.msg, d.innerError].find((x) => x != null && x !== '') ?? d).slice(0, 300), ...(d.target || d.propertyPath ? { tgt: String(d.target || d.propertyPath).slice(0, 80) } : {}) } : { msg: String(d).slice(0, 300) }));
   return det.length ? { msg, det } : { msg };
 }
 const draftIdOf = (j: any) => { const v = j && typeof j === 'object' ? (j.draftId ?? j.draftID ?? j.id ?? j.result?.draftId ?? j.result?.id) : null; return v != null && DRAFT_ID_RE.test(String(v)) ? String(v) : ''; };
@@ -1671,7 +1673,7 @@ export async function runSubmit(ctx: Ctx, who: string, body: any, opt: { path?: 
     for (const g of good) {
       const a = acc.find((x) => iidOf(x) === g.R.iid), b = rej.find((x) => iidOf(x) === g.R.iid);
       if (a) { Object.assign(g.R, { ok: true, st: 'accepted', uuid: String(a.uuid ?? a.UUID ?? '').slice(0, 64), longId: String(a.longId ?? '').slice(0, 120), hashKey: String(a.hashKey ?? '').slice(0, 120) }); }
-      else if (b) { const pe = portalErr({ st: 400, loc: '', ct: '', text: '', j: { error: b.error ?? b } }); Object.assign(g.R, { st: 'rejected', err: 'rejected', msg: pe.msg, ...(pe.det ? { det: pe.det } : {}) }); }
+      else if (b) { const pe = portalErr({ st: 400, loc: '', ct: '', text: '', j: { error: b.error ?? b } }); Object.assign(g.R, { st: 'rejected', err: 'rejected', msg: pe.msg, why: (pe.det || []).map((x) => (x.code ? x.code + ': ' : '') + x.msg).join(' | ').slice(0, 280), ...(pe.det ? { det: pe.det } : {}) }); }
       else Object.assign(g.R, { st: 'unknown', err: 'unknown', msg: 'المستند مش في رد البوابة — راجع المزامنة قبل ما تبعته تاني' });
     }
   } else if (r.st >= 400 && r.st < 500 && r.st !== 408 && r.st !== 429) {
@@ -1680,9 +1682,9 @@ export async function runSubmit(ctx: Ctx, who: string, body: any, opt: { path?: 
   if (r.st === -2) for (const g of good) g.R.st = 'failed';   // ما وصلش البوابة أصلاً
   // حذف المسودة المقبولة (زي InvoPort) — فشله ما بيأثرش على الإرسال
   for (const g of good) if (g.R.ok && g.R.draftId && z.S.calls < MAX_CALLS - 1) { const d = await z.S.write('DELETE', '/api/v1/documents/drafts/' + g.R.draftId, undefined, 'submit'); g.R.del = d.st >= 200 && d.st < 300 ? 'ok' : 'st ' + d.st; }
-  await ctx.rpc('einv_submit_rec', { p: { rin: co, env, by: who, sub, rows: good.map((g) => ({ id: g.R.rid, st: g.R.st, uuid: g.R.uuid || '', long_id: g.R.longId || '', err: String(g.R.msg || '').slice(0, 300), draft: g.R.draftId, del: g.R.del || '', cert: g.cert ? String(g.cert.serial || '').slice(0, 40) : '' })) } });
+  await ctx.rpc('einv_submit_rec', { p: { rin: co, env, by: who, sub, rows: good.map((g) => ({ id: g.R.rid, st: g.R.st, uuid: g.R.uuid || '', long_id: g.R.longId || '', err: String((g.R.st === 'rejected' && g.R.why) || g.R.msg || '').slice(0, 300), draft: g.R.draftId, del: g.R.del || '', cert: g.cert ? String(g.cert.serial || '').slice(0, 40) : '' })) } });
   const LR = good.filter((g) => g.R.lid);   // (692) نتيجة المسودات المحلية
-  if (LR.length) await ctx.rpc('einv_ldraft_mark', { p: { rin: co, by: who, rows: LR.map((g) => ({ lid: g.R.lid, st: g.R.st, uuid: g.R.uuid || '', sid: g.R.rid, err: String(g.R.msg || '').slice(0, 300) })) } });
+  if (LR.length) await ctx.rpc('einv_ldraft_mark', { p: { rin: co, by: who, rows: LR.map((g) => ({ lid: g.R.lid, st: g.R.st, uuid: g.R.uuid || '', sid: g.R.rid, err: String((g.R.st === 'rejected' && g.R.why) || g.R.msg || '').slice(0, 300) })) } });
   await signDone(ctx, z, who);
   await ctx.rpc('einv_audit_add', { p_who: who, p_act: 'submit', p_info: { co, env, sub, path, http: r.st, n: good.length, acc: good.filter((g) => g.R.st === 'accepted').length, rej: good.filter((g) => g.R.st === 'rejected').length, unk: good.filter((g) => g.R.st === 'unknown').length,
     rows: out.map((x) => ({ iid: x.iid, st: x.st, uuid: x.uuid || '', ...(x.lid ? { lid: x.lid } : {}), ...(x.err ? { err: x.err } : {}) })) } });
