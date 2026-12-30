@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V5.009  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V5.010  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -7955,6 +7955,7 @@ function mcForward_() {
     <div id="glActs" class="d-none" style="position:relative;">
       <button class="btn btn-warning btn-sm fw-bold" onclick="glNewMenu_(event)" title="سند/قيد جديد">➕ <span class="gl9-l">جديد ▾</span></button>
       <div id="glNewMenu" class="d-none" style="position:absolute;left:0;top:110%;z-index:1050;background:#fff;border:1px solid #e5e7eb;border-radius:10px;box-shadow:0 8px 24px rgba(15,23,42,.15);padding:6px;min-width:220px;display:grid;gap:2px;">
+        <button class="btn btn-sm btn-light text-start" onclick="glNewMenu_();rcAsk_()" title="اختر صورة إيصال أو ملف PDF — أو الصقها (Ctrl+V) أو اسحبها على الشاشة">📎 تحويل من إيصال</button>
         <button class="btn btn-sm btn-light text-start" onclick="glNewMenu_();glNew('receipt')">💵 سند قبض</button>
         <button class="btn btn-sm btn-light text-start" onclick="glNewMenu_();glNew('payment')">💸 سند صرف</button>
         <button class="btn btn-sm btn-light text-start" onclick="glNewMenu_();glNew('transfer')">🔁 تحويل نقدية</button>
@@ -16970,7 +16971,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "5.009";
+var CLIENT_APP_VERSION = "5.010";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -63104,6 +63105,96 @@ function vzMasarVerBadge_(a) {   // (V4.776) نسخة السكربت عند كل
   document.addEventListener('scroll', function (e) { if (S && !S.box.contains(e.target)) place(); }, true);
   window.addEventListener('resize', function () { if (!S) return; if (window.innerHeight > S.h + 120) hide(); else { S.h = Math.min(S.h, window.innerHeight); place(); } });   // لوحة المفاتيح اتقفلت ⇒ القايمة تتقفل
 })();
+/* 📎 (V5.010) إيصال ⇒ «تحويل بين طرفين» جاهز والإيصال مرفق بيه. المصدر: «مشاركة» من أي تطبيق على الموبايل (أندرويد 0.1.8) · لصق Ctrl+V أو سحب وإفلات أو اختيار ملف على الكمبيوتر.
+   القراءة (المبلغ/التاريخ/المرجع) على الجهاز نفسه من غير أي خدمة خارجية، اقتراح بس: الخانات المتعبّية معلّمة، ولا حاجة بتتحفظ من غير ضغطة المستخدم. الإيقاف: localStorage.v5010_off_rc='1' */
+var RC_ = { ids: {}, files: [], txt: '', n: 0, q: null };
+function rcOn_() { try { return localStorage.getItem('v5010_off_rc') !== '1'; } catch (e) { return true; } }
+function rcPhone_(m) {   // من التطبيق: {id, files:[{name,mime,data}], text}
+  var id = String(m.id || ''); try { PH_.o.postMessage(JSON.stringify({ a: 'sharegot', id: id })); } catch (e) {}
+  if (!id || RC_.ids[id] || !rcOn_()) return; RC_.ids[id] = 1; var L = [];
+  (m.files || []).forEach(function (f) { try { var b = atob(f.data), u = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); L.push(new File([u], f.name || 'إيصال', { type: f.mime || '' })); } catch (e) {} });
+  rcOpen_(L, String(m.text || ''));
+}
+function rcAsk_() { var i = document.createElement('input'); i.type = 'file'; i.multiple = true; i.accept = GL_ATT_ACCEPT_; i.onchange = function () { rcOpen_([].slice.call(i.files || []), ''); }; i.click(); }
+function rcOpen_(files, text) {
+  files = (files || []).filter(function (f) { if (!glAttType_(f)) { showToast('«' + f.name + '»: الإيصال صورة أو PDF فقط', true); return false; } if (f.size > GL_ATT_MAX_) { showToast('«' + f.name + '» أكبر من 15 ميجا', true); return false; } return true; });
+  if (!files.length && !text) return; RC_.q = { files: files, text: text };
+  if (RC_.wt) return; if (!ntfReady_()) showToast('سجّل الدخول لاستكمال الإيصال'); RC_.wt = setInterval(rcTry_, 400); rcTry_();
+}
+function rcTry_() {   // قبل الدخول ⇒ بيستنى
+  if (!RC_.q || !ntfReady_()) return; clearInterval(RC_.wt); RC_.wt = 0; var q = RC_.q; RC_.q = null;
+  if (!hasPermission('gl.view')) { _showPopup('تسجيل الإيصال يحتاج صلاحية الحسابات العامة', 'warning'); return; }
+  if (document.getElementById('glAttList') && document.getElementById('glEDate') && q.files.length) {   // نموذج مفتوح ⇒ الإيصال يتضاف له من غير ما يضيع المكتوب
+    GL._attPend = (GL._attPend || []).concat(q.files); glAttDraw_(); showToast('📎 أُضيف الإيصال إلى مرفقات النموذج المفتوح'); return;
+  }
+  ntfGl_(function () { RC_.files = q.files; RC_.txt = q.text; RC_.n++; RC_.got = null; rcForm_('ptransfer'); rcRead_(RC_.n); });
+}
+var RC_K_ = [['ptransfer', '⇄ تحويل بين طرفين'], ['receipt', '💵 سند قبض'], ['payment', '💸 سند صرف'], ['bankIn', '🏛️ إيداع بنكي'], ['bankOut', '🏧 سحب بنكي'], ['custOut', '👜 صرف عهدة'], ['journal', '🧾 قيد يومية']];
+function rcForm_(kind) {
+  var old = document.getElementById('rcBox') ? { d: (document.getElementById('glEDesc') || {}).value, t: (document.getElementById('glEDate') || {}).value, r: (document.getElementById('glERef') || {}).value, a: (rcAmt_() || {}).value, f: GL._attPend } : null;
+  glNew(kind); var b = document.getElementById('glDlgBody'); if (!b || !document.getElementById('glEDate')) return;   // من غير صلاحية ⇒ glNew قال السبب
+  GL._attPend = (old ? old.f : RC_.files) || []; glAttDraw_(); var h = document.createElement('div'), E = escapeHtml_; h.id = 'rcBox'; h.style.cssText = 'display:flex;gap:10px;align-items:flex-start;background:#eff6ff;border:1px solid #bfdbfe;border-radius:12px;padding:10px;margin-bottom:10px';
+  var im = RC_.files.filter(function (f) { return /^image\//.test(glAttType_(f)); })[0], src = im ? URL.createObjectURL(im) : '';
+  h.innerHTML = (src ? '<img alt="الإيصال" style="width:64px;height:84px;object-fit:cover;border-radius:8px;border:1px solid #cbd5e1;flex:none;cursor:zoom-in">' : '<div style="font-size:34px;flex:none">' + (RC_.files.length ? '📄' : '💬') + '</div>') +
+    '<div style="flex:1;min-width:0"><div class="d-flex gap-2 align-items-center flex-wrap"><b>' + (RC_.files.length ? 'الإيصال مرفق ✓' : 'من رسالة') + '</b><select id="rcKind" class="form-select form-select-sm" style="width:auto;padding-left:32px;padding-right:10px;background-position:left 10px center" aria-label="نوع الحركة">' + RC_K_.map(function (k) { return '<option value="' + k[0] + '"' + (k[0] === kind ? ' selected' : '') + '>' + k[1] + '</option>'; }).join('') + '</select></div><div id="rcMsg" class="small mt-1" style="overflow-wrap:anywhere"></div>' + (RC_.txt ? '<div class="small text-muted mt-1" style="white-space:pre-wrap;max-height:6em;overflow:auto" dir="auto">' + E(RC_.txt.slice(0, 1000)) + '</div>' : '') + '</div>';
+  b.insertBefore(h, b.firstChild); if (src) { h.querySelector('img').src = src; h.querySelector('img').onclick = function () { rcZoom_(src); }; }
+  document.getElementById('rcKind').onchange = function () { rcForm_(this.value); };
+  if (old) { document.getElementById('glEDesc').value = old.d || ''; document.getElementById('glERef').value = old.r || ''; rcSetDate_(old.t); var a = rcAmt_(); if (a && old.a) { a.value = old.a; a.dispatchEvent(new Event('input', { bubbles: true })); } }
+  rcFill_();
+}
+function rcZoom_(src) { var o = document.createElement('div'); o.style.cssText = 'position:fixed;inset:0;z-index:2147483300;background:rgba(15,23,42,.85);overflow:auto;padding:12px;text-align:center'; o.innerHTML = '<button type="button" class="btn btn-light btn-sm" style="position:sticky;top:0">✕ إغلاق</button><br><img alt="الإيصال" style="max-width:100%;margin-top:8px;border-radius:8px">'; o.querySelector('img').src = src; o.onclick = function () { o.remove(); }; document.body.appendChild(o); }
+function rcAmt_() { return document.getElementById('glPtAmt') || document.getElementById('glVAmt'); }
+function rcSetDate_(v) { var d = document.getElementById('glEDate'); if (!d || !v || d.value === v) return; d.value = v; if (d._fp) try { d._fp.setDate(v, false, 'd/m/Y'); } catch (e) {} d.dispatchEvent(new Event('change', { bubbles: true })); }
+function rcMark_(el, t) { if (!el) return; el.style.background = '#fef9c3'; el.title = t || 'مقروء من الإيصال — راجعه'; el.addEventListener('input', function () { el.style.background = ''; }, { once: true }); }
+function rcPut_(v) { var a = rcAmt_(); if (!a) return; a.value = v; a.dispatchEvent(new Event('input', { bubbles: true })); rcMark_(a); }
+function rcFill_() {   // الخانات الفاضية بس
+  var g = RC_.got, m = document.getElementById('rcMsg'); if (!m) return; if (!g) { m.innerHTML = '<span class="text-muted">⏳ جارٍ قراءة الإيصال على جهازك… يمكنك الكتابة الآن</span>'; return; }
+  var a = rcAmt_(), rf = document.getElementById('glERef'), did = [];
+  if (g.amt && a && (!a.value || a.value === g.amt)) { rcPut_(g.amt); did.push('المبلغ ' + g.amt); var c = document.querySelector('#glDlgBody .glPtCur, #glDlgBody .glVCur'); if (g.cur && c && c.value !== g.cur) { c.value = g.cur; c.dispatchEvent(new Event('change', { bubbles: true })); } }
+  if (g.ref && rf && (!rf.value || rf.value === g.ref)) { rf.value = g.ref; rcMark_(rf); did.push('المرجع'); }
+  if (g.date) { rcSetDate_(g.date); rcMark_(document.getElementById('glEDate')); did.push('التاريخ ' + g.date); }
+  m.innerHTML = did.length ? '<b class="text-warning-emphasis">راجع قبل الحفظ:</b> ' + escapeHtml_(did.join(' · ')) + ' (مقروءة من الإيصال)' : '<span class="text-muted">' + (g.many.length ? '' : 'لم يُقرأ المبلغ — ') + 'أكمل البيانات واختر الطرفين</span>';
+  if (!g.amt && g.many.length) { var w = document.createElement('div'); w.className = 'd-flex gap-1 flex-wrap mt-1'; w.innerHTML = '<span>المبلغ:</span>'; g.many.slice(0, 4).forEach(function (v) { var b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-sm btn-outline-primary py-0'; b.textContent = v; b.onclick = function () { rcPut_(v); }; w.appendChild(b); }); m.appendChild(w); }
+}
+function rcRead_(n) {
+  var end = function (t) { if (n !== RC_.n) return; RC_.got = rcParse_(t); if (document.getElementById('rcBox')) rcFill_(); }; if (RC_.txt) return end(RC_.txt); var f = RC_.files[0]; if (!f) return end('');
+  var pdf = /pdf/.test(glAttType_(f)) && window.pdfjsLib ? f.arrayBuffer().then(function (b) { return pdfjsLib.getDocument({ data: new Uint8Array(b) }).promise; }).then(function (d) { return d.getPage(1); }).then(function (p) { return p.getTextContent(); }).then(function (t) { return t.items.map(function (i) { return i.str; }).join('\n'); }).catch(function () { return ''; }) : Promise.resolve('');
+  var late = new Promise(function (ok) { setTimeout(function () { ok(''); }, 60000); });
+  Promise.race([late, pdf.then(function (t) { if (t.replace(/\s/g, '').length > 40) return t; return einvIdlCanvas_(f).then(function (c) { var k = Math.min(1, 2200 / Math.max(c.width, c.height)); if (k < 1) c = einvIdlSc_(c, k, 0); return rcOcr_().then(function (w) { return Promise.all([w[0].recognize(c), w[1].recognize(c)]); }); }).then(function (r) { return rcMix_(r[0].data, r[1].data); }); })]).then(end, function () { end(''); });
+}
+function rcOcr_() { return RC_.w || (RC_.w = einvIdlLib_().then(function (o) { return Promise.all([Tesseract.createWorker('ara+eng', 1, o), Tesseract.createWorker('eng', 1, o)]); }).catch(function (e) { RC_.w = null; throw e; })); }
+// القارئ العربي بيضيّع أرقام جوه السطر العربي ⇒ المبلغ من القارئ الإنجليزي لنفس السطر (بالمكان)، والكلام من العربي
+function rcMix_(a, e) {
+  var E = (e && e.lines) || [], L = (a && a.lines) || []; if (!L.length) return ((a && a.text) || '') + '\n' + ((e && e.text) || '');
+  return L.map(function (l) {
+    var b = l.bbox, h = b.y1 - b.y0, near = E.filter(function (x) { var o = Math.min(b.y1, x.bbox.y1) - Math.max(b.y0, x.bbox.y0); return o > 0.5 * Math.min(h, x.bbox.y1 - x.bbox.y0); }), n = near.map(function (x) { return x.text; }).join(' ').match(/(?:^|[^\d.,/-])(\d{1,3}(?:,\d{3})+(?:\.\d{2})?|\d+\.\d{2})(?![\d.,/-]*\d)/g) || [], t = l.text.trim();
+    if (n.length !== 1 || !/[\u0600-\u06FF]/.test(t)) return t; n = n[0].replace(/^[^\d]+/, ''); if (t.indexOf(n) >= 0) return t;
+    var c = (t.match(/جنيه|ج\s?\.?\s?م|ريال|دولار|EGP|SAR|USD/) || [''])[0]; return t.replace(/[\d٠-٩][\d٠-٩.,٫٬]*/g, ' ').replace(c, ' ').replace(/\s+/g, ' ').trim() + ' ' + n + ' ' + c;
+  }).join('\n');
+}
+/* النص ⇒ {amt, cur, date, ref, many}: المبلغ بيتكتب لوحده بس لو جنب كلمة «المبلغ/القيمة» أو العملة ومن غير منافس، وإلا بيظهر كاختيارات */
+function rcParse_(t) {
+  t = String(t || '').replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069\u0640]/g, '').replace(/[٠-٩]/g, function (d) { return d.charCodeAt(0) - 1632; }).replace(/[۰-۹]/g, function (d) { return d.charCodeAt(0) - 1776; }).replace(/٫/g, '.').replace(/٬/g, ',');
+  var N = '(\\d{1,3}(?:,\\d{3})+(?:\\.\\d{1,2})?|\\d+(?:\\.\\d{1,2})?)(?![\\d.,]*\\d|\\s*[/:-]\\s*\\d|%)', CU = '(EGP|SAR|USD|LE|L\\.E\\.?|جنيه(?: مصري)?|ج\\.?\\s?م\\.?|ريال(?: سعودي)?|ر\\.?\\s?س\\.?|دولار)', fee = /(رسوم|عمولة|مصاريف|الرصيد|رصيد|fee|charge|commission|balance|available|المتاح)/i, P = {}, out = { amt: '', cur: '', date: '', ref: '', many: [] };
+  var cur = function (c) { return !c ? '' : /SAR|ريال|ر\.?\s?س/i.test(c) ? 'SAR' : /USD|دولار/i.test(c) ? 'USD' : 'EGP'; }, add = function (v, c, p, at) { var x = Number(v.replace(/,/g, '')); if (!(x > 0) || x > 1e9) return; var ln = t.slice(t.lastIndexOf('\n', at) + 1, at).slice(-40); if (fee.test(ln)) p = -5; var k = String(x), o = P[k] = P[k] || { v: k, p: 0, c: '' }; o.p = Math.max(o.p, p); if (p < 0) o.p = -5; if (c) o.c = cur(c); };
+  var each = function (re, fn) { var m, r = new RegExp(re, 'gi'); while ((m = r.exec(t))) { fn(m); if (!m[0]) r.lastIndex++; } };
+  each('(?:المبلغ|مبلغ|بمبلغ|القيمة|قيمة|بقيمة|amount|total)(?: التحويل| العملية| المحول)?\\s*[:：=]?\\s*' + CU + '?\\s*' + N + '\\s*' + CU + '?', function (m) { add(m[2], m[1] || m[3], 3, m.index); });
+  each(CU + '\\s*' + N, function (m) { add(m[2], m[1], 2, m.index); }); each(N + '\\s*' + CU, function (m) { if (!/[\d.,]/.test(t.charAt(m.index - 1))) add(m[1], m[2], 2, m.index); });
+  var L = Object.keys(P).map(function (k) { return P[k]; }).filter(function (o) { return o.p > 0; }).sort(function (a, b) { return b.p - a.p || b.v - a.v; }), top = L.filter(function (o) { return o.p === (L[0] || {}).p; });
+  if (top.length === 1) { out.amt = top[0].v; out.cur = top[0].c; } out.many = L.map(function (o) { return o.v; });
+  var M = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12, 'يناير': 1, 'فبراير': 2, 'مارس': 3, 'ابريل': 4, 'أبريل': 4, 'مايو': 5, 'يونيو': 6, 'يونيه': 6, 'يوليو': 7, 'يوليه': 7, 'أغسطس': 8, 'اغسطس': 8, 'سبتمبر': 9, 'أكتوبر': 10, 'اكتوبر': 10, 'نوفمبر': 11, 'ديسمبر': 12 }, D = [], now = new Date();
+  var dt = function (y, m, d) { y = +y; if (y < 100) y += 2000; var x = new Date(y, m - 1, +d); if (x.getMonth() !== m - 1 || x.getDate() !== +d || x > now || now - x > 400 * 864e5) return; D.push(('0' + d).slice(-2) + '/' + ('0' + m).slice(-2) + '/' + y); };
+  each('(?:^|[^\\d/.-])(\\d{1,2})[/.-](\\d{1,2})[/.-](\\d{4}|\\d{2})(?![\\d/.-])', function (m) { dt(m[3], +m[2], m[1]); }); each('(20\\d{2})[/.-](\\d{1,2})[/.-](\\d{1,2})(?!\\d)', function (m) { dt(m[1], +m[2], m[3]); });
+  each('(\\d{1,2})[ -]+(' + Object.keys(M).join('|') + ')[a-z]*[ ,.-]+(20\\d{2})', function (m) { dt(m[3], M[m[2].toLowerCase()], m[1]); }); if (D.length && D.every(function (x) { return x === D[0]; })) out.date = D[0];
+  var rf = t.match(/(?:رقم\s+(?:المرجع|العملية|المعاملة|التحويل|الحركة|الإشعار)|الرقم المرجعي|المرجع|reference(?:\s*(?:no|number|id))?|transaction\s*(?:id|no|number|ref)|ref(?:\s*(?:no|id))?)\s*[.:：#]*\s*([A-Z0-9][A-Z0-9-]{5,34})/i); if (rf && /\d{4}/.test(rf[1])) out.ref = rf[1];
+  return out;
+}
+(function () {   // الكمبيوتر: لصق أو سحب وإفلات وشاشة الحسابات مفتوحة
+  var fs = function (dt) { return [].filter.call((dt && dt.files) || [], function (f) { return !!glAttType_(f); }); }, here = function () { return rcOn_() && caccSecOn_('gl') && typeof GL !== 'undefined' && GL.ready && !document.querySelector('.modal.show,#_askDlgOv,#askPickOv') && (!document.getElementById('glDlgOv') || (document.getElementById('glEDate') && document.getElementById('glAttList'))); };
+  document.addEventListener('paste', function (e) { if (e.defaultPrevented || !here()) return; var L = fs(e.clipboardData); if (!L.length) return; if (/^(INPUT|TEXTAREA)$/.test((e.target || {}).tagName) && e.clipboardData.getData('text/plain')) return; e.preventDefault(); rcOpen_(L.map(function (f, i) { return /^image\.\w+$/.test(f.name) ? new File([f], 'إيصال ' + glToday().replace(/\//g, '-') + (i ? ' ' + (i + 1) : '') + '.' + f.name.split('.').pop(), { type: f.type }) : f; }), ''); });
+  document.addEventListener('dragover', function (e) { if (!e.defaultPrevented && here() && e.dataTransfer && [].indexOf.call(e.dataTransfer.types || [], 'Files') >= 0) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
+  document.addEventListener('drop', function (e) { if (e.defaultPrevented || !here()) return; var a = (e.dataTransfer && e.dataTransfer.files) || []; if (!a.length) return; e.preventDefault(); var L = fs(e.dataTransfer); if (L.length) rcOpen_(L, ''); else showToast('الإيصال صورة أو PDF فقط', true); });
+})();
 /* (924) 📱 تطبيق أندرويد: البرنامج مفتوح جوه التطبيق (window.SMPhone) والمدير فعّل «مزامنة البنك من هذا الموبايل» ⇒ طلبات البنك بتتنفّذ من الموبايل نفسه:
    الطلب بيروح لدالة bm زي العادي + رقم الموبايل ⇒ القاعدة بترجّع مهمة بمفتاح مؤقت ⇒ بنسلّمها للتطبيق. النتيجة بتتكتب في السحابة، فالمتابعة والشاشات زي ما هي. القاعدة: p2.ops_phone. */
 var PH_ = { o: null, w: '', ver: '', reg: null, why: '', q: false };
@@ -63123,6 +63214,7 @@ function phInit_() {
     else if (m.ev === 'masar') { PH_.mz = !!m.has; if (!m.ok) showToast('تعذّر فتح شاشة مسار — حدّث التطبيق ثم أعد المحاولة', true); }
     else if (m.ev === 'agent') { PH_.ag = m.st || PH_.ag; ntfPaint_(); }
     else if (m.ev === 'open') ntfOpen_(m.id, m);
+    else if (m.ev === 'share') rcPhone_(m);
     else if (m.ev === 'refused') showToast(m.why === 'busy' ? 'توجد مهمة بنك تعمل على هذا الموبايل الآن — انتظر حتى تنتهي.' : 'تعذّر بدء المهمة على الموبايل (' + String(m.why || '').slice(0, 30) + ')', true);
     else if (m.ev === 'done') { try { BMX.stDone = ''; if (typeof bmxSyncPoll_ === 'function') bmxSyncPoll_(); } catch (e2) {} if (m.ok === false && m.kind !== 'balance') showToast('توقفت مهمة البنك على الموبايل — راجع حالة الطلب قبل أي إعادة.', true); }
   };
