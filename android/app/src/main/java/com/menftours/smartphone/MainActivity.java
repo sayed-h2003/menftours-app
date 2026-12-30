@@ -44,7 +44,8 @@ public class MainActivity extends Activity {
     });
     w.setDownloadListener((u, ua, cd, mt, len) -> {
       if (!u.startsWith("blob:") || !String.valueOf(mt).contains("pdf")) { download(u, ua, cd, mt, len); return; }
-      w.evaluateJavascript("window.__smpPdfAt?window.__smpPdfAt(" + JSONObject.quote(u) + "):'n'", r -> { if ("\"h\"".equals(r)) return; pdfView = "\"v\"".equals(r); download(u, ua, cd, mt, len); });   // إطار طباعة مخفي ⇒ ولا حاجة · معاينة ظاهرة ⇒ قارئ PDF
+      // مهلة ثانية ونص: ملف بيتطبع على طول ⇒ نافذة الطباعة بس، من غير القارئ
+      new Handler(Looper.getMainLooper()).postDelayed(() -> { if (isDestroyed()) return; w.evaluateJavascript("window.__smpPdfAt?window.__smpPdfAt(" + JSONObject.quote(u) + "):'n'", r -> { if ("\"h\"".equals(r)) return; pdfView = "\"v\"".equals(r); download(u, ua, cd, mt, len); }); }, 1500);   // إطار طباعة مخفي ⇒ ولا حاجة · معاينة ظاهرة ⇒ قارئ PDF
     });
     if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
     if (b == null || w.restoreState(b) == null) w.loadUrl(BuildConfig.HOME);
