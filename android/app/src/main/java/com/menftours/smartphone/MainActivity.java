@@ -31,7 +31,7 @@ public class MainActivity extends Activity {
       }
       // نافذة جديدة (طباعة/كشف) ⇒ شاشة فوق البرنامج، والروابط الخارجية ⇒ المتصفح
       @Override public boolean onCreateWindow(WebView v, boolean dlg, boolean gesture, Message msg) {
-        if (!gesture) return false;
+        // المحتوى بتاع البرنامج بس ⇒ النافذة اللي بتتفتح بعد تجهيز الملف (من غير لمسة لحظتها) مسموحة
         WebView n = new WebView(MainActivity.this); n.getSettings().setJavaScriptEnabled(true); n.getSettings().setDomStorageEnabled(true); n.getSettings().setBuiltInZoomControls(true); n.getSettings().setDisplayZoomControls(false);
         android.app.Dialog d = new android.app.Dialog(MainActivity.this, android.R.style.Theme_Material_Light_NoActionBar); d.setContentView(n, new ViewGroup.LayoutParams(-1, -1));
         n.setWebViewClient(new WebViewClient() { @Override public boolean shouldOverrideUrlLoading(WebView x, WebResourceRequest r) { boolean o = outside(r.getUrl(), r.isForMainFrame()); if (o && x.getUrl() == null) d.dismiss(); return o; } });
@@ -42,7 +42,10 @@ public class MainActivity extends Activity {
       }
       @Override public void onPermissionRequest(PermissionRequest r) { r.deny(); }
     });
-    w.setDownloadListener(this::download);
+    w.setDownloadListener((u, ua, cd, mt, len) -> {
+      if (!u.startsWith("blob:") || !String.valueOf(mt).contains("pdf")) { download(u, ua, cd, mt, len); return; }
+      w.evaluateJavascript("window.__smpPdfAt?window.__smpPdfAt(" + JSONObject.quote(u) + "):'n'", r -> { if ("\"h\"".equals(r)) return; pdfView = "\"v\"".equals(r); download(u, ua, cd, mt, len); });   // إطار طباعة مخفي ⇒ ولا حاجة · معاينة ظاهرة ⇒ قارئ PDF
+    });
     if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
     if (b == null || w.restoreState(b) == null) w.loadUrl(BuildConfig.HOME);
     try { Update.schedule(this); } catch (Exception e) { android.util.Log.w("SMPhone", "sched " + e); }
@@ -69,7 +72,7 @@ public class MainActivity extends Activity {
   }
   void download(String url, String ua, String cd, String mime, long len) {
     if (url.startsWith("blob:") || url.startsWith("data:")) {   // الملف جوه الصفحة ⇒ الصفحة بتبعته على الجسر
-      w.evaluateJavascript("(async()=>{try{const u=" + JSONObject.quote(url) + ",r=await fetch(u),b=await r.blob(),f=new FileReader();f.onload=()=>SMPhone.postMessage(JSON.stringify({a:'save',name:'',mime:b.type,data:String(f.result).split(',')[1]}));f.readAsDataURL(b)}catch(e){SMPhone.postMessage(JSON.stringify({a:'savefail'}))}})()", null); return;
+      w.evaluateJavascript("(async()=>{try{const u=" + JSONObject.quote(url) + ",r=await fetch(u),b=await r.blob(),f=new FileReader();f.onload=()=>SMPhone.postMessage(JSON.stringify({a:'" + (pdfView ? "view" : "save") + "',name:'',mime:b.type,data:String(f.result).split(',')[1]}));f.readAsDataURL(b)}catch(e){SMPhone.postMessage(JSON.stringify({a:'savefail'}))}})()", null); pdfView = false; return;
     }
     if (!url.startsWith("https:")) return;
     try { DownloadManager.Request r = new DownloadManager.Request(Uri.parse(url)); r.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED); r.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, URLUtil.guessFileName(url, cd, mime)); ((DownloadManager) getSystemService(DOWNLOAD_SERVICE)).enqueue(r); toast("بينزّل…"); }
@@ -94,6 +97,7 @@ public class MainActivity extends Activity {
     pick.onReceiveValue(o); pick = null;
   }
 
+  boolean pdfView;
   // ── الجسر ── {a:'hello'} ⇒ {ev:'hello', w, ver, busy} · {a:'run', job:{id,kind,ref,args,key,vars,url}} · {a:'stop'} · {a:'save'}
   void onMsg(String t, JavaScriptReplyProxy rp) {
     try {
@@ -113,11 +117,14 @@ public class MainActivity extends Activity {
       else if (a.equals("ntfset")) startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName()));
       else if (a.equals("share")) { String id = m.optString("id"); boolean ok = true; try { Out.share(this, m); } catch (Exception e) { ok = false; toast("تعذّرت المشاركة"); } rp.postMessage(new JSONObject().put("ev", "shim").put("id", id).put("ok", ok).toString()); }
       else if (a.equals("print")) print(m, rp);
-      else if (a.equals("copy")) { String cp = m.optString("t"); if (cp.length() <= 500000) getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("", cp)); rp.postMessage(shimDone(m.optString("id"))); }
+      else if (a.equals("copy")) { String cp = m.optString("t"), h = m.optString("h"); boolean ok = !cp.isEmpty() && cp.length() + h.length() <= 400000; if (ok) try { getSystemService(ClipboardManager.class).setPrimaryClip(h.isEmpty() ? ClipData.newPlainText("", cp) : ClipData.newHtmlText("", cp, h)); } catch (RuntimeException e) { ok = false; } rp.postMessage(shimDone(m.optString("id"), ok)); }
+      else if (a.equals("copyimg")) { boolean ok = true; try { Out.clip(this, m.optString("mime"), m.getString("data")); } catch (Exception e) { ok = false; android.util.Log.w("SMPhone", "copyimg " + e.getClass().getSimpleName()); } rp.postMessage(shimDone(m.optString("id"), ok)); }
+      else if (a.equals("view")) try { Out.view(this, m.optString("name"), m.optString("mime"), m.getString("data")); } catch (ActivityNotFoundException e) { store(this, m.optString("name"), m.optString("mime"), m.getString("data"), false); toast("مفيش تطبيق يفتح ملفات PDF — الملف اتحفظ في التنزيلات"); }
       else if (a.equals("savefail")) toast("تعذّر حفظ الملف");
     } catch (Exception e) { try { rp.postMessage("{\"ev\":\"refused\",\"why\":\"bad\"}"); } catch (Exception x) { /* */ } }
   }
-  static String shimDone(String id) { return "{\"ev\":\"shim\",\"ok\":true,\"id\":" + JSONObject.quote(id) + "}"; }
+  static String shimDone(String id) { return shimDone(id, true); }
+  static String shimDone(String id, boolean ok) { return "{\"ev\":\"shim\",\"ok\":" + ok + ",\"id\":" + JSONObject.quote(id) + "}"; }
   void print(JSONObject m, JavaScriptReplyProxy rp) {
     String k = m.optString("kind"), t = m.optString("title"); boolean l = m.optBoolean("land"); Runnable end = () -> runOnUiThread(() -> { try { rp.postMessage(shimDone(m.optString("id"))); } catch (Exception e) { /* الصفحة اتقفلت */ } });
     try {

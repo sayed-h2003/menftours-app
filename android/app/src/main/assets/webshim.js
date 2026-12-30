@@ -4,6 +4,7 @@
   var n = 0, wait = {};
   P.addEventListener('message', function (e) { var m; try { m = JSON.parse(e.data); } catch (x) { return; } if (m && m.ev === 'shim' && wait[m.id]) { var f = wait[m.id]; delete wait[m.id]; f(m); } });
   function call(o, cb) { o.id = 's' + (++n) + '_' + Date.now(); wait[o.id] = cb; P.postMessage(JSON.stringify(o)); }
+  function nat(o) { return new Promise(function (ok, no) { call(o, function (m) { if (m.ok) ok(); else no(new DOMException('clipboard', 'NotAllowedError')); }); }); }
   function b64(blob) { return new Promise(function (ok, no) { var r = new FileReader(); r.onload = function () { ok(String(r.result).split(',')[1] || ''); }; r.onerror = no; r.readAsDataURL(blob); }); }
   function land(d) { var t = ''; try { d.querySelectorAll('style').forEach(function (s) { t += s.textContent; }); } catch (e) {} var pg = t.match(/@page[^{]*\{[^}]*\}/g) || []; return pg.length > 0 && /landscape/i.test(pg[pg.length - 1]); }
   // نسخة ثابتة من مستند الإطار: الصور المؤقتة والرسومات والقيم المكتوبة جواها، ومن غير سكربتات (علشان ما تطبعش تاني)
@@ -28,7 +29,21 @@
     };
     try { links(w); } catch (e) {}
     try {   // WebView بيرفض النسخ للحافظة حتى بعد لمسة المستخدم ⇒ التطبيق بينسخ
-      var cb = w.navigator.clipboard, wt = cb && cb.writeText; if (wt) cb.writeText = function (t) { t = String(t); return wt.call(cb, t).catch(function () { return new Promise(function (ok) { call({ a: 'copy', t: t }, function () { ok(); }); }); }); };
+      var cb = w.navigator.clipboard, wt = cb && cb.writeText; if (wt) cb.writeText = function (t) { t = String(t); return wt.call(cb, t).catch(function () { return nat({ a: 'copy', t: t }); }); };
+      // نسخ صورة (إيصال/بيان/كارت…) أو نص منسّق: WebView ما بينفّذوش أصلاً ⇒ على التطبيق على طول. الصورة ممكن تكون وعد لسه بيتجهّز
+      if (!w.ClipboardItem) w.ClipboardItem = function (o) { this.types = Object.keys(o); this.getType = function (t) { return Promise.resolve(o[t]).then(function (v) { return typeof v === 'string' ? new w.Blob([v], { type: t }) : v; }); }; };
+      if (cb) cb.write = function (l) {
+        var it = l && l[0], ty = [].slice.call((it && it.types) || []), im = ty.filter(function (t) { return /^image\//.test(t); })[0]; if (!ty.length) return Promise.reject(new TypeError('clipboard'));
+        if (im) return Promise.resolve(it.getType(im)).then(function (b) { return b64(b).then(function (d) { return nat({ a: 'copyimg', mime: b.type || im, data: d }); }); });
+        var g = function (t) { return ty.indexOf(t) < 0 ? Promise.resolve('') : Promise.resolve(it.getType(t)).then(function (b) { return b.text(); }); };
+        return Promise.all([g('text/plain'), g('text/html')]).then(function (x) { return nat({ a: 'copy', t: x[0] || x[1].replace(/<[^>]+>/g, ' '), h: x[1] }); });
+      };
+    } catch (e) {}
+    try {   // الطريقة القديمة (تحديد ثم نسخ): لو المتصفح رفض ⇒ التطبيق بينسخ النص المحدد
+      var ex = w.Document.prototype.execCommand; w.Document.prototype.execCommand = function (c) {
+        var r = false; try { r = ex.apply(this, arguments); } catch (e) {} if (r || !/^copy$/i.test(String(c))) return r;
+        var a = this.activeElement, t = ''; try { if (a && /^(TEXTAREA|INPUT)$/.test(a.tagName)) t = a.value.slice(a.selectionStart, a.selectionEnd); } catch (e) {} t = t || String(w.getSelection() || ''); if (!t) return false; nat({ a: 'copy', t: t }).catch(function () {}); return true;
+      };
     } catch (e) {}
     var op = w.open; w.open = function () { var x = op.apply(w, arguments); if (x && x !== w) install(x, 'pop'); return x; };
     try {
@@ -60,6 +75,9 @@
     try { if (x.__smpPdf === f.src) return; x.__smpPdf = f.src; } catch (e) { return; }
     x.print = function () { fetch(f.src).then(function (r) { return r.blob(); }).then(function (b) { return /pdf/.test(b.type) ? b64(b).then(function (d) { call({ a: 'print', kind: 'pdf', title: document.title, data: d }, after(x)); }) : snap(x).then(function (h) { call({ a: 'print', kind: 'html', title: document.title, html: h, base: location.href, land: land(x.document) }, after(x)); }); }).catch(function () { call({ a: 'print', kind: 'fail' }, function () {}); }); };
   }
+  // معاينة PDF جوه الشاشة: WebView ما بيعرضش PDF ⇒ الظاهر بيتفتح في قارئ الموبايل، والمخفي (بتاع الطباعة) بيتساب
+  if (window === window.top) window.__smpPdfAt = function (u) { var q = [window], w, i, l, r; while ((w = q.shift())) try { l = w.document.querySelectorAll('iframe,embed,object'); for (i = 0; i < l.length; i++) { if ((l[i].src || l[i].data) === u) { r = l[i].getBoundingClientRect(); return r.width > 60 && r.height > 60 && r.right > 0 && r.left < w.innerWidth && w.getComputedStyle(l[i]).visibility !== 'hidden' && w.getComputedStyle(l[i]).opacity !== '0' ? 'v' : 'h'; } try { if (l[i].contentDocument) q.push(de0(l[i])); } catch (e) {} } } catch (e) {} return 'n'; };
+  function de0(f) { return f.contentDocument.defaultView; }
   install(window, window === window.top ? 'top' : 'html');
   // البرنامج نفسه إطار جوه الغلاف ⇒ لو السكربت ده ما اتحقنش فيه بنركّبه من هنا
   if (window === window.top) document.addEventListener('load', function (e) { var f = e.target; if (f && f.tagName === 'IFRAME') try { f.contentWindow.document && f.contentWindow; } catch (x) {} }, true);

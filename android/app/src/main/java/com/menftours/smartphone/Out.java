@@ -23,9 +23,22 @@ public class Out extends ContentProvider {
     if (!u.isEmpty()) { ClipData c = ClipData.newRawUri("", u.get(0)); for (int i = 1; i < u.size(); i++) c.addItem(new ClipData.Item(u.get(i))); s.setClipData(c); s.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION); }
     a.startActivity(Intent.createChooser(s, ti.isEmpty() ? "مشاركة" : ti));
   }
+  /** ملف مؤقت في cache/clip أو cache/view: بيفضل آخر نسختين بس */
+  static Uri temp(Context c, String k, String n, String b64) throws Exception {
+    File d = new File(c.getCacheDir(), k); d.mkdirs(); File[] l = d.listFiles(); if (l != null) { Arrays.sort(l, (a, b) -> Long.compare(b.lastModified(), a.lastModified())); for (int i = 1; i < l.length; i++) l[i].delete(); }
+    byte[] b = Base64.decode(b64, Base64.DEFAULT); if (b.length == 0) throw new IOException("empty"); try (OutputStream o = new FileOutputStream(new File(d, n))) { o.write(b); } return new Uri.Builder().scheme("content").authority(AUTH).appendPath(k).appendPath(n).build();
+  }
+  /** صورة للحافظة: التطبيق اللي بيلصق بياخد إذن قراءة مؤقت من أندرويد */
+  static void clip(Context c, String mime, String b64) throws Exception {
+    if (!mime.startsWith("image/")) throw new IOException("mime"); String x = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime.split(";")[0]);
+    c.getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newUri(c.getContentResolver(), "Smart Manager", temp(c, "clip", "image_" + System.currentTimeMillis() + "." + (x == null ? "png" : x), b64)));
+  }
+  static void view(Activity a, String name, String mime, String b64) throws Exception {
+    Uri u = temp(a, "view", safe(name, "ملف_" + System.currentTimeMillis() + ".pdf"), b64); a.startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(u, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+  }
   @Override public boolean onCreate() { return true; }
   File file(Uri u) throws FileNotFoundException {
-    List<String> s = u.getPathSegments(); if (s.size() != 2 || !s.get(0).matches("\\d{1,2}") || !s.get(1).equals(safe(s.get(1), ""))) throw new FileNotFoundException(); File f = new File(new File(dir(getContext()), s.get(0)), s.get(1)); if (!f.isFile()) throw new FileNotFoundException(); return f;
+    List<String> s = u.getPathSegments(); if (s.size() != 2 || !s.get(0).matches("\\d{1,2}|clip|view") || !s.get(1).equals(safe(s.get(1), ""))) throw new FileNotFoundException(); File f = new File(s.get(0).matches("\\d+") ? new File(dir(getContext()), s.get(0)) : new File(getContext().getCacheDir(), s.get(0)), s.get(1)); if (!f.isFile()) throw new FileNotFoundException(); return f;
   }
   @Override public ParcelFileDescriptor openFile(Uri u, String mode) throws FileNotFoundException { if (!"r".equals(mode)) throw new FileNotFoundException(); return ParcelFileDescriptor.open(file(u), ParcelFileDescriptor.MODE_READ_ONLY); }
   @Override public Cursor query(Uri u, String[] p, String s, String[] a, String o) {
