@@ -19,6 +19,7 @@ public class Update extends JobService {
   }
   @Override public boolean onStopJob(JobParameters p) { return false; }
   // ── التلقائي (0.1.6): مع كل فتح بيبحث وينزّل ويثبّت لوحده. المستخدم بدأ يشتغل أو مهمة بنك/مزامنة مسار شغالة ⇒ بيستنى لحد ما يسيب التطبيق 10 دقائق (أو الفتحة الجاية) علشان ما يضيّعش شغله ──
+  static final long AWAY = BuildConfig.DEBUG ? 20_000L : 600_000L;
   static volatile boolean touched, ready; static int front; static long last;
   static SharedPreferences dev(Context c) { return c.getSharedPreferences("dev", 0); }
   static boolean auto(Context c) { return dev(c).getBoolean("autoupd", true); }
@@ -31,16 +32,21 @@ public class Update extends JobService {
     new Thread(() -> { JSONObject m = fetch(); if (m == null) { last = 0; return; } if (m.length() == 0) return; avail = m; if (can(a, m)) { if (pull(a.getApplicationContext(), m, null)) UI.post(() -> put(a)); } else { note(a, m); UI.post(() -> ask(a)); } }).start();
   }
   /** التثبيت لو الوقت مناسب (على الخيط الرئيسي) */
-  static void put(Context c) {
+  static void put(Context c) { put(c, false); }
+  static void put(Context c, boolean now) {
     JSONObject m = avail; Log.i("SMPhone", "upd put r=" + ready + " b=" + busy + " f=" + front + " t=" + touched); if (!ready || busy || m == null || !can(c, m) || Job.running() || MzKeep.up) return;
-    if (front > 0 && touched) { if (!told) { told = true; toast(c, "نزل تحديث التطبيق وسيُثبَّت تلقائياً بعد أن تنتهي وتخرج"); } return; }
+    if (front > 0 && touched && !now) {   // (0.1.9) سؤال واضح بدل رسالة بتعدّي: يثبّت دلوقتي أو يستنى لما يسيب التطبيق
+      if (!told) { told = true; if (c instanceof Activity && !((Activity) c).isFinishing()) Msg.show((Activity) c, "التحديث جاهز للتثبيت", "الإصدار " + m.optString("ver") + " نزل على موبايلك. التثبيت يستغرق لحظات ويغلق التطبيق — احفظ ما تعمل عليه أولاً.\nإذا اخترت «لاحقاً» يُثبَّت تلقائياً بعد أن تترك التطبيق 10 دقائق.", null, "تثبيت الآن", "لاحقاً", false, (y, x) -> { if (y) put(c, true); });
+        else toast(c, "نزل تحديث التطبيق وسيُثبَّت تلقائياً بعد أن تنتهي وتخرج"); }
+      return;
+    }
     if (front > 0) toast(c, "جارٍ تثبيت تحديث التطبيق — افتحه من جديد بعد لحظات"); busy = true; tried(c, m); dev(c).edit().putBoolean("autodone", true).commit(); Context x = c.getApplicationContext();
     new Thread(() -> { try { install(x, true); UI.postDelayed(() -> busy = false, 120_000L); } catch (Exception e) { Log.w("SMPhone", "upd " + e); busy = false; } }).start();   // التثبيت شغال ⇒ محاولة تانية ما تلغيهوش
   }
-  static boolean told;
+  static boolean told; static long gone;
   static void seen(boolean in, Context c) {
-    JobScheduler s = c.getSystemService(JobScheduler.class); if (in) { if (front++ == 0) s.cancel(33); return; }
-    if (front > 0 && --front == 0 && ready) s.schedule(new JobInfo.Builder(33, new ComponentName(c, Update.class)).setMinimumLatency(600_000L).setOverrideDeadline(1200_000L).build());
+    JobScheduler s = c.getSystemService(JobScheduler.class); if (in) { if (front++ == 0) { s.cancel(33); if (gone > 0 && SystemClock.elapsedRealtime() - gone > AWAY) { touched = false; told = false; } } return; }   // (0.1.9) رجع بعد 10 دقائق = فتحة جديدة (العملية بتفضل عايشة مع الإشعارات فالعلامة ما كانتش بتتمسح أبداً ⇒ التحديث ما كانش بيتثبّت)
+    if (front > 0 && --front == 0) gone = SystemClock.elapsedRealtime(); if (front == 0 && ready) s.schedule(new JobInfo.Builder(33, new ComponentName(c, Update.class)).setMinimumLatency(600_000L).setOverrideDeadline(1200_000L).build());
   }
   /** بعد التحديث: إشعار للفتح (أندرويد ما بيسمحش للتطبيق يفتح نفسه) */
   static void done(Context c) {
