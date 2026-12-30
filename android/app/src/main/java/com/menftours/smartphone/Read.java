@@ -41,7 +41,8 @@ public class Read extends AccessibilityService {
     if (busy) return; AccessibilityWindowInfo w = front(); if (w == null) { hide(); return; } busy = true; int g = gen; label();
     new Thread(() -> {
       Stmt.Node n = null; seen = 0; part = false; dead = SystemClock.elapsedRealtime() + 6000;
-      try { AccessibilityNodeInfo r = w.getRoot(); String p = r == null || r.getPackageName() == null ? "" : r.getPackageName().toString(); if (Bl.ours(this, p)) n = walk(r, p, 0); } catch (RuntimeException e) { n = null; }
+      try { if (Build.VERSION.SDK_INT >= 33) clearCache(); AccessibilityNodeInfo r = w.getRoot(); if (r != null && Build.VERSION.SDK_INT < 33) r.refresh();   // أندرويد بيحتفظ بنسخة قديمة من الشاشة، وإحنا مش بنسمع لحدث التمرير ⇒ لازم نطلب الحالي
+        String p = r == null || r.getPackageName() == null ? "" : r.getPackageName().toString(); if (Bl.ours(this, p)) n = walk(r, p, 0); } catch (RuntimeException e) { n = null; }
       Stmt.Node o = n; h.post(() -> { busy = false; if (g == gen && me == this) done(o); else label(); });
     }).start();
   }
@@ -50,7 +51,7 @@ public class Read extends AccessibilityService {
     if (n == null) return null; if (++seen > 5000 || d > 70 || SystemClock.elapsedRealtime() > dead) { part = true; return null; }
     String c = n.getClassName() == null ? "" : n.getClassName().toString(); if (n.isPassword() || n.isEditable() || n.getInputType() != InputType.TYPE_NULL || c.endsWith("EditText") || !n.isVisibleToUser() || n.getPackageName() == null || !pkg.contentEquals(n.getPackageName())) return null;
     Stmt.Node o = new Stmt.Node(); Rect r = new Rect(); n.getBoundsInScreen(r); o.cls = c; o.l = r.left; o.t = r.top; o.r = r.right; o.b = r.bottom; o.scroll = n.isScrollable();
-    for (int i = 0, k = n.getChildCount(); i < k; i++) { Stmt.Node x = walk(n.getChild(i), pkg, d + 1); if (x != null) o.kids.add(x); }
+    for (int i = 0, k = n.getChildCount(); i < k; i++) { AccessibilityNodeInfo q = n.getChild(i); if (q != null && Build.VERSION.SDK_INT < 33 && !q.refresh()) continue; Stmt.Node x = walk(q, pkg, d + 1); if (x != null) o.kids.add(x); }
     CharSequence t = n.getText(); if ((t == null || t.length() == 0) && !texts(o)) t = n.getContentDescription(); if (t != null && t.length() > 0) o.text = t.length() > 600 ? t.toString().substring(0, 600) : t.toString(); return o;
   }
   private static boolean texts(Stmt.Node n) { for (Stmt.Node k : n.kids) if (k.text != null || texts(k)) return true; return false; }
