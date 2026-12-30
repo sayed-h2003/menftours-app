@@ -1307,7 +1307,9 @@ async function subPress() {
   throw new Stop('submit_unknown', (why ? why.reason + ' ' + why.detail : String(S.why || S.http || '')).slice(0, 40));
 }
 async function subFlow(S, late) {   // النوافذ بعد الضغطة لحد ما الطلب يتبعت أو أي وقفة
-  const wait = (ms) => waitFor(async () => (NET.sub ? 'sub' : WRITE_BLOCKED ? 'blocked' : (await lastDialog()) || null), ms), seen = []; let d = await wait(20000);
+  // (5018 · مهمة 267) بعد «نعم» الموقع بيعرض نافذة تحميل فاضية وهو بيتحقق آخر مرة ⇒ من غير عنوان ولا نص ولا أزرار مش نافذة نرد عليها: نستنى الطلب أو نافذة حقيقية (المهلة والتذكرة زي ما هم)
+  const real = async () => { const x = await lastDialog(); if (!x) return null; const q = await dlgParts(x); if (q.title || q.text || q.btns.length) return x; R.submit.loader = (R.submit.loader || 0) + 1; return null; };
+  const wait = (ms) => waitFor(async () => (NET.sub ? 'sub' : WRITE_BLOCKED ? 'blocked' : (await real()) || null), ms), seen = []; let d = await wait(20000);
   while (d && d !== 'sub' && d !== 'blocked') {   // النوافذ المعروفة بالنص الكامل بس (guard.mjs SUBMIT_DLG)، كل واحدة مرة — أي حاجة تانية ⇒ من غير ضغط
     if (S.sent) break;   // الطلب اتبعت خلاص ⇒ أي نافذة = رد الموقع: ما بنردش عليها، والحكم من قراءة الموقع بس
     const D = await dlgParts(d), V = G.submitDialogVerdict(subKind(), D, seen); S.dialog = scrubText((D.title ? D.title + ': ' : '') + D.text + ' [' + D.btns.join(' / ') + ']').slice(0, 300); if (!V.ok) throw new Stop('submit_dialog', V.why + ' ' + G.normText(D.text).slice(0, 36));
