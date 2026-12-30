@@ -253,7 +253,9 @@ export function flowOf(cred: any) {
 export type LoginOut = { sess?: any; stop?: string; err?: string; why?: string; flow?: any; co?: boolean };   // (646) co = مشكلة في الشركة دي بس (مش في الحساب) ⇒ من غير قفل عام
 export async function login(ctx: Ctx, E: any, cred: any, sink?: { opts?: { v: string; t: string }[] }): Promise<LoginOut> {   // (696) sink.opts = قائمة «اختر الممول» (اكتشاف شركات حساب إضافي)
   const flow = flowOf(cred), jar = new Jar();
-  const oc = await http(ctx, E, 'GET', E.id + '/.well-known/openid-configuration', { jar }); await ctx.sleep(300);
+  let oc = await http(ctx, E, 'GET', E.id + '/.well-known/openid-configuration', { jar }); const t0 = ctx.now();
+  for (let i = 0; i < 2 && oc.st === 0 && ctx.now() - t0 < 30000; i++) { await ctx.sleep(3000); oc = await http(ctx, E, 'GET', E.id + '/.well-known/openid-configuration', { jar }); }   // (V5.016) موقع المصلحة بيقفل الاتصال أحياناً ⇒ محاولتين كمان
+  await ctx.sleep(300);
   if (oc.st !== 200 || !oc.j) return { err: oc.st ? 'flow' : 'net', why: 'openid-configuration ' + oc.st };
   const same = (u: any) => { try { return typeof u === 'string' && new URL(u).origin === new URL(E.id).origin; } catch { return false; } };
   if (!same(oc.j.authorization_endpoint) || !same(oc.j.token_endpoint)) return { err: 'flow', why: 'endpoints host' };
@@ -1475,7 +1477,7 @@ export const ISSUE_AR: Record<string, string> = {
 export function issueCheck(doc: any, nowMs: number, cfg: LateCfg): string {
   const t = Date.parse(String(doc?.dateTimeIssued || '')); if (!isFinite(t)) return 'date';
   if (t > nowMs + ISSUE_FUTURE_MS) return 'future';
-  if (cfg.days != null && t < nowMs - cfg.days * 86400000) {
+  if (cfg.days != null && cairoDay(t) < new Date(Date.parse(cairoDay(nowMs) + 'T00:00:00Z') - cfg.days * 86400000).toISOString().slice(0, 10)) {   // (941) باليوم مش بالساعة
     const rin = String(doc?.issuer?.id || ''), d = cairoDay(t);   // (707) طلب إرسال متأخر موافق عليه للشركة ويغطي يوم الإصدار
     if (cfg.reqs && cfg.reqs.some((q) => q.rin === rin && q.f <= d && d <= q.t)) return '';
     return 'late_max';

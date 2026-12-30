@@ -605,7 +605,7 @@ export function aggAlerts(rows) {
 export function aggLedger(rows, bal) {
   const T = new Map((bal || []).map((b) => [String(b.ContractAccountID), mask(b.Description).slice(0, 40)])), num = (v) => { const n = Math.round(Number(v == null || v === '' ? 0 : v) * 100) / 100; return Number.isFinite(n) ? n : 0; };
   const L = rows.map((x) => ({ at: odDate(x.InvoiceDate) || '', due: odDate(x.DueDate) || '', amt: num(x.AmountDue), paid: num(x.AmountPaid), rest: num(x.AmountRemaining), tax: T.get(String(x.ContractAccountID)) || '', txt: mask(x.InvoiceDescription).slice(0, 60) })).filter((x) => x.amt || x.paid || x.rest).sort((a, b) => b.at.localeCompare(a.at));
-  return { n: rows.length, nz: L.length, list: L.slice(0, 150) };
+  return { n: rows.length, nz: L.length, list: L.slice(0, 260) };
 }
 export function aggGeneric(rows) {
   const keys = colsOf(rows), out = { n: rows.length, by: {}, dates: {}, sums: {} };
@@ -654,17 +654,20 @@ export function claimPrint(r) {
   if (/^[\w-]{4,40}$/.test(no)) o.cn = no; for (const [a, k] of [['pf', 'tax_period_from'], ['pt', 'tax_period_to']]) { const d = odDate(r[k]); if (d) o[a] = d; }
   for (const [a, k] of [['rt', 'registration_payment_type'], ['cur', 'claim_currency']]) { const v = mask(g(k) || (a === 'cur' ? g('currency') : '')).slice(0, 40); if (v) o[a] = v; } if (r.allow_partial_payment === true || Number(r.allow_partial_payment) === 1) o.pp = 1; return o;
 }
+// (V5.016) إخطار السداد جاي جوه المطالبة نفسها (payment_receipt) — نفس خانات wsPayRow · الشكل الحقيقي للمسددة لسه ما اتشافش ⇒ أسماء الخانات بتتسجل في claims.prk
+export const claimPr = (r) => { const q = r && r.payment_receipt, L = (Array.isArray(q) ? q : [q]).filter((x) => x && typeof x === 'object').slice(0, 6); return L.length ? { pr: L.map((x) => wsPayRow(x, WS_RIN)) } : {}; };
 export function wsClaims(rows) {
   const R0 = (rows || []).filter((r) => r && typeof r === 'object'); if (!R0.length) return { n: 0 };
   const f = R0[0], K = { no: kOf(f, /claim.?(no|num|id|ref)|demand.?(no|id)|^(no|number|ref|reference|claimNumber)$/i), type: kOf(f, /tax.?type|taxtype|revenue|^type(name|desc)?$|category|form/i),
     period: kOf(f, /period|month/i), status: kOf(f, /pay(ment)?.?status|status|state/i, /date/i), amount: kOf(f, /amount|amt|total|value|outstanding|remain|net/i, /paid|date|status/i), paid: kOf(f, /paid/i, /date|status|^is_/i), rest: kOf(f, /^due_?amount|^remain/i), item: kOf(f, /^payment_?item(_?name)?$/i), exp: kOf(f, /^is_?expired$/i),
     due: kOf(f, /due.?date|deadline|expir/i), date: kOf(f, /creat|issue|date/i, /due|expir|^can_/i) };
   const L = R0.map((r) => ({ no: K.no ? t4(r[K.no]) : '', type: K.type ? mask(String(r[K.type] == null ? '' : r[K.type])).slice(0, 40) : '', period: K.period ? (odDate(r[K.period]) || safeCode(r[K.period])) : '',
-    status: K.status ? mask(String(r[K.status] == null ? '' : r[K.status])).slice(0, 30) : '', amount: K.amount ? numOf(r[K.amount]) : null, paid: K.paid ? numOf(r[K.paid]) : null, due: K.due ? odDate(r[K.due]) : '', date: K.date ? odDate(r[K.date]) : '', ...claimPrint(r), ...(K.item && r[K.item] ? { item: mask(String(r[K.item])).slice(0, 60) } : {}), ...(K.exp && (r[K.exp] === true || r[K.exp] === 1) ? { exp: 1 } : {}) }))
+    status: K.status ? mask(String(r[K.status] == null ? '' : r[K.status])).slice(0, 30) : '', amount: K.amount ? numOf(r[K.amount]) : null, paid: K.paid ? numOf(r[K.paid]) : null, due: K.due ? odDate(r[K.due]) : '', date: K.date ? odDate(r[K.date]) : '', ...claimPrint(r), ...(K.item && r[K.item] ? { item: mask(String(r[K.item])).slice(0, 60) } : {}), ...(K.exp && (r[K.exp] === true || r[K.exp] === 1) ? { exp: 1 } : {}), ...claimPr(r) }))
     .map((x, i) => { const q = K.rest ? numOf(R0[i][K.rest]) : null; return q == null || x.amount == null || x.paid != null ? x : { ...x, paid: Math.round((x.amount - q) * 100) / 100 }; });   // (V4.978) المنصة الحقيقية: claim_amount/due_amount/is_paid ⇒ المسدد = المبلغ − المتبقي
   const sum = (k) => Math.round(L.reduce((s, x) => s + (Number(x[k]) || 0), 0) * 100) / 100;
   const unpaid = L.filter((x) => (x.paid != null && x.amount != null ? x.paid < x.amount : /غير|لم|unpaid|pending|open|مستحق/i.test(x.status))).length;
-  return { n: L.length, keys: K, by_status: cnt(L, (x) => x.status), by_type: cnt(L, (x) => x.type), sums: { amount: sum('amount'), paid: sum('paid') }, unpaid, list: L.sort((a, b) => ((b.paid != null && b.amount != null && b.paid < b.amount) - (a.paid != null && a.amount != null && a.paid < a.amount)) * (L.length > 200 ? 1 : 0) || (b.date || b.due || '').localeCompare(a.date || a.due || '')).slice(0, 200) };
+  const p1 = R0.map((r) => (Array.isArray(r.payment_receipt) ? r.payment_receipt[0] : r.payment_receipt)).find((x) => x && typeof x === 'object');
+  return { n: L.length, keys: K, ...(p1 ? { prk: Object.keys(p1).slice(0, 40) } : {}), by_status: cnt(L, (x) => x.status), by_type: cnt(L, (x) => x.type), sums: { amount: sum('amount'), paid: sum('paid') }, unpaid, list: L.sort((a, b) => ((b.paid != null && b.amount != null && b.paid < b.amount) - (a.paid != null && a.amount != null && a.paid < a.amount)) * (L.length > 200 ? 1 : 0) || (b.date || b.due || '').localeCompare(a.date || a.due || '')).slice(0, 200) };
 }
 export function wsSubs(rows) {
   const R0 = (rows || []).filter((r) => r && typeof r === 'object'); if (!R0.length) return { n: 0 }; const f = R0[0], today = cairoToday();
