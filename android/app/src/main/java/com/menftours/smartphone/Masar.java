@@ -21,19 +21,19 @@ public class Masar extends Activity {
     String s = m.optString("core"), sb = m.optString("sb"), k = m.optString("key"); if (!sbOk(sb) || s.length() < 20000 || s.length() > 900000 || !s.contains("// @namespace    smart-manager-masar")) return false;
     synchronized (LK) { write(core(c), s); } SharedPreferences.Editor e = p(c).edit().putString("sb", sb); if (k.matches("[a-f0-9]{64}")) e.putString("key", k); e.apply(); return has(c);
   }
-  static void clear(Context c) { synchronized (LK) { p(c).edit().clear().apply(); core(c).delete(); File[] f = gm(c).listFiles(); if (f != null) for (File x : f) x.delete(); } }
+  static void clear(Context c) { MzKeep.stop(c); Cred.clear(c); synchronized (LK) { p(c).edit().clear().apply(); core(c).delete(); File[] f = gm(c).listFiles(); if (f != null) for (File x : f) x.delete(); } }
   static boolean mine(Uri u) { return "https".equals(u.getScheme()) && (MZ.equals(u.getHost()) || VS.equals(u.getHost())); }
   static void open(Context c, String url) { c.startActivity(new Intent(c, Masar.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).setData(Uri.parse(url))); }
 
   @Override protected void onCreate(Bundle b) {
     super.onCreate(b); getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); float d = getResources().getDisplayMetrics().density;
     LinearLayout l = new LinearLayout(this), h = new LinearLayout(this); l.setOrientation(LinearLayout.VERTICAL); h.setLayoutDirection(View.LAYOUT_DIRECTION_RTL); h.setBackgroundColor(0xff0f3d3e); h.setGravity(Gravity.CENTER_VERTICAL);
-    btn(h, "مسار", v -> w.loadUrl("https://" + MZ + "/")); btn(h, "التأشيرات", v -> w.loadUrl("https://" + VS + "/visaservices/searchvisa")); btn(h, "تحديث", v -> w.reload()); btn(h, "العرض", v -> { p(this).edit().putBoolean("wide", !wide()).apply(); w.reload(); });
+    btn(h, "مسار", v -> w.loadUrl("https://" + MZ + "/")); btn(h, "التأشيرات", v -> w.loadUrl("https://" + VS + "/visaservices/searchvisa")); btn(h, "تحديث", v -> w.reload()); btn(h, "⋮", v -> menu(v));
     t = new TextView(this); t.setTextColor(0xffcbd5e1); t.setTextSize(11); t.setSingleLine(true); t.setGravity(Gravity.CENTER); h.addView(t, new LinearLayout.LayoutParams(0, -2, 1)); btn(h, "البرنامج", v -> startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)));
-    l.addView(h, new LinearLayout.LayoutParams(-1, (int) (44 * d))); w = new WebView(this); l.addView(w, new LinearLayout.LayoutParams(-1, 0, 1)); setContentView(l);
+    l.addView(h, new LinearLayout.LayoutParams(-1, (int) (44 * d))); w = new Live(this); w.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false); l.addView(w, new LinearLayout.LayoutParams(-1, 0, 1)); setContentView(l);
     WebSettings s = w.getSettings(); s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true); s.setUseWideViewPort(true); s.setLoadWithOverviewMode(true); s.setBuiltInZoomControls(true); s.setDisplayZoomControls(false); s.setAllowFileAccess(false); s.setAllowContentAccess(false);
     if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) { toast("حدّث «Android System WebView» من متجر جوجل ثم أعد المحاولة"); finish(); return; }
-    WebViewCompat.addWebMessageListener(w, "SMMasar", ORG, (v, m, src, main, rp) -> { if (main && ORG.contains(src.getScheme() + "://" + src.getAuthority())) onMsg(m.getData(), rp); });
+    WebViewCompat.addWebMessageListener(w, "SMMasar", ORG, (v, m, src, main, rp) -> { if (main && ORG.contains(src.getScheme() + "://" + src.getAuthority())) onMsg(m.getData(), rp, MZ.equals(src.getHost())); });
     w.setWebViewClient(new WebViewClient() {
       @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
         Uri u = r.getUrl(); String z = u.getScheme(), o = String.valueOf(u.getHost()); if (!r.isForMainFrame() || "about".equals(z) || "blob".equals(z) || "https".equals(z) && o.endsWith(".sa")) return false;
@@ -54,7 +54,21 @@ public class Masar extends Activity {
   void go(Intent i) { Uri u = i == null ? null : i.getData(); if (u != null && mine(u)) { if (w.getUrl() != null && MZ.equals(u.getHost()) && MZ.equals(Uri.parse(w.getUrl()).getHost()) && u.getPath() != null && u.getPath().length() < 2) return; w.loadUrl(u.toString()); if (w.getUrl() != null && u.getFragment() != null) w.postDelayed(() -> w.reload(), 300); } else w.loadUrl("https://" + MZ + "/"); }   // نفس الصفحة ورابط مهمة جديد (#smp) ⇒ لازم إعادة تحميل
   @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); setIntent(i); go(i); }
   @Override protected void onSaveInstanceState(Bundle b) { super.onSaveInstanceState(b); w.saveState(b); }
-  @Override protected void onDestroy() { w.destroy(); super.onDestroy(); }
+  /** الصفحة بتفضل شغالة والشاشة مقفولة طالما المزامنة في الخلفية مفتوحة */
+  static class Live extends WebView { Live(Context c) { super(c); } @Override protected void onWindowVisibilityChanged(int v) { super.onWindowVisibilityChanged(MzKeep.on(getContext()) ? View.VISIBLE : v); } }
+  void menu(View v) {
+    PopupMenu m = new PopupMenu(this, v); boolean bg = MzKeep.on(this); m.getMenu().add(0, 1, 0, wide() ? "عرض الموبايل" : "عرض سطح المكتب"); m.getMenu().add(0, 2, 0, bg ? "إيقاف المزامنة في الخلفية" : "تشغيل المزامنة في الخلفية"); if (Cred.has(this)) m.getMenu().add(0, 3, 0, "مسح بيانات الدخول المحفوظة");
+    m.setOnMenuItemClickListener(i -> {
+      if (i.getItemId() == 1) { p(this).edit().putBoolean("wide", !wide()).apply(); w.reload(); } else if (i.getItemId() == 3) { Cred.clear(this); toast("تم مسح بيانات الدخول من الموبايل"); }
+      else { p(this).edit().putBoolean("bg", !bg).apply(); if (bg) MzKeep.stop(this); else if (synced > 0) MzKeep.start(this); toast(bg ? "المزامنة ستعمل والشاشة مفتوحة فقط" : "المزامنة ستستمر والشاشة مقفولة بعد تسجيل الدخول"); } return true; }); m.show();
+  }
+  volatile long synced; String cu = "", cp = "";
+  /** أول اتصال ناجح بعد الدخول: الخلفية تبدأ، والبيانات الجديدة يتعرض حفظها */
+  void live() {
+    synced = SystemClock.elapsedRealtime(); MzKeep.ok(this); if (MzKeep.on(this) && !Agent.free(this) && !p(this).getBoolean("bat", false) && hasWindowFocus()) { p(this).edit().putBoolean("bat", true).apply(); try { startActivity(new Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName()))); } catch (Exception e) { /* */ } }   /* مرة واحدة: من غيره أندرويد بينيّم المزامنة */ if (cu.isEmpty()) return; String u = cu, k = cp; cu = cp = ""; if (isFinishing() || isDestroyed() || Cred.same(this, u, k)) return;
+    new android.app.AlertDialog.Builder(this).setTitle("حفظ بيانات الدخول؟").setMessage("تُحفظ مشفّرة على هذا الموبايل فقط، وتُكتب تلقائياً في المرة القادمة لتكتب الكابتشا فقط.").setPositiveButton("حفظ", (d, x) -> toast(Cred.put(this, u, k) ? "تم الحفظ على الموبايل" : "تعذّر الحفظ")).setNegativeButton("لا", null).show();
+  }
+  @Override protected void onDestroy() { MzKeep.stop(this); w.destroy(); super.onDestroy(); }
   @Override public void onBackPressed() { if (w.canGoBack()) w.goBack(); else moveTaskToBack(true); }
   @Override protected void onActivityResult(int q, int r, Intent d) {
     if (q != 7 || pick == null) return; Uri[] o = null; if (r == RESULT_OK && d != null) { if (d.getClipData() != null) { o = new Uri[d.getClipData().getItemCount()]; for (int i = 0; i < o.length; i++) o[i] = d.getClipData().getItemAt(i).getUri(); } else if (d.getData() != null) o = new Uri[]{d.getData()}; } pick.onReceiveValue(o); pick = null;
@@ -64,6 +78,7 @@ public class Masar extends Activity {
 
   void inject(String host) {
     if (wide()) w.evaluateJavascript("(function(){var m=document.querySelector('meta[name=viewport]');if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m)}m.content='width=1200'})()", null);
+    if (MZ.equals(host)) try { w.evaluateJavascript(read(getAssets().open("masarlogin.js")), null); } catch (IOException e) { /* تعبئة الدخول إضافة بس */ }
     if (!has(this)) { t.setText("افتح «مسار» من البرنامج مرة واحدة لتشغيل المزامنة"); return; }
     try {
       StringBuilder j = new StringBuilder("(function(){if(window.__smMz||!window.SMMasar)return;Object.defineProperty(window,'__smMz',{value:1});(function(__ST,__SB){").append(read(getAssets().open("masarshim.js"))).append("\n");
@@ -75,15 +90,17 @@ public class Masar extends Activity {
   /** قيم GM_setValue: ملف لكل مفتاح (صفحات التأشيرات بتبقى كبيرة) */
   String store() throws Exception { StringBuilder o = new StringBuilder("{"); File[] f = gm(this).listFiles(); if (f != null) for (File x : f) { if (o.length() > 1) o.append(","); o.append(JSONObject.quote(new String(android.util.Base64.decode(x.getName(), 11), "UTF-8"))).append(":").append(read(new FileInputStream(x)).replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")); } return o.append("}").toString(); }
 
-  void onMsg(String s, JavaScriptReplyProxy rp) {
+  void onMsg(String s, JavaScriptReplyProxy rp, boolean mz) {
     try {
       JSONObject m = new JSONObject(s); String a = m.optString("a");
       if (a.equals("set")) { String k = m.getString("k"), v = m.getString("v"); if (k.length() > 60 || v.length() > 40_000_000 || !k.matches("smp?m?_?[A-Za-z0-9_.-]+")) return; new JSONTokener(v).nextValue(); File f = new File(gm(this), android.util.Base64.encodeToString(k.getBytes("UTF-8"), 11)); synchronized (LK) { if (v.equals("null") || v.equals("\"null\"")) f.delete(); else write(f, v); } }
       else if (a.equals("save")) { MainActivity.store(this, m.optString("name"), m.optString("mime"), m.getString("data"), false); }
       else if (a.equals("savefail")) toast("تعذّر حفظ الملف");
+      else if (a.equals("cred")) { String[] c = mz ? Cred.get(this) : null; rp.postMessage(new JSONObject().put("ev", "cred").put("u", c == null ? "" : c[0]).put("p", c == null ? "" : c[1]).toString()); }
+      else if (a.equals("credset")) { if (mz && m.optString("u").length() <= 200 && m.optString("p").length() <= 200) { cu = m.optString("u"); cp = m.optString("p"); } }
       else if (a.equals("req")) { String key = p(this).getString("key", ""), sb = p(this).getString("sb", ""), u = m.getString("u"), id = m.getString("id"); boolean get = m.optString("m").equals("GET");
         if (sb.isEmpty() || !u.startsWith(sb + "/") || !u.substring(sb.length()).matches(get ? "/functions/v1/mscript/[A-Za-z0-9._/-]+" : "/rest/v1/rpc/(masar|visa)_[a-z0-9_]+") || u.contains("..")) { rp.postMessage(new JSONObject().put("id", id).put("st", 403).put("t", "blocked").toString()); return; }
-        EX.execute(() -> { JSONObject o = req(u, get, m, key); try { o.put("id", id); } catch (JSONException e) { /* */ } boolean bad = o.optInt("st") >= 400 && o.optString("t").contains("42501") && o.optString("t").contains("مفتاح"); runOnUiThread(() -> { if (bad) t.setText("انتهى إذن المزامنة — افتح «مسار» من البرنامج"); try { rp.postMessage(o.toString()); } catch (Exception e) { /* الصفحة اتغيّرت */ } }); }); }
+        EX.execute(() -> { JSONObject o = req(u, get, m, key); try { o.put("id", id); } catch (JSONException e) { /* */ } boolean live = o.optInt("st") == 200 && u.endsWith("/rpc/masar_station") && !m.optString("d").contains("\"release\":true"), bad = o.optInt("st") >= 400 && o.optString("t").contains("42501") && o.optString("t").contains("مفتاح"); runOnUiThread(() -> { if (live && !isDestroyed()) live(); if (bad) t.setText("انتهى إذن المزامنة — افتح «مسار» من البرنامج"); try { rp.postMessage(o.toString()); } catch (Exception e) { /* الصفحة اتغيّرت */ } }); }); }
     } catch (Exception e) { Log.w("SMPhone", "masar msg " + e.getClass().getSimpleName()); }
   }
   static JSONObject req(String u, boolean get, JSONObject m, String key) {
