@@ -599,6 +599,12 @@ export function aggAlerts(rows) {
   const L = rows.map((a) => ({ date: odDate(pick(a, DK)), pri: mask(String(pick(a, PK))).slice(0, 20), type: mask(String(pick(a, TK))).slice(0, 30), title: mask(String(pick(a, ['Title', 'Subject', 'Description', 'Text', 'Message']))).slice(0, 80) })).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   return { n: rows.length, by_priority: cnt(L, (x) => x.pri), by_type: cnt(L, (x) => x.type), latest: L.slice(0, 10) };
 }
+// (V5.015) دفتر حساب الممول (Invoices): المستحق بالموجب والسداد/الدائن بالسالب — التاريخ والمبلغ والبيان ونوع الضريبة. المصلحة ما بتكتبش هنا مين دفع
+export function aggLedger(rows, bal) {
+  const T = new Map((bal || []).map((b) => [String(b.ContractAccountID), mask(b.Description).slice(0, 40)])), num = (v) => { const n = Math.round(Number(v == null || v === '' ? 0 : v) * 100) / 100; return Number.isFinite(n) ? n : 0; };
+  const L = rows.map((x) => ({ at: odDate(x.InvoiceDate) || '', due: odDate(x.DueDate) || '', amt: num(x.AmountDue), paid: num(x.AmountPaid), rest: num(x.AmountRemaining), tax: T.get(String(x.ContractAccountID)) || '', txt: mask(x.InvoiceDescription).slice(0, 60) })).filter((x) => x.amt || x.paid || x.rest).sort((a, b) => b.at.localeCompare(a.at));
+  return { n: rows.length, nz: L.length, list: L.slice(0, 150) };
+}
 export function aggGeneric(rows) {
   const keys = colsOf(rows), out = { n: rows.length, by: {}, dates: {}, sums: {} };
   for (const k of keys) {
@@ -867,7 +873,7 @@ async function deepRead(P, key, url) {
   if (ACC) specs.push(['obl_open', ACC + "FilingObligations?$expand=Period&$filter=FormBundleSubmitted%20eq%20''%20and%20ClearingReason%20eq%20''"], ['obl_all', ACC + 'FilingObligations?$expand=Period'],
     ['forms', ACC + 'FormBundles?$select=FormBundleID,FormBundleTypeID,PeriodID,StatusID,StatusText,ReceiptDate'], ['alerts', ACC + 'AccountAlerts'], ['balances', ACC + 'ContractAccounts?$expand=ContractAccountBalance'],
     ['acct_balance', ACC + 'AccountBalance'], ['payments', ACC + 'PaymentDocuments?$top=100'], ['corresp', ACC + 'Correspondences?$top=200']);
-  if (ACC && key === 'site') { specs.push(['invoices', ACC + 'Invoices?$top=50'], ['pay_items', ACC + 'PaymentDocuments?$top=20&$expand=PaymentDocumentItems']);   // (V5.015) هل تفاصيل السداد متاحة تحت مفتاح الحساب؟
+  if (ACC && key === 'site') { specs.push(['invoices', ACC + 'Invoices']);   // (V5.015) هل تفاصيل السداد متاحة تحت مفتاح الحساب؟
     try { const md = await pageGet(ERP + '$metadata', 'application/xml'); const m = /<EntityType[^>]*Name="Account"[\s\S]*?<\/EntityType>/.exec(md.t || ''); if (m) D.nav = [...m[0].matchAll(/NavigationProperty[^>]*?Name="([A-Za-z]+)"/g)].map((x) => x[1]).slice(0, 60); D.ents = [...String(md.t || '').matchAll(/<EntityType[^>]*Name="([A-Za-z_]*(?:Pay|Invoice|Clear|Item|Fact|Balance|Transact)[A-Za-z_]*)"[\s\S]*?<\/EntityType>/g)].slice(0, 20).map((x) => [x[1], [...x[0].matchAll(/<Property[^>]*?Name="([A-Za-z0-9_]+)"/g)].map((y) => y[1]).slice(0, 40)]); } catch { /* */ } }
   if (key === 'site') specs.push(['trm', OD + 'ZGW_SEARCHHELPS_MCF_SRV/TRMNotificationSet?$top=200'], ['decl', OD + 'ZGW_SUBSCRIPTION_SPRINT3_SRV/ZAPI_GetDeclarationsSet?$top=50']);
   // نداءات الواجهة نفسها (بالفلاتر/المفاتيح اللي بعتتها) — من غير الـFunction Imports — مؤشرات المرتبات (ZPYC_TAXPAYER_KPI_SRV) من هنا لو الرئيسية طلبتها
@@ -881,7 +887,7 @@ async function deepRead(P, key, url) {
   }
   if (key === 'pay' && !kpi) specs.push(['kpi:KPISet', OD + 'ZPYC_TAXPAYER_KPI_SRV/KPISet']);
   const rows = {}, at0 = new Date().toISOString();   // (903) وقت اللقطة = قبل أول طلب، مش وقت الحفظ
-  for (const [name, u] of specs) { if (timedOut || Date.now() - T0 > LIMIT - 45e3) { D.sets[name] = { why: 'skipped' }; continue; } const pg = /^(forms|obl_)/.test(name); let r = await readSet(u, pg); if (pg && (r.rec.st === 0 || r.rec.st >= 500)) { await sleep(2000 * MS); r = await readSet(u, pg); } D.sets[name] = r.rec; rows[name] = r.rows; }
+  for (const [name, u] of specs) { if (timedOut || Date.now() - T0 > LIMIT - 45e3) { D.sets[name] = { why: 'skipped' }; continue; } const pg = /^(forms|obl_|invoices)/.test(name); let r = await readSet(u, pg); if (pg && (r.rec.st === 0 || r.rec.st >= 500)) { await sleep(2000 * MS); r = await readSet(u, pg); } D.sets[name] = r.rec; rows[name] = r.rows; }
   { const sn = siteSnap(rows.forms, rows.obl_all, rows.obl_open, D.sets, at0); if (sn) TXSITE[key] = sn; }   // (903)
   // التجميعات
   if (rows.obl_all || rows.obl_open) D.agg.obligations = aggObligations(rows.obl_all || [], rows.obl_open || []);
@@ -891,6 +897,7 @@ async function deepRead(P, key, url) {
   if (rows.balances && rows.balances.length) D.agg.balances = aggBalances(rows.balances, rows.acct_balance);
   if (rows.alerts && rows.alerts.length) D.agg.alerts = aggAlerts(rows.alerts);
   if (rows.trm && rows.trm.length) D.agg.trm = aggAlerts(rows.trm);
+  if (rows.invoices && rows.invoices.length) D.agg.ledger = aggLedger(rows.invoices, rows.balances);
   if (rows.payments && rows.payments.length) D.agg.payments = aggGeneric(rows.payments);
   if (rows.corresp && rows.corresp.length) D.agg.corresp = { ...aggGeneric(rows.corresp), latest: aggAlerts(rows.corresp).latest.map((x) => ({ date: x.date, type: x.type, title: x.title })).slice(0, 10) };
   const K = Object.keys(rows).filter((k) => /^kpi:/.test(k) && rows[k].length);

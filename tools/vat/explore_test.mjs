@@ -41,6 +41,7 @@ const r2 = await new Promise((done) => { const p = spawn(process.execPath, [path
 await m2.close();
 if (process.env.VAT_DEBUG) console.log(r2.out.slice(0, 6000));
 const J2 = JSON.parse(fs.readFileSync(path.join(out2, 'explore.json'), 'utf8')), S2 = J2.portals.site || {}, Y2 = J2.portals.pay || {}, g = (S2.deep && S2.deep.agg) || {}, gy = (Y2.deep && Y2.deep.agg) || {};
+{ const L = g.ledger || {}; ok(L.n === 3 && L.nz === 2 && L.list[0].amt === -180884.91 && L.list[0].at === '2026-12-30' && L.list[1].amt === 3183154.39, '(5015) دفتر الحساب: السداد بتاريخه ومبلغه، والصفوف الصفرية ما بتظهرش ' + JSON.stringify(L)); }
 ok(r2.code === 0 && S2.login.st === 'ok' && S2.deep && S2.deep.acct === true, 'خرج 0 + الحساب اتعرف ' + JSON.stringify({ c: r2.code, l: S2.login.st, a: S2.deep && S2.deep.acct }));
 ok(!Object.keys(S2.services).length && S2.tm.deep >= 0 && S2.tm.catalog === undefined, 'الكتالوج اتشال في العميق (الخريطة اتعملت) ' + JSON.stringify(S2.tm));
 ok(g.obligations && g.obligations.total === 3 && g.obligations.open === 2 && g.obligations.overdue === 2 && g.obligations.by_form.PYM1 && g.obligations.by_form.VATS.done === 1 && g.obligations.list[0].due === '2026-11-30', 'الالتزامات: الكل/المفتوح/المتأخر لكل نوع ' + JSON.stringify(g.obligations && { t: g.obligations.total, o: g.obligations.open, d: g.obligations.overdue }));
