@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V5.017  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V5.018  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -16974,7 +16974,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "5.017";
+var CLIENT_APP_VERSION = "5.018";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -73080,6 +73080,7 @@ function eipDwBuild_(inp) {
   if (!/^\d{1,8}$/.test(String(iss.act || ''))) errs.push('كود النشاط الضريبي للشركة غير مسجل (الفاتورة الإلكترونية ← ⚙️ ← «🏢 بيانات الشركات وكود النشاط»)');
   var miss = ['gov', 'city', 'street', 'bldg'].filter(function (k) { return !String(ia[k] == null ? '' : ia[k]).trim(); });
   if (miss.length) errs.push('عنوان المُصدر ناقص: ' + miss.map(function (k) { return { gov: 'المحافظة', city: 'المدينة', street: 'الشارع', bldg: 'المبنى' }[k]; }).join('، ') + ' (⚙️ بيانات المُصدر)');
+  ra = Object.assign({}, ra); if (!/^[CD]$/i.test(String(inp.type || 'I'))) ['street', 'bldg'].forEach(function (k) { if (!String(ra[k] == null ? '' : ra[k]).trim()) ra[k] = '0'; });   // (V5.018) طلب المالك 30/12: الشارع والمبنى 0 لو ما اتكتبش غيرهم (الإشعار C/D لازم يطابق الأصلية)
   var rt = /^[BPF]$/.test(String(rv.type || '')) ? rv.type : eipDwRType_(rv.type), rid = eipDwDig_(rv.id).replace(/\s+/g, ''), rc = eipDwCountry_(ra.country);
   if (!String(rv.nm || '').trim()) errs.push('اسم المستلم فارغ');
   if (rt === 'P' && !/^\d{14}$/.test(rid) && !(inp.free && !rid)) errs.push('المستلم شخص (P) يتطلب رقماً قومياً من 14 رقماً' + (rid ? ' — المسجّل «' + rid + '»' : ''));
@@ -83287,7 +83288,7 @@ function einvNwLs_(k, v) { try { if (v === undefined) return JSON.parse(localSto
 function einvNwNum_(v) { var s = eipDwDig_(v).replace(/,/g, '').trim(); return s === '' ? NaN : Number(s); }
 function einvNwLine_(o) { return Object.assign({ code: '', type: 'EGS', desc: '', unit: 'EA', qty: '1', price: '', disc: '', vat: 'V009', vr: '14', wh: '', whr: '' }, o || {}); }
 function einvNwToday_() { if (typeof einvDtOn_ === 'function' && einvDtOn_() && typeof einvLdCaiDay_ === 'function') { try { return einvLdCaiDay_(Date.now()); } catch (e) { } } return new Date().toISOString().slice(0, 10); }   // (V4.911) يوم القاهرة (بعد نص الليل كان بيطلع امبارح) — eipDwIso_ بيحوّل لـ UTC زي ما هو
-function einvNwNew_(co) { return { co: co || '', type: 'I', refs: '', iid: '', po: '', so: '', date: einvNwToday_(), dman: false, cur: 'EGP', fx: '', rv: { type: 'B', id: '', nm: '', country: 'EG', gov: '', city: '', street: '', bldg: '' }, lines: [einvNwLine_()], edit: null, warn: '' }; }
+function einvNwNew_(co) { return { co: co || '', type: 'I', refs: '', iid: '', po: '', so: '', date: einvNwToday_(), dman: false, cur: 'EGP', fx: '', rv: { type: 'B', id: '', nm: '', country: 'EG', gov: '', city: '', street: '0', bldg: '0' }, lines: [einvNwLine_()], edit: null, warn: '' }; }
 function einvNwCos_() { return einvCos_().filter(function (c) { return c.on !== false && /^\d{9}$/.test(String(c.rin)); }); }
 function einvNwAct_(rin, def) { var S = typeof EINW === 'object' && EINW && EINW.S, c = S && S.co === rin && S.actSel; return c && c.co === rin && einvActLive_(rin).some(function (x) { return String(x.c) === c.c; }) ? c.c : def; }   // (V4.991) كود نشاط مختار للفاتورة دي بس — الافتراضي ما بيتغيرش
 function einvNwIss_(rin) { var I = (typeof EIPDW === 'object' && EIPDW && EIPDW.iss || {})[rin] || {}; return { rin: rin, nm: I.nm || einvCoNm_(rin), act: I.act || '', addr: I.addr || {}, acc: I.acc }; }
@@ -84721,7 +84722,7 @@ function einvRvRow_(o) {   // o = {co, key, iid, doc, src: new|loc|por, id, lid,
 /* ── الفتح ── */
 function einvRvOpen_(src, list) {
   if (!einvRvCan_() || !list || !list.length) return;
-  EIRV.src = src; EIRV.rows = list.map(einvRvRow_); EIRV.busy = false; EIRV.done = null; EIRV.udU = null;
+  EIRV.src = src; EIRV.rows = list.map(einvRvRow_); EIRV.busy = false; EIRV.done = null; EIRV.udU = null; EIRV.adU = null;
   var now = einvRvSplit_(einvRvNowIso_()); EIRV.all = { on: false, d: now.d, t: now.t };
   var old = document.getElementById('einvRvOv'); if (old) old.remove();
   var ov = document.createElement('div'); ov.className = 'einv-ov'; ov.id = 'einvRvOv'; ov.style.zIndex = '2147483100';
@@ -84774,6 +84775,33 @@ function einvRvUdGo_() {
 function einvRvUdUndo_() {   // البند اللي اتعدّل بإيد المستخدم بعد التطبيق ما بيرجعش
   if (EIRV.busy || !EIRV.udU) return; EIRV.udU.forEach(function (o) { var r = o.r; if (r.res && r.res.ok) return; r.S.lines.forEach(function (l, k) { if (l.desc === o.t[k]) l.desc = o.d[k]; }); }); EIRV.udU = null; einvRvPaint_();
 }
+/* (V5.018) عنوان موحد (طلب المالك 30/12): المحافظة/المدينة/الشارع/المبنى للفواتير المعلّم عليها دفعة واحدة. الخانة الفاضية ما بتغيّرش حاجة. الإيقاف: v5018_off_rvaddr='1' */
+var EINV_RVA_ = [['gov', 'المحافظة', 'Governorate'], ['city', 'المدينة', 'City'], ['street', 'الشارع', 'Street'], ['bldg', 'المبنى', 'Building']];
+function einvRvAdOn_() { try { return localStorage.getItem('v5018_off_rvaddr') !== '1'; } catch (e) { return true; } }
+function einvRvAdMiss_(rv) { return EINV_RVA_.filter(function (k) { return !String(rv[k[0]] == null ? '' : rv[k[0]]).trim(); }); }
+function einvRvAdOk_() { var A = EIRV.all; return EINV_RVA_.some(function (k) { return String(A['uda_' + k[0]] || '').trim(); }) && EIRV.rows.some(function (r) { return einvRvUdCan_(r) && r.ud !== false; }); }
+function einvRvAdHtml_() {
+  if (!einvRvAdOn_() || !einvRvUdOn_()) return ''; var T = einvLdT_, E = einvLdE_, A = EIRV.all, C = EIRV.rows.filter(einvRvUdCan_), S = C.filter(function (r) { return r.ud !== false; }), dis = EIRV.busy ? ' disabled' : '', miss = C.filter(function (r) { return einvRvAdMiss_(r.S.rv).length; }).length;
+  return '<div class="rv-all" id="einvRvAd"><b>📍 ' + T('عنوان موحد للمستلمين', 'One receiver address') + '</b>' + EINV_RVA_.map(function (k) { return '<input class="rv-ud" style="flex:1 1 110px;max-width:200px" data-a="uda_' + k[0] + '" maxlength="100" placeholder="' + E(T(k[1], k[2])) + '" value="' + E(A['uda_' + k[0]] || '') + '"' + dis + '>'; }).join('') +
+    '<label style="display:inline-flex;gap:5px;align-items:center;margin:0;font-size:12.5px"><input type="checkbox" id="einvRvAdE" data-a="udaE"' + (A.udaE === false ? '' : ' checked') + dis + '> ' + T('الخانات الناقصة فقط', 'Only missing fields') + '</label>' +
+    '<button class="einv-btn sm pri" id="einvRvAdGo" onclick="einvRvAdGo_()"' + (einvRvAdOk_() && !EIRV.busy ? '' : ' disabled') + '>⤵️ ' + (S.length === C.length ? T('تطبيق على كل الفواتير', 'Apply to all invoices') : T('تطبيق على المحدد', 'Apply to selected')) + ' (' + S.length + ')</button>' +
+    (EIRV.adU ? '<button class="einv-btn sm" id="einvRvAdUn" onclick="einvRvAdUndo_()"' + dis + '>↩️ ' + T('تراجع عن العنوان', 'Undo address') + '</button>' : '') +
+    '<span class="rv-hint">' + (miss ? '⚠️ ' + miss + T(' فاتورة عنوانها ناقص. ', ' invoice(s) with an incomplete address. ') : '') + T('الخانة التي تتركها فارغة لا تتغيّر. ألغِ «الخانات الناقصة فقط» لاستبدال العنوان المكتوب.', 'A box left empty changes nothing. Untick «Only missing fields» to replace existing values.') + '</span></div>';
+}
+function einvRvAdGo_() {
+  var T = einvLdT_, A = EIRV.all, U = [], bad = [], only = A.udaE !== false; if (EIRV.busy || !einvRvAdOk_()) return;
+  EIRV.rows.forEach(function (r) {
+    if (!einvRvUdCan_(r) || r.ud === false) return; var rv = r.S.rv, t0 = einvRvDoc_(r).doc.totalAmount, o = { r: r, d: {}, t: {}, dirty: r.dirty }, ch = 0;
+    EINV_RVA_.forEach(function (k) { var v = String(A['uda_' + k[0]] || '').replace(/\s+/g, ' ').trim().slice(0, 100), c = String(rv[k[0]] == null ? '' : rv[k[0]]); if (!v || (only && c.trim()) || c === v) return; o.d[k[0]] = rv[k[0]]; o.t[k[0]] = v; rv[k[0]] = v; ch = 1; });
+    if (!ch) return; r.dirty = true;
+    if (Math.abs((Number(einvRvDoc_(r).doc.totalAmount) || 0) - (Number(t0) || 0)) > 0.00001) { Object.keys(o.d).forEach(function (k) { rv[k] = o.d[k]; }); r.dirty = o.dirty; bad.push(r.iid); return; }
+    o.s = einvRvAdSig_(r); U.push(o);
+  });
+  if (U.length) EIRV.adU = U; einvRvPaint_();
+  showToast(U.length ? '📍 ' + T('تم تعديل العنوان في ', 'Address changed in ') + U.length + T(' فاتورة. احفظها ليثبت التعديل', ' invoice(s). Save to keep it') + (bad.length ? T(' — لم يُطبَّق على: ', ' — not applied to: ') + bad.join('، ') : '') : bad.length ? T('لم يُطبَّق العنوان لأن الإجمالي كان سيتغيّر: ', 'Not applied, the total would change: ') + bad.join('، ') : T('لا توجد خانات تحتاج إلى تعديل في الفواتير المحددة', 'Nothing to change in the selected invoices'), !!bad.length);
+}
+function einvRvAdSig_(r) { return JSON.stringify([r.S.rv, r.S.lines, r.ex, r.x || '']); }
+function einvRvAdUndo_() { if (EIRV.busy || !EIRV.adU) return; EIRV.adU.forEach(function (o) { var r = o.r; if (r.res && r.res.ok) return; if (einvRvAdSig_(r) === o.s) r.dirty = o.dirty; Object.keys(o.t).forEach(function (k) { if (r.S.rv[k] === o.t[k]) r.S.rv[k] = o.d[k]; }); }); EIRV.adU = null; einvRvPaint_(); }
 /* ── الرسم ── */
 function einvRvTax_(d) { return (d.taxTotals || []).filter(function (x) { return Number(x.amount); }).map(function (x) { return x.taxType + ' ' + einvRvN_(x.amount); }).join(' · ') || '0'; }
 function einvRvPaint_() {
@@ -84787,7 +84815,7 @@ function einvRvPaint_() {
   var nf = R.filter(function (r) { return r.nf && !r.out && !(r.res && r.res.ok); }), nw = R.filter(function (r) { return !r.out && einvIssNmBad_(r.co, (r.orig.issuer || {}).name); });
   if (nf.length) h += '<div class="rv-warn" id="einvRvNf">✏️ ' + E(T('سيُصحَّح اسم المُصدر عند الحفظ في ', 'Issuer name will be corrected on save in ') + nf.length + T(' فاتورة: ', ' invoice(s): ') + '«' + nf[0].nf + '» ← «' + nf[0].orig.issuer.name + '»') + '</div>';
   if (nw.length) h += '<div class="rv-warn" id="einvRvNw">⚠️ ' + E(T('راجع اسم المُصدر قبل الإرسال: المكتوب ', 'Check the issuer name: written ') + '«' + nw[0].orig.issuer.name + '»' + T(' واسم الشركة ', ', company name ') + '«' + einvIssNmBad_(nw[0].co, nw[0].orig.issuer.name) + '». ' + T('التصحيح من إعدادات الفاتورة ← بيانات الشركات.', 'Fix it in e-invoice settings.')) + '</div>';
-  h += einvRvUdHtml_(); var udN = einvRvUdOn_(), udA = R.filter(einvRvUdCan_);
+  h += einvRvUdHtml_() + einvRvAdHtml_(); var udN = einvRvUdOn_(), udA = R.filter(einvRvUdCan_);
   var ws = R.filter(function (r) { return r.warn && !r.out; }); if (ws.length) h += '<div class="rv-warn">⚠️ ' + E(ws.length + T(' فاتورة تحتوي على عناصر لا يدعمها المحرر — البنود للقراءة فقط (يمكن تعديل التاريخ والتسليم): ', ' invoice(s) contain items the editor does not support — lines read-only: ') + ws.slice(0, 5).map(function (r) { return r.iid; }).join('، ')) + '</div>';
   h += '<div class="rv-tw"><table class="rv-t" id="einvRvTbl"><thead><tr><th>' + (udN ? '<input type="checkbox" class="rv-uc" data-a="uda" title="' + E(T('تحديد كل الفواتير للبيان الموحد', 'Select all for the shared description')) + '"' + (udA.length && udA.every(function (r) { return r.ud !== false; }) ? ' checked' : '') + (udA.length && !EIRV.busy ? '' : ' disabled') + '>' : '') + '</th><th>' + T('الرقم الداخلي', 'Internal ID') + '</th><th>' + T('تاريخ الإصدار', 'Issue date') + '</th><th>' + T('تاريخ التسليم', 'Delivery date') + '</th><th>' + T('رقم التسجيل', 'Registration no.') + '</th><th>' + T('اسم المستلم', 'Receiver name') + '</th>' +
     '<th>' + T('القيمة قبل الضريبة', 'Before tax') + '</th><th>' + T('تفاصيل الضرائب', 'Taxes') + '</th><th>' + T('خصم الأصناف', 'Items discount') + '</th><th>' + T('خصم إضافي', 'Extra discount') + '</th><th>' + T('الإجمالي النهائي', 'Final total') + '</th><th>🖨️</th><th>' + T('حذف', 'Remove') + '</th></tr></thead><tbody>';
@@ -84801,7 +84829,7 @@ function einvRvPaint_() {
       '<td style="white-space:nowrap"><input class="rv-d" data-f="d" placeholder="dd/mm/yyyy" value="' + E(sp.d) + '"' + (ro ? ' disabled' : '') + '> <input class="rv-t" data-f="t" placeholder="HH:MM" value="' + E(sp.t) + '"' + (ro ? ' disabled' : '') + '>' +
         '<label style="display:flex;gap:4px;align-items:center;justify-content:center;font-size:11px;margin:2px 0 0"><input type="checkbox" data-f="same"' + (r.same ? ' checked' : '') + (ro ? ' disabled' : '') + '> ' + T('استخدام نفس الوقت', 'Use the same time') + '</label>' + (einvDa942On_() && typeof r.dm === 'boolean' ? '<div data-da942="' + (r.dm ? 'm' : 'a') + '">' + einvDa942B_(r.dm, ro || !einvDa942_() ? '' : 'einvDa942RvReset_(' + i + ')') + '</div>' : '') + (why ? '<span class="rv-why">' + E(why) + '</span>' : '') + '</td>' +
       '<td><input class="rv-d" data-f="sdd" placeholder="dd/mm/yyyy" value="' + E(r.sdd ? r.sdd.slice(8, 10) + '/' + r.sdd.slice(5, 7) + '/' + r.sdd.slice(0, 4) : '') + '"' + (ro ? ' disabled' : '') + ' title="' + E(T('اختياري', 'Optional')) + '"></td>' +
-      '<td><input class="rv-in" data-r="id" dir="ltr" value="' + E(r.S.rv.id) + '"' + (ro ? ' disabled' : lk) + '></td><td><input class="rv-in" data-r="nm" value="' + E(r.S.rv.nm) + '"' + (ro ? ' disabled' : lk) + ' style="min-width:160px">' + (udN && r.S.lines.length ? '<div class="rv-dsc" title="' + E(r.S.lines.map(function (l) { return l.desc || ''; }).join('\n')) + '">📝 ' + E(r.S.lines[0].desc || '—') + (r.S.lines.length > 1 ? ' <b>+' + (r.S.lines.length - 1) + '</b>' : '') + '</div>' : '') + '</td>' +
+      '<td><input class="rv-in" data-r="id" dir="ltr" value="' + E(r.S.rv.id) + '"' + (ro ? ' disabled' : lk) + '></td><td><input class="rv-in" data-r="nm" value="' + E(r.S.rv.nm) + '"' + (ro ? ' disabled' : lk) + ' style="min-width:160px">' + (udN && r.S.lines.length ? '<div class="rv-dsc" title="' + E(r.S.lines.map(function (l) { return l.desc || ''; }).join('\n')) + '">📝 ' + E(r.S.lines[0].desc || '—') + (r.S.lines.length > 1 ? ' <b>+' + (r.S.lines.length - 1) + '</b>' : '') + '</div>' : '') + (einvRvAdOn_() ? (function () { var a = EINV_RVA_.map(function (k) { return String(r.S.rv[k[0]] == null ? '' : r.S.rv[k[0]]).trim(); }), m = einvRvAdMiss_(r.S.rv); return '<div class="rv-dsc"' + (m.length ? ' style="color:#B91C1C"' : '') + '>📍 ' + E(a.filter(Boolean).join('، ') || '—') + (m.length ? ' (' + T('ناقص: ', 'missing: ') + E(m.map(function (k) { return T(k[1], k[2]); }).join('، ')) + ')' : '') + '</div>'; })() : '') + '</td>' +
       '<td class="num">' + einvRvN_(d.netAmount) + '</td><td class="num" style="font-size:11.5px">' + E(einvRvTax_(d)) + '</td><td class="num">' + einvRvN_(d.totalItemsDiscountAmount || 0) + '</td>' +
       '<td><input class="rv-in rv-x" data-f="x" value="' + E(r.x || '') + '" placeholder="0"' + (ro ? ' disabled' : lk) + '></td><td class="num tot">' + einvRvN_(d.totalAmount) + '</td>' +
       '<td><button class="einv-btn sm" onclick="einvRvPv_(' + i + ')" title="' + E(T('معاينة وطباعة', 'Preview & print')) + '">🖨️</button></td>' +
@@ -84863,6 +84891,7 @@ function einvRvInp_(e) {
   var el = e.target; if (!el || !el.getAttribute || EIRV.busy) return; var a = el.getAttribute('data-a');
   if (a && a.slice(0, 2) === 'ud') {   // (V4.994) البيان الموحد
     if (a === 'uda') { EIRV.rows.forEach(function (r) { if (einvRvUdCan_(r)) r.ud = el.checked; }); return einvRvPaint_(); }
+    if (a.slice(0, 3) === 'uda') { EIRV.all[a] = a === 'udaE' ? el.checked : el.value; var ag = document.getElementById('einvRvAdGo'); if (ag) ag.disabled = !einvRvAdOk_(); return; }   // (V5.018)
     EIRV.all[a] = el.value; var ug = document.getElementById('einvRvUdGo'); if (ug) ug.disabled = !String(EIRV.all.ud || '').trim() || !EIRV.rows.some(function (r) { return einvRvUdCan_(r) && r.ud !== false; }); return;
   }
   if (a) { var A = EIRV.all; if (a === 'on') { A.on = el.checked; return einvRvPaint_(); } A[a] = el.value; var ap = document.getElementById('einvRvApply'), ok = !!einvRvJoin_(A.d, A.t), m = document.getElementById('einvRvAllMsg'); if (m) m.textContent = ok || e.type !== 'change' ? '' : einvLdT_('اكتب التاريخ dd/mm/yyyy والوقت HH:MM', 'Use dd/mm/yyyy and HH:MM'); if (ap) ap.disabled = !A.on || !ok; return; }
@@ -86948,7 +86977,7 @@ function einvXlIdDlg_(D, P, kind, file, note, loc) {
     var v = {}; [].forEach.call(ov.querySelectorAll('[data-id]'), function (i) { v[i.getAttribute('data-id')] = einvXlTx_(i.value); });
     var S = EINW.S; if (!S) { ov.remove(); return; } var id = eipDwDig_(kind === 'tax' ? v.rin : v.nid).replace(/\D/g, '');
     if (kind === 'tax' ? !/^\d{9}$/.test(id) : !/^\d{14}$/.test(id)) { if (!confirm(kind === 'tax' ? T('رقم التسجيل ليس 9 أرقام — هل تريد استخدامه رغم ذلك؟', 'The RIN is not 9 digits — use it anyway?') : T('الرقم القومي ليس 14 رقماً — هل تريد استخدامه رغم ذلك؟', 'The national ID is not 14 digits — use it anyway?'))) return; }
-    S.rv = Object.assign({}, S.rv, { type: kind === 'tax' ? 'B' : 'P', id: id, nm: v.name || S.rv.nm, country: 'EG', gov: v.gov || '', city: v.city || '', street: v.street || '', bldg: v.bldg || (kind === 'tax' ? '' : '') }); delete S.rv._tp;
+    S.rv = Object.assign({}, S.rv, { type: kind === 'tax' ? 'B' : 'P', id: id, nm: v.name || S.rv.nm, country: 'EG', gov: v.gov || '', city: v.city || '', street: v.street || '0', bldg: v.bldg || '0' }); delete S.rv._tp;
     var at = document.getElementById('einvXlIdAtt');
     if (at && at.checked) { EINVXL.att = (EINVXL.att || []).filter(function (a) { return a.kind !== kind; }); EINVXL.att.push({ blob: P.blob, b64: P.b64, mime: P.mime, name: (kind === 'tax' ? 'بطاقة ضريبية' : 'بطاقة') + ' - ' + (v.name || id).slice(0, 60) + (P.mime === 'application/pdf' ? '.pdf' : '.jpg'), kind: kind }); }
     ov.remove(); EINVXL.tpLast = ''; einvNwPaint_();
