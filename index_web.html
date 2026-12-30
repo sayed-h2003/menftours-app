@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V5.012  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V5.013  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -4406,6 +4406,8 @@ input[type="date"]:not(:focus):not(:valid) {
         <span class="trb-ico" style="background:#e0f2fe;">🔗</span>دمج تسكين رحلات</button>
       <button class="trb trb-gold" onclick="openRule70Screen()" title="قاعدة وزارة السياحة: متى يمكن التصريح برحلة جديدة لكل شركة مصرية — محسوبة من ملفات الرحلات والإشعارات الفعلية">
         <span class="trb-ico" style="background:#fef9c3;">🏛️</span>قاعدة عودة الـ70%</button>
+      <button class="trb tk13" onclick="tkOpen_()" title="ملف تذاكر مجمّع أو فولدر تذاكر: يتقسّم على عملاء الرحلات التي تختارها">
+        <span class="trb-ico" style="background:#fee2e2;">🎫</span>تقسيم التذاكر</button>
       <button class="trb" onclick="openTripsPeriodReport()" title="عرض وطباعة الرحلات خلال فترة محددة (بداية أو نهاية مفتوحة)">
         <span class="trb-ico" style="background:#dbeafe;">🗓️</span>تقرير فترة</button>
       <button class="trb trb-primary" onclick="openTripInNotificationForm()">
@@ -4589,6 +4591,7 @@ input[type="date"]:not(:focus):not(:valid) {
             <button class="kbtn" onclick="_exportPilgrimsExcel()" title="تصدير كشف المعتمرين إلى ملف Excel">📊 تصدير Excel</button>
             <button class="kbtn" onclick="fltExportExcel(false)" title="كشف طيران بنفس تنسيق ملف الحجز (المحدد فقط إذا حُدّد معتمرين، وإلا كل الرحلة)">✈️ كشف طيران</button>
             <button class="kbtn" onclick="fltCmpDlg()" title="رفع برنت الطيران (صورة/PDF/نص) ومقارنته بأسماء الرحلة">🔍 مطابقة البرنت</button>
+            <button class="kbtn tk13" onclick="tkOpen_(window.currentTripName)" title="تقسيم ملف تذاكر مجمّع أو فولدر تذاكر: كل تذكرة باسم صاحبها وكل عميل في فولدر">🎫 تقسيم التذاكر</button>
             <select id="kashfSelectByClient" class="kbtn" style="appearance:auto;" onchange="_selectPilgrimsByClient(this.value); this.value='';" title="تحديد كل معتمري عميل معيّن دفعة واحدة (مثلاً لطباعة كشف كل عميل على حدة)">
               <option value="">👥 تحديد حسب العميل...</option>
             </select>
@@ -16971,7 +16974,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "5.012";
+var CLIENT_APP_VERSION = "5.013";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -63306,6 +63309,177 @@ function bcSaved_() {   // بعد الحفظ: نفتكر اسم الفندق، �
   document.addEventListener('dragover', function (e) { if (!e.defaultPrevented && here() && e.dataTransfer && [].indexOf.call(e.dataTransfer.types || [], 'Files') >= 0) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
   document.addEventListener('drop', function (e) { if (e.defaultPrevented || !here() || !((e.dataTransfer || {}).files || []).length) return; e.preventDefault(); var L = fs(e.dataTransfer); if (L.length) bcOpen_(L); else showToast('التأكيد صورة أو PDF فقط', true); });
 })();
+/* 🎫 (V5.013) تقسيم التذاكر على العملاء: ملف مجمّع أو فولدر تذاكر + الرحلات المختارة ⇒ كل تذكرة في ملف باسم صاحبها جوه فولدر عميله، أو ملف PDF واحد لكل عميل.
+   كله على جهاز المستخدم (pdf.js للقراءة، pdf-lib للتقسيم، JSZip للضغط) — صفحة التذكرة بتتنسخ زي ما هي، والأسماء من كشف الرحلة. الإيقاف: localStorage.v5013_off_tk='1' */
+var TK_ = { n: 0, src: [], tix: [], trips: [], pil: {}, man: {}, q: '', busy: '' };
+function tkOn_() { try { return localStorage.getItem('v5013_off_tk') !== '1'; } catch (e) { return true; } }
+function tkOpt_(k, d) { try { return localStorage.getItem('tk_' + k) || d; } catch (e) { return d; } }
+function tkSet_(k, v) { try { localStorage.setItem('tk_' + k, v); } catch (e) {} tkPaint_(); }
+// ── الأسماء ──
+var TK_AR_ = { 'ب': 'B', 'ت': 'T', 'ط': 'T', 'ث': 'T', 'ج': 'G', 'ح': 'H', 'ه': 'H', 'خ': 'X', 'د': 'D', 'ض': 'D', 'ذ': 'Z', 'ز': 'Z', 'ظ': 'Z', 'ر': 'R', 'س': 'S', 'ص': 'S', 'ش': 'C', 'غ': 'G', 'ف': 'F', 'ق': 'K', 'ك': 'K', 'ل': 'L', 'م': 'M', 'ن': 'N', 'چ': 'G', 'پ': 'B', 'ڤ': 'F' };
+function tkArW_(s) {   // «عبد الناصر ابو فراج» ⇒ كلمات زي التذاكر: عبدالناصر ابوفراج
+  var w = String(s || '').replace(/[\u0640\u064B-\u0652]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/[^\u0621-\u064A\sپچڤ]/g, ' ').split(/\s+/).filter(Boolean), o = [];
+  for (var i = 0; i < w.length; i++) { if (/^(عبد|ابو|ابن|ام)$/.test(w[i]) && i + 1 < w.length) { o.push(w[i] + w[i + 1]); i++; } else if (w[i].length > 1) o.push(w[i]); }
+  return o;
+}
+function tkSkA_(w) { return w.replace(/^ال(?=.{2})/, '').replace(/^عبدال/, 'عبد').replace(/[ةه]$/, '').split('').map(function (c) { return TK_AR_[c] || ''; }).join('').replace(/(.)\1+/g, '$1'); }
+function tkSkL_(w) {
+  return w.replace(/^(EL|AL)(?=[^AEIOUY][A-Z]{2})/, '').replace(/^ABD[EAU]L/, 'ABD').replace(/^ABDL/, 'ABD').replace(/H$/, '').replace(/TCH|SH|CH/g, '#').replace(/C/g, 'K').replace(/#/g, 'C').replace(/KH/g, 'X').replace(/GH/g, 'G').replace(/DH/g, 'Z').replace(/PH/g, 'F')
+    .replace(/J/g, 'G').replace(/Q/g, 'K').replace(/V/g, 'F').replace(/P/g, 'B').replace(/[AEIOUWY]/g, '').replace(/(.)\1+/g, '$1');
+}
+function tkWs_(a, b) { if (a === b) return a.length > 1 ? 1 : a.length ? .85 : .7; if (!a || !b) return 0; return Math.max(0, 1 - fltLev_(a, b) / Math.max(a.length, b.length)); }
+function tkSet1_(g, l, W, sim) {   // الاسم الأول لازم يطابق أول اسم تقريباً، واللقب غالباً آخر الاسم، والباقي بالترتيب
+  if (!W.length || !g.length) return 0; var used = {}, best = function (x, from) { var b = -1, s = 0; W.forEach(function (y, i) { if (used[i] || i < from) return; var v = sim(x, y); if (v > s + 1e-9) { s = v; b = i; } }); if (s < .5) return 0; used[b] = 1; return s; };
+  var f = sim(g[0], W[0]); if (f >= .5) used[0] = 1; else f = best(g[0], 1) * .4;
+  var e = l ? (function () { var i = W.length - 1, v = used[i] ? 0 : sim(l, W[i]), b = best(l, 1); return v >= b - 1e-9 ? v : b * .95; })() : f, m = g.slice(1).map(function (x) { return best(x, 1); });
+  return m.length ? f * .35 + e * .35 + m.reduce(function (a, b) { return a + b; }, 0) / m.length * .3 : f * .5 + e * .5;
+}
+function tkScore_(t, p) {   // t = {last, given, title} · p = معتمر من الكشف
+  var g = fltParts_(t.given), l = fltParts_(t.last); g = g ? g.all : []; l = l ? l.all.join('') : ''; if (!g.length && l) { g = [l]; l = ''; }
+  var L = p._l || (p._l = (fltParts_(p.latinName) || { all: [] }).all), A = p._a || (p._a = tkArW_(p.name).map(tkSkA_)), S = tkSkL_, s = 0;
+  if (L.length > 1) { var lat = function (a, b) { return a === b ? 1 : Math.max(fltSim_(a, b), tkWs_(S(a), S(b)) * .92); }; s = Math.max(tkSet1_(g, l, L, lat), l && lat(l, L[0]) >= .8 ? tkSet1_(g, l, L.slice(1).concat(L[0]), lat) * .99 : 0); }
+  s = Math.max(s, tkSet1_(g.map(S), l ? S(l) : '', A, tkWs_) * .98);
+  if (p.type && t.title && !fltTitleEq_(t.title, fltTitle_(p.type))) s -= /^(MR|MRS|MS)$/.test(t.title) && /ذكر|أنثى/.test(p.type) ? .2 : .03;
+  return s;
+}
+function tkNames_(txt) {   // كل أسماء الركاب المكتوبة في الصفحة: [{last, given, title}]
+  var s = String(txt || '').toUpperCase(), out = [], seen = {}, add = function (l, g, ti) {
+    l = l.replace(/^(?:(?:FOR|NAME|PASSENGERS?|TRAVELL?ERS?|EGYPT|MR|MRS|MS|\d+)[\s.:]+)+/g, '').trim(); g = g.trim(); if (l.length < 2 || !g || /^(UMRAH|HAJJ|SV|MS|SM|XY|FLIGHT|ETKT)$/.test(l)) return; var k = (l + '/' + g).replace(/[^A-Z\/]/g, ''); if (seen[k]) return; seen[k] = 1; out.push({ last: l, given: g, title: ti === 'MISS' || ti === 'MSTR' ? 'CHD' : ti || '' }); };
+  s.replace(/([A-Z][A-Z'\-]*(?: [A-Z'\-]+){0,2}) ?\/ ?([A-Z][A-Z'\-]*(?: [A-Z'\-]+){0,4}?) ?\b(MRS|MR|MSTR|MISS|MS|CHD|INF)\b/g, function (m, l, g, ti) { add(l, g, ti); return m; });
+  if (!out.length) s.replace(/\/ ?([A-Z'\- ]{3,40}?)(MRS|MSTR|MISS|MR|CHD|INF)\b/g, function (m, g, ti, i) { var l = /([A-Z][A-Z'\-]+) ?$/.exec(s.slice(Math.max(0, i - 30), i)); if (l) add(l[1], g, ti); return m; });
+  if (!out.length) s.replace(/(?:PASSENGER(?: NAME)?|TRAVELL?ER(?: NAME)?|NAME OF PASSENGER|اسم المسافر|اسم الراكب)\s*[:\-]?\s*((?:MRS|MR|MS|MISS|MSTR)\.? )?([A-Z][A-Z'\-]+)(?: ?\/ ?([A-Z][A-Z' \-]+)|((?: [A-Z][A-Z'\-]+){1,5}))/g, function (m, ti, a, g, r) { ti = String(ti || '').replace(/[. ]/g, ''); if (g) add(a, g.split(/ {2,}/)[0], ti); else { var w = (a + r).split(' '); add(w.pop(), w.join(' '), ti); } return m; });
+  return out;
+}
+function tkTkt_(txt) { var m = /(?:ETKT|E-?TICKET|TICKET)[^\d\n]{0,25}(\d{3})[ \-]?(\d{10})\b/i.exec(txt) || /\b(\d{3})[ \-](\d{10})\b/.exec(txt); return m ? m[1] + '-' + m[2] : ''; }
+function tkDates_(txt) { var o = [], M = 'JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC'.split(' '); String(txt).toUpperCase().replace(/\b(MON|TUE|WED|THU|FRI|SAT|SUN)[A-Z]*,? (\d{1,2}) ?(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)[A-Z]* ?(20\d\d|\d\d)\b/g, function (m, w, d, mo, y) { o.push(Date.UTC(+y < 100 ? 2000 + +y : +y, M.indexOf(mo), +d)); return m; }); return o; }
+function tkDmy_(s) { var m = /^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})/.exec(String(s || '')); if (m) return Date.UTC(+m[3], +m[2] - 1, +m[1]); m = /^(\d{4})-(\d\d)-(\d\d)/.exec(String(s || '')); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) : 0; }
+// ── قراءة الملفات ──
+function tkLine_(tc) {   // نص الصفحة بسطورها: فراغ كبير ⇒ مسافتين (علشان اللقب ما يلزقش في عمود تاني)
+  var L = {}, ys = []; (tc.items || []).forEach(function (it) { if (!it.str) return; var y = Math.round(it.transform[5] / 2) * 2; if (!L[y]) { L[y] = []; ys.push(y); } L[y].push(it); });
+  return ys.sort(function (a, b) { return b - a; }).map(function (y) { var x = null, h = 10; return L[y].sort(function (a, b) { return a.transform[4] - b.transform[4]; }).map(function (it) { h = Math.abs(it.transform[0]) || h; var g = x == null ? 0 : it.transform[4] - x; x = it.transform[4] + (it.width || 0); return (g > h * 1.5 ? '  ' : g > h * .15 ? ' ' : '') + it.str; }).join('').replace(/ {2,}/g, '  '); }).join('\n');
+}
+function tkOcr_(cv) { return rcOcr_().then(function (w) { return w[1].recognize(cv); }).then(function (r) { return r.data.text || ''; }); }
+function tkRender_(pg, sc) { var vp = pg.getViewport({ scale: sc }), c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height; return pg.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise.then(function () { return c; }); }
+function tkRead_(f, n) {   // ملف ⇒ {name, bytes, img, pages: [نص]}
+  return f.arrayBuffer().then(function (b) {
+    var S = { name: f.name, bytes: new Uint8Array(b), img: '', pages: [] }, h = S.bytes; if (h[0] === 0xFF && h[1] === 0xD8) S.img = 'jpg'; else if (h[0] === 0x89 && h[1] === 0x50) S.img = 'png';
+    if (S.img) return einvIdlCanvas_(f).then(tkOcr_).catch(function () { return ''; }).then(function (t) { S.pages = [t]; return S; });
+    return pdfjsLib.getDocument({ data: S.bytes.slice(0) }).promise.then(function (d) {
+      var c = Promise.resolve(); for (var i = 1; i <= d.numPages; i++) (function (i) { c = c.then(function () { if (n !== TK_.n) throw new Error('stop'); return d.getPage(i); }).then(function (pg) { return pg.getTextContent().then(tkLine_).then(function (t) { if (t.replace(/\s/g, '').length > 40) return t; return tkRender_(pg, 2).then(tkOcr_).catch(function () { return ''; }); }); }).then(function (t) { S.pages.push(t); if (i % 5 === 0 || i === d.numPages) tkBusy_('جارٍ قراءة ' + f.name + ' — صفحة ' + i + ' من ' + d.numPages); }); })(i);
+      return c.then(function () { try { d.destroy(); } catch (e) {} return S; });
+    });
+  });
+}
+function tkSplit_(S) {   // صفحات الملف ⇒ تذاكر. صفحة من غير اسم = تكملة اللي قبلها
+  var out = [], cur = [], al = {}; S.pages.forEach(function (t, i) {
+    var N = tkNames_(t), no = tkTkt_(t); if (!N.length) { if (cur.length) cur.forEach(function (x) { x.pg.push(i); }); else { var x0 = { src: S, pg: [i], last: '', given: '', title: '', no: no, tx: t, ds: tkDates_(t) }; out.push(x0); cur = [x0]; } return; }
+    cur = N.map(function (n) { var k = n.last + '/' + n.given, p = al[k]; if (p && (!no || !p.no || p.no === no)) { p.pg.push(i); if (!p.no) p.no = no; return p; } p = al[k] = { src: S, pg: [i], last: n.last, given: n.given, title: n.title, no: N.length > 1 ? '' : no, tx: t, ds: tkDates_(t), many: N.length > 1 }; out.push(p); return p; });
+  }); return out;
+}
+function tkFiles_(files) {
+  var L = [].slice.call(files || []).filter(function (f) { return /\.(pdf|jpe?g|png)$/i.test(f.name) || /^(application\/pdf|image\/(jpeg|png))$/.test(f.type); }); if (!L.length) return showToast('اختر ملفات PDF أو صور', true);
+  var n = ++TK_.n, c = Promise.resolve(), bad = []; tkBusy_('جارٍ قراءة الملفات…');
+  L.sort(function (a, b) { return a.name.localeCompare(b.name, undefined, { numeric: true }); }).forEach(function (f, i) { c = c.then(function () { tkBusy_('جارٍ القراءة: ملف ' + (i + 1) + ' من ' + L.length + ' — ' + f.name); return tkRead_(f, n); }).then(function (S) { TK_.src.push(S); tkSplit_(S).forEach(function (t) { t.k = 't' + (++TK_.id); TK_.tix.push(t); }); }, function (e) { if (String(e && e.message) === 'stop') throw e; bad.push(f.name); }); });
+  return c.then(function () {
+    if (n !== TK_.n) return; var seen = {}; TK_.dup = TK_.dup || 0; TK_.tix = TK_.tix.filter(function (t) { var k = t.no ? t.no + t.last + t.given : ''; if (k && seen[k]) { TK_.dup++; return false; } if (k) seen[k] = 1; return true; });
+    TK_.busy = ''; tkMatch_(); tkPaint_(); if (bad.length) _showPopup('ملفات تعذّرت قراءتها:\n' + bad.join('\n'), 'warning');
+  }, function () {});
+}
+// ── الرحلات والمطابقة ──
+function tkTrip_(name, on) {
+  TK_.trips = TK_.trips.filter(function (x) { return x !== name; }); if (on) TK_.trips.push(name); if (!on || TK_.pil[name]) { tkMatch_(); return tkPaint_(); }
+  TK_.pil[name] = 0; tkPaint_(); google.script.run.withSuccessHandler(function (r) { TK_.pil[name] = (r || []).filter(function (p) { return p && p.name; }).map(function (p) { return { id: p.id || p.pilgrimId || '', name: String(p.name).replace(/ـ/g, '').replace(/\s+/g, ' ').trim(), latinName: p.latinName || '', type: p.type || '', client: String(p.client || '').trim() || 'بدون عميل', passport: p.passport || '', trip: name }; }); tkMatch_(); tkPaint_(); })
+    .withFailureHandler(function (e) { delete TK_.pil[name]; TK_.trips = TK_.trips.filter(function (x) { return x !== name; }); tkPaint_(); _showPopup('تعذّر تحميل كشف «' + name + '»: ' + ((e && e.message) || e), 'error'); }).getTripPilgrims(window.authToken, name);
+}
+function tkPool_() { return TK_.trips.reduce(function (a, n) { return a.concat(TK_.pil[n] || []); }, []); }
+function tkMatch_() {
+  var P = tkPool_(), C = [], tr = {}; (window.tripsCache || []).forEach(function (t) { tr[t.name] = tkDmy_(t.departDate); });
+  P.forEach(function (p) { p._u = 0; }); TK_.tix.forEach(function (t) {
+    t.m = null; t.st = 'none'; var o = TK_.man[t.k]; if (o) { if (o.name) { var q = P.filter(function (p) { return p.name === o.name && p.trip === o.trip; })[0]; if (q) { t.m = q; t.st = 'man'; q._u = 1; return; } } else if (TK_.trips.indexOf(o.trip) >= 0) { t.m = { name: '', client: o.client, trip: o.trip }; t.st = 'man'; return; } }
+    if (!t.last && !t.given) { var X = t.tx.toUpperCase(), h = P.filter(function (p) { return p.passport && p.passport.length > 6 && X.indexOf(String(p.passport).toUpperCase()) >= 0; }); if (h.length === 1) C.push([2, t, h[0], 0]); return; }
+    var L = P.map(function (p) { var s = tkScore_(t, p), d = tr[p.trip]; if (d && t.ds.length && t.ds.some(function (x) { return Math.abs(x - d) <= 864e5; })) s += .015; return [s, t, p, 0]; }).filter(function (x) { return x[0] >= .6; }).sort(function (a, b) { return b[0] - a[0]; });
+    L.forEach(function (x, i) { x[3] = x[0] - (i ? L[0][0] : (L[1] || [0])[0]); C.push(x); });
+  });
+  C.sort(function (a, b) { return b[0] - a[0]; }).forEach(function (x) { var t = x[1], p = x[2]; if (t.m || (p._u && p._u !== 1 + t.last + t.given)) return; t.m = p; p._u = 1 + t.last + t.given; t.st = (x[0] >= .78 && x[3] >= .05) || (x[0] >= .985 && x[3] >= .019) ? 'ok' : 'chk'; t.sc = [x[0], x[3]]; });
+}
+function tkFix_(k, v) {   // اختيار المستخدم: «الاسم — العميل — الرحلة» أو «عميل: س — الرحلة»
+  var o = (TK_.opt || {})[v]; if (!o) { if (v) showToast('اختر من القائمة', true); return; } TK_.man[k] = o; TK_.ed = ''; tkMatch_(); tkPaint_();
+}
+function tkOkAll_() { TK_.tix.forEach(function (t) { if (t.st === 'chk') TK_.man[t.k] = { name: t.m.name, trip: t.m.trip }; }); tkMatch_(); tkPaint_(); }
+// ── الشاشة ──
+function tkOpen_(trip) {
+  TK_ = { n: TK_.n + 1, id: 0, src: [], tix: [], trips: [], pil: {}, man: {}, q: '', busy: '', dup: 0 };
+  glDlg('🎫 تقسيم التذاكر على العملاء', '<div id="tkBox"></div>', 980); var b = document.getElementById('tkBox'), dr = b.closest('#glDlgOv') || b;
+  dr.addEventListener('dragover', function (e) { e.preventDefault(); e.stopPropagation(); }); dr.addEventListener('drop', function (e) { e.preventDefault(); e.stopPropagation(); if (!TK_.busy) tkFiles_(e.dataTransfer.files); });
+  if (trip) tkTrip_(trip, true); tkPaint_();
+  if (!(window.tripsCache || []).length) google.script.run.withSuccessHandler(function (r) { window.tripsCache = r || []; tkMatch_(); tkPaint_(); }).withFailureHandler(function () { TK_.te = 1; tkPaint_(); }).getTripsList(window.authToken);
+}
+function tkPick_(dir) { var i = document.createElement('input'); i.type = 'file'; i.multiple = true; if (dir) i.webkitdirectory = true; else i.accept = '.pdf,application/pdf,image/jpeg,image/png'; i.onchange = function () { tkFiles_(i.files); }; i.click(); }
+function tkBusy_(t) { TK_.busy = t; var m = document.getElementById('tkMsg'); if (m) m.textContent = t; else tkPaint_(); }
+function tkTripRows_() {
+  var ds = []; TK_.tix.forEach(function (t) { ds = ds.concat(t.ds); }); var q = String(TK_.q || '').trim().toLowerCase().split(/\s+/).filter(Boolean), now = Date.now() - 40 * 864e5;
+  return (window.tripsCache || []).filter(function (t) { return t && t.name; }).map(function (t) { var d = tkDmy_(t.departDate), r = tkDmy_(t.returnDate); return { n: t.name, d: d, r: r, dp: t.departDate || '', c: t.pilgrimCount || t.count || '', on: TK_.trips.indexOf(t.name) >= 0, s: !!(d && ds.some(function (x) { return Math.abs(x - d) <= 864e5; })) }; })
+    .filter(function (x) { return x.on || (q.length ? q.every(function (w) { return x.n.toLowerCase().indexOf(w) >= 0; }) : x.s || !x.r || x.r >= now); })
+    .sort(function (a, b) { return b.on - a.on || b.s - a.s || (ds.length ? Math.abs(a.d - ds[0]) - Math.abs(b.d - ds[0]) : b.d - a.d); }).slice(0, 60);
+}
+function tkTripsHtml_() {
+  var E = escapeHtml_, R = tkTripRows_(); if (!R.length) return '<div class="small text-muted p-2">' + ((window.tripsCache || []).length || TK_.te ? 'لا توجد رحلات مطابقة' : 'جارٍ تحميل الرحلات…') + '</div>';
+  return R.map(function (x) { return '<label class="d-flex align-items-center gap-2 px-2 py-1 border-bottom" style="cursor:pointer;min-height:36px;' + (x.on ? 'background:#ecfdf5' : '') + '"><input type="checkbox" data-tk-trip="' + E(x.n) + '"' + (x.on ? ' checked' : '') + '><span class="flex-grow-1 small fw-bold" style="word-break:break-word">' + E(x.n) + '</span>' + (x.s ? '<span class="badge bg-success">نفس تاريخ التذاكر</span>' : '') + (x.on && TK_.pil[x.n] === 0 ? '<span class="spinner-border spinner-border-sm"></span>' : x.on && TK_.pil[x.n] ? '<span class="badge bg-secondary">' + TK_.pil[x.n].length + '</span>' : '') + '<span class="small text-muted text-nowrap" dir="ltr">' + E(x.dp) + '</span></label>'; }).join('');
+}
+function tkMiss_() { return TK_.trips.length && TK_.tix.length ? tkPool_().filter(function (p) { return !p._u; }) : []; }
+function tkPaint_() {
+  var b = document.getElementById('tkBox'); if (!b) return; var E = escapeHtml_, T = TK_.tix, ty = b.querySelector('#tkTrips'), sc = ty ? ty.scrollTop : 0, bd = b.parentElement, sb = bd.scrollTop, foc = document.activeElement && document.activeElement.id === 'tkQ';
+  var c = { ok: 0, chk: 0, none: 0, man: 0 }; T.forEach(function (t) { c[t.st]++; }); var ready = T.length && TK_.trips.length && !TK_.busy && TK_.trips.every(function (n) { return TK_.pil[n]; }), miss = ready ? tkMiss_() : [];
+  var sel = function (k, d, L, ti) { var v = tkOpt_(k, d); return '<label class="small fw-bold d-block">' + ti + '<select class="form-select form-select-sm" onchange="tkSet_(\'' + k + '\',this.value)">' + L.map(function (x) { return '<option value="' + x[0] + '"' + (x[0] === v ? ' selected' : '') + '>' + x[1] + '</option>'; }).join('') + '</select></label>'; };
+  var h = '<div class="fw-bold mb-1">1) التذاكر</div><div class="d-flex flex-wrap gap-2 align-items-center mb-1"><button type="button" class="btn btn-primary btn-sm" onclick="tkPick_()"' + (TK_.busy ? ' disabled' : '') + '>📄 ملف مجمّع أو ملفات</button>' + (phObj_() ? '' : '<button type="button" class="btn btn-outline-primary btn-sm" onclick="tkPick_(1)"' + (TK_.busy ? ' disabled' : '') + '>📁 فولدر تذاكر</button>') + (T.length ? '<button type="button" class="btn btn-outline-secondary btn-sm" onclick="tkClear_()">مسح الملفات</button>' : '<span class="small text-muted">أو اسحب الملفات هنا</span>') + '</div>' +
+    (TK_.busy ? '<div class="small text-primary mb-2"><span class="spinner-border spinner-border-sm"></span> <span id="tkMsg">' + E(TK_.busy) + '</span></div>' : T.length ? '<div class="small mb-2">' + T.length + ' تذكرة من ' + TK_.src.length + ' ملف' + (TK_.dup ? ' · استُبعد ' + TK_.dup + ' مكرر' : '') + '</div>' : '') +
+    '<div class="fw-bold mb-1">2) الرحلات <span class="small text-muted fw-normal">(رحلة أو أكثر)</span></div><input id="tkQ" class="form-control form-control-sm mb-1" placeholder="بحث باسم الرحلة" value="' + E(TK_.q) + '"><div id="tkTrips" class="border rounded mb-3" style="max-height:190px;overflow:auto">' + tkTripsHtml_() + '</div>';
+  if (ready) {
+    h += '<div class="fw-bold mb-1">3) المراجعة</div><div class="d-flex flex-wrap gap-2 mb-2"><span class="badge bg-success p-2">✔ مطابق: ' + (c.ok + c.man) + '</span>' + (c.chk ? '<span class="badge bg-warning text-dark p-2">راجع: ' + c.chk + '</span>' : '') + (c.none ? '<span class="badge bg-danger p-2">غير موجود بالكشف: ' + c.none + '</span>' : '') + (miss.length ? '<span class="badge bg-secondary p-2">في الكشف بدون تذكرة: ' + miss.length + '</span>' : '') + (c.chk ? '<button type="button" class="btn btn-sm btn-outline-success py-0" onclick="tkOkAll_()">تأكيد كل المقترح</button>' : '') + '</div>';
+    TK_.opt = {}; var P = tkPool_(), cl = {}; P.forEach(function (p) { TK_.opt[p.name + ' — ' + p.client + (TK_.trips.length > 1 ? ' — ' + p.trip : '')] = { name: p.name, trip: p.trip }; cl[p.client + '|' + p.trip] = p; }); Object.keys(cl).forEach(function (k) { TK_.opt['عميل: ' + cl[k].client + (TK_.trips.length > 1 ? ' — ' + cl[k].trip : '')] = { client: cl[k].client, trip: cl[k].trip }; });
+    var O = { none: 0, chk: 1, man: 2, ok: 2 }, row = function (t) { var ed = TK_.ed === t.k || t.st === 'none', w = t.st === 'none' ? '#fef2f2' : t.st === 'chk' ? '#fffbeb' : '#fff'; return '<div class="d-flex flex-wrap align-items-center gap-2 px-2 py-1 border-bottom" style="background:' + w + '" data-tk="' + t.k + '"><div style="flex:1 1 230px;min-width:0"><b class="small" dir="ltr" style="word-break:break-word">' + E(t.given || t.last ? t.given + ' ' + t.last : t.src.name + ' — ص ' + (t.pg[0] + 1)) + '</b><div class="small text-muted" dir="ltr" style="text-align:right">' + E(t.no) + (t.many ? ' · صفحة مشتركة' : '') + '</div></div><div style="flex:1 1 260px;min-width:0">' + (ed ? '<input class="form-control form-control-sm" list="tkDl" placeholder="اكتب اسم المسافر أو «عميل:»" data-tk-in="' + t.k + '">' : '<span class="small">' + (t.st === 'chk' ? '⚠️ ' : '✔ ') + E(t.m.name || '(بدون اسم بالكشف)') + '</span><div class="small text-muted">' + E(t.m.client + (TK_.trips.length > 1 ? ' · ' + t.m.trip : '')) + '</div>') + '</div>' + (ed ? '' : (t.st === 'chk' ? '<button type="button" class="btn btn-sm btn-success py-0" data-tk-ok="' + t.k + '">صحيح</button>' : '') + '<button type="button" class="btn btn-sm btn-outline-secondary py-0" data-tk-ed="' + t.k + '">تغيير</button>') + '</div>'; };
+    h += '<datalist id="tkDl">' + Object.keys(TK_.opt).map(function (k) { return '<option value="' + E(k) + '">'; }).join('') + '</datalist><div class="border rounded mb-2" style="max-height:300px;overflow:auto" id="tkRows">' + T.slice().sort(function (a, b) { return O[a.st] - O[b.st] || String((a.m || {}).client || '').localeCompare((b.m || {}).client || '', 'ar'); }).map(row).join('') + '</div>';
+    if (miss.length) h += '<details class="mb-3"><summary class="small fw-bold">في الكشف بدون تذكرة في هذه الملفات (' + miss.length + ')</summary><div class="small border rounded p-2 mt-1" style="max-height:160px;overflow:auto">' + miss.map(function (p) { return '<div>• ' + E(p.name) + ' — ' + E(p.client) + (TK_.trips.length > 1 ? ' — ' + E(p.trip) : '') + '</div>'; }).join('') + '</div></details>';
+    h += '<div class="fw-bold mb-1">4) الحفظ</div><div class="d-flex flex-wrap gap-2 align-items-end">' + sel('mode', 'one', [['one', 'كل تذكرة في ملف، وكل عميل في فولدر'], ['client', 'كل عميل في ملف PDF واحد']], 'التقسيم') + (tkOpt_('mode', 'one') === 'one' ? sel('nm', 'both', [['both', 'عربي وإنجليزي'], ['ar', 'عربي'], ['en', 'إنجليزي زي التذكرة']], 'اسم الملف') : '') + sel('how', 'zip', [['zip', 'ملف مضغوط ZIP']].concat(einvBkDirOk_() ? [['dir', 'داخل فولدر على الجهاز']] : []), 'الحفظ') + '<button type="button" id="tkGo" class="btn btn-success fw-bold" onclick="tkSave_()">💾 تقسيم وحفظ</button></div>' + (c.chk ? '<div class="small text-warning-emphasis mt-1">⚠️ ' + c.chk + ' تذكرة مقترح لها اسم غير مؤكد — راجعها قبل الحفظ.</div>' : '') + (c.none ? '<div class="small text-danger mt-1">التذاكر غير الموجودة بالكشف ستُحفظ في «غير موجود بالكشف».</div>' : '');
+  } else if (T.length && !TK_.trips.length && !TK_.busy) h += '<div class="alert alert-info py-2 small mb-0">اختر رحلة أو أكثر لمطابقة التذاكر مع كشف المعتمرين.</div>';
+  b.innerHTML = h; ty = b.querySelector('#tkTrips'); if (ty) ty.scrollTop = sc; bd.scrollTop = sb;
+  var q = b.querySelector('#tkQ'); q.oninput = function () { TK_.q = q.value; b.querySelector('#tkTrips').innerHTML = tkTripsHtml_(); }; if (foc) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
+  b.onchange = function (e) { var x = e.target, k; if ((k = x.getAttribute('data-tk-trip')) != null) return tkTrip_(k, x.checked); if ((k = x.getAttribute('data-tk-in')) != null) tkFix_(k, x.value); };
+  b.onclick = function (e) { var x = e.target.closest('[data-tk-ok],[data-tk-ed]'), k; if (!x) return; if ((k = x.getAttribute('data-tk-ed'))) { TK_.ed = k; tkPaint_(); var i = b.querySelector('[data-tk-in="' + k + '"]'); if (i) i.focus(); return; } k = x.getAttribute('data-tk-ok'); var t = TK_.tix.filter(function (y) { return y.k === k; })[0]; TK_.man[k] = { name: t.m.name, trip: t.m.trip }; tkMatch_(); tkPaint_(); };
+}
+function tkClear_() { TK_.n++; TK_.src = []; TK_.tix = []; TK_.man = {}; TK_.dup = 0; TK_.busy = ''; tkMatch_(); tkPaint_(); }
+// ── التقسيم والحفظ ──
+function tkSafe_(s) { s = String(s || '').replace(/[\\\/:*?"<>|\u0000-\u001f\u200e\u200f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 110).replace(/[. ]+$/, ''); return !s ? 'بدون اسم' : /^(con|prn|aux|nul|com\d|lpt\d)$/i.test(s) ? '_' + s : s; }
+function tkDoc_(S) {   // مستند المصدر مرة واحدة. ملف محمي ⇒ صور بدقة عالية بدل ما يطلع فاضي
+  if (S.doc) return S.doc; var L = PDFLib; if (S.img) return S.doc = L.PDFDocument.create().then(function (d) { return (S.img === 'jpg' ? d.embedJpg(S.bytes) : d.embedPng(S.bytes)).then(function (m) { var k = Math.min(1, 842 / Math.max(m.width, m.height)); d.addPage([m.width * k, m.height * k]).drawImage(m, { x: 0, y: 0, width: m.width * k, height: m.height * k }); return d.save(); }); }).then(function (b) { return L.PDFDocument.load(b); });
+  return S.doc = L.PDFDocument.load(S.bytes).catch(function () {
+    return Promise.all([L.PDFDocument.create(), pdfjsLib.getDocument({ data: S.bytes.slice(0) }).promise]).then(function (a) { var d = a[0], c = Promise.resolve(); for (var i = 1; i <= a[1].numPages; i++) (function (i) { c = c.then(function () { return a[1].getPage(i); }).then(function (pg) { var v = pg.getViewport({ scale: 1 }); return tkRender_(pg, 2.5).then(function (cv) { return d.embedJpg(cv.toDataURL('image/jpeg', .9)); }).then(function (m) { d.addPage([v.width, v.height]).drawImage(m, { x: 0, y: 0, width: v.width, height: v.height }); }); }); })(i); return c.then(function () { return d.save(); }); }).then(function (b) { return L.PDFDocument.load(b); });
+  });
+}
+function tkPdf_(L) {   // تذاكر ⇒ PDF واحد (نسخ الصفحات زي ما هي)
+  return PDFLib.PDFDocument.create().then(function (o) { var c = Promise.resolve(); L.forEach(function (t) { c = c.then(function () { return tkDoc_(t.src); }).then(function (d) { return o.copyPages(d, t.pg); }).then(function (p) { p.forEach(function (x) { o.addPage(x); }); }); }); return c.then(function () { return o.save(); }); });
+}
+function tkPlan_() {   // [{path: [فولدرات], n: اسم الملف, L: تذاكر}]
+  var one = tkOpt_('mode', 'one') === 'one', nm = tkOpt_('nm', 'both'), tf = TK_.trips.length > 1 || tkOpt_('how', 'zip') === 'dir', G = {}, out = [], used = {}, X = 'غير موجود بالكشف';
+  var en = function (t) { return (t.given + ' ' + t.last).trim(); }, push = function (path, n, L) { n = tkSafe_(n); var b = n, i = 2, k; while (used[k = path.join('/').toLowerCase() + '/' + n.toLowerCase()]) n = b + ' (' + i++ + ')'; used[k] = 1; out.push({ path: path, n: n + '.pdf', L: L }); };
+  TK_.tix.forEach(function (t) { var m = t.m, tr = m ? m.trip : '', cl = m ? m.client : X, path = tf && tr ? [tkSafe_(tr)] : [];
+    if (one) return push(path.concat(tkSafe_(cl)), (!m || !m.name || nm === 'en' ? en(t) || (m && m.name) : nm === 'ar' ? m.name : m.name + (en(t) ? ' - ' + en(t) : '')) || t.src.name.replace(/\.[^.]+$/, '') + ' ص' + (t.pg[0] + 1), [t]);
+    var k = path.join('/') + '|' + cl; (G[k] || (G[k] = { path: path, n: cl, L: [] })).L.push(t); });
+  Object.keys(G).forEach(function (k) { var g = G[k]; g.L.sort(function (a, b) { return String((a.m && a.m.name) || en(a)).localeCompare((b.m && b.m.name) || en(b), 'ar'); }); push(g.path, g.n + ' - ' + g.L.length + ' تذكرة', g.L); }); return out;
+}
+function tkSave_() {
+  if (TK_.busy) return; var n = TK_.n, how = tkOpt_('how', 'zip') === 'dir' && einvBkDirOk_() ? 'dir' : 'zip', plan = tkPlan_(), dir = null, z = null, i = 0;
+  var chk = TK_.tix.filter(function (t) { return t.st === 'chk'; }).length, go = function () {
+    TK_.busy = 'جارٍ التقسيم…'; tkPaint_(); return Promise.all([euPdfLib_(), how === 'zip' ? euZipLib_() : 0]).then(function () {
+      if (how === 'zip') z = new JSZip(); var c = Promise.resolve(); plan.forEach(function (f) { c = c.then(function () { if (n !== TK_.n) throw new Error('stop'); return tkPdf_(f.L); }).then(function (b) {
+        if (++i % 5 === 0 || i === plan.length) tkBusy_('جارٍ الحفظ: ' + i + ' من ' + plan.length); if (z) { z.file(f.path.concat(f.n).join('/'), b); return; }
+        return f.path.reduce(function (p, s) { return p.then(function (h) { return h.getDirectoryHandle(s, { create: true }); }); }, Promise.resolve(dir)).then(function (h) { return h.getFileHandle(f.n, { create: true }); }).then(function (h) { return h.createWritable(); }).then(function (w) { return Promise.resolve(w.write(b)).then(function () { return w.close(); }); }); }); });
+      return c.then(function () { if (z) return z.generateAsync({ type: 'blob', compression: 'DEFLATE' }).then(function (b) { euBlobDl_(b, tkSafe_('تذاكر ' + (TK_.trips.length === 1 ? TK_.trips[0] : TK_.trips.length + ' رحلات')) + '.zip'); }); });
+    }).then(function () { TK_.busy = ''; tkPaint_(); showToast('✔ تم حفظ ' + plan.length + ' ملف (' + TK_.tix.length + ' تذكرة)'); }, function (e) { TK_.busy = ''; tkPaint_(); if (String(e && e.message) !== 'stop') _showPopup('لم يكتمل الحفظ: ' + ((e && e.message) || e), 'error'); }); };
+  var start = function () { if (how !== 'dir') return go(); return einvBkPick_().then(function (h) { if (h) { dir = h; return go(); } }); };
+  if (!chk) return start(); showElegantConfirm({ title: 'تذاكر غير مؤكدة', message: chk + ' تذكرة اسمها قريب من الكشف لكن غير مؤكد. متابعة الحفظ بالمقترح؟', buttons: [{ label: 'متابعة', class: 'btn-success', onClick: start }, { label: 'رجوع للمراجعة', class: 'btn-secondary' }] });
+}
+document.addEventListener('DOMContentLoaded', function () { if (!tkOn_()) document.querySelectorAll('.tk13').forEach(function (e) { e.remove(); }); });
 /* ↩️ (V5.012) تطبيق أندرويد: زر الرجوع (يقفل النافذة المفتوحة أو يرجع للشاشة السابقة) + السحب لأسفل يحدّث الشاشة المفتوحة.
    المتصفح العادي ما يتأثرش. الإيقاف: localStorage.v5012_off_nv='1' (الرجوع) · v5012_off_pull='1' (السحب) */
 var NV_ = { H: [], cur: '', go: 0, el: null };
