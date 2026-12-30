@@ -39,6 +39,7 @@ public class Masar extends Activity {
         Uri u = r.getUrl(); String z = u.getScheme(), o = String.valueOf(u.getHost()); if (!r.isForMainFrame() || "about".equals(z) || "blob".equals(z) || "https".equals(z) && o.endsWith(".sa")) return false;
         try { if ("https".equals(z) || "http".equals(z) || "tel".equals(z) || "mailto".equals(z)) startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (Exception e) { /* مفيش تطبيق */ } return true;
       }
+      @Override public void doUpdateVisitedHistory(WebView v, String u, boolean r) { if (u != null && mine(Uri.parse(u))) view(u); }
       @Override public void onPageFinished(WebView v, String u) { t.setText(String.valueOf(Uri.parse(u).getHost())); if (mine(Uri.parse(u))) inject(Uri.parse(u).getHost()); }
       @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) { return BuildConfig.DEBUG ? fake(r) : null; }
       @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail g) { recreate(); return true; }
@@ -65,7 +66,7 @@ public class Masar extends Activity {
   volatile long synced; String cu = "", cp = "";
   /** أول اتصال ناجح بعد الدخول: الخلفية تبدأ، والبيانات الجديدة يتعرض حفظها */
   void live() {
-    synced = SystemClock.elapsedRealtime(); MzKeep.ok(this); if (MzKeep.on(this) && !Agent.free(this) && !p(this).getBoolean("bat", false) && hasWindowFocus()) { p(this).edit().putBoolean("bat", true).apply(); try { startActivity(new Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName()))); } catch (Exception e) { /* */ } }   /* مرة واحدة: من غيره أندرويد بينيّم المزامنة */ if (cu.isEmpty()) return; String u = cu, k = cp; cu = cp = ""; if (isFinishing() || isDestroyed() || Cred.same(this, u, k)) return;
+    synced = SystemClock.elapsedRealtime(); MzKeep.ok(this); if (MzKeep.on(this) && !Agent.free(this) && !p(this).getBoolean("bat", false) && hasWindowFocus()) { p(this).edit().putBoolean("bat", true).apply(); try { startActivity(new Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName()))); } catch (Exception e) { /* */ } }   /* مرة واحدة: من غيره أندرويد بينيّم المزامنة */ if (cu.isEmpty()) return; if (BuildConfig.DEBUG) Log.i("SMPhone", "cred offer " + isFinishing() + isDestroyed() + Cred.has(this)); String u = cu, k = cp; cu = cp = ""; if (isFinishing() || isDestroyed() || Cred.same(this, u, k)) return;
     new android.app.AlertDialog.Builder(this).setTitle("حفظ بيانات الدخول؟").setMessage("تُحفظ مشفّرة على هذا الموبايل فقط، وتُكتب تلقائياً في المرة القادمة لتكتب الكابتشا فقط.").setPositiveButton("حفظ", (d, x) -> toast(Cred.put(this, u, k) ? "تم الحفظ على الموبايل" : "تعذّر الحفظ")).setNegativeButton("لا", null).show();
   }
   @Override protected void onDestroy() { MzKeep.stop(this); w.destroy(); super.onDestroy(); }
@@ -76,8 +77,10 @@ public class Masar extends Activity {
   boolean wide() { return p(this).getBoolean("wide", true); }
   void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); }
 
+  /** عرض سطح المكتب لكل الصفحات ما عدا الدخول (علشان الكابتشا تبقى واضحة) */
+  void view(String u) { if (!wide()) return; boolean lg = String.valueOf(u).matches("(?i)https://[^?#]*/(login|sign-?in)([/?#].*)?"); w.evaluateJavascript("(function(l){var m=document.querySelector('meta[name=viewport]');if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m)}var c=l?'width=device-width,initial-scale=1':'width=1200';if(m.content!==c)m.content=c})(" + lg + ")", null); }
   void inject(String host) {
-    if (wide()) w.evaluateJavascript("(function(){var m=document.querySelector('meta[name=viewport]');if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m)}m.content='width=1200'})()", null);
+    view(w.getUrl());
     if (MZ.equals(host)) try { w.evaluateJavascript(read(getAssets().open("masarlogin.js")), null); } catch (IOException e) { /* تعبئة الدخول إضافة بس */ }
     if (!has(this)) { t.setText("افتح «مسار» من البرنامج مرة واحدة لتشغيل المزامنة"); return; }
     try {
@@ -97,7 +100,7 @@ public class Masar extends Activity {
       else if (a.equals("save")) { MainActivity.store(this, m.optString("name"), m.optString("mime"), m.getString("data"), false); }
       else if (a.equals("savefail")) toast("تعذّر حفظ الملف");
       else if (a.equals("cred")) { String[] c = mz ? Cred.get(this) : null; rp.postMessage(new JSONObject().put("ev", "cred").put("u", c == null ? "" : c[0]).put("p", c == null ? "" : c[1]).toString()); }
-      else if (a.equals("credset")) { if (mz && m.optString("u").length() <= 200 && m.optString("p").length() <= 200) { cu = m.optString("u"); cp = m.optString("p"); } }
+      else if (a.equals("credset")) { if (mz && m.optString("u").length() <= 200 && m.optString("p").length() <= 200) { cu = m.optString("u"); cp = m.optString("p"); if (BuildConfig.DEBUG) Log.i("SMPhone", "credset"); } }
       else if (a.equals("req")) { String key = p(this).getString("key", ""), sb = p(this).getString("sb", ""), u = m.getString("u"), id = m.getString("id"); boolean get = m.optString("m").equals("GET");
         if (sb.isEmpty() || !u.startsWith(sb + "/") || !u.substring(sb.length()).matches(get ? "/functions/v1/mscript/[A-Za-z0-9._/-]+" : "/rest/v1/rpc/(masar|visa)_[a-z0-9_]+") || u.contains("..")) { rp.postMessage(new JSONObject().put("id", id).put("st", 403).put("t", "blocked").toString()); return; }
         EX.execute(() -> { JSONObject o = req(u, get, m, key); try { o.put("id", id); } catch (JSONException e) { /* */ } boolean live = o.optInt("st") == 200 && u.endsWith("/rpc/masar_station") && !m.optString("d").contains("\"release\":true"), bad = o.optInt("st") >= 400 && o.optString("t").contains("42501") && o.optString("t").contains("مفتاح"); runOnUiThread(() -> { if (live && !isDestroyed()) live(); if (bad) t.setText("انتهى إذن المزامنة — افتح «مسار» من البرنامج"); try { rp.postMessage(o.toString()); } catch (Exception e) { /* الصفحة اتغيّرت */ } }); }); }
