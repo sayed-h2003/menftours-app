@@ -38,7 +38,8 @@ public class Out extends ContentProvider {
   }
   @Override public boolean onCreate() { return true; }
   File file(Uri u) throws FileNotFoundException {
-    List<String> s = u.getPathSegments(); if (s.size() != 2 || !s.get(0).matches("\\d{1,2}|clip|view|cam") || !s.get(1).equals(safe(s.get(1), ""))) throw new FileNotFoundException(); File f = new File(s.get(0).matches("\\d+") ? new File(dir(getContext()), s.get(0)) : new File(getContext().getCacheDir(), s.get(0)), s.get(1)); if (!f.isFile()) throw new FileNotFoundException(); return f;
+    List<String> s = u.getPathSegments(); if (s.size() == 2 && s.get(0).equals("apk") && s.get(1).equals("SmartManager.apk") && Update.file(getContext()).isFile()) return Update.file(getContext());   // ملف التحديث لمثبّت أندرويد
+    if (s.size() != 2 || !s.get(0).matches("\\d{1,2}|clip|view|cam") || !s.get(1).equals(safe(s.get(1), ""))) throw new FileNotFoundException(); File f = new File(s.get(0).matches("\\d+") ? new File(dir(getContext()), s.get(0)) : new File(getContext().getCacheDir(), s.get(0)), s.get(1)); if (!f.isFile()) throw new FileNotFoundException(); return f;
   }
   @Override public ParcelFileDescriptor openFile(Uri u, String mode) throws FileNotFoundException { if (mode.startsWith("w")) { List<String> s = u.getPathSegments(); if (s.size() != 2 || !s.get(0).equals("cam") || !s.get(1).equals(safe(s.get(1), "")) || !s.get(1).endsWith(".jpg")) throw new FileNotFoundException(); File d = new File(getContext().getCacheDir(), "cam"); d.mkdirs(); return ParcelFileDescriptor.open(new File(d, s.get(1)), ParcelFileDescriptor.parseMode(mode)); }   // تطبيق الكاميرا بيكتب الصورة بإذن مؤقت
     if (!"r".equals(mode)) throw new FileNotFoundException(); return ParcelFileDescriptor.open(file(u), ParcelFileDescriptor.MODE_READ_ONLY); }

@@ -23,24 +23,26 @@ public class Update extends JobService {
   static volatile boolean touched, ready; static int front; static long last;
   static SharedPreferences dev(Context c) { return c.getSharedPreferences("dev", 0); }
   static boolean auto(Context c) { return dev(c).getBoolean("autoupd", true); }
-  static boolean can(Context c, JSONObject m) { return auto(c) && c.getPackageManager().canRequestPackageInstalls() && dev(c).getInt("try" + m.optInt("code"), 0) < 3; }   // 3 محاولات فاشلة ⇒ يرجع يسأل
+  /** (0.1.10) OPPO/realme/OnePlus بيعلّقوا التثبيت الصامت من غير رد ⇒ أي تثبيت بعده بيقف لحد إعادة التشغيل. هناك بنسأل ونفتح شاشة التثبيت العادية. وأي موبايل تاني محاولته الصامتة ما ردّتش (qpend) ⇒ نفس المعاملة */
+  static boolean silent(Context c) { SharedPreferences d = dev(c); if (!busy && d.getInt("qpend", 0) == BuildConfig.VERSION_CODE) d.edit().putBoolean("nosilent", true).remove("qpend").commit(); return !d.getBoolean("nosilent", false) && !(Build.MANUFACTURER + " " + Build.BRAND).toLowerCase(java.util.Locale.ROOT).matches(".*(oppo|realme|oneplus).*"); }
+  static boolean can(Context c, JSONObject m) { return silent(c) && auto(c) && c.getPackageManager().canRequestPackageInstalls() && dev(c).getInt("try" + m.optInt("code"), 0) < 3; }   // 3 محاولات فاشلة ⇒ يرجع يسأل
   static void tried(Context c, JSONObject m) { String k = "try" + m.optInt("code"); dev(c).edit().putInt(k, dev(c).getInt(k, 0) + 1).commit(); }
   static File file(Context c) { return new File(c.getCacheDir(), "update.apk"); }
   static void check(Activity a) {
-    if (ready) { put(a); return; } if (avail != null && !can(a, avail)) { ask(a); return; }
+    if (viewing > 0) return; if (ready && avail != null && can(a, avail)) { put(a); return; } if (avail != null && !can(a, avail)) { ask(a); return; }
     long now = SystemClock.elapsedRealtime(); if (last > 0 && now - last < 900_000L) return; last = now;
     new Thread(() -> { JSONObject m = fetch(); if (m == null) { last = 0; return; } if (m.length() == 0) return; avail = m; if (can(a, m)) { if (pull(a.getApplicationContext(), m, null)) UI.post(() -> put(a)); } else { note(a, m); UI.post(() -> ask(a)); } }).start();
   }
   /** التثبيت لو الوقت مناسب (على الخيط الرئيسي) */
   static void put(Context c) { put(c, false); }
   static void put(Context c, boolean now) {
-    JSONObject m = avail; Log.i("SMPhone", "upd put r=" + ready + " b=" + busy + " f=" + front + " t=" + touched); if (!ready || busy || m == null || !can(c, m) || Job.running() || MzKeep.up) return;
+    JSONObject m = avail; Log.i("SMPhone", "upd put r=" + ready + " b=" + busy + " f=" + front + " t=" + touched); if (!ready || busy || manual || viewing > 0 || m == null || !can(c, m) || Job.running() || MzKeep.up) return;
     if (front > 0 && touched && !now) {   // (0.1.9) سؤال واضح بدل رسالة بتعدّي: يثبّت دلوقتي أو يستنى لما يسيب التطبيق
       if (!told) { told = true; if (c instanceof Activity && !((Activity) c).isFinishing()) Msg.show((Activity) c, "التحديث جاهز للتثبيت", "الإصدار " + m.optString("ver") + " نزل على موبايلك. التثبيت يستغرق لحظات ويغلق التطبيق — احفظ ما تعمل عليه أولاً.\nإذا اخترت «لاحقاً» يُثبَّت تلقائياً بعد أن تترك التطبيق 10 دقائق.", null, "تثبيت الآن", "لاحقاً", false, (y, x) -> { if (y) put(c, true); });
         else toast(c, "نزل تحديث التطبيق وسيُثبَّت تلقائياً بعد أن تنتهي وتخرج"); }
       return;
     }
-    if (front > 0) toast(c, "جارٍ تثبيت تحديث التطبيق — افتحه من جديد بعد لحظات"); busy = true; tried(c, m); dev(c).edit().putBoolean("autodone", true).commit(); Context x = c.getApplicationContext();
+    if (front > 0) toast(c, "جارٍ تثبيت تحديث التطبيق — افتحه من جديد بعد لحظات"); busy = true; tried(c, m); dev(c).edit().putBoolean("autodone", true).putInt("qpend", BuildConfig.VERSION_CODE).commit(); Context x = c.getApplicationContext();
     new Thread(() -> { try { install(x, true); UI.postDelayed(() -> busy = false, 120_000L); } catch (Exception e) { Log.w("SMPhone", "upd " + e); busy = false; } }).start();   // التثبيت شغال ⇒ محاولة تانية ما تلغيهوش
   }
   static boolean told; static long gone;
@@ -94,9 +96,26 @@ public class Update extends JobService {
     if (busy) { toast(a, "التحديث قيد التنزيل بالفعل"); return; } JSONObject m = avail; Context c = a.getApplicationContext();
     manual = true; Msg.Bar d = Msg.bar(a, "جارٍ تنزيل التحديث…"); bar = d;   // تنزيل تلقائي شغال من قبل ⇒ نسبته بتظهر هنا بدل ما تقف على صفر
     new Thread(() -> {
-      String err = null; try { if (!pull(c, m, d)) err = "sha".equals(why) ? "ملف التحديث غير سليم — أعد المحاولة" : "تعذّر تنزيل التحديث — تأكد من الإنترنت وأعد المحاولة"; else { waiting = true; install(c, false); UI.postDelayed(() -> { if (waiting) fail(c, "لم يرد مثبّت أندرويد على طلب التحديث"); }, 60_000L); } } catch (Exception e) { Log.w("SMPhone", "upd " + e); err = "تعذّر تثبيت التحديث — أعد المحاولة"; }
+      String err = null; try { if (!pull(c, m, d)) err = "sha".equals(why) ? "ملف التحديث غير سليم — أعد المحاولة" : "تعذّر تنزيل التحديث — تأكد من الإنترنت وأعد المحاولة"; else UI.post(() -> open(a)); } catch (Exception e) { Log.w("SMPhone", "upd " + e); err = "تعذّر تثبيت التحديث — أعد المحاولة"; }
       String e1 = err; bar = null; UI.post(() -> { d.close(); if (e1 != null) fail(c, e1); });
     }).start();
+  }
+  /** (0.1.10) نفس طريق فتح الملف من المتصفح: شاشة تثبيت أندرويد العادية. مفيش شاشة ⇒ الطريقة القديمة */
+  static long viewing;
+  static void open(Activity a) {
+    Context c = a.getApplicationContext(); PackageInstaller pi = c.getPackageManager().getPackageInstaller(); for (PackageInstaller.SessionInfo z : pi.getMySessions()) try { pi.abandonSession(z.getSessionId()); } catch (Exception e) { /* */ }
+    try {
+      Uri u = new Uri.Builder().scheme("content").authority(Out.AUTH).appendPath("apk").appendPath("SmartManager.apk").build();
+      a.startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(u, "application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)); viewing = SystemClock.elapsedRealtime(); Log.i("SMPhone", "upd view");
+    } catch (RuntimeException e) {
+      Log.w("SMPhone", "upd view " + e); waiting = true; UI.postDelayed(() -> { if (waiting) fail(c, "لم يرد مثبّت أندرويد على طلب التحديث"); }, 60_000L);
+      new Thread(() -> { try { install(c, false); } catch (Exception x) { UI.post(() -> fail(c, "تعذّر تثبيت التحديث — أعد المحاولة")); } }).start();
+    }
+  }
+  /** رجع من شاشة التثبيت والتطبيق لسه نفس الإصدار (لو اتثبّت كانت العملية اتقفلت) */
+  static void back(Activity a) {
+    if (viewing == 0 || SystemClock.elapsedRealtime() - viewing < 1200) return; Context c = a.getApplicationContext();
+    UI.postDelayed(() -> { if (viewing == 0 || front == 0) return; viewing = 0; fail(c, "لم يكتمل التثبيت. إذا توقفت شاشة «جارٍ التثبيت» فأعد تشغيل الموبايل ثم حاول مرة أخرى"); }, 2500);
   }
   static volatile String why = "";
   static String sha(File f) throws Exception { MessageDigest h = MessageDigest.getInstance("SHA-256"); byte[] b = new byte[131072]; try (InputStream i = new FileInputStream(f)) { for (int n; (n = i.read(b)) > 0; ) h.update(b, 0, n); } StringBuilder x = new StringBuilder(); for (byte y : h.digest()) x.append(String.format(java.util.Locale.ROOT, "%02x", y)); return x.toString(); }
@@ -122,7 +141,7 @@ public class Update extends JobService {
   /** رد مثبّت أندرويد: محتاج ضغطة «تثبيت» من المستخدم، أو فشل بسببه */
   public static class Result extends BroadcastReceiver { @Override public void onReceive(Context c, Intent i) { status(c, i); } }   // مش مفتوح لأي تطبيق تاني (exported=false)
   static void status(Context a, Intent i) {
-    int s = i.getIntExtra(PackageInstaller.EXTRA_STATUS, -99); busy = false; waiting = false; Log.i("SMPhone", "upd st " + s);
+    int s = i.getIntExtra(PackageInstaller.EXTRA_STATUS, -99); busy = false; waiting = false; dev(a).edit().remove("qpend").apply(); Log.i("SMPhone", "upd st " + s);
     if (s == PackageInstaller.STATUS_PENDING_USER_ACTION) { Intent k = i.getParcelableExtra(Intent.EXTRA_INTENT); if (k != null && front > 0) try { Activity t = top == null ? null : top.get(); if (t != null && !t.isFinishing()) t.startActivity(k); else a.startActivity(k.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (RuntimeException e) { fail(a, "تعذّر فتح شاشة التثبيت (" + e.getClass().getSimpleName() + ")"); } else if (avail != null) note(a, avail); }   // موبايل قديم أو أندرويد طلب موافقة والتطبيق مقفول ⇒ إشعار
     else if (s != PackageInstaller.STATUS_SUCCESS) { asked = 0; if (s != -99 && (manual || s != PackageInstaller.STATUS_FAILURE_ABORTED)) fail(a, s == PackageInstaller.STATUS_FAILURE_ABORTED ? "أُلغي التثبيت أو منعه الموبايل" : s == PackageInstaller.STATUS_FAILURE_CONFLICT || s == PackageInstaller.STATUS_FAILURE_INCOMPATIBLE ? "النسخة الجديدة بتوقيع مختلف — احذف التطبيق وثبّته من صفحة التحميل" : "لم يكتمل تثبيت التحديث (" + s + ")"); }
   }

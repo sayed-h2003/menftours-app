@@ -6,6 +6,6 @@ public class App extends android.app.Application {
   /** التطبيق قدام المستخدم ولا في الخلفية (للتحديث التلقائي) */
   void watch() { registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks() {
     @Override public void onActivityStarted(android.app.Activity a) { Update.top = new java.lang.ref.WeakReference<>(a); Update.seen(true, a.getApplicationContext()); } @Override public void onActivityStopped(android.app.Activity a) { Update.seen(false, a.getApplicationContext()); }
-    @Override public void onActivityCreated(android.app.Activity a, android.os.Bundle b) { } @Override public void onActivityResumed(android.app.Activity a) { } @Override public void onActivityPaused(android.app.Activity a) { } @Override public void onActivitySaveInstanceState(android.app.Activity a, android.os.Bundle b) { } @Override public void onActivityDestroyed(android.app.Activity a) { }
+    @Override public void onActivityCreated(android.app.Activity a, android.os.Bundle b) { } @Override public void onActivityResumed(android.app.Activity a) { Update.back(a); } @Override public void onActivityPaused(android.app.Activity a) { } @Override public void onActivitySaveInstanceState(android.app.Activity a, android.os.Bundle b) { } @Override public void onActivityDestroyed(android.app.Activity a) { }
   }); }
 }
