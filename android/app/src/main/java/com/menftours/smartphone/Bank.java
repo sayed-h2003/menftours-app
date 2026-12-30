@@ -27,11 +27,12 @@ public class Bank extends Activity {
 
   private void draw() {
     int p = (int) (18 * d); LinearLayout l = new LinearLayout(this); l.setOrientation(LinearLayout.VERTICAL); l.setLayoutDirection(View.LAYOUT_DIRECTION_RTL); l.setBackgroundColor(0xffffffff); l.setPadding(p, p, p, p);
-    text(l, "🏦 دخول البنك", 21, 0xff1e3d59, true); text(l, all.isEmpty() ? "أضف بيانات كل شركة مرة واحدة. تُحفظ مشفّرة على هذا الموبايل فقط." : "اختر الشركة، ثم المس خانة اسم المستخدم في تطبيق البنك واضغط «املأ البيانات».", 14, 0xff475569, false);
+    text(l, "🏦 دخول البنك", 21, 0xff1e3d59, true); text(l, all.isEmpty() ? "أضف بيانات كل شركة مرة واحدة. تُحفظ مشفّرة على هذا الموبايل فقط." : Bl.auto(this) ? "اختر الشركة، ثم المس خانة اسم المستخدم في تطبيق البنك: تُكتب البيانات ويتم الدخول تلقائياً." : "اختر الشركة، ثم المس خانة اسم المستخدم في تطبيق البنك واضغط «املأ البيانات».", 14, 0xff475569, false);
     for (Bl.One o : all) { LinearLayout r = new LinearLayout(this); r.addView(btn(o.n, () -> choose(o)), new LinearLayout.LayoutParams(0, -2, 1)); Button e = btn("تعديل", () -> edit(o)); e.setContentDescription("تعديل " + o.n); r.addView(e, new LinearLayout.LayoutParams(-2, -2)); l.addView(r); }
     {
       l.addView(btn("➕ إضافة شركة", () -> edit(null))); text(l, "الإعداد", 16, 0xff1e3d59, true); String a = Bl.app(this); l.addView(btn("تطبيق البنك: " + (a.isEmpty() ? "لم يُحدَّد" : name(a)), () -> apps(null)));
 boolean on = enabled(); l.addView(btn(on ? "✅ كيبورد دخول البنك مفعّل" : "تفعيل كيبورد دخول البنك", this::enable)); text(l, "يعمل في تطبيق البنك فقط، ويرجع الكيبورد العادي وحده بعد كتابة كلمة المرور. الملء التلقائي في باقي التطبيقات لا يتغيّر.", 12.5f, 0xff475569, false);
+      boolean au = Bl.auto(this); l.addView(btn("الدخول التلقائي بعد اختيار الشركة: " + (au ? "✅ مفعّل" : "متوقف"), () -> { Bl.p(this).edit().putBoolean("auto", !au).commit(); draw(); })); text(l, "محاولة دخول واحدة فقط لكل اختيار، بدون إعادة. إذا بدأت بخانة كلمة المرور تُكتب فقط، وتضغط «دخول» بنفسك بعد التأكد من اسم المستخدم.", 12.5f, 0xff475569, false);
       l.addView(btn("اختصار على الشاشة الرئيسية", this::pin));
     }
     ScrollView s = new ScrollView(this); s.setFillViewport(true); s.addView(l); setContentView(s);
@@ -51,7 +52,7 @@ boolean on = enabled(); l.addView(btn(on ? "✅ كيبورد دخول البنك
   }
   private void launch(Bl.One o) {
     String a = Bl.app(this); Intent i = getPackageManager().getLaunchIntentForPackage(a); if (i == null || !Bl.ours(this, a)) { Msg.show(this, "تطبيق البنك تغيّر", "التطبيق المختار غير موجود أو توقيعه مختلف. حدّده مرة أخرى بعد التأكد أنه من متجر Google Play.", null, "تحديد التطبيق", "إلغاء", true, (y, x) -> { if (y) apps(() -> choose(o)); }); return; }
-    Bl.pick(o); startActivity(i); finish();
+    Bl.pick(o, Bl.auto(this)); startActivity(i); finish();
   }
   /** تطبيقات الموبايل، واللي شكلها بنك مصر الأول */
   private void apps(Runnable then) {

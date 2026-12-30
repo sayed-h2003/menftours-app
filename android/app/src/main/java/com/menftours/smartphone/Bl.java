@@ -10,7 +10,12 @@ final class Bl {
   static final class One { String n, u, p; One(String n, String u, String p) { this.n = n; this.u = u; this.p = p; } }
   /** الشركة اللي المستخدم اختارها دلوقتي (في الذاكرة بس، 3 دقايق) */
   private static One pick; private static long until;
-  static synchronized void pick(One o) { pick = o; until = SystemClock.elapsedRealtime() + LIVE; }
+  static synchronized void pick(One o) { pick = o; grant = false; until = SystemClock.elapsedRealtime() + LIVE; }
+  /** (0.1.12) تصريح دخول تلقائي لمرة واحدة، بيتحرق أول ما يتاخد: اختيار شركة واحد = محاولة دخول واحدة بالكتير */
+  private static boolean grant;
+  static synchronized void pick(One o, boolean auto) { pick(o); grant = auto; }
+  static synchronized One grant() { One o = grant ? pick() : null; grant = false; return o; }
+  static boolean auto(Context c) { return p(c).getBoolean("auto", true); }
   static synchronized One pick() { if (pick != null && SystemClock.elapsedRealtime() > until) pick = null; return pick; }
 
   static SharedPreferences p(Context c) { return c.getSharedPreferences("bl", Context.MODE_PRIVATE); }
