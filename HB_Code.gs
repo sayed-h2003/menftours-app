@@ -8942,7 +8942,9 @@ function tgParseBookingDates_(text) {
   if (!m) return { checkIn: '', checkOut: '' };
   return { checkIn: tgParseAnyDate_(m[1], refYear), checkOut: tgParseAnyDate_(m[2], refYear) };
 }
+var HB_CONF_WEB_ = false;   // (V5.012) قراءة من الواجهة: أسماء الفنادق المسجّلة بتتطابق في الشاشة، فمفيش فتح شيت
 function tgGuessHotel_(text) {
+  if (HB_CONF_WEB_) return '';
   var names = {};
   getSourceRowsCached_().forEach(function (fr) { var h = (fr[4] || '').toString().trim(); if (h) names[h] = true; });
   var norm = normalizeName_(text).toLowerCase();
@@ -10051,6 +10053,21 @@ function tgGeminiNormalizeMulti_(obj) {
     if (!d.hotelRef && resNo) d.hotelRef = resNo;
     return d;
   });
+}
+// 🏨 (V5.012) قراءة تأكيد فندق من البرنامج/التطبيق (مشاركة/لصق/اختيار ملف) بنفس قارئ البوت ⇒ {success, engine, list}. قراءة بس: مفيش أي كتابة.
+// base64 = الملف (Gemini) · text = نص الملف لو معروف (احتياطي بالقواعد لو الذكاء الاصطناعي ما ردش)
+function hbConfExtract(authToken, base64, mimeType, text) {
+  var s = requireAuth_(authToken);
+  if (!['admin', 'hotels.view', 'hb_bookings.add', 'hb_bookings.edit'].some(function (p) { return _sessionHasPerm_(s, p); })) throw new Error('لا تملك صلاحية تسجيل الحجوزات');
+  var mt = String(mimeType || '').toLowerCase(), b64 = String(base64 || '').replace(/^data:[^,]*,/, ''), list = [], tx = String(text || '').slice(0, 60000);
+  if (b64) {
+    if (!/^(image\/(jpeg|png|webp)|application\/pdf)$/.test(mt)) return { success: false, error: 'الملف يجب أن يكون صورة أو PDF' };
+    if (b64.length > 14000000) return { success: false, error: 'الملف كبير (الحد الأقصى 10 ميجا)' };
+    try { list = tgGeminiResultAsArray_(tgGeminiExtract_(Utilities.newBlob(Utilities.base64Decode(b64), mt, 'confirmation'))); } catch (e) { Logger.log('hbConfExtract: ' + e.message); }
+    list = list.filter(function (d) { return d && (d.checkIn || d.hotelRef || d.hotel); }); if (list.length) return { success: true, engine: 'ai', list: list.slice(0, 40) };
+  }
+  if (tx.replace(/\s/g, '').length >= 12) { var d; HB_CONF_WEB_ = true; try { d = tgConfExtract_(tx); } finally { HB_CONF_WEB_ = false; } if (d && (d.checkIn || d.hotelRef)) return { success: true, engine: 'text', list: [d] }; }
+  return { success: false, error: 'تعذّرت قراءة بيانات الحجز من الملف' };
 }
 // اختبار مفتاح Gemini بنداء نصّي خفيف — يكشف الخطأ الفعلي (مفتاح غير صالح/نموذج غير موجود/تجاوز حد)
 function tgGeminiPing_(key) {

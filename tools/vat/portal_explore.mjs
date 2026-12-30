@@ -149,6 +149,22 @@ async function wsMorePages() {
     const nw = (it || []).filter((x) => claimNo(x) && !have.has(claimNo(x))); if (!nw.length) break; for (const x of nw) { have.add(claimNo(x)); G0.it.push(x); } O.pages++; }
   await wsAllTypes(O, G0, have).catch((e) => { O.err = safeErr(e); }); O.n = G0.it.length; return O;
 }
+// (V5.015 · طلب المالك 30/12) مين سدّد على الإقرار؟ قايمتين المنصة نفسها «إخطارات السداد» و«طلبات السداد» — GET للقايمة بس (نفس هيدر الدخول) · رقم الممول: self لو الشركة نفسها، غير كده آخر 4 والاسم
+export function wsPayRow(x, rin) {
+  const q = (x && x.payment_request) || x || {}, c = q.company || {}, tx = String(c.tax_id || '').replace(/\D/g, ''), n = (v) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v)), d = (v) => String(v || '').slice(0, 10);
+  const o = { who: !tx ? 'na' : tx === rin ? 'self' : 'other', no: t4(x.receipt_number || ''), req: t4(q.request_number), cn: t4(q.payment_claim_number), at: d(x.create_at || x.created_at), amt: n(q.payment_claim_amount), tot: n(x.pg_payment_total_amount), type: mask(q.payment_tax_type).slice(0, 30), item: mask(q.payment_item).slice(0, 60), via: mask(q.payment_type).slice(0, 40), st: mask(q.request_state).slice(0, 30), pf: d(q.payment_tax_period_from), pt: d(q.payment_tax_period_to) };
+  if (o.who === 'other') { o.t4 = t4(tx); o.nm = mask(c.taxpayer_name || c.name).slice(0, 60); } return o;
+}
+async function wsPays() {
+  if (!WSPG) return null; const O = {}, base = new URL(WSPG.url); if (hostKind(page.url()) !== 'ws' || !(DRY ? /\/(payment|claims)\/?$/ : /\/payment\/?$/).test(base.pathname)) return { why: 'no-base' };
+  for (const k of ['payment-receipt', 'payment-request']) { const L = [], z = O[k] = { n: 0 };
+    for (let n = 1; n <= 10 && !timedOut && Date.now() - T0 < LIMIT - 45e3; n++) { const u = base.origin + base.pathname.replace(/\/(payment|claims)\/?$/, '/' + k) + '?page=' + n, r = await wsGetJ(u, WSPG.h); z.st = r.st; let j = null; try { j = JSON.parse(r.t); } catch { /* */ } const it = r.st === 200 && j ? wsItems(j) || [] : [];
+      if (n === 1 && it[0]) { z.keys = Object.keys(it[0]).slice(0, 40); const q = it[0].payment_request; if (q) z.rkeys = Object.keys(q).slice(0, 40); } L.push(...it); const lp = Number(j && j.meta && j.meta.last_page) || 1; if (n === 1) z.pages = lp; if (!it.length || n >= lp) break; }
+    z.n = L.length; z.list = L.slice(0, 200).map((x) => wsPayRow(x, WS_RIN)); }
+  return O;
+}
+const WSF = new Map();   // (V5.015) طلبات بيانات المنصة اللي فشلت من غير رد: المسار + كود الشبكة بس
+function onReqFail(rq) { try { if (hostKind(rq.url()) !== 'ws' || !/^(xhr|fetch)$/.test(rq.resourceType())) return; const k = rq.method() + ' ' + wsPath(new URL(rq.url()).pathname) + ' ' + String((rq.failure() || {}).errorText || '').replace(/[^\w:.-]/g, '').slice(0, 40); if (WSF.has(k) || WSF.size < 30) WSF.set(k, (WSF.get(k) || 0) + 1); } catch { /* */ } }
 async function onResponse(resp) {
   try {
     const rq = resp.request(), u = new URL(rq.url()), kind = hostKind(rq.url()); if (kind === 'other') return;
@@ -585,6 +601,12 @@ export function aggAlerts(rows) {
   const L = rows.map((a) => ({ date: odDate(pick(a, DK)), pri: mask(String(pick(a, PK))).slice(0, 20), type: mask(String(pick(a, TK))).slice(0, 30), title: mask(String(pick(a, ['Title', 'Subject', 'Description', 'Text', 'Message']))).slice(0, 80) })).sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   return { n: rows.length, by_priority: cnt(L, (x) => x.pri), by_type: cnt(L, (x) => x.type), latest: L.slice(0, 10) };
 }
+// (V5.015) دفتر حساب الممول (Invoices): المستحق بالموجب والسداد/الدائن بالسالب — التاريخ والمبلغ والبيان ونوع الضريبة. المصلحة ما بتكتبش هنا مين دفع
+export function aggLedger(rows, bal) {
+  const T = new Map((bal || []).map((b) => [String(b.ContractAccountID), mask(b.Description).slice(0, 40)])), num = (v) => { const n = Math.round(Number(v == null || v === '' ? 0 : v) * 100) / 100; return Number.isFinite(n) ? n : 0; };
+  const L = rows.map((x) => ({ at: odDate(x.InvoiceDate) || '', due: odDate(x.DueDate) || '', amt: num(x.AmountDue), paid: num(x.AmountPaid), rest: num(x.AmountRemaining), tax: T.get(String(x.ContractAccountID)) || '', txt: mask(x.InvoiceDescription).slice(0, 60) })).filter((x) => x.amt || x.paid || x.rest).sort((a, b) => b.at.localeCompare(a.at));
+  return { n: rows.length, nz: L.length, list: L.slice(0, 260) };
+}
 export function aggGeneric(rows) {
   const keys = colsOf(rows), out = { n: rows.length, by: {}, dates: {}, sums: {} };
   for (const k of keys) {
@@ -632,17 +654,20 @@ export function claimPrint(r) {
   if (/^[\w-]{4,40}$/.test(no)) o.cn = no; for (const [a, k] of [['pf', 'tax_period_from'], ['pt', 'tax_period_to']]) { const d = odDate(r[k]); if (d) o[a] = d; }
   for (const [a, k] of [['rt', 'registration_payment_type'], ['cur', 'claim_currency']]) { const v = mask(g(k) || (a === 'cur' ? g('currency') : '')).slice(0, 40); if (v) o[a] = v; } if (r.allow_partial_payment === true || Number(r.allow_partial_payment) === 1) o.pp = 1; return o;
 }
+// (V5.016) إخطار السداد جاي جوه المطالبة نفسها (payment_receipt) — نفس خانات wsPayRow · الشكل الحقيقي للمسددة لسه ما اتشافش ⇒ أسماء الخانات بتتسجل في claims.prk
+export const claimPr = (r) => { const q = r && r.payment_receipt, L = (Array.isArray(q) ? q : [q]).filter((x) => x && typeof x === 'object').slice(0, 6); return L.length ? { pr: L.map((x) => wsPayRow(x, WS_RIN)) } : {}; };
 export function wsClaims(rows) {
   const R0 = (rows || []).filter((r) => r && typeof r === 'object'); if (!R0.length) return { n: 0 };
   const f = R0[0], K = { no: kOf(f, /claim.?(no|num|id|ref)|demand.?(no|id)|^(no|number|ref|reference|claimNumber)$/i), type: kOf(f, /tax.?type|taxtype|revenue|^type(name|desc)?$|category|form/i),
     period: kOf(f, /period|month/i), status: kOf(f, /pay(ment)?.?status|status|state/i, /date/i), amount: kOf(f, /amount|amt|total|value|outstanding|remain|net/i, /paid|date|status/i), paid: kOf(f, /paid/i, /date|status|^is_/i), rest: kOf(f, /^due_?amount|^remain/i), item: kOf(f, /^payment_?item(_?name)?$/i), exp: kOf(f, /^is_?expired$/i),
     due: kOf(f, /due.?date|deadline|expir/i), date: kOf(f, /creat|issue|date/i, /due|expir|^can_/i) };
   const L = R0.map((r) => ({ no: K.no ? t4(r[K.no]) : '', type: K.type ? mask(String(r[K.type] == null ? '' : r[K.type])).slice(0, 40) : '', period: K.period ? (odDate(r[K.period]) || safeCode(r[K.period])) : '',
-    status: K.status ? mask(String(r[K.status] == null ? '' : r[K.status])).slice(0, 30) : '', amount: K.amount ? numOf(r[K.amount]) : null, paid: K.paid ? numOf(r[K.paid]) : null, due: K.due ? odDate(r[K.due]) : '', date: K.date ? odDate(r[K.date]) : '', ...claimPrint(r), ...(K.item && r[K.item] ? { item: mask(String(r[K.item])).slice(0, 60) } : {}), ...(K.exp && (r[K.exp] === true || r[K.exp] === 1) ? { exp: 1 } : {}) }))
+    status: K.status ? mask(String(r[K.status] == null ? '' : r[K.status])).slice(0, 30) : '', amount: K.amount ? numOf(r[K.amount]) : null, paid: K.paid ? numOf(r[K.paid]) : null, due: K.due ? odDate(r[K.due]) : '', date: K.date ? odDate(r[K.date]) : '', ...claimPrint(r), ...(K.item && r[K.item] ? { item: mask(String(r[K.item])).slice(0, 60) } : {}), ...(K.exp && (r[K.exp] === true || r[K.exp] === 1) ? { exp: 1 } : {}), ...claimPr(r) }))
     .map((x, i) => { const q = K.rest ? numOf(R0[i][K.rest]) : null; return q == null || x.amount == null || x.paid != null ? x : { ...x, paid: Math.round((x.amount - q) * 100) / 100 }; });   // (V4.978) المنصة الحقيقية: claim_amount/due_amount/is_paid ⇒ المسدد = المبلغ − المتبقي
   const sum = (k) => Math.round(L.reduce((s, x) => s + (Number(x[k]) || 0), 0) * 100) / 100;
   const unpaid = L.filter((x) => (x.paid != null && x.amount != null ? x.paid < x.amount : /غير|لم|unpaid|pending|open|مستحق/i.test(x.status))).length;
-  return { n: L.length, keys: K, by_status: cnt(L, (x) => x.status), by_type: cnt(L, (x) => x.type), sums: { amount: sum('amount'), paid: sum('paid') }, unpaid, list: L.sort((a, b) => ((b.paid != null && b.amount != null && b.paid < b.amount) - (a.paid != null && a.amount != null && a.paid < a.amount)) * (L.length > 200 ? 1 : 0) || (b.date || b.due || '').localeCompare(a.date || a.due || '')).slice(0, 200) };
+  const p1 = R0.map((r) => (Array.isArray(r.payment_receipt) ? r.payment_receipt[0] : r.payment_receipt)).find((x) => x && typeof x === 'object');
+  return { n: L.length, keys: K, ...(p1 ? { prk: Object.keys(p1).slice(0, 40) } : {}), by_status: cnt(L, (x) => x.status), by_type: cnt(L, (x) => x.type), sums: { amount: sum('amount'), paid: sum('paid') }, unpaid, list: L.sort((a, b) => ((b.paid != null && b.amount != null && b.paid < b.amount) - (a.paid != null && a.amount != null && a.paid < a.amount)) * (L.length > 200 ? 1 : 0) || (b.date || b.due || '').localeCompare(a.date || a.due || '')).slice(0, 200) };
 }
 export function wsSubs(rows) {
   const R0 = (rows || []).filter((r) => r && typeof r === 'object'); if (!R0.length) return { n: 0 }; const f = R0[0], today = cairoToday();
@@ -748,6 +773,9 @@ async function exploreWs(cred) {
     await waitFor(onWs, 30000); lap('login');
   } else if (first === 'app') { P.sso = 'carried'; P.login.st = 'sso'; } else { P.login.st = 'unknown'; P.diag = await pageMap(); W.at = wsHostOf(page.url()); log('ws: neither login nor app'); return P; }
   await wsSettle(); P.login.ms = Date.now() - T0 - P.t0;
+  // (V5.015 · 30/12) الصفحة فتحت وسيرفر بياناتها ما ردّش على ولا طلب ⇒ إعادة تحميل مرتين بفاصل، وبعدها نسجّل السبب بدل قراءة فاضية
+  if (!WSN.size) { W.api_try = []; for (const ms of [15000, 30000]) { if (WSN.size || timedOut || Date.now() - T0r > LIMIT - 3 * 60e3) break; await sleep(ms * MS); await page.reload({ waitUntil: 'domcontentloaded', timeout: 60000 }).catch(() => {}); await wsSettle(); await waitFor(async () => WSN.size > 0, 15000); W.api_try.push(WSN.size); }
+    W.fail = [...WSF.entries()].slice(0, 12).map(([k, n]) => k + ' ×' + n); if (!WSN.size) { W.api_down = true; log('ws: data API did not answer'); } }
   W.title = mask(await page.title().catch(() => '')).slice(0, 100);
   W.brand = (await page.evaluate(() => { const vis = (e) => !!(e.offsetWidth || e.offsetHeight); const o = [];
     for (const e of document.querySelectorAll('header h1, header h2, .navbar-brand, [class*="brand"], [class*="logo"], h1')) if (vis(e)) o.push(String(e.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 80));
@@ -797,13 +825,13 @@ async function exploreWs(cred) {
         if (!tx || tx.length > 45 || done.has(tx) || !/المطالبات|الالتزامات|رصيد|المدفوعات|حالة السداد|الاشتراكات|الإشعارات/.test(tx) || /^سداد|ادفع|سدد|إنشاء|انشاء|حذف|إلغاء|الغاء|إضافة|اضافة|تحت الحساب/.test(tx)) continue;
         done.add(tx); const b4 = page.url(); await el.click({ timeout: 4000 }).catch(() => {}); await sleep(500 * MS); await wsSettle(6000); P.pages.push(wsPageRec('co-tab', mask(tx), await pageMap()));
         if (hostKind(page.url()) !== 'ws') await page.goto(b4, { waitUntil: 'domcontentloaded', timeout: 45000 }).catch(() => {}); }
-      W.company_tabs = [...done].map(mask); W.claims_pages = await wsMorePages();
+      W.company_tabs = [...done].map(mask); W.claims_pages = await wsMorePages(); W.pays = await wsPays().catch((e) => ({ err: safeErr(e) }));
       if (company.href && page.url() !== company.href) { await page.goto(company.href, { waitUntil: 'domcontentloaded', timeout: 45000 }).catch(() => {}); await wsSettle(); }
       await tryHandoff('company'); await crawl(readable(M2.list), 'co-menu'); }
     catch (e) { W.company = { err: safeErr(e) }; }
   } else W.company = { none: true };
   if (!timedOut && HO.length < 3) { await page.goto(WS_URL, { waitUntil: 'domcontentloaded', timeout: 45000 }).catch(() => {}); await wsSettle(); await wsNotice(); await tryHandoff('dashboard'); }
-  lap('handoff'); if (!W.claims_pages && WSPG) W.claims_pages = await wsMorePages();
+  lap('handoff'); if (!W.claims_pages && WSPG) W.claims_pages = await wsMorePages(); if (!W.pays && WSPG) W.pays = await wsPays().catch((e) => ({ err: safeErr(e) }));
   const A = wsAgg([...WSJ.entries()]), A0 = wsAgg(pre); W.api = A.api.concat(A0.api.map((a) => ({ ...a, pre: true }))).slice(0, 60);
   W.agg = { ...A0.agg, ...A.agg }; if (coHow) for (const k of ['claims', 'payments', 'balance']) if (!A.agg[k] && coHow !== 'href') delete W.agg[k];   // (975) أرقام الشركة بس
   W.net = [...WSN.entries()].slice(0, 60).map(([k, n]) => k + (n > 1 ? ' ×' + n : '')); W.write_paths = [...new Set(R.blocked_writes.filter((b) => b.host === 'ws').map((b) => b.m + ' ' + b.p))].slice(0, 20);
@@ -853,6 +881,8 @@ async function deepRead(P, key, url) {
   if (ACC) specs.push(['obl_open', ACC + "FilingObligations?$expand=Period&$filter=FormBundleSubmitted%20eq%20''%20and%20ClearingReason%20eq%20''"], ['obl_all', ACC + 'FilingObligations?$expand=Period'],
     ['forms', ACC + 'FormBundles?$select=FormBundleID,FormBundleTypeID,PeriodID,StatusID,StatusText,ReceiptDate'], ['alerts', ACC + 'AccountAlerts'], ['balances', ACC + 'ContractAccounts?$expand=ContractAccountBalance'],
     ['acct_balance', ACC + 'AccountBalance'], ['payments', ACC + 'PaymentDocuments?$top=100'], ['corresp', ACC + 'Correspondences?$top=200']);
+  if (ACC && key === 'site') { specs.push(['invoices', ACC + 'Invoices']);   // (V5.015) هل تفاصيل السداد متاحة تحت مفتاح الحساب؟
+    try { const md = await pageGet(ERP + '$metadata', 'application/xml'); const m = /<EntityType[^>]*Name="Account"[\s\S]*?<\/EntityType>/.exec(md.t || ''); if (m) D.nav = [...m[0].matchAll(/NavigationProperty[^>]*?Name="([A-Za-z]+)"/g)].map((x) => x[1]).slice(0, 60); D.ents = [...String(md.t || '').matchAll(/<EntityType[^>]*Name="([A-Za-z_]*(?:Pay|Invoice|Clear|Item|Fact|Balance|Transact)[A-Za-z_]*)"[\s\S]*?<\/EntityType>/g)].slice(0, 20).map((x) => [x[1], [...x[0].matchAll(/<Property[^>]*?Name="([A-Za-z0-9_]+)"/g)].map((y) => y[1]).slice(0, 40)]); } catch { /* */ } }
   if (key === 'site') specs.push(['trm', OD + 'ZGW_SEARCHHELPS_MCF_SRV/TRMNotificationSet?$top=200'], ['decl', OD + 'ZGW_SUBSCRIPTION_SPRINT3_SRV/ZAPI_GetDeclarationsSet?$top=50']);
   // نداءات الواجهة نفسها (بالفلاتر/المفاتيح اللي بعتتها) — من غير الـFunction Imports — مؤشرات المرتبات (ZPYC_TAXPAYER_KPI_SRV) من هنا لو الرئيسية طلبتها
   const ent = (u) => { try { return decodeURIComponent(new URL(u).pathname).replace(/^.*\/sap\/opu\/odata\/[^/]+\/[^/]+\//i, '').replace(/\('[^']*'\)|\([^)]*\)/g, '').replace(/\/\$count$/, ''); } catch { return ''; } };
@@ -865,7 +895,7 @@ async function deepRead(P, key, url) {
   }
   if (key === 'pay' && !kpi) specs.push(['kpi:KPISet', OD + 'ZPYC_TAXPAYER_KPI_SRV/KPISet']);
   const rows = {}, at0 = new Date().toISOString();   // (903) وقت اللقطة = قبل أول طلب، مش وقت الحفظ
-  for (const [name, u] of specs) { if (timedOut || Date.now() - T0 > LIMIT - 45e3) { D.sets[name] = { why: 'skipped' }; continue; } const pg = /^(forms|obl_)/.test(name); let r = await readSet(u, pg); if (pg && (r.rec.st === 0 || r.rec.st >= 500)) { await sleep(2000 * MS); r = await readSet(u, pg); } D.sets[name] = r.rec; rows[name] = r.rows; }
+  for (const [name, u] of specs) { if (timedOut || Date.now() - T0 > LIMIT - 45e3) { D.sets[name] = { why: 'skipped' }; continue; } const pg = /^(forms|obl_|invoices)/.test(name); let r = await readSet(u, pg); if (pg && (r.rec.st === 0 || r.rec.st >= 500)) { await sleep(2000 * MS); r = await readSet(u, pg); } D.sets[name] = r.rec; rows[name] = r.rows; }
   { const sn = siteSnap(rows.forms, rows.obl_all, rows.obl_open, D.sets, at0); if (sn) TXSITE[key] = sn; }   // (903)
   // التجميعات
   if (rows.obl_all || rows.obl_open) D.agg.obligations = aggObligations(rows.obl_all || [], rows.obl_open || []);
@@ -875,6 +905,7 @@ async function deepRead(P, key, url) {
   if (rows.balances && rows.balances.length) D.agg.balances = aggBalances(rows.balances, rows.acct_balance);
   if (rows.alerts && rows.alerts.length) D.agg.alerts = aggAlerts(rows.alerts);
   if (rows.trm && rows.trm.length) D.agg.trm = aggAlerts(rows.trm);
+  if (rows.invoices && rows.invoices.length) D.agg.ledger = aggLedger(rows.invoices, rows.balances);
   if (rows.payments && rows.payments.length) D.agg.payments = aggGeneric(rows.payments);
   if (rows.corresp && rows.corresp.length) D.agg.corresp = { ...aggGeneric(rows.corresp), latest: aggAlerts(rows.corresp).latest.map((x) => ({ date: x.date, type: x.type, title: x.title })).slice(0, 10) };
   const K = Object.keys(rows).filter((k) => /^kpi:/.test(k) && rows[k].length);
@@ -1059,14 +1090,14 @@ export async function runExplore({ chromium, user, pw, log: lg, opts = {} } = {}
   if (lg) log = lg; R = newR(); T0r = Date.now(); addSecret(user); addSecret(pw);
   TXSITE = {}; PAYROWS = new Map(); FILED_ROWS = opts.filedRows !== false; FILED_PDF = opts.filedPdf !== false; DO_PAY = opts.payroll !== false; PAY_LOGIN = opts.payrollLogin !== false; DO_ROWS = !!opts.rows; SHOTS = false; LIMIT = (Number(opts.minutes) || 8) * 60e3;
   DEEP = !!opts.deep; CATALOG = opts.catalog !== undefined ? !!opts.catalog : !DEEP; CAP = { site: new Map(), pay: new Map() };
-  DO_WS = opts.ws !== false && !!WS_URL; HOSTS.ws = wsHostsFor(opts.wsHosts); WSJ.clear(); WSN.clear(); WSPG = null; WSH = null; WS_RIN = String(opts.rin || '').replace(/\D/g, ''); if (WS_RIN.length >= 6) addSecret(WS_RIN); else WS_RIN = '';   // (964) بوابة الممول
+  DO_WS = opts.ws !== false && !!WS_URL; HOSTS.ws = wsHostsFor(opts.wsHosts); WSJ.clear(); WSN.clear(); WSF.clear(); WSPG = null; WSH = null; WS_RIN = String(opts.rin || '').replace(/\D/g, ''); if (WS_RIN.length >= 6) addSecret(WS_RIN); else WS_RIN = '';   // (964) بوابة الممول
   PF = parsePayform(opts.payform); PROBE = !!(PF && opts.payprobe); PFV = opts.payvalidate !== false; PFW.length = 0; for (const k of Object.keys(PFR)) delete PFR[k];
   timedOut = false; const wd = setTimeout(() => { timedOut = true; log('timeout'); }, LIMIT);
   try {
     ctx = await G.launchCtx(chromium, { dry: DRY, extraHosts: [...HOSTS.pay, ...HOSTS.ws] });
     ctx.setDefaultTimeout(30000);
     await G.hardenCtx(ctx, { onWs: () => bump(R.thirdparty, ':ws') });
-    await ctx.route('**/*', guardRoute); ctx.on('response', onResponse);
+    await ctx.route('**/*', guardRoute); ctx.on('response', onResponse); ctx.on('requestfailed', onReqFail);
     for (const p0 of ctx.pages()) await p0.close().catch(() => {});
     page = await ctx.newPage(); page.on('dialog', (d) => d.dismiss().catch(() => {}));
     const cred = { user, pw };
@@ -1153,14 +1184,14 @@ async function filedCsv(f, ERP) {
 }
 export async function runDocs({ chromium, user, pw, log: lg, opts = {} } = {}) {
   if (lg) log = lg; R = newR(); T0r = Date.now(); addSecret(user); addSecret(pw); SHOTS = false; DEEP = false; CATALOG = false; PF = null; LIMIT = (Number(opts.minutes) || 8) * 60e3; CAP = { site: new Map(), pay: new Map() };
-  HOSTS.ws = wsHostsFor(opts.wsHosts); WSJ.clear(); WSN.clear(); WSPG = null; WSH = null; WS_RIN = String(opts.rin || '').replace(/\D/g, ''); if (WS_RIN.length >= 6) addSecret(WS_RIN); else WS_RIN = '';
+  HOSTS.ws = wsHostsFor(opts.wsHosts); WSJ.clear(); WSN.clear(); WSF.clear(); WSPG = null; WSH = null; WS_RIN = String(opts.rin || '').replace(/\D/g, ''); if (WS_RIN.length >= 6) addSecret(WS_RIN); else WS_RIN = '';
   const claims = (opts.claims || []).map(String).filter((x) => /^[\w-]{4,40}$/.test(x)).slice(0, 12), filed = (opts.filed || []).slice(0, 12), out = { docs: [], login: {}, tm: {} };
   const push = async (d) => { out.docs.push(d); if (d.ok && opts.onDoc) await opts.onDoc(d).catch((e) => { d.ok = false; d.why = 'store'; d.code = safeErr(e).slice(0, 40); }); };   // (903) كل ملف بيتحفظ أول ما يجهز — مهلة/عطل بعده ما يضيّعوش
   let tq = Date.now(); const lap = (k) => { const n = Date.now(); out.tm[k] = n - tq; tq = n; };
   DOCS = { nos: claims, rew: null, page: '' }; timedOut = false; const wd = setTimeout(() => { timedOut = true; log('timeout'); }, LIMIT);
   try {
     ctx = await G.launchCtx(chromium, { dry: DRY, extraHosts: [...HOSTS.pay, ...HOSTS.ws] }); ctx.setDefaultTimeout(30000);
-    await G.hardenCtx(ctx, { onWs: () => bump(R.thirdparty, ':ws') }); await ctx.addInitScript(PDF_HOOK); await ctx.addInitScript(CSV_HOOK); await ctx.route('**/*', guardRoute); ctx.on('response', onResponse);
+    await G.hardenCtx(ctx, { onWs: () => bump(R.thirdparty, ':ws') }); await ctx.addInitScript(PDF_HOOK); await ctx.addInitScript(CSV_HOOK); await ctx.route('**/*', guardRoute); ctx.on('response', onResponse); ctx.on('requestfailed', onReqFail);
     for (const p0 of ctx.pages()) await p0.close().catch(() => {}); page = await ctx.newPage(); page.on('dialog', (d) => d.dismiss().catch(() => {}));
     const onApp0 = async (k) => hostKind(page.url()) === k && !/^\/sap\/saml2\//.test(new URL(page.url()).pathname) && !(await firstVisible(PW_SELS));
     await page.goto(SITE_URL, { waitUntil: 'domcontentloaded', timeout: 60000 }).catch(() => {});
@@ -1204,7 +1235,7 @@ async function main() {
     ctx = await G.launchCtx(chromium, { dry: DRY, extraHosts: [...HOSTS.pay, ...HOSTS.ws] });
     ctx.setDefaultTimeout(30000);
     await G.hardenCtx(ctx, { onWs: () => bump(R.thirdparty, ':ws') });
-    await ctx.route('**/*', guardRoute); ctx.on('response', onResponse);
+    await ctx.route('**/*', guardRoute); ctx.on('response', onResponse); ctx.on('requestfailed', onReqFail);
     for (const p0 of ctx.pages()) await p0.close().catch(() => {});
     page = await ctx.newPage(); page.on('dialog', (d) => d.dismiss().catch(() => {}));
     const cred = { user, pw };

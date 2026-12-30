@@ -168,5 +168,8 @@ bash mirror/tests/linux_setup.sh       # Postgres من apt + PostgREST (ملف �
 - **المسارات:** `/_mirror/admin/ops/{state,settings,secrets,runtime/install,run,backup/now,bridge/install,bridge/remove}` (مدير + CSRF). الواجهة: قسم «⚙️ عامل العمليات» في بطاقة «🖥️ نسخة الجهاز» (`opsw*_` في index_web.html، إيقاف `localStorage.v963_off_opsw`).
 - **الاختبار:** `OpsTests.cs` (14: الشروط بالترتيب · take⇒run⇒beat⇒done · فشل/رفض من غير أسرار · نوع مش مفتوح ⇒ رفض · off/auth ⇒ تراجع · بيئة المشغّل · الأسرار · التشفير/التدوير/التشغيل · بيئة التشغيل بالبصمات · الجسر · selftest · دخان لينكس بـnode الحقيقي) + `AdminTests.OpsRoutes…` · `tools/opsw/runner_test.mjs` (مشغّل على البنك الوهمي: استكشاف كامل، crash ⇒ finish، حلقة 12/10، تحويل جاف إجباري) · `tools/ops858_pg/run.sh` (36 ✔ ×2).
 
+## موقع الضرائب من الجهاز (0.4.9 · ملف 942)
+- `EtaRelay.cs`: الجهاز المنفّذ بياخد طلبات HTTP لـ`*.eta.gov.eg` من `eta_rel` ويبعتها ويرجّع الرد لدالة `einv` (`supabase/functions/einv/relay.ts`)؛ المنطق كله لسه في الدالة. إيقاف: `p2.eta_relay=false` أو `EtaRelay=false` في `mirror.json`. الاختبار: `EtaRelayTests.cs` + `tools/etarel/test.mjs`.
+
 ## البناء من الريبو العام
 `docs/MIRROR_BUILD_PUBLIC.md` + `tools/pub/mirror_build_copy.sh`. دورة الرفع: `tools/offw_pg/cycle.sh`.

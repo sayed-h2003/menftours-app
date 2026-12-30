@@ -54,13 +54,14 @@ public sealed class Gateway : IAsyncDisposable
 
     /// <summary>المفتاح العام المحلي للصفحة (الواجهة محتاجة قيمة) — لوحده ما بيفتحش غير دوال PreLogin.</summary>
     public static string AnonKey(LocalSecrets sec) => LocalJwt.Sign(sec.JwtSecret, "anon", TimeSpan.FromDays(3650));
-    readonly Offw? _offw; readonly AdminApi _admin; readonly Emergency? _em; readonly LocalRender _render; readonly RenderWorker _rw; readonly OpsWorker _ops; readonly FileMirror _files; readonly FilesHttp _fh;
+    readonly Offw? _offw; readonly AdminApi _admin; readonly Emergency? _em; readonly LocalRender _render; readonly RenderWorker _rw; readonly OpsWorker _ops; readonly EtaRelay _eta; readonly FileMirror _files; readonly FilesHttp _fh;
     public Gateway(MirrorConfig cfg, LocalSecrets sec, Func<GatewayState> state, Action<string> log, Offw? offw = null, IMirrorHost? host = null, Func<string, Task<bool?>>? dbAdmin = null, Emergency? em = null, HttpMessageHandler? renderHandler = null, ISecretProtector? opsProtector = null, IJobRunner? opsRunner = null, OpsRuntime? opsRuntime = null, HttpMessageHandler? filesHandler = null)
     {
         _offw = offw; _em = em; _render = new LocalRender(cfg, host, log);
         _rw = new RenderWorker(cfg, sec, _render, state, log, host != null ? host.SaveSecrets : null, renderHandler);   // (0.3.8) خدمة التحويل للسحابة — بتبدأ في StartAsync وبتشتغل بس لما الإعداد مفتوح
         var opsPath = Path.Combine(cfg.BaseDir, "ops_secrets.dat"); var opsProt = opsProtector ?? new PlainFileProtector(); var ops = OpsSecrets.LoadOrCreate(opsPath, opsProt, log); var rt = opsRuntime ?? new OpsRuntime(cfg, log, renderHandler);
         _ops = new OpsWorker(cfg, sec, ops, rt, state, log, host != null ? host.SaveSecrets : null, opsRunner, renderHandler, () => em is { Enabled: true } && state().Net == NetState.CloudDown);   // (0.3.9) عامل العمليات — مقفول افتراضياً؛ بيقف وقت الطوارئ
+        _eta = new EtaRelay(cfg, sec, state, log, host != null ? host.SaveSecrets : null, renderHandler) { Worker = _ops.Worker };   // (0.4.9) موقع الضرائب من الجهاز المنفّذ
         _admin = new AdminApi(cfg, sec, state, log, host, dbAdmin, () => _render.Status(_rw.Status()), _ops, () => ops.Save(opsPath, opsProt), () => _files);
         _cfg = cfg; _sec = sec; _anon = AnonKey(sec); _st = state; _log = log;
         _local = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false, AutomaticDecompression = DecompressionMethods.None }) { Timeout = TimeSpan.FromSeconds(120) };
@@ -74,6 +75,7 @@ public sealed class Gateway : IAsyncDisposable
     public RenderWorker CloudRender => _rw;
     /// <summary>(0.3.9) «عامل العمليات» — للاختبار وللحالة.</summary>
     public OpsWorker Ops => _ops;
+    public EtaRelay Eta => _eta;
     /// <summary>(0.4.3) مرفقات البرنامج على الجهاز.</summary>
     public FileMirror Files => _files; public FilesHttp FilesHttp => _fh;
 
@@ -89,6 +91,7 @@ public sealed class Gateway : IAsyncDisposable
         _app.Run(Handle);
         await _app.StartAsync(); if (_offw != null || _em != null) _auto = new Timer(_ => _ = AutoUploadAsync(), null, 60_000, 60_000);
         _rw.Start();   // (0.3.8) بيفحص الشروط كل جولة؛ مقفول ⇒ ولا نداء
+        _eta.Start();
         _ops.Start();   // (0.3.9) نفس الفكرة — مقفول افتراضياً
         _files.Start();   // (0.4.3) بعد 45 ثانية ثم بعد كل مزامنة/ساعة — السحابة من غير 895/mf ⇒ سطر واحد وساكت
         _log("البوابة شغالة على " + _cfg.LocalUrl);
@@ -103,7 +106,7 @@ public sealed class Gateway : IAsyncDisposable
         catch (Exception e) { _log("الرفع التلقائي: " + e.Message); }
         try { if (_em != null && CloudSet && _st().Online && _sec.CloudReady) await _em.UploadAsync(() => new CloudApi(_cfg), _sec); } catch (Exception e) { _log("رفع سجل الطوارئ: " + e.Message); }   // (0.3.6) سجل الطوارئ بهوية مستخدم المزامنة
     }
-    public async ValueTask DisposeAsync() { _auto?.Dispose(); _rw.Dispose(); _ops.Dispose(); _files.Dispose(); if (_app != null) { try { await _app.StopAsync(TimeSpan.FromSeconds(3)); } catch { } await _app.DisposeAsync(); } _local.Dispose(); _cloud.Dispose(); }
+    public async ValueTask DisposeAsync() { _auto?.Dispose(); _rw.Dispose(); _ops.Dispose(); _eta.Dispose(); _files.Dispose(); if (_app != null) { try { await _app.StopAsync(TimeSpan.FromSeconds(3)); } catch { } await _app.DisposeAsync(); } _local.Dispose(); _cloud.Dispose(); }
 
     async Task Handle(HttpContext ctx)
     {
@@ -332,7 +335,7 @@ public sealed class Gateway : IAsyncDisposable
     object Status()
     {
         var s = _st();
-        return new { ok = true, app = "SmartManagerMirror", ver = MirrorConfig.Version, mode = _cfg.Mode, online = s.Online, net = OnlineMonitor.Key(s.Net), netText = OnlineMonitor.Text(s.Net), netWhy = s.NetWhy, pg = s.PgUp, postgrest = s.PostgrestUp, updateNote = s.UpdateNote, sqlFailed = s.SqlFailed, lastSync = s.LastSync, lastBackup = s.LastBackup, htmlVer = HtmlVersion(), rights = s.RightsKnown, note = s.Note, url = _cfg.LocalUrl, emergency = _em?.Status(s), render = _render.Status(_rw.Status()), update = s.Update(), ops = new { on = _cfg.OpsWorker, active = _ops.Ready(out var ow), why = ow, kinds = _cfg.OpsKindList } };
+        return new { ok = true, app = "SmartManagerMirror", ver = MirrorConfig.Version, mode = _cfg.Mode, online = s.Online, net = OnlineMonitor.Key(s.Net), netText = OnlineMonitor.Text(s.Net), netWhy = s.NetWhy, pg = s.PgUp, postgrest = s.PostgrestUp, updateNote = s.UpdateNote, sqlFailed = s.SqlFailed, lastSync = s.LastSync, lastBackup = s.LastBackup, htmlVer = HtmlVersion(), rights = s.RightsKnown, note = s.Note, url = _cfg.LocalUrl, emergency = _em?.Status(s), render = _render.Status(_rw.Status()), eta = _eta.Status(), update = s.Update(), ops = new { on = _cfg.OpsWorker, active = _ops.Ready(out var ow), why = ow, kinds = _cfg.OpsKindList } };
     }
     static async Task Json(HttpResponse res, int status, object o)
     {
