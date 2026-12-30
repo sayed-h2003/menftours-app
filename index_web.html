@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V5.010  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V5.011  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -16971,7 +16971,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "5.010";
+var CLIENT_APP_VERSION = "5.011";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -63208,6 +63208,7 @@ function phGot_(j) {   // رد دالة bm: فيه مهمة للموبايل ⇒
 }
 function phInit_() {
   var o = phObj_(); if (!o || PH_.o) return; PH_.o = o;
+  try { if (window.showSaveFilePicker) window.showSaveFilePicker = undefined; } catch (eS) {}   // (V5.011) «حفظ باسم» جوه أندرويد بتتلغي لوحدها في صمت ⇒ التنزيل العادي (التطبيق بيحفظ في «التنزيلات»)
   o.onmessage = function (ev) {
     var m = null; try { m = JSON.parse(ev.data); } catch (e) { return; }
     if (m.ev === 'hello') { PH_.w = String(m.w || ''); PH_.ver = String(m.ver || ''); PH_.model = String(m.model || ''); PH_.ag = m.agent || null; PH_.mz = typeof m.masar === 'boolean' ? m.masar : null; phState_('state'); ntfHello_(m); mzPhBtn_(); }
