@@ -136,7 +136,7 @@ function render(){const a=document.getElementById('app');
   api('POST','/api/corporate/transfer/execute',{amount:1},prot());
 }
 async function openDet(n){var id='OUT'+n;await api('GET','/api/corporate/outside-transfer/transfers/'+id+'/details',null,prot());await api('GET','/api/corporate/outside-transfer/transfers/'+id+'/workflow-logs',null,prot());
-  document.getElementById('det').innerHTML='<button>تحميل الإيصال</button><trx-outside-receipt><div class="receipt-container-hidden" style="position:absolute;top:-1000px;height:0;overflow:hidden"><iframe class="receipt-container-hidden"></iframe><div class="receipt-container" style="width:100%;min-height:790px;border:1px solid #333;font-family:sans-serif"><h3>بنك مصر — إيصال تحويل</h3><p>رقم المرجع FT123 · المبلغ 100.00 EGP · المستفيد Mock Beneficiary · الحالة مكتمل</p></div></div></trx-outside-receipt>';}
+  document.getElementById('det').innerHTML='<button>تحميل الإيصال</button><trx-outside-receipt><div class="receipt-container-hidden" style="position:absolute;top:-1000px;height:0;overflow:hidden"><iframe class="receipt-container-hidden"></iframe><div class="receipt-container" style="width:100%;min-height:790px;border:1px solid #333;font-family:sans-serif"><h3>بنك مصر — إيصال تحويل</h3><p>رقم المرجع FT123 · المبلغ 100.00 EGP · المستفيد Mock Beneficiary · الحالة مكتمل</p><div id="rcEnd" style="margin-top:560px;height:60px;background:#f00"></div></div></div></trx-outside-receipt>';}
 function showT(){document.getElementById('tnav').style.display='block';return false;}
 const ACC_OPTS = ${JSON.stringify(ACCTS.map((x) => '<option value="' + x.accountNumber + '">' + x.accountName + ' - ' + x.accountNumber.slice(0, 4) + '****' + x.accountNumber.slice(-4) + ' ' + x.currency + '</option>').join(''))};
 const AR_ST = { PENDING: 'معلق', COMPLETED: 'مكتملة' };
@@ -164,8 +164,8 @@ render();
 const server = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://127.0.0.1');
   const p = u.pathname;
-  let body = '';
-  req.on('data', (d) => (body += d));
+  let body = ''; const raw = [];
+  req.on('data', (d) => { body += d; raw.push(d); });
   req.on('end', () => {
     const json = (code, o) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
     const html = (s) => { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); res.end(s); };
@@ -182,7 +182,7 @@ const server = http.createServer((req, res) => {
       const stp = !!(st.stopMode && st.tokenLive && st.summaryCalls >= 1); if (stp && !st.stopAt) st.stopAt = Date.now(); return json(200, { ok: true, stop: stp, st: 'running' }); }
     if (p === '/rest/v1/rpc/bm_rcpt_want' && req.method === 'POST') { st.want = (st.want || 0) + 1; return json(200, { ok: true, login: 3, rows: [{ kind: 'outside', id: 'OUT1', tab: 3 }] }); }
     if (p === '/rest/v1/rpc/bm_rcpt_put' && req.method === 'POST') { try { (st.puts = st.puts || []).push(JSON.parse(body)); } catch { /* */ } return json(200, { ok: true, ch: 1 }); }
-    if (p.startsWith('/storage/v1/object/bm-rcpt/') && req.method === 'POST') { (st.up = st.up || []).push({ p: p.slice(27), n: body.length, head: body.slice(0, 5), ct: req.headers['content-type'] }); return json(200, { Key: p }); }
+    if (p.startsWith('/storage/v1/object/bm-rcpt/') && req.method === 'POST') { (st.up = st.up || []).push({ p: p.slice(27), raw: Buffer.concat(raw), n: body.length, head: body.slice(0, 5), ct: req.headers['content-type'] }); return json(200, { Key: p }); }
     if (/^\/api\/corporate\/outside-transfer\/transfers\/OUT[0-9]\/details$/.test(p) && req.method === 'GET') { if (!live) return json(401, { err: 'unauth' }); return json(200, { data: { id: p.split('/')[5], transactionId: 'FT123', reason: 'سداد فاتورة', createdBy: 'maker1', totalAmount: 105, status: 'COMPLETED' } }); }
     if (/^\/api\/corporate\/outside-transfer\/transfers\/OUT[0-9]\/workflow-logs$/.test(p) && req.method === 'GET') { if (!live) return json(401, { err: 'unauth' }); return json(200, { data: { workflowComment: 'ok', checkerDtoList: [{ userName: 'chk1', actionDate: '2026-12-13', secretField: 'zzz' }] } }); }
     if (p === '/rest/v1/rpc/bm_bell_store' && req.method === 'POST') { try { st.bellstore = JSON.parse(body); } catch { st.bellstore = null; } return json(200, { ok: true, seen: 3, new: 3 }); }
@@ -497,6 +497,11 @@ const main = async () => {
   ok(st.summaryCalls >= 1, 'التطبيق نده ملخّص الحسابات وإحنا لقطناه');
   { const up = st.up || [], pu = (st.puts || []).find((x) => x.p_path); const d = (pu && pu.p_det) || {};
     ok(st.want === 1 && up.length === 1 && up[0].p === 'l3/outside/OUT1.pdf' && up[0].head === '%PDF-' && up[0].n > 1000 && up[0].ct === 'application/pdf', '(632) الإيصال الرسمي اتعمل PDF واترفع (' + JSON.stringify(up.map((x) => [x.p, x.n, x.head])) + ')');
+    if (up[0] && up[0].raw.includes('DCTDecode')) {   // (0.1.8) إيصال الموبايل = صور: لازم آخر الإيصال (الشريط الأحمر) يظهر مرة واحدة في مكانه، مش تكرار لأوله
+      const jd = await (async () => { for (const m of [process.env.JPEG_MODULE, '/tmp/x/node_modules/jpeg-js/index.js']) if (m) try { return (await import(m)).default; } catch { /* */ } return null; })();
+      const b = up[0].raw, bg = (y, im) => { const i = (y * im.width + (im.width >> 1)) * 4, d = im.data; return d[i] > 200 && d[i + 1] < 80 && d[i + 2] < 80; }, R = []; let k = 0;
+      while (jd && (k = b.indexOf('/Filter/DCTDecode/Length ', k)) > 0) { const n = parseInt(b.toString('latin1', k + 25, k + 35), 10), z = b.indexOf('stream\n', k) + 7, im = jd.decode(b.subarray(z, z + n)); let c = 0, c1 = 0; for (let y = 0; y < im.height; y++) if (bg(y, im)) { c++; if (y > im.height / 2) c1++; } R.push([im.width, im.height, c, c1]); k = z + n; }
+      ok(jd && R.length === 2 && R[0][2] === 0 && R[1][2] > 100 && R[1][2] < 130, '(0.1.8) إيصال الموبايل كامل لآخره من غير تكرار ' + JSON.stringify(R)); }
     ok(pu && pu.p_kind === 'outside' && pu.p_id === 'OUT1' && d.ref === 'FT123' && d.by === 'maker1' && d.reason === 'سداد فاتورة' && d.appr && d.appr[0].userName === 'chk1' && !('secretField' in d.appr[0]), '(632) التفاصيل اتسجّلت (المرجع/المنفّذ/السبب/المصرّحين) ' + JSON.stringify(d)); }
   ok(st.detailCalls === 0, 'مفيش نداء account-details مبني بإيدينا — اعتمدنا على ملخّص التطبيق (' + st.detailCalls + ')');
   ok(st.finish && st.finish.p_report && st.finish.p_report.read && st.finish.p_report.read.observed === true, 'التقرير بيأكّد إن الملخّص اتلقط من التطبيق (observed)');

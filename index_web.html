@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V5.011  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V5.012  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -11575,10 +11575,10 @@ function _glKick_(d) { try { if (localStorage.getItem('v919_off_nokick') !== '1'
   }
   /* 📎 (V4.525) دوال الملفات والذكاء الاصطناعي ⇒ دالة gas مباشرة (الملف لمخزن Supabase، والقراءة بـGemini من هناك) — بلا Apps Script.
      لا تكتب ببيانات البرنامج، فأي تعثّر يُعاد عبر Apps Script بلا خطر تكرار. قاطع خاص: إخفاقان ⇒ 10 دقائق على Apps Script. للإيقاف: localStorage.edge_files_off='1' */
-  var EDGE_FILE_RX_ = /^(accStatementPdf|glStmtPdf|flightCmpPdf|generateHousingPdf|htmlToPdfText|createBookingPdfFromHtml|getBookingNoticeHtmlForImage|uploadAndAnalyzeTicket|uploadCateringAttachment|uploadCompanyLogo|glVchCoLogoUpload|extractPassportData|extractPassportDataManual|extractPassportFromText|analyzeTicketTextServer|extractCateringContract|extractCateringContractText|extractHousingAgreement|extractRoomFeeReceiptSmart|einvIdExtract|flightPrintExtract|parseTicketTextOnly|aiChatList|aiChatOpen|aiChatSend|aiChatStep|aiChatDelete|aiGetSettings|aiSaveSettings|aiTestConnection)$/;   /* (V4.828) fetchSarSellRate (موقع البنك ما بيردش على Supabase) و flightPrintOcr (محتاج Drive) ⇒ Apps Script على طول بدل 90 ث انتظار */
+  var EDGE_FILE_RX_ = /^(accStatementPdf|glStmtPdf|flightCmpPdf|generateHousingPdf|htmlToPdfText|createBookingPdfFromHtml|getBookingNoticeHtmlForImage|uploadAndAnalyzeTicket|uploadCateringAttachment|uploadCompanyLogo|glVchCoLogoUpload|extractPassportData|extractPassportDataManual|extractPassportFromText|analyzeTicketTextServer|extractCateringContract|extractCateringContractText|extractHousingAgreement|hbConfExtract|extractRoomFeeReceiptSmart|einvIdExtract|flightPrintExtract|parseTicketTextOnly|aiChatList|aiChatOpen|aiChatSend|aiChatStep|aiChatDelete|aiGetSettings|aiSaveSettings|aiTestConnection)$/;   /* (V4.828) fetchSarSellRate (موقع البنك ما بيردش على Supabase) و flightPrintOcr (محتاج Drive) ⇒ Apps Script على طول بدل 90 ث انتظار */
   if (!_off957_('edgeocr')) EDGE_FILE_RX_ = new RegExp(EDGE_FILE_RX_.source.replace(/\)\$$/, '|flightPrintOcr|deleteTicketFile)$'));   window.__EDGE_RX_SRC__ = EDGE_FILE_RX_.source;   /* (V4.957) OCR البرنت بـ Gemini على edge (مش Drive) + حذف تذكرة sb: من المخزن — الإيقاف v957_off_edgeocr */
   var EDGE_FILE_ = { fails: 0, downUntil: 0, skip: {} };
-  var EDGE_FILE_TMO_ = { getBookingNoticeHtmlForImage: 25000 };
+  var EDGE_FILE_TMO_ = { getBookingNoticeHtmlForImage: 25000, hbConfExtract: 60000 };
   if (!_ls989_('v989_off_ocr')) { EDGE_FILE_TMO_.extractPassportData = 45000; EDGE_FILE_TMO_.extractPassportDataManual = 45000; EDGE_FILE_TMO_.uploadAndAnalyzeTicket = 60000; }   // (V4.989) كانت 90 ث ثم إعادة   // (V4.828) مهلة لكل دالة (كانت 90 ث للكل)
   /* 🎫 (V4.527) «تحليل التذكرة بلا ذكاء اصطناعي» بلا Drive: النص من PDF.js (PDF نصي) أو Tesseract.js (صورة / PDF مصوَّر) داخل المتصفح،
      ثم نفس محلّل الخادم (parseTicketText_ عبر parseTicketTextOnly)، والملف يُرفع لمخزن Supabase. أي تعذّر ⇒ المسار السابق. */
@@ -13913,7 +13913,7 @@ function _sideGroupsSync_() {
     if (i === 0) {
       var cities = [['مكة', 'مكة'], ['المدينة', 'المدينة']].filter(function (c) { return cityOk(c[0]); });
       return (FM.b ? '<div class="mbk-dh"><span class="mb-st">📍 ' + E(FM.city) + '</span><span class="mb-st">🔖 ' + E(FM.b.inner || '—') + '</span>' + (FM.b.qaid ? '<span class="mb-st ok">🧾 قيد ' + E(FM.b.qaid) + '</span>' : '') + '</div>'
-        : '<div class="mb-lb">المدينة</div><div class="mb-sg" data-sgf="city">' + cities.map(function (c) { return '<button type="button" data-v="' + c[0] + '" aria-pressed="' + (FM.city === c[0]) + '">' + c[1] + '</button>'; }).join('') + '</div>') +
+        : (typeof bcOn_ === 'function' && bcOn_() ? '<button type="button" class="mb-btn mbk-g2" style="width:100%;margin-bottom:10px" onclick="MOB.closeSheet();bcAsk_()">📎 املأ من تأكيد الفندق (PDF أو صورة)</button>' : '') + '<div class="mb-lb">المدينة</div><div class="mb-sg" data-sgf="city">' + cities.map(function (c) { return '<button type="button" data-v="' + c[0] + '" aria-pressed="' + (FM.city === c[0]) + '">' + c[1] + '</button>'; }).join('') + '</div>') +
         partyF('client') + partyF('supplier') + fld('agent', 'مسؤول البيع', FM.agent, { list: 'mbfAgL', ph: 'اكتب أو اختر' }) + dl('mbfAgL', S.a);
     }
     if (i === 1) {
@@ -16971,7 +16971,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "5.011";
+var CLIENT_APP_VERSION = "5.012";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -63113,16 +63113,16 @@ function rcPhone_(m) {   // من التطبيق: {id, files:[{name,mime,data}], 
   var id = String(m.id || ''); try { PH_.o.postMessage(JSON.stringify({ a: 'sharegot', id: id })); } catch (e) {}
   if (!id || RC_.ids[id] || !rcOn_()) return; RC_.ids[id] = 1; var L = [];
   (m.files || []).forEach(function (f) { try { var b = atob(f.data), u = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); L.push(new File([u], f.name || 'إيصال', { type: f.mime || '' })); } catch (e) {} });
-  rcOpen_(L, String(m.text || ''));
+  rcOpen_(L, String(m.text || ''), 1);
 }
 function rcAsk_() { var i = document.createElement('input'); i.type = 'file'; i.multiple = true; i.accept = GL_ATT_ACCEPT_; i.onchange = function () { rcOpen_([].slice.call(i.files || []), ''); }; i.click(); }
-function rcOpen_(files, text) {
+function rcOpen_(files, text, ask) {
   files = (files || []).filter(function (f) { if (!glAttType_(f)) { showToast('«' + f.name + '»: الإيصال صورة أو PDF فقط', true); return false; } if (f.size > GL_ATT_MAX_) { showToast('«' + f.name + '» أكبر من 15 ميجا', true); return false; } return true; });
-  if (!files.length && !text) return; RC_.q = { files: files, text: text };
+  if (!files.length && !text) return; RC_.q = { files: files, text: text, ask: ask && bcOn_() };
   if (RC_.wt) return; if (!ntfReady_()) showToast('سجّل الدخول لاستكمال الإيصال'); RC_.wt = setInterval(rcTry_, 400); rcTry_();
 }
 function rcTry_() {   // قبل الدخول ⇒ بيستنى
-  if (!RC_.q || !ntfReady_()) return; clearInterval(RC_.wt); RC_.wt = 0; var q = RC_.q; RC_.q = null;
+  if (!RC_.q || !ntfReady_()) return; clearInterval(RC_.wt); RC_.wt = 0; var q = RC_.q; RC_.q = null; if (q.ask) return shKind_(q.files, q.text);
   if (!hasPermission('gl.view')) { _showPopup('تسجيل الإيصال يحتاج صلاحية الحسابات العامة', 'warning'); return; }
   if (document.getElementById('glAttList') && document.getElementById('glEDate') && q.files.length) {   // نموذج مفتوح ⇒ الإيصال يتضاف له من غير ما يضيع المكتوب
     GL._attPend = (GL._attPend || []).concat(q.files); glAttDraw_(); showToast('📎 أُضيف الإيصال إلى مرفقات النموذج المفتوح'); return;
@@ -63195,6 +63195,184 @@ function rcParse_(t) {
   document.addEventListener('dragover', function (e) { if (!e.defaultPrevented && here() && e.dataTransfer && [].indexOf.call(e.dataTransfer.types || [], 'Files') >= 0) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
   document.addEventListener('drop', function (e) { if (e.defaultPrevented || !here()) return; var a = (e.dataTransfer && e.dataTransfer.files) || []; if (!a.length) return; e.preventDefault(); var L = fs(e.dataTransfer); if (L.length) rcOpen_(L, ''); else showToast('الإيصال صورة أو PDF فقط', true); });
 })();
+/* 🏨 (V5.012) تأكيد فندق ⇒ نموذج الحجز متعبّي: مشاركة من الموبايل · لصق أو سحب وإفلات في شاشة الحجوزات · زرار «📎 من تأكيد».
+   نفس قارئ بوت التليجرام (hbConfExtract). رقم حجز الفندق مسجّل ⇒ يفتح الحجز القديم ويوضّح «قبل ← بعد» لكل بند، وإلا حجز جديد. الناقص معلّم ويتكمّل في نفس الشاشة، ولا حفظ من غير ضغطة المستخدم.
+   + زرار المشاركة الواحد: shKind_ بيسأل «المستند ده إيه؟» ويقترح النوع من قراءة على الجهاز. الإيقاف: localStorage.v5012_off_bc='1' ⇒ المشاركة = إيصال زي V5.010 */
+var BC_ = { n: 0, list: [], i: 0, cv: null, q: null, shN: 0 };
+function bcOn_() { try { return localStorage.getItem('v5012_off_bc') !== '1' && hbnBkFormOn_(); } catch (e) { return false; } }
+function shClass_(t) {   // نص المستند ⇒ النوع المقترح
+  t = String(t || '').toLowerCase(); var c = function (L) { return L.filter(function (r) { return r.test(t); }).length; };
+  var h = c([/check.?in|arrival|الوصول|الدخول/, /check.?out|departure date|المغادرة|الخروج/, /hotel|فندق/, /night|nts\b|ليال|ليلة/, /room|double|triple|quad|غرف|رباعي|ثلاثي|ثنائي/, /definite|tentative|reservation|confirmation|تأكيد/]), k = c([/e-?ticket|تذكرة/, /pnr|booking ref/, /flight|رحلة رقم|airline|airways|الطيران|طيران/, /baggage|boarding|terminal|أمتعة/, /passenger|مسافر/]), r = c([/تحويل|transfer|إيداع|ايداع|deposit/, /المبلغ|amount/, /مرجع|reference|transaction/, /المستفيد|beneficiary|iban|من حساب|إلى حساب|instapay|إنستا/, /ناجح|success|completed|مكتمل/]);
+  var b = [['hotel', h], ['ticket', k], ['receipt', r]].sort(function (x, y) { return y[1] - x[1]; }); return b[0][1] >= 2 && b[0][1] > b[1][1] ? b[0][0] : '';
+}
+function shText_(f) {   // نص الملف: PDF نصّي ⇒ فوراً، صورة ⇒ القارئ اللي على الجهاز
+  var pdf = /pdf/.test(glAttType_(f)) && window.pdfjsLib ? f.arrayBuffer().then(function (b) { return pdfjsLib.getDocument({ data: new Uint8Array(b) }).promise; }).then(function (d) { return Promise.all([1, 2, 3].filter(function (i) { return i <= d.numPages; }).map(function (i) { return d.getPage(i).then(function (p) { return p.getTextContent(); }).then(function (t) { return t.items.map(function (x) { return x.str + (x.hasEOL ? '\n' : ' '); }).join(''); }); })); }).then(function (a) { return a.join('\n'); }).catch(function () { return ''; }) : Promise.resolve('');
+  return pdf.then(function (t) { if (t.replace(/\s/g, '').length > 40) return t; return einvIdlCanvas_(f).then(function (c) { var k = Math.min(1, 1600 / Math.max(c.width, c.height)); if (k < 1) c = einvIdlSc_(c, k, 0); return rcOcr_().then(function (w) { return w[0].recognize(c); }); }).then(function (r) { return r.data.text || ''; }); }).catch(function () { return ''; });
+}
+function shKind_(files, text) {   // زرار المشاركة الواحد
+  var gl = hasPermission('gl.view'), hb = bcOn_() && (hbCan_('bookings', 'add') || hbCan_('bookings', 'edit')), tk = _canEntry_(), f = files[0], n = ++BC_.shN;
+  if (document.getElementById('glAttList') && document.getElementById('glEDate')) return rcOpen_(files, text);   // نموذج حسابات مفتوح ⇒ مرفق ليه
+  if (document.getElementById('hbfHref') && f && hb) { BC_.keep = 1; return bcOpen_(files); }
+  var L = []; if (gl) L.push(['receipt', '💳', 'إيصال تحويل أو سداد', 'يفتح «تحويل بين طرفين» والإيصال مرفق']); if (hb && f) L.push(['hotel', '🏨', 'تأكيد حجز فندق', 'يملأ نموذج الحجز أو يعدّل الحجز المسجّل']); if (tk && f && document.getElementById('ticketFileInput')) L.push(['ticket', '✈️', 'تذكرة طيران', 'يفتح إشعار الحجز ويحلّل التذكرة']);
+  if (!L.length) return _showPopup('لا تملك صلاحية تسجيل هذا المستند', 'warning'); if (L.length === 1 || !f) return shGo_(L[0][0], files, text);
+  glDlgCloseAll(); var E = escapeHtml_; glDlg('📎 ما نوع المستند؟', '<div class="small text-muted mb-2" style="word-break:break-word">' + E(f.name) + (files.length > 1 ? ' (+' + (files.length - 1) + ')' : '') + '</div><div id="shList" style="display:grid;gap:8px">' + L.map(function (x) { return '<button type="button" class="btn btn-light border text-start d-flex align-items-center gap-3" data-k="' + x[0] + '" style="padding:12px 14px;border-radius:12px"><span style="font-size:26px">' + x[1] + '</span><span style="flex:1"><b class="d-block">' + x[2] + '</b><span class="small text-muted">' + x[3] + '</span></span><span class="badge" data-s></span></button>'; }).join('') + '</div><div class="small text-muted mt-2" id="shMsg">⏳ جارٍ التعرّف على النوع… يمكنك الاختيار الآن</div>', 440);
+  document.getElementById('shList').onclick = function (e) { var b = e.target.closest('[data-k]'); if (!b) return; glDlgClose(); shGo_(b.getAttribute('data-k'), files, text); };
+  Promise.race([shText_(f), new Promise(function (ok) { setTimeout(function () { ok(''); }, 40000); })]).then(function (t) { if (n !== BC_.shN) return; BC_.tx = { f: f, t: t }; var m = document.getElementById('shMsg'), k = shClass_(t), b = k && document.querySelector('#shList [data-k="' + k + '"]'); if (m) m.textContent = b ? '' : 'اختر النوع'; if (b) { b.style.cssText += ';border:2px solid #16a34a!important;background:#f0fdf4!important'; var s = b.querySelector('[data-s]'); s.className = 'badge bg-success'; s.textContent = 'مقترح'; } });
+}
+function shGo_(k, files, text) {
+  if (k === 'hotel') return bcOpen_(files);
+  if (k === 'ticket') { switchPage('entry'); setTimeout(function () { try { var i = document.getElementById('ticketFileInput'), d = new DataTransfer(); d.items.add(files[0]); i.files = d.files; i.dispatchEvent(new Event('change', { bubbles: true })); } catch (e) { _showPopup('تعذّر فتح التذكرة — ارفعها من زرار «رفع تذكرة»', 'warning'); } }, 600); return; }
+  rcOpen_(files, text);
+}
+function bcAsk_() { var i = document.createElement('input'); i.type = 'file'; i.accept = GL_ATT_ACCEPT_; i.onchange = function () { if (i.files[0]) bcOpen_([i.files[0]]); }; i.click(); }
+function bcB64_(blob) { return new Promise(function (ok, no) { var r = new FileReader(); r.onload = function () { ok(String(r.result).split(',')[1] || ''); }; r.onerror = no; r.readAsDataURL(blob); }); }
+function bcOpen_(files) {
+  var f = files[0]; if (!f || !glAttType_(f)) return showToast('التأكيد صورة أو PDF فقط', true); if (f.size > 10 * 1048576) return showToast('الملف أكبر من 10 ميجا', true);
+  if (!hbCan_('bookings', 'add') && !hbCan_('bookings', 'edit')) return hbDeny_('تسجيل الحجوزات'); if (files.length > 1) showToast('يُقرأ التأكيد الأول — شارك الباقي واحداً واحداً');
+  var n = ++BC_.n; BC_.list = []; BC_.cv = null; if (typeof caccSecOn_ !== 'function' || !caccSecOn_('hbn')) switchPage('hbn');
+  glDlgCloseAll(); glDlg('🏨 تأكيد حجز', '<div class="text-center p-4" id="bcWait"><div class="spinner-border text-primary"></div><div class="mt-3 fw-bold">جارٍ قراءة التأكيد…</div><div class="small text-muted mt-1" style="word-break:break-word">' + escapeHtml_(f.name) + '</div></div>', 420);
+  var live = function () { return n === BC_.n && document.getElementById('bcWait'); }, pdf = /pdf/.test(glAttType_(f));
+  var cv = einvIdlCanvas_(f).then(function (c) { var k = Math.min(1, 2200 / Math.max(c.width, c.height)); if (k < 1) c = einvIdlSc_(c, k, 0); if (n === BC_.n) BC_.cv = c; return c; }, function () { return null; });
+  var body = pdf ? bcB64_(f).then(function (b) { return [b, 'application/pdf']; }) : cv.then(function (c) { if (!c) return bcB64_(f).then(function (b) { return [b, glAttType_(f)]; }); return [c.toDataURL('image/jpeg', .9).split(',')[1], 'image/jpeg']; });
+  var call = function (b, m, t) { return new Promise(function (ok) { google.script.run.withSuccessHandler(function (r) { ok(r || {}); }).withFailureHandler(function (e) { ok({ success: false, error: (e && e.message) || String(e) }); }).hbConfExtract(window.authToken, b, m, t); }); };
+  body.then(function (a) { return call(a[0], a[1], ''); }).then(function (r) {   // الذكاء الاصطناعي ما ردش ⇒ نص الملف بالقواعد
+    if (r.success || !live()) return r; var c = BC_.tx && BC_.tx.f === f && BC_.tx.t ? Promise.resolve(BC_.tx.t) : shText_(f); return c.then(function (t) { return t.replace(/\s/g, '').length > 12 ? call('', '', t) : r; });
+  }).then(function (r) {
+    if (!live()) return; if (!r.success) { glDlgClose(); _showPopup('تعذّرت قراءة التأكيد: ' + escapeHtml_(r.error || 'بيانات غير واضحة') + '<br>سجّل الحجز يدوياً أو أعد المحاولة بملف أوضح.', 'warning'); return; }
+    BC_.list = r.list.map(bcNorm_); BC_.eng = r.engine; BC_.done = {}; return bcRows_().then(function () { if (live()) bcPick_(0); });
+  }).catch(function (e) { if (live()) { glDlgClose(); _showPopup('تعذّرت قراءة التأكيد: ' + escapeHtml_((e && e.message) || String(e)), 'error'); } });
+}
+function bcNorm_(d) {
+  var num = function (v) { v = Number(v); return v > 0 ? v : 0; }; return { hotel: String(d.hotel || '').trim(), href: String(d.hotelRef || '').trim(), city: d.city === 'المدينة' || d.city === 'مكة' ? d.city : '', ci: d.checkIn || '', co: d.checkOut || '',
+    rooms: [d.doubles, d.triples, d.quads, d.quints].map(function (v) { return Math.round(num(v)); }), cost: [d.costDouble, d.costTriple, d.costQuad, d.costQuint].map(num), total: num(d.total) };
+}
+function bcHotel_(h) {   // الاسم المسجّل عندنا (بعد أول تصحيح بيتفتكر على الجهاز)
+  if (!h) return h; var k = hbfNorm_(h), al = {}; try { al = JSON.parse(localStorage.getItem('bc_hotels') || '{}') || {}; } catch (e) {} if (al[k]) return al[k]; var H = (hbfSugg_().h || []).concat((BC_.rows || []).map(function (r) { return r.hotel; }).filter(Boolean)).filter(function (v, i, a) { return a.indexOf(v) === i; }), x = H.filter(function (v) { return hbfNorm_(v) === k; })[0]; if (x) return x;
+  var L = H.filter(function (v) { var q = hbfNorm_(v); return q.length > 4 && (k.indexOf(q) >= 0 || q.indexOf(k) >= 0); }); return L.length === 1 ? L[0] : h;
+}
+function bcRows_() {   // الحجوزات المسجّلة حوالين نفس التواريخ (للمطابقة)
+  var ds = BC_.list.map(function (d) { return d.ci; }).filter(String).sort(); BC_.rows = []; if (!ds.length) return Promise.resolve(); var sh = function (iso, n) { var d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10).split('-').reverse().join('/'); };
+  return hbnCall_('bookings', { limit: 3000, status: '', from: sh(ds[0], -20), to: sh(ds[ds.length - 1], 20) }).then(function (r) { BC_.rows = ((r && r.rows) || []).filter(function (x) { return hbCity_(x.city); }); }, function () { BC_.rowsErr = 1; });
+}
+function bcMatch_(d) {   // {ref: بنفس رقم الفندق, near: نفس التواريخ والفندق ومن غير رقم}
+  var nr = function (s) { return String(s || '').replace(/[^\dA-Za-z]/g, '').toLowerCase().replace(/^0+/, ''); }, k = nr(d.href), iso = hbnIso_, h = hbfNorm_(bcHotel_(d.hotel)), R = BC_.rows || [], same = function (x) { return (iso(x.ci) === d.ci ? 2 : 0) + (iso(x.co) === d.co ? 1 : 0); };
+  return { ref: k.length >= 3 ? R.filter(function (x) { return nr(x.href) === k; }).sort(function (a, b) { return same(b) - same(a); }) : [],
+    near: R.filter(function (x) { if (nr(x.href) || /لاغي|ملغ/.test(x.status || '') || iso(x.ci) !== d.ci || iso(x.co) !== d.co) return false; var q = hbfNorm_(x.hotel); return !!(h && q && (q.indexOf(h) >= 0 || h.indexOf(q) >= 0)); }) };
+}
+function bcPick_(i) {
+  var d = BC_.list[i]; if (!d) return; BC_.i = i; var m = bcMatch_(d), L = m.ref.length ? m.ref : m.near, add = hbCan_('bookings', 'add'), n = BC_.n; if (!L.length) { if (add) return bcNew_(d); glDlgClose(); return _showPopup('لا يوجد حجز مسجّل بهذا الرقم — وتسجيل حجز جديد يحتاج صلاحية «إضافة حجز»', 'warning'); }
+  if (!hbCan_('bookings', 'edit')) { if (!add) return; return bcNew_(d); }
+  if (m.ref.length === 1) return bcEdit_(d, L[0], add); glDlgClose();
+  askPick_(m.ref.length ? 'رقم حجز الفندق ' + d.href + ' مسجّل على أكثر من حجز' : 'يوجد حجز بنفس الفندق والتواريخ وبدون رقم فندق', L.slice(0, 12).map(function (x) { return { t: '✏️ ' + x.key + ' — ' + x.client, s: x.hotel + ' · ' + x.ci + ' ← ' + x.co, v: x }; }).concat(add ? [{ t: '＋ حجز جديد منفصل', v: 0 }] : []), function (v) { if (n !== BC_.n) return; if (v) bcEdit_(d, v, add); else bcNew_(d); });
+}
+function bcSet_(id, v, mark) { var e = document.getElementById(id); if (!e || v === '' || v === null || v === undefined) return false; e.value = v; if (mark !== false) rcMark_(e, 'مقروء من التأكيد — راجعه'); return true; }
+function bcDmy_(iso) { return iso ? iso.split('-').reverse().join('/') : ''; }
+function bcNew_(d) {
+  hbnBkForm_(null); if (!document.getElementById('hbfHref')) return; if (d.city) { var c = document.getElementById('hbfCity'); if (c && hbCity_(d.city)) { c.value = d.city; c.dispatchEvent(new Event('change')); rcMark_(c); } }
+  bcSet_('hbfHotel', bcHotel_(d.hotel)); bcSet_('hbfCi', bcDmy_(d.ci)); bcSet_('hbfCo', bcDmy_(d.co)); bcSet_('hbfHref', d.href); bcSet_('hbfStatus', 'مؤكد'); d.rooms.forEach(function (n, i) { if (n) { bcSet_('hbfR' + i, String(n)); if (d.cost[i]) bcSet_('hbfc' + i, String(d.cost[i])); } });
+  bcBox_(d, null); hbfCalc_();
+}
+function bcEdit_(d, x, add) {
+  var n = BC_.n; glSbRpc_('hbk', { p_op: 'bkget', p: { city: x.city, key: x.key } }).then(function (b) {
+    if (n !== BC_.n) return; hbnBkForm_(b); if (!document.getElementById('hbfHref')) return; var L = [], put = function (id, l, v, eq) { var e = document.getElementById(id); if (!e || !v) return; var o = String(e.value || '').trim(); if (o === String(v) || (eq && eq(o, v))) return; L.push({ id: id, l: l, o: o, v: String(v) }); }, RT = ['ثنائي', 'ثلاثي', 'رباعي', 'خماسي'];
+    var nm = function (a, c) { a = hbfNorm_(a); c = hbfNorm_(c); return !!a && (a === c || a.indexOf(c) >= 0 || c.indexOf(a) >= 0); }, any = d.rooms.some(Boolean);
+    put('hbfHotel', 'الفندق', bcHotel_(d.hotel), nm); put('hbfCi', 'الدخول', bcDmy_(d.ci)); put('hbfCo', 'الخروج', bcDmy_(d.co)); put('hbfHref', 'رقم حجز الفندق', d.href); if (/^(مطلوب|انتظار|مبدئي|)$/.test(b.status || '')) put('hbfStatus', 'الحالة', 'مؤكد');
+    if (any) d.rooms.forEach(function (r, i) { var e = document.getElementById('hbfR' + i), o = e ? +(glNumLatin_(e.value) || 0) : r; if (e && o !== r) L.push({ id: 'hbfR' + i, l: 'غرف ' + RT[i], o: o ? String(o) : '0', v: r ? String(r) : '' }); if (r && d.cost[i]) put('hbfc' + i, 'تكلفة ' + RT[i], d.cost[i], function (a, c) { return Math.abs(Number(glNumLatin_(a)) - c) < .02; }); });
+    if (b.canEdit) L.forEach(function (z) { z.on = true; var e = document.getElementById(z.id); e.value = z.v; rcMark_(e, 'من التأكيد — كان: ' + (z.o || 'فارغ')); }); bcBox_(d, L, b, add); hbfCalc_();
+  }, function (e) { if (n !== BC_.n) return; glDlgClose(); _showPopup('تعذّر فتح الحجز: ' + escapeHtml_((e && e.message) || String(e)), 'error'); });
+}
+function bcBox_(d, L, b, add) {   // المستند جنب النموذج + مراجعة الحساب + الفروق
+  var body = document.getElementById('glDlgBody'); if (!body) return; var E = escapeHtml_, h = document.createElement('div'), T = BC_.list.length, nt = d.ci && d.co ? Math.round((new Date(d.co) - new Date(d.ci)) / 864e5) : 0, sum = 0, rm = 0; d.rooms.forEach(function (r, i) { rm += r; sum += r * d.cost[i] * nt; }); h.id = 'bcBox'; h.style.cssText = 'background:#eff6ff;border:1px solid #bfdbfe;border-radius:12px;padding:10px;margin-bottom:10px;font-size:13px';
+  var W = []; if (d.ci && d.co && d.co <= d.ci) W.push('تاريخ الخروج قبل الدخول'); if (!d.ci || !d.co) W.push('لم تُقرأ التواريخ كاملة'); if (!rm) W.push('لم يُقرأ عدد الغرف'); if (!d.href) W.push('لا يوجد رقم حجز فندق'); if (!d.city && !b) W.push('المدينة غير مذكورة — اخترها'); if (BC_.rowsErr) W.push('تعذّر فحص الحجوزات المسجّلة — تأكد أن الحجز غير مكرر'); if (hbFin_('cost') && d.total && sum && Math.abs(sum - d.total) > Math.max(1, d.total * .005)) W.push('مجموع الليالي × الغرف × السعر = ' + glFmt(Math.round(sum * 100) / 100) + ' والإجمالي في التأكيد ' + glFmt(d.total));
+  h.innerHTML = '<div class="d-flex gap-2 align-items-start"><button type="button" id="bcThumb" class="p-0 border-0 bg-transparent" style="flex:none" title="عرض التأكيد"></button><div style="flex:1;min-width:0"><div class="fw-bold">' + (b ? '✏️ تعديل الحجز المسجّل ' + E(b.inner || '') : '＋ حجز جديد من التأكيد') + '</div>' +
+    (hbFin_('cost') && d.total && sum && !W.some(function (w) { return /مجموع/.test(w); }) ? '<div class="text-success">✓ الحساب مطابق: ' + nt + ' ليلة × ' + rm + ' غرفة = ' + glFmt(d.total) + '</div>' : '') + W.map(function (w) { return '<div class="text-danger">⚠️ ' + E(w) + '</div>'; }).join('') + (b ? '' : '<div class="text-muted">أكمل الخانات المعلّمة بالأحمر ثم راجع الأصفر</div>') +
+    (b && add ? '<button type="button" class="btn btn-link btn-sm p-0" id="bcAsNew">تسجيله حجزاً جديداً منفصلاً بدلاً من التعديل</button>' : '') + '</div></div>' +
+    (L ? (L.length ? '<div class="mt-2" style="display:grid;gap:4px">' + L.map(function (z, i) { return '<label class="d-flex align-items-center gap-2 bg-white border rounded px-2 py-1"><input type="checkbox" class="form-check-input m-0" data-df="' + i + '"' + (z.on ? ' checked' : ' disabled') + '><span class="text-muted" style="min-width:84px">' + E(z.l) + '</span><span style="flex:1"><s class="text-muted">' + E(z.o || 'فارغ') + '</s> ← <b>' + E(z.v || '0') + '</b></span></label>'; }).join('') + '</div>' : '<div class="mt-2 text-success fw-bold">✓ لا فروق — التأكيد مطابق للحجز المسجّل</div>') : '') +
+    (T > 1 ? '<div class="d-flex gap-1 flex-wrap mt-2">' + BC_.list.map(function (z, i) { return '<button type="button" class="btn btn-sm ' + (i === BC_.i ? 'btn-primary' : BC_.done[i] ? 'btn-success' : 'btn-outline-primary') + '" data-bc="' + i + '">' + (BC_.done[i] ? '✓ ' : '') + 'حجز ' + (i + 1) + '</button>'; }).join('') + '</div>' : '');
+  body.insertBefore(h, body.firstChild); body.scrollTop = 0; var th = document.getElementById('bcThumb'); if (BC_.cv) { var c = BC_.cv, k = document.createElement('canvas'); k.width = 128; k.height = Math.min(180, Math.round(c.height * 128 / c.width)); k.getContext('2d').drawImage(c, 0, 0, 128, c.height * 128 / c.width); k.style.cssText = 'width:64px;border-radius:8px;border:1px solid #cbd5e1;cursor:zoom-in'; th.appendChild(k); th.onclick = function () { rcZoom_(c.toDataURL('image/jpeg', .85)); }; } else th.innerHTML = '<span style="font-size:32px">📄</span>';
+  h.onchange = function (e) { var i = e.target.getAttribute('data-df'); if (i === null) return; var z = L[+i], el = document.getElementById(z.id); el.value = e.target.checked ? z.v : z.o; el.style.background = e.target.checked ? '#fef9c3' : ''; hbfCalc_(); };
+  h.onclick = function (e) { var g = e.target.closest('[data-bc]'); if (e.target.id === 'bcAsNew') return bcNew_(d); if (!g || +g.getAttribute('data-bc') === BC_.i) return; if (!confirm('الانتقال إلى حجز آخر من نفس التأكيد؟\nما لم يُحفظ في هذا الحجز سيُلغى.')) return; bcPick_(+g.getAttribute('data-bc')); };
+  if (!b) ['hbfClient', 'hbfSupplier', 'hbfs0', 'hbfs1', 'hbfs2', 'hbfs3', 'hbfHotel', 'hbfCi', 'hbfCo', 'hbfHref'].forEach(function (id) { var e = document.getElementById(id); if (!e || e.value || (/^hbfs\d$/.test(id) && !d.rooms[+id.slice(4)])) return; e.style.boxShadow = '0 0 0 2px #f87171'; var f = function () { if (e.value) e.style.boxShadow = ''; }; e.addEventListener('input', f); e.addEventListener('change', f); });
+}
+function bcSaved_() {   // بعد الحفظ: نفتكر اسم الفندق، ونعرض الباقي من نفس التأكيد
+  var d = BC_.list[BC_.i], n = BC_.n; if (!d) return; BC_.done[BC_.i] = 1; var left = BC_.list.map(function (z, i) { return { i: i, z: z }; }).filter(function (x) { return !BC_.done[x.i]; }); if (!left.length) { BC_.list = []; return; }
+  setTimeout(function () { if (n === BC_.n) bcRows_().then(function () { if (n === BC_.n && !document.getElementById('glDlgOv')) askPick_('باقي من نفس التأكيد', left.map(function (x) { return { t: 'حجز ' + (x.i + 1) + ' — ' + bcDmy_(x.z.ci) + ' ← ' + bcDmy_(x.z.co), s: x.z.hotel + ' · ' + x.z.rooms.reduce(function (a, c) { return a + c; }, 0) + ' غرفة', v: x.i + 1 }; }), function (v) { if (v && n === BC_.n) bcPick_(v - 1); }); }); }, 900);
+}
+(function () {   // حفظ ناجح ⇒ hbnAfterBkWrite_ · الكمبيوتر: لصق وسحب وإفلات في شاشة الحجوزات
+  document.addEventListener('DOMContentLoaded', function () { if (typeof hbnAfterBkWrite_ !== 'function') return; var o = window.hbnAfterBkWrite_; window.hbnAfterBkWrite_ = function () { try { if (BC_.list.length && BC_.sv) bcSaved_(); } catch (e) {} BC_.sv = 0; return o.apply(this, arguments); };
+    var s = window.hbfSave_; window.hbfSave_ = function () { BC_.sv = 0; if (document.getElementById('bcBox') && BC_.list[BC_.i]) { BC_.sv = 1; try { var h = ((document.getElementById('hbfHotel') || {}).value || '').trim(), a = BC_.list[BC_.i].hotel; if (h && a && h !== a) { var m = JSON.parse(localStorage.getItem('bc_hotels') || '{}') || {}; m[hbfNorm_(a)] = h; localStorage.setItem('bc_hotels', JSON.stringify(m)); } } catch (e) {} } return s.apply(this, arguments); }; });
+  var here = function () { return bcOn_() && ntfReady_() && caccSecOn_('hbn') && !document.querySelector('.modal.show,#_askDlgOv,#askPickOv') && (!document.getElementById('glDlgOv') || document.getElementById('bcBox')); }, fs = function (dt) { return [].filter.call((dt && dt.files) || [], function (f) { return !!glAttType_(f); }); };
+  document.addEventListener('paste', function (e) { if (e.defaultPrevented || !here()) return; var L = fs(e.clipboardData); if (!L.length || (/^(INPUT|TEXTAREA)$/.test((e.target || {}).tagName) && e.clipboardData.getData('text/plain'))) return; e.preventDefault(); bcOpen_(L); });
+  document.addEventListener('dragover', function (e) { if (!e.defaultPrevented && here() && e.dataTransfer && [].indexOf.call(e.dataTransfer.types || [], 'Files') >= 0) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
+  document.addEventListener('drop', function (e) { if (e.defaultPrevented || !here() || !((e.dataTransfer || {}).files || []).length) return; e.preventDefault(); var L = fs(e.dataTransfer); if (L.length) bcOpen_(L); else showToast('التأكيد صورة أو PDF فقط', true); });
+})();
+/* ↩️ (V5.012) تطبيق أندرويد: زر الرجوع (يقفل النافذة المفتوحة أو يرجع للشاشة السابقة) + السحب لأسفل يحدّث الشاشة المفتوحة.
+   المتصفح العادي ما يتأثرش. الإيقاف: localStorage.v5012_off_nv='1' (الرجوع) · v5012_off_pull='1' (السحب) */
+var NV_ = { H: [], cur: '', go: 0, el: null };
+function nvOn_(k) { try { return !!phObj_() && localStorage.getItem('v5012_off_' + k) !== '1'; } catch (e) { return false; } }
+function nvKey_() { var k = typeof appCurKey_ === 'function' ? appCurKey_() : ''; return k === 'hbn' && typeof HBN !== 'undefined' && HBN.tab ? 'hbn:' + HBN.tab : k; }
+function nvTick_() {   // الشاشات اللي اتفتحت بالترتيب
+  if (!ntfReady_()) { NV_.H = []; NV_.cur = ''; return; } var k = nvKey_(); if (!k || k === NV_.cur) return;
+  if (NV_.cur && !(NV_.go && Date.now() - NV_.go < 4000)) { NV_.H.push(NV_.cur); if (NV_.H.length > 30) NV_.H.shift(); } NV_.cur = k;
+}
+function nvTop_() {   // النافذة اللي فوق الشاشة دلوقتي (أي نوع)
+  var W = innerWidth, H = innerHeight, pt = [[.5, .5], [.5, .8], [.5, .2], [.25, .5]];
+  for (var i = 0; i < pt.length; i++) for (var e = document.elementFromPoint(W * pt[i][0], H * pt[i][1]), t = null; ; e = e.parentElement) {
+    if (!e || e === document.body) { if (t) return t; break; } if (e.id === 'mobBnav' || e.tagName === 'NAV') break;
+    if (getComputedStyle(e).position === 'fixed' && !e.querySelector('.page-section.active')) { var r = e.getBoundingClientRect(); if (r.width >= W * .55 && r.height >= H * .2) t = e; }
+  }
+  return null;
+}
+function nvX_(ov) {   // زرار الإغلاق في راس النافذة بس (✕ جوه الجداول = حذف سطر)
+  if (ov.id === 'mobScrim') ov = document.getElementById('mobSheet') || ov; var vis = function (b) { var r = b.getBoundingClientRect(); return r.width > 0 && r.height > 0 && !b.disabled ? r : null; };
+  var L = [].filter.call(ov.querySelectorAll('button,a,[data-mbclose],[onclick]'), vis), top = Infinity, card = ov; while (card.children.length === 1) card = card.children[0]; [].forEach.call(card === ov ? ov.children : [card], function (c) { var r = c.getBoundingClientRect(); if (r.height > 60) top = Math.min(top, r.top); }); if (top === Infinity) top = card.getBoundingClientRect().top;
+  var bad = /حذف|مسح|del/i, tx = function (b) { return (b.textContent || '').replace(/\s+/g, ' ').trim(); }, lb = function (b) { return (b.title || '') + ' ' + (b.getAttribute('aria-label') || ''); };
+  return L.filter(function (b) { return b.matches('[data-mbclose],.btn-close,[data-bs-dismiss="modal"]'); })[0] || L.filter(function (b) { return /^[✕✖×❌xX]$/.test(tx(b)) && !bad.test(lb(b)) && b.getBoundingClientRect().top < top + 90; })[0] ||
+    L.filter(function (b) { return /^(✕ ?|✖ ?|× ?)?(إغلاق|اغلاق|رجوع|Close)( ✕)?$/.test(tx(b)); })[0] || null;
+}
+function nvLose_(box) { var e = NV_.el; return !!(e && e.isConnected && box && box.contains(e) && String(e.value || '').trim()) ? !confirm('لم يُحفظ ما كتبته في هذه الشاشة.\nالخروج بدون حفظ؟') : false; }
+function nvBack_(id) {
+  var say = function (ok) { try { PH_.o.postMessage(JSON.stringify({ a: 'back', id: id, ok: !!ok })); } catch (e) {} };
+  if (!nvOn_('nv') || !ntfReady_()) return say(false); nvTick_();
+  var dl = document.getElementById('dl5Box'); if (dl) { say(true); if (document.activeElement) document.activeElement.blur(); return; }
+  if (history.state && history.state.d944) { say(true); history.back(); return; }
+  var esc = function (el) { (el || document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true, cancelable: true })); };
+  var ov = nvTop_(); if (ov) {
+    var sm = /^(_askDlgOv|askPickOv)$/.test(ov.id), x = sm ? null : nvX_(ov);
+    if (x) { say(true); setTimeout(function () { if (!/^einv/.test(ov.id) && nvLose_(ov)) return; NV_.el = null; x.click(); }, 0); return; }
+    var in_ = ov.contains(document.activeElement) ? document.activeElement : ov; esc(in_); setTimeout(function () { say(nvTop_() !== ov); }, 120); return;
+  }
+  var m = document.querySelector('.dropdown-menu.show,#hbkPop'); if (m) { say(true); esc(m); if (m.isConnected && m.classList.contains('show')) { m.classList.remove('show'); } return; }
+  var p; do { p = NV_.H.pop(); } while (p && p === NV_.cur); if (!p) return say(false); say(true);
+  setTimeout(function () { if (NV_.cur === 'entry' && nvLose_(document.querySelector('.page-section.active'))) { NV_.H.push(p); return; } NV_.el = null; NV_.go = Date.now(); if (/^hbn:/.test(p)) { if (nvKey_().indexOf('hbn:') !== 0) switchPage('hbn'); HBN._bkKeep = 1; hbnShow(p.slice(4)); } else appGo_(p); setTimeout(function () { nvTick_(); NV_.go = 0; }, 900); }, 0);
+}
+function nvRef_() {   // تحديث الشاشة المفتوحة: زرار «تحديث» بتاعها ⇒ وإلا إعادة فتحها ⇒ وإلا تحميل البرنامج من جديد
+  var s = document.querySelector('.page-section.active'); if (!s || nvLose_(s)) return; NV_.el = null; var k = nvKey_();
+  if (k.indexOf('hbn:') === 0) { hbnReload(); showToast('↻ جارٍ التحديث…'); return; }
+  var no = /einvCiRef_|tx8FRef_|prSheetOpen_|mfFetchFx|_hbNewAlert_|srcPanel_|glCsRetry_|hbConnRun_|Sync|sync/, b = [].filter.call(s.querySelectorAll('button[onclick],a[onclick]'), function (e) { var t = (e.textContent || '').replace(/\s+/g, ' ').trim(), r = e.getBoundingClientRect(); return r.width > 0 && !e.disabled && /^((🔄|↻|⟳|🔃) ?(تحديث)?|تحديث)$/.test(t) && !no.test(e.getAttribute('onclick')); })[0];
+  if (b) { b.click(); showToast('↻ جارٍ التحديث…'); return; }
+  if (k.indexOf('gl:') === 0 && typeof glTab === 'function') { appGo_(k); showToast('↻ جارٍ التحديث…'); return; }
+  try { top.location.reload(); } catch (e) { location.reload(); }
+}
+(function () {
+  document.addEventListener('input', function (e) { var t = e.target; if (!e.isTrusted && !window.__nvT) return; if (!t || !/^(INPUT|TEXTAREA)$/.test(t.tagName) || /^(checkbox|radio|range|search|button)$/.test(t.type) || /بحث|ابحث|search|فلتر/i.test((t.placeholder || '') + ' ' + (t.id || '') + ' ' + (t.getAttribute('aria-label') || ''))) return; NV_.el = t; }, true);
+  document.addEventListener('click', function () { if (nvOn_('nv')) setTimeout(nvTick_, 400); }, true); setInterval(function () { if (!document.hidden && nvOn_('nv')) nvTick_(); }, 2500);
+  var S = null, bar = null, zoom = function () { try { var v = (window.parent !== window ? window.parent : window).visualViewport; return v ? v.scale : 1; } catch (e) { return 1; } };
+  var draw = function (d) {
+    if (!bar) { bar = document.createElement('div'); bar.id = 'nvPull'; bar.setAttribute('aria-hidden', 'true'); bar.style.cssText = 'position:fixed;top:0;left:50%;width:44px;height:44px;margin-left:-22px;border-radius:50%;background:#fff;color:#0f766e;box-shadow:0 4px 14px rgba(15,23,42,.3);display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:800;z-index:2147483600;pointer-events:none'; bar.textContent = '↻'; document.body.appendChild(bar); }
+    var y = Math.min(d, 130) * .6; bar.style.transform = 'translateY(' + (y - 46) + 'px) rotate(' + Math.round(d * 2.4) + 'deg)'; bar.style.opacity = d >= 110 ? '1' : '.6';
+  }, end = function () { S = null; if (bar) { bar.remove(); bar = null; } };
+  document.addEventListener('touchstart', function (e) {
+    end(); if (e.touches.length !== 1 || !nvOn_('pull') || !ntfReady_() || zoom() > 1.02) return; var t = e.target; if (!t.closest || t.closest('input,textarea,select,canvas,nav,[draggable="true"],.rgo-h,.pr-dh,#mobBnav')) return;
+    for (var x = t; x && x !== document.documentElement; x = x.parentElement) { if (x.scrollTop > 0) return; if (x !== document.body && getComputedStyle(x).position === 'fixed' && !x.querySelector('.page-section.active')) return; }
+    if ((document.scrollingElement || document.documentElement).scrollTop > 0) return; S = { x: e.touches[0].clientX, y: e.touches[0].clientY, d: 0 };
+  }, { passive: true, capture: true });
+  document.addEventListener('touchmove', function (e) {
+    if (!S) return; if (e.touches.length !== 1) return end(); var dy = e.touches[0].clientY - S.y, dx = Math.abs(e.touches[0].clientX - S.x);
+    if (!S.on) { if (dy < -6 || dx > 14 && dx > dy) return end(); if (dy < 24) return; if (dx * 2 > dy) return end(); S.on = 1; } S.d = dy; draw(Math.max(0, dy - 24));
+  }, { passive: true, capture: true });
+  document.addEventListener('touchend', function () { var go = S && S.on && S.d >= 134; end(); if (go) setTimeout(nvRef_, 0); }, { passive: true, capture: true }); document.addEventListener('touchcancel', end, { passive: true, capture: true });
+})();
 /* (924) 📱 تطبيق أندرويد: البرنامج مفتوح جوه التطبيق (window.SMPhone) والمدير فعّل «مزامنة البنك من هذا الموبايل» ⇒ طلبات البنك بتتنفّذ من الموبايل نفسه:
    الطلب بيروح لدالة bm زي العادي + رقم الموبايل ⇒ القاعدة بترجّع مهمة بمفتاح مؤقت ⇒ بنسلّمها للتطبيق. النتيجة بتتكتب في السحابة، فالمتابعة والشاشات زي ما هي. القاعدة: p2.ops_phone. */
 var PH_ = { o: null, w: '', ver: '', reg: null, why: '', q: false };
@@ -63208,7 +63386,7 @@ function phGot_(j) {   // رد دالة bm: فيه مهمة للموبايل ⇒
 }
 function phInit_() {
   var o = phObj_(); if (!o || PH_.o) return; PH_.o = o;
-  try { if (window.showSaveFilePicker) window.showSaveFilePicker = undefined; } catch (eS) {}   // (V5.011) «حفظ باسم» جوه أندرويد بتتلغي لوحدها في صمت ⇒ التنزيل العادي (التطبيق بيحفظ في «التنزيلات»)
+  ['showSaveFilePicker', 'showDirectoryPicker', 'showOpenFilePicker'].forEach(function (k) { try { if (window[k]) window[k] = undefined; } catch (eS) {} });   // (V5.011) «حفظ باسم» جوه أندرويد بتتلغي لوحدها في صمت ⇒ التنزيل العادي (التطبيق بيحفظ في «التنزيلات»)
   o.onmessage = function (ev) {
     var m = null; try { m = JSON.parse(ev.data); } catch (e) { return; }
     if (m.ev === 'hello') { PH_.w = String(m.w || ''); PH_.ver = String(m.ver || ''); PH_.model = String(m.model || ''); PH_.ag = m.agent || null; PH_.mz = typeof m.masar === 'boolean' ? m.masar : null; phState_('state'); ntfHello_(m); mzPhBtn_(); }
@@ -63216,6 +63394,7 @@ function phInit_() {
     else if (m.ev === 'agent') { PH_.ag = m.st || PH_.ag; ntfPaint_(); }
     else if (m.ev === 'open') ntfOpen_(m.id, m);
     else if (m.ev === 'share') rcPhone_(m);
+    else if (m.ev === 'back') nvBack_(m.id);
     else if (m.ev === 'refused') showToast(m.why === 'busy' ? 'توجد مهمة بنك تعمل على هذا الموبايل الآن — انتظر حتى تنتهي.' : 'تعذّر بدء المهمة على الموبايل (' + String(m.why || '').slice(0, 30) + ')', true);
     else if (m.ev === 'done') { try { BMX.stDone = ''; if (typeof bmxSyncPoll_ === 'function') bmxSyncPoll_(); } catch (e2) {} if (m.ok === false && m.kind !== 'balance') showToast('توقفت مهمة البنك على الموبايل — راجع حالة الطلب قبل أي إعادة.', true); }
   };
@@ -69275,6 +69454,14 @@ function bmxRcImg_(i, how) {   // how: 'save' | 'share' — النسخ للحا�
     });
   }).catch(function (e) { rej(e); _showPopup('تعذّر تجهيز صورة الإيصال: ' + vzEsc((e && e.message) || String(e)), 'error'); });
 }
+function bmxRcSh_(i, btn) {   // (V5.012 · طلب المالك) مشاركة إيصال البنك PDF نفسه — من التطبيق والويب. الملف بيتجهّز مرة ⇒ لو المتصفح طلب ضغطة تانية بتشارك فوراً
+  var r = ((BMX.txd && BMX.txd.rows) || [])[i]; if (!r) return; if (!bmxRcOk_(r)) return showToast('لم يكتمل التحويل بعد — لا يوجد إيصال', true);
+  var nm = bmxRcName_(r) + '.pdf', c = BMX._rcF && BMX._rcF.id === r.id ? BMX._rcF.f : null; if (btn) btn.disabled = true; if (!c) showToast('⏳ جارٍ تجهيز الإيصال…');
+  (c ? Promise.resolve(c) : bmxRcBlob_(r).then(function (b) { var f = new File([b], nm, { type: 'application/pdf' }); BMX._rcF = { id: r.id, f: f }; return f; })).then(function (f) {
+    if (!bmselCanShare_([f])) { euBlobDl_(f, nm); return showToast('هذا المتصفح لا يدعم المشاركة ⇒ تم تنزيل الإيصال PDF'); }
+    return navigator.share({ files: [f], title: bmxRcName_(r) }).then(function () {}, function (e) { if (e && e.name === 'AbortError') return; if (e && e.name === 'NotAllowedError') return showToast('📤 الإيصال جاهز — اضغط «مشاركة PDF» مرة أخرى'); euBlobDl_(f, nm); showToast('تعذّرت المشاركة ⇒ تم تنزيل الإيصال PDF'); });
+  }).catch(function (e) { _showPopup('تعذّر تجهيز الإيصال: ' + vzEsc((e && e.message) || String(e)), 'error'); }).then(function () { if (btn) btn.disabled = false; });
+}
 function bmxRcDl_(i) {   // «حفظ باسم» العادي (اختيار الفولدر) لو المتصفح بيدعمه، وإلا تنزيل عادي
   var r = ((BMX.txd && BMX.txd.rows) || [])[i]; if (!r) return; if (!bmxRcOk_(r)) return showToast('لم يكتمل التحويل بعد — لا يوجد إيصال', true); var nm = bmxRcName_(r) + '.pdf';
   var pick = window.showSaveFilePicker ? window.showSaveFilePicker({ suggestedName: nm, types: [{ description: 'PDF', accept: { 'application/pdf': ['.pdf'] } }] }).catch(function (e) { if (e && e.name === 'AbortError') throw e; return null; }) : Promise.resolve(null);
@@ -69726,7 +69913,7 @@ function bmxDetBody_(r, i, res) {
         return '<div class="d-flex gap-2 mb-2"><span style="color:' + col + ';font-size:12px;line-height:1.6">◉</span><div class="small"><div>' + f[0] + '</div><div class="text-muted">' + E(f[1] || '') + (f[2] ? ' (' + E(f[2]) + ')' : '') + '</div>' + (f[3] ? '<div class="text-muted" style="font-size:10.5px">' + E(bmxTs_(f[3])) + '</div>' : '') + '</div></div>';
       }).join('') : '<div class="small text-muted">' + (r.user ? 'المستخدم: ' + E(r.user) + '<br>' : '') + 'أسماء المنفّذ والمصرّحين تُجلب مع التفاصيل في المزامنة' + (r.an != null ? (bmuiOn_() ? ' · ' + E(bmuiAppr_(r)) : ' · الموافقات ' + E(String(r.aok == null ? 0 : r.aok)) + '/' + E(String(r.an))) : '') + '</div>')
     + (d.sub_at || d.tx_at ? '<div class="small text-muted mt-1">' + (d.sub_at ? 'التقديم: ' + E(bmxTs_(d.sub_at)) : '') + (d.tx_at ? '<br>التنفيذ: ' + E(bmxTs_(d.tx_at)) : '') + '</div>' : '') + '</div>'
-    + (r.rc && bmCan_('rcpt') ? '<button class="btn w-100 mb-2" style="border:1.5px solid #c0392b;color:#c0392b;font-weight:700" onclick="bmxRcDl_(' + i + ')">تحميل الإيصال ⤓</button>' : '')
+    + (r.rc && bmCan_('rcpt') ? '<div class="d-flex gap-2 mb-2"><button class="btn flex-fill" style="border:1.5px solid #c0392b;color:#c0392b;font-weight:700" onclick="bmxRcDl_(' + i + ')">تحميل الإيصال ⤓</button><button class="btn flex-fill" style="background:#c0392b;color:#fff;font-weight:700" onclick="bmxRcSh_(' + i + ',this)">📤 مشاركة PDF</button></div>' : '')
     + (bmxRcImgCan_(r) ? '<div class="d-flex gap-2 mb-2"><button class="btn btn-sm btn-outline-primary flex-fill" onclick="bmxRcImg_(' + i + ',\'save\')">🖼 حفظ ' + (bmxRcOk_(r) ? 'صورة' : 'بيانات التحويل') + ' 4K</button><button class="btn btn-sm btn-outline-success flex-fill" onclick="bmxRcImg_(' + i + ',\'share\')">📤 مشاركة ' + (bmxRcOk_(r) ? 'صورة' : 'بيانات التحويل') + ' 4K</button></div>' + (bmxRcOk_(r) ? '' : '<div class="small text-warning-emphasis mb-1">⏳ لم يكتمل التحويل بعد ⇒ لا يوجد إيصال — الصورة «بيانات تحويل» بحالته الحالية فقط</div>') + '<div class="small text-muted mb-2" style="margin-top:-4px">تُنسخ الصورة إلى الحافظة 4K أيضاً — الصق في واتساب (Ctrl+V)</div>' : '')
     + (st[1] === 'ok' && bmxGlCan_() ? '<button class="btn btn-sm btn-outline-primary w-100" onclick="bmxTxGl_(' + i + ')">➕ قيد' + (r.rc && bmCan_('rcpt') ? ' (والإيصال 4K مرفق)' : '') + '</button>' : '')
     + (res ? '<div class="small text-muted mt-2">' + (res.rcpt ? '🧾 الإيصال الرسمي محفوظ من ' + bmAt_(res.rcpt_at) : res.want ? '🧾 لم يُحفظ الإيصال بعد' + (res.rcpt_try ? ' (محاولات: ' + E(String(res.rcpt_try)) + ')' : ' — يُحفظ تلقائياً لآخر 5 تحويلات مكتملة لكل شركة وأي تحويل جديد') : '') + '</div>' : '') + '</div>';
@@ -100317,7 +100504,7 @@ function hbnStats_() {
       (d.byMonth || []).map(function (x) { return '<tr style="cursor:pointer" onclick="hbnMonthOpen_(\'' + hbnE_(x.m) + '\')"><td class="n"><a class="hbn-link">' + hbnE_(x.m) + '</a></td><td class="n">' + hbnN0_(x.n) + '</td><td class="n">' + hbnN0_(x.nights) + '</td><td class="n">' + hbnN0_(x.sale) + '</td><td class="n">' + hbnN0_(x.cost) + '</td><td class="n ' + ((x.sale - x.cost) >= 0 ? 'hbn-cr' : 'hbn-dr') + '">' + hbnN0_(x.sale - x.cost) + '</td><td><div class="hbn-bar" style="width:' + Math.round(100 * (x.sale || 0) / mx) + '%"></div></td></tr>'; }).join('') + '</tbody></table></div><div class="hbn-note mt-1">إجمالي الليالي = مجموع (غرف الحجز × لياليه). الحجوز المسعّر من طرف واحد (بيع بلا تكلفة أو العكس) مستبعد حتى لا تضلّل الأرقام' + (d.half ? ' — عددها <a class="hbn-link" onclick="hbnBkDetail_(\'مسعّرة من طرف واحد\',{miss:\'half\'})">' + d.half + '</a>' : '') + '.</div></div>';
     if (!hid.deb) H += '<div class="hbn-card"><div class="fw-bold mb-2">👥 أرصدة العملاء</div>' + deb.slice(0, topN).map(row).join('') + more(deb.length, 'deb') + '</div>';
     if (!hid.cre) H += '<div class="hbn-card"><div class="fw-bold mb-2">🏨 أرصدة الموردين</div>' + cre.slice(0, topN).map(row).join('') + more(cre.length, 'cre') + '</div>';
-    document.getElementById('hbnBody').innerHTML = H + '</div>';
+    var hb0 = document.getElementById('hbnBody'); if (hb0) hb0.innerHTML = H + '</div>';
   };
   if (HBN.stats) return draw(HBN.stats);
   hbnCall_('stats').then(draw, function (e) { hbnErr_('hbnBody', e); });
@@ -100433,7 +100620,7 @@ function hbnBookings_() {
     '.hbk-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px;max-height:calc(100vh - 205px);overflow:auto;outline:none;padding:2px}.hbk-card{background:#fff;border:1px solid #e5eaf2;border-right:4px solid var(--g);border-radius:10px;padding:8px 10px;cursor:pointer;font-size:12.5px}.hbk-card:hover{box-shadow:0 2px 10px rgba(15,23,42,.1)}.hbk-card.sel{border-color:var(--n);box-shadow:0 0 0 2px var(--n)}.hbk-card.x{background:#fffbeb}.hbk-card .t{display:flex;justify-content:space-between;gap:6px;font-weight:800;color:var(--n)}.hbk-card .r{display:flex;justify-content:space-between;gap:6px;color:#475569;margin-top:3px}</style>' +
     '<div class="hbk-top"><input class="form-control form-control-sm" id="hbnBkQ" style="max-width:230px" placeholder="بحث برقم الحجز أو العميل أو الفندق أو المورد" value="' + hbnE_(F.q) + '" oninput="HBN.f.bk.q=this.value;clearTimeout(HBN._bkT);HBN._bkT=setTimeout(hbnBkSync_,350)">' +
     '<select class="form-select form-select-sm" style="max-width:185px" id="hbnBkScope" onchange="HBN.f.bk.scope=this.value;HBN.bk=null;hbnBookings_()"><option value="cur">القادمة + أمس وأول أمس</option><option value="all">كل الحجوزات</option><option value="can">الملغاة</option></select>' +
-    '<button class="hbk-b" id="hbkAdvBtn" onclick="HBN.f.bk.advOn=!HBN.f.bk.advOn;hbnBkAdv_()">⚲ الفلاتر</button><button class="hbk-b" onclick="hbnBkColsDlg_()" title="تخصيص الأعمدة">⚙</button><button class="hbk-b" id="hbkSideBtn" onclick="hbnBkSideToggle_()" title="إظهار/إخفاء لوحة تفاصيل الحجز بشكل دائم">▣ اللوحة</button><button class="hbk-b" style="background:#0e7490;border-color:#0e7490;color:#fff;box-shadow:0 2px 6px rgba(14,116,144,.35)" onclick="hbnArrRpt_()" title="كشف وصول لعميل أو مورد أو عام — للطباعة والمشاركة">🛬 كشف الوصول</button><button class="hbk-b on" onclick="hbnBkNew_()">＋ حجز جديد</button>' +
+    '<button class="hbk-b" id="hbkAdvBtn" onclick="HBN.f.bk.advOn=!HBN.f.bk.advOn;hbnBkAdv_()">⚲ الفلاتر</button><button class="hbk-b" onclick="hbnBkColsDlg_()" title="تخصيص الأعمدة">⚙</button><button class="hbk-b" id="hbkSideBtn" onclick="hbnBkSideToggle_()" title="إظهار/إخفاء لوحة تفاصيل الحجز بشكل دائم">▣ اللوحة</button><button class="hbk-b" style="background:#0e7490;border-color:#0e7490;color:#fff;box-shadow:0 2px 6px rgba(14,116,144,.35)" onclick="hbnArrRpt_()" title="كشف وصول لعميل أو مورد أو عام — للطباعة والمشاركة">🛬 كشف الوصول</button><button class="hbk-b on" onclick="hbnBkNew_()">＋ حجز جديد</button>' + (bcOn_() ? '<button class="hbk-b" onclick="bcAsk_()" title="اختر تأكيد الفندق (PDF أو صورة) — أو الصقه Ctrl+V أو اسحبه على الشاشة">📎 من تأكيد</button>' : '') + '' +
     '<button class="hbk-b g" onclick="hbnBkExport_(\'print\',this)">🖨 طباعة</button><button class="hbk-b g" onclick="hbnBkExport_(\'pdf\',this)">📄 PDF</button><button class="hbk-b g" onclick="hbnBkExport_(\'xls\',this)">⬇ Excel</button><button class="hbk-b g" onclick="hbnBkExport_(\'share\',this)">📤 مشاركة</button>' +
     '<span class="hbk-sum" id="hbkSum"></span></div><div id="hbkAdv"></div><div id="hbkApplied" style="font-size:12px;margin:0 2px 5px"></div><div id="hbkMM"></div><div class="hbk-wrap v2" id="hbkWrap"><div id="hbnBkOut"><div class="text-center text-muted p-4">⏳ جارٍ التحميل…</div></div><div class="hbk-side" id="hbkSide"><div class="hbn-note">اختر حجزاً لعرض تفاصيله (أو تنقّل بالسهمين ↑ ↓).</div></div></div>';
   document.getElementById('hbnBkScope').value = F.scope; hbnBkAdv_(true); hbnMM_();
