@@ -32,6 +32,7 @@
 //            late_create {co, reasonId | customReason, confirm:'late:<co>'} ⇒ POST latesubmissions/current/request — einv_late_portal_ok(p_w) برمز المستخدم (p2.einv_latereq + einv_latereq_w للكتابة، شغالين افتراضياً + einv.latesub/einv.submit/المدير).
 import { runSignerDl } from './signer_dl.ts';
 import { runAtt } from './att.ts';
+import { makeEtaFetch } from './relay.ts';
 import { runAccTest, runCancel, runDoc, runLate, runReject, runDraft, runDrafts, runDraftWrite, runSignCheck, runSignPrepare, runSubmit, runSync, runTaxpayer, runTest } from './core.ts';
 
 const URL_ = Deno.env.get('SUPABASE_URL')!, KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, ANON = Deno.env.get('SUPABASE_ANON_KEY') || '';
@@ -56,12 +57,14 @@ async function mac(s: string) {
   if (!macKey) { const k0 = await crypto.subtle.importKey('raw', new TextEncoder().encode(KEY), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']); const d = await crypto.subtle.sign('HMAC', k0, new TextEncoder().encode('einvsign899-mac')); macKey = await crypto.subtle.importKey('raw', d, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']); }
   return Array.from(new Uint8Array(await crypto.subtle.sign('HMAC', macKey, new TextEncoder().encode(s))), (b) => b.toString(16).padStart(2, '0')).join('');
 }
-const ctx = { fetch: (u: any, i?: any) => fetch(u, i), rpc: (fn: string, b: unknown) => rpcAs(fn, b), sleep: (ms: number) => new Promise<void>((r) => setTimeout(r, ms)), now: () => Date.now(), mac };
+// (942) لكل طلب مسار ثابت: مباشر أو من جهاز المكتب لو موقع الضرائب ما بيردّش على السيرفر
+const mkCtx = () => ({ fetch: makeEtaFetch((u: any, i?: any) => fetch(u, i), (fn, x) => rpcAs(fn, x)), rpc: (fn: string, b: unknown) => rpcAs(fn, b), sleep: (ms: number) => new Promise<void>((r) => setTimeout(r, ms)), now: () => Date.now(), mac });
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: cors });
   if (req.method !== 'POST') return json({ error: 'method' }, 405);
   let b: any = {}; try { b = await req.json(); } catch { /* */ }
+  const ctx = mkCtx();
   try {
     if (b.action === 'auto') {
       const due = await rpcAs('einv_auto_due', { p_sec: String(b.sec || '') });
