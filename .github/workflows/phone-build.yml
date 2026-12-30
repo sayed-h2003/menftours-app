@@ -37,7 +37,7 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    strategy: { fail-fast: false, matrix: { part: [recv] } }
+    strategy: { fail-fast: false, matrix: { part: [upd, agent, push, out, msg, recv, nav, masar, balmain, offbal1, offtf5, bal0, bal1, bal2, bal3, bal4, bal5, bal6, bal7, tf0, tf1, tf2, tf3, tf4, tf5, tf6, tf7, tf8, tf9, tf10, tf11, tf12, tf13, aux0] } }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -46,7 +46,7 @@ jobs:
         with: { name: apks }
       - run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules; sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
-          mkdir -p /tmp/x && cd /tmp/x && npm i --silent playwright-core@1.49.1 xlsx@0.18.5
+          mkdir -p /tmp/x && cd /tmp/x && npm i --silent playwright-core@1.49.1 xlsx@0.18.5 jpeg-js@0.4.4
       - uses: reactivecircus/android-emulator-runner@v2
         env: { PART: '${{ matrix.part }}' }
         with: { api-level: 34, target: google_apis, arch: x86_64, cores: 4, ram-size: 4096M, disable-animations: true, emulator-options: '-no-window -no-audio -no-boot-anim -gpu swiftshader_indirect', script: bash tools/phone/device_test.sh }

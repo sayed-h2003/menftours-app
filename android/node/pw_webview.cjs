@@ -10,20 +10,28 @@ async function wipe(ctx, page) {
   await ctx.clearCookies().catch(() => {});
   if (s) await s.detach().catch(() => {});
 }
-// الـWebView مالوش Page.printToPDF ⇒ صورة واضحة (×2) لنفس الجزء جوه ملف PDF صفحة واحدة بنفس المقاس (الإيصالات)
+// الـWebView مالوش Page.printToPDF ⇒ صور واضحة (×2) لنفس الجزء جوه ملف PDF صفحة واحدة بنفس المقاس (الإيصالات)
+//  (0.1.8) شاشة العرض 1366×900 بكسل ⇒ مع التكبير ×2 أول 450 بس بيترسموا والباقي بيطلع **تكرار لأول الإيصال** (كان بيقص بيانات المستفيد) ⇒ شرايح: المحتوى بيطلع لفوق وكل شريحة جوه الشاشة، والملف بيجمعهم
 async function shotPdf(ctx, page, q) {
   const w = parseInt(q.width, 10), h = parseInt(q.height, 10); if (!(w > 0 && h > 0 && w <= 2000 && h <= 6000)) throw new Error('size');
-  const s = await ctx.newCDPSession(page); let jpg;
-  try { await page.evaluate(() => scrollTo(0, 0)); jpg = Buffer.from((await s.send('Page.captureScreenshot', { format: 'jpeg', quality: 88, captureBeyondViewport: true, clip: { x: 0, y: 0, width: w, height: h, scale: 2 } })).data, 'base64'); } finally { await s.detach().catch(() => {}); }
-  let iw = 0, ih = 0; for (let i = 2; i < jpg.length - 9;) { const m = jpg[i + 1], n = jpg.readUInt16BE(i + 2); if (jpg[i] !== 255) break; if (m >= 0xc0 && m <= 0xc2) { ih = jpg.readUInt16BE(i + 5); iw = jpg.readUInt16BE(i + 7); break; } i += 2 + n; }
-  if (!iw || jpg.length < 4000) throw new Error('jpeg');
-  const W = (w * 0.75).toFixed(2), H = (h * 0.75).toFixed(2), draw = `q ${W} 0 0 ${H} 0 0 cm /I Do Q`, out = [], at = []; let len = 0; const put = (b) => { b = Buffer.isBuffer(b) ? b : Buffer.from(b, 'latin1'); out.push(b); len += b.length; };
+  const vp = page.viewportSize() || { width: 1366, height: 900 }, sc = Math.min(2, vp.width / w), step = Math.floor(vp.height / sc) - 4; if (step < 100) throw new Error('viewport');
+  const s = await ctx.newCDPSession(page), T = [], move = (y) => page.evaluate((y) => new Promise((ok) => { const d = document.documentElement.style; if (y === null) d.removeProperty('transform'); else d.setProperty('transform', 'translateY(' + -y + 'px)', 'important'); scrollTo(0, 0); requestAnimationFrame(() => requestAnimationFrame(() => ok())); setTimeout(ok, 1500); }), y);
+  try {
+    for (let y = 0; y < h; y += step) {   // +2 بكسل تداخل علشان ما يبانش خط بين الشرايح
+      const th = Math.min(step + 2, h - y); await move(y);
+      T.push({ y, h: th, jpg: Buffer.from((await s.send('Page.captureScreenshot', { format: 'jpeg', quality: 88, captureBeyondViewport: true, clip: { x: 0, y: 0, width: w, height: th, scale: sc } })).data, 'base64') });
+    }
+  } finally { await move(null).catch(() => {}); await s.detach().catch(() => {}); }
+  for (const t of T) { const j = t.jpg; for (let i = 2; i < j.length - 9;) { const m = j[i + 1], n = j.readUInt16BE(i + 2); if (j[i] !== 255) break; if (m >= 0xc0 && m <= 0xc2) { t.ih = j.readUInt16BE(i + 5); t.iw = j.readUInt16BE(i + 7); break; } i += 2 + n; } if (!t.iw) throw new Error('jpeg'); }
+  if (T[0].jpg.length < 4000 || T.slice(1).some((t) => t.jpg.equals(T[0].jpg))) throw new Error('jpeg');   // شريحة = أول الإيصال ⇒ تكرار: نرفض بدل ما نحفظ إيصال ناقص
+  const W = (w * 0.75).toFixed(2), H = (h * 0.75).toFixed(2), out = [], at = []; let len = 0; const put = (b) => { b = Buffer.isBuffer(b) ? b : Buffer.from(b, 'latin1'); out.push(b); len += b.length; };
+  const draw = T.map((t, i) => `q ${W} 0 0 ${(t.h * 0.75).toFixed(2)} 0 ${((h - t.y - t.h) * 0.75).toFixed(2)} cm /I${i} Do Q`).join('\n'), N = 4 + T.length;
   put('%PDF-1.4\n'); const obj = (n, d, st) => { at[n] = len; put(n + ' 0 obj\n' + d + '\n'); if (st) { put('stream\n'); put(st); put('\nendstream\n'); } put('endobj\n'); };
   obj(1, '<</Type/Catalog/Pages 2 0 R>>'); obj(2, '<</Type/Pages/Kids[3 0 R]/Count 1>>');
-  obj(3, `<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${W} ${H}]/Resources<</XObject<</I 4 0 R>>>>/Contents 5 0 R>>`);
-  obj(4, `<</Type/XObject/Subtype/Image/Width ${iw}/Height ${ih}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ${jpg.length}>>`, jpg);
-  obj(5, `<</Length ${draw.length}>>`, draw); const x = len;
-  put('xref\n0 6\n0000000000 65535 f \n' + [1, 2, 3, 4, 5].map((n) => String(at[n]).padStart(10, '0') + ' 00000 n \n').join('') + 'trailer\n<</Size 6/Root 1 0 R>>\nstartxref\n' + x + '\n%%EOF');
+  obj(3, `<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${W} ${H}]/Resources<</XObject<<${T.map((t, i) => `/I${i} ${5 + i} 0 R`).join(' ')}>>>>/Contents 4 0 R>>`);
+  obj(4, `<</Length ${draw.length}>>`, draw); T.forEach((t, i) => obj(5 + i, `<</Type/XObject/Subtype/Image/Width ${t.iw}/Height ${t.ih}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ${t.jpg.length}>>`, t.jpg));
+  const x = len, L = Array.from({ length: N }, (_, i) => i + 1);
+  put(`xref\n0 ${N + 1}\n0000000000 65535 f \n` + L.map((n) => String(at[n]).padStart(10, '0') + ' 00000 n \n').join('') + `trailer\n<</Size ${N + 1}/Root 1 0 R>>\nstartxref\n` + x + '\n%%EOF');
   return Buffer.concat(out);
 }
 async function launch() {
