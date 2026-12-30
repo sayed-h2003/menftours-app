@@ -55,7 +55,7 @@ public class Update extends JobService {
   }
   /** زرار «البحث عن تحديث» في «حول التطبيق»: من غير انتظار الـ6 ساعات */
   static void now(Activity a) {
-    toast(a, "جارٍ البحث عن تحديث…"); new Thread(() -> { JSONObject m = fetch(); UI.post(() -> { if (a.isFinishing()) return; if (m == null) toast(a, "تعذّر الاتصال — أعد المحاولة"); else if (m.length() == 0) toast(a, "لديك أحدث إصدار"); else { avail = m; asked = 0; ask(a); } }); }).start();
+    toast(a, "جارٍ البحث عن تحديث…"); new Thread(() -> { JSONObject m = fetch(); UI.post(() -> { if (a.isFinishing()) return; if (m == null) toast(a, "تعذّر الاتصال — أعد المحاولة"); else if (m.length() == 0) toast(a, "لديك أحدث إصدار"); else if (busy) toast(a, "التحديث قيد التثبيت الآن — انتظر دقيقتين ثم أعد المحاولة"); else { avail = m; asked = 0; ask(a); } }); }).start();
   }
   /** null = فشل الاتصال · {} = مفيش جديد */
   static JSONObject fetch() {
@@ -78,15 +78,24 @@ public class Update extends JobService {
     Msg.show(a, "يوجد تحديث للتطبيق", "الإصدار " + avail.optString("ver") + " (الحالي " + BuildConfig.VERSION_NAME + ")" + (nt.isEmpty() ? "" : "\n\n" + nt), null, "تحديث الآن", "لاحقاً", false, (y, x) -> { if (y) go(a); });
   }
 
+  // ── (0.1.9) ضغطة «تحديث الآن» لازم يبقى ليها نتيجة ظاهرة: السبب + بديل من المتصفح ──
+  static java.lang.ref.WeakReference<Activity> top; static boolean manual, waiting; static volatile Msg.Bar bar;
+  static void fail(Context c, String t) {
+    asked = 0; boolean m = manual; manual = false; waiting = false; dev(c).edit().putString("updlast", new java.text.SimpleDateFormat("d/M HH:mm", java.util.Locale.ROOT).format(new java.util.Date()) + " — " + t).apply(); Log.i("SMPhone", "upd fail " + t);
+    Activity a = top == null ? null : top.get(); if (!m || a == null || a.isFinishing() || front == 0) { toast(c, t); return; }
+    Msg.show(a, "لم يكتمل التحديث", t + "\n\nيمكنك تنزيل ملف التحديث من المتصفح ثم فتحه وتثبيته. بياناتك وإعداداتك تبقى كما هي.", null, "تنزيل من المتصفح", "إغلاق", false, (y, x) -> { if (y) try { a.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url(avail)))); } catch (Exception e) { toast(c, "لا يوجد متصفح على الجهاز"); } });
+  }
+  static String url(JSONObject m) { return BuildConfig.UPD.substring(0, BuildConfig.UPD.lastIndexOf('/') + 1) + (m == null ? "SmartManager.apk" : m.optString("file")); }
+
   // ── التنزيل والتثبيت ──
   static void go(Activity a) {
     if (Job.running()) { toast(a, "توجد مهمة بنك تعمل الآن — حدّث التطبيق بعد انتهائها"); asked = 0; return; }
     if (!a.getPackageManager().canRequestPackageInstalls()) { asked = 0; toast(a, "فعّل «السماح من هذا المصدر» ثم ارجع واضغط تحديث"); a.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + a.getPackageName()))); return; }
     if (busy) { toast(a, "التحديث قيد التنزيل بالفعل"); return; } JSONObject m = avail; Context c = a.getApplicationContext();
-    Msg.Bar d = Msg.bar(a, "جارٍ تنزيل التحديث…");
+    manual = true; Msg.Bar d = Msg.bar(a, "جارٍ تنزيل التحديث…"); bar = d;   // تنزيل تلقائي شغال من قبل ⇒ نسبته بتظهر هنا بدل ما تقف على صفر
     new Thread(() -> {
-      String err = null; try { if (!pull(c, m, d)) err = "sha".equals(why) ? "ملف التحديث غير سليم — أعد المحاولة" : "تعذّر تنزيل التحديث — تأكد من الإنترنت وأعد المحاولة"; else install(c, false); } catch (Exception e) { Log.w("SMPhone", "upd " + e); err = "تعذّر تثبيت التحديث — أعد المحاولة"; }
-      String e1 = err; UI.post(() -> { d.close(); if (e1 != null) { asked = 0; toast(c, e1); } });
+      String err = null; try { if (!pull(c, m, d)) err = "sha".equals(why) ? "ملف التحديث غير سليم — أعد المحاولة" : "تعذّر تنزيل التحديث — تأكد من الإنترنت وأعد المحاولة"; else { waiting = true; install(c, false); UI.postDelayed(() -> { if (waiting) fail(c, "لم يرد مثبّت أندرويد على طلب التحديث"); }, 60_000L); } } catch (Exception e) { Log.w("SMPhone", "upd " + e); err = "تعذّر تثبيت التحديث — أعد المحاولة"; }
+      String e1 = err; bar = null; UI.post(() -> { d.close(); if (e1 != null) fail(c, e1); });
     }).start();
   }
   static volatile String why = "";
@@ -97,7 +106,7 @@ public class Update extends JobService {
     try {
       String want = m.getString("sha256"); if (f.exists() && sha(f).equals(want)) return ready = true; ready = false; f.delete(); long size = m.optLong("size"), got = 0; byte[] b = new byte[131072];
       try (InputStream i = open(BuildConfig.UPD.substring(0, BuildConfig.UPD.lastIndexOf('/') + 1) + m.getString("file")); OutputStream o = new FileOutputStream(t)) {
-        for (int n; (n = i.read(b)) > 0; ) { o.write(b, 0, n); got += n; if (got > 300L << 20) throw new IOException("size"); int pc = size > 0 ? (int) (got * 100 / size) : 0; if (d != null) UI.post(() -> d.set(pc)); }
+        for (int n; (n = i.read(b)) > 0; ) { o.write(b, 0, n); got += n; if (got > 300L << 20) throw new IOException("size"); int pc = size > 0 ? (int) (got * 100 / size) : 0; Msg.Bar q = d != null ? d : bar; if (q != null) UI.post(() -> q.set(pc)); }
       }
       if (!sha(t).equals(want)) { if (d == null) tried(c, m); throw new IOException("sha"); } if (!t.renameTo(f)) throw new IOException("ren"); return ready = true;
     } catch (Exception e) { why = String.valueOf(e.getMessage()); Log.w("SMPhone", "upd " + e); t.delete(); return false; }
@@ -113,9 +122,9 @@ public class Update extends JobService {
   /** رد مثبّت أندرويد: محتاج ضغطة «تثبيت» من المستخدم، أو فشل بسببه */
   public static class Result extends BroadcastReceiver { @Override public void onReceive(Context c, Intent i) { status(c, i); } }   // مش مفتوح لأي تطبيق تاني (exported=false)
   static void status(Context a, Intent i) {
-    int s = i.getIntExtra(PackageInstaller.EXTRA_STATUS, -99); busy = false; Log.i("SMPhone", "upd st " + s);
-    if (s == PackageInstaller.STATUS_PENDING_USER_ACTION) { Intent k = i.getParcelableExtra(Intent.EXTRA_INTENT); if (k != null && front > 0) a.startActivity(k.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); else if (avail != null) note(a, avail); }   // موبايل قديم أو أندرويد طلب موافقة والتطبيق مقفول ⇒ إشعار
-    else if (s != PackageInstaller.STATUS_SUCCESS) { asked = 0; if (s != PackageInstaller.STATUS_FAILURE_ABORTED && s != -99) toast(a, s == PackageInstaller.STATUS_FAILURE_CONFLICT || s == PackageInstaller.STATUS_FAILURE_INCOMPATIBLE ? "النسخة الجديدة بتوقيع مختلف — احذف التطبيق وثبّته من صفحة التحميل" : "لم يكتمل تثبيت التحديث (" + s + ")"); }
+    int s = i.getIntExtra(PackageInstaller.EXTRA_STATUS, -99); busy = false; waiting = false; Log.i("SMPhone", "upd st " + s);
+    if (s == PackageInstaller.STATUS_PENDING_USER_ACTION) { Intent k = i.getParcelableExtra(Intent.EXTRA_INTENT); if (k != null && front > 0) try { Activity t = top == null ? null : top.get(); if (t != null && !t.isFinishing()) t.startActivity(k); else a.startActivity(k.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (RuntimeException e) { fail(a, "تعذّر فتح شاشة التثبيت (" + e.getClass().getSimpleName() + ")"); } else if (avail != null) note(a, avail); }   // موبايل قديم أو أندرويد طلب موافقة والتطبيق مقفول ⇒ إشعار
+    else if (s != PackageInstaller.STATUS_SUCCESS) { asked = 0; if (s != -99 && (manual || s != PackageInstaller.STATUS_FAILURE_ABORTED)) fail(a, s == PackageInstaller.STATUS_FAILURE_ABORTED ? "أُلغي التثبيت أو منعه الموبايل" : s == PackageInstaller.STATUS_FAILURE_CONFLICT || s == PackageInstaller.STATUS_FAILURE_INCOMPATIBLE ? "النسخة الجديدة بتوقيع مختلف — احذف التطبيق وثبّته من صفحة التحميل" : "لم يكتمل تثبيت التحديث (" + s + ")"); }
   }
   static void toast(Context c, String t) { Toast.makeText(c, t, Toast.LENGTH_LONG).show(); }
 }

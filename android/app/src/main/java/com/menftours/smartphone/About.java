@@ -10,6 +10,7 @@ public class About extends Activity {
     ImageView i = new ImageView(this); i.setImageResource(R.mipmap.ic); l.addView(i, new LinearLayout.LayoutParams((int) (96 * d), (int) (96 * d)));
     add(l, getString(R.string.app), 22, 0xff0f172a, true, d); add(l, "الإصدار " + BuildConfig.VERSION_NAME, 14, 0xff64748b, false, d); Button u = new Button(this); u.setText("البحث عن تحديث"); u.setMinHeight((int) (48 * d)); u.setOnClickListener(v -> Update.now(this)); LinearLayout.LayoutParams up = new LinearLayout.LayoutParams(-2, -2); up.topMargin = (int) (12 * d); l.addView(u, up);
     CheckBox c = new CheckBox(this); c.setText("تحديث التطبيق تلقائياً"); c.setMinHeight((int) (48 * d)); c.setChecked(Update.auto(this)); c.setOnCheckedChangeListener((v, on) -> Update.dev(this).edit().putBoolean("autoupd", on).commit()); l.addView(c, new LinearLayout.LayoutParams(-2, -2));
+    String ul = Update.dev(this).getString("updlast", ""); if (!ul.isEmpty()) add(l, "آخر محاولة تحديث: " + ul, 12, 0xffb45309, false, d);
     add(l, getString(R.string.owner), 16, 0xff0f172a, true, d); add(l, getString(R.string.rights), 13, 0xff475569, false, d);
     TextView w = add(l, "للتواصل: 01002864926 (واتساب)", 15, 0xff0f766e, false, d); w.setMinHeight((int) (48 * d)); w.setOnClickListener(v -> { try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/201002864926"))); } catch (Exception e) { /* مفيش متصفح */ } });
     ScrollView s = new ScrollView(this); s.setFillViewport(true); s.addView(l); setContentView(s);
