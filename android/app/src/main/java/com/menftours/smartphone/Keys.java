@@ -22,6 +22,7 @@ public class Keys extends InputMethodService {
   }
   private void put(boolean pass) {   // بيتأكد من التطبيق والشركة تاني وقت الضغط
     EditorInfo i = getCurrentInputEditorInfo(); InputConnection c = getCurrentInputConnection(); Bl.One o = Bl.pick(); if (i == null || c == null || o == null || !Bl.ours(this, i.packageName)) { setInputView(view(i)); return; }
+    if (pass && !pass(i)) { Toast.makeText(this, "المس خانة كلمة المرور أولاً", Toast.LENGTH_LONG).show(); return; }   // كلمة المرور ما بتتكتبش في خانة ظاهرة
     c.beginBatchEdit(); c.performContextMenuAction(android.R.id.selectAll); c.commitText(pass ? o.p : o.u, 1); c.endBatchEdit(); if (pass) { armed = 0; who = null; getWindow().getWindow().getDecorView().postDelayed(this::switchToPreviousInputMethod, 400); }
   }
   private Button btn(String t, float d, Runnable go) { Button b = new Button(this); b.setText(t); b.setAllCaps(false); b.setTextSize(17); b.setMinHeight((int) (54 * d)); b.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1)); b.setOnClickListener(v -> go.run()); return b; }
