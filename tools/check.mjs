@@ -4,6 +4,7 @@
 // التكرارات القديمة المعروفة محفوظة في tools/check_allow.json؛ أي تكرار جديد = فشل.
 // الاستخدام: node tools/check.mjs            (فحص)
 //            node tools/check.mjs --update   (تحديث قائمة التكرارات المسموحة — فقط بعد مراجعة يدوية)
+import url from 'node:url';
 import fs from 'node:fs'; import vm from 'node:vm'; import path from 'node:path';
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const allowF = path.join(root, 'tools/check_allow.json');
@@ -31,6 +32,8 @@ if (process.argv.includes('--update')) { fs.writeFileSync(allowF, JSON.stringify
   if (src !== null && src !== t) errs.push('سكربت مواقع الضرائب: النسخة المدمجة (ETA_LOGIN_TPL_) مختلفة عن المصدر — شغّل python3 tools/eta/embed.py');
   if (t !== null) { const v = (t.match(/^\/\/ @version\s+([0-9.]+)/m) || [])[1], r = (t.match(/const VER = '([0-9.]+)'/) || [])[1]; if (!v || v !== r) errs.push('سكربت مواقع الضرائب: @version ' + v + ' ≠ VER ' + r);
     if (!/^\/\/ @sandbox\s+DOM$/m.test(t)) errs.push('سكربت مواقع الضرائب: سطر @sandbox DOM ناقص'); } }
+// ⑤ (30/12) أوامر النسخ والتصدير والطباعة لازم تكون مدعومة ومتجربة في تطبيق أندرويد (tools/out_audit.mjs)
+{ const f = path.join(root, 'tools/out_audit.mjs'); if (fs.existsSync(f)) (await import(url.pathToFileURL(f).href)).audit(root).forEach((x) => errs.push('أمر تصدير مش مدعوم في تطبيق أندرويد — ' + x)); }
 const allow = fs.existsSync(allowF) ? JSON.parse(fs.readFileSync(allowF, 'utf8')) : { web: {}, gs: {} };
 for (const k of ['web', 'gs']) for (const [n, c] of Object.entries(cur[k])) if (c > ((allow[k] || {})[n] || 1)) errs.push('اسم مكرر جديد (' + (k === 'web' ? 'index_web.html' : 'ملفات .gs') + '): ' + n + ' ×' + c);
 console.log('script blocks:', blocks.length, '· gs files:', gs.length, '· errors:', errs.length);

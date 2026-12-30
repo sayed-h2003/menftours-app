@@ -132,7 +132,7 @@ async function phoneNote(req: Request, what: string): Promise<Response> {
 // (928) تطبيق الموبايل في الخلفية بمفتاح الجهاز الدائم: تنبيهات صاحبه + مهمة بنك لو هو الاحتياطي (كل القواعد جوه ph_agent_tick)
 async function phoneAgent(req: Request): Promise<Response> {
   const key = (req.headers.get('authorization') || '').replace(/^Bearer /, ''); if (!/^[a-f0-9]{64}$/.test(key)) return json({ ok: false }, 401);
-  const b: any = await req.json().catch(() => ({})), r = await rpc('ph_agent_tick', { p_key: key, p_ready: b?.ready === true, p_ack: b && typeof b === 'object' ? { o: String(b.ack?.o ?? ''), m: String(b.ack?.m ?? ''), f: String(b.ack?.f ?? ''), tok: String(b.tok ?? '').slice(0, 1000) } : null }).catch(() => null);
+  const b: any = await req.json().catch(() => ({})), r = await rpc('ph_agent_tick', { p_key: key, p_ready: b?.ready === true, p_ack: b && typeof b === 'object' ? { o: String(b.ack?.o ?? ''), m: String(b.ack?.m ?? ''), f: String(b.ack?.f ?? ''), rd: String(b.ack?.rd ?? '').slice(0, 3000), sh: String(b.ack?.sh ?? '').slice(0, 3000), tok: String(b.tok ?? '').slice(0, 1000) } : null }).catch(() => null);
   if (!r?.ok || !r.data) return json({ ok: false }, 503);
   if (r.data.push === true) { const c = fcmClient(); if (c) r.data.fcm = c; } delete r.data.push;   // (931) إعدادات Firebase العامة (مش سر) للموبايل المسجّل بس
   return json(r.data, r.data.why === 'key' ? 401 : 200);

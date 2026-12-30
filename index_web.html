@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V5.006  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V5.007  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -7993,6 +7993,7 @@ function mcForward_() {
       <button class="vz-btn pri" onclick="vzNewFile()">➕ مجموعة جديدة</button>
       <button class="vz-btn" onclick="vzHaOpen()">🏨 اتفاقيات السكن</button>
       <button class="vz-btn" id="vzMasarBtn" style="display:none" onclick="vzMasarOpen()">🛰️ مزامنة مسار</button>
+      <button class="vz-btn" id="vzMasarPhBtn" style="display:none" onclick="mzPhone_()" title="يفتح موقع مسار داخل التطبيق وتعمل المزامنة ما دامت الشاشة مفتوحة">📱 افتح مسار على هذا الموبايل</button>
       <!-- 🚨📈 (V4.897 · 677/678) تجاوزات المعتمرين + مؤشرات نسك (قراءة فقط) — الإيقاف: v897_off_visast / v897_off_kpi -->
       <button class="vz-btn" id="vzStBtn" style="display:none" onclick="vstOpen_()" title="المعتمرون المتجاوزون مدة البرنامج / +90 يوم — مجمّعون برحلتنا + نسبة كل وكيل">🚨 تجاوزات<span id="vzStCnt"></span></button>
       <!-- 👥 (V4.907 · 699) مجموعات مربوطة برحلات كشفها فاضي ⇒ تسجيل معتمري المجموعة في الرحلة (المدير) — الإيقاف: v907_off_vzreg -->
@@ -13406,6 +13407,7 @@ function _sideGroupsSync_() {
       '#mobCho .go{margin-top:auto;border:0;border-radius:16px;min-height:54px;font-size:17px;font-weight:900;background:#fff;color:#0d5e62;font-family:inherit}' +
       '.mob-bt{font-size:11px;font-weight:900;background:#ffd34d;color:#1e2a36;border-radius:6px;padding:1px 6px;vertical-align:middle;white-space:nowrap;line-height:1.5;display:inline-block}' +
       '#mobBnav,#mobTitle,#mobFab{display:none}' +
+      'body.mob-beta:has(#ntfBar) #mobFab,body.mob-beta:has(#ntfStack>*) #mobFab{visibility:hidden}' +   /* (V5.007) بطاقة تنبيه مفتوحة ⇒ الزرار العائم بيستخبى لحد ما تتقفل */
       // ① الشريط اللي فوق مضغوط: سطر واحد (اسم الشاشة + تجريبي + بحث/رسائل/جرس/المستخدم) وتحته شاشات القسم شرايح بتتسحب
       B + 'nav.navbar.sticky-top{min-height:0!important;padding-top:6px!important}' +
       B + 'nav.navbar.sticky-top>.container-fluid{flex-wrap:nowrap!important;gap:4px!important;padding:0 10px!important;row-gap:0!important}' +
@@ -16956,7 +16958,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "5.006";
+var CLIENT_APP_VERSION = "5.007";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -38578,7 +38580,7 @@ function _notifDetail_(id) {
 function _notifMarkRead_(id) {
   var item = (window._notifCache || []).find(function(n) { return n.id === id; });
   if (item) item.read = true;
-  _notifRenderBadge_(); _notifRenderList_();
+  _notifRenderBadge_(); _notifRenderList_(); try { ntfApp_({ a: 'seen', ids: [String(id)] }); } catch (eS) {}   // (V5.007) يختفي من إشعارات الموبايل
   google.script.run.withSuccessHandler(function() {}).withFailureHandler(function() {}).markNotificationRead(window.authToken, id);
 }
 function _notifDismiss_(id) {
@@ -38588,8 +38590,9 @@ function _notifDismiss_(id) {
 }
 function _notifMarkAllRead_() {
   (window._notifCache || []).forEach(function(n) { n.read = true; });
-  _notifRenderBadge_(); _notifRenderList_();
-  google.script.run.withSuccessHandler(function() {}).withFailureHandler(function() {}).markAllNotificationsRead(window.authToken);
+  _notifRenderBadge_(); _notifRenderList_(); try { ntfApp_({ a: 'seen', ids: ['*'] }); } catch (eS) {}
+  var old = function () { google.script.run.withSuccessHandler(function() {}).withFailureHandler(function() {}).markAllNotificationsRead(window.authToken); };   // (937) «مقروء» لكل مستخدم لوحده؛ قبلها أو وهو مقفول ⇒ الطريق القديم
+  google.script.run.withSuccessHandler(function (r) { if (r && r.all === false) old(); }).withFailureHandler(function () { try { showToast('تعذّر حفظ «قراءة الكل» — أعد المحاولة', true); } catch (eT) {} }).markNotificationRead(window.authToken, '*');   // الطريق القديم بيعلّم للكل ⇒ بس لو القاعدة قالت إن المفتاح مقفول
 }
 // ⏱️ يبدأ التحديث الدوري للشارة فور توفر توكن الدخول (تسجيل جديد أو جلسة مستعادة)، كل 90 ثانية بعدها
 // 🔒 الجرس يظهر فقط لصاحب صلاحية عرض الحسابات — نفس بوابة التنبيهات نفسها سيرفريًا
@@ -61359,7 +61362,7 @@ function vzInit() {
   // للمستخدم وكأنها خلف النموذج. النقل هنا أيضاً يجعلها تعمل من أي شاشة.
   if (typeof mfDetachFloats === 'function') mfDetachFloats();
   // 🛰️ (V4.777) زر «مزامنة مسار» يظهر فورًا مع باقي الأزرار (الصلاحية محلية) بدل انتظار رد تحميل المجموعات. مفتاح الإيقاف: v777_off_mzbtn
-  try { if (localStorage.getItem('v777_off_mzbtn') !== '1') { var mzb = document.getElementById('vzMasarBtn'); if (mzb) mzb.style.display = hasPermission('masar.use') ? '' : 'none'; } } catch (eMz) {}
+  try { if (localStorage.getItem('v777_off_mzbtn') !== '1') { var mzb = document.getElementById('vzMasarBtn'); if (mzb) mzb.style.display = hasPermission('masar.use') ? '' : 'none'; mzPhBtn_(); } } catch (eMz) {}
   try { if (typeof vstInit_ === 'function') vstInit_(); } catch (eVst) {}   // 🚨 (V4.897 · 677) زرار التجاوزات (+ العدد) ومؤشرات نسك
   if (!VZ.loaded) vzLoad(false); else { vzRender(); if (!LF_._s.subs['scr:vz'] || VZ._liveDirty) { VZ._liveDirty = false; vzLoad(true, true); } }   // (V4.784) تغيّر مسار أثناء إخفاء الشاشة ⇒ تحقق عند الفتح   // ⚡ (V4.367) بلا اشتراك حي ⇒ تحقق + اشتراك
   // 🔒 (V4.167) زر استيراد المجموعات من إكسيل — للأدمن فقط (نفس قاعدة استيراد ملفات المراجعة)
@@ -63050,7 +63053,8 @@ function phInit_() {
   var o = phObj_(); if (!o || PH_.o) return; PH_.o = o;
   o.onmessage = function (ev) {
     var m = null; try { m = JSON.parse(ev.data); } catch (e) { return; }
-    if (m.ev === 'hello') { PH_.w = String(m.w || ''); PH_.ver = String(m.ver || ''); PH_.model = String(m.model || ''); PH_.ag = m.agent || null; phState_('state'); ntfHello_(m); }
+    if (m.ev === 'hello') { PH_.w = String(m.w || ''); PH_.ver = String(m.ver || ''); PH_.model = String(m.model || ''); PH_.ag = m.agent || null; PH_.mz = typeof m.masar === 'boolean' ? m.masar : null; phState_('state'); ntfHello_(m); mzPhBtn_(); }
+    else if (m.ev === 'masar') { PH_.mz = !!m.has; if (!m.ok) showToast('تعذّر فتح شاشة مسار — حدّث التطبيق ثم أعد المحاولة', true); }
     else if (m.ev === 'agent') { PH_.ag = m.st || PH_.ag; ntfPaint_(); }
     else if (m.ev === 'open') ntfOpen_(m.id, m);
     else if (m.ev === 'refused') showToast(m.why === 'busy' ? 'توجد مهمة بنك تعمل على هذا الموبايل الآن — انتظر حتى تنتهي.' : 'تعذّر بدء المهمة على الموبايل (' + String(m.why || '').slice(0, 30) + ')', true);
@@ -63115,6 +63119,19 @@ function ntfOn_() { try { return localStorage.getItem('v5004_off_ntf') !== '1'; 
 function ntfModes_() { try { var o = JSON.parse(localStorage.getItem('ntf_modes') || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; } }
 function ntfHas_(p) { try { return !p || typeof hasPermission !== 'function' || hasPermission('admin') || p.split('|').some(function (x) { return hasPermission(x); }); } catch (e) { return true; } }
 function ntfTxt_(m) { return String(m || '').replace(/\s*(⟦[^⟧]*⟧|<[^<>@\s]+@[^<>\s]+>)/g, '').replace(/\s+/g, ' ').trim(); }
+/* 📱 (V5.007 · 934) شاشة مسار جوه تطبيق الموبايل: البرنامج بيسلّم التطبيق السكربت الحالي ومفتاح خاص بالموبايل ده (مرة واحدة)، والتطبيق بيفتح مسار. الإيقاف: localStorage.v5007_off_mzph='1' أو p2.masar_phone */
+function mzPhOn_() { try { return localStorage.getItem('v5007_off_mzph') !== '1' && !!PH_.o && typeof PH_.mz === 'boolean' && hasPermission('masar.use'); } catch (e) { return false; } }
+function mzPhBtn_() { var b = document.getElementById('vzMasarPhBtn'); if (b) b.style.display = mzPhOn_() ? '' : 'none'; }
+function mzPhone_(url) {
+  if (!mzPhOn_() || PH_.mzq) return; PH_.mzq = true;
+  vzMasarRpc_('masar_phone_dev', { p_worker: PH_.w, p_name: PH_.model || 'موبايل', p_act: 'set', p_need: !PH_.mz }, function (x, why) {
+    PH_.mzq = false; if (!x || x.ok !== true) { showToast(x && x.why === 'full' ? 'وصلت إلى الحد الأقصى للموبايلات المسجّلة (3 لكل مستخدم)' : x && x.why === 'off' ? 'شاشة مسار على الموبايل موقوفة من الإعدادات' : /42501/.test(why || '') ? 'لا تملك صلاحية «مزامنة مسار»' : 'تعذّر فتح شاشة مسار — أعد المحاولة', true); return; }
+    var c = (window.__hbSupaCfg && window.__hbSupaCfg()) || {}, sb = String(c.url || '').replace(/\/+$/, '');
+    var core = VZ_MASAR_TPL19_.replace('__SB_URL__', function () { return sb; }).replace('__ANON__', function () { return c.anon || ''; }).replace('__KEY__', function () { return 'PHONEKEY'; });   // المفتاح الحقيقي بيفضل في التطبيق وما بيوصلش لصفحة مسار
+    var o = { a: 'masar', core: core, sb: sb, go: url || 'https://masar.nusuk.sa/' }; if (x.key) o.key = x.key; delete x.key;
+    if (!ntfApp_(o)) showToast('تعذّر الاتصال بالتطبيق — أغلقه وافتحه ثم أعد المحاولة', true);
+  });
+}
 function ntfApp_(o) { try { if (!PH_.o) return false; PH_.o.postMessage(JSON.stringify(o)); return true; } catch (e) { return false; } }
 // من كل تحديث للجرس: أول مرة = بصمة بس، وبعدها الجديد غير المقروء حسب الاختيار
 function ntfTick_() {
@@ -63124,16 +63141,16 @@ function ntfTick_() {
   if (NTF_.wait) ntfOpen_(NTF_.wait);
   var md = ntfModes_(), sc = nw.filter(function (n) { return /s/.test(md[n.type] || ''); }), ph = PH_.ag && PH_.ag.key ? nw.filter(function (n) { return /p/.test(md[n.type] || ''); }) : [];
   ph.slice(0, 10).forEach(function (n) { ntfApp_({ a: 'notify', id: String(n.id), k: n.type, t: ntfTxt_(n.message).slice(0, 300) }); });
-  sc.slice(0, 4).forEach(function (n) { ntfCard_((NOTIF_KIND_[n.type] || [(NTF_K_.filter(function (k) { return k[0] === n.type; })[0] || [])[1] || '🔔 تنبيه'])[0], ntfTxt_(n.message), function () { ntfOpen_(n.id); }); });
+  sc.slice(0, 4).forEach(function (n) { ntfCard_((NOTIF_KIND_[n.type] || [(NTF_K_.filter(function (k) { return k[0] === n.type; })[0] || [])[1] || '🔔 تنبيه'])[0], ntfTxt_(n.message), function () { ntfOpen_(n.id); }, n.id); });
   if (sc.length > 4) ntfCard_('🔔 تنبيهات أخرى', 'يوجد ' + (sc.length - 4) + ' تنبيه آخر في الجرس', null);
 }
 function ntfMsg_(n) { if (ntfOn_() && /s/.test(ntfModes_().msg || '')) ntfCard_('✉️ رسالة جديدة', 'لديك ' + n + ' غير مقروءة في مركز الرسائل', function () { switchPage('msg'); }); }
-function ntfCard_(t, b, go) {
+function ntfCard_(t, b, go, id) {
   var h = document.getElementById('ntfStack'); if (!h) { h = document.createElement('div'); h.id = 'ntfStack'; h.dir = 'rtl'; h.style.cssText = 'position:fixed;left:12px;bottom:12px;z-index:2147483000;display:flex;flex-direction:column;gap:8px;width:min(340px,calc(100vw - 24px))'; document.body.appendChild(h); }
   var bn = document.getElementById('mobBnav'), bh = bn ? bn.getBoundingClientRect().height : 0; h.style.bottom = (12 + bh) + 'px';   // فوق شريط الموبايل
   var d = document.createElement('div'); d.className = 'ntf-card'; d.setAttribute('role', 'status'); d.style.cssText = 'background:#fff;color:#0f172a;border:1px solid #cbd5e1;border-inline-start:4px solid #0d6efd;border-radius:10px;box-shadow:0 8px 24px rgba(15,23,42,.18);padding:10px 12px;font-size:13px;cursor:pointer';
-  d.innerHTML = '<div class="d-flex justify-content-between gap-2"><b>' + escapeHtml_(t) + '</b><button type="button" class="btn-close" style="font-size:10px" aria-label="إغلاق"></button></div><div style="margin-top:4px;line-height:1.6;max-height:5em;overflow:hidden">' + escapeHtml_(b) + '</div>';
-  var off = function () { if (d.parentNode) d.parentNode.removeChild(d); }; d.querySelector('button').onclick = function (e) { e.stopPropagation(); off(); }; d.onclick = function () { off(); if (go) go(); };
+  d.innerHTML = '<div class="d-flex justify-content-between gap-2"><b>' + escapeHtml_(t) + '</b><button type="button" class="btn-close" style="font-size:10px" aria-label="إغلاق"></button></div><div style="margin-top:4px;line-height:1.6;max-height:5em;overflow:hidden">' + escapeHtml_(b) + '</div>' + (id ? '<div class="d-flex mt-1"><button type="button" class="btn btn-sm btn-outline-success" data-rd="1">✓ تمت القراءة</button></div>' : '');
+  var off = function () { if (d.parentNode) d.parentNode.removeChild(d); }; d.querySelector('button').onclick = function (e) { e.stopPropagation(); off(); }; d.onclick = function () { off(); if (go) go(); }; if (id) d.querySelector('[data-rd]').onclick = function (e) { e.stopPropagation(); off(); _notifMarkRead_(id); };
   h.appendChild(d); while (h.children.length > 5) h.removeChild(h.firstChild); setTimeout(off, 15000);
 }
 /* 👆 ضغطة على إشعار (الموبايل أو بطاقة الشاشة) ⇒ الشاشة الصحيحة بالفلتر المناسب أو نافذة الإجراء، وشريط فيه نص الإشعار وأزراره. فتح بس: أي إجراء بضغطة المستخدم وصلاحياته.
@@ -63185,12 +63202,13 @@ function ntfRoute_(n) {
 }
 function ntfGo_(n) {
   var R = null; try { R = ntfRoute_(n); if (R) { try { if (typeof glDlgCloseAll === 'function' && document.getElementById('glDlgOv')) glDlgCloseAll(); } catch (e0) {} R[1](); } } catch (e) { console.error('ntfGo', e); R = null; }
-  var inB = (window._notifCache || []).some(function (x) { return x.id === n.id; }); if (!R && inB) return _notifDetail_(n.id); ntfBar_(n, R, inB);
+  var inB = (window._notifCache || []).some(function (x) { return x.id === n.id; }); if (inB && !n.read) _notifMarkRead_(n.id);   // فتحه = قراه
+  if (!R && inB) return _notifDetail_(n.id); ntfBar_(n, R, inB);
 }
 function ntfBar_(n, R, inB) {   // شريط الإشعار المفتوح: النص + التفاصيل/الإجراءات (نافذة الجرس) + فتح تاني + تم
   var o = document.getElementById('ntfBar'); if (o) o.remove(); var k = n.type, t = (NOTIF_KIND_[k] || [(NTF_K_.filter(function (x) { return x[0] === k; })[0] || [])[1] || '🔔 تنبيه'])[0], tx = ntfTxt_(n.message);
   o = document.createElement('div'); o.id = 'ntfBar'; o.dir = 'rtl'; o.setAttribute('role', 'status'); var bn = document.getElementById('mobBnav'), bh = bn ? bn.getBoundingClientRect().height : 0;
-  o.style.cssText = 'position:fixed;inset-inline:10px;margin:auto;max-width:560px;bottom:' + (10 + bh) + 'px;z-index:1000001;background:#fff;color:#0f172a;border:1px solid #cbd5e1;border-inline-start:4px solid #0d6efd;border-radius:10px;box-shadow:0 8px 24px rgba(15,23,42,.18);padding:10px 12px;font-size:13px';
+  o.style.cssText = 'position:fixed;inset-inline:10px;margin:auto;max-width:560px;bottom:' + (10 + bh) + 'px;z-index:1000004;background:#fff;color:#0f172a;border:1px solid #cbd5e1;border-inline-start:4px solid #0d6efd;border-radius:10px;box-shadow:0 8px 24px rgba(15,23,42,.18);padding:10px 12px;font-size:13px';
   o.innerHTML = '<div class="d-flex justify-content-between gap-2"><b>' + escapeHtml_(t) + '</b><button type="button" class="btn-close" data-b="x" style="font-size:10px" aria-label="إغلاق"></button></div><div style="margin:4px 0 8px;line-height:1.6;max-height:6.4em;overflow:auto">' + escapeHtml_(tx) + '</div><div class="d-flex gap-2 flex-wrap">' +
     (inB ? '<button type="button" class="btn btn-sm btn-primary" data-b="d">التفاصيل والإجراءات</button>' : '') + (R ? '<button type="button" class="btn btn-sm btn-outline-primary" data-b="g">فتح ' + escapeHtml_(R[0]) + '</button>' : '') + '<button type="button" class="btn btn-sm btn-outline-secondary" data-b="x">تم</button></div>';
   o.onclick = function (e) { var b = e.target.getAttribute('data-b'); if (!b) return; o.remove(); if (b === 'd') _notifDetail_(n.id); else if (b === 'g') { R[1](); ntfBar_(n, R, inB); } };
@@ -63202,7 +63220,8 @@ function ntfHello_(m) {
   if (PH_.ag && PH_.ag.key) ntfRpc_('state', {}, function (x) { if (x && x.ok && x.mine !== true) ntfApp_({ a: 'agent', on: false }); });   // حساب تاني فتح على نفس الموبايل ⇒ إذن الأول بيتشال من الجهاز
 }
 function ntfRpc_(act, cfg, cb) { vzMasarRpc_('ph_agent_dev', { p_worker: PH_.w || 'ph:0000000000000000', p_name: PH_.model || 'موبايل', p_act: act, p_cfg: cfg || {} }, cb); }
-function ntfLogout_() { if (PH_.ag && PH_.ag.key) { ntfRpc_('off', {}, function () {}); ntfApp_({ a: 'agent', on: false }); } }
+function ntfLogout_() { if (PH_.mz) { vzMasarRpc_('masar_phone_dev', { p_worker: PH_.w, p_act: 'off' }, function () {}); ntfApp_({ a: 'masar', off: true }); }
+  if (PH_.ag && PH_.ag.key) { ntfRpc_('off', {}, function () {}); ntfApp_({ a: 'agent', on: false }); } }
 function ntfSet_() {
   if (typeof glDlg !== 'function' || !ntfOn_()) return; NTF_.st = null; glDlg('🔔 إعدادات التنبيهات', '<div id="ntfBox" class="small text-muted">جارٍ التحميل…</div>', 560);
   if (phObj_() && PH_.w) { ntfApp_({ a: 'agent' }); } NTF_.st = { no: 1 }; if (!phObj_()) ntfPaint_(); ntfRpc_('state', {}, function (x) { NTF_.st = x && x.ok ? x : { no: 1 }; ntfPaint_(); });
@@ -66276,7 +66295,7 @@ function bmBalSyncNow_(scope) {
       if (j && j.ok) { var nn = +j.n || 1; try { BMX.syncAt = Date.now(); BMX.stDone = ''; setTimeout(bmxSyncPoll_, bmT5On_() ? 1200 : 4000); } catch (eSp) {} var par = bm878On_('par'); if (bmT5On_()) say('<span class="text-success" data-tmp5="1">✓ تم إرسال الطلب' + (j.all && nn > 1 ? ' لـ ' + nn + ' شركات' : '') + '…</span>'); else say('<span class="text-success">✓ ' + (scope === 'cards' ? 'مزامنة البطاقات والكشوف بدأت' : scope === 'quick' ? '⚡ التحديث السريع بدأ' : 'المزامنة بدأت') + ' — ' + (j.all ? ('كل الشركات (' + nn + ') ' + (par && nn > 1 ? 'معاً (حتى 4 في الوقت نفسه)' : 'واحدة تلو الأخرى')) : 'الشركة المختارة فقط') + '. حوالي ' + (scope === 'quick' ? (par && nn > 1 ? Math.ceil(nn / 4) : nn) + ' دقيقة' : bmSyncMins_(nn, par) + ' دقيقة') + '؛ يُحدَّث العرض تلقائياً، أو اضغط «تحديث العرض».</span>'); (scope === 'quick' ? [40, 70, 110, 170] : [90, 210, 330, 450, 570, 690]).slice(0, Math.min(6, nn + 1)).forEach(function (s) { setTimeout(function () { try { bmBalLoad_(); } catch (e) { } }, s * 1000); }); }
       else if (j && j.skip === 'off-hours') say('<span class="text-warning">المزامنة متاحة من 10 الصبح لـ 12 بالليل.</span>');
       else if (j && j.skip === 'bad-login') say('<span class="text-warning">هذه الشركة غير جاهزة للمزامنة (معطّلة أو بياناتها ناقصة) — راجعها في «إدارة الشركات».</span>');
-      else if (j && j.skip === 'cooldown') say('<span class="text-warning">⏱️ يجب مرور 5 دقائق بين كل مزامنة وأخرى للشركة نفسها (لتجنّب قفل الدخول من البنك) — أعد المحاولة بعد ' + (+j.wait > 60 ? Math.ceil(+j.wait / 60) + ' دقيقة' : (+j.wait || 60) + ' ثانية') + '.</span>');
+      else if (j && j.skip === 'cooldown') say('<span class="text-warning">⏱️ يجب مرور 3 دقائق بين كل مزامنة وأخرى للشركة نفسها (لتجنّب قفل الدخول من البنك) — أعد المحاولة بعد ' + (+j.wait > 60 ? Math.ceil(+j.wait / 60) + ' دقيقة' : (+j.wait || 60) + ' ثانية') + '.</span>');
       else if (j && j.skip === 'gap') say('<span class="text-warning">⏱️ ' + (String(BMB.co) === '*' ? 'يجب وجود فاصل بين كل دخولين للشركة نفسها' : 'هذه الشركة تمت مزامنتها قبل قليل، ويجب وجود فاصل بين كل دخولين للشركة نفسها') + ' (لتجنّب قفل الدخول من البنك). يمكنك مزامنة شركة أخرى الآن، أو أعد المحاولة بعد ' + (+j.wait > 60 ? Math.ceil(+j.wait / 60) + ' دقيقة' : (+j.wait || 60) + ' ثانية') + '.</span>');   // (V4.917 · 725)
       else if (j && j.skip === 'busy') say('<span class="text-warning">توجد مهمة بنك جارية حالياً — انتظر حتى تنتهي ثم أعد المحاولة.</span>');
       else if (j && (j.skip === 'off' || j.skip === 'probe-off')) say('<span class="text-warning">المزامنة موقوفة من مفتاح الإيقاف (bm_bal).</span>');
@@ -96621,6 +96640,7 @@ var KSW_GRP_ = [['payroll', '💼 المرتبات'], ['msg', '✉️ الرسا
 var KSW_DB_ = [
   ['bm_pc_only', 'other', '922', 'تنفيذ كل مهام البنوك من جهاز المكتب فقط', 'موقوف ⇒ إذا كان الجهاز غير متصل تُرسل المهام إلى السحابة، والبنك يرفض الاتصال منها حالياً'],
   ['ops_phone', 'other', '924', 'تنفيذ طلبات البنك من تطبيق الموبايل', 'موقوف ⇒ كل طلبات البنك من جهاز المكتب فقط'],
+  ['masar_phone', 'other', '934', 'شاشة مسار داخل تطبيق الموبايل', 'موقوف ⇒ تتوقف مزامنة مسار من كل الموبايلات فوراً، وأجهزة المكتب كما هي'],
   ['bm_done_tg', 'other', '923', 'رسالة تليجرام عند نجاح مزامنة بنك طلبها مستخدم', 'موقوف ⇒ يصل تليجرام عند الفشل أو تغيّر الرصيد فقط'],
   ['bm_stmt_fast', 'other', '923', 'فحص كشف الحساب المطلوب تلقائياً بعد 6 دقائق ثم تنزيله', 'موقوف ⇒ المتابعة القديمة (بعد 8 دقائق ثم 45 دقيقة)'],
   ['no_peak', 'perf', '922', 'إلغاء قاعدة وقت الذروة (1–5 عصراً)', 'موقوف ⇒ تعود المهام الثقيلة التلقائية إلى الانتظار حتى الخامسة عصراً'],
