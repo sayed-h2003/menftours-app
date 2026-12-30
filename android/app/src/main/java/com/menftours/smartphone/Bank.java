@@ -1,16 +1,15 @@
 package com.menftours.smartphone;
 
-import android.app.*; import android.content.*; import android.content.pm.*; import android.graphics.drawable.Icon; import android.net.Uri; import android.os.*; import android.provider.Settings; import android.security.keystore.*; import android.text.InputType; import android.view.*; import android.view.autofill.*; import android.view.inputmethod.EditorInfo; import android.widget.*;
+import android.app.*; import android.content.*; import android.content.pm.*; import android.graphics.drawable.Icon; import android.net.Uri; import android.os.*; import android.provider.Settings; import android.security.keystore.*; import android.text.InputType; import android.view.*; import android.view.inputmethod.*; import android.widget.*;
 import java.util.*;
 
 /** (0.1.11) «دخول البنك»: اختار الشركة ⇒ تطبيق البنك يفتح والبيانات جاهزة للملء. بصمة/قفل شاشة في كل فتحة، ومفيش تصوير للشاشة، وكلمة المرور ما بتظهرش بعد الحفظ. */
 public class Bank extends Activity {
   static long authed; private boolean asking; private List<Bl.One> all; private float d;
-  private boolean picking() { return getIntent().getBooleanExtra("pick", false); }
 
   @Override protected void onCreate(Bundle b) { super.onCreate(b); getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE); d = getResources().getDisplayMetrics().density; asking = b != null && b.getBoolean("asking"); if (!asking) gate(); }
   @Override protected void onSaveInstanceState(Bundle b) { super.onSaveInstanceState(b); b.putBoolean("asking", asking); }
-  @Override protected void onStop() { super.onStop(); if (!asking && !isChangingConfigurations() && !picking()) finish(); }
+  @Override protected void onStop() { super.onStop(); if (!asking && !isChangingConfigurations()) finish(); }
 
   private void gate() {
     KeyguardManager k = getSystemService(KeyguardManager.class);
@@ -18,7 +17,7 @@ public class Bank extends Activity {
     if (authed > 0 && SystemClock.elapsedRealtime() - authed < 60_000L) { load(); return; }
     asking = true; startActivityForResult(k.createConfirmDeviceCredentialIntent("دخول البنك", "أكّد هويتك لفتح بيانات الدخول"), 1);
   }
-  @Override protected void onActivityResult(int q, int r, Intent i) { super.onActivityResult(q, r, i); asking = false; if (q == 3) { if (r == RESULT_OK) { authed = SystemClock.elapsedRealtime(); all = save2; store(); } else load(); save2 = null; return; } if (q != 1) return; if (r != RESULT_OK) { finish(); return; } authed = SystemClock.elapsedRealtime(); load(); }
+  @Override protected void onActivityResult(int q, int r, Intent i) { super.onActivityResult(q, r, i); asking = false; if (q == 4) { all = null; gate(); return; } if (q == 3) { if (r == RESULT_OK) { authed = SystemClock.elapsedRealtime(); all = save2; store(); } else load(); save2 = null; return; } if (q != 1) return; if (r != RESULT_OK) { finish(); return; } authed = SystemClock.elapsedRealtime(); load(); }
   private void load() {
     try { all = Bl.all(this); draw(); }
     catch (UserNotAuthenticatedException e) { authed = 0; gate(); }
@@ -28,24 +27,30 @@ public class Bank extends Activity {
 
   private void draw() {
     int p = (int) (18 * d); LinearLayout l = new LinearLayout(this); l.setOrientation(LinearLayout.VERTICAL); l.setLayoutDirection(View.LAYOUT_DIRECTION_RTL); l.setBackgroundColor(0xffffffff); l.setPadding(p, p, p, p);
-    text(l, "🏦 دخول البنك", 21, 0xff1e3d59, true); text(l, all.isEmpty() ? "أضف بيانات كل شركة مرة واحدة. تُحفظ مشفّرة على هذا الموبايل فقط." : "اختر الشركة، ثم المس خانة الدخول في تطبيق البنك واختر اسمها.", 14, 0xff475569, false);
-    for (Bl.One o : all) { LinearLayout r = new LinearLayout(this); r.addView(btn(o.n, () -> choose(o)), new LinearLayout.LayoutParams(0, -2, 1)); if (!picking()) { Button e = btn("تعديل", () -> edit(o)); e.setContentDescription("تعديل " + o.n); r.addView(e, new LinearLayout.LayoutParams(-2, -2)); } l.addView(r); }
-    if (!picking()) {
+    text(l, "🏦 دخول البنك", 21, 0xff1e3d59, true); text(l, all.isEmpty() ? "أضف بيانات كل شركة مرة واحدة. تُحفظ مشفّرة على هذا الموبايل فقط." : "اختر الشركة، ثم المس خانة اسم المستخدم في تطبيق البنك واضغط «املأ البيانات».", 14, 0xff475569, false);
+    for (Bl.One o : all) { LinearLayout r = new LinearLayout(this); r.addView(btn(o.n, () -> choose(o)), new LinearLayout.LayoutParams(0, -2, 1)); Button e = btn("تعديل", () -> edit(o)); e.setContentDescription("تعديل " + o.n); r.addView(e, new LinearLayout.LayoutParams(-2, -2)); l.addView(r); }
+    {
       l.addView(btn("➕ إضافة شركة", () -> edit(null))); text(l, "الإعداد", 16, 0xff1e3d59, true); String a = Bl.app(this); l.addView(btn("تطبيق البنك: " + (a.isEmpty() ? "لم يُحدَّد" : name(a)), () -> apps(null)));
-      boolean on = filling(); l.addView(btn(on ? "✅ الملء التلقائي مفعّل" : "تفعيل الملء التلقائي", this::enable)); if (!on) text(l, "أندرويد يسمح بخدمة ملء واحدة: تفعيلها هنا يوقف اقتراحات Google في باقي التطبيقات.", 12.5f, 0xffb45309, false);
-      l.addView(btn("الكيبورد الاحتياطي", () -> go(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)))); l.addView(btn("اختصار على الشاشة الرئيسية", this::pin));
+boolean on = enabled(); l.addView(btn(on ? "✅ كيبورد دخول البنك مفعّل" : "تفعيل كيبورد دخول البنك", this::enable)); text(l, "يعمل في تطبيق البنك فقط، ويرجع الكيبورد العادي وحده بعد كتابة كلمة المرور. الملء التلقائي في باقي التطبيقات لا يتغيّر.", 12.5f, 0xff475569, false);
+      l.addView(btn("اختصار على الشاشة الرئيسية", this::pin));
     }
     ScrollView s = new ScrollView(this); s.setFillViewport(true); s.addView(l); setContentView(s);
   }
   @Override protected void onResume() { super.onResume(); if (all != null) draw(); }   // الرجوع من الإعدادات ⇒ الحالة الجديدة
 
-  /** أندرويد بيقول «لأ» لحد أول ملء بعد التفعيل ⇒ نقرا الإعداد نفسه كمان */
-  private boolean filling() { try { if (getSystemService(AutofillManager.class).hasEnabledAutofillServices()) return true; } catch (Exception e) { /* */ } try { String v = Settings.Secure.getString(getContentResolver(), "autofill_service"); android.content.ComponentName c = v == null ? null : android.content.ComponentName.unflattenFromString(v); return c != null && c.getPackageName().equals(getPackageName()); } catch (Exception e) { return false; } }
-  private void enable() { AutofillManager m = getSystemService(AutofillManager.class); if (!m.isAutofillSupported()) { say("الملء التلقائي غير متاح على هذا الموبايل، فعّل الكيبورد الاحتياطي"); return; } if (!filling()) { asking = true; try { startActivityForResult(new Intent(Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE, Uri.parse("package:" + getPackageName())), 2); } catch (Exception e) { asking = false; say("افتح إعدادات الموبايل وابحث عن «الملء التلقائي» ثم اختر Smart Manager"); } } }
+  private boolean enabled() { for (InputMethodInfo i : getSystemService(InputMethodManager.class).getEnabledInputMethodList()) if (i.getPackageName().equals(getPackageName())) return true; return false; }
+  private boolean current() { try { String v = Settings.Secure.getString(getContentResolver(), Settings.Secure.DEFAULT_INPUT_METHOD); return v != null && v.startsWith(getPackageName() + "/"); } catch (Exception e) { return false; } }
+  private void enable() { asking = true; try { startActivityForResult(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS), 4); } catch (Exception e) { asking = false; say("افتح إعدادات الموبايل، ثم «الكيبورد»، وفعّل Smart Manager"); } }
+  /** قايمة الكيبوردات بتاعة أندرويد بتقفل ⇒ لو اختار بتاعنا نكمّل على تطبيق البنك */
+  private Bl.One wait4; @Override public void onWindowFocusChanged(boolean f) { super.onWindowFocusChanged(f); if (!f || wait4 == null) return; Bl.One o = wait4; wait4 = null; getWindow().getDecorView().postDelayed(() -> { if (isFinishing()) return; if (current()) launch(o); else say("اختر «Smart Manager — دخول البنك» من قائمة الكيبوردات"); }, 350); }
   private void choose(Bl.One o) {
-    if (picking()) { Intent i = getIntent(); AutofillId u = i.getParcelableExtra("u"), p = i.getParcelableExtra("p"); Bl.pick(o); setResult(RESULT_OK, new Intent().putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, Fill.set(this, o, u, p).build())); finish(); return; }
     String a = Bl.app(this); if (a.isEmpty()) { apps(() -> choose(o)); return; }
-    Intent i = getPackageManager().getLaunchIntentForPackage(a); if (i == null || !Bl.ours(this, a)) { Msg.show(this, "تطبيق البنك تغيّر", "التطبيق المختار غير موجود أو توقيعه مختلف. حدّده مرة أخرى بعد التأكد أنه من متجر Google Play.", null, "تحديد التطبيق", "إلغاء", true, (y, x) -> { if (y) apps(() -> choose(o)); }); return; }
+    if (!enabled()) { Msg.show(this, "فعّل كيبورد دخول البنك", "خطوة لمرة واحدة: شغّل «Smart Manager — دخول البنك» من القائمة. أندرويد يعرض تحذيراً عاماً يظهر مع أي كيبورد جديد. هذا الكيبورد لا يسجّل ما تكتبه، ويعمل في تطبيق البنك فقط.", null, "تفعيل", "إلغاء", true, (y, x) -> { if (y) enable(); }); return; }
+    if (!current()) { wait4 = o; getSystemService(InputMethodManager.class).showInputMethodPicker(); return; }
+    launch(o);
+  }
+  private void launch(Bl.One o) {
+    String a = Bl.app(this); Intent i = getPackageManager().getLaunchIntentForPackage(a); if (i == null || !Bl.ours(this, a)) { Msg.show(this, "تطبيق البنك تغيّر", "التطبيق المختار غير موجود أو توقيعه مختلف. حدّده مرة أخرى بعد التأكد أنه من متجر Google Play.", null, "تحديد التطبيق", "إلغاء", true, (y, x) -> { if (y) apps(() -> choose(o)); }); return; }
     Bl.pick(o); startActivity(i); finish();
   }
   /** تطبيقات الموبايل، واللي شكلها بنك مصر الأول */

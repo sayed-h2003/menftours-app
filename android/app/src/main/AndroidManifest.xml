@@ -24,7 +24,6 @@
     </activity>
     <activity android:name=".Masar" android:label="@string/masar" android:exported="false" android:launchMode="singleTask" android:taskAffinity="com.menftours.smartphone.masar" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode|density|fontScale"/>
     <activity android:name=".Bank" android:label="@string/bank" android:exported="false" android:excludeFromRecents="true" android:taskAffinity="com.menftours.smartphone.banklogin" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode|density|fontScale"/>
-    <service android:name=".Fill" android:label="@string/fill" android:exported="true" android:permission="android.permission.BIND_AUTOFILL_SERVICE"><intent-filter><action android:name="android.service.autofill.AutofillService"/></intent-filter></service>
     <service android:name=".Keys" android:label="@string/keys" android:exported="true" android:permission="android.permission.BIND_INPUT_METHOD"><intent-filter><action android:name="android.view.InputMethod"/></intent-filter><meta-data android:name="android.view.im" android:resource="@xml/keys"/></service>
     <receiver android:name=".Update$Result" android:exported="false"/>
     <service android:name=".Update" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE"/>
