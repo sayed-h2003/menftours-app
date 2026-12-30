@@ -32,14 +32,16 @@ public class Bank extends Activity {
     for (Bl.One o : all) { LinearLayout r = new LinearLayout(this); r.addView(btn(o.n, () -> choose(o)), new LinearLayout.LayoutParams(0, -2, 1)); if (!picking()) { Button e = btn("تعديل", () -> edit(o)); e.setContentDescription("تعديل " + o.n); r.addView(e, new LinearLayout.LayoutParams(-2, -2)); } l.addView(r); }
     if (!picking()) {
       l.addView(btn("➕ إضافة شركة", () -> edit(null))); text(l, "الإعداد", 16, 0xff1e3d59, true); String a = Bl.app(this); l.addView(btn("تطبيق البنك: " + (a.isEmpty() ? "لم يُحدَّد" : name(a)), () -> apps(null)));
-      boolean on = getSystemService(AutofillManager.class).hasEnabledAutofillServices(); l.addView(btn(on ? "✅ الملء التلقائي مفعّل" : "تفعيل الملء التلقائي", this::enable)); if (!on) text(l, "أندرويد يسمح بخدمة ملء واحدة: تفعيلها هنا يوقف اقتراحات Google في باقي التطبيقات.", 12.5f, 0xffb45309, false);
+      boolean on = filling(); l.addView(btn(on ? "✅ الملء التلقائي مفعّل" : "تفعيل الملء التلقائي", this::enable)); if (!on) text(l, "أندرويد يسمح بخدمة ملء واحدة: تفعيلها هنا يوقف اقتراحات Google في باقي التطبيقات.", 12.5f, 0xffb45309, false);
       l.addView(btn("الكيبورد الاحتياطي", () -> go(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)))); l.addView(btn("اختصار على الشاشة الرئيسية", this::pin));
     }
     ScrollView s = new ScrollView(this); s.setFillViewport(true); s.addView(l); setContentView(s);
   }
   @Override protected void onResume() { super.onResume(); if (all != null) draw(); }   // الرجوع من الإعدادات ⇒ الحالة الجديدة
 
-  private void enable() { AutofillManager m = getSystemService(AutofillManager.class); if (!m.isAutofillSupported()) { say("الملء التلقائي غير متاح على هذا الموبايل، فعّل الكيبورد الاحتياطي"); return; } if (!m.hasEnabledAutofillServices()) { asking = true; try { startActivityForResult(new Intent(Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE, Uri.parse("package:" + getPackageName())), 2); } catch (Exception e) { asking = false; say("افتح إعدادات الموبايل وابحث عن «الملء التلقائي» ثم اختر Smart Manager"); } } }
+  /** أندرويد بيقول «لأ» لحد أول ملء بعد التفعيل ⇒ نقرا الإعداد نفسه كمان */
+  private boolean filling() { try { if (getSystemService(AutofillManager.class).hasEnabledAutofillServices()) return true; } catch (Exception e) { /* */ } try { String v = Settings.Secure.getString(getContentResolver(), "autofill_service"); android.content.ComponentName c = v == null ? null : android.content.ComponentName.unflattenFromString(v); return c != null && c.getPackageName().equals(getPackageName()); } catch (Exception e) { return false; } }
+  private void enable() { AutofillManager m = getSystemService(AutofillManager.class); if (!m.isAutofillSupported()) { say("الملء التلقائي غير متاح على هذا الموبايل، فعّل الكيبورد الاحتياطي"); return; } if (!filling()) { asking = true; try { startActivityForResult(new Intent(Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE, Uri.parse("package:" + getPackageName())), 2); } catch (Exception e) { asking = false; say("افتح إعدادات الموبايل وابحث عن «الملء التلقائي» ثم اختر Smart Manager"); } } }
   private void choose(Bl.One o) {
     if (picking()) { Intent i = getIntent(); AutofillId u = i.getParcelableExtra("u"), p = i.getParcelableExtra("p"); Bl.pick(o); setResult(RESULT_OK, new Intent().putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, Fill.set(this, o, u, p).build())); finish(); return; }
     String a = Bl.app(this); if (a.isEmpty()) { apps(() -> choose(o)); return; }
