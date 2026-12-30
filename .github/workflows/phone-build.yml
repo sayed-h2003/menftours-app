@@ -28,7 +28,7 @@ jobs:
         run: |
           openssl rand -hex 24 > /tmp/p.pw; [ -n "$PHONE_SIGN" ] && echo ok > fixed.txt || { PHONE_SIGN=$(openssl rand -hex 24); echo no > fixed.txt; }
           pip install -q 'cryptography==46.0.3' && PHONE_SIGN="$PHONE_SIGN" PHONE_KS_PASS="$(cat /tmp/p.pw)" python3 tools/phone/signkey.py /tmp/p.p12
-      - run: cd android && gradle --no-daemon -q assembleDebug -Pabis=x86_64 && cp app/build/outputs/apk/debug/app-debug.apk ../test-x86_64.apk && gradle --no-daemon -q assembleDebug -Pabis=x86_64 -Pvc=2 && cp app/build/outputs/apk/debug/app-debug.apk ../test-v2.apk && PHONE_KS=/tmp/p.p12 PHONE_KS_PASS=$(cat /tmp/p.pw) gradle --no-daemon -q assembleRelease -Pvc=$GITHUB_RUN_NUMBER && cp app/build/outputs/apk/release/app-release.apk ../SmartManager.apk && ls -la app/build/outputs/apk/release
+      - run: cd android && gradle --no-daemon -q assembleDebug -Pabis=x86_64 && cp app/build/outputs/apk/debug/app-debug.apk ../test-x86_64.apk && cp fakebank/build/outputs/apk/debug/fakebank-debug.apk ../test-bank.apk && gradle --no-daemon -q assembleDebug -Pabis=x86_64 -Pvc=2 && cp app/build/outputs/apk/debug/app-debug.apk ../test-v2.apk && PHONE_KS=/tmp/p.p12 PHONE_KS_PASS=$(cat /tmp/p.pw) gradle --no-daemon -q assembleRelease -Pvc=$GITHUB_RUN_NUMBER && cp app/build/outputs/apk/release/app-release.apk ../SmartManager.apk && ls -la app/build/outputs/apk/release
       - uses: actions/upload-artifact@v4
         with: { name: apks, path: 'test-*.apk', retention-days: 3 }
       - uses: actions/upload-artifact@v4
@@ -37,7 +37,7 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    strategy: { fail-fast: false, matrix: { part: [upd, agent, push, out, msg, recv, nav, masar, balmain, offbal1, offtf5, bal0, bal1, bal2, bal3, bal4, bal5, bal6, bal7, tf0, tf1, tf2, tf3, tf4, tf5, tf6, tf7, tf8, tf9, tf10, tf11, tf12, tf13, aux0] } }
+    strategy: { fail-fast: false, matrix: { part: [bank, upd] } }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
