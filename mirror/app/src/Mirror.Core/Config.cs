@@ -7,7 +7,7 @@ namespace Mirror;
 
 public sealed class MirrorConfig
 {
-    public const string Version = "0.4.9";
+    public const string Version = "0.5.0";
     public int Port { get; set; } = 18766;                         // البوابة المحلية (الواجهة بتفتح http://127.0.0.1:18766)
     public int PgPort { get; set; } = 5433;                        // Postgres المحمول
     public int PostgrestPort { get; set; } = 3001;                 // PostgREST المحلي
@@ -37,13 +37,15 @@ public sealed class MirrorConfig
     public bool CloudRender { get; set; }                           // (0.3.8) «خدمة التحويل للسحابة»: الجهاز ده بيحوّل مستندات السحابة (render_jobs · ملف 853) بمحركه — مقفول افتراضياً، المدير بيفتحه من الإعدادات ← نسخة الجهاز (RenderWorker.cs)
     // (0.3.9) «عامل العمليات» (Ops.cs): الجهاز بيشغّل مهام البنوك/الإقرار الضريبي بدل GitHub Actions — كله مقفول افتراضياً، المدير بيفتح كل نوع لوحده من الإعدادات ← نسخة الجهاز
     public bool OpsWorker { get; set; }                             // المفتاح الرئيسي للعامل (من غيره ولا نداء للسحابة)
-    // (0.4.1) نسخة ويندوز أحدث: فحص دوري (UpdateWatch في AppUpdate.cs) ⇒ إشعار + زر، أو تحديث لوحده عند الفتح لو AutoUpdateOnStart
-    public bool AutoUpdateOnStart { get; set; }                     // أول فحص بعد الفتح لقى أحدث ⇒ تنزيل وتبديل وإعادة فتح لوحده (نفس مسار زر «تحديث النسخة»)
+    // (0.4.1) نسخة ويندوز أحدث: فحص دوري (UpdateWatch في AppUpdate.cs) ⇒ إشعار + زر · (0.5.0) وتحديث لوحده لما الجهاز يفضى
+    public bool AutoUpdate { get; set; } = true;                    // (0.5.0) فيه أحدث والجهاز فاضي (UpdateGate) ⇒ تنزيل وتبديل وإعادة فتح لوحده. اسم جديد عن قصد: autoUpdateOnStart القديم متخزن false على الأجهزة وبيتساب
     // (0.4.1b) حالة فحص التحديث في ملف جانبي mirror.update.json (مش في mirror.json): إعدادات المستخدم ما تتغيّرش بصمتها من فحص دوري ⇒ اختبار «الإعدادات زي ما هي» بعد التبديل
     [JsonIgnore] public string UpdateNewer { get; set; } = "";       // آخر رقم أحدث اتلقى (فاضي = الحالية هي الأحدث) — بيتقرا عند الفتح قبل أول فحص
     [JsonIgnore] public string UpdateChecked { get; set; } = "";     // وقت آخر فحص اتغيّرت فيه النتيجة (القاهرة)
     [JsonIgnore] public string UpdateNotified { get; set; } = "";    // آخر رقم اتعمل له إشعار جنب الساعة (مرة واحدة لكل رقم)
     [JsonIgnore] public string UpdatePending { get; set; } = "";     // الرقم اللي بنبدّل له دلوقتي ⇒ أول فتح بعده «اتحدّث البرنامج»
+    [JsonIgnore] public string UpdateFailVer { get; set; } = "";     // (0.5.0) آخر رقم فشل تطبيقه
+    [JsonIgnore] public int UpdateFails { get; set; }                // وعدد مرات فشله (UpdateWatch.MaxFails ⇒ التلقائي يقف للرقم ده)
     public bool EtaRelay { get; set; } = true;                      // (0.4.9) طلبات موقع الضرائب من الجهاز المنفّذ (موافقة المالك 30/12 · EtaRelay.cs · ملف 942)
     public bool OpsBank { get; set; } = true;                       // (0.4.4) وظائف شاشة البنوك جاهزة من غير إعداد (موافقة المالك 29/12): الجهاز اللي السحابة سجّلته «المنفّذ» بينزّل بيئة التشغيل لوحده وبيشتغل بإذن مؤقت من غير مفتاح خدمة. أي حفظ لإعدادات العامل من الشاشة ⇒ false والاختيارات الصريحة هي اللي بتمشي
     public string OpsKinds { get; set; } = "";                      // الأنواع المفتوحة مفصولة بفاصلة: balance · probe · explore · vat · transfer (التحويل لازم يتفتح صراحة — ومن غيره أي مهمة تحويل بتتنفّذ جافة)
@@ -138,17 +140,17 @@ public sealed class MirrorConfig
     // (0.4.1b) حالة التحديث: ملف جانبي جنب mirror.json (في Keep عشان يعدّي التبديل) — بيتكتب بس لما قيمة تتغيّر
     public const string UpdateFile = "mirror.update.json";
     [JsonIgnore] public string UpdatePath => System.IO.Path.Combine(System.IO.Path.GetDirectoryName(Path) ?? ".", UpdateFile);
-    sealed class UpdState { public string Newer { get; set; } = ""; public string Checked { get; set; } = ""; public string Notified { get; set; } = ""; public string Pending { get; set; } = ""; }
+    sealed class UpdState { public string Newer { get; set; } = ""; public string Checked { get; set; } = ""; public string Notified { get; set; } = ""; public string Pending { get; set; } = ""; public string FailVer { get; set; } = ""; public int Fails { get; set; } }
     void LoadUpdate()
     {
-        try { if (!File.Exists(UpdatePath)) return; var u = JsonSerializer.Deserialize<UpdState>(File.ReadAllText(UpdatePath), J); if (u == null) return; UpdateNewer = u.Newer ?? ""; UpdateChecked = u.Checked ?? ""; UpdateNotified = u.Notified ?? ""; UpdatePending = u.Pending ?? ""; } catch { }
+        try { if (!File.Exists(UpdatePath)) return; var u = JsonSerializer.Deserialize<UpdState>(File.ReadAllText(UpdatePath), J); if (u == null) return; UpdateNewer = u.Newer ?? ""; UpdateChecked = u.Checked ?? ""; UpdateNotified = u.Notified ?? ""; UpdatePending = u.Pending ?? ""; UpdateFailVer = u.FailVer ?? ""; UpdateFails = u.Fails; } catch { }
     }
     public void SaveUpdate()
     {
         lock (_lk)
         {
-            var u = new UpdState { Newer = UpdateNewer, Checked = UpdateChecked, Notified = UpdateNotified, Pending = UpdatePending };
-            if (u.Newer.Length == 0 && u.Checked.Length == 0 && u.Notified.Length == 0 && u.Pending.Length == 0) { try { File.Delete(UpdatePath); } catch { } return; }
+            var u = new UpdState { Newer = UpdateNewer, Checked = UpdateChecked, Notified = UpdateNotified, Pending = UpdatePending, FailVer = UpdateFailVer, Fails = UpdateFails };
+            if (u.Newer.Length == 0 && u.Checked.Length == 0 && u.Notified.Length == 0 && u.Pending.Length == 0 && u.FailVer.Length == 0) { try { File.Delete(UpdatePath); } catch { } return; }
             var tmp = UpdatePath + ".tmp"; File.WriteAllText(tmp, JsonSerializer.Serialize(u, J)); File.Move(tmp, UpdatePath, true);
         }
     }

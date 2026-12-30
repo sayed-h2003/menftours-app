@@ -47,7 +47,7 @@ async function exitApp(tag) { await ui.click('خروج'); await sleep(1500); awa
 
 (async () => {
   // (0.3.5) فحص «النت شغال؟» على السحابة الوهمية نفسها (/_net) ⇒ لما نوقفها كلها الحالة تبقى «مفيش إنترنت» مش «السحابة مش بترد» (الـrunner عنده نت حقيقي)
-  const cfgPath = path.join(app, 'mirror.json'); if (!fs.existsSync(cfgPath)) fs.writeFileSync(cfgPath, JSON.stringify({ netProbeUrl: cloud + '/_net' }));
+  const cfgPath = path.join(app, 'mirror.json'); if (!fs.existsSync(cfgPath)) fs.writeFileSync(cfgPath, JSON.stringify({ netProbeUrl: cloud + '/_net', autoUpdate: false }));
   startRest(); startFake(); ok('السحابة الوهمية بترد', ...await cloudUp()); ui.launch(); await sleep(6000);
   await ui.shot('01-first-run'); await ui.fill('link', cloud + '/umrah/'); await ui.fill('user', USER); await ui.fill('pw', 'wrong-pw'); if (backup) await ui.fill('dir', backup);
   await ui.click('ابدأ'); const said = await ui.has('كلمة السر غلط', 40); await sleep(1000); await ui.shot('02-first-run-wrong-password'); ok('كلمة سر غلط ⇒ رسالة واضحة والشاشة فاضلة ومفيش حاجة اتحفظت', said && !/التجهيز خلص/.test(readLog()));

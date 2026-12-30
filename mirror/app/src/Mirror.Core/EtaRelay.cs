@@ -20,6 +20,8 @@ public sealed class EtaRelay : IDisposable
     int _done, _failed, _polls, _ms; string _lastErr = "", _why = ""; DateTime _lastAt, _until, _hot;
     public EtaRelay(MirrorConfig cfg, LocalSecrets sec, Func<GatewayState> st, Action<string> log, Action? saveSecrets = null, HttpMessageHandler? handler = null) { _cfg = cfg; _sec = sec; _st = st; _log = log; _save = saveSecrets ?? (() => { }); _handler = handler; }
     public string Worker { get; init; } = "";
+    /// <summary>(0.5.0) بوابة العمل المشتركة (WorkGate) + آخر طلب اتنفّذ — للتحديث التلقائي.</summary>
+    public WorkGate? Work { get; init; } public DateTime LastJobUtc { get; private set; }
 
     public bool Ready(out string why)
     {
@@ -36,12 +38,13 @@ public sealed class EtaRelay : IDisposable
         while (!_cts.IsCancellationRequested)
         {
             var d = NotReady;
-            if (Ready(out _))
+            if (Ready(out _) && (Work?.Enter() ?? true))
             {
                 d = Poll;
                 try { await TickAsync(_cts.Token); if (DateTime.UtcNow < _hot) d = TimeSpan.FromMilliseconds(50); }
                 catch (OperationCanceledException) when (_cts.IsCancellationRequested) { break; }
                 catch (Exception e) { Note(Short(e.Message)); }
+                finally { Work?.Exit(); }
             }
             try { await Task.Delay(d, _cts.Token); } catch { break; }
         }
@@ -72,8 +75,8 @@ public sealed class EtaRelay : IDisposable
             if (T("off")) { Pause("switch-off", Off); return 0; }
             if (T("standby")) { Pause("standby", Off); return 0; }
             if (r.ValueKind != JsonValueKind.Object || !r.TryGetProperty("jobs", out var js) || js.ValueKind != JsonValueKind.Array || js.GetArrayLength() == 0) return 0;
-            _hot = DateTime.UtcNow + Hot; var L = js.EnumerateArray().ToArray();
-            await Task.WhenAll(L.Select(j => JobAsync(j, tok, ct))); _hot = DateTime.UtcNow + Hot; return L.Length;
+            _hot = DateTime.UtcNow + Hot; LastJobUtc = DateTime.UtcNow; var L = js.EnumerateArray().ToArray();
+            await Task.WhenAll(L.Select(j => JobAsync(j, tok, ct))); LastJobUtc = DateTime.UtcNow; _hot = DateTime.UtcNow + Hot; return L.Length;
         }
     }
     async Task JobAsync(JsonElement j, string tok, CancellationToken ct)

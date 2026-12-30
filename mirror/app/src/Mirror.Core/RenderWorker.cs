@@ -25,6 +25,8 @@ public sealed class RenderWorker : IDisposable
     /// <summary>اسم العامل في diag_kv.render_workers: pc:<اسم الجهاز> (حروف وأرقام بس، ≤ 40) — البادئة pc: هي اللي دالة gas بتعتبرها جهاز حي.</summary>
     public static string Name(string machine) { var s = new string(machine.Where(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.').ToArray()); return "pc:" + (s.Length == 0 ? "win" : s.Length > 36 ? s[..36] : s); }
     public string Worker { get; init; } = Name(Environment.MachineName);
+    /// <summary>(0.5.0) بوابة العمل المشتركة + فيه وظيفة تحويل/رفع شغالة دلوقتي — للتحديث التلقائي.</summary>
+    public WorkGate? Work { get; init; } volatile bool _job; public bool Working => _job;
     /// <summary>الشروط كلها (الإعداد + محرك + متصل + مستخدم مزامنة + مش في تراجع). why = أول شرط ناقص.</summary>
     public bool Ready(out string why)
     {
@@ -43,12 +45,13 @@ public sealed class RenderWorker : IDisposable
     {
         while (!_cts.IsCancellationRequested)
         {
-            var ok = Ready(out _); TimeSpan d = ok ? Poll : NotReady;
+            var ok = Ready(out _) && (Work?.Enter() ?? true); TimeSpan d = ok ? Poll : NotReady;
             if (ok)
             {
                 try { var r = await TickAsync(_cts.Token); if (r == TickResult.Off) d = OffBackoff; else if (r == TickResult.Auth) d = AuthBackoff; }
                 catch (OperationCanceledException) { break; }
                 catch (Exception e) { Note("render_take: " + Short(e.Message)); }
+                finally { Work?.Exit(); }
             }
             try { await Task.Delay(d, _cts.Token); } catch { break; }
         }
@@ -85,7 +88,7 @@ public sealed class RenderWorker : IDisposable
             var root = doc.RootElement;
             if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("off", out var off) && off.ValueKind == JsonValueKind.True) { _why = "switch-off"; _until = DateTime.UtcNow + OffBackoff; Note("مفتاح render_q مقفول من السحابة ⇒ توقف " + (int)OffBackoff.TotalMinutes + " دقايق"); return TickResult.Off; }
             if (root.ValueKind != JsonValueKind.Array || root.GetArrayLength() == 0) return TickResult.Empty;
-            foreach (var j in root.EnumerateArray()) await JobAsync(api, up, tok, j, ct);
+            _job = true; try { foreach (var j in root.EnumerateArray()) await JobAsync(api, up, tok, j, ct); } finally { _job = false; }
             return TickResult.Jobs;
         }
     }

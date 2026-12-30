@@ -15,6 +15,8 @@ public sealed class BackupService
     public static string FileName(DateOnly d) => "smp_" + d.ToString("yyyy-MM-dd") + ".dump";
     public string? LastFile() { try { return Directory.Exists(_cfg.BackupDirR) ? Directory.GetFiles(_cfg.BackupDirR, "smp_????-??-??.dump").OrderBy(f => f, StringComparer.Ordinal).LastOrDefault() : null; } catch { return null; } }
 
+    /// <summary>(0.5.0) نسخة احتياطية شغالة دلوقتي؟ (بعد المزامنة بتشتغل في الخلفية من غير IMirrorHost.Busy)</summary>
+    public static bool Running => Gate.CurrentCount == 0;
     static readonly SemaphoreSlim Gate = new(1, 1);   // نسخة واحدة في المرة (اليدوي + المجدول كانوا بيكتبوا في نفس الملف المؤقت)
     public async Task<(bool ok, string msg)> RunAsync(DateOnly? day = null, bool force = false)
     {

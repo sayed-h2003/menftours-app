@@ -65,4 +65,15 @@ public sealed class AppUpdateTests : IDisposable
         }
         u.BeforeMove = null; Assert.Null(u.Swap(1, 1)); Assert.Equal("new-exe", File.ReadAllText(P("SmartManagerMirror.exe")));   // المحاولة التانية بتكمّل من نفس التنزيل
     }
+    /// <summary>(0.5.0) اتأجّل بعد التنزيل ⇒ المحاولة الجاية من غير تنزيل · والنسخة الجديدة ما قامتش ⇒ Undo بيرجّع كل حاجة.</summary>
+    [Fact]
+    public async Task ReadyPackageIsReusedAndUndoRestoresAfterAGoodSwap()
+    {
+        Install(); var rel = Pack(); var u = U(); Assert.False(u.Ready(rel)); Assert.Null(await u.DownloadAsync(rel, P("data", "pg"))); Assert.True(u.Ready(rel)); int Zips() => _f.Asked.Count(x => x.EndsWith(".zip")); var n = Zips();
+        Assert.Null(await U().DownloadAsync(rel, P("data", "pg"))); Assert.Equal(n, Zips()); Assert.False(u.Ready(rel with { Sha = new string('b', 64) }));
+        Assert.Null(u.Swap(1, 1)); Assert.False(u.Ready(rel)); Assert.Equal("new-exe", File.ReadAllText(P("SmartManagerMirror.exe")));
+        Assert.Equal(0, u.Undo(1, 1)); Assert.Equal("old-exe", File.ReadAllText(P("SmartManagerMirror.exe"))); Assert.Equal("old-pg", File.ReadAllText(P("pgsql", "bin", "postgres.exe"))); Assert.Equal("old", File.ReadAllText(P("db", "a.sql"))); Assert.False(Directory.Exists(P("tools"))); Assert.Equal("cfg", File.ReadAllText(P("mirror.json")));
+        Assert.Null(await u.DownloadAsync(rel, P("data", "pg"))); Assert.Equal(n + 1, Zips()); Assert.False(u.NetFail);
+        _f.F.Remove(rel.File); u = U(); Directory.Delete(P("update"), true); Assert.Contains("404", await u.DownloadAsync(rel, P("data", "pg"))); Assert.True(u.NetFail);   // الشبكة ⇒ ما بيتحسبش على الرقم
+    }
 }

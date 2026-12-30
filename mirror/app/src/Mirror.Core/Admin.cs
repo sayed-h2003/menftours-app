@@ -126,7 +126,7 @@ public sealed class AdminApi
             {
                 backupDir = _cfg.BackupDirR, backupDirSet = _cfg.BackupDir, retentionDays = _cfg.RetentionDays, monthlyKeepMonths = _cfg.MonthlyKeepMonths, syncTime = _cfg.SyncTime, mode = _cfg.Mode,
                 appPageUrl = _cfg.AppPageUrl, cloudUrl = _cfg.CloudUrl, cloudAnonLast4 = Last4(_cfg.CloudAnon), mirrorUser = _sec.MirrorUser, mirrorPwSet = _sec.MirrorHash.Length == 64,
-                autoStart = _host?.AutoStartOn ?? _cfg.AutoStart, syncOnStartIfMissed = _cfg.SyncOnStartIfMissed, backupAfterSync = _cfg.BackupAfterSync, liveRefresh = _cfg.LiveRefresh, offlineWrites = _cfg.OfflineWrites, cloudRender = _cfg.CloudRender, autoUpdateOnStart = _cfg.AutoUpdateOnStart, filesSync = _cfg.FilesSync, shortcutsMade = _cfg.ShortcutsMade, port = _cfg.Port, exe = ex
+                autoStart = _host?.AutoStartOn ?? _cfg.AutoStart, syncOnStartIfMissed = _cfg.SyncOnStartIfMissed, backupAfterSync = _cfg.BackupAfterSync, liveRefresh = _cfg.LiveRefresh, offlineWrites = _cfg.OfflineWrites, cloudRender = _cfg.CloudRender, autoUpdateOnStart = _cfg.AutoUpdate, filesSync = _cfg.FilesSync, shortcutsMade = _cfg.ShortcutsMade, port = _cfg.Port, exe = ex
             },
             backups = Backups(bs), log = LogTail(60)
         };
@@ -182,7 +182,7 @@ public sealed class AdminApi
         if (S("appPageUrl") is { } page) _cfg.AppPageUrl = page; if (url != null) _cfg.CloudUrl = url; if (an != null) _cfg.CloudAnon = an;
         if (B("syncOnStartIfMissed") is { } m1) _cfg.SyncOnStartIfMissed = m1; if (B("backupAfterSync") is { } m2) _cfg.BackupAfterSync = m2; if (B("liveRefresh") is { } m3) _cfg.LiveRefresh = m3; if (B("offlineWrites") is { } m4) _cfg.OfflineWrites = m4; if (B("cloudRender") is { } m5) { if (m5 != _cfg.CloudRender) _log("الإعدادات من داخل البرنامج: خدمة التحويل للسحابة " + (m5 ? "اتفتحت" : "اتقفلت")); _cfg.CloudRender = m5; }
         if (B("autoStart") is { } a) { _cfg.AutoStart = a; _host?.SetAutoStart(a); }
-        if (B("autoUpdateOnStart") is { } m6) { if (m6 != _cfg.AutoUpdateOnStart) _log("الإعدادات من داخل البرنامج: تحديث النسخة تلقائياً عند الفتح " + (m6 ? "اتفتح" : "اتقفل")); _cfg.AutoUpdateOnStart = m6; }   // (0.4.1)
+        if (B("autoUpdateOnStart") is { } m6) { if (m6 != _cfg.AutoUpdate) _log("الإعدادات من داخل البرنامج: تحديث النسخة تلقائياً " + (m6 ? "اتفتح" : "اتقفل")); _cfg.AutoUpdate = m6; }   // (0.5.0) اسم المفتاح للواجهة زي ما هو
         if (B("filesSync") is { } m7) { if (m7 != _cfg.FilesSync) _log("الإعدادات من داخل البرنامج: تنزيل المرفقات إلى الجهاز " + (m7 ? "اتفتح" : "اتقفل")); _cfg.FilesSync = m7; }   // (0.4.3)
         _cfg.Save();
         var mu = S("mirrorUser"); var mp = b.TryGetProperty("mirrorPass", out var pv) && pv.ValueKind == JsonValueKind.String ? pv.GetString()! : "";

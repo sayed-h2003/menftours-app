@@ -46,7 +46,7 @@ static class Program
         }
         // (0.4.5) جهاز متجهّز ⇒ أي فتح بيروح لنافذة البرنامج بكلمة السر، ولوحة النسخة بتظهر لوحدها بس لو الخدمات ما قامتش
         bool bare = false; if (mode == LaunchMode.Settings) { bool ready = false; try { ready = LaunchArgs.SetupProblem(cfg, CloudSync.Configured(cfg, LocalSecrets.LoadOrCreate(Path.Combine(cfg.BaseDir, "secrets.dat"), new Dpapi(), _ => { }))) == null; } catch { } if (LaunchArgs.Effective(mode, ready) != mode) { bare = quiet = true; mode = LaunchMode.App; } }
-        Application.Run(new MainForm(cfg, quiet, mode == LaunchMode.App, afterUpdate: AppUpdater.WaitPid(args) > 0, panelOnFail: bare));   // (0.4.1) أول فتح بعد التحديث ⇒ إشعار «اتحدّث البرنامج إلى …»
+        Application.Run(new MainForm(cfg, quiet, mode == LaunchMode.App, afterUpdate: AppUpdater.WaitPid(args) > 0, panelOnFail: bare, startMin: LaunchArgs.Minimized(args)));   // (0.4.1) أول فتح بعد التحديث ⇒ إشعار «اتحدّث البرنامج إلى …»
     }
 }
 
@@ -260,7 +260,7 @@ sealed class Card : Control
 /// <summary>النافذة الرئيسية: كروت (Postgres · PostgREST · البوابة · السحابة · آخر مزامنة · آخر نسخة) + أزرار + سجل — وبتشغّل/تقفل الخدمات.</summary>
 sealed class MainForm : Form, IMirrorHost
 {
-    readonly MirrorConfig _cfg; readonly LocalSecrets _sec; readonly NotifyIcon _tray; readonly bool _startHidden, _appMode, _panelOnFail; bool _quit, _shownOnce, _pendingApp; SplashForm? _splash;   // (0.3.4) _appMode: اتفتح من أيقونة «Smart Manager» ⇒ نافذة البرنامج بس
+    readonly MirrorConfig _cfg; readonly LocalSecrets _sec; readonly NotifyIcon _tray; readonly bool _startHidden, _appMode, _panelOnFail; bool _startMin, _quit, _shownOnce, _pendingApp; SplashForm? _splash;   // (0.3.4) _appMode: اتفتح من أيقونة «Smart Manager» ⇒ نافذة البرنامج بس
     readonly Card _cPg = new("بيانات الجهاز"), _cPr = new("خدمة البيانات"), _cGw = new("شاشة البرنامج على الجهاز"), _cNet = new("البرنامج الأونلاين"), _cSync = new("آخر مزامنة"), _cBk = new("آخر نسخة يومية"), _cFl = new("المرفقات");
     readonly ListBox _log = new() { Dock = DockStyle.Fill, IntegralHeight = false, HorizontalScrollbar = true, BorderStyle = BorderStyle.None, BackColor = Theme.LogBg, ForeColor = Theme.Muted, Font = Theme.Log };
     readonly System.Windows.Forms.Timer _t = new() { Interval = 5000 };
@@ -270,9 +270,9 @@ sealed class MainForm : Form, IMirrorHost
     RenderEngine? _render; readonly bool _canRender = RenderEngine.Supported(); readonly object _rlk = new();   // (0.3.7) محرك التحويل المحلي (RenderEngine.cs) — بيتعمل عند أول طلب
     readonly UpdateWatch _uw; bool _uwStarted;   // (0.4.1) فحص نسخة ويندوز أحدث لوحده (AppUpdate.cs) — بيبدأ بعد ما الخدمات تقوم
 
-    public MainForm(MirrorConfig cfg, bool startHidden, bool appMode = false, bool afterUpdate = false, bool panelOnFail = false)
+    public MainForm(MirrorConfig cfg, bool startHidden, bool appMode = false, bool afterUpdate = false, bool panelOnFail = false, bool startMin = false)
     {
-        _cfg = cfg; _startHidden = startHidden; _appMode = appMode; _panelOnFail = panelOnFail; Theme.Rtl(this); int P(int v) => Theme.P(v);
+        _startMin = startMin; _cfg = cfg; _startHidden = startHidden; _appMode = appMode; _panelOnFail = panelOnFail; Theme.Rtl(this); int P(int v) => Theme.P(v);
         Text = Theme.Name + " " + MirrorConfig.Version; ClientSize = Theme.Fit(900, 820); MinimumSize = new Size(Math.Min(P(760), Width), Math.Min(P(560), Height));
         _logPath = Path.Combine(cfg.BaseDir, "mirror.log");
         _sec = LocalSecrets.LoadOrCreate(Path.Combine(cfg.BaseDir, "secrets.dat"), new Dpapi(), Log);
@@ -323,8 +323,9 @@ sealed class MainForm : Form, IMirrorHost
         _tray.ContextMenuStrip.Items.Add(new ToolStripSeparator());
         _tray.ContextMenuStrip.Items.Add("خروج", null, (_, _) => { _quit = true; Close(); });
         _tray.DoubleClick += (_, _) => RequestApp();
-        // (0.4.1) نسخة ويندوز أحدث: فحص بعد 30 ث من قيام الخدمات ثم كل 6 ساعات ⇒ نص الزر + بالون جنب الساعة مرة لكل رقم + شريط في الصفحة (local.js)؛ ولو «تحديث تلقائي عند الفتح» ⇒ نفس مسار الزر
-        _uw = new UpdateWatch(cfg, _state, async ct => { using var up = new AppUpdater(AppContext.BaseDirectory, Log); return await up.LatestAsync(ct); }, Log) { AutoApply = async v => { var (ok, _, msg) = await AppUpdateAsync(true); if (!ok) Log("التحديث التلقائي: " + msg); } };
+        // (0.4.1) نسخة ويندوز أحدث: فحص بعد 30 ث ثم كل 15 دقيقة ⇒ نص الزر + بالون جنب الساعة مرة لكل رقم + شريط في الصفحة (local.js)؛ (0.5.0) ولو «تحديث تلقائي» ⇒ نفس مسار الزر من غير نوافذ لما الجهاز يفضى
+        _uw = new UpdateWatch(cfg, _state, async ct => { using var up = new AppUpdater(AppContext.BaseDirectory, Log); return await up.LatestAsync(ct); }, Log) { BusyWhy = () => _upg == 1 ? "تحديث شغال بالفعل" : UpdateGate.Why(Idle()), AutoApply = async _ => { var (r, _, _, msg) = await UpdateCoreAsync(true, true); return (r, msg); } };
+        _uw.Blocked += (v, why) => { void Tell() => _tray.ShowBalloonTip(10000, Theme.Name, "تعذّر التحديث التلقائي إلى " + v + " مرتين، فتوقّف لهذه النسخة. النسخة الحالية تعمل كما هي، وزر «تحديث النسخة» متاح.", ToolTipIcon.Warning); try { if (IsHandleCreated) BeginInvoke(new Action(Tell)); else Tell(); } catch { } };
         _uw.Found += v => { try { if (IsHandleCreated) BeginInvoke(new Action(() => UpdateFound(v))); } catch { } };
         _tray.BalloonTipClicked += (_, _) => { if (_state.UpdateNewer.Length > 0) ShowSafe(); };
         if (_uw.AfterUpdate(afterUpdate) is { } nv) _tray.ShowBalloonTip(6000, Theme.Name, "اتحدّث البرنامج إلى " + nv + " ✓", ToolTipIcon.Info);
@@ -401,13 +402,13 @@ sealed class MainForm : Form, IMirrorHost
                 _sched = new Scheduler(_cfg, () => RunSyncAsync(false), () => RunBackupAsync(false), RunHotAsync, Log, lastBackup: LastBackupDay()) { SyncOk = () => !_syncErr };
                 _sched.Start();
             }
-            if (!_uwStarted && !_quit) { _uwStarted = true; _uw.Start(); }   // (0.4.1)
         }
         catch (Npgsql.NpgsqlException e) when (retry && e is not Npgsql.PostgresException) { again = true; Log("الاتصال بالقاعدة اتقطع وقت التشغيل — بنحاول تاني"); }
         catch (Exception e) { Log("تشغيل الخدمات: " + e.Message); }
         finally
         {
             Interlocked.Exchange(ref _starting, 0); _bStart.Enabled = true; Paint2();
+            if (!_uwStarted && !_quit) { _uwStarted = true; _uw.Start(); }   // (0.4.1) · (0.5.0) حتى لو الخدمات ما قامتش — النسخة الأحدث ممكن تكون هي الحل
             // (0.3.4) حد مستني نافذة البرنامج (أيقونة سطح المكتب): قامت ⇒ تتفتح · ما قامتش في وضع --app ⇒ الرسالة اتعرضت (SetupFailed) وبنخرج — هنا في finally لأن فشل التشغيل بيرجع من نص الدالة
             if (!again && _pendingApp && !_quit) { _pendingApp = false; CloseSplash(); if (_gw != null) OpenApp(); else if (_panelOnFail) ShowMe(); else if (_appMode) { Log("وضع التشغيل المباشر: الخدمات ما قامتش ⇒ خروج"); _quit = true; BeginInvoke(new Action(Close)); } }
         }
@@ -418,8 +419,11 @@ sealed class MainForm : Form, IMirrorHost
     {
         if (_gw != null) { OpenApp(); return; }
         _pendingApp = true;
-        if (_splash == null || _splash.IsDisposed) { _splash = new SplashForm(); _splash.Show(); }
-        _splash.Say(_starting == 1 ? "جارٍ التشغيل…" : "جارٍ تشغيل الخدمات…"); _splash.Activate();
+        if (!_startMin)   // (0.5.0) راجع مصغّر بعد التحديث ⇒ من غير شاشة «جارٍ التشغيل»
+        {
+            if (_splash == null || _splash.IsDisposed) { _splash = new SplashForm(); _splash.Show(); }
+            _splash.Say(_starting == 1 ? "جارٍ التشغيل…" : "جارٍ تشغيل الخدمات…"); _splash.Activate();
+        }
         if (_starting == 0) _ = StartServicesAsync();
     }
     void CloseSplash() { try { _splash?.Close(); } catch { } _splash = null; }
@@ -576,7 +580,7 @@ sealed class MainForm : Form, IMirrorHost
     {
         if (_gw == null) { if (!_appMode) Theme.Ask(this, "الخدمات لسه ما اشتغلتش — استنى شوية أو اضغط «تشغيل الخدمات».", Text, MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
         CloseSplash();
-        if (_appWin == null || _appWin.IsDisposed) { _appWin = new AppWindow(_cfg, _online, () => _gw?.HasPapers == true, ShowMe, () => _state.UpdateNewer); _appWin.Show(); } else { if (_appWin.WindowState == FormWindowState.Minimized) _appWin.WindowState = FormWindowState.Maximized; _appWin.Activate(); }
+        if (_appWin == null || _appWin.IsDisposed) { _appWin = new AppWindow(_cfg, _online, () => _gw?.HasPapers == true, ShowMe, () => _state.UpdateNewer); if (_startMin) _appWin.WindowState = FormWindowState.Minimized; _startMin = false; _appWin.Show(); } else { if (_appWin.WindowState == FormWindowState.Minimized) _appWin.WindowState = FormWindowState.Maximized; _appWin.Activate(); }
     }
     /// <summary>(0.4.5) طلب اللوحة من بره البرنامج: الخدمات شغالة ⇒ نافذة البرنامج بكلمة السر (والمدير يفتح اللوحة منها) · غير كده ⇒ اللوحة نفسها للإصلاح.</summary>
     void ShowSafe() { if (_gw != null && _cfg.FirstRunDone) RequestApp(); else ShowMe(); }
@@ -596,46 +600,73 @@ sealed class MainForm : Form, IMirrorHost
     }
     // ── (0.4.0) تحديث النسخة: AppUpdate.cs بينزّل ويطابق ويبدّل؛ هنا إيقاف الخدمات وإعادة الفتح ──
     int _upg;
-    async Task<(bool ok, bool newer, string msg)> AppUpdateAsync(bool apply)
+    async Task<(bool ok, bool newer, string msg)> AppUpdateAsync(bool apply) { var (_, ok, newer, msg) = await UpdateCoreAsync(apply, false); return (ok, newer, msg); }
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)] struct LastInput { public uint Size, Time; }
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LastInput i);
+    /// <summary>(0.5.0) حالة الجهاز لـ UpdateGate. own = إحنا اللي ماسكين _syncing/_starting (لحظة التبديل).</summary>
+    IdleState Idle(bool own = false)
     {
-        if (Interlocked.Exchange(ref _upg, 1) == 1) return (false, false, "التحديث شغّال بالفعل — تابع السجل.");
+        var now = DateTime.UtcNow; var li = new LastInput { Size = 8 }; DateTime? input = GetLastInputInfo(ref li) ? now.AddMilliseconds(-(double)unchecked((uint)Environment.TickCount - li.Time)) : null;
+        return (_gw?.Idle(now) ?? new IdleState { Utc = now }) with { Cairo = Scheduler.NowCairo(), Host = (!own && (_syncing == 1 || _starting == 1)) || _updating == 1 || _sched?.Busy == true, Backup = BackupService.Running, InputAt = input, Window = Visible || _appWin is { IsDisposed: false } };
+    }
+    async Task<(AutoResult r, bool ok, bool newer, string msg)> UpdateCoreAsync(bool apply, bool auto)
+    {
+        if (Interlocked.Exchange(ref _upg, 1) == 1) return (AutoResult.Busy, false, false, "التحديث شغّال بالفعل — تابع السجل.");
         bool go = false;
         try
         {
-            var up = new AppUpdater(AppContext.BaseDirectory, Log); var (rel, err) = await up.LatestAsync(); if (rel == null) { up.Dispose(); return (false, false, err); }
+            var up = new AppUpdater(AppContext.BaseDirectory, Log); var (rel, err) = await up.LatestAsync(); if (rel == null) { up.Dispose(); return (AutoResult.Retry, false, false, err); }
             _uw.Record(UpdateWatch.Newer(rel)); try { BeginInvoke(new Action(() => _bUpd.Text = UpdBtnText)); } catch { }   // (0.4.1) الفحص من الزر/الصفحة بيحدّث الحالة برضه
-            if (!AppUpdater.Newer(rel)) { up.Dispose(); return (true, false, "النسخة الحالية " + MirrorConfig.Version + " هي الأحدث ✓"); }
-            if (!apply) { up.Dispose(); return (true, true, "متاح إصدار " + rel.Ver + " (الحالي " + MirrorConfig.Version + ") — حجم التنزيل " + rel.Size / 1048576 + " م.ب."); }
+            if (!AppUpdater.Newer(rel)) { up.Dispose(); return (AutoResult.Retry, true, false, "النسخة الحالية " + MirrorConfig.Version + " هي الأحدث ✓"); }
+            if (!apply) { up.Dispose(); return (AutoResult.Retry, true, true, "متاح إصدار " + rel.Ver + " (الحالي " + MirrorConfig.Version + ") — حجم التنزيل " + rel.Size / 1048576 + " م.ب."); }
             // المزامنة شغالة؟ التنزيل ما بيتعارضش معاها، والتبديل (تحت) بيستناها تخلص
             Log("تحديث النسخة: بننزّل " + rel.Ver + "…");
             var why = await Task.Run(() => up.DownloadAsync(rel, _cfg.DataDirR, pc => { if (pc % 10 == 0) { Log("تحديث النسخة: " + pc + "%"); } try { BeginInvoke(new Action(() => _bUpd.Text = "تحديث " + pc + "%")); } catch { } }));
-            if (why != null) { up.Dispose(); return (false, true, why); }
-            go = true; _uw.MarkPending(rel.Ver); BeginInvoke(new Action(() => _ = SwapAndRestartAsync(up, rel.Ver)));
-            return (true, true, "نزل إصدار " + rel.Ver + " واكتملت مطابقته. سيُغلق البرنامج ويُفتح تلقائياً خلال دقيقة، وبيانات الجهاز وإعداداته كما هي.");
+            if (why != null) { up.Dispose(); if (!auto && !up.NetFail) _uw.Fail(rel.Ver, why); return (up.NetFail ? AutoResult.Retry : AutoResult.Failed, false, true, why); }
+            if (auto && UpdateGate.Why(Idle()) is { } busy) { up.Dispose(); return (AutoResult.Busy, false, true, busy); }   // (0.5.0) حد رجع على الجهاز وقت التنزيل — الملفات متجهّزة ومش هتتنزّل تاني
+            BeginInvoke(new Action(() => _ = SwapAndRestartAsync(up, rel.Ver, auto))); go = true;
+            return (AutoResult.Started, true, true, "نزل إصدار " + rel.Ver + " واكتملت مطابقته. سيُغلق البرنامج ويُفتح تلقائياً خلال دقيقة، وبيانات الجهاز وإعداداته كما هي.");
         }
-        catch (Exception e) { Log("تحديث النسخة: " + e.Message); return (false, false, "تعذّر التحديث: " + e.Message); }
+        catch (Exception e) { Log("تحديث النسخة: " + e.Message); return (AutoResult.Failed, false, false, "تعذّر التحديث: " + e.Message); }
         finally { if (!go) { Interlocked.Exchange(ref _upg, 0); try { BeginInvoke(new Action(() => _bUpd.Text = UpdBtnText)); } catch { } } }
     }
-    async Task SwapAndRestartAsync(AppUpdater up, string ver)
+    /// <summary>auto (0.5.0): من غير نوافذ ⇒ انشغال = تأجيل، وفشل = سطر في السجل وعدّاد (UpdateWatch.Fail).</summary>
+    async Task SwapAndRestartAsync(AppUpdater up, string ver, bool auto)
     {
         using (up)
         {
             await Task.Delay(1500);   // الرد يوصل للصفحة الأول
             bool got = false, said = false;
-            for (int i = 0; i < 1800 && !_quit; i++)   // لحد نص ساعة: مزامنة/نسخة احتياطية/تشغيل خدمات ⇒ نستنى دورنا
+            for (int i = 0; i < (auto ? 60 : 1800) && !_quit; i++)   // لحد نص ساعة: مزامنة/نسخة احتياطية/تشغيل خدمات ⇒ نستنى دورنا
             {
                 if (Interlocked.Exchange(ref _syncing, 1) == 0) { if (Interlocked.Exchange(ref _starting, 1) == 0) { got = true; break; } Interlocked.Exchange(ref _syncing, 0); }
                 if (!said) { said = true; Log("تحديث النسخة: مستنيين العملية الشغالة تخلص…"); } await Task.Delay(1000);
             }
-            if (!got) { Interlocked.Exchange(ref _upg, 0); _uw.ClearPending(); if (_quit) return; Log("تحديث النسخة: العملية الشغالة طوّلت — اتأجّل"); _bUpd.Text = UpdBtnText; Theme.Ask(this, "البرنامج مشغول بعملية طويلة، والتحديث اتأجّل. جرّب تاني بعد شوية.", "تحديث النسخة", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
-            var exe = Path.Combine(AppContext.BaseDirectory, "SmartManagerMirror.exe"); bool shown = Visible || _appWin is { IsDisposed: false }; string? err;
-            try { Log("تحديث النسخة: بنقفل الخدمات ونبدّل لـ " + ver + "…"); try { _appWin?.Close(); } catch { } try { _render?.Dispose(); _render = null; } catch { } await StopServicesAsync(); await Task.Delay(800); err = await Task.Run(() => up.Swap()); }
+            if (!got) { Interlocked.Exchange(ref _upg, 0); _uw.Postpone(); if (_quit) return; Log("تحديث النسخة: العملية الشغالة طوّلت — اتأجّل"); _bUpd.Text = UpdBtnText; if (!auto) Theme.Ask(this, "البرنامج مشغول بعملية طويلة، والتحديث اتأجّل. جرّب تاني بعد شوية.", "تحديث النسخة", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+            if (auto)   // (0.5.0) العمال يقفوا عن أخد شغل جديد، وبعدها آخر فحص ⇒ مفيش تحويل بنك أو طلب ضرائب يتقطع في النص
+            {
+                var gw = _gw; string? why = null; try { why = gw == null || await gw.HoldWorkersAsync(TimeSpan.FromSeconds(40)) ? UpdateGate.Why(Idle(own: true)) : "مهمة شغالة"; } catch (Exception e) { why = e.Message; }
+                if (why != null || _quit) { gw?.ReleaseWorkers(); Interlocked.Exchange(ref _syncing, 0); Interlocked.Exchange(ref _starting, 0); Interlocked.Exchange(ref _upg, 0); _uw.Postpone(); if (_quit) return; Log("التحديث التلقائي اتأجّل: " + why); _bUpd.Text = UpdBtnText; return; }
+            }
+            var exe = Path.Combine(AppContext.BaseDirectory, "SmartManagerMirror.exe"); bool app = _appWin is { IsDisposed: false }, shown = Visible || app, min = shown && (!app || _appWin!.WindowState == FormWindowState.Minimized) && (!Visible || WindowState == FormWindowState.Minimized); string? err;
+            try { Log("تحديث النسخة: بنقفل الخدمات ونبدّل لـ " + ver + "…"); try { _appWin?.Close(); } catch { } try { _render?.Dispose(); _render = null; } catch { } await StopServicesAsync(); await Task.Delay(800); _uw.MarkPending(ver); err = await Task.Run(() => up.Swap()); }
             catch (Exception e) { err = e.Message; Log("تحديث النسخة: " + e.Message); }
-            Interlocked.Exchange(ref _syncing, 0); Interlocked.Exchange(ref _starting, 0);
             if (err == null)
-                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe, LaunchArgs.Relaunch(shown) + " " + AppUpdater.AfterSwitch + " " + Environment.ProcessId) { WorkingDirectory = AppContext.BaseDirectory, UseShellExecute = false }); Log("تحديث النسخة: اتبدّلت ✓ — بنفتح " + ver); _quit = true; Close(); return; }
-                catch (Exception e) { err = "النسخة اتبدّلت لكن ما اتفتحتش لوحدها — افتح البرنامج من أيقونته. (" + e.Message + ")"; }
-            Interlocked.Exchange(ref _upg, 0); _uw.ClearPending(); _bUpd.Text = UpdBtnText; await StartServicesAsync(); Theme.Ask(this, err, "تحديث النسخة", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            {
+                try
+                {
+                    // (0.5.0) النسخة الجديدة بتستنى القديمة تقفل (WaitPid: لحد 90 ث) ⇒ لو قفلت هي الأول يبقى وقعت فور فتحها
+                    using var np = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe, LaunchArgs.Relaunch(shown, min) + " " + AppUpdater.AfterSwitch + " " + Environment.ProcessId) { WorkingDirectory = AppContext.BaseDirectory, UseShellExecute = false }) ?? throw new InvalidOperationException("ما اتفتحتش");
+                    bool died = false; using (var w = new CancellationTokenSource(TimeSpan.FromSeconds(8))) try { await np.WaitForExitAsync(w.Token); died = true; } catch { }
+                    if (died) err = "النسخة الجديدة أغلقت فور فتحها (رمز " + np.ExitCode + ")";
+                }
+                catch (Exception e) { err = "النسخة الجديدة لم تُفتح: " + e.Message; }
+                if (err == null) { Log("تحديث النسخة: اتبدّلت ✓ — بنفتح " + ver); _quit = true; Close(); return; }   // بره الـtry: خطأ وقت القفل ما يرجّعش نسخة شغالة
+                var bad = await Task.Run(() => up.Undo()); err += bad == 0 ? " — وعادت النسخة السابقة كما هي." : " — و" + bad + " عنصر في update\\old يحتاج إعادة يدوية.";
+            }
+            Interlocked.Exchange(ref _syncing, 0); Interlocked.Exchange(ref _starting, 0); if (_quit) return;
+            Interlocked.Exchange(ref _upg, 0); _uw.Fail(ver, err); _bUpd.Text = UpdBtnText; await StartServicesAsync();
+            if (!auto) Theme.Ask(this, err, "تحديث النسخة", MessageBoxButtons.OK, MessageBoxIcon.Warning); else if (app && _gw != null && !_quit) { _startMin = min; OpenApp(); }   // النافذة كانت مفتوحة ⇒ ترجع
         }
     }
     /// <summary>(0.4.1) نص الزر: «تحديث النسخة (0.4.1 متاحة)» لما الفحص يلاقي أحدث.</summary>
@@ -645,7 +676,7 @@ sealed class MainForm : Form, IMirrorHost
     {
         if (_upg == 0) _bUpd.Text = UpdBtnText;
         if (_cfg.UpdateNotified == v) return; _cfg.UpdateNotified = v; _cfg.SaveUpdate();
-        _tray.ShowBalloonTip(8000, Theme.Name, "نسخة ويندوز جديدة " + v + " متاحة — " + (_cfg.AutoUpdateOnStart ? "هتتنزّل وتتبدّل لوحدها دلوقتي." : "اضغط هنا لفتح اللوحة ثم «تحديث النسخة»، أو من البرنامج: الإعدادات ← نسخة الجهاز."), ToolTipIcon.Info);
+        _tray.ShowBalloonTip(8000, Theme.Name, "نسخة ويندوز جديدة " + v + " متاحة — " + (_cfg.AutoUpdate && !_uw.IsBlocked(v) ? "هتتنزّل وتتبدّل لوحدها أول ما الجهاز يفضى." : "اضغط هنا لفتح اللوحة ثم «تحديث النسخة»، أو من البرنامج: الإعدادات ← نسخة الجهاز."), ToolTipIcon.Info);
     }
     async Task PanelUpdateAsync()
     {
@@ -811,7 +842,7 @@ sealed class SettingsForm : Form
 {
     readonly MirrorConfig _cfg; readonly LocalSecrets _sec; readonly Action _saveSec;
     readonly TextBox _dir = new(), _page = new(), _url = new(), _anon = new(), _time = new(), _muser = new(), _mpw = new() { UseSystemPasswordChar = true }; readonly NumericUpDown _days = new() { Minimum = 3, Maximum = 3650 }, _months = new() { Minimum = 0, Maximum = 120 };
-    readonly ComboBox _mode = new() { DropDownStyle = ComboBoxStyle.DropDownList }; readonly CheckBox _auto = new() { Text = "تشغيل تلقائي مع ويندوز (جنب الساعة)", AutoSize = true }, _missed = new() { Text = "لو الجهاز كان قافل وقت المزامنة ⇒ اعملها عند أول فتح", AutoSize = true }, _bkAfter = new() { Text = "النسخة اليومية بعد المزامنة مباشرة", AutoSize = true }, _live = new() { Text = "تحديث بيانات الجهاز كل دقيقة أثناء الاتصال", AutoSize = true }, _offw = new() { Text = "السماح بالتسجيل دون اتصال (للمالك والمدير)", AutoSize = true }, _autoUpd = new() { Text = "تحديث النسخة تلقائياً عند فتح البرنامج", AutoSize = true }, _files = new() { Text = "تنزيل مرفقات البرنامج إلى هذا الجهاز لتُفتح دون اتصال", AutoSize = true };   // (0.4.1)
+    readonly ComboBox _mode = new() { DropDownStyle = ComboBoxStyle.DropDownList }; readonly CheckBox _auto = new() { Text = "تشغيل تلقائي مع ويندوز (جنب الساعة)", AutoSize = true }, _missed = new() { Text = "لو الجهاز كان قافل وقت المزامنة ⇒ اعملها عند أول فتح", AutoSize = true }, _bkAfter = new() { Text = "النسخة اليومية بعد المزامنة مباشرة", AutoSize = true }, _live = new() { Text = "تحديث بيانات الجهاز كل دقيقة أثناء الاتصال", AutoSize = true }, _offw = new() { Text = "السماح بالتسجيل دون اتصال (للمالك والمدير)", AutoSize = true }, _autoUpd = new() { Text = "تحديث النسخة تلقائياً لما الجهاز يفضى", AutoSize = true }, _files = new() { Text = "تنزيل مرفقات البرنامج إلى هذا الجهاز لتُفتح دون اتصال", AutoSize = true };   // (0.4.1)
     public SettingsForm(MirrorConfig cfg, LocalSecrets sec, Action saveSec)
     {
         _cfg = cfg; _sec = sec; _saveSec = saveSec; Theme.Rtl(this); int P(int v) => Theme.P(v);
@@ -828,7 +859,7 @@ sealed class SettingsForm : Form
         }
         _dir.Text = cfg.BackupDir; _page.Text = cfg.AppPageUrl; _url.Text = cfg.CloudUrl; _anon.Text = cfg.CloudAnon; _time.Text = cfg.SyncTime; _days.Value = Math.Clamp(cfg.RetentionDays, 3, 3650); _months.Value = Math.Clamp(cfg.MonthlyKeepMonths, 0, 120);
         _mode.Items.AddRange(new object[] { "auto — متصل: السحابة · أوفلاين: المحلي", "local — المحلي دايماً (قراءة فقط)", "cloud — السحابة دايماً" }); _mode.SelectedIndex = cfg.Mode == "local" ? 1 : cfg.Mode == "cloud" ? 2 : 0;
-        _auto.Checked = cfg.AutoStart; _missed.Checked = cfg.SyncOnStartIfMissed; _bkAfter.Checked = cfg.BackupAfterSync; _live.Checked = cfg.LiveRefresh; _offw.Checked = cfg.OfflineWrites; _autoUpd.Checked = cfg.AutoUpdateOnStart; _files.Checked = cfg.FilesSync;
+        _auto.Checked = cfg.AutoStart; _missed.Checked = cfg.SyncOnStartIfMissed; _bkAfter.Checked = cfg.BackupAfterSync; _live.Checked = cfg.LiveRefresh; _offw.Checked = cfg.OfflineWrites; _autoUpd.Checked = cfg.AutoUpdate; _files.Checked = cfg.FilesSync;
         var browse = Theme.Btn("اختيار…", BtnKind.Secondary, () => { using var d = new FolderBrowserDialog { Description = "فولدر النسخة اليومية (داخلي أو هارد خارجي)", UseDescriptionForTitle = true, SelectedPath = Directory.Exists(_dir.Text) ? _dir.Text : "" }; if (d.ShowDialog(this) == DialogResult.OK) _dir.Text = d.SelectedPath; }, 80);
         Row("فولدر النسخة اليومية", _dir, browse, "فاضي = فولدر backups جنب البرنامج · هارد خارجي: لو مش متوصل بيتسجّل تنبيه وبنعيد المحاولة");
         Row("الاحتفاظ (يوم)", _days, null, "النسخ الأقدم بتتمسح — عدا نسخة أول كل شهر");
@@ -845,7 +876,7 @@ sealed class SettingsForm : Form
         Row("", _live, null, "يعمل بعد تفعيله على السحابة أيضاً، وإلا يبقى التحديث الليلي كما هو");
         Row("", _offw, null, "تُحفظ العمليات على الجهاز بأرقام مؤقتة، ثم تُراجع وتُرفع عند عودة الإنترنت");
         Row("", _files, null, "تُنزَّل المرفقات الجديدة فقط في الخلفية بعد كل مزامنة، وتُحفظ مع النسخة اليومية. الإيقاف يوقف التنزيل فقط ولا يحذف الملفات الموجودة.");   // (0.4.3)
-        Row("", _autoUpd, null, "لو فيه نسخة ويندوز أحدث منشورة وقت الفتح تتنزّل وتتبدّل لوحدها (البيانات والإعدادات كما هي) — وإلا يظهر إشعار وزر «تحديث الآن»");   // (0.4.1)
+        Row("", _autoUpd, null, "فحص كل 15 دقيقة، ولو فيه نسخة ويندوز أحدث تتنزّل وتتبدّل لوحدها والبرنامج مفتوح لما محدش يكون شغال عليه (البيانات والإعدادات كما هي). مقفول ⇒ إشعار وزر «تحديث الآن» بس");   // (0.4.1)
         { int r = g.RowCount++; g.RowStyles.Add(new RowStyle(SizeType.AutoSize)); var l = new Label { Text = "يمكنك أيضاً إدارة هذه الإعدادات من داخل البرنامج: الإعدادات ← نسخة الجهاز (للمدير)", AutoSize = true, Font = Theme.Small, ForeColor = Theme.Navy, Margin = new Padding(P(4), P(12), P(4), P(4)) }; g.Controls.Add(l, 0, r); g.SetColumnSpan(l, 3); }   // (0.3.6)
         var ok = Theme.Btn("حفظ", BtnKind.Primary, () => _ = SaveAsync(), 120); var no = Theme.Btn("إلغاء", BtnKind.Secondary, null, 100); no.DialogResult = DialogResult.Cancel;
         var lnk = Theme.Btn("إنشاء أيقونة سطح المكتب", BtnKind.Secondary, () => { var n = WshShortcutWriter.CreateDesktop(_cfg, _ => { }); if (n == Shortcuts.Count) { _cfg.ShortcutsMade = true; _cfg.Save(); } Theme.Ask(this, n == Shortcuts.Count ? "اتعملت أيقونة «Smart Manager» على سطح المكتب — بتفتح البرنامج مباشرة لأي مستخدم.\n\nلوحة نسخة الويندوز بتتفتح من زر «⚙ لوحة نسخة الويندوز» فوق نافذة البرنامج (للمدير بس)." : "ما قدرناش نعمل الأيقونة — راجع سجل التشغيل في اللوحة.", Text, MessageBoxButtons.OK, n == Shortcuts.Count ? MessageBoxIcon.Information : MessageBoxIcon.Warning); }, 180);   // (0.3.4)
@@ -871,7 +902,7 @@ sealed class SettingsForm : Form
         if (!FirstRunForm.FolderOk(_dir.Text.Trim(), out var why)) { Theme.Ask(this, why, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
         _cfg.BackupDir = _dir.Text.Trim(); _cfg.RetentionDays = (int)_days.Value; _cfg.MonthlyKeepMonths = (int)_months.Value; _cfg.SyncTime = _time.Text.Trim();
         _cfg.AppPageUrl = _page.Text.Trim(); _cfg.CloudUrl = url; _cfg.CloudAnon = an; _cfg.Mode = _mode.SelectedIndex == 1 ? "local" : _mode.SelectedIndex == 2 ? "cloud" : "auto";
-        _cfg.AutoStart = _auto.Checked; _cfg.SyncOnStartIfMissed = _missed.Checked; _cfg.BackupAfterSync = _bkAfter.Checked; _cfg.LiveRefresh = _live.Checked; _cfg.OfflineWrites = _offw.Checked; _cfg.AutoUpdateOnStart = _autoUpd.Checked; _cfg.FilesSync = _files.Checked;
+        _cfg.AutoStart = _auto.Checked; _cfg.SyncOnStartIfMissed = _missed.Checked; _cfg.BackupAfterSync = _bkAfter.Checked; _cfg.LiveRefresh = _live.Checked; _cfg.OfflineWrites = _offw.Checked; _cfg.AutoUpdate = _autoUpd.Checked; _cfg.FilesSync = _files.Checked;
         var mu = _muser.Text.Trim(); var mp = _mpw.Text;
         if (mu != _sec.MirrorUser || mp.Length > 0) { _sec.MirrorUser = mu; if (mp.Length > 0) _sec.MirrorHash = LocalSecrets.Sha256Hex(mp); if (mu.Length == 0) _sec.MirrorHash = ""; _sec.CloudToken = ""; _saveSec(); }
         WinReg.AutoStart(_cfg.AutoStart);

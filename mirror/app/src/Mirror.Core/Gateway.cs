@@ -58,10 +58,10 @@ public sealed class Gateway : IAsyncDisposable
     public Gateway(MirrorConfig cfg, LocalSecrets sec, Func<GatewayState> state, Action<string> log, Offw? offw = null, IMirrorHost? host = null, Func<string, Task<bool?>>? dbAdmin = null, Emergency? em = null, HttpMessageHandler? renderHandler = null, ISecretProtector? opsProtector = null, IJobRunner? opsRunner = null, OpsRuntime? opsRuntime = null, HttpMessageHandler? filesHandler = null)
     {
         _offw = offw; _em = em; _render = new LocalRender(cfg, host, log);
-        _rw = new RenderWorker(cfg, sec, _render, state, log, host != null ? host.SaveSecrets : null, renderHandler);   // (0.3.8) خدمة التحويل للسحابة — بتبدأ في StartAsync وبتشتغل بس لما الإعداد مفتوح
+        _rw = new RenderWorker(cfg, sec, _render, state, log, host != null ? host.SaveSecrets : null, renderHandler) { Work = _work };   // (0.3.8) خدمة التحويل للسحابة — بتبدأ في StartAsync وبتشتغل بس لما الإعداد مفتوح
         var opsPath = Path.Combine(cfg.BaseDir, "ops_secrets.dat"); var opsProt = opsProtector ?? new PlainFileProtector(); var ops = OpsSecrets.LoadOrCreate(opsPath, opsProt, log); var rt = opsRuntime ?? new OpsRuntime(cfg, log, renderHandler);
-        _ops = new OpsWorker(cfg, sec, ops, rt, state, log, host != null ? host.SaveSecrets : null, opsRunner, renderHandler, () => em is { Enabled: true } && state().Net == NetState.CloudDown);   // (0.3.9) عامل العمليات — مقفول افتراضياً؛ بيقف وقت الطوارئ
-        _eta = new EtaRelay(cfg, sec, state, log, host != null ? host.SaveSecrets : null, renderHandler) { Worker = _ops.Worker };   // (0.4.9) موقع الضرائب من الجهاز المنفّذ
+        _ops = new OpsWorker(cfg, sec, ops, rt, state, log, host != null ? host.SaveSecrets : null, opsRunner, renderHandler, () => em is { Enabled: true } && state().Net == NetState.CloudDown) { Work = _work };   // (0.3.9) عامل العمليات — مقفول افتراضياً؛ بيقف وقت الطوارئ
+        _eta = new EtaRelay(cfg, sec, state, log, host != null ? host.SaveSecrets : null, renderHandler) { Worker = _ops.Worker, Work = _work };   // (0.4.9) موقع الضرائب من الجهاز المنفّذ
         _admin = new AdminApi(cfg, sec, state, log, host, dbAdmin, () => _render.Status(_rw.Status()), _ops, () => ops.Save(opsPath, opsProt), () => _files);
         _cfg = cfg; _sec = sec; _anon = AnonKey(sec); _st = state; _log = log;
         _local = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false, AutomaticDecompression = DecompressionMethods.None }) { Timeout = TimeSpan.FromSeconds(120) };
@@ -76,6 +76,25 @@ public sealed class Gateway : IAsyncDisposable
     /// <summary>(0.3.9) «عامل العمليات» — للاختبار وللحالة.</summary>
     public OpsWorker Ops => _ops;
     public EtaRelay Eta => _eta;
+    // ── (0.5.0) التحديث التلقائي: الجهاز فاضي؟ (UpdateGate في AppUpdate.cs) ──
+    readonly WorkGate _work = new(); long _userAt;
+    /// <summary>آخر طلب من شاشة البرنامج على البوابة المحلية (UTC) — من غير الصفحة نفسها ولا ملفاتها ولا سؤال الحالة/الإصدار.</summary>
+    public DateTime LastUserUtc => new(Interlocked.Read(ref _userAt), DateTimeKind.Utc);
+    public static bool Interactive(string method, string path) => method != "OPTIONS" && (path.StartsWith("/rest/v1/", StringComparison.Ordinal) || path.StartsWith("/storage/v1/", StringComparison.Ordinal) || (path.StartsWith("/functions/v1/", StringComparison.Ordinal) && path != "/functions/v1/app")
+        || (method == "POST" && path.StartsWith("/_mirror/", StringComparison.Ordinal) && path != "/_mirror/log"));
+    /// <summary>نصيب البوابة من حالة الانشغال (الباقي من MainForm).</summary>
+    public IdleState Idle(DateTime utc) => new()
+    {
+        Utc = utc, Ops = _ops.Busy, Render = _render.Busy || _rw.Working, EtaAt = _eta.LastJobUtc, UserAt = LastUserUtc,
+        Pending = _offw is { HasOpen: true } or { Up.Running: true } || _em?.Journal.Pending().Count > 0
+    };
+    /// <summary>قبل التبديل: العمال ما ياخدوش شغل جديد، ونستنى الجولة الشغالة تخلص. false = لسه فيه شغل (واتفتحوا تاني).</summary>
+    public async Task<bool> HoldWorkersAsync(TimeSpan max)
+    {
+        _work.Hold(true); for (var t = DateTime.UtcNow + max; DateTime.UtcNow < t; await Task.Delay(100)) if (_work.Empty) return true;
+        _work.Hold(false); return false;
+    }
+    public void ReleaseWorkers() => _work.Hold(false);
     /// <summary>(0.4.3) مرفقات البرنامج على الجهاز.</summary>
     public FileMirror Files => _files; public FilesHttp FilesHttp => _fh;
 
@@ -121,6 +140,7 @@ public sealed class Gateway : IAsyncDisposable
             res.Headers["Access-Control-Allow-Headers"] = req.Headers["Access-Control-Request-Headers"].ToString() is { Length: > 0 } h ? h : "content-type, apikey, authorization, prefer, x-client-info, range";
             res.Headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, PATCH, DELETE, OPTIONS"; res.Headers["Access-Control-Max-Age"] = "86400"; res.StatusCode = 204; return;
         }
+        if (Interactive(req.Method, path)) Interlocked.Exchange(ref _userAt, DateTime.UtcNow.Ticks);   // (0.5.0)
         try
         {
             if (path == "/" && req.Host.Host == "localhost") { res.Redirect(_cfg.LocalUrl + "/"); return; }   // عنوان واحد للصفحة ⇒ كل نداءاتها same-origin

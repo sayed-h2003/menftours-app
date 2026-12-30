@@ -274,6 +274,8 @@ public sealed class OpsWorker : IDisposable
     public OpsWorker(MirrorConfig cfg, LocalSecrets sec, OpsSecrets os, OpsRuntime rt, Func<GatewayState> st, Action<string> log, Action? saveSecrets = null, IJobRunner? runner = null, HttpMessageHandler? handler = null, Func<bool>? halt = null)
     { _cfg = cfg; _sec = sec; _os = os; _rt = rt; _runner = runner ?? new NodeJobRunner(rt); _st = st; _log = log; _save = saveSecrets ?? (() => { }); _handler = handler; _halt = halt; }
     public string Worker { get; init; } = WorkerName();
+    /// <summary>(0.5.0) بوابة العمل المشتركة + فيه مهمة/تجربة/نسخة مشفّرة/تنزيل بيئة شغالة دلوقتي — للتحديث التلقائي.</summary>
+    public WorkGate? Work { get; init; } volatile bool _baking; public bool Busy => _cur != null || _manual.StartsWith("▶", StringComparison.Ordinal) || _baking || _rt.Installing;
     /// <summary>(0.4.4) الاسم + جزء من رقم الجهاز — جهازين بنفس الاسم ما يتلخبطوش (الجهاز المنفّذ متسجّل بالاسم ده في السحابة).</summary>
     static string WorkerName() { var n = RenderWorker.Name(Environment.MachineName); if (n.Length > 28) n = n[..28]; var m = ArchiveService.MachineId(); return m.Length < 8 ? n : n + "-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("ops|" + m))).ToLowerInvariant()[..8]; }
     public OpsSecrets Secrets => _os; public OpsRuntime Runtime => _rt;
@@ -314,10 +316,16 @@ public sealed class OpsWorker : IDisposable
     {
         while (!_cts.IsCancellationRequested)
         {
-            var ok = Ready(out var w0); var d = ok ? Poll : NotReady;
+            if (!(Work?.Enter() ?? true)) { try { await Task.Delay(1000, _cts.Token); } catch { break; } continue; }   // (0.5.0) التحديث بيبدّل البرنامج ⇒ ما ناخدش مهمة جديدة
+            TimeSpan d;
+            try
+            {
+            var ok = Ready(out var w0); d = ok ? Poll : NotReady;
             if (w0 is "no-runtime" or "standby") try { await PrepareAsync(_cts.Token); } catch (OperationCanceledException) { break; } catch (Exception e) { Note("التجهيز: " + Short(e.Message)); }
             if (ok) { try { var r = await TickAsync(_cts.Token); if (r is TickResult.Off or TickResult.Standby) d = OffBackoff; else if (r == TickResult.Auth) d = AuthBackoff; } catch (OperationCanceledException) { break; } catch (Exception e) { Note("ops_take: " + Short(e.Message)); } }
             try { await BackupTickAsync(Scheduler.NowCairo()); } catch (Exception e) { Note("النسخة المشفّرة: " + Short(e.Message)); }
+            }
+            finally { Work?.Exit(); }
             try { await Task.Delay(d, _cts.Token); } catch { break; }
         }
     }
@@ -326,7 +334,7 @@ public sealed class OpsWorker : IDisposable
     {
         var today = DateOnly.FromDateTime(nowCairo);
         if (!force) { if (!_cfg.OpsBackup || _bakDay == today || !TimeOnly.TryParse(_cfg.OpsBackupTime, out var t) || TimeOnly.FromDateTime(nowCairo) < t) return false; }
-        var (ok, msg) = await new OpsBackup(_cfg, _log).RunAsync(_os.BackupPass, today); _bakLast = (ok ? "✓ " : "✖ ") + msg; if (ok || !force) _bakDay = today; Add("النسخة المشفّرة " + _bakLast); return ok;
+        bool ok; string msg; _baking = true; try { (ok, msg) = await new OpsBackup(_cfg, _log).RunAsync(_os.BackupPass, today); } finally { _baking = false; } _bakLast = (ok ? "✓ " : "✖ ") + msg; if (ok || !force) _bakDay = today; Add("النسخة المشفّرة " + _bakLast); return ok;
     }
     DateTime _noteAt; string _noteLast = "";
     void Note(string m) { Add(m); if (m == _noteLast && DateTime.UtcNow - _noteAt < TimeSpan.FromMinutes(10)) return; _noteLast = m; _noteAt = DateTime.UtcNow; _log("عامل العمليات: " + m); }

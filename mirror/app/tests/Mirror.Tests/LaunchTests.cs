@@ -15,6 +15,7 @@ public class LaunchArgsTests
     {
         Assert.Equal(LaunchMode.App, LaunchArgs.Effective(LaunchMode.Settings, true)); Assert.Equal(LaunchMode.Settings, LaunchArgs.Effective(LaunchMode.Settings, false)); Assert.Equal(LaunchMode.Tray, LaunchArgs.Effective(LaunchMode.Tray, true));
         Assert.Equal(LaunchMode.Tray, LaunchArgs.Parse(new[] { LaunchArgs.Relaunch(false), AppUpdater.AfterSwitch, "5" })); Assert.Equal(LaunchMode.App, LaunchArgs.Parse(new[] { LaunchArgs.Relaunch(true) }));
+        var m = LaunchArgs.Relaunch(true, true).Split(' '); Assert.Equal(LaunchMode.App, LaunchArgs.Parse(m)); Assert.True(LaunchArgs.Minimized(m)); Assert.False(LaunchArgs.Minimized(new[] { LaunchArgs.Relaunch(true, false) })); Assert.Equal("--tray", LaunchArgs.Relaunch(false, true));   // (0.5.0) كان مصغّر ⇒ يرجع مصغّر
     }
     /// <summary>برنامج ويندوز ما بيتبنيش على لينكس ⇒ فحص نصي: الحالة كاملة (Net) بتوصل للبوابة، واللوحة ما بتتفتحش من بره من غير دخول.</summary>
     [Fact]

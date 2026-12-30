@@ -18,7 +18,7 @@ public static class PanelGate
 
 public static class LaunchArgs
 {
-    public const string AppSwitch = "--app", TraySwitch = "--tray";
+    public const string AppSwitch = "--app", TraySwitch = "--tray", MinSwitch = "--min";
     /// <summary>--app يغلب --tray (اختصار سطح المكتب بيبعت --app بس؛ التشغيل مع ويندوز بيبعت --tray).</summary>
     public static LaunchMode Parse(IEnumerable<string>? args)
     {
@@ -31,6 +31,9 @@ public static class LaunchArgs
     public static LaunchMode Effective(LaunchMode m, bool configured) => m == LaunchMode.Settings && configured ? LaunchMode.App : m;
     /// <summary>(0.4.5) الفتح بعد التحديث: البرنامج كان ظاهر ⇒ نافذته · كان في الخلفية جنب الساعة ⇒ يرجع في الخلفية.</summary>
     public static string Relaunch(bool visible) => visible ? AppSwitch : TraySwitch;
+    /// <summary>(0.5.0) وكان مصغّر في شريط المهام ⇒ يرجع مصغّر برضه.</summary>
+    public static string Relaunch(bool visible, bool minimized) => Relaunch(visible) + (visible && minimized ? " " + MinSwitch : "");
+    public static bool Minimized(IEnumerable<string> args) => args.Any(x => x.Trim().Equals(MinSwitch, StringComparison.OrdinalIgnoreCase));
     /// <summary>وضع --app محتاج تجهيز أول مرة من أيقونة الإعدادات: null = تمام، وإلا الرسالة اللي تتعرض قبل الخروج.</summary>
     public static string? SetupProblem(MirrorConfig cfg, bool cloudConfigured)
     {
