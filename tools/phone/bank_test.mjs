@@ -6,7 +6,7 @@ const texts = () => [...ui().matchAll(/(?:text|content-desc)="([^"]+)"/g)].map((
 const until = async (f, s = 15) => { for (const e = Date.now() + s * 1000; Date.now() < e;) { const r = await f(); if (r) return r; await zz(400); } return null; };
 const box = (re, u = ui()) => { const m = u.match(new RegExp('<node[^>]*(?:text|content-desc|hint)="' + re + '"[^>]*bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"')); return m && [(+m[1] + +m[3]) >> 1, (+m[2] + +m[4]) >> 1]; };
 const see = (re, s) => until(() => new RegExp(re).test(ui()), s), tap = async (re, s = 15) => { const b = await until(() => box(re), s); if (b) { sh(`input tap ${b[0]} ${b[1]}`); await zz(900); } return !!b; };
-const type = async (re, v) => { const b = await tap(re); sh(`input text ${v}`); await zz(400); return b; }, back = () => sh('input keyevent 4');
+const type = async (re, v) => { const f = () => { const n = (ui().match(/<node[^>]*>/g) || []).find((z) => /EditText/.test(z) && new RegExp('content-desc="' + re).test(z)), m = n && n.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]/); return m && [(+m[1] + +m[3]) >> 1, (+m[2] + +m[4]) >> 1]; }; let b = await until(f, 6); if (!b) { back(); await zz(700); b = await until(f, 6); } if (b) { sh(`input tap ${b[0]} ${b[1]}`); await zz(700); sh(`input text ${v}`); await zz(400); } return !!b; }, back = () => sh('input keyevent 4');
 const pin = async () => { const r = await until(() => /ConfirmDeviceCredential|BiometricPrompt|ConfirmLock|credential|lockPassword|password_entry/i.test(ui() + sh('dumpsys window | grep -E "mCurrentFocus|BiometricPrompt"')), 12); await zz(700); sh('input text 1234'); sh('input keyevent 66'); await zz(1800); return !!r; };
 const hash = (s) => { let h = 0; for (const c of s) h = (Math.imul(31, h) + c.charCodeAt(0)) | 0; return (h >>> 0).toString(16); };
 const PW = 'Zq9TopSecret', PW2 = 'Kx7OtherPass';
@@ -18,10 +18,10 @@ try {
   // FLAG_SECURE ما بيمنعش uiautomator من قراءة النصوص، بس بيمنع الصورة
   if (!await see('إضافة شركة')) { ok('الشاشة فتحت بعد التأكيد', false); process.exit(1); } ok('الشاشة فتحت بعد التأكيد', true); const win = sh('dumpsys window windows').split('Window #').find((w) => w.includes(P + '/' + P + '.Bank')) || ''; ok('تصوير الشاشة ممنوع', /SECURE/.test(win), win.slice(0, 400));
   const add = async (n, u, p) => { await tap('➕ إضافة شركة'); await type('اسم الشركة', n); await type('اسم المستخدم', u); await type('كلمة المرور', p); if (!box('حفظ')) back(); return tap('حفظ'); };
-  ok('إضافة شركة أولى', await add('Alfa', 'alfauser', PW) && await see('text="Alfa"')); ok('إضافة شركة تانية', await add('Beta', 'betauser', PW2) && await see('text="Beta"'));
+  ok('إضافة شركة أولى', await add('Alfa', 'alfauser', PW) && await see('text="Alfa"')); if (bad) process.exit(1); ok('إضافة شركة تانية', await add('Beta', 'betauser', PW2) && await see('text="Beta"'));
   ok('كلمة السر مش ظاهرة في الشاشة', !ui().includes(PW)); const f = sh(`run-as ${P} cat shared_prefs/bl.xml`); ok('الملف مشفّر (لا يوزر ولا كلمة سر ولا اسم)', f.includes('name="d"') && !/alfauser|betauser|Alfa|Zq9|Kx7/.test(f), f.length);
   ok('اختيار تطبيق البنك', await tap('تطبيق البنك: لم يُحدَّد') && await tap('🏦 BM Online TEST') && await see('تطبيق البنك: BM Online TEST'));
-  sh(`settings put secure autofill_service ${P}/${P}.Fill`); await zz(1500); await open(); await pin(); ok('الملء التلقائي مفعّل ظاهر', await see('✅ الملء التلقائي مفعّل'));
+  sh(`settings put secure autofill_service ${P}/${P}.Fill`); await zz(1500); await open(); await pin(); ok('الملء التلقائي مفعّل ظاهر', await see('✅ الملء التلقائي مفعّل'), sh('settings get secure autofill_service; dumpsys autofill | head -60').slice(0, 900));
   ok('اختيار الشركة بيفتح تطبيق البنك', await tap('Beta') && await see('LOGIN')); await zz(1500);
   const st = async () => { if (!box('SHOW')) { back(); await zz(800); } await tap('SHOW'); await zz(500); return (ui().match(/text="state:([^"]*)"/) || [])[1]; };
   await tap('UserBox'); ok('اقتراح باسم الشركة', await see('🏦 Beta')); await tap('🏦 Beta'); let s = await st(); ok('الخانتين اتملوا صح، ومن غير ضغطة دخول', s === `betauser|${hash(PW2)}|0`, s);
