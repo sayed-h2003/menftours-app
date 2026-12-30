@@ -6,20 +6,46 @@ import org.json.JSONObject; import java.io.*; import java.net.*; import java.sec
 /** تحديث التطبيق من جواه: manifest.json بجنب ملف التثبيت {code, ver, sha256, size, notes, file} ⇒ إشعار + شاشة ⇒ تنزيل بالبصمة ⇒ مثبّت أندرويد (بيرفض أي ملف مش بنفس توقيعنا). */
 public class Update extends JobService {
   static final String CH = "upd"; static final int NU = 3; static final Handler UI = new Handler(Looper.getMainLooper());
-  static JSONObject avail; static boolean busy; static long asked;
+  static JSONObject avail; static volatile boolean busy; static long asked;
 
   // ── الفحص: مع فتح التطبيق (كل 6 ساعات) + كل 12 ساعة في الخلفية ──
   static void schedule(Context c) {
     JobScheduler s = c.getSystemService(JobScheduler.class); if (s.getPendingJob(31) != null) return;
     s.schedule(new JobInfo.Builder(31, new ComponentName(c, Update.class)).setPeriodic(12 * 3600_000L).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).build());
   }
-  @Override public boolean onStartJob(JobParameters p) { new Thread(() -> { JSONObject m = fetch(); if (m != null) note(this, m); jobFinished(p, false); }).start(); return true; }
+  @Override public boolean onStartJob(JobParameters p) {
+    if (p.getJobId() == 33 && avail != null) { put(this); return false; }
+    new Thread(() -> { JSONObject m = fetch(); if (m != null && m.length() > 0) { avail = m; if (!can(this, m) || !file(this).exists() && getSystemService(android.net.ConnectivityManager.class).isActiveNetworkMetered() || !pull(this, m, null)) note(this, m); else UI.post(() -> put(this)); } jobFinished(p, false); }).start(); return true;   // في الخلفية: التنزيل على واي فاي بس
+  }
   @Override public boolean onStopJob(JobParameters p) { return false; }
+  // ── التلقائي (0.1.6): مع كل فتح بيبحث وينزّل ويثبّت لوحده. المستخدم بدأ يشتغل أو مهمة بنك/مزامنة مسار شغالة ⇒ بيستنى لحد ما يسيب التطبيق 10 دقائق (أو الفتحة الجاية) علشان ما يضيّعش شغله ──
+  static volatile boolean touched, ready; static int front; static long last;
+  static SharedPreferences dev(Context c) { return c.getSharedPreferences("dev", 0); }
+  static boolean auto(Context c) { return dev(c).getBoolean("autoupd", true); }
+  static boolean can(Context c, JSONObject m) { return auto(c) && c.getPackageManager().canRequestPackageInstalls() && dev(c).getInt("try" + m.optInt("code"), 0) < 3; }   // 3 محاولات فاشلة ⇒ يرجع يسأل
+  static void tried(Context c, JSONObject m) { String k = "try" + m.optInt("code"); dev(c).edit().putInt(k, dev(c).getInt(k, 0) + 1).commit(); }
+  static File file(Context c) { return new File(c.getCacheDir(), "update.apk"); }
   static void check(Activity a) {
-    SharedPreferences p = a.getSharedPreferences("dev", 0); long now = System.currentTimeMillis();
-    if (avail != null) { ask(a); return; }
-    if (Math.abs(now - p.getLong("upd", 0)) < (BuildConfig.DEBUG ? 0 : 6 * 3600_000L)) return;
-    new Thread(() -> { JSONObject m = fetch(); if (m == null) return; p.edit().putLong("upd", now).apply(); if (m.length() == 0) return; avail = m; note(a, m); UI.post(() -> ask(a)); }).start();
+    if (ready) { put(a); return; } if (avail != null && !can(a, avail)) { ask(a); return; }
+    long now = SystemClock.elapsedRealtime(); if (last > 0 && now - last < 900_000L) return; last = now;
+    new Thread(() -> { JSONObject m = fetch(); if (m == null) { last = 0; return; } if (m.length() == 0) return; avail = m; if (can(a, m)) { if (pull(a.getApplicationContext(), m, null)) UI.post(() -> put(a)); } else { note(a, m); UI.post(() -> ask(a)); } }).start();
+  }
+  /** التثبيت لو الوقت مناسب (على الخيط الرئيسي) */
+  static void put(Context c) {
+    JSONObject m = avail; if (!ready || busy || m == null || !can(c, m) || Job.running() || MzKeep.up) return;
+    if (front > 0 && touched) { if (!told) { told = true; toast(c, "نزل تحديث التطبيق وسيُثبَّت تلقائياً بعد أن تنتهي وتخرج"); } return; }
+    if (front > 0) toast(c, "جارٍ تثبيت تحديث التطبيق — افتحه من جديد بعد لحظات"); busy = true; tried(c, m); dev(c).edit().putBoolean("autodone", true).commit(); Context x = c.getApplicationContext();
+    new Thread(() -> { try { install(x, true); } catch (Exception e) { Log.w("SMPhone", "upd " + e); } UI.post(() -> busy = false); }).start();
+  }
+  static boolean told;
+  static void seen(boolean in, Context c) {
+    JobScheduler s = c.getSystemService(JobScheduler.class); if (in) { if (front++ == 0) s.cancel(33); return; }
+    if (front > 0 && --front == 0 && ready) s.schedule(new JobInfo.Builder(33, new ComponentName(c, Update.class)).setMinimumLatency(600_000L).setOverrideDeadline(1200_000L).build());
+  }
+  /** بعد التحديث: إشعار للفتح (أندرويد ما بيسمحش للتطبيق يفتح نفسه) */
+  static void done(Context c) {
+    if (!dev(c).getBoolean("autodone", false)) return; dev(c).edit().remove("autodone").apply(); NotificationManager n = c.getSystemService(NotificationManager.class); n.createNotificationChannel(new NotificationChannel(CH, "تحديثات التطبيق", NotificationManager.IMPORTANCE_DEFAULT));
+    n.notify(NU, new Notification.Builder(c, CH).setSmallIcon(android.R.drawable.stat_sys_download_done).setContentTitle("تم تحديث التطبيق").setContentText("الإصدار " + BuildConfig.VERSION_NAME + " — اضغط للفتح").setContentIntent(PendingIntent.getActivity(c, 33, new Intent(c, MainActivity.class), PendingIntent.FLAG_IMMUTABLE)).setAutoCancel(true).build());
   }
   /** زرار «البحث عن تحديث» في «حول التطبيق»: من غير انتظار الـ6 ساعات */
   static void now(Activity a) {
@@ -51,31 +77,39 @@ public class Update extends JobService {
   static void go(Activity a) {
     if (Job.running()) { toast(a, "توجد مهمة بنك تعمل الآن — حدّث التطبيق بعد انتهائها"); asked = 0; return; }
     if (!a.getPackageManager().canRequestPackageInstalls()) { asked = 0; toast(a, "فعّل «السماح من هذا المصدر» ثم ارجع واضغط تحديث"); a.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + a.getPackageName()))); return; }
-    if (busy) return; busy = true; JSONObject m = avail; Context c = a.getApplicationContext();
+    if (busy) { toast(a, "التحديث قيد التنزيل بالفعل"); return; } JSONObject m = avail; Context c = a.getApplicationContext();
     ProgressDialog d = new ProgressDialog(a); d.setMessage("جارٍ تنزيل التحديث…"); d.setProgressStyle(ProgressDialog.STYLE_HORIZONTAL); d.setMax(100); d.setCancelable(false); d.show();
     new Thread(() -> {
-      String err = null; File f = new File(c.getCacheDir(), "update.apk");
-      try {
-        MessageDigest h = MessageDigest.getInstance("SHA-256"); long size = m.optLong("size"), got = 0; byte[] b = new byte[131072];
-        try (InputStream i = open(BuildConfig.UPD.substring(0, BuildConfig.UPD.lastIndexOf('/') + 1) + m.getString("file")); OutputStream o = new FileOutputStream(f)) {
-          for (int n; (n = i.read(b)) > 0; ) { o.write(b, 0, n); h.update(b, 0, n); got += n; if (got > 300L << 20) throw new IOException("size"); int pc = size > 0 ? (int) (got * 100 / size) : 0; UI.post(() -> d.setProgress(pc)); }
-        }
-        StringBuilder x = new StringBuilder(); for (byte y : h.digest()) x.append(String.format(java.util.Locale.ROOT, "%02x", y)); if (!x.toString().equals(m.getString("sha256"))) throw new IOException("sha");
-        PackageInstaller pi = c.getPackageManager().getPackageInstaller(); PackageInstaller.SessionParams sp = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL); sp.setAppPackageName(c.getPackageName());
-        int id = pi.createSession(sp);
-        try (PackageInstaller.Session s = pi.openSession(id)) {
-          try (OutputStream o = s.openWrite("a", 0, f.length()); InputStream i = new FileInputStream(f)) { for (int n; (n = i.read(b)) > 0; ) o.write(b, 0, n); s.fsync(o); }
-          s.commit(PendingIntent.getBroadcast(c, 32, new Intent(c, Result.class), PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0)).getIntentSender());
-        }
-      } catch (Exception e) { Log.w("SMPhone", "upd " + e); err = "sha".equals(e.getMessage()) ? "ملف التحديث غير سليم — أعد المحاولة" : "تعذّر تنزيل التحديث — تأكد من الإنترنت وأعد المحاولة"; }
-      f.delete(); String e1 = err; UI.post(() -> { busy = false; try { d.dismiss(); } catch (Exception e) { /* */ } if (e1 != null) { asked = 0; toast(c, e1); } });
+      String err = null; try { if (!pull(c, m, d)) err = "sha".equals(why) ? "ملف التحديث غير سليم — أعد المحاولة" : "تعذّر تنزيل التحديث — تأكد من الإنترنت وأعد المحاولة"; else install(c, false); } catch (Exception e) { Log.w("SMPhone", "upd " + e); err = "تعذّر تثبيت التحديث — أعد المحاولة"; }
+      String e1 = err; UI.post(() -> { try { d.dismiss(); } catch (Exception e) { /* */ } if (e1 != null) { asked = 0; toast(c, e1); } });
     }).start();
+  }
+  static volatile String why = "";
+  static String sha(File f) throws Exception { MessageDigest h = MessageDigest.getInstance("SHA-256"); byte[] b = new byte[131072]; try (InputStream i = new FileInputStream(f)) { for (int n; (n = i.read(b)) > 0; ) h.update(b, 0, n); } StringBuilder x = new StringBuilder(); for (byte y : h.digest()) x.append(String.format(java.util.Locale.ROOT, "%02x", y)); return x.toString(); }
+  /** تنزيل ببصمة. الملف بيفضل محفوظ: لو التثبيت اتأجل ما بيتنزّلش تاني */
+  static synchronized boolean pull(Context c, JSONObject m, ProgressDialog d) {
+    File f = file(c), t = new File(c.getCacheDir(), "update.part"); why = "";
+    try {
+      String want = m.getString("sha256"); if (f.exists() && sha(f).equals(want)) return ready = true; ready = false; f.delete(); long size = m.optLong("size"), got = 0; byte[] b = new byte[131072];
+      try (InputStream i = open(BuildConfig.UPD.substring(0, BuildConfig.UPD.lastIndexOf('/') + 1) + m.getString("file")); OutputStream o = new FileOutputStream(t)) {
+        for (int n; (n = i.read(b)) > 0; ) { o.write(b, 0, n); got += n; if (got > 300L << 20) throw new IOException("size"); int pc = size > 0 ? (int) (got * 100 / size) : 0; if (d != null) UI.post(() -> d.setProgress(pc)); }
+      }
+      if (!sha(t).equals(want)) { if (d == null) tried(c, m); throw new IOException("sha"); } if (!t.renameTo(f)) throw new IOException("ren"); return ready = true;
+    } catch (Exception e) { why = String.valueOf(e.getMessage()); Log.w("SMPhone", "upd " + e); t.delete(); return false; }
+  }
+  static void install(Context c, boolean quiet) throws Exception {
+    File f = file(c); byte[] b = new byte[131072]; PackageInstaller pi = c.getPackageManager().getPackageInstaller(); for (PackageInstaller.SessionInfo z : pi.getMySessions()) try { pi.abandonSession(z.getSessionId()); } catch (Exception e) { /* */ }
+    PackageInstaller.SessionParams sp = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL); sp.setAppPackageName(c.getPackageName()); if (quiet && Build.VERSION.SDK_INT >= 31) sp.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
+    try (PackageInstaller.Session s = pi.openSession(pi.createSession(sp))) {
+      try (OutputStream o = s.openWrite("a", 0, f.length()); InputStream i = new FileInputStream(f)) { for (int n; (n = i.read(b)) > 0; ) o.write(b, 0, n); s.fsync(o); }
+      s.commit(PendingIntent.getBroadcast(c, 32, new Intent(c, Result.class), PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0)).getIntentSender());
+    }
   }
   /** رد مثبّت أندرويد: محتاج ضغطة «تثبيت» من المستخدم، أو فشل بسببه */
   public static class Result extends BroadcastReceiver { @Override public void onReceive(Context c, Intent i) { status(c, i); } }   // مش مفتوح لأي تطبيق تاني (exported=false)
   static void status(Context a, Intent i) {
     int s = i.getIntExtra(PackageInstaller.EXTRA_STATUS, -99);
-    if (s == PackageInstaller.STATUS_PENDING_USER_ACTION) { Intent k = i.getParcelableExtra(Intent.EXTRA_INTENT); if (k != null) a.startActivity(k.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
+    if (s == PackageInstaller.STATUS_PENDING_USER_ACTION) { Intent k = i.getParcelableExtra(Intent.EXTRA_INTENT); if (k != null && front > 0) a.startActivity(k.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); else if (avail != null) note(a, avail); }   // موبايل قديم أو أندرويد طلب موافقة والتطبيق مقفول ⇒ إشعار
     else if (s != PackageInstaller.STATUS_SUCCESS) { asked = 0; if (s != PackageInstaller.STATUS_FAILURE_ABORTED && s != -99) toast(a, s == PackageInstaller.STATUS_FAILURE_CONFLICT || s == PackageInstaller.STATUS_FAILURE_INCOMPATIBLE ? "النسخة الجديدة بتوقيع مختلف — احذف التطبيق وثبّته من صفحة التحميل" : "لم يكتمل تثبيت التحديث (" + s + ")"); }
   }
   static void toast(Context c, String t) { Toast.makeText(c, t, Toast.LENGTH_LONG).show(); }

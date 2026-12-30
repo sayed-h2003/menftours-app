@@ -74,6 +74,7 @@ public class Masar extends Activity {
   @Override protected void onActivityResult(int q, int r, Intent d) {
     if (q != 7 || pick == null) return; Uri[] o = null; if (r == RESULT_OK && d != null) { if (d.getClipData() != null) { o = new Uri[d.getClipData().getItemCount()]; for (int i = 0; i < o.length; i++) o[i] = d.getClipData().getItemAt(i).getUri(); } else if (d.getData() != null) o = new Uri[]{d.getData()}; } pick.onReceiveValue(o); pick = null;
   }
+  @Override public void onUserInteraction() { super.onUserInteraction(); Update.touched = true; }
   boolean wide() { return p(this).getBoolean("wide", true); }
   void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); }
 

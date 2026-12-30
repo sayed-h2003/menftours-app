@@ -12,7 +12,7 @@ public class Spare extends Service {
     try { m.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, p); } catch (SecurityException e) { m.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, p); }
   }
   /** المنبّه · إعادة تشغيل الموبايل · تحديث التطبيق */
-  public static class Wake extends BroadcastReceiver { @Override public void onReceive(Context c, Intent i) { if ("tick".equals(i.getAction())) start(c); else Agent.plan(c); } }
+  public static class Wake extends BroadcastReceiver { @Override public void onReceive(Context c, Intent i) { if ("tick".equals(i.getAction())) start(c); else { if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(i.getAction())) Update.done(c); Agent.plan(c); } } }
 
   @Override public IBinder onBind(Intent i) { return null; }
   @Override public int onStartCommand(Intent i, int f, int id) {

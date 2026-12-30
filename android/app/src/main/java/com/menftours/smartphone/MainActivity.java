@@ -56,11 +56,12 @@ public class MainActivity extends Activity {
   @Override public void onWindowFocusChanged(boolean f) { super.onWindowFocusChanged(f); if (f && w != null && !w.hasFocus()) w.requestFocus(); }
   @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); if (i.getBooleanExtra("upd", false)) Update.asked = 0; opened(i); }
   /** ضغطة على تنبيه ⇒ البرنامج بيفتح تفاصيله (لو لسه بيحمّل بتستنى hello) */
-  void opened(Intent i) { String n = i == null ? null : i.getStringExtra("nid"); if (n == null || !n.matches("[A-Za-z0-9_.:-]{1,80}")) return; nid = n; nx = i; if (page != null) try { page.postMessage(open(new JSONObject().put("ev", "open").put("id", nid)).toString()); nid = ""; } catch (Exception e) { page = null; } }
+  void opened(Intent i) { String n = i == null ? null : i.getStringExtra("nid"); if (n == null || !n.matches("[A-Za-z0-9_.:-]{1,80}")) return; nid = n; nx = i; Update.touched = true; if (page != null) try { page.postMessage(open(new JSONObject().put("ev", "open").put("id", nid)).toString()); nid = ""; } catch (Exception e) { page = null; } }
   /** النوع والنص والمرجع مع الضغطة: البرنامج بيفتح الشاشة والفلتر المناسب من غير ما يستنى الجرس */
   JSONObject open(JSONObject o) throws JSONException { if (nx != null) for (String x : new String[]{"nk", "nt", "nr"}) { String v = nx.getStringExtra(x); if (v != null && !v.isEmpty()) o.put(x, v.length() > 400 ? v.substring(0, 400) : v); } return o; }
   void agent(JavaScriptReplyProxy rp) throws JSONException { rp.postMessage(new JSONObject().put("ev", "agent").put("st", Agent.state(this)).toString()); }
   @Override protected void onResume() { super.onResume(); Update.check(this); }
+  @Override public void onUserInteraction() { super.onUserInteraction(); Update.touched = true; }
   @Override protected void onSaveInstanceState(Bundle b) { super.onSaveInstanceState(b); w.saveState(b); }
   @Override protected void onDestroy() { for (WebView x : new ArrayList<>(pops)) x.destroy(); pops.clear(); w.destroy(); super.onDestroy(); }
   @Override public void onBackPressed() { if (w.canGoBack()) w.goBack(); else moveTaskToBack(true); }

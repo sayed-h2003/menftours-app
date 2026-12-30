@@ -12,6 +12,16 @@ adb shell am start -W -a android.intent.action.APPLICATION_PREFERENCES -p $P >/d
 ok "اختصار «حول التطبيق» على الأيقونة" 'adb shell dumpsys shortcut | grep -A40 "$P" | grep -q "id=about"'
 man 1 $H; adb shell am start -W -n $P/.MainActivity >/dev/null; sleep 6; ok "نفس النسخة ⇒ ولا إشعار" '[ -z "$(ui | grep "يوجد تحديث")" ] && ! adb shell dumpsys notification --noredact | grep -q "يوجد تحديث"'
 adb shell "run-as $P sh -c 'mkdir -p files; echo keep123 > files/keep.txt'"; W1=$(adb shell run-as $P cat files/keep.txt)
+# ── التلقائي ──
+old() { adb shell am force-stop $P; adb install -r -d test-x86_64.apk >/dev/null; adb shell run-as $P rm -f shared_prefs/dev.xml cache/update.apk; sleep 32; }   # 32 ث: أندرويد بيمنع تحديثين صامتين ورا بعض
+until2() { for i in $(seq 1 $1); do [ "$(code)" = 2 ] && return 0; sleep 2; done; return 1; }
+adb shell am force-stop $P; man 2 $(printf 'a%.0s' $(seq 64)); adb shell am start -W -n $P/.MainActivity >/dev/null; sleep 15; ok "تلقائي: ملف ببصمة غلط ⇒ ما بيتثبّتش" '[ "$(code)" = 1 ]'
+adb shell am force-stop $P; man 2 $H; adb shell am start -W -n $P/.MainActivity >/dev/null; until2 40; ok "تلقائي: فتح التطبيق ⇒ اتحدّث لوحده من غير ولا ضغطة" '[ "$(code)" = 2 ]'; sleep 3; ok "إشعار «تم التحديث»" 'adb shell dumpsys notification --noredact | grep -q "تم تحديث التطبيق"'
+W2=$(adb shell run-as $P cat files/keep.txt); ok "تلقائي: البيانات زي ما هي" '[ -n "$W1" ] && [ "$W1" = "$W2" ]'
+old; ok "رجوع للقديم للتجربة" '[ "$(code)" = 1 ]'; adb shell am start -W -n $P/.MainActivity >/dev/null; for i in 1 2 3; do adb shell input tap 160 500; done; sleep 25; ok "المستخدم بيشتغل ⇒ ما بيقفلش عليه" '[ "$(code)" = 1 ] && adb shell pidof $P >/dev/null'
+ok "الملف نزل ومستني" 'adb shell run-as $P ls cache | grep -q update.apk'; adb shell input keyevent 3; sleep 4; ok "خرج من التطبيق ⇒ لسه ما اتثبّتش على طول" '[ "$(code)" = 1 ]'; adb shell cmd jobscheduler run -f $P 33; until2 30; ok "بعد الخروج بمدة ⇒ اتحدّث لوحده" '[ "$(code)" = 2 ]'
+# ── المستخدم قفل التلقائي ⇒ الطريقة القديمة بالسؤال ──
+old; adb shell am start -W -a android.intent.action.APPLICATION_PREFERENCES -p $P >/dev/null; tap "تحديث التطبيق تلقائياً"; sleep 1; ok "قفل التحديث التلقائي اتحفظ" 'adb shell run-as $P cat shared_prefs/dev.xml | grep "autoupd" | grep -q false'
 adb shell am force-stop $P; man 2 $(printf 'a%.0s' $(seq 64)); adb shell am start -W -n $P/.MainActivity >/dev/null; tap "تحديث الآن|تحديث الآن" ; sleep 12; ok "ملف ببصمة غلط ⇒ ما بيتثبّتش" '[ "$(code)" = 1 ] && [ -z "$(ui | grep -iE "Do you want to update")" ]'
 adb shell am force-stop $P; man 2 $H; adb shell am start -W -n $P/.MainActivity >/dev/null; sleep 5; ok "إشعار بوجود تحديث" 'adb shell dumpsys notification --noredact | grep -q "يوجد تحديث"'
 adb exec-out screencap -p > upd1.png; tap "تحديث الآن"; sleep 6; tap "Update|UPDATE|Install|تحديث"; for i in $(seq 1 20); do [ "$(code)" = 2 ] && break; sleep 2; done; ok "اتثبّت فوق القديم (النسخة $(code))" '[ "$(code)" = 2 ]'
