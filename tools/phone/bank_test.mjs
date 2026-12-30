@@ -1,7 +1,7 @@
 // (0.1.11) «دخول البنك» على أندرويد حقيقي مع تطبيق بنك وهمي: حفظ مشفّر · بصمة/رقم · ملء تلقائي · كيبورد احتياطي · تطبيق تاني ممنوع
 import { execSync } from 'node:child_process';
 const P = 'com.menftours.smartphone', B = 'com.test.fakebank', x = (c) => { try { return execSync(c, { encoding: 'utf8', maxBuffer: 5e7 }); } catch (e) { return String(e.stdout || '') + String(e.stderr || ''); } }, sh = (c) => x('adb shell ' + JSON.stringify(c)), zz = (ms) => new Promise((r) => setTimeout(r, ms));
-let bad = 0; const ui = () => { sh('uiautomator dump /sdcard/u.xml'); return sh('cat /sdcard/u.xml'); };
+let bad = 0; const ui = () => { sh('rm -f /sdcard/u.xml; uiautomator dump --windows /sdcard/u.xml'); return sh('cat /sdcard/u.xml').replace(/&#(\d+);/g, (m, n) => String.fromCodePoint(+n)); };
 const texts = () => [...ui().matchAll(/(?:text|content-desc)="([^"]+)"/g)].map((m) => m[1]).join(' ¦ ').slice(0, 700), ok = (n, p, i) => { console.log((p ? '  ✔ ' : '  ✖ ') + n + (p ? '' : ' ' + JSON.stringify(i === undefined ? texts() : i).slice(0, 900))); if (!p) bad++; };
 const until = async (f, s = 15) => { for (const e = Date.now() + s * 1000; Date.now() < e;) { const r = await f(); if (r) return r; await zz(400); } return null; };
 const box = (re, u = ui()) => { const m = u.match(new RegExp('<node[^>]*(?:text|content-desc|hint)="' + re + '"[^>]*bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"')); return m && [(+m[1] + +m[3]) >> 1, (+m[2] + +m[4]) >> 1]; };
@@ -14,9 +14,9 @@ console.log('▶ دخول البنك');
 x('adb install -r test-bank.apk'); sh('locksettings set-pin 1234'); sh('pm clear ' + P); sh(`pm grant ${P} android.permission.POST_NOTIFICATIONS`); sh(`settings put secure show_ime_with_hard_keyboard 1`); x('adb logcat -c');
 const open = async () => { sh(`am force-stop ${P}`); sh(`am start -W -n ${P}/.About`); await zz(1200); return tap('🏦 دخول البنك'); };
 try {
-  ok('زرار في «حول التطبيق»', await open()); ok('بيطلب تأكيد الهوية قبل ما يفتح', await pin());
+  if (!await open()) { ok('زرار في «حول التطبيق»', false); process.exit(1); } ok('زرار في «حول التطبيق»', true); ok('بيطلب تأكيد الهوية قبل ما يفتح', await pin());
   // FLAG_SECURE ما بيمنعش uiautomator من قراءة النصوص، بس بيمنع الصورة
-  ok('الشاشة فتحت بعد التأكيد', await see('إضافة شركة')); const win = sh('dumpsys window windows').split('Window #').find((w) => w.includes(P + '/' + P + '.Bank')) || ''; ok('تصوير الشاشة ممنوع', /SECURE/.test(win), win.slice(0, 400));
+  if (!await see('إضافة شركة')) { ok('الشاشة فتحت بعد التأكيد', false); process.exit(1); } ok('الشاشة فتحت بعد التأكيد', true); const win = sh('dumpsys window windows').split('Window #').find((w) => w.includes(P + '/' + P + '.Bank')) || ''; ok('تصوير الشاشة ممنوع', /SECURE/.test(win), win.slice(0, 400));
   const add = async (n, u, p) => { await tap('➕ إضافة شركة'); await type('اسم الشركة', n); await type('اسم المستخدم', u); await type('كلمة المرور', p); if (!box('حفظ')) back(); return tap('حفظ'); };
   ok('إضافة شركة أولى', await add('Alfa', 'alfauser', PW) && await see('text="Alfa"')); ok('إضافة شركة تانية', await add('Beta', 'betauser', PW2) && await see('text="Beta"'));
   ok('كلمة السر مش ظاهرة في الشاشة', !ui().includes(PW)); const f = sh(`run-as ${P} cat shared_prefs/bl.xml`); ok('الملف مشفّر (لا يوزر ولا كلمة سر ولا اسم)', f.includes('name="d"') && !/alfauser|betauser|Alfa|Zq9|Kx7/.test(f), f.length);
@@ -31,6 +31,6 @@ try {
   console.log('▶ الكيبورد الاحتياطي'); sh('settings put secure autofill_service null'); sh(`ime enable ${P}/.Keys`); const im0 = sh('settings get secure default_input_method').trim(); sh(`ime set ${P}/.Keys`); sh(`am force-stop ${B}`); sh(`am start -W -n ${B}/.Main`); await zz(1200); await tap('UserBox'); ok('تطبيق غير المختار ⇒ مفيش زراير', await see('هذا الكيبورد لتطبيق البنك فقط') && !box('كلمة المرور')); sh(`ime set ${im0}`);
   await open(); await pin(); await tap('تطبيق البنك: .*'); await tap('🏦 BM Online TEST'); await see('تطبيق البنك: BM Online TEST'); sh(`ime set ${P}/.Keys`); await tap('Alfa'); await see('LOGIN'); await zz(800); await tap('UserBox'); ok('زرارين باسم الشركة', await see('🏦 Alfa')); await tap('اسم المستخدم'); await tap('PassBox'); await tap('كلمة المرور'); s = await st(); ok('الكيبورد كتب الخانتين', s === `alfauser|${hash(PW)}|0`, s); sh(`ime set ${im0}`);
   console.log('▶ حذف + السجل'); await open(); await pin(); await tap('تعديل Beta'); ok('التعديل ما بيعرضش كلمة السر', await see('اتركها فارغة') && !ui().includes(PW2)); if (!box('حذف')) back(); await tap('حذف'); await see('حذف Beta؟'); await tap('حذف'); await zz(1200); ok('اتحذفت والتانية فاضلة', !/text="Beta"/.test(ui()) && /text="Alfa"/.test(ui()));
-  const lg = x('adb logcat -d'); ok('ولا كلمة سر في السجل', !lg.split('\n').some((z) => (z.includes(PW) || z.includes(PW2)) && !/input text|adbd|cmd/i.test(z))); ok('التطبيق ما وقعش', !/FATAL EXCEPTION/.test(x('adb logcat -d -s AndroidRuntime:E')), x('adb logcat -d -s AndroidRuntime:E').slice(0, 900));
+  const lg = x('adb logcat -d'); const lk = lg.split('\n').filter((z) => (z.includes(PW) || z.includes(PW2)) && !/input text|adbd|cmd/i.test(z)); ok('ولا كلمة سر في السجل', !lk.length, lk.slice(0, 3)); ok('التطبيق ما وقعش', !/FATAL EXCEPTION/.test(x('adb logcat -d -s AndroidRuntime:E')), x('adb logcat -d -s AndroidRuntime:E').slice(0, 900));
 } catch (e) { ok('الاختبار كمل', false, String(e.stack || e)); }
 sh('locksettings clear --old 1234'); process.exit(bad ? 1 : 0);
