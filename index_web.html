@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V5.019  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V5.020  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -16974,7 +16974,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "5.019";
+var CLIENT_APP_VERSION = "5.020";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -63641,6 +63641,42 @@ var PH_ = { o: null, w: '', ver: '', reg: null, why: '', q: false };
 function phObj_() { try { if (window.SMPhone) return window.SMPhone; } catch (e) {} try { if (window.parent !== window && window.parent.SMPhone) return window.parent.SMPhone; } catch (e2) {} return null; }
 function phOn_() { try { return !!(PH_.w && PH_.reg && localStorage.getItem('ph_bank') === '1'); } catch (e) { return false; } }
 function phBody_(b) { return phOn_() && (b.kind === 'balance' || b.kind === 'transfer') ? Object.assign({}, b, { phone: PH_.w }) : b; }
+/* 📖 (V5.020 · ملف 946 · تطبيق 0.1.16) معاملات كشف البنك المقروءة من شاشة تطبيق البنك ⇒ اختيار الحساب ⇒ مقارنة بالمسجل ⇒ حفظ اللي المستخدم اختاره بس. الإيقاف: localStorage.v5020_off_scr='1' أو p2.bm_scr */
+var BS_ = { ids: {}, q: null };
+function bsIn_(m) {
+  var c = (window.__hbSupaCfg && window.__hbSupaCfg()) || {}, id = String(m.id || ''); try { if (localStorage.getItem('v5020_off_scr') === '1') return; } catch (e) {}
+  if (!id || BS_.ids[id]) return; if (!c.token) { showToast('سجّل الدخول أولاً، ثم اضغط «إرسال للبرنامج» مرة أخرى', true); return; }
+  BS_.ids[id] = 1; try { PH_.o.postMessage(JSON.stringify({ a: 'stmtgot', id: id })); } catch (e) {}
+  if (!(hasPermission('admin') || hasPermission('bm.tx'))) { showToast('ليست لديك صلاحية كشف حساب البنك', true); return; }
+  BS_.q = { rows: (m.rows || []).slice(0, 2000).map(function (r) { return { d: String(r.d || ''), desc: String(r.desc || ''), amt: String(r.amt || ''), dir: Number(r.dir) < 0 ? '-1' : '1', cur: String(r.cur || '') }; }), bad: Number(m.bad) || 0, gaps: Number(m.gaps) || 0 };
+  if (!BS_.q.rows.length) { showToast('لا توجد معاملات مكتملة للإرسال', true); return; } bsAccts_();
+}
+function bsRpc_(p, cb) { vzMasarRpc_('bm_scr_u', { p: p }, function (x, why) { cb(x && x.ok ? x : null, x && x.err ? ({ off: 'هذه الميزة موقوفة من الإعدادات', cur: 'عملة المعاملات غير عملة الحساب', row: 'توجد معاملة بتاريخ أو مبلغ غير صحيح', recon: 'بعض هذه المعاملات تمت مطابقتها — ألغِ المطابقة أولاً' }[x.err] || 'تعذّر التنفيذ (' + x.err + ')') : /42501|صلاحية/.test(why || '') ? 'ليست لديك صلاحية' : /PGRST|bm_scr_u/.test(why || '') ? 'الميزة لم تُفعّل على الخادم بعد' : (why || 'تعذّر الاتصال')); }); }
+function bsWarn_() { var q = BS_.q; return (q.bad ? '<div class="alert alert-warning py-2 small mb-2">' + q.bad + ' معاملة لم تُقرأ بالكامل ولم تُرسل. راجعها في تطبيق البنك.</div>' : '') + (q.gaps ? '<div class="alert alert-warning py-2 small mb-2">توجد فجوة في القراءة: قد تكون بعض المعاملات ناقصة.</div>' : ''); }
+function bsAccts_() {
+  var q = BS_.q; glDlg('📖 معاملات من تطبيق البنك', '<div id="bsBox">⏳ جارٍ تجهيز ' + q.rows.length + ' معاملة…</div>', 760);
+  bsRpc_({ act: 'check', rows: q.rows }, function (x, e) { var h = document.getElementById('bsBox'); if (!h || BS_.q !== q) return; if (!x) { h.innerHTML = '<div class="text-danger">' + escapeHtml_(e) + '</div>'; return; }
+    q.ac = (x.accts || []).slice().sort(function (a, b) { return b.hit - a.hit; }); var top = q.ac[0] && q.ac[0].hit > 0 ? q.ac[0].id : 0;
+    h.innerHTML = bsWarn_() + '<div class="fw-bold mb-2">من أي حساب هذا الكشف؟ (' + q.rows.length + ' معاملة · ' + escapeHtml_(x.cur || '') + ')</div>' + (q.ac.length ? q.ac.map(function (a) {
+      return '<button type="button" class="btn ' + (a.id === top ? 'btn-primary' : 'btn-outline-primary') + ' w-100 mb-2 text-end" data-bsa="' + Number(a.id) + '"><b>…' + escapeHtml_(a.t4) + '</b> · ' + escapeHtml_(a.lb || a.name || '') + '<div class="small">' + (a.hit ? a.hit + ' من هذه المعاملات مسجّلة في هذا الحساب' : a.n ? 'لا توجد معاملات مشتركة' : 'لا يوجد كشف مسجّل لهذا الحساب بعد') + '</div></button>'; }).join('') : '<div class="text-muted">لا يوجد حساب بهذه العملة.</div>');
+    h.querySelectorAll('[data-bsa]').forEach(function (b) { b.onclick = function () { bsCheck_(q.ac.filter(function (a) { return String(a.id) === b.getAttribute('data-bsa'); })[0]); }; }); });
+}
+function bsCheck_(a) {
+  var q = BS_.q, h = document.getElementById('bsBox'); if (!h) return; h.innerHTML = '⏳ جارٍ المقارنة بالمسجل…';
+  bsRpc_({ act: 'check', acct: String(a.id), rows: q.rows }, function (x, e) { h = document.getElementById('bsBox'); if (!h || BS_.q !== q) return; if (!x) { h.innerHTML = '<div class="text-danger">' + escapeHtml_(e) + '</div>'; return; }
+    var st = x.st || [], n = { 'new': 0, near: 0, dup: 0 }; st.forEach(function (z) { n[z[0] === 'like' ? 'near' : z[0]]++; }); var dt = function (d) { return String(d || '').split('-').reverse().join('/'); };
+    h.innerHTML = bsWarn_() + '<div class="d-flex flex-wrap gap-2 align-items-center mb-2"><b>حساب …' + escapeHtml_(a.t4) + ' · ' + escapeHtml_(a.lb || '') + '</b><button type="button" class="btn btn-sm btn-outline-secondary" id="bsBk">تغيير الحساب</button></div><div class="small mb-2">🆕 جديدة: <b>' + n['new'] + '</b> · ✔ مسجّلة من قبل: <b>' + n.dup + '</b>' + (n.near ? ' · ⚠ تحتاج قرارك: <b>' + n.near + '</b>' : '') + '</div>' +
+      '<div style="max-height:52vh;overflow:auto"><table class="table table-sm align-middle mb-2"><thead><tr><th></th><th>التاريخ</th><th>الوصف</th><th>المبلغ</th></tr></thead><tbody>' + q.rows.map(function (r, i) { var z = st[i] || ['dup'], dup = z[0] === 'dup', ask = z[0] === 'near' || z[0] === 'like';
+        return '<tr class="' + (dup ? 'text-muted' : ask ? 'table-warning' : '') + '"><td>' + (dup ? '✔' : '<input type="checkbox" class="form-check-input" data-bsi="' + i + '" aria-label="اختيار المعاملة"' + (z[0] === 'new' ? ' checked' : '') + '>') + '</td><td class="text-nowrap">' + escapeHtml_(dt(r.d)) + '</td><td style="overflow-wrap:anywhere"><bdi>' + escapeHtml_(r.desc || '—') + '</bdi>' + (dup ? '<div class="small">مسجّلة من قبل</div>' : z[0] === 'like' ? '<div class="small">يوجد نفس المبلغ في نفس اليوم بوصف آخر — اخترها فقط إذا كانت معاملة أخرى</div>' : z[0] === 'near' ? '<div class="small">نفس المبلغ مسجّل بتاريخ ' + escapeHtml_(dt(z[1])) + ' — اخترها فقط إذا كانت معاملة أخرى</div>' : '') + '</td><td class="text-nowrap fw-bold" dir="ltr" style="color:' + (r.dir === '-1' ? '#b91c1c' : '#166534') + '">' + (r.dir === '-1' ? '−' : '+') + escapeHtml_(Number(r.amt).toLocaleString('en-US', { minimumFractionDigits: 2 })) + '</td></tr>'; }).join('') + '</tbody></table></div><button type="button" class="btn btn-success w-100" id="bsGo"></button>';
+    var go = document.getElementById('bsGo'), pick = function () { return [].slice.call(h.querySelectorAll('[data-bsi]:checked')).map(function (c) { return Number(c.getAttribute('data-bsi')); }); }, lb = function () { var k = pick().length; go.disabled = !k; go.textContent = k ? '💾 حفظ ' + k + ' معاملة في حساب …' + a.t4 : 'لا يوجد جديد للحفظ'; };
+    h.querySelectorAll('[data-bsi]').forEach(function (c) { c.onchange = lb; }); lb(); document.getElementById('bsBk').onclick = bsAccts_;
+    go.onclick = function () { var p = pick(); if (!p.length || go.disabled) return; go.disabled = true; go.textContent = '⏳ جارٍ الحفظ…'; bsRpc_({ act: 'save', acct: String(a.id), rows: q.rows, idx: p }, function (y, e2) { if (!y) { showToast(e2, true); lb(); return; } bsDone_(a, y); }); }; });
+}
+function bsDone_(a, y) {
+  var h = document.getElementById('bsBox'); if (!h) { showToast('تم حفظ ' + y['new'] + ' معاملة ✓'); return; }
+  h.innerHTML = '<div class="text-center p-3"><div class="fs-5 fw-bold text-success mb-2">✔ تم حفظ ' + Number(y['new']) + ' معاملة في كشف حساب …' + escapeHtml_(a.t4) + '</div>' + (y.dup ? '<div class="small text-muted mb-2">' + Number(y.dup) + ' كانت مسجّلة من قبل</div>' : '') + '<div class="small mb-3">تجدها في شاشة البنوك ⇐ كشف الحساب، ويمكن مطابقتها مع الدفتر.</div>' + (y.imp ? '<button type="button" class="btn btn-sm btn-outline-danger" id="bsUn">تراجع: حذف ما تم حفظه الآن</button>' : '') + '</div>'; BS_.q = null;
+  var u = document.getElementById('bsUn'); if (u) u.onclick = function () { u.disabled = true; bsRpc_({ act: 'undo', imp: String(y.imp) }, function (z, e) { if (!z) { showToast(e, true); u.disabled = false; return; } h.innerHTML = '<div class="text-center p-3">تم التراجع: حُذفت ' + Number(z.deleted) + ' معاملة.</div>'; }); };
+}
 function phGot_(j) {   // رد دالة bm: فيه مهمة للموبايل ⇒ للتطبيق فوراً، والمفتاح ما بيفضلش في الصفحة
   if (j && j.job) { var c = (window.__hbSupaCfg && window.__hbSupaCfg()) || {}, k = j.job; delete j.job;
     try { PH_.o.postMessage(JSON.stringify({ a: 'run', job: Object.assign({}, k, { url: String(c.url).replace(/\/+$/, '') + '/functions/v1/bm/ops' }) })); } catch (e) { j.ok = false; j.err = 'phone-app'; } }
@@ -63656,6 +63692,7 @@ function phInit_() {
     else if (m.ev === 'agent') { PH_.ag = m.st || PH_.ag; ntfPaint_(); }
     else if (m.ev === 'open') ntfOpen_(m.id, m);
     else if (m.ev === 'share') rcPhone_(m);
+    else if (m.ev === 'stmt') bsIn_(m);
     else if (m.ev === 'back') nvBack_(m.id);
     else if (m.ev === 'refused') showToast(m.why === 'busy' ? 'توجد مهمة بنك تعمل على هذا الموبايل الآن — انتظر حتى تنتهي.' : 'تعذّر بدء المهمة على الموبايل (' + String(m.why || '').slice(0, 30) + ')', true);
     else if (m.ev === 'done') { try { BMX.stDone = ''; if (typeof bmxSyncPoll_ === 'function') bmxSyncPoll_(); } catch (e2) {} if (m.ok === false && m.kind !== 'balance') showToast('توقفت مهمة البنك على الموبايل — راجع حالة الطلب قبل أي إعادة.', true); }
