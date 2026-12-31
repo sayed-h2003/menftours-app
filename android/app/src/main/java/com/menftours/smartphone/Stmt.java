@@ -94,15 +94,23 @@ final class Stmt {
   private static List<Line> lines(List<Cell> c) {
     c = new ArrayList<>(c); c.sort(Comparator.comparingInt((Cell x) -> x.t).thenComparingInt(x -> x.l)); List<Line> o = new ArrayList<>(); int top = 0, bot = 0; Line n = null;
     for (Cell x : c) { int ov = Math.min(bot, x.b) - Math.max(top, x.t); if (n == null || ov * 2 < Math.min(bot - top, x.b - x.t) || ov <= 0) { Line w = new Line(); w.gap = n == null ? 0 : Math.max(0, x.t - bot); w.y = x.t; o.add(n = w); top = x.t; bot = x.b; } n.cells.add(x); bot = Math.max(bot, x.b); }
-    for (Line z : o) { z.cells.sort(Comparator.comparingInt((Cell x) -> x.l).thenComparingInt(x -> x.t)); StringBuilder k = new StringBuilder(); for (Cell x : z.cells) k.append(x.s).append('\u0001'); z.key = k.toString(); } return o;
+    for (Line z : o) { z.cells.sort(Comparator.comparingInt((Cell x) -> x.l).thenComparingInt(x -> x.t)); join(z.cells); StringBuilder k = new StringBuilder(); for (Cell x : z.cells) k.append(x.s).append('\u0001'); z.key = k.toString(); } return o;
   }
+  private static final Pattern PC1 = Pattern.compile("^" + CUR + "$"), PN1 = Pattern.compile("^[\\-+(]? ?(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d{1,3})?[)\\-+]?$");
+  /** العملة في خانة لوحدها جنب الرقم ⇒ خانة واحدة «‎-150 EGP». لازم تكون لازقة فيه، ومفيش غير رقم واحد ملاصق */
+  private static void join(List<Cell> c) {
+    for (int i = 0; i < c.size(); i++) { Cell u = c.get(i); if (!PC1.matcher(fold(u.s)).find()) continue; int at = -1; for (int j : new int[]{i - 1, i + 1}) if (j >= 0 && j < c.size() && PN1.matcher(c.get(j).s).find()) at = at == -1 ? j : -2; if (at < 0) continue;
+      Cell n = c.get(at); if (Math.max(n.l - u.r, u.l - n.r) > Math.max(u.b - u.t, n.b - n.t)) continue; c.set(at, new Cell(n.s + " " + u.s, Math.min(n.l, u.l), Math.min(n.t, u.t), Math.max(n.r, u.r), Math.max(n.b, u.b))); c.remove(i); i--; }
+  }
+  private static void edge(Node n, int[] e) { if (n.kids.isEmpty()) { if (n.b > n.t) { e[0] = Math.min(e[0], n.t); e[1] = Math.max(e[1], n.b); } } else for (Node k : n.kids) edge(k, e); }
   private static List<Cell> heads(Line n) { List<Cell> o = new ArrayList<>(); boolean amt = false; for (Cell c : n.cells) { int k = label(fold(c.s)); if (k != 0) { Cell h = new Cell(c.s, c.l, c.t, c.r, c.b); h.col = k; o.add(h); amt |= k <= AMT; } } return o.size() >= 3 && amt ? o : null; }
   static Page page(Node root, List<Cell> cols, LocalDate now) {
     Page p = new Page(); List<Node> sc = new ArrayList<>(); scrolls(root, sc); int max = 0; Map<Node, Integer> am = new IdentityHashMap<>(); for (Node s : sc) { int a = count(s, now)[0]; am.put(s, a); max = Math.max(max, a); }
     Node box = null; if (max > 0) for (Node s : sc) if (am.get(s) * 10 >= max * 6) { box = s; break; } p.box = box != null;
     List<List<Cell>> it = new ArrayList<>(); split(box == null ? root : box, true, now, it); it.removeIf(x -> x.isEmpty() || x.size() == 1 && x.get(0) == null);
     it.sort(Comparator.comparingInt(x -> { int t = Integer.MAX_VALUE; for (Cell c : x) if (c != null) t = Math.min(t, c.t); return t; }));
-    int id = 0; for (List<Cell> x : it) { boolean flat = x.remove(null); id++; for (Line n : lines(x)) { n.item = flat ? 0 : id; if (box != null) for (Cell c : n.cells) if (c.t <= box.t + 1 || c.b >= box.b - 1) n.cut = true; p.list.add(n); } }
+    int[] e = {Integer.MAX_VALUE, 0}; if (box != null) { e[0] = box.t; e[1] = box.b; } else edge(root, e);   // تطبيق مش معلن إن القايمة بتتحرك ⇒ حدها أول وآخر عنصر ظاهر
+    int id = 0; for (List<Cell> x : it) { boolean flat = x.remove(null); id++; for (Line n : lines(x)) { n.item = flat ? 0 : id; if (box != null || !flat) for (Cell c : n.cells) if (c.t <= e[0] + 1 || c.b >= e[1] - 1) n.cut = true; p.list.add(n); } }
     if (box != null) { List<Cell> out = new ArrayList<>(); outside(root, box, out); p.rest.addAll(lines(out)); }
     for (Line n : p.rest) if (heads(n) != null) p.cols = heads(n); for (Line n : p.list) if (p.cols == null) p.cols = heads(n); if (p.cols == null) p.cols = cols;
     if (p.cols != null) for (Line n : p.list) if (heads(n) == null && n.cells.size() > 2) { int[] used = new int[8]; for (Cell c : n.cells) { Cell best = null; int bd = 0; for (Cell h : p.cols) { int d = Math.min(Math.abs(h.cx() - c.cx()), Math.min(Math.abs(h.l - c.l), Math.abs(h.r - c.r))); if (best == null || d < bd) { best = h; bd = d; } } c.col = best.col; used[best.col]++; } for (Cell c : n.cells) if (used[c.col] > 1) c.col = 0; }
@@ -173,10 +181,11 @@ final class Stmt {
         StringBuilder odd = new StringBuilder(); for (Am m : un) odd.append(odd.length() > 0 ? " ، " : "").append(m.v.toPlainString()); if (pick == null) for (Am m : mv) odd.append(odd.length() > 0 ? " ، " : "").append(m.v.toPlainString());
         if (pick != null) { t.amount = pick.v; t.cur = pick.cur; int k = pick.kind == DEB ? -1 : pick.kind == CRE ? 1 : dirL == DEB ? -1 : dirL == CRE ? 1 : 0; t.dir = pick.clash || dirL == -1 ? 0 : k == 0 ? pick.sign : pick.sign == 0 || pick.sign == k ? k : 0; }
         if (ba.size() == 1) { t.balance = ba.get(0).sign < 0 ? ba.get(0).v.negate() : ba.get(0).v; if (t.cur.isEmpty()) t.cur = ba.get(0).cur; } else for (Am m : ba) odd.append(odd.length() > 0 ? " ، " : "").append(m.v.toPlainString());
-        if (d == null) d = hdr; t.date = two || d == null ? "" : show(d, dm, md); t.odd = odd.toString(); o.add(t); for (Line n : bl) n.ok = t.ok();
+        if (d == null) d = hdr; else if (bl.size() > 1 && !two && day(bl.get(0))) hdr = d;   /* التاريخ سطر لوحده فوق أول معاملة في اليوم ⇒ لباقي معاملات اليوم */ t.date = two || d == null ? "" : show(d, dm, md); t.odd = odd.toString(); o.add(t); for (Line n : bl) n.ok = t.ok();
       }
       return o;
     }
+    private boolean day(Line n) { for (Cell c : n.cells) { Got g = parse(c.s, now, false); if (g.date == null || !g.am.isEmpty() || !g.rest.isEmpty()) return false; } return true; }
     private Am near(int i, List<Cell> cs, List<Got> gs, List<Integer> row) {   // اسم الخانة ⇒ المبلغ اللي جنبه في نفس السطر، أو اللي تحته في السطر اللي بعده
       for (int up = 0; up < 2; up++) { Am o = null; int best = 0; boolean tie = false; for (int j = 0; j < cs.size(); j++) if (row.get(j) == row.get(i) + up && gs.get(j).am.size() == 1) { int d = up == 0 ? Math.max(cs.get(j).l - cs.get(i).r, cs.get(i).l - cs.get(j).r) : Math.abs(cs.get(j).cx() - cs.get(i).cx()); if (o == null || d < best) { o = gs.get(j).am.get(0); best = d; tie = false; } else if (d == best) tie = true; } if (o != null) return tie ? null : o; } return null;
     }

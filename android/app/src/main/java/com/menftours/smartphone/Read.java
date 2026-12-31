@@ -58,7 +58,7 @@ public class Read extends AccessibilityService {
   private void done(Stmt.Node n) {
     if (n == null) { label(); say("تعذّرت قراءة هذه الشاشة"); return; } if (acc != null && acc.size() > 3000) { label(); say("القراءة طويلة: راجعها ثم امسحها قبل المتابعة"); return; }
     if (acc == null) acc = new Stmt.Acc(LocalDate.now()); int r = acc.add(n); shape = Stmt.sample(n); label();
-    say(r == Stmt.EMPTY ? "لا توجد نصوص يمكن قراءتها في هذه الشاشة" : part ? "الشاشة طويلة ولم تُقرأ كاملة" : r == Stmt.SAME ? "لا سطور جديدة. مرّر الكشف ثم اضغط مرة أخرى" : r == Stmt.GAP ? "لا يوجد سطر مشترك مع القراءة السابقة. مرّر أقل من شاشة في كل مرة" : "تمت القراءة. مرّر الكشف ثم اضغط مرة أخرى");
+    say(r == Stmt.EMPTY ? "لا توجد نصوص يمكن قراءتها في هذه الشاشة" : part ? "الشاشة طويلة ولم تُقرأ كاملة" : r == Stmt.SAME ? "لا سطور جديدة. مرّر الكشف ثم اضغط مرة أخرى" : r == Stmt.GAP ? "لا يوجد سطر مشترك مع القراءة السابقة. مرّر نصف شاشة تقريباً في كل مرة" : "تمت القراءة. مرّر الكشف ثم اضغط مرة أخرى");
   }
   private void say(String t) { Toast.makeText(this, t, Toast.LENGTH_SHORT).show(); }
 
