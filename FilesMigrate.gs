@@ -119,7 +119,8 @@ function _filesToSupabase_(dry) {
    ممنوع 1–5 العصر و2:20–3:20 الفجر (القاعدة بترفض).
    ============================================================================ */
 var FM900_MAX_ = 15 * 1024 * 1024, FM900_MS_ = 240000;   // + ملف واحد في النص < 330 ث (عمر _glNamedLock_)
-function _fm900Own_() { if (typeof __EDGE !== 'undefined') throw new Error('من محرر Apps Script بس'); requireScriptOwner_(); if (!_supaOn_()) throw new Error('Supabase غير مفعّل بخصائص السكربت'); }
+var _FM900_WEB_ = false;   // (V5.025) true جوه driveMoveStep بس، بعد التحقق من صلاحية المدير
+function _fm900Own_() { if (typeof __EDGE !== 'undefined') throw new Error('من محرر Apps Script بس'); if (!_FM900_WEB_) requireScriptOwner_(); if (!_supaOn_()) throw new Error('Supabase غير مفعّل بخصائص السكربت'); }
 function _fm900_(p) {
   var r = _supaReq_('post', 'rpc/drv_mv', { p: p }); if (r.code >= 300) throw new Error('drv_mv ' + r.code + ' ' + String(r.text).slice(0, 160));
   return JSON.parse(r.text);
@@ -243,3 +244,18 @@ function filesDrive900Stop() { _fm900Own_(); _fm900_({ op: 'stop' }); Logger.log
 function filesDrive900Go() { _fm900Own_(); _fm900_({ op: 'go' }); Logger.log('▶️ مسموح'); return 'go'; }
 function filesDrive900Status() { _fm900Own_(); var s = JSON.stringify(_fm900_({ op: 'stat' }), null, 1); Logger.log(s); return s; }
 function filesDrive900Skipped() { _fm900Own_(); var s = _fm900_({ op: 'skipped' }).map(function (x) { return x.tbl + ' · ' + x.ref + ' · ' + x.err; }).join('\n') || 'مفيش'; Logger.log(s); return s; }
+/* 📦 (V5.025) زرار «نقل مرفقات جوجل درايف» في إعدادات النظام: خطوة ≈45 ثانية في كل نداء، والواجهة بتكرر لحد ما next تبقى فاضية.
+   بيشتغل على Apps Script بس (Drive ما بيتقريش من edge) وبصلاحية المدير. op: stat · copy · link · undo · stop · go · skipped. ولا سطر بيحذف من Drive. */
+function driveMoveStep(authToken, op) {
+  requireAdminPermission_(authToken);
+  if (typeof __EDGE !== 'undefined') throw new Error('GAS_EDGE_UNSUPPORTED DriveApp');
+  op = String(op || 'stat'); if (!/^(stat|copy|link|undo|stop|go|skipped)$/.test(op)) throw new Error('أمر غير معروف');
+  _FM900_WEB_ = true; FM900_MS_ = 45000;
+  try {
+    if (op === 'skipped') return { ok: true, list: _fm900_({ op: 'skipped' }) };
+    if (op === 'stop' || op === 'go') { _fm900_({ op: op }); return { ok: true, st: _fm900_({ op: 'stat' }) }; }
+    var msg = op === 'copy' ? filesDrive900Copy() : op === 'link' ? filesDrive900Link() : op === 'undo' ? filesDrive900Undo() : '';
+    var soft = +((/خطأ مؤقت \(هيتعاد\): (\d+)/.exec(msg) || [])[1] || 0);
+    return { ok: true, msg: msg, soft: soft, state: !msg ? '' : /^⏳/.test(msg) ? 'more' : /^(✅|↩️)/.test(msg) ? 'done' : /^🔁/.test(msg) ? 'busy' : 'halt', st: _fm900_({ op: 'stat' }) };
+  } finally { _FM900_WEB_ = false; }
+}

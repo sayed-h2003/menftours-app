@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V5.024  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V5.025  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -3937,6 +3937,22 @@ input[type="date"]:not(:focus):not(:valid) {
                 <a class="btn btn-outline-success btn-sm" href="https://sayed-h2003.github.io/umrah-menftours/app/" target="_blank" rel="noopener" title="تطبيق يُثبَّت على الكمبيوتر والموبايل ويفتح نسخة الطوارئ بدون إنترنت">📲 تطبيق الطوارئ</a>
               </div>
               <div id="backupResult" class="mt-1 small"></div>
+            </div>
+          </div>
+          <div class="col-12" id="drvMvBox">
+            <!-- (V5.025) نقل مرفقات Drive القديمة للمخزن الخاص — driveMoveStep في FilesMigrate.gs -->
+            <div class="border rounded-3 p-2" style="background:#eff6ff; border-color:#93c5fd !important;">
+              <div class="fw-bold mb-1" style="font-size:13px;">📦 نقل مرفقات جوجل درايف إلى مخزن البرنامج <span id="drvMvBadge" class="badge bg-secondary">لم يُفحص</span></div>
+              <div class="text-muted small mb-2">ينسخ التذاكر ومرفقات القيود القديمة إلى المخزن الخاص، ويتحقق من كل ملف، ثم يحوّل الروابط. الملفات الأصلية على Drive لا تُحذف.</div>
+              <div class="d-flex flex-wrap gap-2">
+                <button type="button" class="btn btn-primary btn-sm" id="drvMvGo" onclick="drvMvStart_()">📦 بدء النقل</button>
+                <button type="button" class="btn btn-outline-danger btn-sm d-none" id="drvMvStop" onclick="drvMvStop_()">⏸️ إيقاف مؤقت</button>
+                <button type="button" class="btn btn-outline-primary btn-sm" id="drvMvStat" onclick="drvMvStat_()">🔎 فحص العدد</button>
+                <button type="button" class="btn btn-outline-secondary btn-sm" id="drvMvMiss" onclick="drvMvMiss_()">📋 الملفات التي لم تُنقل</button>
+                <button type="button" class="btn btn-outline-warning btn-sm d-none" id="drvMvUndo" onclick="drvMvUndo_()">↩️ إرجاع الروابط القديمة</button>
+              </div>
+              <div class="progress mt-2 d-none" id="drvMvBar" style="height:14px;"><div class="progress-bar" role="progressbar" style="width:0%"></div></div>
+              <div id="drvMvOut" class="mt-1 small" aria-live="polite"></div>
             </div>
           </div>
           <div class="col-md-6 col-lg-4">
@@ -16981,7 +16997,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "5.024";
+var CLIENT_APP_VERSION = "5.025";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -37877,6 +37893,82 @@ function _backupCall_(btn, serverFn, args) {
 function _backupEnable(btn) { _backupCall_(btn, 'enableDailyBackup', [window.authToken, 3]); }
 function _backupDisable(btn) { _backupCall_(btn, 'disableDailyBackup', [window.authToken]); }
 function _backupRunNow(btn) { _backupCall_(btn, 'runBackupNow', [window.authToken]); }
+
+/* 📦 (V5.025) نقل مرفقات Drive — كل نداء ≈45 ثانية ثم تكرار. إيقاف الشاشة: localStorage.v5025_off_drvmv='1' */
+var DRVMV_ = { run: false, stop: false, links: 0 };
+function _drvMvEl_(i) { return document.getElementById(i); }
+function _drvMvCall_(op) {
+  return new Promise(function (res, rej) {
+    google.script.run.withSuccessHandler(function (r) { r && r.ok ? res(r) : rej(new Error((r && r.error) || 'رد غير متوقع')); })
+      .withFailureHandler(function (e) { rej(e instanceof Error ? e : new Error(String((e && e.message) || e))); }).driveMoveStep(window.authToken, op);
+  });
+}
+function _drvMvOut_(cls, t) { var o = _drvMvEl_('drvMvOut'); if (o) o.innerHTML = '<span class="text-' + cls + '">' + escapeHtml_(t).replace(/\n/g, '<br>') + '</span>'; }
+function _drvMvNum_(st) {
+  var f = (st && st.files) || {}, n = { all: 0, copied: 0, skip: 0 };
+  Object.keys(f).forEach(function (k) { n.all += +f[k].all || 0; n.copied += +f[k].copied || 0; n.skip += +f[k].skip || 0; });
+  n.moved = +((st && st.moved && st.moved.files) || 0); n.mb = (+((st && st.moved && st.moved.bytes) || 0) / 1048576).toFixed(1); n.links = +((st && st.links_live) || 0); n.left = Math.max(0, n.all - n.copied - n.skip); return n;
+}
+function _drvMvPaint_(st) {
+  var n = _drvMvNum_(st), b = _drvMvEl_('drvMvBadge'), bar = _drvMvEl_('drvMvBar'), tot = n.moved + n.skip + n.left, done = n.moved + n.skip;
+  if (b) { var fin = !n.left && !n.copied; b.className = 'badge ' + (fin ? 'bg-success' : 'bg-warning text-dark'); b.textContent = fin ? 'اكتمل النقل' : n.left ? 'متبقي ' + n.left + ' ملف' : 'متبقي تحويل الروابط'; }
+  if (bar) { bar.classList.remove('d-none'); var p = tot ? Math.round(done * 100 / tot) : 100; bar.firstElementChild.style.width = p + '%'; bar.firstElementChild.textContent = p + '%'; }
+  DRVMV_.links = n.links; return n;
+}
+function _drvMvBusy_(on) {
+  DRVMV_.run = on; ['drvMvGo', 'drvMvStat', 'drvMvMiss', 'drvMvUndo'].forEach(function (i) { var e = _drvMvEl_(i); if (e) e.disabled = on; });
+  var s = _drvMvEl_('drvMvStop'); if (s) { s.classList.toggle('d-none', !on); s.disabled = false; }
+  var u = _drvMvEl_('drvMvUndo'); if (u) u.classList.toggle('d-none', on || !DRVMV_.links);
+}
+function _drvMvSum_(n) { return 'نُقل: ' + n.moved + ' ملف (' + n.mb + ' م.ب) · غير موجود على Drive أو غير مدعوم: ' + n.skip + ' · متبقٍ: ' + n.left; }
+function drvMvStat_() {
+  if (DRVMV_.run) return Promise.resolve(); _drvMvBusy_(true); _drvMvEl_('drvMvStop').classList.add('d-none'); _drvMvOut_('muted', '⏳ جارٍ الفحص…');
+  return _drvMvCall_('stat').then(function (r) { _drvMvBusy_(false); _drvMvOut_('dark', _drvMvSum_(_drvMvPaint_(r.st))); }, function (e) { _drvMvBusy_(false); _drvMvOut_('danger', '❌ ' + e.message); });
+}
+function drvMvStop_() { DRVMV_.stop = true; var s = _drvMvEl_('drvMvStop'); if (s) s.disabled = true; _drvMvOut_('muted', '⏸️ سيتوقف النقل بعد الخطوة الحالية (أقل من دقيقة)…'); }
+// خطوة واحدة متكررة لحد ما تخلص. انقطاع/انشغال ⇒ إعادة بعد شوية (النسخ والتحويل بيستأنفوا من مكانهم)
+function _drvMvLoop_(op, label) {
+  var fails = 0, softs = 0, n = 0, wait = function (ms) { return new Promise(function (r) { setTimeout(r, window.__DRVMV_FAST ? 1 : ms); }); };
+  var step = function () {
+    if (DRVMV_.stop) return Promise.resolve('stop');
+    if (++n > 80) return Promise.reject(new Error('توقف النقل: عدد المحاولات كبير. اضغط «بدء النقل» للمتابعة.'));
+    return _drvMvCall_(op).then(function (r) {
+      fails = 0; var k = _drvMvPaint_(r.st); if (!DRVMV_.stop) _drvMvOut_('primary', '⏳ ' + label + '…\n' + _drvMvSum_(k));
+      if (r.state === 'more') return step();
+      if (r.state === 'busy') return ++softs > 5 ? Promise.reject(new Error(r.msg)) : wait(20000).then(step);
+      if (r.state === 'done') return r.soft && ++softs <= 3 ? wait(10000).then(step) : k;
+      return Promise.reject(new Error(r.msg || 'توقف النقل'));
+    }, function (e) { if (++fails > 3 || /صلاحية|غير متاحة|جلسة|أُوقف الرجوع/.test(e.message)) throw e; return wait(/تشغيل تاني/.test(e.message) ? 60000 : 8000).then(step); });
+  };
+  return step();
+}
+function drvMvStart_() {
+  if (DRVMV_.run) return Promise.resolve();
+  if (!confirm('سيُنسخ كل ملف إلى مخزن البرنامج ويُتحقق منه، ثم تُحوَّل الروابط. الملفات الأصلية على Drive لا تُحذف.\nاترك هذه الصفحة مفتوحة حتى يكتمل النقل. هل تريد البدء؟')) return Promise.resolve();
+  DRVMV_.stop = false; _drvMvBusy_(true); _drvMvOut_('primary', '⏳ جارٍ البدء…');
+  var stopped = function () { _drvMvOut_('dark', '⏸️ توقف النقل مؤقتاً. ما تم محفوظ، واضغط «بدء النقل» للمتابعة.'); };
+  return _drvMvLoop_('copy', 'جارٍ نسخ الملفات والتحقق منها').then(function (k) {
+    if (k === 'stop') return stopped();
+    if (k.left) throw new Error('بقي ' + k.left + ' ملف لم يُنسخ بسبب خطأ مؤقت من Drive. اضغط «بدء النقل» مرة أخرى بعد قليل.');
+    return _drvMvLoop_('link', 'جارٍ تحويل الروابط').then(function (z) { if (z === 'stop') return stopped(); _drvMvOut_('success', '✅ اكتمل النقل. ' + _drvMvSum_(z)); });
+  }).catch(function (e) { _drvMvOut_('danger', '❌ ' + e.message); }).then(function () { _drvMvBusy_(false); });
+}
+function drvMvUndo_() {
+  if (DRVMV_.run || !confirm('ستعود الروابط إلى ملفات Drive القديمة، وتبقى النسخ في مخزن البرنامج. هل تريد المتابعة؟')) return Promise.resolve();
+  DRVMV_.stop = false; _drvMvBusy_(true);
+  return _drvMvLoop_('undo', 'جارٍ إرجاع الروابط').then(function (k) { _drvMvOut_('dark', k === 'stop' ? '⏸️ توقف الإرجاع قبل أن يكتمل.' : '↩️ عادت الروابط القديمة.'); })
+    .catch(function (e) { _drvMvOut_('danger', '❌ ' + e.message); }).then(function () { _drvMvBusy_(false); var b = _drvMvEl_('drvMvBadge'); if (b) { b.className = 'badge bg-secondary'; b.textContent = 'روابط Drive'; } });
+}
+function drvMvMiss_() {
+  if (DRVMV_.run) return Promise.resolve(); _drvMvOut_('muted', '⏳ جارٍ التحميل…');
+  var N = { bookings: 'إشعار', trips: 'رحلة', gl_attachments: 'قيد', cd_att: 'عهدة' };
+  return _drvMvCall_('skipped').then(function (r) {
+    var L = r.list || []; if (!L.length) return _drvMvOut_('dark', 'لا توجد ملفات مسجّلة لم تُنقل.');
+    _drvMvEl_('drvMvOut').innerHTML = '<div style="max-height:260px;overflow:auto;"><table class="table table-sm mb-0"><thead><tr><th>النوع</th><th>المرجع</th><th>السبب</th></tr></thead><tbody>' + L.map(function (x) {
+      return '<tr><td>' + escapeHtml_(N[x.tbl] || x.tbl) + '</td><td>' + escapeHtml_(String(x.ref || '').replace(/#[^#]*$/, '')) + '</td><td>' + escapeHtml_(x.err || '') + '</td></tr>'; }).join('') + '</tbody></table></div>';
+  }, function (e) { _drvMvOut_('danger', '❌ ' + e.message); });
+}
+try { if (localStorage.v5025_off_drvmv === '1') document.addEventListener('DOMContentLoaded', function () { var b = _drvMvEl_('drvMvBox'); if (b) b.remove(); }); } catch (eDm) {}
 
 /* ============================================================
    🔗 روابط العملاء (قراءة فقط) لرحلة — رابط لكل عميل أو للكل، مع إلغاء أي رابط في أي وقت
