@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V5.023  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V5.024  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -14439,8 +14439,9 @@ function _sideGroupsSync_() {
       B + ' button,' + B + ' input,' + B + ' select,' + B + ' textarea{font-family:inherit}' +
       B + ' .page-section{font-size:16px}' + B + ' .page-section .small,' + B + ' .page-section small{font-size:14px}' +
       // الشريط اللي فوق: اسم الشاشة 20/800 (18 لما زرار الرجوع يظهر)
-      B + ' #mobTitle{font-size:20px!important;font-weight:800}' + B + ' #mobTitle .t{line-height:1.25!important}' +
-      'html.mob-beta body.mob-beta.mob-bk #mobTitle{font-size:18px!important}' + B + ' #mobTitle .mob-bt{font-size:11px!important}' +
+      '@media (max-width:430px){' + B + ' #mobTitle{font-size:15px!important;font-weight:800}}@media (min-width:431px){' + B + ' #mobTitle{font-size:20px!important;font-weight:800}}' +   // (V5.024) سطرين + رقم الإصدار كانوا بيتقصوا من فوق
+       B + ' #mobTitle .t{line-height:1.25!important}' +
+      '@media (min-width:431px){html.mob-beta body.mob-beta.mob-bk #mobTitle{font-size:18px!important}}' + B + ' #mobTitle .mob-bt{font-size:11px!important}' +
       B + ' #tb928Scr .tb-i{font-size:14.5px!important;font-weight:700!important}' +
       // الشريط اللي تحت
       B + ' #mobBnav .mbn{font-size:12px;font-weight:700}' + B + ' #mobBnav .mbn svg{width:24px;height:24px}' +
@@ -16980,7 +16981,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "5.023";
+var CLIENT_APP_VERSION = "5.024";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -46105,7 +46106,7 @@ function caccInit_() {
   caccSortInit_();   // (V4.913) الترتيب الافتراضي: تاريخ الرحلة تنازلياً + ترتيب من رأس أي عمود
   caccDetClose_(true);
   CACC.client = ''; CACC.picked = {}; CACC.sel = { k: 'A' }; CACC.flt = 'all'; CACC.gv = cacc949On_(); caccSecReset_(); CACC.undo = null; CACC.det = ''; CACC.hi = ''; CACC.pq = ''; CACC.pf = ''; CACC.pt = ''; CACC.loading = false; CACC.err = ''; CACC.open = {}; CACC.cf = {}; CACC.gf = {}; CACC.ppick = {};   // (V4.941) الطي/الفلاتر/تحديد الدفعات بيبدأوا فاضيين
-  caccShell_(); caccRender_();
+  caccShell_(); caccRender_(); cm24Arm_(); cm24Pass_();
 }
 function caccLeave_() { caccDetClose_(true); var t = document.getElementById('caccToast'); if (t) t.innerHTML = ''; CACC.undo = null; }
 function caccShell_() {
@@ -46822,6 +46823,80 @@ function caccSecHtml_(M, title, sub, list, g, sk) {   // sk (V4.949) مفتاح 
   if (!list.length) h += '<tr><td colspan="9" style="text-align:center;color:#4b6461">لا توجد رحلات هنا</td></tr>';
   return h + '</tbody></table></div></section>';
 }
+
+/* 📱 (V5.024 · caccmob) الشاشة على الموبايل (≤700px): الرأس والأزرار جوه عرض الشاشة · جداول الرحلات/المجمّع/الدفعات كروت فيها كل البيانات ·
+   أو جدول بتصغير/تكبير و«عرض الكل». نفس الصفوف والأزرار والدوال — كلاسات بس. الإيقاف: localStorage.v5024_off_caccmob='1' */
+function cm24On_() { try { return localStorage.getItem('v5024_off_caccmob') !== '1' && window.innerWidth <= 700; } catch (e) { return false; } }
+function cm24Get_(k, d) { try { return localStorage.getItem('cacc24_' + k) || d; } catch (e) { return d; } }
+function cm24Set_(k, v) { try { localStorage.setItem('cacc24_' + k, v); } catch (e) {} cm24Pass_(); }
+function cm24Css_() {
+  if (document.getElementById('cm24Css')) return;
+  var R = 'html body #caccRoot.cm24', C = R + ' table.cacc-t.cm24-c', st = document.createElement('style'); st.id = 'cm24Css';
+  st.textContent = '@media screen{' +
+    R + ' .cacc-head{flex-wrap:nowrap!important}' + R + ' .cacc-head>div{min-width:0;max-width:100%}' +
+    R + ' .cacc-head>div:nth-child(2)>div:last-child{flex-wrap:wrap!important}' +
+    R + ' .cacc-head>div:first-child>div:last-child{flex-wrap:nowrap!important}' + R + ' .cacc-head>div:first-child>div:last-child>div{flex:1 1 0;width:auto!important;min-width:0}' +
+    R + ' #caccOrd{flex:1 1 100%;min-width:0;box-sizing:border-box}' + R + ' #caccOrd .o{flex:1 1 auto;min-width:0;white-space:normal;line-height:1.25}' +
+    R + ' .cacc-card{min-width:0}' + R + ' .cacc-card span{white-space:normal!important;max-width:100%}' +
+    R + ' #caccFoldBar>span.cacc-lbl{flex:1 1 100%;margin:4px 0 0!important}' + R + ' #caccFoldBar>label.cacc-lbl{flex:0 0 78px}' + R + ' #caccFoldBar>.cacc-fi{flex:1 1 calc(100% - 100px);width:auto!important;height:38px;font-size:14px}' +
+    R + ' #caccGv{flex:1 1 100%;justify-content:center}' + R + ' #caccPend:empty{display:none}' +
+    R + ' #caccTb{flex-wrap:wrap!important;overflow:visible!important}' + R + ' #caccTb.mpol-tb>button:not(.mpol-icb):not(#mpolTools){flex:1 0 auto!important;overflow:visible}' + R + ' #caccTb.mpol-tb>#mpolTools{flex:1 0 auto!important}' +
+    '#cm24Bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px}#cm24Bar .seg{display:flex;flex:1 1 150px;border:1.5px solid #0f4c4c;border-radius:10px;overflow:hidden}' +
+    '#cm24Bar button{min-height:42px;border:0;background:#fff;color:#0f4c4c;font-weight:800;padding:0 12px;white-space:nowrap}#cm24Bar .seg button{flex:1}#cm24Bar button.on{background:#0f4c4c;color:#fff}' +
+    '#cm24Bar .z{display:flex;flex:1 1 200px;align-items:center;gap:4px}#cm24Bar .z button{border:1.5px solid #c5dbd6;border-radius:10px;min-width:44px}#cm24Bar .z button.f{flex:1}#cm24Bar .z b{min-width:44px;text-align:center;direction:ltr}' +
+    C + '{display:block;min-width:0!important;width:100%!important;border:0;background:none;overflow:visible;font-size:14px;border-radius:0}' + C + '>thead{display:none!important}' + C + '>tbody,' + C + '>tfoot{display:block}' +
+    C + ' tr{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px 8px;align-items:start;background:#fff;border:1px solid #d6e2df;border-radius:12px;padding:10px;margin:0 0 8px}' +
+    C + ' tr.pk,' + C + ' tr.ppk{background:#e0f2fe}' + C + ' tr.hi{background:#fef9c3}' + C + ' tr.ua{background:#fffbeb}' + C + ' tfoot tr{background:#e6f2ef}' +
+    C + ' td{display:block;grid-column:1/-1;border:0!important;padding:0!important;background:none!important;min-width:0;overflow-wrap:anywhere;text-align:right}' + C + ' td:empty{display:none}' +
+    C + ' td.c3{grid-column:span 2}' + C + ' td.c2{grid-column:span 3}' + C + ' td.ck{grid-column:span 1}' + C + ' td.ck .cacc-chk{width:24px;height:24px}' + C + ' td.cd,' + C + ' td.dt{grid-column:span 3;white-space:nowrap;overflow-wrap:normal}' + C + ' tr.k td.cd{grid-column:span 2}' + C + ' td.dt{text-align:left}' + C + ' td.nm{font-weight:700}' +
+    C + ' td[data-l]::before{content:attr(data-l);display:block;font-size:11.5px;font-weight:700;color:#4b6461;direction:rtl;unicode-bidi:isolate}' + C + ' td .cacc-sel{height:42px;font-size:14px}' + C + ' .cacc-code{font-size:15px;min-height:34px}' +
+  '}';
+  document.head.appendChild(st);
+}
+// ترتيب الخانات في كل جدول: S الرحلات · M الكشف المجمّع · P الدفعات (من غير مربع التحديد)
+var CM24_ = { S: ['cd', 'nm', 'dt', 'c3', 'c3', 'c3', '', ''], M: ['cd', 'nm', 'dt', 'c3', 'c3', 'c3', ''], P: ['dt', 'cd', 'nm', '', ''] };
+function cm24Tbl_(tb, cards) {
+  var kind = tb.closest('#caccPays') ? 'P' : tb.closest('#caccStmtMem') ? 'M' : 'S', hd = tb.tHead && tb.tHead.rows[0]; if (!hd) return;
+  var use = cards && !tb.querySelector('.cacc-fi.on');   // فلتر عمود شغال ⇒ الجدول نفسه عشان الفلتر يبان ويتمسح
+  tb.classList.add('mob-keep'); tb.classList.toggle('cm24-c', use); tb.style.zoom = '';
+  if (use) {
+    if (tb.__cm24) return; tb.__cm24 = 1;
+    var L = [].map.call(hd.cells, function (c) { return c.querySelector('input') ? '' : c.textContent.replace(/[\s↑↓⇅▲▼]+/g, ' ').trim(); }), k0 = L[0] === '' ? 1 : 0;
+    tb.querySelectorAll('tbody tr,tfoot tr').forEach(function (r) {
+      if (r.cells.length !== L.length) return; if (k0) r.classList.add('k');
+      [].forEach.call(r.cells, function (c, i) {
+        var t = i < k0 ? 'ck' : CM24_[kind][i - k0]; if (t) c.classList.add(t);
+        if (t !== 'ck' && t !== 'cd' && t !== 'nm' && t !== 'dt' && c.textContent.trim()) c.setAttribute('data-l', L[i]);
+        if (t === 'nm') c.style.order = 2; else if (!/^(ck|cd|dt)$/.test(t)) c.style.order = 3; else c.style.order = t === 'dt' ? 1 : 0;
+      });
+    });
+    return;
+  }
+  var box = tb.parentElement, w = box ? box.clientWidth : 0, n = parseFloat(tb.style.minWidth) || 900, z = cm24Get_('z', 'fit'); if (!w) return;
+  tb.style.zoom = z === 'fit' ? String(Math.min(1, Math.floor(w / n * 1000) / 1000)) : String(+z || 1);
+}
+function cm24Pass_() {
+  var root = document.getElementById('caccRoot'); if (!root) return;
+  var on = cm24On_(), bar = document.getElementById('cm24Bar'), secs = document.getElementById('caccSecs'), tbs = root.querySelectorAll('#caccSecs table.cacc-t,#caccStmtMem table.cacc-t,#caccPays table.cacc-t');
+  root.classList.toggle('cm24', on);
+  if (!on) { if (bar) bar.remove(); tbs.forEach(function (t) { t.classList.remove('cm24-c'); t.style.zoom = ''; }); return; }
+  cm24Css_(); var cards = cm24Get_('v', 'c') === 'c', z = cm24Get_('z', 'fit');
+  if (tbs.length && secs) {
+    if (!bar) { bar = document.createElement('div'); bar.id = 'cm24Bar'; secs.parentNode.insertBefore(bar, secs); }
+    var b = function (cls, js, t, l) { return '<button type="button"' + (cls ? ' class="' + cls + '"' : '') + (l ? ' aria-label="' + l + '"' : '') + ' onclick="' + js + '">' + t + '</button>'; };
+    var h = '<div class="seg" role="group" aria-label="شكل العرض">' + b(cards ? 'on' : '', "cm24Set_('v','c')", '🗂️ كروت') + b(cards ? '' : 'on', "cm24Set_('v','t')", '▦ جدول') + '</div>' +
+      (cards ? '' : '<div class="z">' + b('', 'cm24Zoom_(-1)', '−', 'تصغير') + '<b>' + Math.round(100 * cm24Cur_()) + '%</b>' + b('', 'cm24Zoom_(1)', '+', 'تكبير') + b('f' + (z === 'fit' ? ' on' : ''), "cm24Set_('z','fit')", 'عرض الكل') + '</div>');
+    if (bar.__h !== h) { bar.__h = h; bar.innerHTML = h; }
+  } else if (bar) { bar.remove(); }
+  tbs.forEach(function (t) { cm24Tbl_(t, cards); });
+}
+function cm24Cur_() { var z = cm24Get_('z', 'fit'), s = document.getElementById('caccSecs'); return z === 'fit' ? Math.min(1, ((s && s.clientWidth || 340) - 26) / 980) : (+z || 1); }
+function cm24Zoom_(d) { cm24Set_('z', String(Math.min(1.5, Math.max(0.25, Math.round((cm24Cur_() + d * 0.15) * 100) / 100)))); }
+(function () {
+  var q = 0, go = function () { if (q) return; q = 1; requestAnimationFrame(function () { q = 0; try { cm24Pass_(); } catch (e) { console.error(e); } }); };
+  var arm = function () { var s = document.getElementById('section-cacc'); if (!s || s.__cm24) return; s.__cm24 = 1; new MutationObserver(function (m) { if (caccActive_() && m.some(function (x) { return !x.target.closest || !x.target.closest('#cm24Bar'); })) go(); }).observe(s, { childList: true, subtree: true }); go(); };
+  window.addEventListener('resize', function () { if (caccActive_()) go(); }); window.cm24Arm_ = arm;
+})();
 
 /* ---------- الأزرار: نفس صف أزرار الشاشة القديمة بنفس الترتيب والصلاحيات والإظهار ---------- */
 var CACC_TB_ = [
