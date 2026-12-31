@@ -114,6 +114,7 @@ function app(CFG) {
     const D = (o) => Object.entries(o).map(([k, v]) => ({ FieldName: k, FieldValue: String(v) })), items = M.VTF3R ? M.VTF3R.map((o, i) => ({ FormNo: '1', FormId: 'VTF3', FieldIndex: String(i + 1), TableForm: '', Data: D(o) })) : [{ FormNo: '1', FormId: 'VTF3', FieldIndex: '1', TableForm: '', Data: D(M.VTF3Model || {}) }];
     for (const mn of Object.keys(M)) if (/^VTF3T_/.test(mn) && Array.isArray(M[mn])) M[mn].forEach((o, i) => o && items.push({ FormNo: '1', FormId: 'VTF3', FieldIndex: String(i + 1), TableForm: mn, Data: D(o) }));
     for (const [mn, id] of [['ZVTF1_SALESModel', 'ZVTF1_SALES'], ['ZVTF1_PURCHASESModel', 'ZVTF1_PURCHASES']]) (M[mn] || []).forEach((r, i) => items.push({ FormNo: '1', FormId: id, FieldIndex: String(i + 1), TableForm: /^vatsub_real/.test(CFG.mode) ? (CFG.mode === 'vatsub_realtab' ? 'Y' : 'X') : '', Data: Object.entries(r).map(([k, v]) => ({ FieldName: k, FieldValue: v })) }));
+    if (/^vatsub_realnil/.test(CFG.mode)) for (const id of ['ZVTF1_SALES', 'ZVTF1_PURCHASES']) if (!items.some((x) => x.FormId === id)) items.push({ FormNo: '1', FormId: id, FieldIndex: '1', TableForm: 'X', Data: CFG.mode === 'vatsub_realnilbad' && id === 'ZVTF1_SALES' ? [{ FieldName: 'INVNUM', FieldValue: 'X1' }] : [] });   // (307) صف فاضي من الموقع
     return JSON.stringify(items);
   };
   const applyFD = (d) => { const fd = d && (d.FormData || d.XFormData); if (!fd) return; let a = []; try { a = JSON.parse(fd); } catch { return; }   // XFormData: وضع nofd (الموديلات بس)
@@ -704,6 +705,7 @@ export async function startMock(opts = {}) {
     if (p === APP && req.method === 'POST') { st.appPost = (st.appPost || 0) + 1; st.appPostBody = body.replace(/=[^&]*/g, '=…'); if (!logged) return send(res, 401, 'no session'); }   // (932)
     if (p === APP) {
       if (!logged) return send(res, 302, '', { Location: AUTH() + '/realms/e-tax/protocol/saml?SAMLRequest=req1&RelayState=rs1' });
+      st.appGet = (st.appGet || 0) + 1; if (opts.blank && st.appGet <= opts.blank) return send(res, 200, '<!doctype html><html><head><title>ZETA MCF</title></head><body><script>window.sap={ui:{getCore:function(){return{isInitialized:function(){return true}}}}};fetch("http://tracker.invalid/t.gif?x=1").catch(function(){})</script></body></html>');   // (306) صفحة فاضية بعد الدخول
       return send(res, 200, '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>ZETA MCF</title></head><body><script>(' + app.toString() + ')(' + JSON.stringify({ acct: S.acct, mode, company: S.company, shown: opts.shown }) + ')</script></body></html>');
     }
     if (p === '/_mock/ev') { st.ev.push(u.searchParams.get('k') + (u.searchParams.get('x') != null ? ':' + u.searchParams.get('x') : '')); return send(res, 200, 'ok'); }

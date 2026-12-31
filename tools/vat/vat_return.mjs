@@ -441,14 +441,22 @@ async function loginShot() {
 const DRY_NOSHOT = DRY && env.VAT_DRY_SHOT !== '1';
 
 // ===== التطبيق جاهز (UI5) =====
-async function appReady() {
-  const ok = await waitFor(() => page.evaluate(() => !!(window.sap && sap.ui && sap.ui.getCore) && document.body && document.body.innerText.trim().length > 0).catch(() => false), 40000);
+async function appReady(site) {
+  const up = () => waitFor(() => page.evaluate(() => !!(window.sap && sap.ui && sap.ui.getCore) && document.body && document.body.innerText.trim().length > 0).catch(() => false), 40000);
+  let ok = await up();
+  // (المهمة 306) الموقع ساعات بيفتح صفحة فاضية بعد الدخول ⇒ نفتحه تاني مرة واحدة بنفس الجلسة (من غير كلمة مرور ومن غير أي ضغطة قبلها) · لسه فاضي ⇒ وقف بسبب مفهوم
+  if (!ok && site && !timedOut && await blankSite()) {
+    R.ui.reopen = 1; log('blank page after login => one reopen (no password)');
+    await page.goto(SITE_URL, { waitUntil: 'domcontentloaded', timeout: 60000 }).catch(() => {});
+    ok = await up(); if (!ok && await blankSite()) { curPage = 'home'; throw new Stop('unexpected', 'site-blank'); }
+  }
   R.ui.ui5 = !!ok;
   R.ui.ui5_core = await page.evaluate(() => !!(window.sap && sap.ui && sap.ui.getCore)).catch(() => null);   // (934) المكتبة موجودة حتى لو الصفحة لسه فاضية
   // (962) بدل networkidle: UI5 core اتهيّأ ومفيش مؤشر انشغال — الكروت/القايمة بتتستنى بعدها بالحدث
   await waitFor(() => page.evaluate(() => { try { return sap.ui.getCore().isInitialized() !== false; } catch (e) { return true; } }).catch(() => true), 10000);
   await settle(3000);
 }
+const blankSite = async () => (await onSiteApp()) && !(await page.evaluate(() => (document.body ? document.body.innerText : '').trim().length).catch(() => 1));   // أي خطأ في القراءة ⇒ مش بنحكم إنها فاضية
 const setHash = (h) => page.evaluate((x) => { location.hash = x; }, h);
 
 // ===== الفترة =====
@@ -1430,7 +1438,7 @@ function buildReport() {
 }
 // (V4.971) وقفة «نوع الصرفية» كانت بتطلع برسالة «الأعمدة ما اتطابقتش» — مضللة
 const DISB_AR = { 'disb:not-found': 'خانة «نوع الصرفية» مش ظاهرة على نموذج الموقع', 'disb:none': '«نوع الصرفية» اللي في الإقرار مش موجود في خيارات الموقع', 'disb:ambiguous': '«نوع الصرفية» مطابق لأكتر من خيار على الموقع', 'disb:disabled': 'خانة «نوع الصرفية» مقفولة على الموقع' };
-const stopTxt = (stop, det) => (stop === 'map_needed' && DISB_AR[det] ? DISB_AR[det] + ' — ما اتحفظش حاجة على الموقع' : STOP_AR[stop] || stop);
+const stopTxt = (stop, det) => (det === 'site-blank' ? 'الموقع فتح صفحة فاضية بعد الدخول مرتين — ده عطل مؤقت من الموقع، والإقرار ما اتغيّرش. جرّب تاني بعد دقايق' : stop === 'map_needed' && DISB_AR[det] ? DISB_AR[det] + ' — ما اتحفظش حاجة على الموقع' : STOP_AR[stop] || stop);
 const STOP_AR = { acct_mismatch: 'الحساب اللي اتفتح على الموقع برقم تسجيل شركة تانية غير الشركة المطلوبة — وقف وما اتسجلش أي حاجة. راجع بيانات الدخول المحفوظة للشركة', login_failed: 'الدخول فشل — الموقع قال البيانات غلط', sso_blocked: 'الموقع قبل البيانات لكن الحارس منع خطوة استقبال الدخول — مش غلط في البيانات', login_unknown: 'الدخول ما كملش من غير رسالة من الموقع (حالة مش معروفة — مش بالضرورة البيانات)', login_action: 'الموقع طالب إجراء على الحساب (تغيير كلمة المرور/رمز)', period_not_found: 'الفترة مش موجودة في الالتزامات', already_filed: 'الإقرار متقدّم قبل كده للفترة دي — ما اتعملش حاجة',
   guard_blocked: 'الحارس منع طلب كتابة مش مسموح — وقف', confirm_danger: 'رسالة على الموقع مش رسالة حفظ مسودة (أو فيها تقديم/إرسال/اعتماد) — ما اتداسش عليها ووقف', no_tab: 'تبويب المبيعات/المشتريات مش ظاهر', no_upload_btn: 'زرار «تحميل» مش ظاهر', no_file_input: 'خانة اختيار الملف مش ظاهرة', no_rise_btn: 'زرار «تحميل» جوه نافذة «تحديد ملف» مش ظاهر',
   upload_rejected: 'الموقع رفض ملف الشيت (الترميز/الشكل) — وقف قبل التحقق', site_message: 'الموقع عرض رسالة بعد اختيار النموذج (تجديد الخدمة / أكتر من نموذج للفترة) — وقف من غير ضغط',
@@ -1571,7 +1579,7 @@ async function main() {
     page.on('dialog', (d) => { R.ui.js_dialog = String(d.type()); d.dismiss().catch(() => {}); });   // confirm()/alert() من الصفحة ⇒ رفض (مفيش موافقة تلقائية)
     const gate = () => { if (WRITE_BLOCKED) throw new Stop(/^submit:/.test(TRIP) ? 'submit_blocked' : 'guard_blocked', TRIP || curPage); };   // أي كتابة اتمنعت ⇒ وقف قبل الخطوة الجاية
     await doLogin(() => credP); step('login', true);
-    await appReady(); gate();
+    await appReady(true); gate();
     if (PDF) { await filedPdfs(); gate(); R.result = 'pdf_done'; }
     else if (PAYD) {   // (964) إقرار المرتبات U001 — مسودة بس
       await payEnter(credP); gate();
