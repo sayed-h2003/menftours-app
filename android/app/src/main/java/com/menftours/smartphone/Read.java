@@ -66,7 +66,7 @@ public class Read extends AccessibilityService {
   boolean auto; private boolean gest;   // gest = السحبة بتاعتنا شغالة
   private int same, pages; private long t0; private static final int MAX = 500; private static final long LONG = 12 * 60_000L;
   void all() { if (auto) { stop("توقفت القراءة", true); return; } if (busy) return; if (front() == null) { hide(); return; } clear(); auto = true; gest = false; same = pages = 0; t0 = SystemClock.elapsedRealtime(); awake(true); read(); if (!busy) stop("تعذّرت قراءة هذه الشاشة", false); }
-  private void stop(String why, boolean open) { if (!auto) return; auto = false; awake(false); label(); if (why != null) say(why); if (open && acc != null && acc.size() > 0) review(); }
+  private void stop(String why, boolean open) { if (!auto) return; if (BuildConfig.DEBUG) android.util.Log.i("SMPhone", "auto stop " + gest); auto = false; awake(false); label(); if (why != null) say(why); if (open && acc != null && acc.size() > 0) review(); }
   private void next(int r) {
     if (pages == 0 && (acc == null || acc.tx().isEmpty())) { stop("افتح صفحة كشف الحساب أولاً", false); clear(); return; }
     if (r == Stmt.GAP) { stop("توقفت القراءة: القائمة تحركت بسرعة", true); return; } if (part) { stop("الشاشة طويلة ولم تُقرأ كاملة", true); return; }
@@ -93,7 +93,7 @@ public class Read extends AccessibilityService {
     if (box != null) return; float d = getResources().getDisplayMetrics().density; box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL); GradientDrawable g = new GradientDrawable(); g.setColor(0xf01e3d59); g.setCornerRadius(14 * d); box.setBackground(g); int p = (int) (4 * d); box.setPadding(p, p, p, p);
     all = btn(d); all.setTypeface(null, android.graphics.Typeface.BOLD); all.setOnClickListener(v -> all()); drag(all, d); box.addView(all); read = btn(d); view = btn(d); view.setOnClickListener(v -> review()); box.addView(read); box.addView(view); read.setOnClickListener(v -> read()); drag(read, d); drag(view, d);
     if (at == null) { at = new WindowManager.LayoutParams(-2, -2, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH, PixelFormat.TRANSLUCENT); at.gravity = Gravity.TOP | Gravity.LEFT; at.x = (int) (8 * d); at.y = getResources().getDisplayMetrics().heightPixels * 2 / 5; at.setTitle("smp-read"); }
-    box.setOnTouchListener((v, e) -> { if (e.getAction() == MotionEvent.ACTION_OUTSIDE && auto && !gest) stop("توقفت القراءة", true); return false; });   // لمسة بين سحبتين (وقت السحبة نفسها أندرويد بيلغيها ⇒ onCancelled)
+    box.setOnTouchListener((v, e) -> { if (e.getAction() == MotionEvent.ACTION_OUTSIDE && auto && BuildConfig.DEBUG) android.util.Log.i("SMPhone", "auto outside " + gest); if (e.getAction() == MotionEvent.ACTION_OUTSIDE && auto && !gest) stop("توقفت القراءة", true); return false; });   // لمسة بين سحبتين (وقت السحبة نفسها أندرويد بيلغيها ⇒ onCancelled)
     label(); try { getSystemService(WindowManager.class).addView(box, at); } catch (RuntimeException e) { box = null; }
   }
   void hide() { if (box == null) return; try { getSystemService(WindowManager.class).removeViewImmediate(box); } catch (RuntimeException e) { /* */ } box = null; }
