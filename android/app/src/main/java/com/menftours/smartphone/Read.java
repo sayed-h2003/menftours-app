@@ -4,13 +4,14 @@ import android.accessibilityservice.*; import android.content.*; import android.
 import java.time.LocalDate; import java.util.List;
 
 /** (0.1.13 تجريبي) قراءة كشف الحساب من شاشة تطبيق البنك المختار بس، ولما المستخدم يضغط «اقرأ الشاشة» بس.
- *  قراءة نصوص وخلاص: ما فيش أي ضغط أو تمرير أو كتابة أو لقطة شاشة، وما بنسمعش غير «شاشة اتفتحت» من تطبيق البنك (packageNames). خانات الكتابة وكلمة المرور ما بتتقريش أصلاً.
+ *  (0.1.16) «اقرأ الكشف كله» بطلب المالك 31/12: تمرير القايمة لتحت بس (سحبة رأسية جوه حدود القايمة) لحد آخرها، وبيقف مع أي لمسة أو خروج من تطبيق البنك.
+ *  ما فيش أي ضغط على زرار أو كتابة أو لقطة شاشة، وما بنسمعش غير «شاشة اتفتحت» من تطبيق البنك (packageNames). خانات الكتابة وكلمة المرور ما بتتقريش أصلاً.
  *  اللي اتقرا في الذاكرة بس: ما بيتكتبش في ملف ولا سجل ولا بيتبعت، وبيتمسح مع قفل الشاشة أو إيقاف الإذن. */
 public class Read extends AccessibilityService {
   static final String NONE = "com.menftours.smartphone.none";   // null = كل التطبيقات ⇒ حزمة وهمية لحد ما يتحدد تطبيق البنك
-  static Read me; private static Stmt.Acc acc; private static String shape = "";
+  static Read me; private static Stmt.Acc acc; private static String shape = ""; static org.json.JSONObject out; static long outAt;   // «إرسال للبرنامج»: مستني الصفحة تستلم
   static Stmt.Acc acc() { return acc; } static String shape() { return shape; }
-  static void clear() { acc = null; shape = ""; if (me != null) { me.gen++; me.label(); } }
+  static void clear() { acc = null; shape = ""; if (me != null) { me.gen++; if (me.auto) me.stop(null, false); me.label(); } }
 
   static boolean on(Context c) { String s = Settings.Secure.getString(c.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES); if (s != null) for (String x : s.split(":")) { ComponentName n = ComponentName.unflattenFromString(x); if (n != null && n.equals(new ComponentName(c, Read.class))) return true; } return false; }
   /** تطبيق البنك اتغيّر ⇒ نسمع للجديد بس */
@@ -56,22 +57,45 @@ public class Read extends AccessibilityService {
   }
   private static boolean texts(Stmt.Node n) { for (Stmt.Node k : n.kids) if (k.text != null || texts(k)) return true; return false; }
   private void done(Stmt.Node n) {
-    if (n == null) { label(); say("تعذّرت قراءة هذه الشاشة"); return; } if (acc != null && acc.size() > 3000) { label(); say("القراءة طويلة: راجعها ثم امسحها قبل المتابعة"); return; }
-    if (acc == null) acc = new Stmt.Acc(LocalDate.now()); int r = acc.add(n); shape = Stmt.sample(n); label();
+    if (auto && n == null) { stop("تعذّرت قراءة هذه الشاشة", false); return; }
+    if (n == null) { label(); say("تعذّرت قراءة هذه الشاشة"); return; } if (acc != null && acc.size() > 3000) { label(); if (auto) { stop("الكشف طويل: تمت قراءة جزء منه", true); return; } say("القراءة طويلة: راجعها ثم امسحها قبل المتابعة"); return; }
+    if (acc == null) acc = new Stmt.Acc(LocalDate.now()); int r = acc.add(n); shape = Stmt.sample(n); label(); if (auto) { next(r); return; }
     say(r == Stmt.EMPTY ? "لا توجد نصوص يمكن قراءتها في هذه الشاشة" : part ? "الشاشة طويلة ولم تُقرأ كاملة" : r == Stmt.SAME ? "لا سطور جديدة. مرّر الكشف ثم اضغط مرة أخرى" : r == Stmt.GAP ? "لا يوجد سطر مشترك مع القراءة السابقة. مرّر نصف شاشة تقريباً في كل مرة" : "تمت القراءة. مرّر الكشف ثم اضغط مرة أخرى");
   }
+  // ───── الكشف كله: قراءة ⇒ سحبة ثلث القايمة وتثبيت (من غير اندفاع) ⇒ قراءة … لحد ما مفيش جديد 3 مرات
+  boolean auto; private int same, pages; private long t0; private static final int MAX = 500; private static final long LONG = 12 * 60_000L;
+  void all() { if (auto) { stop("توقفت القراءة", true); return; } if (busy) return; if (front() == null) { hide(); return; } clear(); auto = true; same = pages = 0; t0 = SystemClock.elapsedRealtime(); awake(true); read(); if (!busy) stop("تعذّرت قراءة هذه الشاشة", false); }
+  private void stop(String why, boolean open) { if (!auto) return; auto = false; awake(false); label(); if (why != null) say(why); if (open && acc != null && acc.size() > 0) review(); }
+  private void next(int r) {
+    if (pages == 0 && (acc == null || acc.tx().isEmpty())) { stop("افتح صفحة كشف الحساب أولاً", false); clear(); return; }
+    if (r == Stmt.GAP) { stop("توقفت القراءة: القائمة تحركت بسرعة", true); return; } if (part) { stop("الشاشة طويلة ولم تُقرأ كاملة", true); return; }
+    same = r == Stmt.SAME || r == Stmt.EMPTY ? same + 1 : 0; if (same >= 3) { stop("تمت قراءة الكشف حتى آخره", true); return; } if (++pages > MAX || SystemClock.elapsedRealtime() - t0 > LONG) { stop("الكشف طويل: تمت قراءة جزء منه", true); return; }
+    int g = gen; h.postDelayed(() -> { if (auto && g == gen) scroll(); }, same > 0 ? 900 : 60);
+  }
+  private void scroll() {
+    AccessibilityWindowInfo w = front(); if (w == null) { stop("توقفت القراءة: خرجت من تطبيق البنك", false); return; } int H = acc.bot - acc.top, W = getResources().getDisplayMetrics().widthPixels; if (H < 300) { stop("لم أجد قائمة يمكن تمريرها", true); return; }
+    float x = W * .72f, y = acc.top + H * .75f, z = y - H * .33f; if (box != null && x >= at.x - 20 && x <= at.x + box.getWidth() + 20) x = W * .28f; Path p = new Path(), q = new Path(); p.moveTo(x, y); p.lineTo(x, z); q.moveTo(x, z); q.lineTo(x, z - 1); int g = gen;
+    GestureDescription.StrokeDescription a = new GestureDescription.StrokeDescription(p, 0, 380, true); boolean ok = dispatchGesture(new GestureDescription.Builder().addStroke(a).build(), new GestureResultCallback() {
+      @Override public void onCancelled(GestureDescription d) { if (g == gen) stop("توقفت القراءة", true); }
+      @Override public void onCompleted(GestureDescription d) { if (!auto || g != gen) return; dispatchGesture(new GestureDescription.Builder().addStroke(a.continueStroke(q, 0, 160, false)).build(), new GestureResultCallback() {   // تثبيت الإصبع ⇒ سرعة صفر
+          @Override public void onCancelled(GestureDescription d) { if (g == gen) stop("توقفت القراءة", true); }
+          @Override public void onCompleted(GestureDescription d) { h.postDelayed(() -> { if (!auto || g != gen) return; if (front() == null) { stop("توقفت القراءة: خرجت من تطبيق البنك", false); return; } read(); }, 380); } }, h); }
+    }, h); if (!ok) stop("لم يسمح أندرويد بالتمرير: أوقف الإذن ثم فعّله من جديد", true);
+  }
+  private void awake(boolean on) { if (at == null) return; int f = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON; at.flags = on ? at.flags | f : at.flags & ~f; if (box != null) try { getSystemService(WindowManager.class).updateViewLayout(box, at); } catch (RuntimeException e) { /* */ } }
+  private void review() { startActivity(new Intent(this, Review.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP)); }
   private void say(String t) { Toast.makeText(this, t, Toast.LENGTH_SHORT).show(); }
 
   // ───── الزرار العايم
-  LinearLayout box; Button read, view; private WindowManager.LayoutParams at;
+  LinearLayout box; Button all, read, view; private WindowManager.LayoutParams at;
   private void show() {
     if (box != null) return; float d = getResources().getDisplayMetrics().density; box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL); GradientDrawable g = new GradientDrawable(); g.setColor(0xf01e3d59); g.setCornerRadius(14 * d); box.setBackground(g); int p = (int) (4 * d); box.setPadding(p, p, p, p);
-    read = btn(d); view = btn(d); view.setOnClickListener(v -> startActivity(new Intent(this, Review.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP))); box.addView(read); box.addView(view); read.setOnClickListener(v -> read()); drag(read, d); drag(view, d);
+    all = btn(d); all.setTypeface(null, android.graphics.Typeface.BOLD); all.setOnClickListener(v -> all()); drag(all, d); box.addView(all); read = btn(d); view = btn(d); view.setOnClickListener(v -> review()); box.addView(read); box.addView(view); read.setOnClickListener(v -> read()); drag(read, d); drag(view, d);
     if (at == null) { at = new WindowManager.LayoutParams(-2, -2, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL, PixelFormat.TRANSLUCENT); at.gravity = Gravity.TOP | Gravity.LEFT; at.x = (int) (8 * d); at.y = getResources().getDisplayMetrics().heightPixels * 2 / 5; at.setTitle("smp-read"); }
     label(); try { getSystemService(WindowManager.class).addView(box, at); } catch (RuntimeException e) { box = null; }
   }
   void hide() { if (box == null) return; try { getSystemService(WindowManager.class).removeViewImmediate(box); } catch (RuntimeException e) { /* */ } box = null; }
-  private void label() { if (box == null) return; read.setText(busy ? "جارٍ القراءة…" : "📖 اقرأ الشاشة"); int n = acc == null ? 0 : acc.size(); view.setText(n + " سطر · ✔ مراجعة"); view.setVisibility(n > 0 ? View.VISIBLE : View.GONE); }
+  private void label() { if (box == null) return; int n = acc == null ? 0 : acc.size(); all.setText(auto ? "⏹ إيقاف · " + n + " سطر" : "📖 اقرأ الكشف كله"); read.setVisibility(auto ? View.GONE : View.VISIBLE); read.setText(busy ? "جارٍ القراءة…" : "📖 اقرأ الشاشة"); view.setText(n + " سطر · ✔ مراجعة"); view.setVisibility(n > 0 && !auto ? View.VISIBLE : View.GONE); }
   private Button btn(float d) { Button b = new Button(this); b.setAllCaps(false); b.setTextSize(14); b.setTextColor(0xffffffff); b.setBackgroundColor(0); b.setMinHeight((int) (48 * d)); b.setPadding((int) (12 * d), 0, (int) (12 * d), 0); return b; }
   /** يتسحب من مكانه لو مغطي على حاجة */
   private void drag(View v, float d) { float[] s = new float[4]; boolean[] m = {false}; v.setOnTouchListener((w, e) -> { if (e.getAction() == MotionEvent.ACTION_DOWN) { s[0] = e.getRawX(); s[1] = e.getRawY(); s[2] = at.x; s[3] = at.y; m[0] = false; } else if (e.getAction() == MotionEvent.ACTION_MOVE) { float x = e.getRawX() - s[0], y = e.getRawY() - s[1]; if (m[0] || Math.hypot(x, y) > 12 * d) { m[0] = true; w.setPressed(false); at.x = Math.max(0, (int) (s[2] + x)); at.y = Math.max(0, (int) (s[3] + y)); if (box != null) getSystemService(WindowManager.class).updateViewLayout(box, at); return true; } } else if (e.getAction() == MotionEvent.ACTION_UP && m[0]) { w.cancelPendingInputEvents(); w.setPressed(false); return true; } return false; }); }

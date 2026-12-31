@@ -9,7 +9,7 @@ final class Stmt {
   static final class Cell { final String s; final int l, t, r, b; int col; Cell(String s, int l, int t, int r, int b) { this.s = s; this.l = l; this.t = t; this.r = r; this.b = b; } int cx() { return (l + r) / 2; } }
   /** item = رقم كارت المعاملة في الشجرة (0 = الشاشة من غير كروت) · gap = المسافة عن السطر اللي قبله · cut = على حد القايمة وممكن يكون ناقص · brk = قبله فجوة بين قراءتين */
   static final class Line { final List<Cell> cells = new ArrayList<>(); int item, gap, y; boolean cut, brk, ok; String key; String text() { StringBuilder o = new StringBuilder(); for (Cell c : cells) o.append(o.length() > 0 ? "  |  " : "").append(c.s); return o.toString(); } }
-  static final class Page { final List<Line> list = new ArrayList<>(), rest = new ArrayList<>(); List<Cell> cols; boolean box; }
+  static final class Page { final List<Line> list = new ArrayList<>(), rest = new ArrayList<>(); List<Cell> cols; boolean box; int t, b; }
   /** dir: 1- مدين · 1 دائن · 0 مش معروف */
   static final class Tx { String date = "", desc = "", cur = "", odd = ""; BigDecimal amount, balance; int dir; boolean ok() { return amount != null && dir != 0 && !date.isEmpty() && !date.contains("؟") && odd.isEmpty(); } }
 
@@ -109,7 +109,7 @@ final class Stmt {
     Node box = null; if (max > 0) for (Node s : sc) if (am.get(s) * 10 >= max * 6) { box = s; break; } p.box = box != null;
     List<List<Cell>> it = new ArrayList<>(); split(box == null ? root : box, true, now, it); it.removeIf(x -> x.isEmpty() || x.size() == 1 && x.get(0) == null);
     it.sort(Comparator.comparingInt(x -> { int t = Integer.MAX_VALUE; for (Cell c : x) if (c != null) t = Math.min(t, c.t); return t; }));
-    int[] e = {Integer.MAX_VALUE, 0}; if (box != null) { e[0] = box.t; e[1] = box.b; } else edge(root, e);   // تطبيق مش معلن إن القايمة بتتحرك ⇒ حدها أول وآخر عنصر ظاهر
+    int[] e = {Integer.MAX_VALUE, 0}; if (box != null) { e[0] = box.t; e[1] = box.b; } else edge(root, e); p.t = e[0]; p.b = e[1];   // تطبيق مش معلن إن القايمة بتتحرك ⇒ حدها أول وآخر عنصر ظاهر
     int id = 0; for (List<Cell> x : it) { boolean flat = x.remove(null); id++; for (Line n : lines(x)) { n.item = flat ? 0 : id; if (box != null || !flat) for (Cell c : n.cells) if (c.t <= e[0] + 1 || c.b >= e[1] - 1) n.cut = true; p.list.add(n); } }
     if (box != null) { List<Cell> out = new ArrayList<>(); outside(root, box, out); p.rest.addAll(lines(out)); }
     for (Line n : p.rest) if (heads(n) != null) p.cols = heads(n); for (Line n : p.list) if (p.cols == null) p.cols = heads(n); if (p.cols == null) p.cols = cols;
@@ -122,9 +122,9 @@ final class Stmt {
   // ───── دمج القراءات
   static final int EMPTY = -1, SAME = 0, ADDED = 1, GAP = 2;
   static final class Acc {
-    final List<Line> a = new ArrayList<>(), rest = new ArrayList<>(); private List<Line> prev = new ArrayList<>(); private List<Cell> cols; private int ids; int gaps, twins, reads; final LocalDate now; Acc(LocalDate now) { this.now = now; }
+    final List<Line> a = new ArrayList<>(), rest = new ArrayList<>(); private List<Line> prev = new ArrayList<>(); private List<Cell> cols; private int ids; int gaps, twins, reads, top, bot; final LocalDate now; Acc(LocalDate now) { this.now = now; }
     int size() { return a.size(); }
-    int add(Node root) { Page p = page(root, cols, now); cols = p.cols; return add(p); }
+    int add(Node root) { Page p = page(root, cols, now); cols = p.cols; top = p.t; bot = p.b; return add(p); }
     private int add(Page p) {
       List<Line> b = new ArrayList<>(p.list), was = prev; if (b.isEmpty()) return EMPTY; reads++; prev = new ArrayList<>(b); for (Line n : p.rest) side(n);
       if (a.isEmpty()) { put(a.size(), b, new HashMap<>()); return ADDED; } if (same(b, was)) return SAME;

@@ -54,9 +54,11 @@ public class MainActivity extends Activity {
   }
   /** بعد الطباعة أو المشاركة أو نافذة: التركيز بيرجع للبرنامج (من غيره النسخ للحافظة بيترفض) */
   @Override public void onWindowFocusChanged(boolean f) { super.onWindowFocusChanged(f); if (f && w != null && !w.hasFocus()) w.requestFocus(); }
-  @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); if (i.getBooleanExtra("upd", false)) Update.asked = 0; opened(i); if (Recv.is(i)) Recv.take(this, i); }
+  @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); if (i.getBooleanExtra("upd", false)) Update.asked = 0; opened(i); if (Recv.is(i)) Recv.take(this, i); if (i.getBooleanExtra("stmt", false)) pushStmt(); }
   /** المشاركة للصفحة: لو لسه بتحمّل ⇒ مع hello. بتتمسح لما الصفحة تأكد أو بعد نص ساعة */
   void pushShare() { if (Recv.last == null || page == null) return; if (SystemClock.elapsedRealtime() - Recv.at > 1800_000L) { Recv.last = null; return; } Update.touched = true; try { page.postMessage(Recv.last.toString()); } catch (Exception e) { page = null; } }
+  /** معاملات الكشف للصفحة: من الذاكرة بس، وبتتمسح لما الصفحة تأكد أو بعد ربع ساعة */
+  void pushStmt() { if (Read.out == null || page == null) return; if (SystemClock.elapsedRealtime() - Read.outAt > 900_000L) { Read.out = null; return; } Update.touched = true; try { page.postMessage(Read.out.toString()); } catch (Exception e) { page = null; } }
   /** ضغطة على تنبيه ⇒ البرنامج بيفتح تفاصيله (لو لسه بيحمّل بتستنى hello) */
   void opened(Intent i) { String n = i == null ? null : i.getStringExtra("nid"); if (n == null || !n.matches("[A-Za-z0-9_.:-]{1,80}")) return; nid = n; nx = i; Update.touched = true; if (page != null) try { page.postMessage(open(new JSONObject().put("ev", "open").put("id", nid)).toString()); nid = ""; } catch (Exception e) { page = null; } }
   /** النوع والنص والمرجع مع الضغطة: البرنامج بيفتح الشاشة والفلتر المناسب من غير ما يستنى الجرس */
@@ -132,8 +134,9 @@ public class MainActivity extends Activity {
   void onMsg(String t, JavaScriptReplyProxy rp) {
     try {
       JSONObject m = new JSONObject(t); String a = m.optString("a");
-      if (a.equals("hello")) { page = rp; rp.postMessage(open(new JSONObject().put("ev", "hello").put("w", Job.worker(this)).put("ver", BuildConfig.VERSION_NAME).put("model", Build.MODEL).put("agent", Agent.state(this)).put("masar", Masar.has(this)).put("open", nid)).toString()); if (BuildConfig.DEBUG && !nid.isEmpty()) android.util.Log.i("SMPhone", "open via hello " + nid); nid = ""; pushShare(); }
+      if (a.equals("hello")) { page = rp; rp.postMessage(open(new JSONObject().put("ev", "hello").put("w", Job.worker(this)).put("ver", BuildConfig.VERSION_NAME).put("model", Build.MODEL).put("agent", Agent.state(this)).put("masar", Masar.has(this)).put("open", nid)).toString()); if (BuildConfig.DEBUG && !nid.isEmpty()) android.util.Log.i("SMPhone", "open via hello " + nid); nid = ""; pushShare(); pushStmt(); }
       else if (a.equals("sharegot")) { if (Recv.last != null && Recv.last.optString("id").equals(m.optString("id"))) { Recv.last = null; android.util.Log.i("SMPhone", "share ok"); } }
+      else if (a.equals("stmtgot")) { if (Read.out != null && Read.out.optString("id").equals(m.optString("id"))) { Read.out = null; android.util.Log.i("SMPhone", "stmt ok"); } }
       else if (a.equals("back")) { bkSup = true; int id = m.optInt("id"); if (id == bk && bkOk < id) { bkOk = id; if (!m.optBoolean("ok")) moveTaskToBack(true); if (BuildConfig.DEBUG) android.util.Log.i("SMPhone", "back " + m.optBoolean("ok")); } }
       else if (a.equals("run")) { page = rp; JSONObject j = m.getJSONObject("job"); String bad = Job.check(j); if (bad != null) { if (!bad.equals("url")) Job.fail(j, bad); rp.postMessage(new JSONObject().put("ev", "refused").put("why", bad).toString()); return; } Job.start(this, j, recv); }
       else if (a.equals("stop")) startService(new Intent(this, BankService.class).setAction("stop"));

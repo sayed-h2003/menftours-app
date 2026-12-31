@@ -64,14 +64,14 @@ boolean on = enabled(); l.addView(btn(on ? "✅ كيبورد دخول البنك
   /** (0.1.13 تجريبي) قراءة كشف الحساب بإذن «إمكانية الوصول»: التفعيل والإيقاف والشرح بس، والقراءة نفسها في Read */
   private void reading(LinearLayout l) {
     boolean on = Read.on(this); text(l, "📖 قراءة كشف الحساب (تجريبي)", 16, 0xff1e3d59, true); text(l, on ? "✅ إذن القراءة مفعّل" : "إذن القراءة متوقف", 14, on ? 0xff166534 : 0xff475569, true);
-    text(l, "افتح كشف الحساب في تطبيق البنك بنفسك، ثم اضغط «📖 اقرأ الشاشة». مرّر الكشف قليلاً واضغط مرة أخرى حتى تنتهي، ثم اضغط «✔ مراجعة». لا يضغط التطبيق على أي زر ولا يجري أي تحويل، ولا يُحفظ شيء ولا يُرسل في هذه النسخة.", 12.5f, 0xff475569, false);
+    text(l, "افتح كشف الحساب في تطبيق البنك بنفسك، وقف عند أول معاملة واضغط «📖 اقرأ الكشف كله». يمرّر التطبيق الكشف إلى آخره ثم يفتح المراجعة وحده، ومنها «إرسال للبرنامج». المس الشاشة في أي وقت لإيقافه. لا يضغط التطبيق على أي زر في تطبيق البنك ولا يجري أي تحويل.", 12.5f, 0xff475569, false);
     if (!on) {
       l.addView(btn("تفعيل قراءة كشف الحساب", () -> { if (Bl.app(this).isEmpty()) { apps(this::allow); return; } allow(); }));
       if (Build.VERSION.SDK_INT >= 33) { text(l, "إذا منعك الموبايل برسالة «إعداد مقيّد»: افتح معلومات التطبيق ⇐ ⋮ ⇐ السماح بالإعدادات المقيّدة، ثم حاول التفعيل مرة أخرى.", 12.5f, 0xff475569, false); l.addView(btn("معلومات التطبيق", () -> away(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))))); }
     } else l.addView(btn("إيقاف الإذن", () -> stopRead(10)));
     text(l, "⚠ إذا رفض تطبيق البنك العمل والإذن مفعّل، أوقف الإذن.", 13, 0xffb45309, true);
   }
-  private void allow() { Msg.show(this, "إذن إمكانية الوصول", "يتيح هذا الإذن قراءة النصوص الظاهرة في تطبيق البنك الذي اخترته فقط، وعندما تضغط «اقرأ الشاشة» فقط. لا تُقرأ كلمة المرور ولا خانات الكتابة. في الشاشة التالية اختر «Smart Manager — قراءة كشف الحساب» وفعّله. يعرض أندرويد تحذيراً عاماً لأن الإذن قوي، ويمكنك إيقافه من هنا في أي وقت.", null, "فتح الإعدادات", "إلغاء", false, (y, x) -> { if (y) away(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); }); }
+  private void allow() { Msg.show(this, "إذن إمكانية الوصول", "يتيح هذا الإذن قراءة النصوص الظاهرة في تطبيق البنك الذي اخترته فقط، وتمرير كشف الحساب عندما تضغط زر القراءة فقط. لا يُضغط أي زر في تطبيق البنك، ولا تُقرأ كلمة المرور ولا خانات الكتابة. في الشاشة التالية اختر «Smart Manager — قراءة كشف الحساب» وفعّله. يعرض أندرويد تحذيراً عاماً لأن الإذن قوي، ويمكنك إيقافه من هنا في أي وقت.", null, "فتح الإعدادات", "إلغاء", false, (y, x) -> { if (y) away(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); }); }
   private void away(Intent i) { asking = true; try { startActivityForResult(i, 4); } catch (Exception e) { asking = false; say("افتحها من إعدادات الموبايل"); } }
   /** disableSelf من الخدمة نفسها. الخدمة ممكن تكون لسه بترجع بعد انقطاع لحظي ⇒ نجرّب شوية وبعدها نفتح الإعدادات */
   private void stopRead(int left) { View v = getWindow().getDecorView(); if (Read.me != null) { Read.me.disableSelf(); v.postDelayed(() -> { if (!isFinishing()) draw(); }, 700); } else if (!Read.on(this)) draw(); else if (left > 0) v.postDelayed(() -> { if (!isFinishing()) stopRead(left - 1); }, 300); else away(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); }
