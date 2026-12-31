@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V5.021  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V5.022  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -138,7 +138,7 @@ window.SHED893_ = (function () {
       if (b || !document.body) return;
       b = document.createElement('div'); b.id = 'shed893Bar';
       b.style.cssText = 'position:fixed;bottom:48px;left:12px;z-index:2147483000;background:rgba(30,41,59,.88);color:#fff;font:600 12px Tahoma,Arial;padding:5px 12px;border-radius:999px;box-shadow:0 2px 8px rgba(0,0,0,.2);max-width:calc(100vw - 24px);pointer-events:none;';
-      b.textContent = '⏳ الضغط مرتفع — يجري تنظيم الطلبات تلقائياً';
+      b.textContent = (function () { try { return localStorage.getItem('v5022_off_shed') === '1'; } catch (e) { return false; } })() ? '⏳ الضغط مرتفع — يجري تنظيم الطلبات تلقائياً' : '⏳ الردود بطيئة على هذا الجهاز الآن — يجري تنظيم الطلبات تلقائياً';   // (V5.022) القياس من المتصفح نفسه، مش من القاعدة
       document.body.appendChild(b);
     } catch (e) {}
   }
@@ -213,12 +213,18 @@ window.PERF2_ = (function () {
     m = /\/storage\/v1\/object\//.exec(url); if (m) return ['edge', 'storage'];
     return null;
   }
+  // (V5.022) رد ناجح ظهر بطيء ⇒ زمن الشبكة الحقيقي من المتصفح: لو الصفحة نفسها كانت مشغولة (فتح البرنامج) والرد وصل بسرعة ما يتحسبش بطء. مفيش قياس ⇒ زي الأول. الإيقاف: localStorage.v5022_off_shed='1'
+  function shedObs_(ms, st, url, st0) {
+    var S = window.SHED893_, off = false; try { off = localStorage.getItem('v5022_off_shed') === '1'; } catch (e) {}
+    if (off || ms < S.C.slowMs || st >= 400 || !st || !st0 || !window.performance || !performance.getEntriesByName) return S.obs(ms, st);
+    setTimeout(function () { var x = ms; try { var L = performance.getEntriesByName(url).filter(function (e) { return Math.abs(e.startTime - st0) < 3000; }), e = L[L.length - 1], v = e ? (e.responseStart || e.responseEnd) - e.startTime : 0; if (v > 0) x = Math.min(ms, v); } catch (e2) {} S.obs(x, st); }, 1500);
+  }
   if (F0) window.fetch = function (input, init) {
     var url = ''; try { url = typeof input === 'string' ? input : (input && input.url) || ''; } catch (e) {}
     var nm = null; try { if (url.indexOf('/rest/v1/') > 0 || url.indexOf('/functions/v1/') > 0 || url.indexOf('/storage/v1/') > 0) nm = nameOf(url, init); } catch (e) { nm = null; }
     if (!nm) return F0(input, init);
     var t0 = Date.now(), st0 = 0; try { st0 = performance.now(); } catch (eSt) {}
-    return F0(input, init).then(function (r) { var ms = Date.now() - t0; if (nm[0] === 'pg' && window.SHED893_) { try { SHED893_.obs(ms, r ? r.status : 0); } catch (eSh) {} }   /* 🧯 (V4.893) */ if (r && !r.ok) { try { r.clone().text().then(function (tx) { add(nm[1], ms, false, nm[0], r.status + ' ' + tx); }, function () { add(nm[1], ms, false, nm[0], 'HTTP ' + r.status); }); } catch (eC) { add(nm[1], ms, false, nm[0], 'HTTP ' + r.status); } } else { add(nm[1], ms, !!(r && r.ok), nm[0]); try { if (A1on) sizeOf(nm, r, url, st0); else { var cl = +(r.headers.get('content-length') || 0); if (cl) add('kb:' + nm[1], Math.round(cl / 1024), true, nm[0]); else r.clone().blob().then(function (bb) { add('kb:' + nm[1], Math.round(bb.size / 1024), true, nm[0]); }, function () {}); } } catch (eKb) {} } return r; }   /* 📦 (V4.635) حجم الرد (ك.ب) لكل وظيفة ⇒ مصادر «Egress» بلوحة الأداء */, function (e) { add(nm[1], Date.now() - t0, false, nm[0], 'net: ' + (e && e.message || e)); if (nm[0] === 'pg' && window.SHED893_) { try { SHED893_.obs(Date.now() - t0, 0); } catch (eSh) {} } throw e; });
+    return F0(input, init).then(function (r) { var ms = Date.now() - t0; if (nm[0] === 'pg' && window.SHED893_) { try { shedObs_(ms, r ? r.status : 0, url, st0); } catch (eSh) {} }   /* 🧯 (V4.893) */ if (r && !r.ok) { try { r.clone().text().then(function (tx) { add(nm[1], ms, false, nm[0], r.status + ' ' + tx); }, function () { add(nm[1], ms, false, nm[0], 'HTTP ' + r.status); }); } catch (eC) { add(nm[1], ms, false, nm[0], 'HTTP ' + r.status); } } else { add(nm[1], ms, !!(r && r.ok), nm[0]); try { if (A1on) sizeOf(nm, r, url, st0); else { var cl = +(r.headers.get('content-length') || 0); if (cl) add('kb:' + nm[1], Math.round(cl / 1024), true, nm[0]); else r.clone().blob().then(function (bb) { add('kb:' + nm[1], Math.round(bb.size / 1024), true, nm[0]); }, function () {}); } } catch (eKb) {} } return r; }   /* 📦 (V4.635) حجم الرد (ك.ب) لكل وظيفة ⇒ مصادر «Egress» بلوحة الأداء */, function (e) { add(nm[1], Date.now() - t0, false, nm[0], 'net: ' + (e && e.message || e)); if (nm[0] === 'pg' && window.SHED893_) { try { SHED893_.obs(Date.now() - t0, 0); } catch (eSh) {} } throw e; });
   };
   function flush(leaving) {
     try {
@@ -16974,7 +16980,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "5.021";
+var CLIENT_APP_VERSION = "5.022";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
