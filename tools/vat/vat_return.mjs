@@ -842,6 +842,7 @@ async function fillSigner(sig) {
       } catch (e) { return 'err'; }
     }, [f, kind, val, !!keep]).catch(() => 'err');
     if (r === 'ok' || /^kept/.test(r)) S.set.push(f); else S.miss.push(f + ':' + r);
+    if (f === 'A_258_TAXP_AME2' && RT) S.rt = RT;
     if (f === 'A_258_TAXP_AME2') S.type = /^kept:/.test(r) ? r.slice(5, 7) : r === 'ok' ? val : '';
     await sleep(300 * MS);
   }
@@ -1462,6 +1463,7 @@ function summary(st, stop) {
   const cs = (k, n) => { const c = R.cmp && R.cmp[k]; return c ? n + ' ' + c.ours.rows + ' صف / ' + c.ours.inv + ' فاتورة ' + (c.ok ? '✓ زي الموقع' : '⚠ مختلف عن الموقع') + (c.cleared ? ' (اتمسح ' + c.cleared + ' صف قديم)' : '') : ''; };
   if (st === 'done') return ['دخل ✓', cs('s', 'المبيعات'), cs('p', 'المشتريات'), '«التحقق» ✓ (' + R.msgs.length + ' رسالة)',
     R.sig && R.sig.on ? (R.sig.miss.length ? 'بيانات الموقّع ناقص منها ' + R.sig.miss.length : 'بيانات الموقّع اتكتبت ✓') : 'بيانات الموقّع مش متسجلة في البرنامج',
+    R.sig && R.sig.rt && R.sig.type !== R.sig.rt ? '⚠ الموقع لم يقبل نوع الإقرار الذي اخترته — اختره بنفسك في المسودة قبل التقديم' : '',
     'اتحفظت مسودة ✓' + (R.save.mode === 'update' ? ' (تعديل المسودة الموجودة)' : ''), lo, 'التقديم خطوتك على الموقع'].filter(Boolean).join(' · ');
   return [(stopTxt(stop, R.stop && R.stop.detail)) + (R.stop && R.stop.detail && stop !== 'already_filed' ? ' (' + String(R.stop.detail).slice(0, 40) + ')' : ''), R.login.st === 'ok' ? 'دخل ✓' : '', lo].filter(Boolean).join(' · ');
 }
