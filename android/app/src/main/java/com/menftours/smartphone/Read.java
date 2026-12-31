@@ -63,8 +63,9 @@ public class Read extends AccessibilityService {
     say(r == Stmt.EMPTY ? "لا توجد نصوص يمكن قراءتها في هذه الشاشة" : part ? "الشاشة طويلة ولم تُقرأ كاملة" : r == Stmt.SAME ? "لا سطور جديدة. مرّر الكشف ثم اضغط مرة أخرى" : r == Stmt.GAP ? "لا يوجد سطر مشترك مع القراءة السابقة. مرّر نصف شاشة تقريباً في كل مرة" : "تمت القراءة. مرّر الكشف ثم اضغط مرة أخرى");
   }
   // ───── الكشف كله: قراءة ⇒ سحبة ثلث القايمة وتثبيت (من غير اندفاع) ⇒ قراءة … لحد ما مفيش جديد 3 مرات
-  boolean auto; private int same, pages; private long t0; private static final int MAX = 500; private static final long LONG = 12 * 60_000L;
-  void all() { if (auto) { stop("توقفت القراءة", true); return; } if (busy) return; if (front() == null) { hide(); return; } clear(); auto = true; same = pages = 0; t0 = SystemClock.elapsedRealtime(); awake(true); read(); if (!busy) stop("تعذّرت قراءة هذه الشاشة", false); }
+  boolean auto; private boolean gest;   // gest = السحبة بتاعتنا شغالة
+  private int same, pages; private long t0; private static final int MAX = 500; private static final long LONG = 12 * 60_000L;
+  void all() { if (auto) { stop("توقفت القراءة", true); return; } if (busy) return; if (front() == null) { hide(); return; } clear(); auto = true; gest = false; same = pages = 0; t0 = SystemClock.elapsedRealtime(); awake(true); read(); if (!busy) stop("تعذّرت قراءة هذه الشاشة", false); }
   private void stop(String why, boolean open) { if (!auto) return; auto = false; awake(false); label(); if (why != null) say(why); if (open && acc != null && acc.size() > 0) review(); }
   private void next(int r) {
     if (pages == 0 && (acc == null || acc.tx().isEmpty())) { stop("افتح صفحة كشف الحساب أولاً", false); clear(); return; }
@@ -75,11 +76,11 @@ public class Read extends AccessibilityService {
   private void scroll() {
     AccessibilityWindowInfo w = front(); if (w == null) { stop("توقفت القراءة: خرجت من تطبيق البنك", false); return; } int H = acc.bot - acc.top, W = getResources().getDisplayMetrics().widthPixels; if (H < 300) { stop("لم أجد قائمة يمكن تمريرها", true); return; }
     float x = W * .72f, y = acc.top + H * .75f, z = y - H * .33f; if (box != null && x >= at.x - 20 && x <= at.x + box.getWidth() + 20) x = W * .28f; Path p = new Path(), q = new Path(); p.moveTo(x, y); p.lineTo(x, z); q.moveTo(x, z); q.lineTo(x, z - 1); int g = gen;
-    GestureDescription.StrokeDescription a = new GestureDescription.StrokeDescription(p, 0, 380, true); boolean ok = dispatchGesture(new GestureDescription.Builder().addStroke(a).build(), new GestureResultCallback() {
+    gest = true; GestureDescription.StrokeDescription a = new GestureDescription.StrokeDescription(p, 0, 380, true); boolean ok = dispatchGesture(new GestureDescription.Builder().addStroke(a).build(), new GestureResultCallback() {
       @Override public void onCancelled(GestureDescription d) { if (g == gen) stop("توقفت القراءة", true); }
       @Override public void onCompleted(GestureDescription d) { if (!auto || g != gen) return; dispatchGesture(new GestureDescription.Builder().addStroke(a.continueStroke(q, 0, 160, false)).build(), new GestureResultCallback() {   // تثبيت الإصبع ⇒ سرعة صفر
           @Override public void onCancelled(GestureDescription d) { if (g == gen) stop("توقفت القراءة", true); }
-          @Override public void onCompleted(GestureDescription d) { h.postDelayed(() -> { if (!auto || g != gen) return; if (front() == null) { stop("توقفت القراءة: خرجت من تطبيق البنك", false); return; } read(); }, 380); } }, h); }
+          @Override public void onCompleted(GestureDescription d) { gest = false; h.postDelayed(() -> { if (!auto || g != gen) return; if (front() == null) { stop("توقفت القراءة: خرجت من تطبيق البنك", false); return; } read(); }, 380); } }, h); }
     }, h); if (!ok) stop("لم يسمح أندرويد بالتمرير: أوقف الإذن ثم فعّله من جديد", true);
   }
   private void awake(boolean on) { if (at == null) return; int f = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON; at.flags = on ? at.flags | f : at.flags & ~f; if (box != null) try { getSystemService(WindowManager.class).updateViewLayout(box, at); } catch (RuntimeException e) { /* */ } }
@@ -91,7 +92,8 @@ public class Read extends AccessibilityService {
   private void show() {
     if (box != null) return; float d = getResources().getDisplayMetrics().density; box = new LinearLayout(this); box.setOrientation(LinearLayout.VERTICAL); GradientDrawable g = new GradientDrawable(); g.setColor(0xf01e3d59); g.setCornerRadius(14 * d); box.setBackground(g); int p = (int) (4 * d); box.setPadding(p, p, p, p);
     all = btn(d); all.setTypeface(null, android.graphics.Typeface.BOLD); all.setOnClickListener(v -> all()); drag(all, d); box.addView(all); read = btn(d); view = btn(d); view.setOnClickListener(v -> review()); box.addView(read); box.addView(view); read.setOnClickListener(v -> read()); drag(read, d); drag(view, d);
-    if (at == null) { at = new WindowManager.LayoutParams(-2, -2, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL, PixelFormat.TRANSLUCENT); at.gravity = Gravity.TOP | Gravity.LEFT; at.x = (int) (8 * d); at.y = getResources().getDisplayMetrics().heightPixels * 2 / 5; at.setTitle("smp-read"); }
+    if (at == null) { at = new WindowManager.LayoutParams(-2, -2, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH, PixelFormat.TRANSLUCENT); at.gravity = Gravity.TOP | Gravity.LEFT; at.x = (int) (8 * d); at.y = getResources().getDisplayMetrics().heightPixels * 2 / 5; at.setTitle("smp-read"); }
+    box.setOnTouchListener((v, e) -> { if (e.getAction() == MotionEvent.ACTION_OUTSIDE && auto && !gest) stop("توقفت القراءة", true); return false; });   // لمسة بين سحبتين (وقت السحبة نفسها أندرويد بيلغيها ⇒ onCancelled)
     label(); try { getSystemService(WindowManager.class).addView(box, at); } catch (RuntimeException e) { box = null; }
   }
   void hide() { if (box == null) return; try { getSystemService(WindowManager.class).removeViewImmediate(box); } catch (RuntimeException e) { /* */ } box = null; }
