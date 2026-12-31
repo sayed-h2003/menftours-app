@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V5.020  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V5.021  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -16974,7 +16974,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "5.020";
+var CLIENT_APP_VERSION = "5.021";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -82356,7 +82356,7 @@ function einvVjPrep_(ov) {   // ov = {i, r} صفوف المسودة المحفو
   else if (Number(j.n24) >= Number(j.max24 || 6)) why = einvVjErr_('limit');
   else if (P.i.miss || P.r.miss) why = P.i.miss === 'err' || P.r.miss === 'err' ? T('تعذّر حساب ', 'Could not calculate ') + (P.i.miss === 'err' ? nm.i : nm.r) + ': ' + ((P.i.miss === 'err' ? P.i.msg : P.r.msg) || '') : T('⏳ جارٍ حساب المبيعات والمشتريات…', '⏳ Calculating sales and purchases…');
   else if (P.i.err || P.r.err) why = T('توجد أخطاء فحص يجب تصحيحها أولاً: ', 'There are check errors to fix first: ') + [P.i.err ? nm.i + ' ' + P.i.err : '', P.r.err ? nm.r + ' ' + P.r.err : ''].filter(Boolean).join(' · ') + T(' («أصدّر رغم الأخطاء» لا يفتح هذا الزر)', ' («Export despite errors» does not unlock this button)');
-  else if (!P.i.n && !P.r.n) why = T('لا توجد صفوف مبيعات ولا مشتريات في هذا الشهر', 'No sales or purchase rows this month');
+  else if (!P.i.n && !P.r.n && localStorage.getItem('v5021_off_nil') === '1') why = T('لا توجد صفوف مبيعات ولا مشتريات في هذا الشهر', 'No sales or purchase rows this month');
   else if (P.i.csv.length > 1500000 || P.r.csv.length > 1500000) why = T('الملف أكبر من المسموح (1.5MB)', 'The file is larger than allowed (1.5MB)');
   P.why = why; P.j = j; return P;
 }
@@ -82702,17 +82702,18 @@ var EINV_VJ_ERR_ = { 'no-cred': ['لا توجد بيانات دخول لهذه �
   'limit-all': ['⏱ تم بلوغ الحد الأقصى لمرات التشغيل للشركة في 24 ساعة — أعد المحاولة لاحقاً', '⏱ The maximum runs for this company in 24 hours was reached — try again later'],
   limit: ['⏱ تم بلوغ الحد: 6 محاولات للشركة في 24 ساعة (حماية لحساب الشركة على الموقع) — أعد المحاولة غداً', '⏱ Limit reached: 6 tries per company in 24 hours (to protect the company account on the site) — try again tomorrow'], off: ['موقوف من مفتاح الإيقاف', 'Paused by the kill switch'], 'no-token': ['لم تتم إضافة توكن GitHub (BM_GH_TOKEN) لدالة bm', 'The GitHub token (BM_GH_TOKEN) is not set for the bm function'], perm: ['لا تملك صلاحية', 'No permission'] };
 function einvVjErr_(e) { var k = String(e || ''), x = EINV_VJ_ERR_[k] || (/^gh-/.test(k) ? ['GitHub رفض التشغيل (' + k + ')', 'GitHub refused (' + k + ')'] : null); return x ? einvT_(x[0], x[1]) : k; }
+function einvVjNil_() { return einvT_('لا توجد فواتير مبيعات ولا مشتريات لهذا الشهر، وسيُرسل الإقرار بأصفار. تأكد أن مزامنة فواتير الشركة حديثة قبل الإرسال.', 'No sales or purchase invoices this month; the return is sent with zeros. Make sure the company invoices were synced recently before sending.'); }   // (V5.021)
 function einvVjGo_(ov) {   // ov ⇒ الصفوف المحفوظة، والتأكيد اتعمل في tx9VSend_
   if (!einvVjOn_() || EIVJ.busy) return; if (ov && (ov.co !== EIVV.co || ov.ym !== EIVV.ym)) return _showPopup(tx9Moved_(), 'error'); var T = einvT_, P = einvVjPrep_(ov); if (P.why) { _showPopup(P.why, 'warning'); return; }
   var co = einvVtCo_() || {}, my = String(EIVV.ym).slice(5, 7) + '/' + String(EIVV.ym).slice(0, 4);
   if (!ov && !confirm(T('⬆ تجهيز إقرار القيمة المضافة (نموذج 10) على موقع الإقرارات الضريبية\n\nالشركة: ', '⬆ Prepare the VAT return (form 10) on the tax returns site\n\nCompany: ') + (co.nm || EIVV.co) + ' (' + EIVV.co + ')\n' + T('الشهر: ', 'Month: ') + my +
     T('\n\nسيدخل البرنامج إلى الموقع بحساب الشركة ويرفع ملف المشتريات (', '\n\nIt logs in with the company account and uploads the purchases file (') + P.r.n + T(' صف) ثم المبيعات (', ' rows) then sales (') + P.i.n + T(' صف)، ويكتب نوع الإقرار وبيانات الموقِّع المحفوظة، ويضغط «التحقق»، ثم يحفظ مسودة فقط.', ' rows), fills the return type and the saved signer details, runs «Validate», then saves a draft only.') +
-    T('\n\n⚠️ لن يُقدَّم الإقرار. التقديم خطوتك أنت على الموقع (المراجعة، ثم «تقديم»).\n\nهل تريد المتابعة؟', '\n\n⚠️ It will NOT file the return. Filing is your step on the site (review, then «Submit»).\n\nContinue?'))) return;
+    (P.i.n || P.r.n ? '' : '\n\n⚠️ ' + einvVjNil_()) + T('\n\n⚠️ لن يُقدَّم الإقرار. التقديم خطوتك أنت على الموقع (المراجعة، ثم «تقديم»).\n\nهل تريد المتابعة؟', '\n\n⚠️ It will NOT file the return. Filing is your step on the site (review, then «Submit»).\n\nContinue?'))) return;
   // (المدير بس) آخر دخول فشل بنفس البيانات ⇒ تأكيد تاني صريح قبل force
   var force = !!(P.j && P.j.locked && P.j.admin);
   if (force && !confirm(einvVjErr_('locked') + T('\n\nبصفتك مديراً — هل أنت متأكد من صحة بيانات الدخول وتريد إعادة المحاولة رغم ذلك؟', '\n\nYou are an admin — are you sure the login is correct and you want to try again anyway?'))) return;
   EIVJ.busy = true; einvVjDraw_();
-  var key = einvVjKey_(), a = key.split('|'), body = { rin: a[1], ym: a[0], csv_s: P.i.csv, csv_p: P.r.csv }; if (ov) { body.rin = ov.co; body.ym = ov.ym; if (ov.ver) body.ver = ov.ver; } if (force) body.force = true;
+  var key = einvVjKey_(), a = key.split('|'), body = { rin: a[1], ym: a[0], csv_s: P.i.csv, csv_p: P.r.csv }; if (ov) { body.rin = ov.co; body.ym = ov.ym; if (ov.ver) body.ver = ov.ver; if (ov.rt) body.rt = ov.rt; } if (force) body.force = true;
   einvRpc_('vat_job_req', { p: body }).then(function (r) {
     if (!r || !r.ok) { EIVJ.busy = false; einvVjDraw_(); _showPopup(T('تعذّر طلب المهمة: ', 'Could not request the job: ') + (ov && r && r.err === 'changed' ? tx9Moved_() : ov && r && r.err === 'filed' ? T('الإقرار مقدَّم بالفعل', 'The return is already filed') : r && (r.off ? einvVjErr_('off') : r.msg || einvVjErr_(r.err))) + (r && r.id ? ' #' + r.id : ''), 'error'); if (r && /^(busy|locked|limit|limit-all)$/.test(r.err)) einvVjLoad_(true); return; }
     einvVjEdge_({ job: r.id }, function (e) {
@@ -93754,11 +93755,14 @@ function tx9VSend_() {
   var k = tx9VK_(), a = k.split('|'), x = TX9.v[k], T = einvT_, E = einvE_; if (!x || !x.j || TX9.vg || !tx9VSync_() || (!tx9VNow_() && !tx9VWhy_())) return; TX9.vg = 1; txpVjDraw_();   // مفيش إرسال قبل ما المقارنة تخلص (أو تفشل صراحة)
   var end = function () { TX9.vg = 0; txpVjDraw_(); }; tx9VFull_(function (m) {   // الصفوف المحفوظة من القاعدة — مش من الشاشة
     var N = tx9VNow_(), cw = N ? '' : tx9VWhy_(), ch = tx9VCh_(m, N), g = m.figs || {}; if (!N && !cw) return; TX9.v[k] = { at: Date.now(), j: { ok: true, by: m.by, at: m.at, n_s: m.n_s, n_p: m.n_p, ver: m.ver, figs: g } };
-    var sm = null, sx = '', d9; if (tx9VSumOn_()) { try { sm = tx9VSum_(m.csv_s, m.csv_p); if ([[sm.C.vat, g.out], [sm.C.inp, g.inp], [sm.C.ST.n, m.n_s], [sm.C.PT.n, m.n_p]].some(function (z) { return Math.abs(Number(z[0]) - (Number(z[1]) || 0)) > 0.5; })) sx = '<div class="tx9-w bd" id="tx9SumX"><b>⛔ ' + T('أرقام الملخص لا تطابق الأرقام المحفوظة — لا ترسل، وحدّث المسودة أولاً', 'The summary does not match the saved figures — do not send; update the draft first') + '</b></div>'; } catch (eS) { sm = null; } }
+    var sm = null, sx = '', d9, rt = ''; if (tx9VSumOn_()) { try { sm = tx9VSum_(m.csv_s, m.csv_p); if ([[sm.C.vat, g.out], [sm.C.inp, g.inp], [sm.C.ST.n, m.n_s], [sm.C.PT.n, m.n_p]].some(function (z) { return Math.abs(Number(z[0]) - (Number(z[1]) || 0)) > 0.5; })) sx = '<div class="tx9-w bd" id="tx9SumX"><b>⛔ ' + T('أرقام الملخص لا تطابق الأرقام المحفوظة — لا ترسل، وحدّث المسودة أولاً', 'The summary does not match the saved figures — do not send; update the draft first') + '</b></div>'; } catch (eS) { sm = null; } }
     d9 = tx9Dlg_(T('إرسال إقرار القيمة المضافة إلى الموقع كمسودة', 'Send the VAT return as a draft'), (sm ? tx9Kv_([[T('الشركة', 'Company'), tx8CoNm_()], [T('الشهر', 'Month'), tx9My_(a[1])]]) + sm.html + sx : tx9Kv_([[T('الشركة', 'Company'), tx8CoNm_()], [T('الشهر', 'Month'), tx9My_(a[1])]].concat(TX9_VF_.map(function (f) { return [T(f[1], f[2]), txpN_(g[f[0]])]; }), [[T('صفوف المبيعات', 'Sales rows'), m.n_s], [T('صفوف المشتريات', 'Purchase rows'), m.n_p]]))) +
       '<p>' + T('المسودة المحفوظة في ', 'Draft saved ') + '<span dir="ltr">' + E(tx9At_(m.at)) + '</span> ' + T('بواسطة ', 'by ') + '<bdi>' + E(m.by || '—') + '</bdi></p>' + (ch ? '<div class="tx9-w"><b>⚠ ' + T('تغيّرت الفواتير بعد الحفظ — سيُرسل المحفوظ وليس الأرقام الحالية', 'Invoices changed since — the saved rows are sent, not the current ones') + '</b>' + tx9VCmp_(m, N) + '</div>' : '') + (cw ? '<div class="tx9-w"><b>⚠ ' + T('تعذّرت مقارنة المسودة المحفوظة بالفواتير الحالية', 'The saved draft could not be compared with the current invoices') + '</b><div>' + E(cw) + '</div><div>' + T('قد تكون الفواتير تغيّرت بعد الحفظ دون أن يظهر ذلك هنا.', 'The invoices may have changed since saving.') + '</div></div>' : '') +
       '<p><b>' + T('إن وُجدت مسودة لهذا الشهر على الموقع فستُمسح صفوف المبيعات والمشتريات التي فيها وتُستبدل بهذه الصفوف.', 'If the site already has a draft for this month, its sales and purchase rows are deleted and replaced by these rows.') + '</b></p><p>' + T('سيدخل البرنامج إلى الموقع بحساب الشركة، ويرفع المشتريات ثم المبيعات، ويكتب بيانات الموقِّع المحفوظة، ويضغط «التحقق»، ثم يحفظ مسودة. لن يُوقَّع الإقرار ولن يُقدَّم.', 'It logs in, uploads both files, validates and saves a draft. It never signs or files.') + '</p>',
-      T('إرسال كمسودة', 'Send as a draft'), function () { var c = TX9.v[k]; if (tx9VK_() !== k || TXP.tab !== 'ret' || !tx9VSync_() || !c || !c.j || c.j.ver !== m.ver || c.j.at !== m.at) return _showPopup(tx9Moved_(), 'error'); TXP.inRet = true; try { einvVjGo_({ co: a[0], ym: a[1], ver: m.ver, i: { csv: m.csv_s, n: m.n_s, err: Number(g.es) || 0 }, r: { csv: m.csv_p, n: m.n_p, err: Number(g.ep) || 0 } }); } finally { TXP.inRet = false; } });
+      T('إرسال كمسودة', 'Send as a draft'), function () { var c = TX9.v[k]; if (tx9VK_() !== k || TXP.tab !== 'ret' || !tx9VSync_() || !c || !c.j || c.j.ver !== m.ver || c.j.at !== m.at) return _showPopup(tx9Moved_(), 'error'); TXP.inRet = true; try { einvVjGo_({ co: a[0], ym: a[1], ver: m.ver, rt: rt, i: { csv: m.csv_s, n: m.n_s, err: Number(g.es) || 0 }, r: { csv: m.csv_p, n: m.n_p, err: Number(g.ep) || 0 } }); } finally { TXP.inRet = false; } });
+    if (!m.n_s && !m.n_p) { var nl = document.createElement('div'); nl.className = 'tx9-w'; nl.id = 'tx9Nil'; nl.textContent = '⚠ ' + einvVjNil_();
+      var vj = EIVJ.d[einvVjKey_()]; if (vj && vj.j && vj.j.rt_ok) { rt = 'Z'; var rb = document.createElement('div'); rb.id = 'tx9Rt'; rb.className = 'mt-2'; rb.innerHTML = '<b>' + T('نوع الإقرار', 'Return type') + '</b>' + [['Z', T('صفري', 'Nil return')], ['A', T('قيمة مضافة (بمبيعات ومشتريات صفر)', 'VAT return (zero sales and purchases)')]].map(function (o) { return '<label class="d-block mt-1"><input type="radio" name="tx9Rt" value="' + o[0] + '"' + (o[0] === 'Z' ? ' checked' : '') + '> ' + o[1] + '</label>'; }).join(''); rb.onchange = function (e) { rt = e.target.value; }; nl.appendChild(rb); }   // (947) القاعدة بتعلن إنها بتحفظ النوع
+      d9.querySelector('#tx9Yes').parentNode.before(nl); }
     if (sx) d9.querySelector('#tx9Yes').disabled = true;
   }).then(end, end);
 }

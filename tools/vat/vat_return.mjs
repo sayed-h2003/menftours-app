@@ -784,6 +784,9 @@ async function upload(k, alt) {   // k: 'p' (المشتريات) | 's' (المب
   if (!U.tab) throw new Stop('no_tab', k);
   await waitFor(async () => !(await busyUi()) && (await sheetRows(k)) !== null, 3000);   // (962) بدل النوم 0.8 ث: جدول التبويب اتربط بموديله
   await clearSheet(k, U);
+  if (!U.rows) {   // (V5.021) إقرار صفري أو شيت من غير فواتير: التبويب اتفتح (شرط الموقع) والجدول فاضي ⇒ ما بنرفعش ملف فاضي
+    U.model_n = await stableN(k, 8000); if (U.model_n) throw new Stop('count_mismatch', k + ':' + U.model_n + '/0'); U.skip = 1; step('upload_' + k, true, { n: 0, m: U.model_n }); return;
+  }
   const before = (await sheetN(k)) || 0;
   U.btn = await clickText('up_' + k, /^(تحميل|Upload|استيراد|Import)$/i, { wait: 10000 });
   if (!U.btn) throw new Stop('no_upload_btn', k);
@@ -817,7 +820,8 @@ async function upload(k, alt) {   // k: 'p' (المشتريات) | 's' (المب
 async function fillSigner(sig) {
   curPage = 'signer'; const S = R.sig = { on: !!sig, set: [], miss: [] };
   const rows = ((R.upload.p && R.upload.p.rows) || 0) + ((R.upload.s && R.upload.s.rows) || 0);
-  const L = [['A_258_TAXP_AME2', 'k', rows > 0 ? 'A' : 'Z', 1]];
+  const RT = !rows && JOBD.opts && /^[AZ]$/.test(String(JOBD.opts.rt || '')) ? JOBD.opts.rt : '';   // (V5.021 · 947) شهر من غير فواتير: النوع اللي المستخدم اختاره (صفري Z / قيمة مضافة A) بيغلب اللي في المسودة
+  const L = [['A_258_TAXP_AME2', 'k', RT || (rows > 0 ? 'A' : 'Z'), RT ? 0 : 1]];
   if (sig) {
     L.push(['A_148_SIG_REP', 'k', String(sig.rep || '')], ['A_150_SIG_NAM', 'v', String(sig.nm || '')], ['A_152_SIG_TYPE', 'k', String(sig.idt || '')],
       [sig.idt === '2' ? 'A_156_SIG_PID' : 'A_154_SIG_NID', 'v', String(sig.id || '')]);
@@ -838,7 +842,7 @@ async function fillSigner(sig) {
       } catch (e) { return 'err'; }
     }, [f, kind, val, !!keep]).catch(() => 'err');
     if (r === 'ok' || /^kept/.test(r)) S.set.push(f); else S.miss.push(f + ':' + r);
-    if (keep) S.type = /^kept:/.test(r) ? r.slice(5, 7) : r === 'ok' ? val : '';
+    if (f === 'A_258_TAXP_AME2') S.type = /^kept:/.test(r) ? r.slice(5, 7) : r === 'ok' ? val : '';
     await sleep(300 * MS);
   }
   step('signer', !S.miss.length, { n: S.set.length });
@@ -1222,7 +1226,7 @@ async function vatSubOpen() {   // الشيتين بيتقروا من جدول �
   subDraft(); const F = SUBJ.figs || {}, T = SUBJ.stats = {};
   for (const k of ['p', 's']) { const want = F[k] && F[k].rows; if (typeof want !== 'number') throw new Stop('submit_diff', k + '.rows');
     if (!(await clickText('tab_' + k, k === 'p' ? /^(?:\S+\s)?(المشتريات|Purchases?)(?:\s\S+)?$/i : /^(?:\S+\s)?(المبيعات|Sales)(?:\s\S+)?$/i, { sel: '[role="tab"], .sapMITBFilter, .sapMITBItem, button, a', wait: 15000 }))) throw new Stop('no_tab', k);
-    await waitFor(async () => (await sheetN(k)) === want, 15000); await stableN(k, 6000); const rows = await sheetRows(k); if (!rows) throw new Stop('submit_diff', k + '.model');
+    await waitFor(async () => (await sheetN(k)) === want, 15000); await stableN(k, 6000); const rows = (await sheetRows(k)) || (want === 0 ? [] : null); if (!rows) throw new Stop('submit_diff', k + '.model');
     for (const o of rows) for (const f of ['CUST_NAME', 'CUST_REG_NO', 'CUST_FILE_NO', 'ADDRESS', 'ID', 'PHONE']) addSecret(o[f], 5);   // بيانات العملاء/الموردين ⇒ ما تظهرش في الرسايل ولا التقرير
     T[k] = sheetStat(rows); R.upload[k] = { rows: want, model_n: rows.length }; }
   step('sub_open', true, { n: T.s.rows + T.p.rows });

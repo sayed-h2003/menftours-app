@@ -293,6 +293,13 @@ async function scenario(name, opts, check) {
     ok(rep.site.main.A_154_SIG_NID && rep.site.main.A_154_SIG_NID.filled === true && rep.site.main.A_150_SIG_NAM.filled === true, 'الهوية والاسم «filled» بس');
     ok(![SIGV.id, SIGV.nm].some((v) => JSON.stringify(f).includes(v)), 'ولا قيمة من بيانات الموقّع في التقرير'); ok(/بيانات الموقّع اتكتبت/.test(f.p_sum), 'الملخص');
   });
+  // (V5.021) إقرار صفري: الملفين عناوين بس
+  const HD = (t) => t.split('\r\n').slice(0, 2).join('\r\n') + '\r\n', NIL = { csv_s: HD(CSV_S), csv_p: HD(CSV_P) }, Z0 = { rows: 0, inv: 0, net: 0, tax: 0 };
+  await scenario('nil: no sales and no purchases ⇒ type Z, nothing uploaded, DRAFT saved', { mode: 'sig', sig: SIGV, ...NIL }, ({ st, rep, f }) => { ok(f.p_st === 'done' && rep.save.st === 'DRAFT' && rep.sig.type === 'Z' && rep.upload.s.skip === 1 && rep.upload.p.skip === 1 && rep.cmp.s.ok && rep.cmp.p.ok, f.p_stop + ' ' + JSON.stringify([rep.stop, rep.sig, rep.upload, rep.cmp])); ok(!st.subs, 'ولا تقديم'); });
+  for (const rt of ['A', 'Z']) await scenario('nil type ' + rt + ': chosen by the user ⇒ written as is, DRAFT saved', { mode: 'sig', sig: SIGV, ...NIL, rt }, ({ st, rep, f }) => ok(f.p_st === 'done' && rep.save.st === 'DRAFT' && rep.sig.type === rt && !st.subs, f.p_stop + ' ' + JSON.stringify(rep.sig)));
+  await scenario('nil type with rows: the choice is ignored ⇒ A', { mode: 'sig', sig: SIGV, rt: 'Z' }, ({ rep, f }) => ok(f.p_st === 'done' && rep.sig.type === 'A', JSON.stringify(rep.sig)));
+  await scenario('nil one side: sales only ⇒ purchases skipped, type A', { mode: 'sig', sig: SIGV, csv_p: NIL.csv_p }, ({ rep, f }) => ok(f.p_st === 'done' && rep.sig.type === 'A' && rep.upload.p.skip === 1 && rep.upload.s.rows > 0 && rep.cmp.p.ok && rep.cmp.s.ok, f.p_stop + ' ' + JSON.stringify([rep.stop, rep.upload])));
+  await scenario('nil submit: the empty draft is reopened, zero rows both sides ⇒ stops BEFORE «تقديم» like any return', { mode: 'vatsub_ok', ...NIL, vatsubmit: VS({ figs: { ...VF, s: Z0, p: Z0 } }) }, ({ st, rep, f }) => { const bad = ((rep.submit || {}).cmp || []).filter((z) => !z.ok && /^[sp]\./.test(z.k)); ok(!bad.length && rep.upload.s && rep.upload.s.model_n === 0 && !st.subs, f.p_stop + ' ' + JSON.stringify([rep.stop, bad])); });
   await scenario('sig0: من غير بيانات موقّع ⇒ نوع الإقرار بس', { mode: 'sig' }, ({ rep, f }) => {
     ok(f.p_st === 'done' && rep.sig.on === false && rep.sig.set.join() === 'A_258_TAXP_AME2' && rep.msgs.filter((m) => /SIG_|SIG$/.test(m.f)).length === 4, 'أربع رسايل فضلت والمسودة اتحفظت'); ok(/مش متسجلة/.test(f.p_sum), 'الملخص بيقول');
   });
