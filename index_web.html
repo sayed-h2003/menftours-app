@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V5.026  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V5.027  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -13626,6 +13626,7 @@ function _sideGroupsSync_() {
     });
     h += '<div class="mb-lb">طريقة العرض على هذا الجهاز</div><div class="mb-sg" role="group" aria-label="طريقة العرض"><button type="button" aria-pressed="true">Smart Mobile <span class="mob-bt">تجريبي</span></button><button type="button" data-mbui="classic" aria-pressed="false">التصميم الحالي</button></div>' +
       '<p class="mb-note">يُحفظ التغيير على هذا الجهاز فقط، ويمكن الرجوع من قائمة المستخدم في التصميم الحالي.</p>';
+    if (typeof mfzBarHtml_ === 'function' && mfzOn_()) h += '<div class="mb-lb">🔎 حجم العرض</div>' + mfzBarHtml_() + '<p class="mb-note">صغّر العرض لترى مساحة أكبر من الشاشة. تبقى الأزرار الأساسية بحجمها المعتاد.</p>';
     var acc = '';
     if (typeof ntfSet_ === 'function' && ntfOn_()) acc += '<button type="button" class="mb-row" data-mbact="ntf"><i class="fas fa-bell"></i><span class="t">إعدادات التنبيهات</span></button>';
     if (typeof showChangeMyPasswordModal === 'function') acc += '<button type="button" class="mb-row" data-mbact="pw"><i class="fas fa-key"></i><span class="t">تغيير كلمة المرور</span></button>';
@@ -17007,7 +17008,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "5.026";
+var CLIENT_APP_VERSION = "5.027";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -54824,6 +54825,46 @@ function toggleExtraMovements(){
   }
 })();
 
+
+/* 🔎 (V5.027 · mfz) حجم العرض على الموبايل — طلب المالك 1/1/2027: «الشاشات بتتعرض غير كاملة ولا تسمح بتصغير الخط».
+   التصغير = توسيع مساحة الصفحة (viewport width = عرض الجهاز ÷ النسبة) ⇒ المتصفح بيصغّر كل الصفحة بنفس النسبة (نوافذ/قوايم/جداول) من غير أي تغيير في الحسابات.
+   الأزرار الأساسية (الزرار العائم «حجز جديد/رحلة جديدة…» وشريط الأقسام تحت) بتفضل بحجمها العادي (zoom معكوس).
+   يُحفظ على الجهاز (mfz_z). تطبيق الموبايل الأقدم من 0.1.17 ما بيسمحش ⇒ رسالة واضحة والرجوع لـ100%. الإيقاف: localStorage.v5027_off_mfz='1'. */
+var MFZ_STEPS_ = [1, 0.9, 0.8, 0.7, 0.6];
+function mfzOn_() { try { if (localStorage.getItem('v5027_off_mfz') === '1') return false; return window.matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) <= 820; } catch (e) { return false; } }
+function mfzGet_() { try { var z = parseFloat(localStorage.getItem('mfz_z')); return MFZ_STEPS_.indexOf(z) >= 0 ? z : 1; } catch (e) { return 1; } }
+function mfzApply_(z, chk) {
+  if (!mfzOn_()) z = 1;
+  var m = document.querySelector('meta[name="viewport"]'); if (!m) { m = document.createElement('meta'); m.name = 'viewport'; document.head.insertBefore(m, document.head.firstChild); }
+  var want = z === 1 ? 'width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes' : 'width=' + Math.round(screen.width / z) + ', maximum-scale=5.0, user-scalable=yes';
+  if (m.content !== want) m.content = want;
+  var R = document.documentElement; R.classList.toggle('mfz', z !== 1); R.style.setProperty('--mfz-inv', String(Math.round(1000 / z) / 1000));
+  if (!document.getElementById('mfzCss')) { var st = document.createElement('style'); st.id = 'mfzCss';
+    st.textContent = 'html.mfz #mobFab,html.mfz #mobBnav,html.mfz .mfz-keep{zoom:var(--mfz-inv)}html.mfz body.mob-beta.mob-in{padding-bottom:calc((76px + env(safe-area-inset-bottom))*var(--mfz-inv))}' +
+      '.mfz-bar{display:flex;align-items:center;gap:6px}.mfz-bar button{flex:1;min-height:44px;border:1px solid #cbd5e1;background:#fff;border-radius:10px;font-weight:800;font-size:17px;color:#0f172a;font-family:inherit}.mfz-bar button:disabled{opacity:.4}.mfz-bar output{flex:1;text-align:center;font-weight:800;font-size:15px}';
+    document.head.appendChild(st); }
+  if (chk && z !== 1) setTimeout(function () {   // المتصفح/التطبيق ما نفّذش ⇒ نرجع ونقول السبب
+    if (mfzGet_() !== z || window.innerWidth >= Math.round(screen.width / z) * 0.95) return;
+    try { localStorage.setItem('mfz_z', '1'); } catch (e) {} mfzApply_(1); mfzPaint_();
+    var t = 'تصغير العرض يحتاج تحديث تطبيق الموبايل إلى الإصدار 0.1.17 أو أحدث'; if (window.MOB && MOB.toast) MOB.toast(t); else if (typeof _showPopup === 'function') _showPopup(t, 'warning');
+  }, 700);
+}
+function mfzSet_(d) {
+  var i = MFZ_STEPS_.indexOf(mfzGet_()) + d; if (i < 0 || i >= MFZ_STEPS_.length) return;
+  try { localStorage.setItem('mfz_z', String(MFZ_STEPS_[i])); } catch (e) {} mfzApply_(MFZ_STEPS_[i], true); mfzPaint_();
+}
+function mfzPaint_() { var z = mfzGet_(), i = MFZ_STEPS_.indexOf(z); document.querySelectorAll('.mfz-bar').forEach(function (b) { b.querySelector('output').textContent = Math.round(z * 100) + '%'; b.querySelector('[data-mfz="-1"]').disabled = i >= MFZ_STEPS_.length - 1; b.querySelector('[data-mfz="1"]').disabled = i <= 0; }); }
+function mfzBarHtml_() { return mfzOn_() ? '<div class="mfz-bar" role="group" aria-label="حجم العرض"><button type="button" data-mfz="-1" aria-label="تصغير">A−</button><output>' + Math.round(mfzGet_() * 100) + '%</output><button type="button" data-mfz="1" aria-label="تكبير">A+</button></div>' : ''; }
+(function () {
+  document.addEventListener('click', function (e) { var b = e.target.closest && e.target.closest('.mfz-bar [data-mfz]'); if (!b) return; e.preventDefault(); e.stopPropagation(); mfzSet_(-(+b.dataset.mfz)); }, true);
+  var go = function () { mfzApply_(mfzGet_(), true); mfzPaint_(); };
+  go(); window.addEventListener('orientationchange', function () { setTimeout(go, 300); });
+  var add = function () {   // التصميم الحالي: في قايمة المستخدم
+    var box = document.getElementById('userProfileBox'), ul = box && box.querySelector('ul.dropdown-menu'); if (!ul || !mfzOn_() || document.getElementById('mfzLi')) return;
+    var li = document.createElement('li'); li.id = 'mfzLi'; li.innerHTML = '<div class="px-3 py-1"><div class="small fw-bold mb-1">🔎 حجم العرض</div>' + mfzBarHtml_() + '</div><hr class="dropdown-divider">'; ul.insertBefore(li, ul.firstChild); mfzPaint_();
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', add); else add();
+})();
 
 /* ⚡ (V4.177) أُلغيت هنا "المزامنة التلقائية عند التنقل" نهائياً — كانت أثقل مصدر بطء بالبرنامج كله:
    كان يُربَط مستمع نقر بكل زر ورابط وعنصر قائمة بالصفحة، وأي نقرة في أي مكان تُطلق بعد 400ms نداء
