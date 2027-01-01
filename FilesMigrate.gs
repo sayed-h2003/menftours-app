@@ -277,6 +277,32 @@ function _fm900LockDir_(pid) {
   if (!root) { root = DriveApp.createFolder('Smart Manager — مرفقات مقفولة'); P.setProperty('V5029_LOCK_DIR', root.getId()); }
   var it = root.getFoldersByName(pid); return (FM900_LD_[pid] = it.hasNext() ? it.next() : root.createFolder(pid));
 }
+/* (V5.030) حذف إذن «أي حد معاه الرابط» من Drive API مباشرة، وبيرجّع سبب الرفض بكود جوجل (من غير أسماء ولا إيميلات) */
+function _fm900Api_(id) {
+  var H = { headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true }, U = 'https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(id), why = [];
+  var rsn = function (r) { try { return String(JSON.parse(r.getContentText()).error.errors[0].reason || ''); } catch (e) { return ''; } };
+  var r = UrlFetchApp.fetch(U + '?supportsAllDrives=true&fields=ownedByMe,permissions(id,type)', H);
+  if (r.getResponseCode() !== 200) return 'api ' + r.getResponseCode() + ' ' + rsn(r);
+  var j = JSON.parse(r.getContentText()), L = (j.permissions || []).filter(function (p) { return p.type === 'anyone'; });
+  if (j.ownedByMe === false) why.push('الملف ملك حساب جوجل تاني');
+  if (!L.length) why.push('مفيش إذن عام على الملف نفسه');
+  L.forEach(function (p) {
+    var d = UrlFetchApp.fetch(U + '/permissions/' + encodeURIComponent(p.id) + '?supportsAllDrives=true', { method: 'delete', headers: H.headers, muteHttpExceptions: true });
+    if (d.getResponseCode() >= 300) why.push('api ' + d.getResponseCode() + ' ' + rsn(d));
+  });
+  return why.join(' · ');
+}
+/* (V5.030) قفل ملف واحد: كل خطوة لوحدها — رفض خطوة ما بيوقفش اللي بعدها. بيرجّع '' لو اتقفل فعلاً، وإلا أسباب الرفض */
+function _fm900Lock1_(f, id, par, chk) {
+  var why = [], go = function (nm, fn) { try { var x = fn(); if (x) why.push(nm + ': ' + x); } catch (e) { why.push(nm + ': ' + String((e && e.message) || e).slice(0, 90)); } };
+  var priv = function () { if (String(f.getSharingAccess()) !== 'PRIVATE') f.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.EDIT); };
+  go('المشاركة', priv); if (!why.length && chk(id, false)) return '';
+  go('إذن الرابط', function () { return _fm900Api_(id); }); if (!_fm900Open_(id)) return '';
+  var w0 = why.length; go('النقل لمجلد خاص', function () { var p = par(f), g = p ? par(p) : null, rid = PropertiesService.getScriptProperties().getProperty('V5029_LOCK_DIR'); if (rid && g && g.getId() === rid) return '';   // في مجلد القفل بالفعل
+    f.moveTo(_fm900LockDir_(p ? p.getId() : 'root')); });
+  if (why.length === w0) { go('المشاركة بعد النقل', priv); if (why.length > w0) go('إذن الرابط بعد النقل', function () { return _fm900Api_(id); }); }
+  return chk(id, false) ? '' : (why.join(' | ') || 'فضل مفتوح من غير سبب معروف');
+}
 function _fm900Share_(pub, after) {
   var t0 = Date.now(), n = { done: 0, same: 0, gone: 0, open: 0 }, st = _fm900_({ op: 'stat' }), rid = PropertiesService.getScriptProperties().getProperty('V5029_LOCK_DIR');
   if (!pub && Object.keys(st.files || {}).some(function (k) { return +st.files[k].copied > 0; })) throw new Error('لسه فيه روابط ما اتحوّلتش — اضغط «بدء النقل» الأول');
@@ -289,15 +315,13 @@ function _fm900Share_(pub, after) {
     for (var i = 0; i < L.length; i++) {
       if (Date.now() - t0 > FM900_MS_) return { ok: true, state: 'more', after: after, share: n, st: st };
       var id = L[i].drive_id;
-      try {
-        var f = DriveApp.getFileById(id);
+      var f; try { f = DriveApp.getFileById(id); } catch (e) { if (!_fm900Gone_(e)) throw e; n.gone++; after = id; continue; }   // (V5.030) رفض المشاركة ما يتحسبش «غير موجود»
+      {
         if (!pub) {
           if (!_fm900Open_(id)) n.same++;
           else {
-            var ok = false;
-            if (String(f.getSharingAccess()) !== 'PRIVATE') { f.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.EDIT); ok = chk(id, false); }
-            if (!ok) { var p = par(f); f.moveTo(_fm900LockDir_(p ? p.getId() : 'root')); ok = chk(id, false); }   // مفتوح بالوراثة من المجلد
-            if (ok) n.done++; else n.open++;
+            var why = _fm900Lock1_(f, id, par, chk);
+            if (!why) n.done++; else { n.open++; n.why = n.why || why.slice(0, 400); if (n.open >= 3 && !n.done && !n.same) return { ok: true, state: 'done', share: n, st: st }; }   // أول 3 اترفضوا ⇒ نقف ونقول السبب
           }
         } else {
           var q = par(f), g = q ? par(q) : null;
@@ -305,7 +329,7 @@ function _fm900Share_(pub, after) {
           if (_fm900Open_(id)) n.same++;
           else { f.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); if (chk(id, true)) n.done++; else n.open++; }
         }
-      } catch (e) { if (!_fm900Gone_(e)) throw e; n.gone++; }
+      }
       after = id;
     }
   }

@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V5.029  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V5.030  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -17008,7 +17008,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "5.029";
+var CLIENT_APP_VERSION = "5.030";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -37949,7 +37949,7 @@ function _drvMvLoop_(op, label) {
     if (DRVMV_.stop) return Promise.resolve('stop');
     if (++n > 80) return Promise.reject(new Error('توقف النقل: عدد المحاولات كبير. اضغط «بدء النقل» للمتابعة.'));
     return _drvMvCall_(op, aft).then(function (r) {
-      fails = 0; var k = _drvMvPaint_(r.st); aft = r.after || ''; if (r.share) { Object.keys(sh).forEach(function (x) { sh[x] += +r.share[x] || 0; }); k.share = sh; } if (!DRVMV_.stop) _drvMvOut_('primary', '⏳ ' + label + '…\n' + _drvMvSum_(k));
+      fails = 0; var k = _drvMvPaint_(r.st); aft = r.after || ''; if (r.share) { Object.keys(sh).forEach(function (x) { sh[x] += +r.share[x] || 0; }); if (r.share.why) sh.why = sh.why || r.share.why; k.share = sh; } if (!DRVMV_.stop) _drvMvOut_('primary', '⏳ ' + label + '…\n' + _drvMvSum_(k));
       if (r.state === 'more') return step();
       if (r.state === 'busy') return ++softs > 5 ? Promise.reject(new Error(r.msg)) : wait(20000).then(step);
       if (r.state === 'done') return r.soft && ++softs <= 3 ? wait(10000).then(step) : k;
@@ -37980,7 +37980,7 @@ function drvMvLock_() {
   DRVMV_.stop = false; _drvMvBusy_(true);
   return _drvMvLoop_('lock', 'جارٍ إغلاق الروابط').then(function (k) {
     if (k === 'stop') return _drvMvOut_('dark', '⏸️ توقف الإغلاق قبل أن يكتمل. اضغط الزر مرة أخرى للمتابعة.');
-    if (k.share.open) return _drvMvOut_('warning', '⚠️ ' + k.share.open + ' ملف ما زال مفتوحاً على Drive. اضغط الزر مرة أخرى بعد دقيقة. (أُغلق: ' + k.share.done + ' · مغلق من قبل: ' + k.share.same + ')');
+    if (k.share.open) return _drvMvOut_('warning', '⚠️ ' + k.share.open + ' ملف ما زال مفتوحاً على Drive. اضغط الزر مرة أخرى بعد دقيقة. (أُغلق: ' + k.share.done + ' · مغلق من قبل: ' + k.share.same + ')' + (k.share.why ? '\nسبب الرفض من Drive: ' + k.share.why : ''));
     _drvMvOut_('success', '🔒 أُغلقت الروابط بعد التأكد من كل رابط: ' + k.share.done + ' ملف · مغلق من قبل: ' + k.share.same + ' · غير موجود على Drive: ' + k.share.gone);
   }).catch(function (e) { _drvMvOut_('danger', '❌ ' + e.message); }).then(function () { _drvMvBusy_(false); });
 }
