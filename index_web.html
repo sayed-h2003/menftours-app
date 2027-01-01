@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V5.025  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V5.026  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -3949,10 +3949,20 @@ input[type="date"]:not(:focus):not(:valid) {
                 <button type="button" class="btn btn-outline-danger btn-sm d-none" id="drvMvStop" onclick="drvMvStop_()">⏸️ إيقاف مؤقت</button>
                 <button type="button" class="btn btn-outline-primary btn-sm" id="drvMvStat" onclick="drvMvStat_()">🔎 فحص العدد</button>
                 <button type="button" class="btn btn-outline-secondary btn-sm" id="drvMvMiss" onclick="drvMvMiss_()">📋 الملفات التي لم تُنقل</button>
+                <button type="button" class="btn btn-success btn-sm d-none" id="drvMvLock" onclick="drvMvLock_()">🔒 إغلاق روابط Drive المفتوحة</button>
                 <button type="button" class="btn btn-outline-warning btn-sm d-none" id="drvMvUndo" onclick="drvMvUndo_()">↩️ إرجاع الروابط القديمة</button>
               </div>
               <div class="progress mt-2 d-none" id="drvMvBar" style="height:14px;"><div class="progress-bar" role="progressbar" style="width:0%"></div></div>
               <div id="drvMvOut" class="mt-1 small" aria-live="polite"></div>
+            </div>
+          </div>
+          <div class="col-12" id="gt26Box">
+            <!-- (V5.026) مؤقّتات جوجل المتبقية — googleTimers في FilesMigrate.gs -->
+            <div class="border rounded-3 p-2" style="background:#fff7ed; border-color:#fdba74 !important;">
+              <div class="d-flex flex-wrap align-items-center gap-2 mb-1"><span class="fw-bold" style="font-size:13px;">⏰ مؤقتات جوجل المتبقية</span>
+                <button type="button" class="btn btn-outline-primary btn-sm" id="gt26Load" onclick="gt26Load_()">🔎 عرض الحالة</button></div>
+              <div class="text-muted small">مهام ما زالت تعمل على جوجل في مواعيد ثابتة. يمكن إيقاف كل مهمة أو إعادة تشغيلها في أي وقت.</div>
+              <div id="gt26List" class="mt-1"></div><div id="gt26Out" class="mt-1 small" aria-live="polite"></div>
             </div>
           </div>
           <div class="col-md-6 col-lg-4">
@@ -16997,7 +17007,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "5.025";
+var CLIENT_APP_VERSION = "5.026";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -37897,10 +37907,10 @@ function _backupRunNow(btn) { _backupCall_(btn, 'runBackupNow', [window.authToke
 /* 📦 (V5.025) نقل مرفقات Drive — كل نداء ≈45 ثانية ثم تكرار. إيقاف الشاشة: localStorage.v5025_off_drvmv='1' */
 var DRVMV_ = { run: false, stop: false, links: 0 };
 function _drvMvEl_(i) { return document.getElementById(i); }
-function _drvMvCall_(op) {
+function _drvMvCall_(op, after) {
   return new Promise(function (res, rej) {
     google.script.run.withSuccessHandler(function (r) { r && r.ok ? res(r) : rej(new Error((r && r.error) || 'رد غير متوقع')); })
-      .withFailureHandler(function (e) { rej(e instanceof Error ? e : new Error(String((e && e.message) || e))); }).driveMoveStep(window.authToken, op);
+      .withFailureHandler(function (e) { rej(e instanceof Error ? e : new Error(String((e && e.message) || e))); }).driveMoveStep(window.authToken, op, after || '');
   });
 }
 function _drvMvOut_(cls, t) { var o = _drvMvEl_('drvMvOut'); if (o) o.innerHTML = '<span class="text-' + cls + '">' + escapeHtml_(t).replace(/\n/g, '<br>') + '</span>'; }
@@ -37913,12 +37923,13 @@ function _drvMvPaint_(st) {
   var n = _drvMvNum_(st), b = _drvMvEl_('drvMvBadge'), bar = _drvMvEl_('drvMvBar'), tot = n.moved + n.skip + n.left, done = n.moved + n.skip;
   if (b) { var fin = !n.left && !n.copied; b.className = 'badge ' + (fin ? 'bg-success' : 'bg-warning text-dark'); b.textContent = fin ? 'اكتمل النقل' : n.left ? 'متبقي ' + n.left + ' ملف' : 'متبقي تحويل الروابط'; }
   if (bar) { bar.classList.remove('d-none'); var p = tot ? Math.round(done * 100 / tot) : 100; bar.firstElementChild.style.width = p + '%'; bar.firstElementChild.textContent = p + '%'; }
-  DRVMV_.links = n.links; return n;
+  DRVMV_.links = n.links; DRVMV_.fin = !n.left && !n.copied; return n;
 }
 function _drvMvBusy_(on) {
-  DRVMV_.run = on; ['drvMvGo', 'drvMvStat', 'drvMvMiss', 'drvMvUndo'].forEach(function (i) { var e = _drvMvEl_(i); if (e) e.disabled = on; });
+  DRVMV_.run = on; ['drvMvGo', 'drvMvStat', 'drvMvMiss', 'drvMvUndo', 'drvMvLock'].forEach(function (i) { var e = _drvMvEl_(i); if (e) e.disabled = on; });
   var s = _drvMvEl_('drvMvStop'); if (s) { s.classList.toggle('d-none', !on); s.disabled = false; }
   var u = _drvMvEl_('drvMvUndo'); if (u) u.classList.toggle('d-none', on || !DRVMV_.links);
+  var l = _drvMvEl_('drvMvLock'); if (l) l.classList.toggle('d-none', on || !DRVMV_.links || !DRVMV_.fin);
 }
 function _drvMvSum_(n) { return 'نُقل: ' + n.moved + ' ملف (' + n.mb + ' م.ب) · غير موجود على Drive أو غير مدعوم: ' + n.skip + ' · متبقٍ: ' + n.left; }
 function drvMvStat_() {
@@ -37928,12 +37939,12 @@ function drvMvStat_() {
 function drvMvStop_() { DRVMV_.stop = true; var s = _drvMvEl_('drvMvStop'); if (s) s.disabled = true; _drvMvOut_('muted', '⏸️ سيتوقف النقل بعد الخطوة الحالية (أقل من دقيقة)…'); }
 // خطوة واحدة متكررة لحد ما تخلص. انقطاع/انشغال ⇒ إعادة بعد شوية (النسخ والتحويل بيستأنفوا من مكانهم)
 function _drvMvLoop_(op, label) {
-  var fails = 0, softs = 0, n = 0, wait = function (ms) { return new Promise(function (r) { setTimeout(r, window.__DRVMV_FAST ? 1 : ms); }); };
+  var fails = 0, softs = 0, n = 0, aft = '', sh = { done: 0, same: 0, gone: 0 }, wait = function (ms) { return new Promise(function (r) { setTimeout(r, window.__DRVMV_FAST ? 1 : ms); }); };
   var step = function () {
     if (DRVMV_.stop) return Promise.resolve('stop');
     if (++n > 80) return Promise.reject(new Error('توقف النقل: عدد المحاولات كبير. اضغط «بدء النقل» للمتابعة.'));
-    return _drvMvCall_(op).then(function (r) {
-      fails = 0; var k = _drvMvPaint_(r.st); if (!DRVMV_.stop) _drvMvOut_('primary', '⏳ ' + label + '…\n' + _drvMvSum_(k));
+    return _drvMvCall_(op, aft).then(function (r) {
+      fails = 0; var k = _drvMvPaint_(r.st); aft = r.after || ''; if (r.share) { Object.keys(sh).forEach(function (x) { sh[x] += +r.share[x] || 0; }); k.share = sh; } if (!DRVMV_.stop) _drvMvOut_('primary', '⏳ ' + label + '…\n' + _drvMvSum_(k));
       if (r.state === 'more') return step();
       if (r.state === 'busy') return ++softs > 5 ? Promise.reject(new Error(r.msg)) : wait(20000).then(step);
       if (r.state === 'done') return r.soft && ++softs <= 3 ? wait(10000).then(step) : k;
@@ -37956,8 +37967,42 @@ function drvMvStart_() {
 function drvMvUndo_() {
   if (DRVMV_.run || !confirm('ستعود الروابط إلى ملفات Drive القديمة، وتبقى النسخ في مخزن البرنامج. هل تريد المتابعة؟')) return Promise.resolve();
   DRVMV_.stop = false; _drvMvBusy_(true);
-  return _drvMvLoop_('undo', 'جارٍ إرجاع الروابط').then(function (k) { _drvMvOut_('dark', k === 'stop' ? '⏸️ توقف الإرجاع قبل أن يكتمل.' : '↩️ عادت الروابط القديمة.'); })
+  return _drvMvLoop_('unlock', 'جارٍ إعادة فتح ملفات Drive').then(function (z) { return z === 'stop' ? z : _drvMvLoop_('undo', 'جارٍ إرجاع الروابط'); }).then(function (k) { _drvMvOut_('dark', k === 'stop' ? '⏸️ توقف الإرجاع قبل أن يكتمل.' : '↩️ عادت الروابط القديمة.'); })
     .catch(function (e) { _drvMvOut_('danger', '❌ ' + e.message); }).then(function () { _drvMvBusy_(false); var b = _drvMvEl_('drvMvBadge'); if (b) { b.className = 'badge bg-secondary'; b.textContent = 'روابط Drive'; } });
+}
+function drvMvLock_() {
+  if (DRVMV_.run || !confirm('ستُغلق الروابط القديمة المفتوحة على Drive، فلا يفتحها إلا صاحب حساب Drive. المرفقات تبقى متاحة داخل البرنامج. هل تريد المتابعة؟')) return Promise.resolve();
+  DRVMV_.stop = false; _drvMvBusy_(true);
+  return _drvMvLoop_('lock', 'جارٍ إغلاق الروابط').then(function (k) {
+    if (k === 'stop') return _drvMvOut_('dark', '⏸️ توقف الإغلاق قبل أن يكتمل. اضغط الزر مرة أخرى للمتابعة.');
+    _drvMvOut_('success', '🔒 أُغلقت الروابط: ' + k.share.done + ' ملف · مغلق من قبل: ' + k.share.same + ' · غير موجود على Drive: ' + k.share.gone);
+  }).catch(function (e) { _drvMvOut_('danger', '❌ ' + e.message); }).then(function () { _drvMvBusy_(false); });
+}
+/* ⏰ (V5.026) مؤقّتات جوجل */
+var GT26N_ = [['dailyBackupTick', 'النسخة اليومية من ملف جوجل القديم', 'بيانات البرنامج لها نسخة يومية مستقلة، فلا يتأثر شيء بإيقافها.'],
+  ['glCustSheetCron', 'متابعة شيتات العهد', 'المزامنة الفعلية تعمل من خادم البرنامج. هذه المهمة احتياطية.'],
+  ['sendArrivalAlerts', 'البريد اليومي لتحركات الغد', 'القائمة نفسها تصل على تليجرام. إيقاف المهمة يوقف رسالة البريد.']];
+function _gt26Call_(op, name, btn) {
+  var out = document.getElementById('gt26Out'), bs = document.querySelectorAll('#gt26Box button'); bs.forEach(function (b) { b.disabled = true; }); out.innerHTML = '<span class="text-muted">⏳ جارٍ التنفيذ…</span>';
+  return new Promise(function (done) {
+    var end = function (h, l) { if (l) _gt26Paint_(l); document.querySelectorAll('#gt26Box button').forEach(function (b) { b.disabled = false; }); out.innerHTML = h; done(); };
+    google.script.run.withSuccessHandler(function (r) { r && r.ok && Array.isArray(r.list) ? end(op === 'list' ? '' : '<span class="text-success">✅ تم ' + (op === 'off' ? 'الإيقاف' : 'التشغيل') + '</span>', r.list) : end('<span class="text-danger">❌ رد غير متوقع</span>'); })
+      .withFailureHandler(function (e) { end('<span class="text-danger">❌ ' + escapeHtml_(String((e && e.message) || e)) + '</span>'); }).googleTimers(window.authToken, op, name || '');
+  });
+}
+function _gt26Paint_(l) {
+  var other = l.filter(function (f) { return !GT26N_.some(function (x) { return x[0] === f; }); });
+  document.getElementById('gt26List').innerHTML = GT26N_.map(function (x) {
+    var on = l.indexOf(x[0]) >= 0;
+    return '<div class="d-flex flex-wrap align-items-center gap-2 border-top py-1"><span class="badge ' + (on ? 'bg-warning text-dark' : 'bg-success') + '">' + (on ? 'تعمل' : 'متوقفة') + '</span><div class="flex-grow-1 small" style="min-width:200px;"><b>' + x[1] + '</b><br><span class="text-muted">' + x[2] + '</span></div>' +
+      '<button type="button" class="btn btn-sm ' + (on ? 'btn-outline-danger' : 'btn-outline-secondary') + '" data-gt="' + x[0] + '" onclick="gt26Set_(this.dataset.gt,' + (on ? '0' : '1') + ')">' + (on ? '🛑 إيقاف' : '▶️ تشغيل') + '</button></div>';
+  }).join('') + (other.length ? '<div class="small text-muted border-top pt-1">مهام أخرى: ' + escapeHtml_(other.join('، ')) + '</div>' : '');
+}
+function gt26Load_() { return _gt26Call_('list'); }
+function gt26Set_(name, on) {
+  var x = GT26N_.filter(function (y) { return y[0] === name; })[0]; if (!x) return Promise.resolve();
+  if (!confirm((on ? 'تشغيل «' : 'إيقاف «') + x[1] + '»؟\n' + x[2])) return Promise.resolve();
+  return _gt26Call_(on ? 'on' : 'off', name);
 }
 function drvMvMiss_() {
   if (DRVMV_.run) return Promise.resolve(); _drvMvOut_('muted', '⏳ جارٍ التحميل…');

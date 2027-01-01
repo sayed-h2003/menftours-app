@@ -8589,6 +8589,10 @@ function _glCsCronIdle_() {
 }
 function _glCsEnsureTrigger_() {
   if (typeof __EDGE !== 'undefined') return { every: 0 };   // (897) على edge مفيش مشغّلات (كانت بتوقّع العملية كلها)
+  if (PropertiesService.getScriptProperties().getProperty('V5026_OFF_CSTRIG') === '1') {   // (V5.026) المالك وقّفه من الشاشة ⇒ ما يتركّبش تاني لوحده
+    ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'glCustSheetCron') ScriptApp.deleteTrigger(t); });
+    return { every: 0, off: true };
+  }
   try { PropertiesService.getScriptProperties().deleteProperty('GL_CS_IDLE897'); } catch (e897) {}
   var set = _glSettings_(), minI = 0, connMin = 0, fileMin = 0, edgeOnly = 0, edgeAll = _glCsEdgeAll_();
   Object.keys(set).forEach(function (k) {

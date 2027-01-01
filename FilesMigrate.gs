@@ -246,16 +246,65 @@ function filesDrive900Status() { _fm900Own_(); var s = JSON.stringify(_fm900_({ 
 function filesDrive900Skipped() { _fm900Own_(); var s = _fm900_({ op: 'skipped' }).map(function (x) { return x.tbl + ' · ' + x.ref + ' · ' + x.err; }).join('\n') || 'مفيش'; Logger.log(s); return s; }
 /* 📦 (V5.025) زرار «نقل مرفقات جوجل درايف» في إعدادات النظام: خطوة ≈45 ثانية في كل نداء، والواجهة بتكرر لحد ما next تبقى فاضية.
    بيشتغل على Apps Script بس (Drive ما بيتقريش من edge) وبصلاحية المدير. op: stat · copy · link · undo · stop · go · skipped. ولا سطر بيحذف من Drive. */
-function driveMoveStep(authToken, op) {
+function driveMoveStep(authToken, op, after) {
   requireAdminPermission_(authToken);
   if (typeof __EDGE !== 'undefined') throw new Error('GAS_EDGE_UNSUPPORTED DriveApp');
-  op = String(op || 'stat'); if (!/^(stat|copy|link|undo|stop|go|skipped)$/.test(op)) throw new Error('أمر غير معروف');
+  op = String(op || 'stat'); if (!/^(stat|copy|link|undo|stop|go|skipped|lock|unlock)$/.test(op)) throw new Error('أمر غير معروف');
   _FM900_WEB_ = true; FM900_MS_ = 45000;
   try {
+    if (op === 'lock' || op === 'unlock') return _fm900Share_(op === 'unlock', String(after || ''));
     if (op === 'skipped') return { ok: true, list: _fm900_({ op: 'skipped' }) };
     if (op === 'stop' || op === 'go') { _fm900_({ op: op }); return { ok: true, st: _fm900_({ op: 'stat' }) }; }
     var msg = op === 'copy' ? filesDrive900Copy() : op === 'link' ? filesDrive900Link() : op === 'undo' ? filesDrive900Undo() : '';
     var soft = +((/خطأ مؤقت \(هيتعاد\): (\d+)/.exec(msg) || [])[1] || 0);
     return { ok: true, msg: msg, soft: soft, state: !msg ? '' : /^⏳/.test(msg) ? 'more' : /^(✅|↩️)/.test(msg) ? 'done' : /^🔁/.test(msg) ? 'busy' : 'halt', st: _fm900_({ op: 'stat' }) };
   } finally { _FM900_WEB_ = false; }
+}
+/* 🔒 (V5.026) قفل «أي حد معاه الرابط» على أصول Drive اللي اتنقلت (أو فتحها تاني قبل الرجوع). الملف نفسه بيفضل مكانه عند صاحبه.
+   بيشتغل على المسجّل «اتنسخ واتأكد» بس، وبيرفض القفل لو لسه فيه أي رابط في البرنامج على Drive لملف منقول. */
+function _fm900Share_(pub, after) {
+  var t0 = Date.now(), n = { done: 0, same: 0, gone: 0 }, st = _fm900_({ op: 'stat' });
+  if (!pub && Object.keys(st.files || {}).some(function (k) { return +st.files[k].copied > 0; })) throw new Error('لسه فيه روابط ما اتحوّلتش — اضغط «بدء النقل» الأول');
+  for (;;) {
+    var r = _supaReq_('get', 'drv_mv_file?select=drive_id&state=eq.copied&drive_id=gt.' + encodeURIComponent(after) + '&order=drive_id.asc&limit=40');
+    if (r.code >= 300) throw new Error('drv_mv_file ' + r.code);
+    var L = JSON.parse(r.text); if (!L.length) return { ok: true, state: 'done', share: n, st: st };
+    for (var i = 0; i < L.length; i++) {
+      if (Date.now() - t0 > FM900_MS_) return { ok: true, state: 'more', after: after, share: n, st: st };
+      try {
+        var f = DriveApp.getFileById(L[i].drive_id), open = String(f.getSharingAccess()) !== 'PRIVATE';
+        if (open === pub) n.same++;
+        else {
+          if (pub) f.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); else f.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.EDIT);
+          if ((String(f.getSharingAccess()) !== 'PRIVATE') !== pub) throw new Error('الملف لسه على حالته القديمة');
+          n.done++;
+        }
+      } catch (e) { if (!_fm900Gone_(e)) throw e; n.gone++; }
+      after = L[i].drive_id;
+    }
+  }
+}
+/* ⏰ (V5.026) مؤقّتات جوجل المتبقية: عرض وإيقاف وتشغيل من إعدادات النظام بصلاحية المدير. التلاتة دول بس. */
+var GT26_ = { dailyBackupTick: 1, glCustSheetCron: 1, sendArrivalAlerts: 1 };
+function googleTimers(authToken, op, name) {
+  requireAdminPermission_(authToken);
+  if (typeof __EDGE !== 'undefined') throw new Error('GAS_EDGE_UNSUPPORTED ScriptApp');
+  op = String(op || 'list'); name = String(name || ''); var P = PropertiesService.getScriptProperties();
+  if (!/^(list|off|on)$/.test(op) || (op !== 'list' && GT26_[name] !== 1)) throw new Error('أمر غير معروف');
+  if (op === 'off') {
+    if (name === 'glCustSheetCron') {   // شيت تلقائي من غير موصل محتاج المؤقّت ده ⇒ نرفض بالاسم
+      var g = _supaReq_('post', 'rpc/_cs_gap899', {}); if (g.code >= 300) throw new Error('تعذّر التأكد من الشيتات — جرّب بعد شوية');
+      var gap = JSON.parse(g.text) || []; if (gap.length) throw new Error('الشيتات دي لسه معتمدة عليه: ' + gap.join('، '));
+      P.setProperty('V5026_OFF_CSTRIG', '1');
+    }
+    ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === name) ScriptApp.deleteTrigger(t); });
+    if (name === 'dailyBackupTick') { P.deleteProperty('DAILY_BACKUP_HOUR'); _svcLiveNote_({ bakTrig: false }); }
+    if (name === 'sendArrivalAlerts') _svcLiveNote_({ emailTrig: false });
+  } else if (op === 'on') {
+    if (name === 'dailyBackupTick') enableDailyBackup(authToken, 3);
+    else if (name === 'sendArrivalAlerts') setupDailyAlertTrigger_();
+    else { P.deleteProperty('V5026_OFF_CSTRIG'); _glCsEnsureTrigger_(); }
+  }
+  if (op !== 'list') try { P.deleteProperty('AS_TRIG_REPORT_DAY'); CacheService.getScriptCache().remove('trigrep957'); } catch (e) {}   // تقرير المشغّلات يتبعت من جديد
+  return { ok: true, list: ScriptApp.getProjectTriggers().map(function (t) { return t.getHandlerFunction(); }) };
 }
