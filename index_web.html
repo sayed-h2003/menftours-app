@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V5.027  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V5.028  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -17008,7 +17008,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "5.027";
+var CLIENT_APP_VERSION = "5.028";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -37935,8 +37935,12 @@ function _drvMvBusy_(on) {
 function _drvMvSum_(n) { return 'نُقل: ' + n.moved + ' ملف (' + n.mb + ' م.ب) · غير موجود على Drive أو غير مدعوم: ' + n.skip + ' · متبقٍ: ' + n.left; }
 function drvMvStat_() {
   if (DRVMV_.run) return Promise.resolve(); _drvMvBusy_(true); _drvMvEl_('drvMvStop').classList.add('d-none'); _drvMvOut_('muted', '⏳ جارٍ الفحص…');
-  return _drvMvCall_('stat').then(function (r) { _drvMvBusy_(false); _drvMvOut_('dark', _drvMvSum_(_drvMvPaint_(r.st))); }, function (e) { _drvMvBusy_(false); _drvMvOut_('danger', '❌ ' + e.message); });
+  return _drvMvCall_('stat').then(function (r) { var k = _drvMvPaint_(r.st); _drvMvBusy_(false); _drvMvOut_('dark', _drvMvSum_(k)); }   /* (V5.028) الرسم قبل إظهار الأزرار — كان «إغلاق الروابط» بيفضل مستخبي بعد أول فحص */, function (e) { _drvMvBusy_(false); _drvMvOut_('danger', '❌ ' + e.message); });
 }
+// (V5.028) أول ما الكارت يظهر على الشاشة ⇒ فحص تلقائي مرة واحدة (المدير بس بيشوف الكارت)
+(function () { try { var go = function () { var x = document.getElementById('drvMvBox'); if (!x || !window.IntersectionObserver || localStorage.getItem('v5028_off_drvauto') === '1') return;
+  var io = new IntersectionObserver(function (es) { if (!es.some(function (e) { return e.isIntersecting; }) || !window.authToken) return; io.disconnect(); if (!DRVMV_.run && !DRVMV_.links) drvMvStat_(); }); io.observe(x); };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go); else go(); } catch (e) {} })();
 function drvMvStop_() { DRVMV_.stop = true; var s = _drvMvEl_('drvMvStop'); if (s) s.disabled = true; _drvMvOut_('muted', '⏸️ سيتوقف النقل بعد الخطوة الحالية (أقل من دقيقة)…'); }
 // خطوة واحدة متكررة لحد ما تخلص. انقطاع/انشغال ⇒ إعادة بعد شوية (النسخ والتحويل بيستأنفوا من مكانهم)
 function _drvMvLoop_(op, label) {
