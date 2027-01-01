@@ -14,7 +14,8 @@ public class MainActivity extends Activity {
     super.onCreate(b);
     w = new WebView(this); setContentView(w, new ViewGroup.LayoutParams(-1, -1));
     WebSettings s = w.getSettings(); s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true); s.setSupportMultipleWindows(true); s.setJavaScriptCanOpenWindowsAutomatically(true); s.setMediaPlaybackRequiresUserGesture(false);
-    s.setAllowFileAccess(false); s.setAllowContentAccess(false); s.setSupportZoom(true); s.setBuiltInZoomControls(true); s.setDisplayZoomControls(false);   // تكبير وتصغير بإصبعين
+    s.setAllowFileAccess(false); s.setAllowContentAccess(false); s.setUseWideViewPort(true); s.setLoadWithOverviewMode(true);   // (0.1.17) «حجم العرض» من البرنامج (viewport width)
+    s.setSupportZoom(true); s.setBuiltInZoomControls(true); s.setDisplayZoomControls(false);   // تكبير وتصغير بإصبعين
     s.setUserAgentString(s.getUserAgentString() + " SmartManagerPhone/" + BuildConfig.VERSION_NAME);
     if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER))
       WebViewCompat.addWebMessageListener(w, "SMPhone", Collections.singleton(origin()), (v, m, src, main, rp) -> { if (origin().equals(src.getScheme() + "://" + src.getAuthority())) onMsg(m.getData(), rp); });
