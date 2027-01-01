@@ -260,27 +260,53 @@ function driveMoveStep(authToken, op, after) {
     return { ok: true, msg: msg, soft: soft, state: !msg ? '' : /^⏳/.test(msg) ? 'more' : /^(✅|↩️)/.test(msg) ? 'done' : /^🔁/.test(msg) ? 'busy' : 'halt', st: _fm900_({ op: 'stat' }) };
   } finally { _FM900_WEB_ = false; }
 }
-/* 🔒 (V5.026) قفل «أي حد معاه الرابط» على أصول Drive اللي اتنقلت (أو فتحها تاني قبل الرجوع). الملف نفسه بيفضل مكانه عند صاحبه.
-   بيشتغل على المسجّل «اتنسخ واتأكد» بس، وبيرفض القفل لو لسه فيه أي رابط في البرنامج على Drive لملف منقول. */
+/* 🔒 (V5.026 · V5.029) قفل أصول Drive اللي اتنقلت (أو فتحها تاني قبل الرجوع). بيشتغل على المسجّل «اتنسخ واتأكد» بس،
+   وبيرفض القفل لو لسه فيه أي رابط في البرنامج على Drive لملف منقول. مفيش حذف.
+   (V5.029) الحكم بالتجربة الفعلية من بره (من غير دخول) مش بإعداد الملف: الـ136 ملف كانوا «خاص» بإعدادهم ومفتوحين بالوراثة من مجلدهم ⇒ V5.026 قال «مغلق من قبل» وهم مفتوحين.
+   الملف اللي لسه مفتوح بعد ما يبقى خاص بيتنقل لمجلد خاص «Smart Manager — مرفقات مقفولة/<معرّف مجلده الأصلي>»، والفتح بيرجّعه لمجلده. */
+function _fm900Open_(id) {   // صفحة العرض من غير دخول: 200 = مفتوح لأي حد · تحويل لصفحة الدخول/401/403/404 = مقفول (uc?export=download بيحوّل دايماً فما ينفعش حَكَم)
+  var c = UrlFetchApp.fetch('https://drive.google.com/file/d/' + encodeURIComponent(id) + '/view', { followRedirects: false, muteHttpExceptions: true }).getResponseCode();
+  if (c === 200) return true; if ((c >= 300 && c < 400) || c === 401 || c === 403 || c === 404) return false;
+  throw new Error('تعذّر التأكد من الرابط (Drive ' + c + ')');
+}
+var FM900_LD_ = {};
+function _fm900LockDir_(pid) {
+  if (FM900_LD_[pid]) return FM900_LD_[pid];
+  var P = PropertiesService.getScriptProperties(), root = null, rid = P.getProperty('V5029_LOCK_DIR');
+  if (rid) { try { root = DriveApp.getFolderById(rid); if (root.isTrashed()) root = null; } catch (e) { root = null; } }
+  if (!root) { root = DriveApp.createFolder('Smart Manager — مرفقات مقفولة'); P.setProperty('V5029_LOCK_DIR', root.getId()); }
+  var it = root.getFoldersByName(pid); return (FM900_LD_[pid] = it.hasNext() ? it.next() : root.createFolder(pid));
+}
 function _fm900Share_(pub, after) {
-  var t0 = Date.now(), n = { done: 0, same: 0, gone: 0 }, st = _fm900_({ op: 'stat' });
+  var t0 = Date.now(), n = { done: 0, same: 0, gone: 0, open: 0 }, st = _fm900_({ op: 'stat' }), rid = PropertiesService.getScriptProperties().getProperty('V5029_LOCK_DIR');
   if (!pub && Object.keys(st.files || {}).some(function (k) { return +st.files[k].copied > 0; })) throw new Error('لسه فيه روابط ما اتحوّلتش — اضغط «بدء النقل» الأول');
+  var par = function (x) { var it = x.getParents(); return it.hasNext() ? it.next() : null; };
+  var chk = function (id, want) { for (var k = 0; k < 3; k++) { if (_fm900Open_(id) === want) return true; Utilities.sleep(1500); } return false; };   // المشاركة بتاخد ثواني لحد ما تتطبّق
   for (;;) {
     var r = _supaReq_('get', 'drv_mv_file?select=drive_id&state=eq.copied&drive_id=gt.' + encodeURIComponent(after) + '&order=drive_id.asc&limit=40');
     if (r.code >= 300) throw new Error('drv_mv_file ' + r.code);
     var L = JSON.parse(r.text); if (!L.length) return { ok: true, state: 'done', share: n, st: st };
     for (var i = 0; i < L.length; i++) {
       if (Date.now() - t0 > FM900_MS_) return { ok: true, state: 'more', after: after, share: n, st: st };
+      var id = L[i].drive_id;
       try {
-        var f = DriveApp.getFileById(L[i].drive_id), open = String(f.getSharingAccess()) !== 'PRIVATE';
-        if (open === pub) n.same++;
-        else {
-          if (pub) f.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); else f.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.EDIT);
-          if ((String(f.getSharingAccess()) !== 'PRIVATE') !== pub) throw new Error('الملف لسه على حالته القديمة');
-          n.done++;
+        var f = DriveApp.getFileById(id);
+        if (!pub) {
+          if (!_fm900Open_(id)) n.same++;
+          else {
+            var ok = false;
+            if (String(f.getSharingAccess()) !== 'PRIVATE') { f.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.EDIT); ok = chk(id, false); }
+            if (!ok) { var p = par(f); f.moveTo(_fm900LockDir_(p ? p.getId() : 'root')); ok = chk(id, false); }   // مفتوح بالوراثة من المجلد
+            if (ok) n.done++; else n.open++;
+          }
+        } else {
+          var q = par(f), g = q ? par(q) : null;
+          if (rid && g && g.getId() === rid) f.moveTo(q.getName() === 'root' ? DriveApp.getRootFolder() : DriveApp.getFolderById(q.getName()));
+          if (_fm900Open_(id)) n.same++;
+          else { f.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); if (chk(id, true)) n.done++; else n.open++; }
         }
       } catch (e) { if (!_fm900Gone_(e)) throw e; n.gone++; }
-      after = L[i].drive_id;
+      after = id;
     }
   }
 }

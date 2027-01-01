@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V5.028  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V5.029  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -17008,7 +17008,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "5.028";
+var CLIENT_APP_VERSION = "5.029";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -37944,7 +37944,7 @@ function drvMvStat_() {
 function drvMvStop_() { DRVMV_.stop = true; var s = _drvMvEl_('drvMvStop'); if (s) s.disabled = true; _drvMvOut_('muted', '⏸️ سيتوقف النقل بعد الخطوة الحالية (أقل من دقيقة)…'); }
 // خطوة واحدة متكررة لحد ما تخلص. انقطاع/انشغال ⇒ إعادة بعد شوية (النسخ والتحويل بيستأنفوا من مكانهم)
 function _drvMvLoop_(op, label) {
-  var fails = 0, softs = 0, n = 0, aft = '', sh = { done: 0, same: 0, gone: 0 }, wait = function (ms) { return new Promise(function (r) { setTimeout(r, window.__DRVMV_FAST ? 1 : ms); }); };
+  var fails = 0, softs = 0, n = 0, aft = '', sh = { done: 0, same: 0, gone: 0, open: 0 }, wait = function (ms) { return new Promise(function (r) { setTimeout(r, window.__DRVMV_FAST ? 1 : ms); }); };
   var step = function () {
     if (DRVMV_.stop) return Promise.resolve('stop');
     if (++n > 80) return Promise.reject(new Error('توقف النقل: عدد المحاولات كبير. اضغط «بدء النقل» للمتابعة.'));
@@ -37980,7 +37980,8 @@ function drvMvLock_() {
   DRVMV_.stop = false; _drvMvBusy_(true);
   return _drvMvLoop_('lock', 'جارٍ إغلاق الروابط').then(function (k) {
     if (k === 'stop') return _drvMvOut_('dark', '⏸️ توقف الإغلاق قبل أن يكتمل. اضغط الزر مرة أخرى للمتابعة.');
-    _drvMvOut_('success', '🔒 أُغلقت الروابط: ' + k.share.done + ' ملف · مغلق من قبل: ' + k.share.same + ' · غير موجود على Drive: ' + k.share.gone);
+    if (k.share.open) return _drvMvOut_('warning', '⚠️ ' + k.share.open + ' ملف ما زال مفتوحاً على Drive. اضغط الزر مرة أخرى بعد دقيقة. (أُغلق: ' + k.share.done + ' · مغلق من قبل: ' + k.share.same + ')');
+    _drvMvOut_('success', '🔒 أُغلقت الروابط بعد التأكد من كل رابط: ' + k.share.done + ' ملف · مغلق من قبل: ' + k.share.same + ' · غير موجود على Drive: ' + k.share.gone);
   }).catch(function (e) { _drvMvOut_('danger', '❌ ' + e.message); }).then(function () { _drvMvBusy_(false); });
 }
 /* ⏰ (V5.026) مؤقّتات جوجل */
