@@ -36,7 +36,7 @@ public class Read extends AccessibilityService {
   }
   /** الزرار يفضل ظاهر طول ما شاشة البنك هي اللي قدام. بنقارن رقم الشاشة بس، من غير ما نقرا أي حاجة من تطبيق تاني */
   private final Runnable tick = this::tick;
-  private int hits, probes; private long probeAt, stopAt;   // قراءة قديمة واقفة من أكتر من 10 دقايق ما بتمنعش بداية جديدة private boolean probe, ran, byAuto, edits;
+  private int hits, probes; private long probeAt, stopAt; private boolean probe, ran, byAuto, edits;   // قراءة قديمة واقفة من أكتر من 10 دقايق ما بتمنعش بداية جديدة
   private void tick() { h.removeCallbacks(tick); boolean f = front() != null; if (f) show(); else { hide(); ran = false; hits = probes = 0; }
     if (f && !auto && !busy && !ran && (acc == null || SystemClock.elapsedRealtime() - stopAt > 600000) && SystemClock.elapsedRealtime() >= probeAt && autoOn(this)) { probeAt = SystemClock.elapsedRealtime() + (probes++ < 25 ? 2200 : 6000); probe = true; read(); } if (f || SystemClock.elapsedRealtime() < until) h.postDelayed(tick, f ? 600 : 300); }
   private AccessibilityWindowInfo front() { if (win < 0) return null; for (AccessibilityWindowInfo w : getWindows()) if (w.getId() == win && w.getType() == AccessibilityWindowInfo.TYPE_APPLICATION && (w.isFocused() || w.isActive())) return w; return null; }
