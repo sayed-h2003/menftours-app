@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V5.034  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V5.035  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -17009,7 +17009,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "5.034";
+var CLIENT_APP_VERSION = "5.035";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -68121,6 +68121,7 @@ function bmnbMd_(title, sub, body, w) {
   m.innerHTML = '<div class="bx-md"><div class="bx-mdb" style="width:min(' + (w || 560) + 'px,98vw)"><div class="bx-mh"><div><b>' + title + '</b>' + (sub ? '<div class="small text-muted">' + sub + '</div>' : '') + '</div><button class="bx-mx" onclick="bmtfClose_()">✕</button></div><div class="p-3" id="bmnbMd">' + body + '</div></div></div>'; return true;
 }
 function bmnbForm_(id) {
+  BMTF.repNext = null;   // (V5.035) «تكرار ⇒ إضافة المستفيد» بيتحدد بعد فتح النموذج من bmrpAddBen_ بس
   var b = id ? bmnbRow_(id) : null, E = vzEsc, L = (BMB.d && BMB.d.logins) || []; if (id && !b) return;
   var k = b ? b.kind : 'ibm', lid = b ? b.login_id : (BMTF.nl != null ? BMTF.nl : (L[0] ? L[0].id : 0)), fl = function (t, x) { return '<div class="mb-2"><label class="small fw-bold">' + t + '</label>' + x + '</div>'; };
   bmnbMd_(b ? '✏️ تعديل مستفيد مسجل على البرنامج فقط' : '➕ مستفيد جديد على البرنامج فقط', 'سيُرسل إلى المدير للموافقة عليه قبل أي تحويل',
@@ -68168,7 +68169,8 @@ function bmnbSave_(id) {
   vzMasarRpc_('bm_benef_local_save', { p: p }, function (res, why) {
     bt.disabled = false; delete bt.dataset.lastGuardedClick;
     if (!res || res.ok !== true) { msg.innerHTML = '<span class="text-danger">' + vzEsc(bmtfErr_(why || (res && res.err))) + '</span>'; return; }
-    showToast(res.same ? 'البيانات نفسها — لا يوجد تغيير' : res.appr === 'pending' ? 'تم الحفظ ✓ — بانتظار موافقة المدير' : 'تم الحفظ ✓'); bmtfClose_(); BMTF.view = 'local'; if (!id && bmadSaved_(res)) return; bmtfBenLoad_();
+    showToast(res.same ? 'البيانات نفسها — لا يوجد تغيير' : res.appr === 'pending' ? 'تم الحفظ ✓ — بانتظار موافقة المدير' : 'تم الحفظ ✓'); var rp5 = !id && BMTF.repNext; BMTF.repNext = null; bmtfClose_(); if (rp5) { showToast(res.appr === 'pending' ? 'أُضيف المستفيد ✓ — بانتظار موافقة المدير قبل التحويل' : 'أُضيف المستفيد ✓'); rp5._added = 1; return bmrpGo_(rp5); }   // (V5.035) نرجع لنموذج التكرار والمستفيد الجديد مختار
+    BMTF.view = 'local'; if (!id && bmadSaved_(res)) return; bmtfBenLoad_();
   });
 }
 function bmnbReview_(id) {
@@ -68388,6 +68390,17 @@ function bmrpBen_(p) {   // ⇒ { b } جاهز · { why } لم يُختر
 }
 var BMRP_WHY_ = { none: 'لم نجد هذا المستفيد في قائمتنا لهذه الشركة — اختر المستفيد، أو أضفه أولاً.', many: 'يوجد أكثر من مستفيد مطابق — اختر المستفيد الصحيح بنفسك.', gone: 'حُذف هذا المستفيد من قائمة البنك — اختر مستفيداً آخر، أو أعد تسجيله ثم حدّث المستفيدين.',
   off: 'هذا المستفيد موقوف — فعّله أو اختر مستفيداً آخر.', blocked: 'هذا المستفيد محظور — لا يمكن التحويل إليه إلا إذا وافق عليه المدير من جديد.', pending: 'هذا المستفيد بانتظار موافقة المدير — لا يمكن التحويل إليه قبل الموافقة.', chg: 'تغيّرت بيانات هذا المستفيد في البنك — يحتاج موافقة المدير من جديد قبل التحويل.', co: 'غيّرت الشركة — اختر المستفيد والحساب من جديد.' };
+/* ➕ (V5.035 · bmrpadd · طلب المالك 2/1/2027) تكرار تحويل لمستفيد مش موجود في قايمة البنك ولا قايمة البرنامج ⇒ بيتعامل كـ«مستفيد على البرنامج»:
+   زرار في تنبيه التكرار بيفتح نموذج «مستفيد جديد على البرنامج» معبّي من التحويل الأصلي (الشركة، النوع، الاسم، والرقم لو كامل)، وبعد الحفظ بنرجع لنموذج التكرار والمستفيد مختار.
+   نفس قواعد المستفيدين المحليين بالظبط (موافقة المدير على الرقم قبل أي تحويل، وفحوص القاعدة) — مفيش تحويل من غير مستفيد مسجّل. الإيقاف: localStorage.v5035_off_bmrpadd='1' */
+function bmrpAddOn_() { try { return localStorage.getItem('v5035_off_bmrpadd') !== '1' && bmnbOn_(); } catch (e) { return false; } }
+function bmrpAddBen_() {
+  var p = BMTF.rep; if (!p || !bmrpAddOn_()) return; bmrpKeep_(); bmnbForm_(0); var g = function (i) { return document.getElementById(i); }, full = bmrpDg_(p.to), ok = /^[A-Z0-9]{8,34}$/.test(full);
+  if (!g('bmnbName')) return; BMTF.repNext = p;
+  if (g('bmnbCo')) g('bmnbCo').value = String(p.login); g('bmnbKind').value = p.kind === 'ach' ? 'ach' : 'ibm'; g('bmnbName').value = String(p.name || p.nick || '').slice(0, 140); g('bmnbNick').value = p.name && p.nick && p.nick !== p.name ? String(p.nick).slice(0, 80) : '';
+  if (ok) g('bmnbAcct').value = full; g('bmnbNote').value = ('من ' + (p.src || 'تكرار تحويل')).slice(0, 500); bmnbLive_();
+  var m = g('bmnbMsg'); if (m) m.innerHTML = '<span class="text-muted">البيانات من ' + vzEsc(p.src || 'التحويل الأصلي') + ' — راجعها' + (ok ? '' : ' واكتب رقم الحساب أو الآيبان كاملاً (المتاح آخر 4 أرقام فقط)') + '. بعد الحفظ نرجع لنموذج التكرار.</span>';
+}
 function bmtfRep_(id) {
   var r = bmtfRow_(id); if (!r || !bmrpOn_() || !bmtfCan_()) return;
   if (r.kind === 'own') return bmownRep_(r);   // (840)
@@ -68420,7 +68433,8 @@ function bmrpFill_() {
   if (a) ac.value = String(a.id); else if (same) { ac.insertAdjacentHTML('afterbegin', '<option value="">— اختر الحساب —</option>'); ac.value = ''; n.push('لم نتعرف على حساب التحويل الأصلي — اختر الحساب.'); }
   bmtfCur_();
   if (x.b) { bs.value = String(x.b.id); if (bs.value !== String(x.b.id)) { bs.value = ''; x = { why: 'pending' }; } }
-  if (!x.b) { if (bs.options.length) bs.value = bs.options[0].value; n.push(BMRP_WHY_[x.why] || BMRP_WHY_.none); }
+  var add5 = !x.b && x.why === 'none' && same && bmrpAddOn_();
+  if (!x.b) { if (bs.options.length) bs.value = bs.options[0].value; n.push(add5 ? 'هذا المستفيد غير موجود في قائمة البنك ولا في مستفيدي البرنامج — أضفه إلى «مستفيدين على البرنامج» لإكمال التحويل، أو اختر مستفيداً آخر.' : (BMRP_WHY_[x.why] || BMRP_WHY_.none)); }
   $('bmtfAmt').value = p.amt == null ? '' : String(p.amt).replace(/,/g, ''); $('bmtfWhy').value = String(p.why || '').slice(0, 140);
   var pref = function () {   // نوع التحويل + من يدفع العمولة: مرة واحدة أول ما يظهر الاختيار، وبعدها اختيار المستخدم هو الحكم
     var r1 = document.querySelector('#bmmdBox input[value="' + p.mode + '"]'), r2 = document.querySelector('#bmrvFee input[value="' + p.fee + '"]');
@@ -68429,7 +68443,7 @@ function bmrpFill_() {
   p._m = p._f = 0; bmnbBenHint_(); pref();
   if (x.b && p.mode === 'instant' && !document.querySelector('#bmmdBox input')) n.push('التحويل الأصلي كان لحظياً، واللحظي غير متاح حالياً — سيُحفظ الطلب «تحويل عادي».');
   if (p.warn) n.unshift(p.warn);
-  f.insertAdjacentHTML('afterbegin', '<div class="alert ' + (n.length ? 'alert-warning' : 'alert-info') + ' py-1 small mb-2" id="bmrpBox">🔂 تكرار ' + vzEsc(p.src) + ' — <b>طلب جديد مستقل</b>، راجع البيانات وعدّل ما تريد. لن يُرسل شيء إلى البنك قبل التأكيد ورمز التوكين.' + n.map(function (t) { return '<div class="bmrp-n">⚠️ ' + vzEsc(t) + '</div>'; }).join('') + '</div>');
+  f.insertAdjacentHTML('afterbegin', '<div class="alert ' + (n.length ? 'alert-warning' : 'alert-info') + ' py-1 small mb-2" id="bmrpBox">🔂 تكرار ' + vzEsc(p.src) + ' — <b>طلب جديد مستقل</b>، راجع البيانات وعدّل ما تريد. لن يُرسل شيء إلى البنك قبل التأكيد ورمز التوكين.' + n.map(function (t) { return '<div class="bmrp-n">⚠️ ' + vzEsc(t) + '</div>'; }).join('') + (add5 ? '<button type="button" class="btn btn-sm btn-primary mt-1" id="bmrpAdd" onclick="bmrpAddBen_()">➕ إضافة «' + vzEsc(String(p.name || p.nick || 'المستفيد').slice(0, 40)) + '» إلى مستفيدي البرنامج</button>' : '') + '</div>');
   $('bmtfSave').parentNode.insertAdjacentHTML('beforebegin', '<div id="bmrpDup"></div>');
   bs.addEventListener('change', function () { pref(); bmrpDup_(); }); $('bmtfAmt').addEventListener('input', bmrpDup_); bmrpDup_();
   if (p.det && p.first) vzMasarRpc_('bm_tx_det', { p_id: p.det }, function (res) {   // بيان التحويل المسجّل من البنك موجود في التفاصيل فقط
