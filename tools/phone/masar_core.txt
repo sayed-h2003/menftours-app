@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Smart Manager ⇄ مسار — مزامنة الموظفين
 // @namespace    smart-manager-masar
-// @version      1.53
+// @version      1.54
 // @updateURL    none
 // @downloadURL  none
 // @description  سكربت واحد للموظفين: (١) مزامنة مسار (٢) طباعة تأشيرات المجموعة من منصة التأشيرات. مزامنة موزّعة لكل وكلاء الشركة بسكربت واحد: الوكيل يُعرف من رقم عقد الحساب المفتوح، والإعدادات (المدة/الإيقاف/الوكلاء الجدد) من البرنامج — بلا إعادة تثبيت. قراءة فقط من مسار.
@@ -23,7 +23,7 @@
   // (1.39) BUILT لازم = @version = VER (tools/check.mjs بيتأكد). في 1.38 كان BUILT متساب '1.37' ⇒ النسخة المتنزّلة كانت بتشغّل نفسها جوّه نفسها
   //  لحد ما الـ stack يخلص (≈3000 مرة) ⇒ تتمسح وترجع تتنزّل مع كل إعادة تحميل، ونسخة بتشتغل على حافة الـ stack (مفتاح فاضي ⇒ 401 «مفتاح الموصل غير صحيح»).
   //  الحماية: (١) النسخة المتشغّلة من التخزين بتاخد __SMP_NESTED ⇒ ما تعيدش التحميل أبداً (٢) ما نشغّلش نسخة متخزنة BUILT بتاعها ≠ نسختها.
-  const BUILT = '1.53';
+  const BUILT = '1.54';
   if (typeof __SMP_NESTED !== 'undefined' && __SMP_NESTED) { SMP_MAIN(); return; }
   const vgt = (a, b) => { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (let i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
   let c = null; try { c = GM_getValue('smp_core', null); } catch (e) { }
@@ -51,7 +51,7 @@ const SB_URL = '__SB_URL__', ANON = '__ANON__', SKEY = (() => {
   'use strict';
   if (location.hostname !== 'masar.nusuk.sa' || window.top !== window.self) return;   // (بديل @noframes: السكربت الموحّد يعمل أيضاً على منصة التأشيرات)
   // ⚠️ القيم تُملأ تلقائياً من البرنامج — فيها مفتاح محطة الشركة: لا تشاركه خارج الشركة.
-  const VER = '1.53';
+  const VER = '1.54';
   // (v1.9) مفتاح واحد للشركة (لا مفتاح لكل وكيل): كل دقيقة يسأل الخادم masar_station بأرقام العقد الظاهرة ⇒ يرد بالوكيل المطابق
   //  + المناوبة + خطة المزامنة (المدة، الإيقاف، الصفحات). إضافة وكيل أو تغيير مدته من «الإعدادات» تصل بلا إعادة تثبيت.
   //  الصفحات: قائمة المجموعات · طلبات إعادة الدخول · قائمة المعتمرين · البيانات المالية (رصيد المحفظة) — كلها في iframe مخفي.
@@ -239,6 +239,30 @@ const SB_URL = '__SB_URL__', ANON = '__ANON__', SKEY = (() => {
   const hn = s => norm(s).replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي');   // (1.35) مطابقة عناوين الأعمدة رغم اختلاف الهمزة/التاء
   const en = s => String(s).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
   const LS = { get: (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch (e) { return d; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) { } } };
+  // (1.54) «الجهات المسجلة» (طلب المالك 2/1/2027): حساب له أكتر من جهة (زي المطرفي) لازم يختار الجهة ويضغط «دخول» علشان القوايم تظهر — ومفيش لينك مباشر معروف للجهة.
+  //   أول مرة الموظف بيضغط «دخول» على الجهة بنفسه ⇒ بنحفظ اسم الكارت على المتصفح ده. بعدها لو الصفحة فيها كارت واحد بالظبط باسم محفوظ ⇒ بنضغط «دخول» عليه لوحدنا (مرة لكل تحميل صفحة).
+  //   ما بيشتغلش على صفحة فيها كلمة مرور، وما بيقربش من الكابتشا. الإيقاف: smm_off_ent='1'
+  (() => {
+    const vis = x => x.offsetWidth > 0 && x.offsetHeight > 0, nrm = t => String(t || '').replace(/\s+/g, ' ').trim(); let went = false;
+    const saved = () => { try { const a = JSON.parse(LS.get('smm_ent', '[]')); return Array.isArray(a) ? a.filter(x => typeof x === 'string') : []; } catch (e) { return []; } };
+    const cards = () => {
+      if ([].some.call(document.querySelectorAll('input[type=password]'), vis)) return [];
+      const o = []; [].forEach.call(document.querySelectorAll('button,a,[role=button]'), b => {
+        if (!vis(b) || b.disabled || !/^(دخول|Enter|Login)$/i.test(nrm(b.textContent))) return; let c = b.parentElement, t = '';
+        for (let i = 0; c && i < 6; i++, c = c.parentElement) { t = nrm(nrm(c.textContent).replace(nrm(b.textContent), ' ').replace(/(^| )(مفعل|مفعّل|Active)( |$)/g, ' ')); if (t.length >= 3) break; }
+        if (t.length >= 3 && t.length <= 200 && c && c.querySelectorAll('button,a,[role=button]').length <= 3) o.push({ b, t }); });
+      return o;
+    };
+    document.addEventListener('click', e => {
+      if (LS.get('smm_off_ent', '') === '1' || e.isTrusted === false || !e.target || !e.target.closest) return; const b = e.target.closest('button,a,[role=button]'); if (!b) return;
+      const all = cards(), h = all.filter(x => x.b === b)[0]; if (!h || all.length < 2) return;   // جهة واحدة بس ⇒ مفيش اختيار نحفظه
+      const here = all.map(x => x.t); LS.set('smm_ent', JSON.stringify(saved().filter(t => here.indexOf(t) < 0).concat([h.t]).slice(-12))); went = true;
+    }, true);
+    setInterval(() => {
+      if (went || LS.get('smm_off_ent', '') === '1') return; const c = cards(); if (c.length < 2) return; const sv = saved(), h = c.filter(x => sv.indexOf(x.t) >= 0);
+      if (h.length !== 1) return; went = true; try { h[0].b.click(); } catch (e) { }
+    }, 1500);
+  })();
   // (1.42) للاختبار المحلي بس (tools/masar/umrah_test.cjs): localStorage.smm_test_fast='1' ⇒ مدد الانتظار ÷10 — من غير ما يغيّر أي سلوك تاني
   const TM = ms => LS.get('smm_test_fast', '') === '1' ? Math.max(300, Math.round(ms / 10)) : ms;
   const hourNow = () => +new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hour12: false, timeZone: WORK.tz }).format(new Date()) % 24;
@@ -544,10 +568,13 @@ const SB_URL = '__SB_URL__', ANON = '__ANON__', SKEY = (() => {
         await waitFor(doc, () => sink.length ? 1 : null, 15000);
       }
       await sleep(3000);   // باقي الطلبات/الرسم
+      // (1.54) ردود الترجمة/الإشعارات بتوصل قبل ما الكروت تترسم ⇒ كنا بنحفظ «0 كارت» (المطرفي وجنات 2/1/2027). نستنى الكروت نفسها لحد 25 ث. الإيقاف: smm_off_kpiwait
+      if (LS.get('smm_off_kpiwait', '') !== '1') await waitFor(doc, x => { try { const q = KPI.dom(x); return !onDash() || q.cards.length || q.tables.length || gstCards(x).length ? 1 : null; } catch (e) { return 1; } }, 25000);
       d = doc(); if (!d) throw new Error('تعذّر فتح «' + K.name + '» في الخلفية');
       if (!onDash()) throw noDash();   // (1.43) اللوحة رجعت لصفحة العقد أثناء التحميل
       const b = KPI.build(sink, KPI.dom(d), win().location.pathname);
       if (UMR() && LS.get('smm_off_gst', '') !== '1') { const gs = gstCards(d); if (gs.length) b.kpi.cards = gs.concat(b.kpi.cards.filter(c => !/^gst:/.test(c.l))).slice(0, 200); }   // (1.42)
+      if (LS.get('smm_off_kpiwait', '') !== '1' && !b.kpi.cards.length && !b.kpi.tables.length && !gstCards(d).length) throw new Error('لوحة المؤشرات فتحت من غير أرقام — هنجرّب تاني لوحدنا');   // (1.54) ما نكتبش فاضي فوق آخر قراءة سليمة
       if (!b.kpi.ep.length && !b.kpi.cards.length && !b.kpi.tables.length) throw new Error('اللوحة فاضية أو ما اتحمّلتش (' + (early ? 'مبكر' : 'متأخر') + ')');
       LS.set('smm_kpi_diag', b.diag);
       const fz = KPI.fit(b.kpi, 195000);
