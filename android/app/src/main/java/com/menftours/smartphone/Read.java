@@ -36,9 +36,9 @@ public class Read extends AccessibilityService {
   }
   /** الزرار يفضل ظاهر طول ما شاشة البنك هي اللي قدام. بنقارن رقم الشاشة بس، من غير ما نقرا أي حاجة من تطبيق تاني */
   private final Runnable tick = this::tick;
-  private int hits; private long probeAt; private boolean probe, ran, byAuto, edits;
-  private void tick() { h.removeCallbacks(tick); boolean f = front() != null; if (f) show(); else { hide(); ran = false; hits = 0; }
-    if (f && !auto && !busy && !ran && acc == null && SystemClock.elapsedRealtime() >= probeAt && autoOn(this)) { probeAt = SystemClock.elapsedRealtime() + 2200; probe = true; read(); } if (f || SystemClock.elapsedRealtime() < until) h.postDelayed(tick, f ? 600 : 300); }
+  private int hits, probes; private long probeAt, stopAt;   // قراءة قديمة واقفة من أكتر من 10 دقايق ما بتمنعش بداية جديدة private boolean probe, ran, byAuto, edits;
+  private void tick() { h.removeCallbacks(tick); boolean f = front() != null; if (f) show(); else { hide(); ran = false; hits = probes = 0; }
+    if (f && !auto && !busy && !ran && (acc == null || SystemClock.elapsedRealtime() - stopAt > 600000) && SystemClock.elapsedRealtime() >= probeAt && autoOn(this)) { probeAt = SystemClock.elapsedRealtime() + (probes++ < 25 ? 2200 : 6000); probe = true; read(); } if (f || SystemClock.elapsedRealtime() < until) h.postDelayed(tick, f ? 600 : 300); }
   private AccessibilityWindowInfo front() { if (win < 0) return null; for (AccessibilityWindowInfo w : getWindows()) if (w.getId() == win && w.getType() == AccessibilityWindowInfo.TYPE_APPLICATION && (w.isFocused() || w.isActive())) return w; return null; }
 
   // ───── القراءة
@@ -63,7 +63,7 @@ public class Read extends AccessibilityService {
   }
   private static boolean texts(Stmt.Node n) { for (Stmt.Node k : n.kids) if (k.text != null || texts(k)) return true; return false; }
   private void done(Stmt.Node n) {
-    if (probe) { probe = false; label(); if (auto || acc != null) return; int k = 0; if (n != null && !edits && !part) { Stmt.Acc t = new Stmt.Acc(LocalDate.now()); t.add(n); k = t.tx().size(); }
+    if (probe) { probe = false; label(); if (auto) return; int k = 0; if (n != null && !edits && !part) { Stmt.Acc t = new Stmt.Acc(LocalDate.now()); t.add(n); k = t.tx().size(); }
       hits = k >= 3 ? hits + 1 : 0; if (hits >= 2 && front() != null) { hits = 0; begin(true); say("بدأت قراءة الكشف تلقائياً — أي لمسة توقفها"); } return; }
     if (auto && n == null) { stop("تعذّرت قراءة هذه الشاشة", false); return; }
     if (n == null) { label(); say("تعذّرت قراءة هذه الشاشة"); return; } if (acc != null && acc.size() > 3000) { label(); if (auto) { stop("الكشف طويل: تمت قراءة جزء منه", true); return; } say("القراءة طويلة: راجعها ثم امسحها قبل المتابعة"); return; }
@@ -78,7 +78,7 @@ public class Read extends AccessibilityService {
   private void begin(boolean by) { clear(); auto = true; ran = true; byAuto = by; gest = simple = false; same = pages = cancels = 0; used = ""; t0 = SystemClock.elapsedRealtime(); awake(true); read(); if (!busy) stop("تعذّرت قراءة هذه الشاشة", false); }
   /** لمسة المستخدم: لو القراءة بدأت لوحدها ولسه في أول صفحة ⇒ من غير فتح المراجعة (غالباً كان بيتنقّل) */
   private void touched() { boolean early = byAuto && pages <= 1; stop("توقفت القراءة", !early); if (early) clear(); }
-  private void stop(String why, boolean open) { if (!auto) return; if (BuildConfig.DEBUG) android.util.Log.i("SMPhone", "auto stop " + gest); auto = false; awake(false); if (why != null) diag = "stop=" + why + " | pages=" + pages + " same=" + same + " modes=" + used + " cancels=" + cancels + " list=" + (acc == null ? "-" : acc.top + ".." + acc.bot) + " lines=" + (acc == null ? 0 : acc.size()) + " gaps=" + (acc == null ? 0 : acc.gaps) + " auto=" + byAuto + " sdk=" + Build.VERSION.SDK_INT; label(); if (why != null) say(why); if (open && acc != null && acc.size() > 0) review(); }
+  private void stop(String why, boolean open) { if (!auto) return; if (BuildConfig.DEBUG) android.util.Log.i("SMPhone", "auto stop " + gest); auto = false; stopAt = SystemClock.elapsedRealtime(); awake(false); if (why != null) diag = "stop=" + why + " | pages=" + pages + " same=" + same + " modes=" + used + " cancels=" + cancels + " list=" + (acc == null ? "-" : acc.top + ".." + acc.bot) + " lines=" + (acc == null ? 0 : acc.size()) + " gaps=" + (acc == null ? 0 : acc.gaps) + " auto=" + byAuto + " sdk=" + Build.VERSION.SDK_INT; label(); if (why != null) say(why); if (open && acc != null && acc.size() > 0) review(); }
   private void next(int r) {
     if (pages == 0 && (acc == null || acc.tx().isEmpty())) { stop("افتح صفحة كشف الحساب أولاً", false); clear(); return; }
     if (r == Stmt.GAP) { stop("توقفت القراءة: القائمة تحركت بسرعة", true); return; } if (part) { stop("الشاشة طويلة ولم تُقرأ كاملة", true); return; }
@@ -122,7 +122,7 @@ public class Read extends AccessibilityService {
     label(); try { getSystemService(WindowManager.class).addView(box, at); } catch (RuntimeException e) { box = null; }
   }
   void hide() { if (box == null) return; try { getSystemService(WindowManager.class).removeViewImmediate(box); } catch (RuntimeException e) { /* */ } box = null; }
-  private void label() { if (box == null) return; int n = acc == null ? 0 : acc.size(); all.setText(auto ? "⏹ إيقاف · " + n + " سطر" : "📖 اقرأ الكشف كله"); read.setVisibility(auto ? View.GONE : View.VISIBLE); read.setText(busy ? "جارٍ القراءة…" : "📖 اقرأ الشاشة"); view.setText(n + " سطر · ✔ مراجعة"); view.setVisibility(n > 0 && !auto ? View.VISIBLE : View.GONE); }
+  private void label() { if (box == null) return; int n = acc == null ? 0 : acc.size(); all.setText(auto ? "⏹ إيقاف · " + n + " سطر" : "📖 اقرأ الكشف كله"); read.setVisibility(auto ? View.GONE : View.VISIBLE); read.setText(busy && !probe ? "جارٍ القراءة…" : "📖 اقرأ الشاشة"); view.setText(n + " سطر · ✔ مراجعة"); view.setVisibility(n > 0 && !auto ? View.VISIBLE : View.GONE); }
   private Button btn(float d) { Button b = new Button(this); b.setAllCaps(false); b.setTextSize(14); b.setTextColor(0xffffffff); b.setBackgroundColor(0); b.setMinHeight((int) (48 * d)); b.setPadding((int) (12 * d), 0, (int) (12 * d), 0); return b; }
   /** يتسحب من مكانه لو مغطي على حاجة */
   private void drag(View v, float d) { float[] s = new float[4]; boolean[] m = {false}; v.setOnTouchListener((w, e) -> { if (e.getAction() == MotionEvent.ACTION_DOWN) { s[0] = e.getRawX(); s[1] = e.getRawY(); s[2] = at.x; s[3] = at.y; m[0] = false; } else if (e.getAction() == MotionEvent.ACTION_MOVE) { float x = e.getRawX() - s[0], y = e.getRawY() - s[1]; if (m[0] || Math.hypot(x, y) > 12 * d) { m[0] = true; w.setPressed(false); at.x = Math.max(0, (int) (s[2] + x)); at.y = Math.max(0, (int) (s[3] + y)); if (box != null) getSystemService(WindowManager.class).updateViewLayout(box, at); return true; } } else if (e.getAction() == MotionEvent.ACTION_UP && m[0]) { w.cancelPendingInputEvents(); w.setPressed(false); return true; } return false; }); }
