@@ -9,7 +9,7 @@ import org.json.*; import java.io.*; import java.net.*; import java.util.*; impo
 public class Masar extends Activity {
   static final String MZ = "masar.nusuk.sa", VS = "visa.mofa.gov.sa"; static final Set<String> ORG = new HashSet<>(Arrays.asList("https://" + MZ, "https://" + VS));
   static final ExecutorService EX = Executors.newFixedThreadPool(4); static final Object LK = new Object();
-  WebView w; TextView t; ValueCallback<Uri[]> pick;
+  WebView w; TextView t, cb; ValueCallback<Uri[]> pick;
 
   static SharedPreferences p(Context c) { return c.getSharedPreferences("masar", 0); }
   static boolean has(Context c) { return p(c).getString("key", "").matches("[a-f0-9]{64}") && core(c).exists(); }
@@ -39,7 +39,9 @@ public class Masar extends Activity {
     LinearLayout l = new LinearLayout(this), h = new LinearLayout(this); l.setOrientation(LinearLayout.VERTICAL); h.setLayoutDirection(View.LAYOUT_DIRECTION_RTL); h.setBackgroundColor(0xff0f3d3e); h.setGravity(Gravity.CENTER_VERTICAL);
     btn(h, "مسار", v -> w.loadUrl("https://" + MZ + "/")); btn(h, "التأشيرات", v -> w.loadUrl("https://" + VS + "/visaservices/searchvisa")); btn(h, "تحديث", v -> w.reload()); ab = btn(h, "الوكيل", v -> pick()); ab.setMaxLines(1); ab.setMaxWidth((int) (130 * d)); ab.setEllipsize(android.text.TextUtils.TruncateAt.END); btn(h, "⋮", v -> menu(v)); name();
     t = new TextView(this); t.setTextColor(0xffcbd5e1); t.setTextSize(11); t.setSingleLine(true); t.setGravity(Gravity.CENTER); h.addView(t, new LinearLayout.LayoutParams(0, -2, 1)); btn(h, "البرنامج", v -> startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)));
-    l.addView(h, new LinearLayout.LayoutParams(-1, (int) (44 * d))); w = new Live(this); w.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false); l.addView(w, new LinearLayout.LayoutParams(-1, 0, 1)); setContentView(l);
+    l.addView(h, new LinearLayout.LayoutParams(-1, (int) (44 * d)));
+    cb = new TextView(this); cb.setTextColor(0xff0f172a); cb.setBackgroundColor(0xfffde68a); cb.setTextSize(13); cb.setGravity(Gravity.CENTER); cb.setPadding((int) (8 * d), (int) (6 * d), (int) (8 * d), (int) (6 * d)); cb.setVisibility(View.GONE); l.addView(cb, new LinearLayout.LayoutParams(-1, -2));   // شريط «مزامنة كل الشركات» بعرض الشاشة (خانة الحالة في الرأس بتتزنق على الموبايل)
+    w = new Live(this); w.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false); l.addView(w, new LinearLayout.LayoutParams(-1, 0, 1)); setContentView(l);
     WebSettings s = w.getSettings(); s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true); s.setUseWideViewPort(true); s.setLoadWithOverviewMode(true); s.setBuiltInZoomControls(true); s.setDisplayZoomControls(false); s.setAllowFileAccess(false); s.setAllowContentAccess(false);
     if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) { toast("حدّث «Android System WebView» من متجر جوجل ثم أعد المحاولة"); finish(); return; }
     WebViewCompat.addWebMessageListener(w, "SMMasar", ORG, (v, m, src, main, rp) -> { if (main && ORG.contains(src.getScheme() + "://" + src.getAuthority())) onMsg(m.getData(), rp, MZ.equals(src.getHost())); });
@@ -112,9 +114,9 @@ public class Masar extends Activity {
     for (String n : new String[]{"smm_last_mut_" + k, "smm_last_kpi_" + k}) try { new File(gm(this), android.util.Base64.encodeToString(n.getBytes("UTF-8"), 11)).delete(); } catch (Exception e) { /* */ }   // مزامنة كاملة: من غير انتظار ميعاد التقرير الطويل
     synced = 0; if (k.equals(p(this).getString("in", ""))) { p(this).edit().putString("cur", k).apply(); name(); w.reload(); } else use(k); chSay(); w.removeCallbacks(chTick); w.postDelayed(chTick, 30000);
   }
-  void chEnd(String why) { ch = null; w.removeCallbacks(chTick); t.setText(why); toast(why); }
+  void chEnd(String why) { ch = null; w.removeCallbacks(chTick); w.removeCallbacks(chR); t.setText(why); cb.setText(why); cb.setVisibility(View.VISIBLE); cb.postDelayed(() -> { if (ch == null) cb.setVisibility(View.GONE); }, 15000); toast(why); }
   final Runnable chR = () -> chSay();
-  void chSay() { if (ch == null) return; w.removeCallbacks(chR); w.postDelayed(chR, 2000); JSONObject a = ch.optJSONObject(ci); if (a == null) return; t.setText("🔁 " + (ci + 1) + "/" + ch.length() + " " + a.optString("n") + " · " + (synced == 0 ? "اكتب الكابتشا واضغط دخول" : "⏳ " + chKinds())); }
+  void chSay() { if (ch == null) return; w.removeCallbacks(chR); w.postDelayed(chR, 2000); JSONObject a = ch.optJSONObject(ci); if (a == null) return; cb.setVisibility(View.VISIBLE); cb.setText("🔁 " + (ci + 1) + "/" + ch.length() + " " + a.optString("n") + " · " + (synced == 0 ? "اكتب الكابتشا واضغط دخول" : "⏳ " + chKinds())); }
   String chKinds() { StringBuilder o = new StringBuilder(); for (String k : cneed.split(",")) o.append(k.equals("g") ? "المجموعات" : k.equals("mut") ? "المعتمرين" : "المحفظة").append(("," + cdone + ",").contains("," + k + ",") ? "✓ " : "… "); return o.toString().trim(); }
   /** تقرير الحالة من السكربت: نوع خلص (نجح أو فشل) بعد بداية دور الوكيل ده */
   void chSt(String body) {
