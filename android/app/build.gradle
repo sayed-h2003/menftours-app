@@ -4,7 +4,7 @@ android {
   compileSdk 35
   defaultConfig {
     applicationId 'com.menftours.smartphone'; minSdk 28; targetSdk 34
-    versionCode((project.findProperty('vc') ?: '1').toInteger()); versionName '0.1.18'
+    versionCode((project.findProperty('vc') ?: '1').toInteger()); versionName '0.1.19'
     buildConfigField 'String', 'HOME', '"https://sayed-h2003.github.io/umrah-menftours/"'
     ndk { abiFilters((project.findProperty('abis') ?: 'arm64-v8a,armeabi-v7a').split(',')) }
     externalNativeBuild { cmake { arguments '-DANDROID_STL=c++_shared', '-DNODE_DIR=' + rootProject.file('libnode') } }
