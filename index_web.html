@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V5.030  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V5.031  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -14196,14 +14196,15 @@ function _sideGroupsSync_() {
   var flIs = function (k, x) { return k === 'urg' ? x.i.urg : k === 'avail' ? x.i.avail > 0 : k === 'nob' ? x.i.nob : k === 'nom' ? !x.i.rd.manifest : true; };
   var all = function () { return (window.tripsCache || []).map(function (t) { return { t: t, i: info(t) }; }); };
   var filtered = function (A) {
-    var w = String(T.q || '').trim().toLowerCase().split(/\s+/).filter(String);
+    var N = function (v) { try { return srchNorm_(typeof _toWesternDigits === 'function' ? _toWesternDigits(v) : v); } catch (e) { return String(v || '').toLowerCase(); } };   /* (V5.031) زي بحث الكمبيوتر: همزات/تاء مربوطة/أرقام عربية، والبحث بيشمل المؤرشفة */
+    var w = String(T.q || '').trim().split(/\s+/).map(N).filter(String), srch = w.length && localStorage.getItem('v5031_off_mtrq') !== '1';
     var r = A.filter(function (x) {
       var t = x.t;
-      if (T.st === 'cur' ? x.i.st === 'arc' : T.st !== 'all' && x.i.st !== T.st) return false;
+      if (T.st === 'cur' ? (x.i.st === 'arc' && !srch) : T.st !== 'all' && x.i.st !== T.st) return false;
       if (T.co && String(t.company || '').trim() !== T.co) return false;
       if (T.ag && String(t.agent || '').trim() !== T.ag) return false;
       if (Object.keys(T.fl).some(function (k) { return !flIs(k, x); })) return false;
-      if (w.length) { var h = [t.name, t.tripRef, t.company, t.agent, t.supervisor, t.departDate, t.returnDate].join(' ').toLowerCase(); if (!w.every(function (q) { return h.indexOf(q) >= 0; })) return false; }
+      if (w.length) { var h = N([t.name, t.tripRef, t.company, t.agent, t.supervisor, t.departDate, t.returnDate].join(' ')); if (!w.every(function (q) { return h.indexOf(q) >= 0; })) return false; }
       return true;
     });
     var k = function (x) { return x.i.dp ? x.i.dp.getTime() : 8.64e15; }, m = T.sort === 'desc' ? -1 : 1;
@@ -17008,7 +17009,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "5.030";
+var CLIENT_APP_VERSION = "5.031";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -54838,10 +54839,13 @@ function toggleExtraMovements(){
 var MFZ_STEPS_ = [1, 0.9, 0.8, 0.7, 0.6];
 function mfzOn_() { try { if (localStorage.getItem('v5027_off_mfz') === '1') return false; return window.matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) <= 820; } catch (e) { return false; } }
 function mfzGet_() { try { var z = parseFloat(localStorage.getItem('mfz_z')); return MFZ_STEPS_.indexOf(z) >= 0 ? z : 1; } catch (e) { return 1; } }
+/* (V5.031) البرنامج بيشتغل جوه إطار الغلاف (srcdoc) ⇒ مقاس الصفحة بيتحدد من صفحة الغلاف نفسها، مش من الإطار */
+function mfzDoc_() { try { var t = window.top; if (t && t !== window && t.document && t.document.head) return t.document; } catch (e) {} return document; }
 function mfzApply_(z, chk) {
   if (!mfzOn_()) z = 1;
-  var m = document.querySelector('meta[name="viewport"]'); if (!m) { m = document.createElement('meta'); m.name = 'viewport'; document.head.insertBefore(m, document.head.firstChild); }
-  var want = z === 1 ? 'width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes' : 'width=' + Math.round(screen.width / z) + ', maximum-scale=5.0, user-scalable=yes';
+  var TD = mfzDoc_(), m = TD.querySelector('meta[name="viewport"]'); if (!m) { m = TD.createElement('meta'); m.name = 'viewport'; TD.head.insertBefore(m, TD.head.firstChild); }
+  var cover = /viewport-fit=cover/.test(m.content) ? ', viewport-fit=cover' : '';
+  var want = z === 1 ? ('width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes' + cover) : ('width=' + Math.round(screen.width / z) + ', maximum-scale=5.0, user-scalable=yes' + cover);
   if (m.content !== want) m.content = want;
   var R = document.documentElement; R.classList.toggle('mfz', z !== 1); R.style.setProperty('--mfz-inv', String(Math.round(1000 / z) / 1000));
   if (!document.getElementById('mfzCss')) { var st = document.createElement('style'); st.id = 'mfzCss';
@@ -54851,7 +54855,7 @@ function mfzApply_(z, chk) {
   if (chk && z !== 1) setTimeout(function () {   // المتصفح/التطبيق ما نفّذش ⇒ نرجع ونقول السبب
     if (mfzGet_() !== z || window.innerWidth >= Math.round(screen.width / z) * 0.95) return;
     try { localStorage.setItem('mfz_z', '1'); } catch (e) {} mfzApply_(1); mfzPaint_();
-    var t = 'تصغير العرض يحتاج تحديث تطبيق الموبايل إلى الإصدار 0.1.17 أو أحدث'; if (window.MOB && MOB.toast) MOB.toast(t); else if (typeof _showPopup === 'function') _showPopup(t, 'warning');
+    var t = 'تعذّر تصغير العرض على هذا الجهاز — يلزم تحديث تطبيق الموبايل إلى آخر إصدار'; if (window.MOB && MOB.toast) MOB.toast(t); else if (typeof _showPopup === 'function') _showPopup(t, 'warning');
   }, 700);
 }
 function mfzSet_(d) {
@@ -54869,6 +54873,40 @@ function mfzBarHtml_() { return mfzOn_() ? '<div class="mfz-bar" role="group" ar
     var li = document.createElement('li'); li.id = 'mfzLi'; li.innerHTML = '<div class="px-3 py-1"><div class="small fw-bold mb-1">🔎 حجم العرض</div>' + mfzBarHtml_() + '</div><hr class="dropdown-divider">'; ul.insertBefore(li, ul.firstChild); mfzPaint_();
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', add); else add();
+})();
+
+/* 📐 (V5.031 · mfit) كل شاشات الموبايل تظهر كاملة تلقائياً — طلب المالك 1/1/2027 («الاشعارات مش ظاهرة كاملة… كل الشاشات تكون مناسبة الموبايل»).
+   أي قايمة/نافذة منبثقة اتفتحت وطالعة برّه حدود الشاشة ⇒ عرضها يتحدد بعرض الشاشة وتترحّل لجوه. ما بيلمسش اللي ظاهر كامل، ولا الكمبيوتر. الإيقاف: localStorage.v5031_off_mfit='1'. */
+var MFIT_ = { on: function () { try { return localStorage.getItem('v5031_off_mfit') !== '1' && Math.min(window.innerWidth, screen.width) <= 820 && window.matchMedia('(pointer: coarse)').matches; } catch (e) { return false; } }, t: 0 };
+function mfitVis_(e) { var c = getComputedStyle(e); if (c.display === 'none' || c.visibility === 'hidden' || +c.opacity === 0) return null; var r = e.getBoundingClientRect(); return r.width > 30 && r.height > 20 ? r : null; }
+function mfitEl_(e) {
+  var W = document.documentElement.clientWidth, r = mfitVis_(e); if (!r || r.right <= 0 || r.left >= W) return;   // مخفي أو برّه خالص (درج مقفول) ⇒ مالناش دعوة
+  if (r.left >= -2 && r.right <= W + 2) return;
+  if (r.width > W - 12) { e.style.setProperty('box-sizing', 'border-box', 'important'); e.style.setProperty('min-width', '0', 'important'); e.style.setProperty('max-width', (W - 12) + 'px', 'important'); e.dataset.mfitw = '1'; r = e.getBoundingClientRect(); }
+  var dx = r.right > W - 6 ? W - 6 - r.right : 0; if (r.left + dx < 6) dx = 6 - r.left;
+  var cur = parseFloat(e.style.translate) || 0; if (Math.abs(dx) > 1) { e.style.translate = Math.round(cur + dx) + 'px 0'; e.dataset.mfit = '1'; }
+}
+function mfitRun_() {
+  if (!MFIT_.on()) return;
+  document.querySelectorAll('[data-mfit]').forEach(function (e) { if (!mfitVis_(e)) { e.style.translate = ''; delete e.dataset.mfit; } });   // اتقفلت ⇒ تبدأ من مكانها الأصلي المرة الجاية
+  var W = document.documentElement.clientWidth, H = window.innerHeight, L = [].slice.call(document.querySelectorAll('.dropdown-menu.show,.popover,[role="menu"],[role="listbox"],[role="dialog"]'));
+  [].forEach.call(document.body.children, function (e) {
+    if (/^(SCRIPT|STYLE|LINK|TEMPLATE)$/.test(e.tagName) || e.id === 'mobFab') return; var p = getComputedStyle(e).position; if (p !== 'fixed' && p !== 'absolute') return;
+    L.push(e); var r = e.getBoundingClientRect(); if (r.width >= W - 2 && r.height >= H * .6) L.push.apply(L, [].slice.call(e.children));   // خلفية كاملة ⇒ الصندوق اللي جواها
+  });
+  L.forEach(function (e) {
+    for (var p = e.parentElement; p && p !== document.body; p = p.parentElement) { var c = getComputedStyle(p); if ((c.overflowX === 'auto' || c.overflowX === 'scroll') && p.scrollWidth > p.clientWidth + 2) return; }   // جوه جدول/شريط بيتسحب بالعرض ⇒ سيبه
+    try { mfitEl_(e); } catch (x) {}
+  });
+}
+(function () {
+  var kick = function () { if (!MFIT_.on()) return; clearTimeout(MFIT_.t); requestAnimationFrame(mfitRun_); MFIT_.t = setTimeout(function () { mfitRun_(); setTimeout(mfitRun_, 450); }, 120); };
+  ['click', 'focusin', 'change'].forEach(function (k) { document.addEventListener(k, kick, true); });
+  document.addEventListener('shown.bs.dropdown', kick); document.addEventListener('shown.bs.modal', kick); window.addEventListener('resize', kick);
+  var st = document.createElement('style'); st.id = 'mfitCss';
+  st.textContent = '@media (pointer:coarse) and (max-width:820px){#appToastContainer{left:12px!important;right:12px!important;transform:none!important;max-width:none!important;bottom:calc(92px + env(safe-area-inset-bottom))!important}#notifDropdown{width:min(440px,calc(100vw - 12px))!important;max-height:calc(100dvh - 170px)!important}#notifDropdown .small{font-size:14px!important;line-height:1.55;overflow-wrap:anywhere}' +
+    'body.mob-beta.mob-in #appBrandFooter{position:static!important;box-shadow:none!important}#notifDropdown .flex-grow-1{min-width:0}#notifDropdown [style*="font-size:10px"],#notifDropdown [style*="font-size: 10px"]{font-size:12px!important}}';
+  try { if (localStorage.getItem('v5031_off_mfit') !== '1') document.head.appendChild(st); } catch (e) {}
 })();
 
 /* ⚡ (V4.177) أُلغيت هنا "المزامنة التلقائية عند التنقل" نهائياً — كانت أثقل مصدر بطء بالبرنامج كله:
