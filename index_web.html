@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V5.032  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V5.033  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -17009,7 +17009,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "5.032";
+var CLIENT_APP_VERSION = "5.033";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -71350,7 +71350,7 @@ function bmst9Run_(acct, g) {
         var s = j.skip === 'busy' ? 60 : Math.max(5, +j.wait || 60) + 5; g.ph = 'wait'; g.at = j.skip === 'busy' ? 0 : Date.now() + s * 1000;
         if (g.n < 8) { clearTimeout(g.tm); g.tm = setTimeout(function () { if (BMSU.go[acct] === g && g.ph === 'wait') bmst9Run_(acct, g); }, s * 1000); }   // القاعدة (803) كمان ماسكة الدور لو الشاشة اتقفلت
         else if (!g.srv) { bmst9Err_(acct, 'البنك مشغول بمهمة أخرى — أعد المحاولة بعد قليل.'); return; }
-      } else { bmst9Err_(acct, j.skip === 'off-hours' ? 'الاتصال بالبنك متاح من 10 صباحاً إلى 12 ليلاً — الطلب محفوظ وسيُنفَّذ مع أول مزامنة.' : j.skip === 'bad-login' ? 'هذه الشركة غير جاهزة للمزامنة — راجع إعدادات البنوك.' : j.skip === 'off' || j.skip === 'probe-off' ? 'مزامنة البنك موقوفة من مفتاح الإيقاف.' : j.err === 'pc-off' ? 'جهاز المكتب غير متصل الآن — الطلب محفوظ وسيُنفَّذ عند تشغيل البرنامج على الجهاز.' : j.err === 'admin' ? 'لا تملك صلاحية بدء مزامنة البنك.' : 'تعذّر بدء الاتصال بالبنك' + (j.err || j.skip ? ' (' + (j.err || j.skip) + ')' : '') + '.'); return; }
+      } else { bmst9Err_(acct, j.skip === 'off-hours' ? 'الاتصال بالبنك متاح من 10 صباحاً إلى 12 ليلاً — الطلب محفوظ وسيُنفَّذ مع أول مزامنة.' : j.skip === 'bad-login' ? 'هذه الشركة غير جاهزة للمزامنة — راجع إعدادات البنوك.' : j.skip === 'off' || j.skip === 'probe-off' ? 'مزامنة البنك موقوفة من مفتاح الإيقاف.' : j.err === 'pc-off' ? 'جهاز المكتب غير متصل الآن — الطلب محفوظ وسيُنفَّذ عند تشغيل البرنامج على الجهاز.' : j.err === 'admin' ? 'لا تملك صلاحية بدء مزامنة البنك.' : (typeof PH_ERR_ === 'object' && PH_ERR_[j.err || j.skip]) ? PH_ERR_[j.err || j.skip] + ' ثم اضغط «فحص الآن» مرة أخرى.' /* (V5.033) بدل الرمز الخام (phone-busy) */ : 'تعذّر بدء الاتصال بالبنك' + (j.err || j.skip ? ' (' + (j.err || j.skip) + ')' : '') + '.'); return; }
       bmsuPaint_(); bmst9Poll_(6000);
     });
 }
