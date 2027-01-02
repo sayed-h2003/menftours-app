@@ -49,7 +49,7 @@ public class Masar extends Activity {
         try { if ("https".equals(z) || "http".equals(z) || "tel".equals(z) || "mailto".equals(z)) startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (Exception e) { /* مفيش تطبيق */ } return true;
       }
       @Override public void doUpdateVisitedHistory(WebView v, String u, boolean r) { if (u != null && mine(Uri.parse(u))) view(u); }
-      @Override public void onPageFinished(WebView v, String u) { t.setText(String.valueOf(Uri.parse(u).getHost())); if (ch != null) chSay(); if (wipe && MZ.equals(Uri.parse(u).getHost())) { wipe(); return; } if (mine(Uri.parse(u))) inject(Uri.parse(u).getHost()); }
+      @Override public void onPageFinished(WebView v, String u) { t.setText(String.valueOf(Uri.parse(u).getHost())); chSay(); if (ch != null) chSay(); if (wipe && MZ.equals(Uri.parse(u).getHost())) { wipe(); return; } if (mine(Uri.parse(u))) inject(Uri.parse(u).getHost()); }
       @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) { return BuildConfig.DEBUG ? fake(r) : null; }
       @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail g) { recreate(); return true; }
     });
