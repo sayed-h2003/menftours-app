@@ -6,7 +6,7 @@ public class Statement extends Activity {
   @Override protected void onCreate(Bundle b) {
     super.onCreate(b); LinearLayout l = new LinearLayout(this); l.setOrientation(LinearLayout.VERTICAL); l.setFocusableInTouchMode(true); l.setPadding(0, 100, 0, 0);
     l.addView(t("كشف حساب تجريبي", Gravity.CENTER)); l.addView(t("الرصيد المتاح: 9,999.00 EGP", Gravity.CENTER)); LinearLayout f = new LinearLayout(this);
-    EditText p = new EditText(this), s = new EditText(this); p.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD); p.setText("SECRETMARK77"); s.setText("TYPEDMARK88"); s.setSingleLine(true); f.addView(p, new LinearLayout.LayoutParams(0, -2, 1)); f.addView(s, new LinearLayout.LayoutParams(0, -2, 1)); l.addView(f);
+    EditText p = new EditText(this), s = new EditText(this); p.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD); p.setText("SECRETMARK77"); s.setText("TYPEDMARK88"); s.setSingleLine(true); if (!getIntent().getBooleanExtra("plain", false)) f.addView(p, new LinearLayout.LayoutParams(0, -2, 1)); f.addView(s, new LinearLayout.LayoutParams(0, -2, 1)); l.addView(f);
     ListView v = new ListView(this); v.setAdapter(new BaseAdapter() {
       public int getCount() { return N; } public Object getItem(int i) { return i; } public long getItemId(int i) { return i; }
       public View getView(int i, View o, ViewGroup g) {
