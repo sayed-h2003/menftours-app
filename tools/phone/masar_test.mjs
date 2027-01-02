@@ -65,7 +65,7 @@ try {
   await pickAg({ ag: 'tn' }); await page(MZ); await until(async () => (await F()) === 'comp-2|Pw2!||/pub/login', 25); q1 = await F(); ok('الوكيل المحفوظ ⇒ بياناته مكتوبة والكابتشا على المستخدم ومن غير ضغطة دخول', q1 === 'comp-2|Pw2!||/pub/login', q1); ok('كلمات السر ما اتبعتتش للسحابة', !/S3cret|Pw2!|comp-2/.test(JSON.stringify(hits)));
   console.log('▶ مزامنة كل الشركات + اختيار الجهة (0.1.18)'); ENT = true; let n1 = hits.length; const stx = (c) => hits.slice(n1).some((h) => h.fn === 'masar_sync_st' && h.j && h.j.p_code === c);
   await tapT('⋮'); ok('زرار «مزامنة كل الشركات» في القايمة', await tapT('[^"]*مزامنة كل الشركات')); await page(MZ);
-  ok('أول وكيل: صفحة دخوله ببياناته والكابتشا على المستخدم', await until(async () => (await F()) === 'comp-1|S3cret!||/pub/login', 40), await F()); ok('شريط الحالة 1/2', /1\/2 وكيل اختبار/.test(ui()), ui().slice(0, 300));
+  ok('أول وكيل: صفحة دخوله ببياناته والكابتشا على المستخدم', await until(async () => (await F()) === 'comp-1|S3cret!||/pub/login', 40), await F()); ok('شريط الحالة 1/2', await until(() => /1\/2 وكيل اختبار/.test(ui()), 8), (ui().match(/text="[^"]+"/g) || []).join(' ').slice(0, 600));
   await real('go'); ok('مزامنة الأول خلصت واتبعت تقريرها', await until(() => stx('fb'), 150), hits.slice(n1).map((h) => h.fn)); await page(MZ);
   ok('انتقل للوكيل التاني لوحده: صفحة دخوله ببياناته', await until(async () => { await page(MZ); return (await F()) === 'comp-2|Pw2!||/pub/login'; }, 60), await F()); ok('شريط الحالة 2/2', /2\/2 وكيل ثان/.test(ui()));
   await real('go'); await zz(7000); await page(MZ); ok('أول مرة: قايمة الجهات ظاهرة ومفيش ضغط تلقائي', (await ev(`!!document.getElementById('e2') && !sessionStorage.getItem('ent')`)) === true);

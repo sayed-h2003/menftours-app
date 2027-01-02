@@ -113,7 +113,8 @@ public class Masar extends Activity {
     synced = 0; if (k.equals(p(this).getString("in", ""))) { p(this).edit().putString("cur", k).apply(); name(); w.reload(); } else use(k); chSay(); w.removeCallbacks(chTick); w.postDelayed(chTick, 30000);
   }
   void chEnd(String why) { ch = null; w.removeCallbacks(chTick); t.setText(why); toast(why); }
-  void chSay() { if (ch == null) return; JSONObject a = ch.optJSONObject(ci); t.setText("🔁 " + (ci + 1) + "/" + ch.length() + " " + a.optString("n") + " · " + (synced == 0 ? "اكتب الكابتشا واضغط دخول" : "⏳ " + chKinds())); }
+  final Runnable chR = () -> chSay();
+  void chSay() { if (ch == null) return; w.removeCallbacks(chR); w.postDelayed(chR, 2000); JSONObject a = ch.optJSONObject(ci); if (a == null) return; t.setText("🔁 " + (ci + 1) + "/" + ch.length() + " " + a.optString("n") + " · " + (synced == 0 ? "اكتب الكابتشا واضغط دخول" : "⏳ " + chKinds())); }
   String chKinds() { StringBuilder o = new StringBuilder(); for (String k : cneed.split(",")) o.append(k.equals("g") ? "المجموعات" : k.equals("mut") ? "المعتمرين" : "المحفظة").append(("," + cdone + ",").contains("," + k + ",") ? "✓ " : "… "); return o.toString().trim(); }
   /** تقرير الحالة من السكربت: نوع خلص (نجح أو فشل) بعد بداية دور الوكيل ده */
   void chSt(String body) {
