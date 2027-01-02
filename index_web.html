@@ -42,7 +42,7 @@
 </script>
 
 <!-- ============================================================================
-     🏷️ إصدار الواجهة: V5.035  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
+     🏷️ إصدار الواجهة: V5.036  (يُحدَّث مع كل إصدار — المرجع الفعلي: CLIENT_APP_VERSION)
      🩺 متتبِّع الإقلاع (Boot Tracer)
      ============================================================================ -->
 <script>
@@ -17009,7 +17009,7 @@ function pilgrimVisaNote_(p) {
 
 // 🩺 CLIENT_APP_VERSION: رقم إصدار الواجهة — لازم يطابق النص داخل appVersionBadge بالأعلى
 // وكمان يطابق APP_VERSION في Code.gs. ارفعه مع كل تعديل جوهري + Deploy جديد.
-var CLIENT_APP_VERSION = "5.035";
+var CLIENT_APP_VERSION = "5.036";
 // 🏷️ (V4.107) رقم الإصدار بشاشة الدخول — يُملأ من نفس المصدر فلا يحتاج موضع تعديل إضافي عند كل نشر
 (function() { var t = document.getElementById('loginVersionTag'); if (t) t.textContent = 'V' + CLIENT_APP_VERSION + (window.__APP_HOST__ === 'pages' ? ' · S' : ' · G');
   // (V4.621) سبب تحميل البرنامج من Apps Script يصل من صفحة الغلاف بالرابط (hw) — رسائل الغلاف لا تصل للإطار الداخلي بوضع Apps Script
@@ -63550,10 +63550,20 @@ function rcFill_() {   // الخانات الفاضية بس
   if (!g.amt && g.many.length) { var w = document.createElement('div'); w.className = 'd-flex gap-1 flex-wrap mt-1'; w.innerHTML = '<span>المبلغ:</span>'; g.many.slice(0, 4).forEach(function (v) { var b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-sm btn-outline-primary py-0'; b.textContent = v; b.onclick = function () { rcPut_(v); }; w.appendChild(b); }); m.appendChild(w); }
 }
 function rcRead_(n) {
-  var end = function (t) { if (n !== RC_.n) return; RC_.got = rcParse_(t); if (document.getElementById('rcBox')) rcFill_(); if (rcWhoOn_()) rcWhoAccts_(function (A) { if (n !== RC_.n || !RC_.got) return; RC_.got.who = rcWho_(t, A); rcWhoApply_(n); }); }; if (RC_.txt) return end(RC_.txt); var f = RC_.files[0]; if (!f) return end('');
+  var end = function (t, t2) { if (n !== RC_.n) return; var g = RC_.got = rcParse_(t), g2 = t2 ? rcParse_(t2) : null;
+    if (g2) { if (!g.amt && g2.amt && (!g.many.length || g.many.indexOf(g2.amt) >= 0)) { g.amt = g2.amt; g.cur = g2.cur; } if (!g.many.length) g.many = g2.many; if (!g.date) g.date = g2.date; if (!g.ref) g.ref = g2.ref; }   // (V5.036) القراءة التانية بتكمّل الناقص بس
+    if (document.getElementById('rcBox')) rcFill_(); if (rcWhoOn_()) rcWhoAccts_(function (A) { if (n !== RC_.n || !RC_.got) return; var w = rcWho_(t, A), w2 = t2 ? rcWho_(t2, A) : null, sc = function (x) { return !x || !x.acct ? 0 : 1 + (x.dir ? 2 : 0) + (x.party ? 1 : 0); }; if (sc(w2) > sc(w)) w = w2; else if (w2 && w2.acct && w.acct && w2.dir === w.dir && String(w2.party).length > String(w.party).length && /[\u0600-\u06FF]/.test(w2.party)) w.party = w2.party;
+      RC_.got.who = w; if (w.acct && w.acct.cur && RC_.got.amt && !RC_.got.cur && rcEnhOn_()) { RC_.got.cur = String(w.acct.cur).toUpperCase(); if (document.getElementById('rcBox')) rcFill_(); } rcWhoApply_(n); }); }; if (RC_.txt) return end(RC_.txt); var f = RC_.files[0]; if (!f) return end('');
   var pdf = /pdf/.test(glAttType_(f)) && window.pdfjsLib ? f.arrayBuffer().then(function (b) { return pdfjsLib.getDocument({ data: new Uint8Array(b) }).promise; }).then(function (d) { return d.getPage(1); }).then(function (p) { return p.getTextContent(); }).then(function (t) { return t.items.map(function (i) { return i.str; }).join('\n'); }).catch(function () { return ''; }) : Promise.resolve('');
   var late = new Promise(function (ok) { setTimeout(function () { ok(''); }, 60000); });
-  Promise.race([late, pdf.then(function (t) { if (t.replace(/\s/g, '').length > 40) return t; return einvIdlCanvas_(f).then(function (c) { var k = Math.min(1, 2200 / Math.max(c.width, c.height)); if (k < 1) c = einvIdlSc_(c, k, 0); return rcOcr_().then(function (w) { return Promise.all([w[0].recognize(c), w[1].recognize(c)]); }); }).then(function (r) { return rcMix_(r[0].data, r[1].data); }); })]).then(end, function () { end(''); });
+  Promise.race([late, pdf.then(function (t) { if (t.replace(/\s/g, '').length > 40) return t; return einvIdlCanvas_(f).then(function (c) { var k = Math.min(1, 2200 / Math.max(c.width, c.height)); if (k < 1) c = einvIdlSc_(c, k, 0); return rcOcr_().then(function (w) { var e = rcEnhOn_() ? rcEnh_(c) : null; return Promise.all([w[0].recognize(c), w[1].recognize(c)]).then(function (r) { if (!e) return r; return Promise.all([w[0].recognize(e), w[1].recognize(e)]).then(function (r2) { return r.concat(r2); }, function () { return r; }); }); }); }).then(function (r) { var t1 = rcMix_(r[0].data, r[1].data); return r[2] ? [t1, rcMix_(r[2].data, r[3].data)] : t1; }); })]).then(function (t) { if (Array.isArray(t)) end(t[0], t[1]); else end(t); }, function () { end(''); });
+}
+/* 🔎 (V5.036 · rcenh) إيصالات التطبيقات (إنستاباي/IPN): العناوين رمادي فاتح والصورة صغيرة ⇒ القارئ بيفوّتها. قراءة تانية لنسخة مكبّرة ورمادي بتباين أعلى، وبتكمّل الناقص بس.
+   + المبلغ اللي في سطر لوحده فوق «المبلغ الإجمالي المحول» · المرجع اللي رقمه قبل الكلمة · الاتجاه من ترتيب عنوان إنستاباي ورقم حسابنا لما «من/إلى» ما يتقروش · العملة من عملة الحساب. الإيقاف: v5036_off_rcenh */
+function rcEnhOn_() { try { return localStorage.getItem('v5036_off_rcenh') !== '1'; } catch (e) { return true; } }
+function rcEnh_(c) {
+  try { var m = Math.max(c.width, c.height), k = Math.max(1, Math.min(3, 2400 / m)), o = document.createElement('canvas'); o.width = Math.round(c.width * k); o.height = Math.round(c.height * k); var x = o.getContext('2d'); x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high'; x.drawImage(c, 0, 0, o.width, o.height);
+    var d = x.getImageData(0, 0, o.width, o.height), a = d.data; for (var i = 0; i < a.length; i += 4) { var v = 0.299 * a[i] + 0.587 * a[i + 1] + 0.114 * a[i + 2]; v = v < 150 ? 0 : v > 235 ? 255 : (v - 150) * 3; a[i] = a[i + 1] = a[i + 2] = v; } x.putImageData(d, 0, 0); return o; } catch (e) { return null; }
 }
 function rcOcr_() { return RC_.w || (RC_.w = einvIdlLib_().then(function (o) { return Promise.all([Tesseract.createWorker('ara+eng', 1, o), Tesseract.createWorker('eng', 1, o)]); }).catch(function (e) { RC_.w = null; throw e; })); }
 // القارئ العربي بيضيّع أرقام جوه السطر العربي ⇒ المبلغ من القارئ الإنجليزي لنفس السطر (بالمكان)، والكلام من العربي
@@ -63572,6 +63582,7 @@ function rcParse_(t) {
   var cur = function (c) { return !c ? '' : /SAR|ريال|ر\.?\s?س/i.test(c) ? 'SAR' : /USD|دولار/i.test(c) ? 'USD' : 'EGP'; }, add = function (v, c, p, at) { var x = Number(v.replace(/,/g, '')); if (!(x > 0) || x > 1e9) return; var ln = t.slice(t.lastIndexOf('\n', at) + 1, at).slice(-40); if (fee.test(ln)) p = -5; var k = String(x), o = P[k] = P[k] || { v: k, p: 0, c: '' }; o.p = Math.max(o.p, p); if (p < 0) o.p = -5; if (c) o.c = cur(c); };
   var each = function (re, fn) { var m, r = new RegExp(re, 'gi'); while ((m = r.exec(t))) { fn(m); if (!m[0]) r.lastIndex++; } };
   each('(?:المبلغ|مبلغ|بمبلغ|القيمة|قيمة|بقيمة|amount|total)(?: التحويل| العملية| المحول)?\\s*[:：=]?\\s*' + CU + '?\\s*' + N + '\\s*' + CU + '?', function (m) { add(m[2], m[1] || m[3], 3, m.index); });
+  if (rcEnhOn_()) each('(?:^|\\n)[ \\t]*(?:[^\\n\\d,. \\t]\\S{0,3}[ \\t]+)?(\\d{1,3}(?:,\\d{3})+(?:\\.\\d{1,2})?)(?:[ \\t]+\\S{1,5})?[ \\t]*(?=\\n|$)', function (m) { var v = m[1], nx = t.slice(m.index + m[0].length, m.index + m[0].length + 70); add(v, '', /المبلغ|المحول|amount|total/i.test(nx.split('\n').slice(0, 3).join(' ')) ? 3 : 1, m.index + m[0].length); });
   each(CU + '\\s*' + N, function (m) { add(m[2], m[1], 2, m.index); }); each(N + '\\s*' + CU, function (m) { if (!/[\d.,]/.test(t.charAt(m.index - 1))) add(m[1], m[2], 2, m.index); });
   var L = Object.keys(P).map(function (k) { return P[k]; }).filter(function (o) { return o.p > 0; }).sort(function (a, b) { return b.p - a.p || b.v - a.v; }), top = L.filter(function (o) { return o.p === (L[0] || {}).p; });
   if (top.length === 1) { out.amt = top[0].v; out.cur = top[0].c; } out.many = L.map(function (o) { return o.v; });
@@ -63580,6 +63591,7 @@ function rcParse_(t) {
   each('(?:^|[^\\d/.-])(\\d{1,2})[/.-](\\d{1,2})[/.-](\\d{4}|\\d{2})(?![\\d/.-])', function (m) { dt(m[3], +m[2], m[1]); }); each('(20\\d{2})[/.-](\\d{1,2})[/.-](\\d{1,2})(?!\\d)', function (m) { dt(m[1], +m[2], m[3]); });
   each('(\\d{1,2})[ -]+(' + Object.keys(M).join('|') + ')[a-z]*[ ,.-]+(20\\d{2})', function (m) { dt(m[3], M[m[2].toLowerCase()], m[1]); }); if (D.length && D.every(function (x) { return x === D[0]; })) out.date = D[0];
   var rf = t.match(/(?:رقم\s+(?:المرجع|العملية|المعاملة|التحويل|الحركة|الإشعار)|الرقم المرجعي|المرجع|reference(?:\s*(?:no|number|id))?|transaction\s*(?:id|no|number|ref)|ref(?:\s*(?:no|id))?)\s*[.:：#]*\s*([A-Z0-9][A-Z0-9-]{5,34})/i); if (rf && /\d{4}/.test(rf[1])) out.ref = rf[1];
+  if (!out.ref && rcEnhOn_()) { var rb = t.match(/(?:^|\n)\s*([A-Z0-9][A-Z0-9-]{7,34})[ \t]+(?:المرجع|المرجة|الرقم المرجعي)/); if (rb && /\d{6}/.test(rb[1])) out.ref = rb[1]; }
   return out;
 }
 (function () {   // الكمبيوتر: لصق أو سحب وإفلات وشاشة الحسابات مفتوحة
@@ -63615,7 +63627,11 @@ function rcWho_(t, accts) {
   if (!out.acct || best <= 0) { out.acct = null; return out; }
   var dep = /(?:[اإ]يصال\s+)?[اإ]يداع\s+نقدي|المودع\s+لحساب|cash\s+deposit/i.test(t), toM = t.search(/تفاصيل\s+المستفيد|اسم\s+المستفيد|المستفيد|(?:^|\n)\s*(?:[اإ]لى|[اإ]لي)(?:\s|$)|(?:^|\n)\s*To(?:\s|$)|Benef|Payee/im);
   if (dep) { out.dir = 'in'; out.how = 'deposit'; var n = t.match(/النص\s+السردي\s*[:：]?\s*([^\n]{3,60})/) || t.match(/([^\n]{3,60})\n?\s*النص\s+السردي/); out.party = n ? line(n[1].replace(/النص\s+السردي|العملة/g, '')) : ''; return out; }
-  out.how = 'transfer'; if (toM < 0) return out; out.dir = pos > toM ? 'in' : 'out';
+  out.how = 'transfer';
+  if (toM < 0) {   // (V5.036) «من/إلى» ما اتقروش ⇒ ترتيب الإيصال: المحوِّل فوق والمستلم تحت
+    var ipm = rcEnhOn_() ? /([A-Za-z0-9._-]{3,40}@instapay)[ \t]*\n?[ \t]*([^\n]{0,60})/i.exec(t) : null; if (!ipm || pos < 0) return out; out.dir = pos > ipm.index ? 'in' : 'out';
+    var nm = line(ipm[2]); out.party = line(ipm[1] + ' ' + (/[\u0600-\u06FF]{2,}\s+[\u0600-\u06FF]{2,}/.test(nm) && !/\d|\*/.test(nm) ? nm : '')); return out; }
+  out.dir = pos > toM ? 'in' : 'out';
   if (out.dir === 'out') { var b = t.slice(toM).match(/(?:اسم\s+المستفيد|PayeeName\s*:?|[اإ]ل[ىي]|To)\s*[:：]?\s*\n?\s*([^\n]{3,80})/i); var rv = t.slice(toM - 90 < 0 ? 0 : toM - 90).match(/([^\n]{3,80})[ \t]+المستفيد[ \t]+اسم[ \t]*(?:\n|$)/), b2 = t.slice(toM).match(/(?:[اإ]ل[ىي])\s+انستاباي\s*\n\s*([^\n]{3,80})/); out.party = rv ? line(rv[1]) : b2 ? line(b2[1]) : b ? line(b[1].replace(/اسم\s+المستفيد|رقم\s+الحساب|اسم\s+البنك|العملة/g, '')) : ''; }
   else { var h = t.slice(0, toM), ip = h.match(/([A-Za-z0-9._-]{3,40}@instapay)\s*\n?\s*([^\n]{0,60})/i), f = ip ? null : h.match(/(?:(?:^|\n)\s*من|From|اسم\s+الحساب)\s*[:：]?\s*\n?\s*([^\n]{3,80})/i); out.party = ip ? line(ip[1] + ' ' + (/ACCOUNT|\*\*|XXXX/i.test(ip[2]) ? '' : ip[2])) : f ? line(f[1]) : ''; }
   if (/^[\d\s*.,:-]*$/.test(out.party)) out.party = ''; return out;
